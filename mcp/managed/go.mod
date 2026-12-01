@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/go-sdk v1.9.0-scope.1
-	github.com/Tangerg/scope/agent v0.64.0
+	github.com/Tangerg/scope/agent v0.64.1-0.20261201134958-a0e96a827809
 	github.com/Tangerg/scope/core v0.64.0
 	github.com/Tangerg/scope/mcp v0.64.0
 )

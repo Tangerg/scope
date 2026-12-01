@@ -1,7 +1,7 @@
 github.com/Tangerg/go-sdk v1.9.0-scope.1 h1:2cV13pDEdGqNGfunLoeFxHw9Fb2IFk5x9d4EwxSmVjs=
 github.com/Tangerg/go-sdk v1.9.0-scope.1/go.mod h1:9ZBcxdycY3/8/I1dCH3Uo5rCY3Run9Y4ZmEmiQIulUw=
-github.com/Tangerg/scope/agent v0.64.0 h1:dLOkfzhKg+aCgWp5k3NbrPcBsFPKemrWlo+HPKb9OG4=
-github.com/Tangerg/scope/agent v0.64.0/go.mod h1:8IUVIqRxHp1O3q7BjHzPpRGrTRkb18CE9BmYjr77Sz0=
+github.com/Tangerg/scope/agent v0.64.1-0.20261201134958-a0e96a827809 h1:sKpONjmJWN5K5iaI2Bb3/9dDL6QewqUDQcgc7GgMXDU=
+github.com/Tangerg/scope/agent v0.64.1-0.20261201134958-a0e96a827809/go.mod h1:8IUVIqRxHp1O3q7BjHzPpRGrTRkb18CE9BmYjr77Sz0=
 github.com/Tangerg/scope/core v0.64.0 h1:iyXNOMqXn7YVVq2J7r94rvqJpk7Lk2uf0BxdlBHZj6A=
 github.com/Tangerg/scope/core v0.64.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
 github.com/Tangerg/scope/mcp v0.64.0 h1:zaFTN7ugNpexSmJtESVhWuLUmcOKt3GJlpxOK2/dHXk=
