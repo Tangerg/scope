@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/models/azureopenai
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.64.0
-	github.com/Tangerg/scope/models/protocol/openai v0.64.1-0.20261201134019-9d1b00eb3ad0
+	github.com/Tangerg/scope/core v0.65.0
+	github.com/Tangerg/scope/models/protocol/openai v0.65.0
 )
 
 require (

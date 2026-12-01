@@ -1,7 +1,7 @@
-github.com/Tangerg/scope/core v0.64.0 h1:iyXNOMqXn7YVVq2J7r94rvqJpk7Lk2uf0BxdlBHZj6A=
-github.com/Tangerg/scope/core v0.64.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
-github.com/Tangerg/scope/vectorstores/protocol/elastic v0.64.0 h1:sMvRSuqN/outdFeb9ve1SH2UshjENTYO8cTnDDEQ89Q=
-github.com/Tangerg/scope/vectorstores/protocol/elastic v0.64.0/go.mod h1:fAambKe7h0Xt5SKThK8lC/c7tEQgrEIz+fuaq9YlFSk=
+github.com/Tangerg/scope/core v0.65.0 h1:4yj7J5jv14h+H6lyhFNe2msvytB1/FVuDHbKDt/9NME=
+github.com/Tangerg/scope/core v0.65.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
+github.com/Tangerg/scope/vectorstores/protocol/elastic v0.65.0 h1:HJoqHx5XtHRwd+1Jojx5RW+7yKJSdTCQTPwj16jaND0=
+github.com/Tangerg/scope/vectorstores/protocol/elastic v0.65.0/go.mod h1:fzgDYqOOBdDwACX6vsZeBD4cHXAn6Xe65DuocS768oc=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
