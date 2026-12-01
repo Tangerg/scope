@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	reflection "github.com/invopop/jsonschema"
 	"github.com/samber/lo"
@@ -553,9 +554,36 @@ func qualifiedTypeName(typeOf reflect.Type) string {
 	if typeOf.Name() == "" || typeOf.PkgPath() == "" {
 		return ""
 	}
-	packageName := base64.RawURLEncoding.EncodeToString([]byte(typeOf.PkgPath()))
+	return definitionKey(typeOf.PkgPath(), typeOf.Name())
+}
+
+func definitionKey(pkg, name string) string {
+	packageName := base64.RawURLEncoding.EncodeToString([]byte(pkg))
 	// Instantiated generic names include import paths, so both identity parts
 	// must remain single JSON Pointer tokens. A dot cannot occur in either encoding.
-	typeName := base64.RawURLEncoding.EncodeToString([]byte(typeOf.Name()))
+	typeName := base64.RawURLEncoding.EncodeToString([]byte(name))
 	return typeDefinitionPrefix + packageName + "." + typeName
+}
+
+// DefinitionSource returns the Go package path and type name encoded in a
+// reflected definition key. Other schema keys have no Go source identity.
+func DefinitionSource(key string) (packagePath, typeName string, ok bool) {
+	encoded, prefixed := strings.CutPrefix(key, typeDefinitionPrefix)
+	pkg, name, split := strings.Cut(encoded, ".")
+	if !prefixed || !split || pkg == "" || name == "" {
+		return "", "", false
+	}
+	decodedPkg, err := base64.RawURLEncoding.DecodeString(pkg)
+	if err != nil {
+		return "", "", false
+	}
+	decodedName, err := base64.RawURLEncoding.DecodeString(name)
+	if err != nil || !utf8.Valid(decodedPkg) || !utf8.Valid(decodedName) {
+		return "", "", false
+	}
+	packagePath, typeName = string(decodedPkg), string(decodedName)
+	if definitionKey(packagePath, typeName) != key {
+		return "", "", false
+	}
+	return packagePath, typeName, true
 }

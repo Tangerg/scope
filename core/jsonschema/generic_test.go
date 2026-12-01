@@ -2,6 +2,7 @@ package jsonschema_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -80,5 +81,37 @@ func TestForResolvesRecursiveGenericDefinitions(t *testing.T) {
 	}
 	if err := schema.Validate(encoded); err != nil {
 		t.Fatalf("derived schema rejected recursive generic wire %s: %v", encoded, err)
+	}
+}
+
+func TestDefinitionSourceIdentifiesRealGenericDeclarations(t *testing.T) {
+	type root struct {
+		Chat   genericValue[chat.Output]   `json:"chat"`
+		Speech genericValue[speech.Output] `json:"speech"`
+	}
+	schema, err := jsonschema.For[root]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Definitions map[string]any `json:"$defs"`
+	}
+	if err := jsonv2.Unmarshal(schema.JSON(), &document); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, typ := range []reflect.Type{reflect.TypeFor[genericValue[chat.Output]](), reflect.TypeFor[genericValue[speech.Output]]()} {
+		want[typ.PkgPath()+" "+typ.Name()] = true
+	}
+	for key := range document.Definitions {
+		if pkg, name, ok := jsonschema.DefinitionSource(key); ok {
+			delete(want, pkg+" "+name)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing source identities: %v", want)
+	}
+	if _, _, ok := jsonschema.DefinitionSource("application.schema"); ok {
+		t.Fatal("claimed application definition")
 	}
 }
