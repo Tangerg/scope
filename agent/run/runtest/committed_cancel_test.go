@@ -15,15 +15,15 @@ type holdChildAcknowledgement struct {
 	resume    chan struct{}
 }
 
-func (s *holdChildAcknowledgement) Append(ctx context.Context, batch run.Batch) error {
-	if err := s.Store.Append(ctx, batch); err != nil {
+func (h *holdChildAcknowledgement) Append(ctx context.Context, batch run.Batch) error {
+	if err := h.Store.Append(ctx, batch); err != nil {
 		return err
 	}
 	for _, record := range batch.Records {
 		if start, ok := record.(run.Started); ok && start.Process.Depth() == 2 {
-			s.committed <- start.Process
+			h.committed <- start.Process
 			select {
-			case <-s.resume:
+			case <-h.resume:
 			case <-ctx.Done():
 				return ctx.Err()
 			}

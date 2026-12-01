@@ -76,39 +76,39 @@ const (
 
 // Resolve fetches the card on its configured origin with the card timeout and
 // decoded-body limit. Its advertised RPC interfaces still require admission.
-func (endpoint Endpoint) Resolve(ctx context.Context) (*sdka2a.AgentCard, error) {
-	policy, err := newEndpointOriginPolicy(endpoint.CardURL, endpoint.AllowedRPCOrigins)
+func (e Endpoint) Resolve(ctx context.Context) (*sdka2a.AgentCard, error) {
+	policy, err := newEndpointOriginPolicy(e.CardURL, e.AllowedRPCOrigins)
 	if err != nil {
 		return nil, err
 	}
-	return endpoint.resolve(ctx, policy)
+	return e.resolve(ctx, policy)
 }
 
-func (endpoint Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sdka2a.AgentCard, error) {
-	if endpoint.CardTimeout < 0 {
+func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sdka2a.AgentCard, error) {
+	if e.CardTimeout < 0 {
 		return nil, ErrInvalidCardTimeout
 	}
-	if endpoint.CardMaxBytes < 0 {
+	if e.CardMaxBytes < 0 {
 		return nil, ErrInvalidCardMaxBytes
 	}
-	cardClient, err := httpclient.Restrict(endpoint.HTTPClient, policy.cardOrigins)
+	cardClient, err := httpclient.Restrict(e.HTTPClient, policy.cardOrigins)
 	if err != nil {
 		return nil, err
 	}
-	cardMaxBytes := endpoint.CardMaxBytes
+	cardMaxBytes := e.CardMaxBytes
 	if cardMaxBytes == 0 {
 		cardMaxBytes = defaultCardMaxBytes
 	}
 	cardClient.Transport = &cardRoundTripper{base: cardClient.Transport, maxBytes: cardMaxBytes}
 
-	cardTimeout := endpoint.CardTimeout
+	cardTimeout := e.CardTimeout
 	if cardTimeout == 0 {
 		cardTimeout = defaultCardTimeout
 	}
 	resolveCtx, cancelResolve := context.WithTimeout(ctx, cardTimeout)
 	defer cancelResolve()
 	resolver := agentcard.NewResolver(cardClient)
-	card, err := resolver.Resolve(resolveCtx, endpoint.CardURL)
+	card, err := resolver.Resolve(resolveCtx, e.CardURL)
 	if err != nil {
 		return nil, fmt.Errorf("a2a: resolve agent card: %w", err)
 	}
@@ -122,12 +122,12 @@ func (endpoint Endpoint) resolve(ctx context.Context, policy endpointOriginPolic
 // (including tenant, transport version and URL) to persist with a task. Pass
 // only that binding to reconnect without consulting a changed AgentCard.
 // RPC redirects cannot replace a task's admitted endpoint.
-func (endpoint Endpoint) Connect(ctx context.Context, offered ...*sdka2a.AgentInterface) (*a2aclient.Client, sdka2a.AgentInterface, error) {
-	policy, err := newEndpointOriginPolicy(endpoint.CardURL, endpoint.AllowedRPCOrigins)
+func (e Endpoint) Connect(ctx context.Context, offered ...*sdka2a.AgentInterface) (*a2aclient.Client, sdka2a.AgentInterface, error) {
+	policy, err := newEndpointOriginPolicy(e.CardURL, e.AllowedRPCOrigins)
 	if err != nil {
 		return nil, sdka2a.AgentInterface{}, err
 	}
-	return endpoint.open(ctx, policy, offered, nil)
+	return e.open(ctx, policy, offered, nil)
 }
 
 func dial(ctx context.Context, endpoint Endpoint) (*a2aclient.Client, *sdka2a.AgentCard, error) {
@@ -143,7 +143,7 @@ func dial(ctx context.Context, endpoint Endpoint) (*a2aclient.Client, *sdka2a.Ag
 	return client, card, err
 }
 
-func (endpoint Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered []*sdka2a.AgentInterface, card *sdka2a.AgentCard) (*a2aclient.Client, sdka2a.AgentInterface, error) {
+func (e Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered []*sdka2a.AgentInterface, card *sdka2a.AgentCard) (*a2aclient.Client, sdka2a.AgentInterface, error) {
 	var selected sdka2a.AgentInterface
 	var admitted []*sdka2a.AgentInterface
 	routes := make(map[*sdka2a.AgentInterface]*url.URL)
@@ -165,7 +165,7 @@ func (endpoint Endpoint) open(ctx context.Context, policy endpointOriginPolicy, 
 	if len(admitted) == 0 {
 		return nil, selected, ErrInvalidRPCInterface
 	}
-	rpc, err := httpclient.Restrict(endpoint.HTTPClient, policy.rpcOrigins)
+	rpc, err := httpclient.Restrict(e.HTTPClient, policy.rpcOrigins)
 	if err != nil {
 		return nil, selected, err
 	}
