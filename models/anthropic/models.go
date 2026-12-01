@@ -24,12 +24,13 @@ type MessagesConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (m MessagesConfig) Validate() error { return m.protocol().Validate() }
 
 func (m MessagesConfig) protocol() anthropicprotocol.MessagesConfig {
-	return anthropicprotocol.MessagesConfig{APIKey: m.APIKey, DefaultOptions: m.DefaultOptions, BaseURL: m.BaseURL, HTTPClient: m.HTTPClient}
+	return anthropicprotocol.MessagesConfig{APIKey: m.APIKey, DefaultOptions: m.DefaultOptions, BaseURL: m.BaseURL, HTTPClient: m.HTTPClient, MaxRetries: m.MaxRetries}
 }
 
 func NewMessages(ctx context.Context, config MessagesConfig) (*anthropicprotocol.Messages, error) {
@@ -46,12 +47,13 @@ type ChatCompletionsConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (c ChatCompletionsConfig) Validate() error { return c.protocol().Validate() }
 
 func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
-	return openaiprotocol.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURLOpenAI), HTTPClient: c.HTTPClient}
+	return openaiprotocol.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURLOpenAI), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
 func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {

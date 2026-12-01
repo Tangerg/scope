@@ -39,6 +39,7 @@ type ChatCompletionsConfig struct {
 	AppURL         string
 	AppTitle       string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (c ChatCompletionsConfig) Validate() error {
@@ -51,7 +52,7 @@ func (c ChatCompletionsConfig) Validate() error {
 func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
 	return openai.ChatModelConfig{
 		APIKey: c.APIKey, DefaultOptions: c.DefaultOptions,
-		BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient,
+		BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries,
 		Headers: providerHeaders(c.AppURL, c.AppTitle),
 	}
 }
@@ -85,6 +86,7 @@ type MessagesConfig struct {
 	AppURL         string
 	AppTitle       string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (m MessagesConfig) Validate() error {
@@ -97,7 +99,7 @@ func (m MessagesConfig) Validate() error {
 func (m MessagesConfig) protocol() anthropic.MessagesConfig {
 	return anthropic.MessagesConfig{
 		APIKey: m.APIKey, DefaultOptions: m.DefaultOptions,
-		BaseURL: cmp.Or(m.BaseURL, BaseURLAnthropic), HTTPClient: m.HTTPClient,
+		BaseURL: cmp.Or(m.BaseURL, BaseURLAnthropic), HTTPClient: m.HTTPClient, MaxRetries: m.MaxRetries,
 		Headers: providerHeaders(m.AppURL, m.AppTitle),
 	}
 }

@@ -18,23 +18,34 @@ const (
 type ChatCompletionsConfig struct {
 	Config
 	DefaultOptions corechat.Options
+	MaxRetries     *int
 }
 
-func (c ChatCompletionsConfig) resolve() (endpointConfig, error) {
-	return c.resolveEndpoint(c.DefaultOptions.Validate)
+func (c ChatCompletionsConfig) protocol() (openai.ChatModelConfig, error) {
+	endpoint, err := c.resolve()
+	if err != nil {
+		return openai.ChatModelConfig{}, err
+	}
+	return openai.ChatModelConfig{
+		APIKey: endpoint.apiKey, BaseURL: endpoint.baseURL, HTTPClient: endpoint.httpClient,
+		DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries,
+	}, nil
 }
 
 func (c ChatCompletionsConfig) Validate() error {
-	_, err := c.resolve()
-	return err
+	config, err := c.protocol()
+	if err != nil {
+		return err
+	}
+	return config.Validate()
 }
 
-func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {
-	endpoint, err := config.resolve()
+func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*openai.ChatCompletions, error) {
+	binding, err := config.protocol()
 	if err != nil {
 		return nil, err
 	}
-	protocol, err := openai.NewChatCompletions(ctx, openai.ChatModelConfig{APIKey: endpoint.apiKey, DefaultOptions: config.DefaultOptions, BaseURL: endpoint.baseURL, HTTPClient: endpoint.httpClient}, openai.DialectConfig{
+	protocol, err := openai.NewChatCompletions(ctx, binding, openai.DialectConfig{
 		Provider: Provider,
 		// Azure documents that reasoning models "will only work with the
 		// max_completion_tokens parameter when using the Chat Completions
@@ -50,5 +61,5 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	if err != nil {
 		return nil, fmt.Errorf("azureopenai: construct chat: %w", err)
 	}
-	return corechat.NewStreamModel(protocol)
+	return protocol, nil
 }

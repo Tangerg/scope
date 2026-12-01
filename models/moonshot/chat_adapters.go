@@ -24,6 +24,7 @@ type ChatCompletionsConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (c ChatCompletionsConfig) Validate() error {
@@ -37,7 +38,7 @@ func (c ChatCompletionsConfig) Validate() error {
 }
 
 func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient}
+	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
 // maximumTemperature is the top of the range Moonshot documents for its
@@ -70,6 +71,7 @@ type MessagesConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (m MessagesConfig) Validate() error {
@@ -80,7 +82,7 @@ func (m MessagesConfig) Validate() error {
 }
 
 func (m MessagesConfig) protocol() anthropic.MessagesConfig {
-	return anthropic.MessagesConfig{APIKey: m.APIKey, DefaultOptions: m.DefaultOptions, BaseURL: cmp.Or(m.BaseURL, BaseURLAnthropic), HTTPClient: m.HTTPClient}
+	return anthropic.MessagesConfig{APIKey: m.APIKey, DefaultOptions: m.DefaultOptions, BaseURL: cmp.Or(m.BaseURL, BaseURLAnthropic), HTTPClient: m.HTTPClient, MaxRetries: m.MaxRetries}
 }
 
 func NewMessages(ctx context.Context, config MessagesConfig) (*corechat.StreamModel, error) {

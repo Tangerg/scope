@@ -23,11 +23,16 @@ type ChatCompletionsConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
+}
+
+func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
+	return openai.ChatModelConfig{APIKey: cmp.Or(c.APIKey, "ollama"), BaseURL: resolveOpenAIBaseURL(c.BaseURL), HTTPClient: c.HTTPClient, DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries}
 }
 
 func (c ChatCompletionsConfig) Validate() error {
-	if err := c.DefaultOptions.Validate(); err != nil {
-		return fmt.Errorf("ollama: DefaultOptions: %w", err)
+	if err := c.protocol().Validate(); err != nil {
+		return fmt.Errorf("ollama: %w", err)
 	}
 	return nil
 }
@@ -36,11 +41,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	apiKey := config.APIKey
-	if apiKey == "" {
-		apiKey = "ollama"
-	}
-	protocol, err := openai.NewChatCompletions(ctx, openai.ChatModelConfig{APIKey: apiKey, DefaultOptions: config.DefaultOptions, BaseURL: resolveOpenAIBaseURL(config.BaseURL), HTTPClient: config.HTTPClient}, openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens})
+	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens})
 	if err != nil {
 		return nil, fmt.Errorf("ollama: construct OpenAI-compatible chat: %w", err)
 	}

@@ -102,14 +102,16 @@ type ChatCompletionsConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
+}
+
+func (c ChatCompletionsConfig) protocol() openaiprotocol.ChatModelConfig {
+	return openaiprotocol.ChatModelConfig{APIKey: c.APIKey, BaseURL: cmp.Or(c.BaseURL, BaseURLOpenAI), HTTPClient: c.HTTPClient, DefaultOptions: c.DefaultOptions, MaxRetries: c.MaxRetries}
 }
 
 func (c ChatCompletionsConfig) Validate() error {
-	if c.APIKey == "" {
-		return errors.New("google: APIKey is required")
-	}
-	if err := c.DefaultOptions.Validate(); err != nil {
-		return fmt.Errorf("google: DefaultOptions: %w", err)
+	if err := c.protocol().Validate(); err != nil {
+		return fmt.Errorf("google: %w", err)
 	}
 	return nil
 }
@@ -119,7 +121,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		return nil, err
 	}
 	protocol, err := openaiprotocol.NewChatCompletions(ctx,
-		openaiprotocol.ChatModelConfig{APIKey: config.APIKey, DefaultOptions: config.DefaultOptions, BaseURL: cmp.Or(config.BaseURL, BaseURLOpenAI), HTTPClient: config.HTTPClient},
+		config.protocol(),
 		openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens},
 	)
 	if err != nil {

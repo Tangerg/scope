@@ -21,6 +21,7 @@ type ChatCompletionsConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (c ChatCompletionsConfig) Validate() error {
@@ -38,7 +39,7 @@ func (c ChatCompletionsConfig) Validate() error {
 }
 
 func (c ChatCompletionsConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient}
+	return openai.ChatModelConfig{APIKey: c.APIKey, DefaultOptions: c.DefaultOptions, BaseURL: cmp.Or(c.BaseURL, BaseURL), HTTPClient: c.HTTPClient, MaxRetries: c.MaxRetries}
 }
 
 func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*corechat.StreamModel, error) {

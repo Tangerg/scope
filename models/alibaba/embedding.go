@@ -19,6 +19,7 @@ type EmbeddingModelConfig struct {
 	DefaultOptions embedding.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (e EmbeddingModelConfig) Validate() error {
@@ -35,6 +36,7 @@ func (e EmbeddingModelConfig) protocol() openai.EmbeddingModelConfig {
 		DefaultOptions: e.DefaultOptions,
 		BaseURL:        cmp.Or(e.BaseURL, BaseURLChina),
 		HTTPClient:     e.HTTPClient,
+		MaxRetries:     e.MaxRetries,
 	}
 }
 

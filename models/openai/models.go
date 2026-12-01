@@ -55,12 +55,13 @@ type EmbeddingModelConfig struct {
 	DefaultOptions embedding.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (e EmbeddingModelConfig) Validate() error { return e.protocol().Validate() }
 
 func (e EmbeddingModelConfig) protocol() openaiprotocol.EmbeddingModelConfig {
-	return openaiprotocol.EmbeddingModelConfig{Provider: Provider, APIKey: e.APIKey, DefaultOptions: e.DefaultOptions, BaseURL: e.BaseURL, HTTPClient: e.HTTPClient}
+	return openaiprotocol.EmbeddingModelConfig{Provider: Provider, APIKey: e.APIKey, DefaultOptions: e.DefaultOptions, BaseURL: e.BaseURL, HTTPClient: e.HTTPClient, MaxRetries: e.MaxRetries}
 }
 
 func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openaiprotocol.EmbeddingModel, error) {

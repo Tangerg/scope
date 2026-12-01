@@ -14,27 +14,33 @@ const EmbeddingRequestExtensionKey = Provider + openai.EmbeddingRequestExtension
 type EmbeddingModelConfig struct {
 	Config
 	DefaultOptions embedding.Options
+	MaxRetries     *int
 }
 
-func (e EmbeddingModelConfig) resolve() (endpointConfig, error) {
-	return e.resolveEndpoint(e.DefaultOptions.Validate)
+func (e EmbeddingModelConfig) protocol() (openai.EmbeddingModelConfig, error) {
+	endpoint, err := e.resolve()
+	if err != nil {
+		return openai.EmbeddingModelConfig{}, err
+	}
+	return openai.EmbeddingModelConfig{
+		Provider: Provider,
+		APIKey:   endpoint.apiKey, BaseURL: endpoint.baseURL, HTTPClient: endpoint.httpClient,
+		DefaultOptions: e.DefaultOptions, MaxRetries: e.MaxRetries,
+	}, nil
 }
 
 func (e EmbeddingModelConfig) Validate() error {
-	_, err := e.resolve()
-	return err
+	config, err := e.protocol()
+	if err != nil {
+		return err
+	}
+	return config.Validate()
 }
 
 func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*openai.EmbeddingModel, error) {
-	endpoint, err := config.resolve()
+	binding, err := config.protocol()
 	if err != nil {
 		return nil, err
 	}
-	return openai.NewEmbeddingModel(ctx, openai.EmbeddingModelConfig{
-		Provider:       Provider,
-		APIKey:         endpoint.apiKey,
-		DefaultOptions: config.DefaultOptions,
-		BaseURL:        endpoint.baseURL,
-		HTTPClient:     endpoint.httpClient,
-	})
+	return openai.NewEmbeddingModel(ctx, binding)
 }

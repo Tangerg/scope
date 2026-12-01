@@ -16,6 +16,7 @@ type ResponsesConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	MaxRetries     *int
 }
 
 func (r ResponsesConfig) Validate() error {
@@ -29,7 +30,7 @@ func (r ResponsesConfig) Validate() error {
 }
 
 func (r ResponsesConfig) protocol() openai.ChatModelConfig {
-	return openai.ChatModelConfig{APIKey: r.APIKey, DefaultOptions: r.DefaultOptions, BaseURL: cmp.Or(r.BaseURL, BaseURL), HTTPClient: r.HTTPClient}
+	return openai.ChatModelConfig{APIKey: r.APIKey, DefaultOptions: r.DefaultOptions, BaseURL: cmp.Or(r.BaseURL, BaseURL), HTTPClient: r.HTTPClient, MaxRetries: r.MaxRetries}
 }
 
 // Responses implements Perplexity's Agent API through its officially supported

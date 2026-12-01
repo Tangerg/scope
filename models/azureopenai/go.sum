@@ -4,8 +4,8 @@ github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqL
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0/go.mod h1:7Ut2Qw9vcwpLW5Q4MBy43uSxXS7tK2yjs94OJ6j5thE=
 github.com/Tangerg/scope/core v0.64.0 h1:iyXNOMqXn7YVVq2J7r94rvqJpk7Lk2uf0BxdlBHZj6A=
 github.com/Tangerg/scope/core v0.64.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
-github.com/Tangerg/scope/models/protocol/openai v0.64.0 h1:NSA+s1+Tg67D+RQ/Go8YBz/CBFOvXdLQ7E17aFUXDIE=
-github.com/Tangerg/scope/models/protocol/openai v0.64.0/go.mod h1:XJ6xV6L4zu/HV+1k6yXr1/CJL70MR4JkAG1pLWTK4xo=
+github.com/Tangerg/scope/models/protocol/openai v0.64.1-0.20261201134019-9d1b00eb3ad0 h1:x6rnNyfeVeLHRVFhBlhgV9ZjKyZ9idkI4m2mfbseXrQ=
+github.com/Tangerg/scope/models/protocol/openai v0.64.1-0.20261201134019-9d1b00eb3ad0/go.mod h1:XJ6xV6L4zu/HV+1k6yXr1/CJL70MR4JkAG1pLWTK4xo=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
