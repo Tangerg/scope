@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
@@ -16,6 +17,9 @@ type endpointOriginPolicy struct {
 }
 
 func newEndpointOriginPolicy(cardURL string, allowedRPCOrigins []string) (endpointOriginPolicy, error) {
+	if cardURL == "" {
+		return endpointOriginPolicy{}, ErrEmptyCardURL
+	}
 	cardOrigin, err := originFromURLString(cardURL)
 	if err != nil {
 		return endpointOriginPolicy{}, fmt.Errorf("%w: %w", ErrInvalidCardURL, err)
@@ -36,25 +40,36 @@ func newEndpointOriginPolicy(cardURL string, allowedRPCOrigins []string) (endpoi
 	return policy, nil
 }
 
-func (e endpointOriginPolicy) validateCard(card *sdka2a.AgentCard) error {
-	for i, iface := range card.SupportedInterfaces {
-		if iface == nil {
-			return fmt.Errorf("%w: supported interface %d is nil", ErrInvalidCard, i)
-		}
-		switch iface.ProtocolBinding {
-		case sdka2a.TransportProtocolJSONRPC, sdka2a.TransportProtocolHTTPJSON:
-		default:
-			continue
-		}
-		origin, err := originFromURLString(iface.URL)
-		if err != nil {
-			return fmt.Errorf("%w: supported interface %d URL: %w", ErrInvalidCard, i, err)
-		}
-		if !slices.Contains(e.rpcOrigins, origin) {
-			return fmt.Errorf("%w: supported interface %d", httpclient.ErrOriginNotAllowed, i)
+func (e endpointOriginPolicy) route(iface *sdka2a.AgentInterface) (*url.URL, error) {
+	if iface == nil {
+		return nil, ErrInvalidCard
+	}
+	switch iface.ProtocolBinding {
+	case sdka2a.TransportProtocolJSONRPC, sdka2a.TransportProtocolHTTPJSON:
+	default:
+		return nil, nil
+	}
+	u, err := url.Parse(iface.URL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCard, err)
+	}
+	if strings.ContainsRune(iface.URL, '#') {
+		return nil, ErrInvalidCard
+	}
+	origin, err := httpclient.NewOrigin(u)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCard, err)
+	}
+	if !slices.Contains(e.rpcOrigins, origin) {
+		return nil, httpclient.ErrOriginNotAllowed
+	}
+	if iface.ProtocolBinding == sdka2a.TransportProtocolHTTPJSON {
+		query, err := url.ParseQuery(u.RawQuery)
+		if err != nil || query.Has("historyLength") {
+			return nil, ErrInvalidRPCInterface
 		}
 	}
-	return nil
+	return u, nil
 }
 
 func originFromURLString(rawURL string) (httpclient.Origin, error) {

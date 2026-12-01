@@ -5,6 +5,9 @@
 // path advertised by its card, plus the well-known AgentCard endpoint. The Host
 // supplies and owns the task store, so task retention and eviction are its
 // responsibility rather than a hidden default.
+// Hosts managing protocol tasks directly use [Endpoint.Resolve] and
+// [Endpoint.Connect]. Persist the selected AgentInterface with each task and
+// reopen that binding for later reads and cancellation.
 // Discovery has independent time and decoded-body limits configured by
 // [Endpoint.CardTimeout] and [Endpoint.CardMaxBytes]; neither limits RPC work.
 // A served handler bounds each RPC request body by

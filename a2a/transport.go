@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
@@ -73,23 +74,26 @@ const (
 	defaultCardMaxBytes int64 = 1 << 20
 )
 
-func dial(ctx context.Context, endpoint Endpoint) (*a2aclient.Client, *sdka2a.AgentCard, error) {
-	if endpoint.CardURL == "" {
-		return nil, nil, ErrEmptyCardURL
-	}
-	if endpoint.CardTimeout < 0 {
-		return nil, nil, ErrInvalidCardTimeout
-	}
-	if endpoint.CardMaxBytes < 0 {
-		return nil, nil, ErrInvalidCardMaxBytes
-	}
+// Resolve fetches the card on its configured origin with the card timeout and
+// decoded-body limit. Its advertised RPC interfaces still require admission.
+func (endpoint Endpoint) Resolve(ctx context.Context) (*sdka2a.AgentCard, error) {
 	policy, err := newEndpointOriginPolicy(endpoint.CardURL, endpoint.AllowedRPCOrigins)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	return endpoint.resolve(ctx, policy)
+}
+
+func (endpoint Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sdka2a.AgentCard, error) {
+	if endpoint.CardTimeout < 0 {
+		return nil, ErrInvalidCardTimeout
+	}
+	if endpoint.CardMaxBytes < 0 {
+		return nil, ErrInvalidCardMaxBytes
 	}
 	cardClient, err := httpclient.Restrict(endpoint.HTTPClient, policy.cardOrigins)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cardMaxBytes := endpoint.CardMaxBytes
 	if cardMaxBytes == 0 {
@@ -106,33 +110,104 @@ func dial(ctx context.Context, endpoint Endpoint) (*a2aclient.Client, *sdka2a.Ag
 	resolver := agentcard.NewResolver(cardClient)
 	card, err := resolver.Resolve(resolveCtx, endpoint.CardURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("a2a: resolve agent card at %q: %w", endpoint.CardURL, err)
+		return nil, fmt.Errorf("a2a: resolve agent card: %w", err)
 	}
 	if card == nil {
-		return nil, nil, ErrNilCard
+		return nil, ErrNilCard
 	}
-	if validateCardErr := policy.validateCard(card); validateCardErr != nil {
-		return nil, nil, validateCardErr
-	}
-	if exchangeErr := (textProjection{}).requireTextExchange(card); exchangeErr != nil {
-		return nil, nil, exchangeErr
-	}
+	return card, nil
+}
 
-	rpcClient, err := httpclient.Restrict(endpoint.HTTPClient, policy.rpcOrigins)
+// Connect selects from the offered interfaces and returns the exact binding
+// (including tenant, transport version and URL) to persist with a task. Pass
+// only that binding to reconnect without consulting a changed AgentCard.
+// RPC redirects cannot replace a task's admitted endpoint.
+func (endpoint Endpoint) Connect(ctx context.Context, offered ...*sdka2a.AgentInterface) (*a2aclient.Client, sdka2a.AgentInterface, error) {
+	policy, err := newEndpointOriginPolicy(endpoint.CardURL, endpoint.AllowedRPCOrigins)
+	if err != nil {
+		return nil, sdka2a.AgentInterface{}, err
+	}
+	return endpoint.open(ctx, policy, offered, nil)
+}
+
+func dial(ctx context.Context, endpoint Endpoint) (*a2aclient.Client, *sdka2a.AgentCard, error) {
+	policy, err := newEndpointOriginPolicy(endpoint.CardURL, endpoint.AllowedRPCOrigins)
 	if err != nil {
 		return nil, nil, err
 	}
-	client, err := a2aclient.NewFromCard(ctx, card,
-		// The selected AgentInterface owns the remote tenant. A host context's
-		// tenant belongs to another boundary and must not retarget this binding.
-		a2aclient.WithConfig(a2aclient.Config{DisableTenantPropagation: true, AcceptedOutputModes: []string{MediaTypePlainText}}),
-		a2aclient.WithJSONRPCTransport(rpcClient),
-		a2aclient.WithRESTTransport(rpcClient),
-	)
+	card, err := endpoint.resolve(ctx, policy)
 	if err != nil {
-		return nil, nil, fmt.Errorf("a2a: open client for agent %q: %w", card.Name, err)
+		return nil, nil, err
 	}
-	return client, card, nil
+	client, _, err := endpoint.open(ctx, policy, card.SupportedInterfaces, card)
+	return client, card, err
+}
+
+func (endpoint Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered []*sdka2a.AgentInterface, card *sdka2a.AgentCard) (*a2aclient.Client, sdka2a.AgentInterface, error) {
+	var selected sdka2a.AgentInterface
+	var admitted []*sdka2a.AgentInterface
+	routes := make(map[*sdka2a.AgentInterface]*url.URL)
+	for _, iface := range offered {
+		route, err := policy.route(iface)
+		if err != nil && card != nil {
+			return nil, selected, err
+		}
+		if route != nil {
+			admitted = append(admitted, iface)
+			routes[iface] = route
+		}
+	}
+	if card != nil {
+		if err := (textProjection{}).requireTextExchange(card); err != nil {
+			return nil, selected, err
+		}
+	}
+	if len(admitted) == 0 {
+		return nil, selected, ErrInvalidRPCInterface
+	}
+	rpc, err := httpclient.Restrict(endpoint.HTTPClient, policy.rpcOrigins)
+	if err != nil {
+		return nil, selected, err
+	}
+	config := a2aclient.Config{DisableTenantPropagation: true}
+	if card == nil {
+		rpc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	} else {
+		config.AcceptedOutputModes = []string{MediaTypePlainText}
+	}
+	var gateway gatewayQuery
+	factory := a2aclient.TransportFactoryFn(func(_ context.Context, _ *sdka2a.AgentCard, iface *sdka2a.AgentInterface) (a2aclient.Transport, error) {
+		selected = *iface
+		if iface.ProtocolBinding == sdka2a.TransportProtocolJSONRPC {
+			return a2aclient.NewJSONRPCTransport(iface.URL, rpc), nil
+		}
+		route := routes[iface]
+		gateway.params = route.Query()
+		return a2aclient.NewRESTTransport(route, rpc), nil
+	})
+	options := []a2aclient.FactoryOption{
+		a2aclient.WithDefaultsDisabled(), a2aclient.WithConfig(config),
+		a2aclient.WithTransport(sdka2a.TransportProtocolJSONRPC, factory),
+		a2aclient.WithTransport(sdka2a.TransportProtocolHTTPJSON, factory),
+		a2aclient.WithCallInterceptors(&gateway),
+	}
+	var client *a2aclient.Client
+	if card == nil {
+		client, err = a2aclient.NewFromEndpoints(ctx, admitted, options...)
+	} else {
+		client, err = a2aclient.NewFromCard(ctx, card, options...)
+	}
+	return client, selected, err
+}
+
+type gatewayQuery struct {
+	a2aclient.PassthroughInterceptor
+	params url.Values
+}
+
+func (g *gatewayQuery) Before(ctx context.Context, _ *a2aclient.Request) (context.Context, any, error) {
+	// The REST transport replaces the base query with the operation's query.
+	return a2aclient.AttachHTTPQueryParams(ctx, g.params), nil, nil
 }
 
 type cardRoundTripper struct {

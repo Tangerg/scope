@@ -96,9 +96,8 @@ func TestOriginPolicyPreservesConfigurationErrorCauses(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return policy.validateCard(&sdka2a.AgentCard{SupportedInterfaces: []*sdka2a.AgentInterface{
-					sdka2a.NewAgentInterface("https://%zz", sdka2a.TransportProtocolJSONRPC),
-				}})
+				_, err = policy.route(sdka2a.NewAgentInterface("https://%zz", sdka2a.TransportProtocolJSONRPC))
+				return err
 			},
 			want: ErrInvalidCard,
 		},
