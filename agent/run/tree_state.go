@@ -358,7 +358,7 @@ func (t *treeState) terminate(control ControlRequested) {
 		}
 		cause := control.Kind.terminationCause(origin)
 		if member.terminal.accepts(cause) {
-			member.terminate(Termination{cause: cause, reason: control.Reason})
+			member.terminate(Termination{cause: cause, reason: control.Reason, correlationID: control.CorrelationID})
 		}
 	}
 }

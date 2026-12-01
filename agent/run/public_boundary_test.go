@@ -771,7 +771,9 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 		}{
 			{"pause", func(ctx context.Context) error { return handle.Pause(ctx, "caller pause") }},
 			{"resume", handle.Resume},
-			{"cancel", func(ctx context.Context) error { return handle.Cancel(ctx, "caller cancel") }},
+			{"cancel", func(ctx context.Context) error {
+				return handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "caller cancel"})
+			}},
 			{"kill", func(ctx context.Context) error { return handle.Kill(ctx, "caller kill") }},
 			{"answer", func(ctx context.Context) error { return handle.Answer(ctx, kernelWait().Key, 42) }},
 			{"resolve", func(ctx context.Context) error { return handle.ResolveUnknownEffect(ctx, effect, outcome) }},

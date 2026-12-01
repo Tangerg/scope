@@ -78,7 +78,7 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 					t.Fatal(err)
 				}
 				<-gate.entered
-				if cancellationErr := process.Cancel(t.Context(), "stop workflow computation"); cancellationErr != nil {
+				if cancellationErr := process.Cancel(t.Context(), run.Cancellation{Target: process.ID(), Reason: "stop workflow computation"}); cancellationErr != nil {
 					t.Fatal(cancellationErr)
 				}
 				close(gate.release)

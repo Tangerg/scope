@@ -86,7 +86,7 @@ func TestExitEndsTheSpanOfAnEffectThatStayedUnknown(t *testing.T) {
 			break
 		}
 	}
-	if err := handle.Cancel(t.Context(), "stop with the outcome unknown"); err != nil {
+	if err := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "stop with the outcome unknown"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(t.Context()); err != nil {

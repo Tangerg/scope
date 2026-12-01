@@ -504,7 +504,7 @@ func TestPlanningInvalidExecutorResultRemainsUnknown(t *testing.T) {
 	if err := handle.ReplayUnknownEffect(ctx, unknown); !errors.Is(err, run.ErrEffectReplayForbidden) {
 		t.Fatalf("invalid action outcome was implicitly replayable: %v", err)
 	}
-	if err := handle.Cancel(ctx, "stop with the action outcome unknown"); err != nil {
+	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "stop with the action outcome unknown"}); err != nil {
 		t.Fatal(err)
 	}
 	if result := planningValue(handle.Await(ctx)); result.Termination().Status() != run.StatusCanceled {

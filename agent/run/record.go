@@ -206,10 +206,13 @@ func (c ControlKind) Valid() bool {
 	}
 }
 
-// admitsReason is the one reason rule. Host commands apply it at the Handle
+// admits validates the host-controlled payload. Host commands apply it at the Handle
 // boundary and record validation applies it again: Resume carries no reason,
 // and every other control carries a termination reason.
-func (c ControlKind) admitsReason(reason string) bool {
+func (c ControlKind) admits(reason, correlationID string) bool {
+	if correlationID != "" && (c != ControlCancel || !validIdentity(correlationID)) {
+		return false
+	}
 	if c == ControlResume {
 		return reason == ""
 	}
@@ -246,11 +249,12 @@ func (c ControlOrigin) Valid() bool {
 }
 
 type ControlRequested struct {
-	Process ProcessID     `json:"process"`
-	Kind    ControlKind   `json:"kind"`
-	Origin  ControlOrigin `json:"origin"`
-	Reason  string        `json:"reason"`
-	At      time.Time     `json:"at"`
+	Process       ProcessID     `json:"process"`
+	Kind          ControlKind   `json:"kind"`
+	Origin        ControlOrigin `json:"origin"`
+	Reason        string        `json:"reason"`
+	At            time.Time     `json:"at"`
+	CorrelationID string        `json:"correlationId,omitempty"`
 }
 
 func (ControlRequested) recordKind() RecordKind { return RecordKindControlRequested }
@@ -262,7 +266,7 @@ func (c ControlRequested) valid() bool {
 	if c.Origin == ControlOriginParent && (c.Process.Depth() == 0 || c.Kind != ControlCancel && c.Kind != ControlDeadline) {
 		return false
 	}
-	return c.Kind.admitsReason(c.Reason)
+	return c.Kind.admits(c.Reason, c.CorrelationID)
 }
 
 func validateRecord(record Record) error {

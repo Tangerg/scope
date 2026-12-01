@@ -137,7 +137,7 @@ func TestRecoveredCancellationExitsWithItsEffectStillUnknown(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if cancelErr := handle.Cancel(ctx, "user canceled"); !errors.Is(cancelErr, cause) {
+	if cancelErr := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "user canceled"}); !errors.Is(cancelErr, cause) {
 		t.Fatalf("Cancel = %v, want the lost acknowledgement", cancelErr)
 	}
 	if closeErr := original.Close(ctx); closeErr != nil {
@@ -242,7 +242,7 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 			break
 		}
 	}
-	if cancelErr := handle.Cancel(ctx, "stop with the outcome unknown"); cancelErr != nil {
+	if cancelErr := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "stop with the outcome unknown"}); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}
 	if _, awaitErr := handle.Await(ctx); awaitErr != nil {
@@ -257,7 +257,7 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, command := range map[string]func() error{
-		"cancel":  func() error { return handle.Cancel(ctx, "again") },
+		"cancel":  func() error { return handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "again"}) },
 		"kill":    func() error { return handle.Kill(ctx, "again") },
 		"pause":   func() error { return handle.Pause(ctx, "again") },
 		"resolve": func() error { return handle.ResolveUnknownEffect(ctx, effect, succeeded) },
@@ -268,7 +268,7 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 		}
 	}
 	// Argument errors are decided at the Handle, before process state.
-	if err := handle.Cancel(ctx, " untrimmed "); !errors.Is(err, run.ErrInvalidProcessControl) {
+	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: " untrimmed "}); !errors.Is(err, run.ErrInvalidProcessControl) {
 		t.Errorf("invalid reason after Exit = %v, want ErrInvalidProcessControl", err)
 	}
 }

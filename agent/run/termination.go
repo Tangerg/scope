@@ -70,10 +70,11 @@ func (t TerminationCause) status() Status {
 // the remaining control causes own their reason. Status is always derived
 // from the cause.
 type Termination struct {
-	cause   TerminationCause
-	reason  string
-	failure Failure
-	output  Payload
+	correlationID string
+	cause         TerminationCause
+	reason        string
+	failure       Failure
+	output        Payload
 }
 
 // ValidTerminationReason reports whether reason can explain why a Process
@@ -110,6 +111,9 @@ func (t Termination) Reason() string {
 	return t.reason
 }
 
+// CorrelationID identifies the cancellation that determined the outcome, when supplied.
+func (t Termination) CorrelationID() string { return t.correlationID }
+
 // Output returns the final semantic result only for StatusCompleted. A
 // present JSON null is a completed output.
 func (t Termination) Output() (Payload, bool) { return t.output, t.output.Valid() }
@@ -123,6 +127,9 @@ func (t Termination) Failure() (Failure, bool) {
 func (t Termination) Valid() bool { return t.Status().Terminal() }
 
 func (t Termination) wellFormed() bool {
+	if t.correlationID != "" && (!validIdentity(t.correlationID) || t.Status() != StatusCanceled) {
+		return false
+	}
 	if !t.Status().Terminal() {
 		return false
 	}
@@ -145,9 +152,10 @@ func (t Termination) MarshalJSON() ([]byte, error) {
 		return nil, errInvalidTermination
 	}
 	wire := terminationWire{
-		Cause:  t.cause,
-		Reason: t.reason,
-		Output: t.output,
+		CorrelationID: t.correlationID,
+		Cause:         t.cause,
+		Reason:        t.reason,
+		Output:        t.output,
 	}
 	if t.failure.Valid() {
 		wire.Failure = &t.failure
@@ -164,7 +172,7 @@ func (t *Termination) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("%w: decode: %w", errInvalidTermination, err)
 	}
 	value := Termination{
-		cause: wire.Cause, reason: wire.Reason, output: wire.Output,
+		cause: wire.Cause, reason: wire.Reason, correlationID: wire.CorrelationID, output: wire.Output,
 	}
 	if wire.Failure != nil {
 		value.failure = *wire.Failure
@@ -177,16 +185,17 @@ func (t *Termination) UnmarshalJSON(data []byte) error {
 }
 
 type terminationWire struct {
-	Cause   TerminationCause `json:"cause,omitzero"`
-	Reason  string           `json:"reason,omitempty"`
-	Failure *Failure         `json:"failure,omitzero"`
-	Output  Payload          `json:"output,omitzero"`
+	CorrelationID string           `json:"correlationId,omitempty"`
+	Cause         TerminationCause `json:"cause,omitzero"`
+	Reason        string           `json:"reason,omitempty"`
+	Failure       *Failure         `json:"failure,omitzero"`
+	Output        Payload          `json:"output,omitzero"`
 }
 
 func (Termination) JSONSchemaModel() any { return terminationWire{} }
 
 func (t Termination) equal(other Termination) bool {
-	return t.Cause() == other.Cause() && t.reason == other.reason && t.failure == other.failure && t.output.Equal(other.output)
+	return t.Cause() == other.Cause() && t.reason == other.reason && t.correlationID == other.correlationID && t.failure == other.failure && t.output.Equal(other.output)
 }
 
 func (t Termination) accepts(cause TerminationCause) bool {

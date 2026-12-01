@@ -152,7 +152,7 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 		return result, err
 	}
 	if !resolved {
-		if cancelErr := restored.Cancel(ctx, reason); cancelErr != nil {
+		if cancelErr := restored.Cancel(ctx, agentrun.Cancellation{Target: restored.ID(), Reason: reason}); cancelErr != nil {
 			return result, cancelErr
 		}
 	}

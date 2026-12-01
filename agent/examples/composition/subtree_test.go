@@ -93,7 +93,7 @@ func TestCanceledCompositionExitsWithItsUnknownDescendantRecorded(t *testing.T) 
 	program, _ := unknownComposition(t, runtime, &calls)
 	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))
 	pending := awaitUnknown(t, handle)
-	if err := handle.Cancel(t.Context(), "request withdrawn"); err != nil {
+	if err := handle.Cancel(t.Context(), agentrun.Cancellation{Target: handle.ID(), Reason: "request withdrawn"}); err != nil {
 		t.Fatal(err)
 	}
 	result := compositionValue(handle.Await(t.Context()))

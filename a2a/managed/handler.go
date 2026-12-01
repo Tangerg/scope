@@ -242,7 +242,7 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 	if !ok || !local.Writes(head) {
 		return nil, sdk.ErrTaskNotCancelable
 	}
-	if err = local.Cancel(ctx, cancellationReason); err != nil {
+	if err = local.Cancel(ctx, run.Cancellation{Target: local.ID(), Reason: cancellationReason}); err != nil {
 		if errors.Is(err, run.ErrProcessFinished) || errors.Is(err, run.ErrEpochConflict) {
 			return nil, sdk.ErrTaskNotCancelable
 		}

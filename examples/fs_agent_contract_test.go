@@ -78,7 +78,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 					settled, ok := record.(run.EffectSettled)
 					return ok && settled.Outcome.Status() == run.SettlementStatusUnknown
 				}).Record.(run.EffectSettled)
-				if err := process.Cancel(ctx, "stop with the edit outcome unknown"); err != nil {
+				if err := process.Cancel(ctx, run.Cancellation{Target: process.ID(), Reason: "stop with the edit outcome unknown"}); err != nil {
 					t.Fatal(err)
 				}
 				contractValue(process.Await(ctx))

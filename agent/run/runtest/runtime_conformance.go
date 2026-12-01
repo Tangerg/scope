@@ -259,7 +259,7 @@ func checkUnresolvedCancellation(t *testing.T, store run.Store) {
 		t.Fatal(err)
 	}
 	waitForUnknownSettlement(t, handle)
-	if cancelErr := handle.Cancel(t.Context(), "stop with the external outcome unknown"); cancelErr != nil {
+	if cancelErr := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "stop with the external outcome unknown"}); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}
 	result, err := handle.Await(t.Context())

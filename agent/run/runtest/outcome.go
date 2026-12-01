@@ -22,7 +22,7 @@ func Observe(ctx context.Context, runtime *run.Runtime, program run.Program[run.
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), conformanceTimeout)
 	defer cancel()
-	cancelErr := handle.Cancel(cleanup, "conformance caller canceled")
+	cancelErr := handle.Cancel(cleanup, run.Cancellation{Target: handle.ID(), Reason: "conformance caller canceled"})
 	result, cleanupErr := handle.Await(cleanup)
 	if cleanupErr != nil {
 		return run.Result[run.Payload]{}, errors.Join(awaitErr, cancelErr, cleanupErr)

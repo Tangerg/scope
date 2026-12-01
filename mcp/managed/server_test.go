@@ -384,7 +384,7 @@ func TestOldMCPWriterDoesNotRepublishReplacedWait(t *testing.T) {
 		clean, stop := context.WithTimeout(context.Background(), time.Second)
 		defer stop()
 		if old, ok := s.runtime.Process(before.Root); ok {
-			_ = old.Cancel(clean, "finish superseded activation")
+			_ = old.Cancel(clean, run.Cancellation{Target: old.ID(), Reason: "finish superseded activation"})
 			_, _ = old.Await(clean)
 		}
 	})

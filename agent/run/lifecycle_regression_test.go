@@ -31,7 +31,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := handle.Cancel(ctx, "user canceled"); err != nil {
+	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "user canceled"}); err != nil {
 		t.Fatal(err)
 	}
 	view := controlValue(runtime.Inspect(ctx, handle.ID()))

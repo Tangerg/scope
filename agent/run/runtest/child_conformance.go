@@ -42,7 +42,7 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 	case <-ctx.Done():
 		t.Fatal("child admission was not called")
 	}
-	if cancelErr := handle.Cancel(ctx, "stop the child admission"); cancelErr != nil {
+	if cancelErr := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "stop the child admission"}); cancelErr != nil {
 		t.Fatal(cancelErr)
 	}
 	result, err := handle.Await(ctx)
@@ -203,6 +203,7 @@ type childScenario struct {
 	Depth     int
 	Duplicate bool
 	Reuse     bool
+	Wait      bool
 }
 
 func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run.Runtime, run.Program[run.Payload, run.Payload]) {
@@ -219,7 +220,11 @@ func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run
 			t.Error(closeErr)
 		}
 	})
-	leaf := newRecoveryDefinition(t, recoveryComplete)
+	mode := recoveryComplete
+	if scenario.Wait {
+		mode = recoveryWait
+	}
+	leaf := newRecoveryDefinition(t, mode)
 	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: leaf, Revision: "one", Configuration: leaf.mode})
 	if err != nil {
 		t.Fatal(err)

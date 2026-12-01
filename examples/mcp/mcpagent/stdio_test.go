@@ -50,7 +50,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		program := peerProgram(t, ctx, runtime.Compiler(), peer, true, expertWaitQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
-		if err := root.Cancel(ctx, "stop the external search"); err != nil {
+		if err := root.Cancel(ctx, agentrun.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
 			t.Fatal(err)
 		}
 		peer.await(t, ctx, expertCanceled)
@@ -100,7 +100,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if status := reconnected.status(t, ctx); status.Calls != 0 {
 			t.Fatalf("recovery replayed an uncertain call: %+v", status)
 		}
-		if cancelErr := restored.Cancel(ctx, "leave the remote outcome unresolved"); cancelErr != nil {
+		if cancelErr := restored.Cancel(ctx, agentrun.Cancellation{Target: restored.ID(), Reason: "leave the remote outcome unresolved"}); cancelErr != nil {
 			t.Fatal(cancelErr)
 		}
 		if _, awaitErr := restored.Await(ctx); awaitErr != nil {

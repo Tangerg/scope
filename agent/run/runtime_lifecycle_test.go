@@ -342,7 +342,7 @@ func TestConcurrentDuplicateStartSharesOneAdmissionAndEpoch(t *testing.T) {
 	if admissions.Load() != 1 || starts != 1 || activations != 1 {
 		t.Fatalf("duplicate durable facts: admissions=%d starts=%d epochs=%d", admissions.Load(), starts, activations)
 	}
-	if err := first.Cancel(ctx, "test finished"); err != nil {
+	if err := first.Cancel(ctx, Cancellation{Target: first.ID(), Reason: "test finished"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.Await(ctx); err != nil {
@@ -442,7 +442,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed answer after Reaped=%v", err)
 	}
-	if err := handle.Cancel(ctx, "test finished"); err != nil {
+	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "test finished"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
@@ -832,7 +832,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 			})
 		}
 	}
-	if err := owned.Cancel(ctx, "test finished"); err != nil {
+	if err := owned.Cancel(ctx, Cancellation{Target: owned.ID(), Reason: "test finished"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := owned.Await(ctx); err != nil {
@@ -987,7 +987,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := handle.Cancel(ctx, "stop during replay"); err != nil {
+	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop during replay"}); err != nil {
 		t.Fatal(err)
 	}
 	process, found := controlValue(handle.Inspect(ctx)).Process(handle.ID())

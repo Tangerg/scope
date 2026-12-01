@@ -159,7 +159,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 					t.Fatal(err)
 				}
 				if outcome == StatusCanceled {
-					if err := handle.Cancel(ctx, "cancel while checkpoint drains"); err != nil {
+					if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "cancel while checkpoint drains"}); err != nil {
 						t.Fatal(err)
 					}
 				} else {

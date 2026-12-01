@@ -136,26 +136,38 @@ func answerSignal(wait WaitKey, payload Payload) Signal {
 }
 
 func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
-	return h.control(ctx, ControlPause, reason)
+	return h.control(ctx, h.id, controlCommand{kind: ControlPause, reason: reason})
 }
 
 func (h *Handle[O]) Resume(ctx context.Context) error {
-	return h.control(ctx, ControlResume, "")
+	return h.control(ctx, h.id, controlCommand{kind: ControlResume})
 }
 
-func (h *Handle[O]) Cancel(ctx context.Context, reason string) error {
-	return h.control(ctx, ControlCancel, reason)
+// Cancellation identifies a process in the handle's subtree. The optional
+// CorrelationID is a host identity token carried through the durable outcome.
+type Cancellation struct {
+	Target        ProcessID
+	Reason        string
+	CorrelationID string
+}
+
+// Cancel resolves the target on the tree command queue after earlier commits.
+func (h *Handle[O]) Cancel(ctx context.Context, request Cancellation) error {
+	return h.control(ctx, request.Target, controlCommand{kind: ControlCancel, reason: request.Reason, correlationID: request.CorrelationID})
 }
 
 func (h *Handle[O]) Kill(ctx context.Context, reason string) error {
-	return h.control(ctx, ControlKill, reason)
+	return h.control(ctx, h.id, controlCommand{kind: ControlKill, reason: reason})
 }
 
-func (h *Handle[O]) control(ctx context.Context, kind ControlKind, reason string) error {
-	if !kind.admitsReason(reason) {
-		return fmt.Errorf("%w: invalid %s reason", ErrInvalidProcessControl, kind)
+func (h *Handle[O]) control(ctx context.Context, target ProcessID, command controlCommand) error {
+	if !h.id.Contains(target) {
+		return fmt.Errorf("%w: target %q is outside process %q", ErrInvalidProcessControl, target, h.id)
 	}
-	_, err := h.request(ctx, h.id, controlCommand{kind: kind, reason: reason})
+	if !command.kind.admits(command.reason, command.correlationID) {
+		return fmt.Errorf("%w: invalid %s control", ErrInvalidProcessControl, command.kind)
+	}
+	_, err := h.request(ctx, target, command)
 	return err
 }
 
@@ -439,8 +451,9 @@ func (s signalCommand) records(t *treeRuntime, p *processState) ([]Record, error
 }
 
 type controlCommand struct {
-	kind   ControlKind
-	reason string
+	kind          ControlKind
+	reason        string
+	correlationID string
 }
 
 func (controlCommand) command() {}
@@ -449,7 +462,7 @@ func (c controlCommand) records(_ *treeRuntime, p *processState) ([]Record, erro
 	if err := p.admitControl(c.kind); err != nil {
 		return nil, err
 	}
-	return []Record{ControlRequested{Origin: ControlOriginHost, Process: p.started.Process, Kind: c.kind, Reason: c.reason, At: recordedNow()}}, nil
+	return []Record{ControlRequested{Origin: ControlOriginHost, Process: p.started.Process, Kind: c.kind, Reason: c.reason, CorrelationID: c.correlationID, At: recordedNow()}}, nil
 }
 
 type resolveCommand struct {

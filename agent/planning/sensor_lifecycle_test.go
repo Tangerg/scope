@@ -124,7 +124,7 @@ func TestPlanningSensorBusinessCancellationDrains(t *testing.T) {
 	program := require(planning.Compile[string](runtime.Compiler(), baseConfig(goal, sensor)))
 	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "observe"}))
 	<-entered
-	if err := handle.Cancel(ctx, "cancel the planning process"); err != nil {
+	if err := handle.Cancel(ctx, run.Cancellation{Target: handle.ID(), Reason: "cancel the planning process"}); err != nil {
 		t.Fatal(err)
 	}
 	result := require(handle.Await(ctx))

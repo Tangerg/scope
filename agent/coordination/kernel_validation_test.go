@@ -149,7 +149,7 @@ func TestTimerProtocolRejectionAndCancellationAreDefinite(t *testing.T) {
 		program := require(Compile[time.Time, time.Time](runtime.Compiler(), Config{Name: "test.cancel_timer", Description: "Cancel an owned timer.", Policy: Deadline{}}))
 		handle := require(runtime.Start(t.Context(), program, run.StartRequest[time.Time]{ID: run.StartID{Scope: "timer", Key: "cancel"}, Input: now.Add(time.Hour)}))
 		synctest.Wait()
-		if err := handle.Cancel(t.Context(), "cancel before deadline"); err != nil {
+		if err := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "cancel before deadline"}); err != nil {
 			t.Fatal(err)
 		}
 		result := require(handle.Await(t.Context()))
