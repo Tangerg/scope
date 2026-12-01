@@ -30,7 +30,7 @@ func TestTaskReconnectUsesThePreviouslyAdmittedInterface(t *testing.T) {
 			t.Error("reconnecting a task rediscovered its card")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(sdk.AgentCard{Name: "rotating-agent", SupportedInterfaces: []*sdk.AgentInterface{original}}); err != nil {
+		if err := jsonv2.MarshalWrite(w, sdk.AgentCard{Name: "rotating-agent", SupportedInterfaces: []*sdk.AgentInterface{original}}); err != nil {
 			t.Error(err)
 		}
 	})
