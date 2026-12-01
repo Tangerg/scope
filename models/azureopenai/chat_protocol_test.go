@@ -42,3 +42,21 @@ func TestChatUsesAzureOpenAIV1Protocol(t *testing.T) {
 		t.Fatalf("Call: %v", err)
 	}
 }
+
+func TestRetryBudgetIsAdmittedByBothAzureBindings(t *testing.T) {
+	endpoint := azureopenai.Config{APIKey: "test-key", BaseURL: "https://resource.openai.azure.com/openai/v1/"}
+	for _, retries := range []int{-1, 0} {
+		chat := azureopenai.ChatCompletionsConfig{Config: endpoint, MaxRetries: &retries}
+		embedding := azureopenai.EmbeddingModelConfig{Config: endpoint, MaxRetries: &retries}
+		_, chatErr := azureopenai.NewChatCompletions(t.Context(), chat)
+		_, embeddingErr := azureopenai.NewEmbeddingModel(t.Context(), embedding)
+		for name, err := range map[string]error{
+			"chat validation": chat.Validate(), "chat construction": chatErr,
+			"embedding validation": embedding.Validate(), "embedding construction": embeddingErr,
+		} {
+			if (err != nil) != (retries < 0) {
+				t.Errorf("%s with retry budget %d: %v", name, retries, err)
+			}
+		}
+	}
+}

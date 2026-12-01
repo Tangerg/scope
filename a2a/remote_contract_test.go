@@ -5,10 +5,12 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
@@ -16,6 +18,54 @@ import (
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/core/tool"
 )
+
+func TestTaskReconnectUsesThePreviouslyAdmittedInterface(t *testing.T) {
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	original := sdk.NewAgentInterface(server.URL+"/original?route=blue", sdk.TransportProtocolHTTPJSON)
+	var discoveries atomic.Int32
+	mux.HandleFunc("GET /card", func(w http.ResponseWriter, _ *http.Request) {
+		if discoveries.Add(1) != 1 {
+			t.Error("reconnecting a task rediscovered its card")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(sdk.AgentCard{Name: "rotating-agent", SupportedInterfaces: []*sdk.AgentInterface{original}}); err != nil {
+			t.Error(err)
+		}
+	})
+	mux.HandleFunc("GET /original/tasks/task-1", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("route") != "blue" || r.URL.Query().Get("historyLength") != "0" {
+			t.Errorf("original task query = %v", r.URL.Query())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"task-1","contextId":"context-1","status":{"state":"TASK_STATE_COMPLETED"}}`)
+	})
+	endpoint := a2a.Endpoint{CardURL: server.URL + "/card", HTTPClient: server.Client()}
+	card, err := endpoint.Resolve(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, selected, err := endpoint.Connect(t.Context(), card.SupportedInterfaces...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.Destroy(); err != nil {
+		t.Fatal(err)
+	}
+	if selected != *original {
+		t.Fatalf("selected interface = %+v, want %+v", selected, *original)
+	}
+	reopened, _, err := endpoint.Connect(t.Context(), &selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Destroy() }()
+	task, err := reopened.GetTask(t.Context(), &sdk.GetTaskRequest{ID: "task-1", HistoryLength: new(0)})
+	if err != nil || task.ID != "task-1" || discoveries.Load() != 1 {
+		t.Fatalf("reopened task = %+v, discoveries = %d, err = %v", task, discoveries.Load(), err)
+	}
+}
 
 func TestRemoteTextDiscoveryRejectsIncompatibleCard(t *testing.T) {
 	var endpoint string
