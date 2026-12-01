@@ -50,7 +50,7 @@ func TestTaskReconnectUsesThePreviouslyAdmittedInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := opened.Destroy(); err != nil {
+	if err = opened.Destroy(); err != nil {
 		t.Fatal(err)
 	}
 	if selected != *original {
