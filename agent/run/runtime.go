@@ -604,17 +604,27 @@ func (r *Runtime) committed(ctx context.Context, root ProcessID) (*treeState, er
 // History reads the complete log of root's tree, for projections that need
 // facts a checkpoint no longer carries, such as settled tool rounds.
 func (r *Runtime) History(ctx context.Context, root ProcessID) (Log, error) {
+	return r.history(ctx, root, 0)
+}
+
+func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN) (Log, error) {
 	if r == nil {
 		return Log{}, ErrInvalidConfig
 	}
-	entries, err := r.read(ctx, root, 0)
+	history := Log{Root: root}
+	err := r.scan(ctx, root, 0, func(entry Entry) bool {
+		history.Entries = append(history.Entries, entry)
+		return through == 0 || entry.LSN < through
+	})
 	if err != nil {
 		return Log{}, err
 	}
-	if len(entries) == 0 {
+	if len(history.Entries) == 0 {
 		return Log{}, ErrTreeNotFound
 	}
-	history := Log{Root: root, Entries: entries}
+	if through != 0 && history.Head() != through {
+		return Log{}, ErrInvalidLog
+	}
 	return history, history.Validate()
 }
 

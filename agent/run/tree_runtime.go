@@ -806,6 +806,8 @@ func (t *treeRuntime) command(request treeCommand) {
 		return
 	}
 	switch operation := request.operation.(type) {
+	case quiesceCommand:
+		t.quiesce(request, operation)
 	case replayCommand:
 		t.replay(request, p, operation.id)
 	case recordingCommand:
@@ -817,6 +819,33 @@ func (t *treeRuntime) command(request treeCommand) {
 	default:
 		request.reply <- commandResponse{err: ErrInvalidProcessControl}
 	}
+}
+
+func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
+	if err := request.ctx.Err(); err != nil {
+		request.reply <- commandResponse{err: err}
+		return
+	}
+	if operation.head != t.state.head || !t.idle() || len(t.queue) != 0 {
+		request.reply <- commandResponse{}
+		return
+	}
+	pause := controlCommand{kind: ControlPause, reason: operation.reason}
+	var records []Record
+	for _, id := range t.state.ordered() {
+		p := t.state.processes[id]
+		if p.paused || p.terminal.Valid() || p.exited != nil {
+			continue
+		}
+		member, err := pause.records(t, p)
+		if err != nil {
+			request.reply <- commandResponse{err: err}
+			return
+		}
+		records = append(records, member...)
+	}
+	err := t.commitRequested(request, records)
+	request.reply <- commandResponse{head: t.state.head, err: err}
 }
 
 // commitRequested appends a Handle's records. Only a request over its resource

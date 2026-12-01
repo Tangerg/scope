@@ -139,6 +139,22 @@ func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 	return h.control(ctx, h.id, controlCommand{kind: ControlPause, reason: reason})
 }
 
+// TryQuiesce pauses every live member in one commit and returns history up
+// to that cut. It returns false without changing the tree if the observed
+// head moved or a step, child start or external dispatch can still advance it.
+// Unknown effects remain unknown and need no synthetic settlement.
+func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
+	if h.id.Depth() != 0 || observed.Root != h.id || observed.Epoch != h.epoch || !ControlPause.admits(reason, "") {
+		return Log{}, false, ErrInvalidProcessControl
+	}
+	reply, err := h.request(ctx, h.id, quiesceCommand{head: observed.Head, reason: reason})
+	if err != nil || reply.head == 0 {
+		return Log{}, false, err
+	}
+	history, err := h.runtime.history(ctx, h.id, reply.head)
+	return history, err == nil, err
+}
+
 func (h *Handle[O]) Resume(ctx context.Context) error {
 	return h.control(ctx, h.id, controlCommand{kind: ControlResume})
 }
@@ -465,6 +481,13 @@ func (c controlCommand) records(_ *treeRuntime, p *processState) ([]Record, erro
 	return []Record{ControlRequested{Origin: ControlOriginHost, Process: p.started.Process, Kind: c.kind, Reason: c.reason, CorrelationID: c.correlationID, At: recordedNow()}}, nil
 }
 
+type quiesceCommand struct {
+	head   LSN
+	reason string
+}
+
+func (quiesceCommand) command() {}
+
 type resolveCommand struct {
 	id      EffectID
 	outcome Settlement
@@ -495,6 +518,7 @@ type treeCommand struct {
 }
 
 type commandResponse struct {
+	head     LSN
 	accepted bool
 	err      error
 }
