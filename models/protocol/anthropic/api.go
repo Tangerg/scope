@@ -32,9 +32,13 @@ type apiConfig struct {
 	Headers      http.Header
 	Revision     MessagesRevision
 	APIKeyScheme APIKeyScheme
+	MaxRetries   *int
 }
 
 func (a apiConfig) validate() error {
+	if a.MaxRetries != nil && *a.MaxRetries < 0 {
+		return errors.New("anthropic: MaxRetries must not be negative")
+	}
 	_, err := a.endpoint()
 	return err
 }
@@ -91,6 +95,9 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 		option.WithoutEnvironmentDefaults(), option.WithBaseURL(baseURL), option.WithHTTPClient(client),
 		option.WithHeader(headerAnthropicVersion, string(a.Revision)),
 		option.WithHeader(credentialHeader, credentialValue),
+	}
+	if a.MaxRetries != nil {
+		options = append(options, option.WithMaxRetries(*a.MaxRetries))
 	}
 	for name, values := range headers {
 		if len(values) == 0 {

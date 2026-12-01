@@ -52,14 +52,14 @@ func requireBindingEndpoint(provider, endpoint string) error {
 
 // validateBinding admits the provider, credential, and endpoint every non-chat
 // OpenAI-protocol model binds before it is constructed.
-func validateBinding(provider, apiKey, baseURL string) error {
-	if err := requireBindingEndpoint(provider, baseURL); err != nil {
+func validateBinding(provider string, config apiConfig) error {
+	if err := requireBindingEndpoint(provider, config.BaseURL); err != nil {
 		return err
 	}
 	if err := metadata.ValidateExtensionNamespace(provider); err != nil {
 		return fmt.Errorf("openai: Provider: %w", err)
 	}
-	if _, _, err := (apiConfig{APIKey: apiKey, BaseURL: baseURL}).admit(); err != nil {
+	if _, _, err := config.admit(); err != nil {
 		return err
 	}
 	return nil

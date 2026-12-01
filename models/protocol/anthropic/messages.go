@@ -25,12 +25,18 @@ type MessagesConfig struct {
 	DefaultOptions corechat.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	// MaxRetries overrides SDK retries. Nil uses the SDK default; zero sends once.
+	MaxRetries *int
 	// A header with no values removes the SDK's default for that name.
 	Headers http.Header
 }
 
+func (m MessagesConfig) api() apiConfig {
+	return apiConfig{APIKey: m.APIKey, BaseURL: m.BaseURL, HTTPClient: m.HTTPClient, Headers: m.Headers, MaxRetries: m.MaxRetries}
+}
+
 func (m MessagesConfig) Validate() error {
-	if err := (apiConfig{APIKey: m.APIKey, BaseURL: m.BaseURL}).validate(); err != nil {
+	if err := m.api().validate(); err != nil {
 		return err
 	}
 	if err := m.DefaultOptions.Validate(); err != nil {
@@ -65,14 +71,10 @@ func NewMessages(ctx context.Context, config MessagesConfig, dialect Dialect) (*
 	if err := dialect.validateOptions(config.DefaultOptions); err != nil {
 		return nil, err
 	}
-	api, err := newAPI(ctx, apiConfig{
-		APIKey:       config.APIKey,
-		BaseURL:      config.BaseURL,
-		HTTPClient:   config.HTTPClient,
-		Headers:      config.Headers,
-		Revision:     dialect.Revision,
-		APIKeyScheme: dialect.APIKeyScheme,
-	})
+	binding := config.api()
+	binding.Revision = dialect.Revision
+	binding.APIKeyScheme = dialect.APIKeyScheme
+	api, err := newAPI(ctx, binding)
 	if err != nil {
 		return nil, err
 	}

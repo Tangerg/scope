@@ -10,7 +10,7 @@
 // bearer authentication. Sampling controls are not accepted by that API.
 // [Dialect.Revision], [Dialect.APIKeyScheme], and [Dialect.SupportsSampling]
 // bind independent wire, authentication, and capability facts explicitly;
-// other headers cannot replace or add credentials. The SDK owns its retry policy.
+// other headers cannot replace or add credentials. MessagesConfig.MaxRetries selects the SDK retry count.
 //
 // Constructors:
 //

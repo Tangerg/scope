@@ -21,7 +21,7 @@ type TranscriptionModelConfig struct {
 }
 
 func (t TranscriptionModelConfig) Validate() error {
-	if err := validateBinding(t.Provider, t.APIKey, t.BaseURL); err != nil {
+	if err := validateBinding(t.Provider, apiConfig{APIKey: t.APIKey, BaseURL: t.BaseURL}); err != nil {
 		return err
 	}
 	if err := t.DefaultOptions.Validate(); err != nil {

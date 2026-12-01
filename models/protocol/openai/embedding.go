@@ -20,10 +20,16 @@ type EmbeddingModelConfig struct {
 	DefaultOptions embedding.Options
 	BaseURL        string
 	HTTPClient     *http.Client
+	// MaxRetries overrides SDK retries. Nil uses the SDK default; zero sends once.
+	MaxRetries *int
+}
+
+func (e EmbeddingModelConfig) api() apiConfig {
+	return apiConfig{APIKey: e.APIKey, BaseURL: e.BaseURL, HTTPClient: e.HTTPClient, MaxRetries: e.MaxRetries}
 }
 
 func (e EmbeddingModelConfig) Validate() error {
-	if err := validateBinding(e.Provider, e.APIKey, e.BaseURL); err != nil {
+	if err := validateBinding(e.Provider, e.api()); err != nil {
 		return err
 	}
 	if err := e.DefaultOptions.Validate(); err != nil {
@@ -46,11 +52,7 @@ func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*Embed
 		return nil, err
 	}
 
-	api, err := newAPI(ctx, apiConfig{
-		APIKey:     config.APIKey,
-		BaseURL:    config.BaseURL,
-		HTTPClient: config.HTTPClient,
-	})
+	api, err := newAPI(ctx, config.api())
 	if err != nil {
 		return nil, err
 	}
