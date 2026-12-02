@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/core/metadata"
@@ -99,6 +100,21 @@ func (r *ResponseAccumulator) Text() string {
 	return text.String()
 }
 
+// Parts yields independently owned snapshots of admitted parts in message order.
+// They can be inspected before a finish reason, including incomplete tool arguments.
+func (r *ResponseAccumulator) Parts() iter.Seq[Part] {
+	return func(yield func(Part) bool) {
+		if r == nil {
+			return
+		}
+		for _, part := range r.parts {
+			if !yield(part.snapshot()) {
+				return
+			}
+		}
+	}
+}
+
 // Response promotes the accumulated stream only after a terminal finish reason
 // has been observed and returns an independently owned snapshot.
 func (r *ResponseAccumulator) Response() (*Response, error) {
@@ -110,11 +126,10 @@ func (r *ResponseAccumulator) Response() (*Response, error) {
 	}
 	output := &Output{FinishReason: r.finishReason}
 	if len(r.parts) > 0 || len(r.messageMetadata) > 0 {
-		message := &Message{Role: RoleAssistant, Metadata: r.messageMetadata.Clone(), Parts: make([]Part, len(r.parts))}
-		for index := range r.parts {
-			message.Parts[index] = r.parts[index].snapshot()
+		output.Message = &Message{
+			Role: RoleAssistant, Metadata: r.messageMetadata.Clone(),
+			Parts: slices.AppendSeq(make([]Part, 0, len(r.parts)), r.Parts()),
 		}
-		output.Message = message
 	}
 	response := &Response{Output: output}
 	if r.metadata != nil {

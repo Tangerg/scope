@@ -177,6 +177,36 @@ func TestResponseAccumulatorUsesLatestUsageSnapshot(t *testing.T) {
 	}
 }
 
+func TestResponseAccumulatorExposesInterruptedPartsInMessageOrder(t *testing.T) {
+	var stream chat.ResponseAccumulator
+	for _, part := range []chat.PartDelta{
+		at(4, chat.NewTextDelta("A")), at(2, chat.NewRefusalDelta("B")),
+		at(3, chat.NewReasoningDelta("thought", []byte{1})), at(4, chat.NewTextDelta("C")),
+	} {
+		if err := stream.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{part}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts := slices.Collect(stream.Parts())
+	if len(parts) != 3 || parts[0].Text != "AC" || parts[1].Kind != chat.PartRefusal || parts[1].Text != "B" || parts[2].Kind != chat.PartReasoning {
+		t.Fatalf("observed parts = %+v", parts)
+	}
+	parts[2].ReasoningState[0] = 2
+	if _, err := stream.Response(); !errors.Is(err, chat.ErrInvalidResponse) {
+		t.Fatalf("interrupted response = %v", err)
+	}
+	if err := stream.Add(&chat.ResponseDelta{FinishReason: chat.FinishReasonStop}); err != nil {
+		t.Fatal(err)
+	}
+	response, err := stream.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := response.Output.Message.Parts[2]; got.Text != "thought" || got.ReasoningState[0] != 1 {
+		t.Fatalf("final reasoning = %+v", got)
+	}
+}
+
 func TestResponseAccumulatorDoesNotManufacturePartialResponse(t *testing.T) {
 	var accumulator chat.ResponseAccumulator
 	if accumulator.HasDeltas() || (*chat.ResponseAccumulator)(nil).HasDeltas() {
