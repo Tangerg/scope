@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/minimax
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.65.0
-	github.com/Tangerg/scope/models/protocol/anthropic v0.65.0
-	github.com/Tangerg/scope/models/protocol/openai v0.65.0
+	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/models/protocol/anthropic v0.66.0
+	github.com/Tangerg/scope/models/protocol/openai v0.66.0
 )
 
 require (

@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.65.0 h1:4yj7J5jv14h+H6lyhFNe2msvytB1/FVuDHbKDt/9NME=
-github.com/Tangerg/scope/core v0.65.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
-github.com/Tangerg/scope/otel v0.65.0 h1:x+CjDrMjimJy58X6wATbMg3awWvbAMxyn9EJ7WCpFYg=
-github.com/Tangerg/scope/otel v0.65.0/go.mod h1:MhqPwwYmw8mtGKioqFdtgcq0RuIPc+pHPQErkrKpkZQ=
-github.com/Tangerg/scope/rag v0.65.0 h1:9lrvEjEVb5MhT8bJvSJlFiZGoJ1IHtX3+1IjjkG+d5U=
-github.com/Tangerg/scope/rag v0.65.0/go.mod h1:Lv9vsP0a9lBS32wkTUh+5RNJBNNJoGLUzxoMJQgnJL4=
+github.com/Tangerg/scope/core v0.66.0 h1:Xb5B3ETtbroGhel4FhO8mux5Sg0ux85wMRk7DUnQNVA=
+github.com/Tangerg/scope/core v0.66.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
+github.com/Tangerg/scope/otel v0.66.0 h1:iuaWx2e1/N0Vrl5FZ0TIIi1ExU2BF0I+VoQqdHvkA4s=
+github.com/Tangerg/scope/otel v0.66.0/go.mod h1:usueGsrvvA30HBbCMaNtNcKcgWLO25xmUH0h3a7Yrvs=
+github.com/Tangerg/scope/rag v0.66.0 h1:xR66ejrXhcLqhYB8b3fuurEkucDJgfmRWbUhn9ZbvgI=
+github.com/Tangerg/scope/rag v0.66.0/go.mod h1:g7tVKVuFdpwffu6XRVQoQfnIkxvaB2FZXbtpJijqiDw=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
