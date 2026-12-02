@@ -16,9 +16,6 @@ func retrieve(ctx context.Context, query Query, call RetrieverFunc) (Candidates,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if call == nil {
-		return nil, ErrNilRetriever
-	}
 	candidates, err := call(ctx, query)
 	if err != nil {
 		return nil, err
