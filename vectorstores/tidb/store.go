@@ -815,8 +815,9 @@ func (s *Store) readFilterPage(ctx context.Context, transaction *sql.Tx, predica
 	return page, nil
 }
 
-// Validate before embedding or deletion. Both passes read one snapshot, and
-// deletion compares its original bytes against TiDB's current-read DML values.
+// prepareFilter validates every row a filtered search or deletion will read.
+// Both passes read one snapshot, and deletion compares its original bytes
+// against TiDB's current-read DML values.
 // TiDB rejects the read-only modifier; Search executes only reads in this tx.
 func (s *Store) prepareFilter(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate, budget *vectorstore.ScanBudget) error {
 	if budget == nil {

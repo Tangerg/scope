@@ -817,9 +817,10 @@ func (s *Store) readFilterPage(ctx context.Context, transaction *sql.Tx, predica
 	return page, nil
 }
 
-// Validate every row before embedding or deletion. Paging bounds wire arguments
-// and retained IDs; a second pass projects matches from the same transaction.
-// Serializable reads prevent DELETE's current reads from racing that snapshot.
+// prepareFilter validates every row a filtered search or deletion will read.
+// Paging bounds wire arguments and retained IDs; a second pass projects
+// matches from the same transaction. Serializable reads prevent DELETE's
+// current reads from racing that snapshot.
 func (s *Store) prepareFilter(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate, budget *vectorstore.ScanBudget) error {
 	if budget == nil {
 		return vectorstore.ErrUnsupportedFilter
