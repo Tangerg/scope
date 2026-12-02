@@ -129,10 +129,14 @@ func TestReleasePublishesNotesFromVerifiedModuleTags(t *testing.T) {
 			}
 			if mode == "new" {
 				gatesAt := strings.Index(calls, "repository-gates\n")
+				coreTagAt := strings.Index(calls, "git tag -a core/v0.0.2")
+				consumerPin := "go -C " + fixture.root + "/consumer mod edit -require=github.com/Tangerg/scope/core@v0.0.2\n"
+				pinAt := strings.Index(calls, consumerPin)
 				dependenciesAt := strings.Index(calls, "git tag -a consumer/v0.0.2")
 				pushAt := strings.Index(calls, atomicPush)
-				if strings.Count(calls, "repository-gates\n") != 1 || dependenciesAt < 0 || gatesAt < dependenciesAt || pushAt < gatesAt {
-					t.Fatalf("run the complete gates once, after every dependency is frozen and before publishing:\n%s", calls)
+				if coreTagAt < 0 || pinAt <= coreTagAt || dependenciesAt <= pinAt || gatesAt <= dependenciesAt || pushAt <= gatesAt ||
+					strings.Count(calls, consumerPin) != 1 || strings.Count(calls, "repository-gates\n") != 1 {
+					t.Fatalf("freeze a dependency before pinning it, then run the gates once before publishing:\n%s", calls)
 				}
 				var pins int
 				for line := range strings.SplitSeq(calls, "\n") {
@@ -272,9 +276,7 @@ func TestReleaseRejectsChangedNestedModuleBoundaries(t *testing.T) {
 			change: func(t *testing.T, fixture *scriptFailureFixture) {
 				t.Helper()
 				fixture.write(t, "consumer/added/go.mod", "module github.com/Tangerg/scope/consumer/added\n")
-				fixture.env = append(fixture.env,
-					`SCRIPT_WORKSPACE_JSON={"Use":[{"DiskPath":"./core"},{"DiskPath":"./consumer"},{"DiskPath":"./consumer/child"},{"DiskPath":"./consumer/added"}]}`,
-				)
+				fixture.writeWorkspace(t, "core", "consumer", "consumer/child", "consumer/added")
 			},
 		},
 		{
@@ -284,9 +286,7 @@ func TestReleaseRejectsChangedNestedModuleBoundaries(t *testing.T) {
 				if err := os.Remove(filepath.Join(fixture.root, "consumer", "child", "go.mod")); err != nil {
 					t.Fatal(err)
 				}
-				fixture.env = append(fixture.env,
-					`SCRIPT_WORKSPACE_JSON={"Use":[{"DiskPath":"./core"},{"DiskPath":"./consumer"}]}`,
-				)
+				fixture.writeWorkspace(t, "core", "consumer")
 			},
 		},
 	} {
@@ -320,9 +320,11 @@ func newReleaseSourceChangeFixture(t *testing.T, change func(*testing.T, *script
 		"SCRIPT_REAL_GIT="+realGit,
 		"GIT_COMMITTER_NAME=test",
 		"GIT_COMMITTER_EMAIL=test@example.com",
-		`SCRIPT_WORKSPACE_JSON={"Use":[{"DiskPath":"./core"},{"DiskPath":"./consumer"},{"DiskPath":"./consumer/child"}]}`,
 	)
-	fixture.write(t, ".gitignore", "/calls\n/cache/\n")
+	// The current workspace is fixture input. The tag comparison exercises
+	// changes to module boundaries inside the candidate archive.
+	fixture.write(t, ".gitignore", "/calls\n/cache/\n/go.work\n")
+	fixture.writeWorkspace(t, "core", "consumer", "consumer/child")
 	fixture.write(t, "core/value.go", "package core\nconst Value = 1\n")
 	fixture.write(t, "consumer/value.go", "package consumer\nconst Value = 1\n")
 	fixture.write(t, "consumer/child/go.mod", "module github.com/Tangerg/scope/consumer/child\n")
@@ -435,7 +437,8 @@ func newReleasePublicationFixture(t *testing.T, mode, boundary string) scriptFai
 		"GONOSUMDB=github.com/Tangerg/scope",
 		"GOPRIVATE=github.com/Tangerg/scope",
 	)
-	fixture.write(t, "go.work", "")
+	fixture.writeWorkspace(t, "core", "consumer")
+	fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core v0.0.1\n")
 	fixture.write(t, "go.work.sum", "")
 	fixture.write(t, "scripts/check.sh", `#!/usr/bin/env bash
 echo repository-gates >> "$SCRIPT_CALLS"
@@ -451,18 +454,12 @@ fi
 	fixture.write(t, "bin/go", `#!/usr/bin/env bash
 set -euo pipefail
 printf 'go %s\n' "$*" >> "$SCRIPT_CALLS"
+if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-plan ]]; then
+  exec env GOPROXY=off "$SCRIPT_REAL_GO" "$@"
+fi
 case "$*" in
   'env GOMODCACHE') echo "$SCRIPT_ROOT/cache" ;;
   'env GOPROXY') echo off ;;
-  'work edit -json')
-    if [[ -n "${SCRIPT_WORKSPACE_JSON:-}" ]]; then printf '%s\n' "$SCRIPT_WORKSPACE_JSON"
-    else echo '{"Use":[{"DiskPath":"./core"},{"DiskPath":"./consumer"}]}'; fi
-    ;;
-  *'list -m -f {{.Path}}') printf 'github.com/Tangerg/scope/%s\n' "${2#"$SCRIPT_ROOT"/}" ;;
-  *'mod edit -json')
-    if [[ "$2" != "$SCRIPT_ROOT/core" ]]; then echo '{"Require":[{"Path":"github.com/Tangerg/scope/core"}]}'
-    else echo '{"Require":[]}'; fi
-    ;;
   *'mod edit -require='*|*'mod tidy'|*'mod tidy -diff'|*'test -run ^$ ./...') ;;
   'list -m all')
     [[ "$GOWORK" -ef "$SCRIPT_ROOT/go.work" ]] || { echo workspace-checksums-outside-workspace >&2; exit 42; }

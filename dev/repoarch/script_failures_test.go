@@ -12,15 +12,10 @@ import (
 func TestAffectedModulesRejectsIncompleteDependencyGraph(t *testing.T) {
 	t.Parallel()
 	fixture := newScriptFailureFixture(t, "affected-modules.sh")
-	fixture.write(t, "scripts/workspace-modules.sh", "#!/usr/bin/env bash\nprintf '%s\\n' core consumer\n")
-	fixture.write(t, "bin/git", "#!/usr/bin/env bash\nprintf 'core/source.go\\0'\n")
-	fixture.write(t, "bin/go", `#!/usr/bin/env bash
-printf '{"Require":[{"Path":"github.com/Tangerg/scope/core"}]}\n'
-echo dependency-enumeration-failed >&2
-exit 23
-`)
+	fixture.writeWorkspace(t, "core", "consumer")
+	fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core invalid-version\n")
 	output, err := fixture.run(t, "affected-modules.sh", "base", "head")
-	if err == nil || !strings.Contains(output, "dependency-enumeration-failed") {
+	if err == nil || !strings.Contains(output, "consumer/go.mod") {
 		t.Fatalf("incomplete dependency enumeration must fail: %v\n%s", err, output)
 	}
 }
@@ -28,7 +23,7 @@ exit 23
 func TestAffectedModulesSelectsBothSidesOfARename(t *testing.T) {
 	t.Parallel()
 	fixture := newScriptFailureFixture(t, "affected-modules.sh")
-	fixture.write(t, "scripts/workspace-modules.sh", "#!/usr/bin/env bash\nprintf '%s\\n' agent consumer core\n")
+	fixture.writeWorkspace(t, "agent", "consumer", "core")
 	fixture.write(t, "agent/go.mod", "module github.com/Tangerg/scope/agent\n\nrequire github.com/Tangerg/scope/core v0.0.0\n")
 	fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core v0.0.0\n")
 	fixture.write(t, "core/value/value.go", "package value\n\nconst Answer = 42\n")
@@ -55,7 +50,7 @@ func TestAffectedModulesPreservesChangedPathBytes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newScriptFailureFixture(t, "affected-modules.sh")
-			fixture.write(t, "scripts/workspace-modules.sh", "#!/usr/bin/env bash\nprintf '%s\\n' consumer core\n")
+			fixture.writeWorkspace(t, "consumer", "core")
 			fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core v0.0.0\n")
 			fixture.write(t, test.path, "package core\nconst Value = 1\n")
 			fixture.git(t, "init", "-q", "-b", "main")
@@ -70,6 +65,25 @@ func TestAffectedModulesPreservesChangedPathBytes(t *testing.T) {
 				t.Fatalf("changed path %q selected %q, %v; want its owner and consumers", test.path, output, err)
 			}
 		})
+	}
+}
+
+func TestAffectedModulesFindsNestedOwnerAndTransitiveConsumers(t *testing.T) {
+	t.Parallel()
+	fixture := newScriptFailureFixture(t, "affected-modules.sh")
+	fixture.writeWorkspace(t, "core", "consumer", "consumer/child", "middle", "leaf")
+	fixture.write(t, "consumer/child/go.mod", "module github.com/Tangerg/scope/consumer/child\n")
+	fixture.write(t, "middle/go.mod", "module github.com/Tangerg/scope/middle\n\nrequire github.com/Tangerg/scope/consumer/child v0.0.0\n")
+	fixture.write(t, "leaf/go.mod", "module github.com/Tangerg/scope/leaf\n\nrequire github.com/Tangerg/scope/middle v0.0.0\n")
+	fixture.git(t, "init", "-q", "-b", "main")
+	fixture.git(t, "add", ".")
+	fixture.git(t, "commit", "-q", "-m", "base")
+	fixture.write(t, "consumer/child/value.go", "package child\nconst Value = 2\n")
+	fixture.git(t, "add", ".")
+	fixture.git(t, "commit", "-q", "-m", "change nested module")
+	output, err := fixture.run(t, "affected-modules.sh", "HEAD~1", "HEAD")
+	if err != nil || output != "consumer/child\nleaf\nmiddle\n" {
+		t.Fatalf("affected modules = %q, %v", output, err)
 	}
 }
 
@@ -170,13 +184,24 @@ REPORT
 
 func TestReleaseRejectsIncompleteMetadataBeforeGates(t *testing.T) {
 	t.Parallel()
-	for _, boundary := range []string{"workspace", "requirements", "tags", "status-1", "resume-diff"} {
-		t.Run(boundary, func(t *testing.T) {
+	for _, test := range []struct {
+		boundary string
+		want     string
+	}{
+		{"workspace", "go.work"},
+		{"requirements", "consumer/go.mod"},
+		{"cycle", "internal module dependency cycle"},
+		{"tags", "metadata-failed:tags"},
+		{"status-1", "metadata-failed:status-1"},
+		{"resume-diff", "metadata-failed:resume-diff"},
+	} {
+		t.Run(test.boundary, func(t *testing.T) {
 			fixture := newScriptFailureFixture(t, "release.sh")
-			fixture.prepareRelease(t, boundary)
+			fixture.prepareRelease(t, test.boundary)
 			output, err := fixture.run(t, "release.sh", "v0.0.2")
-			if err == nil || !strings.Contains(output, "metadata-failed:"+boundary) || strings.Contains(fixture.calls(t), "repository-gates") {
-				t.Fatalf("%s metadata failure must stop before gates: %v\n%s\ncalls:\n%s", boundary, err, output, fixture.calls(t))
+			calls := fixture.calls(t)
+			if err == nil || !strings.Contains(output, test.want) || strings.Contains(calls, "repository-gates") || strings.Contains(calls, "git tag -a") {
+				t.Fatalf("%s metadata failure must stop before staging or gates: %v\n%s\ncalls:\n%s", test.boundary, err, output, calls)
 			}
 		})
 	}
@@ -189,7 +214,7 @@ func TestReleaseRejectsIncompleteStagingBeforeGates(t *testing.T) {
 		forbidden string
 	}{
 		{boundary: "status-2", forbidden: "mod tidy"},
-		{boundary: "requirements-2", forbidden: "mod tidy"},
+		{boundary: "tidy", forbidden: "git tag -a"},
 		{boundary: "status-3", forbidden: "repository-gates"},
 	} {
 		t.Run(test.boundary, func(t *testing.T) {
@@ -254,7 +279,22 @@ func newScriptFailureFixture(t *testing.T, script string) scriptFailureFixture {
 	fixture.write(t, "vulndb/db/index/db.json", "{}\n")
 	fixture.write(t, "core/go.mod", "module github.com/Tangerg/scope/core\n")
 	fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n")
+	if script == "affected-modules.sh" || script == "release.sh" {
+		copyWorkspaceCommand(t, root)
+		if script == "release.sh" {
+			realGo, err := exec.LookPath("go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture.env = append(fixture.env, "SCRIPT_REAL_GO="+realGo)
+		}
+	}
 	return fixture
+}
+
+func (s scriptFailureFixture) writeWorkspace(t *testing.T, dirs ...string) {
+	t.Helper()
+	s.write(t, "go.work", "use (\n\t./"+strings.Join(dirs, "\n\t./")+"\n)\n")
 }
 
 // checkEnvironment is the ambient environment with every check.sh selector
@@ -308,6 +348,17 @@ func (s scriptFailureFixture) calls(t *testing.T) string {
 func (s *scriptFailureFixture) prepareRelease(t *testing.T, boundary string) {
 	t.Helper()
 	s.env = append(s.env, "SCRIPT_FAILURE="+boundary)
+	s.writeWorkspace(t, "consumer")
+	switch boundary {
+	case "workspace":
+		s.write(t, "go.work", "use (\n")
+	case "requirements":
+		s.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core invalid-version\n")
+	case "cycle":
+		s.writeWorkspace(t, "core", "consumer")
+		s.write(t, "core/go.mod", "module github.com/Tangerg/scope/core\n\nrequire github.com/Tangerg/scope/consumer v0.0.0\n")
+		s.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core v0.0.0\n")
+	}
 	s.write(t, "bin/gh", `#!/usr/bin/env bash
 if [[ "$*" == 'repo view https://github.com/tangerg/scope --json nameWithOwner' ]]; then
   echo '{"nameWithOwner":"Tangerg/scope"}'
@@ -325,26 +376,16 @@ esac
 `)
 	s.write(t, "bin/go", `#!/usr/bin/env bash
 printf 'go %s\n' "$*" >> "$SCRIPT_CALLS"
+if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-plan ]]; then
+  exec env GOPROXY=off "$SCRIPT_REAL_GO" "$@"
+fi
 case "$*" in
   'env GOMODCACHE') echo "$SCRIPT_ROOT/cache" ;;
   'env GOPROXY') echo off ;;
-  'work edit -json')
-    echo '{"Use":[{"DiskPath":"./consumer"}]}'
-    if [[ "$SCRIPT_FAILURE" == workspace ]]; then echo metadata-failed:workspace >&2; exit 23; fi
+  *'mod tidy')
+    if [[ "$SCRIPT_FAILURE" == tidy ]]; then echo metadata-failed:tidy >&2; exit 23; fi
     ;;
-  *'list -m -f {{.Path}}') echo github.com/Tangerg/scope/consumer ;;
-  *'mod edit -json')
-    count=0
-    if [[ -f "$SCRIPT_ROOT/requirements-count" ]]; then read -r count < "$SCRIPT_ROOT/requirements-count"; fi
-    count=$((count+1))
-    echo "$count" > "$SCRIPT_ROOT/requirements-count"
-    echo '{"Require":[]}'
-    if [[ "$SCRIPT_FAILURE" == requirements || "$SCRIPT_FAILURE" == requirements-2 && "$count" == 2 ]]; then
-      echo "metadata-failed:$SCRIPT_FAILURE" >&2
-      exit 23
-    fi
-    ;;
-  *'mod tidy'|*'mod tidy -diff'|*'test -run ^$ ./...'|'clean -modcache'|'list -m all') ;;
+  *'mod tidy -diff'|*'test -run ^$ ./...'|'clean -modcache'|'list -m all') ;;
   'mod download -json '*) echo '{"Sum":"fixture","GoModSum":"fixture"}' ;;
   *) echo "unexpected-go:$*" >&2; exit 42 ;;
 esac

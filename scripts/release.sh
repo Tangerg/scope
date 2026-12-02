@@ -4,7 +4,6 @@ set -euo pipefail
 release_root=$(cd "$(dirname "$0")/.." && pwd)
 release_remote=origin
 release_branch=main
-release_module_prefix=github.com/Tangerg/scope/
 
 fail() {
   printf 'release: %s\n' "$*" >&2
@@ -34,7 +33,7 @@ trap cleanup EXIT
 release_version=$1
 [[ "$release_version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
 
-for release_command in go git gh jq awk sed; do
+for release_command in go git gh jq awk; do
   command -v "$release_command" >/dev/null || fail "$release_command is required"
 done
 
@@ -77,92 +76,16 @@ git merge-base --is-ancestor "$release_remote_head" HEAD ||
   fail "$release_remote/$release_branch is ahead of or diverged from local $release_branch"
 
 release_temporary_dir=$(mktemp -d /tmp/scope-release.XXXXXX)
-release_module_table=$release_temporary_dir/modules.tsv
-release_edge_table=$release_temporary_dir/edges.tsv
 release_plan=$release_temporary_dir/plan.tsv
 release_remote_tags=$release_temporary_dir/remote-tags.tsv
 release_staged_modcache=$release_temporary_dir/staged-modcache
 release_existing_proxy=$(go env GOPROXY)
 release_published_modcache=$release_temporary_dir/published-modcache
-: >"$release_edge_table"
 
 git ls-remote --tags "$release_remote" >"$release_remote_tags"
 
-release_workspace_paths=$(go work edit -json | jq -r '.Use[].DiskPath')
-while IFS= read -r release_disk_path; do
-  [[ -z "$release_disk_path" ]] && continue
-  [[ "$release_disk_path" == ./* && "$release_disk_path" != *'/../'* ]] ||
-    fail "workspace module path is not repository-relative: $release_disk_path"
-  release_module_dir=$release_root/${release_disk_path#./}
-  release_module_path=$(env GOWORK=off go -C "$release_module_dir" list -m -f '{{.Path}}')
-  [[ "$release_module_path" == "$release_module_prefix"* ]] ||
-    fail "workspace module is outside $release_module_prefix: $release_module_path"
-  printf '%s\t%s\n' "$release_module_path" "$release_module_dir" >>"$release_module_table"
-done <<< "$release_workspace_paths"
-
-[[ -s "$release_module_table" ]] || fail "go.work contains no releasable modules"
-sort -o "$release_module_table" "$release_module_table"
-
-while IFS=$'\t' read -r release_module_path release_module_dir; do
-  release_requirements=$(env GOWORK=off go -C "$release_module_dir" mod edit -json | jq -r '.Require[]?.Path')
-  while IFS= read -r release_dependency; do
-    [[ -n "$release_dependency" ]] || continue
-    if awk -F '\t' -v dependency="$release_dependency" '$1 == dependency { found = 1 } END { exit !found }' "$release_module_table"; then
-      printf '%s\t%s\n' "$release_dependency" "$release_module_path" >>"$release_edge_table"
-    fi
-  done <<< "$release_requirements"
-done <"$release_module_table"
-
-awk -F '\t' '
-  FNR == NR {
-    directory[$1] = $2
-    module[$1] = 1
-    module_count++
-    next
-  }
-  {
-    edge_count++
-    dependency[edge_count] = $1
-    dependent[edge_count] = $2
-  }
-  END {
-    for (iteration = 1; iteration < module_count; iteration++) {
-      changed = 0
-      for (edge = 1; edge <= edge_count; edge++) {
-        candidate = depth[dependency[edge]] + 1
-        if (depth[dependent[edge]] < candidate) {
-          depth[dependent[edge]] = candidate
-          changed = 1
-        }
-      }
-      if (!changed) {
-        break
-      }
-    }
-    for (edge = 1; edge <= edge_count; edge++) {
-      if (depth[dependent[edge]] < depth[dependency[edge]] + 1) {
-        print "release: internal module dependency cycle" > "/dev/stderr"
-        exit 1
-      }
-    }
-    for (path in module) {
-      print (depth[path] + 0) "\t" path "\t" directory[path]
-    }
-  }
-' "$release_module_table" "$release_edge_table" | sort -t $'\t' -k1,1n -k2,2 >"$release_plan"
-
-release_plan_count=0
-while IFS=$'\t' read -r release_layer release_module_path release_module_dir; do
-  [[ "$release_layer" =~ ^[0-9]+$ ]] || fail "release plan has invalid layer: $release_layer"
-  [[ "$release_module_path" == "$release_module_prefix"* ]] ||
-    fail "release plan has invalid module: $release_module_path"
-  [[ "$release_module_dir" == "$release_root"/* && -f "$release_module_dir/go.mod" ]] ||
-    fail "release plan has invalid directory: $release_module_dir"
-  release_plan_count=$((release_plan_count + 1))
-done <"$release_plan"
-release_module_table_count=$(wc -l <"$release_module_table" | tr -d ' ')
-((release_plan_count == release_module_table_count)) ||
-  fail "release plan covers $release_plan_count of $release_module_table_count modules"
+env GOENV=off GOFLAGS= GOWORK=off \
+  go -C "$release_root/dev/repoarch" run "$release_root/scripts/workspace.go" release-plan "$release_root" >"$release_plan"
 
 version_greater_than() {
   local candidate=${1#v}
@@ -183,8 +106,8 @@ version_greater_than() {
 }
 
 tag_for() {
-  local module_path=$1
-  printf '%s/%s\n' "${module_path#"$release_module_prefix"}" "$release_version"
+  local module_dir=$1
+  printf '%s/%s\n' "${module_dir#"$release_root"/}" "$release_version"
 }
 
 module_boundary_is_regular() {
@@ -246,8 +169,8 @@ publish_release() {
 
   git ls-remote --tags "$release_remote" >"$release_remote_tags"
   printf '## Modules\n\n| Module | Tag | Commit |\n| --- | --- | --- |\n' >"$notes"
-  while IFS=$'\t' read -r layer module_path module_dir; do
-    tag=$(tag_for "$module_path")
+  while IFS=$'\t' read -r layer module_path module_dir _; do
+    tag=$(tag_for "$module_dir")
     commit=$(git rev-list -n 1 "$tag")
     [[ "$(remote_tag_object "$tag")" == "$(git rev-parse "$tag")" &&
       "$(remote_tag_commit "$tag")" == "$commit" ]] ||
@@ -293,9 +216,9 @@ publish_release() {
 release_module_count=0
 release_remote_count=0
 release_first_existing_tag=
-while IFS=$'\t' read -r release_layer release_module_path release_module_dir; do
+while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
   release_module_count=$((release_module_count + 1))
-  release_tag=$(tag_for "$release_module_path")
+  release_tag=$(tag_for "$release_module_dir")
   release_latest=
   release_candidate_tags=$(git tag --list "${release_tag%/*}/v*" --sort=-version:refname)
   while IFS= read -r release_candidate_tag; do
@@ -346,8 +269,8 @@ if [[ -n "$release_first_existing_tag" ]]; then
 
   # Each tag publishes its own archive; the first tag cannot attest to other
   # tags, and nested modules publish their source in separate archives.
-  while IFS=$'\t' read -r release_layer release_module_path release_module_dir; do
-    release_tag=$(tag_for "$release_module_path")
+  while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
+    release_tag=$(tag_for "$release_module_dir")
     git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null || continue
     release_relative_module_dir=${release_module_dir#"$release_root"/}
     if ! module_boundary_is_regular "$release_tag" "$release_relative_module_dir" ||
@@ -356,7 +279,7 @@ if [[ -n "$release_first_existing_tag" ]]; then
     fi
     release_source_paths=("$release_module_dir" ':(exclude,glob)**/go.mod' ':(exclude,glob)**/go.sum')
     release_boundary_paths=(":(top,glob)$release_relative_module_dir/**/go.mod")
-    while IFS=$'\t' read -r _ release_nested_module_dir; do
+    while IFS=$'\t' read -r _ _ release_nested_module_dir _; do
       [[ "$release_nested_module_dir" == "$release_module_dir"/* ]] || continue
       release_relative_nested_dir=${release_nested_module_dir#"$release_root"/}
       if module_boundary_is_regular "$release_tag" "$release_relative_nested_dir" &&
@@ -365,7 +288,7 @@ if [[ -n "$release_first_existing_tag" ]]; then
         release_source_paths+=("$release_nested_exclusion")
         release_boundary_paths+=("$release_nested_exclusion")
       fi
-    done <"$release_module_table"
+    done <"$release_plan"
     git diff --quiet --no-renames --diff-filter=ADT "$release_tag" HEAD -- "${release_boundary_paths[@]}" ||
       fail "$release_tag is immutable but its module boundary changed"
     git diff --quiet "$release_tag" HEAD -- "${release_source_paths[@]}" ||
@@ -380,20 +303,17 @@ release_status=$(git status --porcelain)
 release_max_layer=$(awk -F '\t' 'END { print $1 }' "$release_plan")
 for ((release_layer = 0; release_layer <= release_max_layer; release_layer++)); do
   release_stage_paths=()
-  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir; do
+  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir release_requirements; do
     [[ "$release_planned_layer" == "$release_layer" ]] || continue
-    release_requirements=$(env GOWORK=off go -C "$release_module_dir" mod edit -json | jq -r '.Require[]?.Path')
     while IFS= read -r release_dependency; do
       [[ -n "$release_dependency" ]] || continue
-      if awk -F '\t' -v dependency="$release_dependency" '$1 == dependency { found = 1 } END { exit !found }' "$release_module_table"; then
-        env GOWORK=off go -C "$release_module_dir" mod edit -require="$release_dependency@$release_version"
-      fi
-    done <<< "$release_requirements"
+      env GOWORK=off go -C "$release_module_dir" mod edit -require="$release_dependency@$release_version"
+    done <<< "${release_requirements// /$'\n'}"
 
     release_go -C "$release_module_dir" mod tidy
     release_go -C "$release_module_dir" mod tidy -diff
 
-    release_tag=$(tag_for "$release_module_path")
+    release_tag=$(tag_for "$release_module_dir")
     if git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
       git diff --quiet "$release_tag" -- "$release_module_dir/go.mod" "$release_module_dir/go.sum" ||
         fail "$release_tag is immutable but its module metadata changed"
@@ -412,9 +332,9 @@ for ((release_layer = 0; release_layer <= release_max_layer; release_layer++)); 
     git commit -m "chore(release): pin layer $release_layer modules to $release_version"
   fi
 
-  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir; do
+  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir _; do
     [[ "$release_planned_layer" == "$release_layer" ]] || continue
-    release_tag=$(tag_for "$release_module_path")
+    release_tag=$(tag_for "$release_module_dir")
     if ! git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
       git tag -a "$release_tag" -m "Release $release_module_path $release_version"
     fi
@@ -438,8 +358,8 @@ release_status=$(git status --porcelain)
 # CI starts on the branch update and resolves the pinned requirements of the
 # pushed commits, so the branch and every new tag must become visible together.
 release_push_refs=("refs/heads/$release_branch:refs/heads/$release_branch")
-while IFS=$'\t' read -r release_layer release_module_path release_module_dir; do
-  release_tag=$(tag_for "$release_module_path")
+while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
+  release_tag=$(tag_for "$release_module_dir")
   [[ -n "$(remote_tag_object "$release_tag")" ]] ||
     release_push_refs+=("refs/tags/$release_tag:refs/tags/$release_tag")
 done <"$release_plan"

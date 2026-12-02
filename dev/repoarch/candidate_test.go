@@ -17,6 +17,29 @@ func TestCandidateCheckAdmitsAnUnpublishedWorkspacePeer(t *testing.T) {
 	}
 }
 
+func TestCandidateStageDoesNotRewriteOutsideTheSnapshot(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	tree := filepath.Join(parent, "tree")
+	proxy := filepath.Join(parent, "proxy")
+	writeCandidateFile(t, tree, "go.work", "go 1.27.4\n\nuse ../outside\n")
+	manifest := "module github.com/Tangerg/scope/outside\n\n\ngo 1.27.4\n"
+	writeCandidateFile(t, parent, "outside/go.mod", manifest)
+
+	root := repositoryRoot(t)
+	command := exec.CommandContext(t.Context(), "go", "run", filepath.Join(root, "scripts/workspace.go"), "stage", tree, proxy, "v0.0.0-candidate")
+	command.Dir = filepath.Join(root, "dev/repoarch")
+	command.Env = append(command.Environ(), "GOWORK=off", "GOPROXY=off")
+	output, err := command.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "must be a repository subdirectory") {
+		t.Fatalf("stage accepted a workspace member outside its snapshot: %v\n%s", err, output)
+	}
+	data, err := os.ReadFile(filepath.Join(parent, "outside/go.mod"))
+	if err != nil || string(data) != manifest {
+		t.Fatalf("stage changed the outside manifest: %v\n%s", err, data)
+	}
+}
+
 func TestCandidateConsumesCurrentWorktreeWithoutChangingGitOrPins(t *testing.T) {
 	fixture := newCandidateFixture(t)
 	writeCandidateFile(t, fixture.root, "core/value.go", "package core\nconst Value = 99\n")
@@ -106,13 +129,12 @@ func newCandidateFixture(t *testing.T) checkFixture {
 	t.Helper()
 	fixture := newCheckFixture(t, checkPseudoVersion)
 	root := repositoryRoot(t)
-	for _, name := range []string{"scripts/check-candidate.sh", "scripts/candidateproxy.go", "dev/repoarch/go.mod", "dev/repoarch/go.sum"} {
-		data, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeCandidateFile(t, fixture.root, name, string(data))
+	data, err := os.ReadFile(filepath.Join(root, "scripts/check-candidate.sh"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	writeCandidateFile(t, fixture.root, "scripts/check-candidate.sh", string(data))
+	copyWorkspaceCommand(t, fixture.root)
 	writeCandidateFile(t, fixture.root, ".gitignore", "/modcache/\n/proxy/\n/bin/\n/consumer/ignored_test.go\n")
 	goPath, err := exec.LookPath("go")
 	if err != nil {
@@ -146,6 +168,18 @@ exec "$CANDIDATE_REAL_GO" "$@"
 		}
 	}
 	return fixture
+}
+
+func copyWorkspaceCommand(t *testing.T, to string) {
+	t.Helper()
+	root := repositoryRoot(t)
+	for _, name := range []string{"scripts/workspace.go", "dev/repoarch/go.mod", "dev/repoarch/go.sum"} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCandidateFile(t, to, name, string(data))
+	}
 }
 
 func writeCandidateFile(t *testing.T, root, name, content string) {
