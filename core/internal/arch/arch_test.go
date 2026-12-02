@@ -20,6 +20,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/rerank"
@@ -29,34 +30,33 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
+// Document is pure data: its fields are the content facts, and its methods
+// only encode, clone and validate them. Adding a field or a method is a
+// design decision this test makes explicit.
 func TestDocumentRemainsPureData(t *testing.T) {
 	typ := reflect.TypeFor[document.Document]()
-	wantFields := []string{"ID", "Text", "Media", "Metadata", "Provenance"}
-	for index, name := range wantFields {
-		if index >= typ.NumField() {
-			t.Fatalf("document.Document missing field %d (%s)", index, name)
-		}
-		if got := typ.Field(index).Name; got != name {
-			t.Fatalf("document.Document field %d = %v, want %s", index, got, name)
-		}
+	wantFields := map[string]reflect.Type{
+		"ID":         reflect.TypeFor[string](),
+		"Text":       reflect.TypeFor[string](),
+		"Media":      reflect.TypeFor[*media.Media](),
+		"Metadata":   reflect.TypeFor[metadata.Map](),
+		"Provenance": reflect.TypeFor[*document.Provenance](),
 	}
-	if typ.NumField() != len(wantFields) {
-		t.Fatalf("document.Document has %d fields, want %d", typ.NumField(), len(wantFields))
+	fields := make(map[string]reflect.Type, typ.NumField())
+	for index := range typ.NumField() {
+		fields[typ.Field(index).Name] = typ.Field(index).Type
 	}
-	metadataField, _ := typ.FieldByName("Metadata")
-	if metadataField.Type != reflect.TypeFor[metadata.Map]() {
-		t.Fatalf("document.Metadata type = %v, want metadata.Map", metadataField.Type)
-	}
-
-	origin, _ := typ.FieldByName("Provenance")
-	if origin.Type != reflect.TypeFor[*document.Provenance]() {
-		t.Fatalf("document.Provenance type = %v, want *document.Provenance", origin.Type)
+	if !maps.Equal(fields, wantFields) {
+		t.Errorf("document.Document fields = %v, want %v", fields, wantFields)
 	}
 	pointer := reflect.PointerTo(typ)
-	for _, forbidden := range []string{"EnsureID", "Format", "FormatByMetadataMode", "FormatWith"} {
-		if _, ok := pointer.MethodByName(forbidden); ok {
-			t.Errorf("document.Document must not expose runtime method %s", forbidden)
-		}
+	methods := make([]string, pointer.NumMethod())
+	for index := range methods {
+		methods[index] = pointer.Method(index).Name
+	}
+	wantMethods := []string{"Clone", "JSONSchemaModel", "MarshalJSON", "MarshalStoredMetadata", "UnmarshalJSON", "UnmarshalStoredMetadata", "Validate"}
+	if !slices.Equal(methods, wantMethods) {
+		t.Errorf("document.Document methods = %v, want only %v", methods, wantMethods)
 	}
 }
 
@@ -73,13 +73,10 @@ func TestVectorStoreCapabilitiesRemainSmall(t *testing.T) {
 		}
 	}
 
+	// Any exported interface is a capability a store may implement alone, so
+	// each stays a single method; a combined Store interface cannot return
+	// under a new name.
 	root := filepath.Join(coreRoot(t), "vectorstore")
-	forbidden := map[string]bool{
-		"Store": true, "StoreMetadata": true,
-		"Creator": true, "CreateRequest": true,
-		"Retriever": true, "RetrievalRequest": true,
-		"Deleter": true, "DeleteRequest": true,
-	}
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -100,9 +97,10 @@ func TestVectorStoreCapabilitiesRemainSmall(t *testing.T) {
 				continue
 			}
 			for _, specification := range general.Specs {
-				name := specification.(*ast.TypeSpec).Name.Name
-				if forbidden[name] {
-					t.Errorf("core/vectorstore must not reintroduce %s", name)
+				typeSpec := specification.(*ast.TypeSpec)
+				capability, ok := typeSpec.Type.(*ast.InterfaceType)
+				if ok && typeSpec.Name.IsExported() && len(capability.Methods.List) != 1 {
+					t.Errorf("%s: core/vectorstore interface %s must declare exactly one method", fset.Position(typeSpec.Pos()), typeSpec.Name.Name)
 				}
 			}
 		}
