@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -84,8 +83,8 @@ func (c Config) admit() (nativeConfiguration, error) {
 	if c.UserID != "" && (!utf8.ValidString(c.UserID) || strings.TrimSpace(c.UserID) == "") {
 		return nativeConfiguration{}, errors.New("bedrockkb: invalid user identity")
 	}
-	if c.MaxResponseBytes < 0 || c.MaxResponseBytes == math.MaxInt64 {
-		return nativeConfiguration{}, errors.New("bedrockkb: MaxResponseBytes must be nonnegative and below MaxInt64")
+	if c.MaxResponseBytes < 0 {
+		return nativeConfiguration{}, errors.New("bedrockkb: MaxResponseBytes must be nonnegative")
 	}
 	if err := c.validateRetrieval(); err != nil {
 		return nativeConfiguration{}, err

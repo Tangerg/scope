@@ -10,7 +10,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -203,6 +202,10 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
+	budget, err := httpclient.NewResponseBudget(r.maxResponseBytes)
+	if err != nil {
+		return nil, err
+	}
 	config := r.configuration
 	body := retrievalRequest{
 		RetrievalQuery:         retrievalQuery{Text: query.Text()},
@@ -212,22 +215,13 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		body.UserContext = &retrievalUserContext{UserID: r.userID}
 	}
 	ranked := make(rag.Candidates, 0, config.Count)
-	remaining := r.maxResponseBytes
 	for page := 0; ; page++ {
 		if page >= r.pageLimit {
 			return nil, errors.New("bedrockkb: retrieval page budget exhausted")
 		}
-		raw, retrieveErr := r.retrievePage(ctx, body, remaining)
+		output, retrieveErr := r.retrievePage(ctx, body, budget)
 		if retrieveErr != nil {
 			return nil, retrieveErr
-		}
-		var output struct {
-			Results   []retrievalResult `json:"retrievalResults"`
-			NextToken *string           `json:"nextToken"`
-		}
-		remaining -= int64(len(raw))
-		if err := jsonv2.Unmarshal(raw, &output); err != nil {
-			return nil, fmt.Errorf("bedrockkb: decode native retrieval: %w", err)
 		}
 		for _, row := range output.Results {
 			if config.Filter != nil {
@@ -251,36 +245,38 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	return ranked[:min(len(ranked), config.Count)], nil
 }
 
-func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, remaining int64) ([]byte, error) {
+type retrievalPage struct {
+	Results   []retrievalResult `json:"retrievalResults"`
+	NextToken *string           `json:"nextToken"`
+}
+
+func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, budget *httpclient.ResponseBudget) (retrievalPage, error) {
+	var page retrievalPage
 	encoded, err := jsonv2.Marshal(body)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint+"/knowledgebases/"+httpclient.PathSegment(r.knowledgeBaseID)+"/retrieve", bytes.NewReader(encoded))
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	response, err := r.httpClient.Do(request)
+	response, err := budget.Apply(request, r.httpClient.Do)
 	if err != nil {
-		return nil, err
+		return page, fmt.Errorf("bedrockkb: retrieve: %w", err)
 	}
 	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, remaining+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > remaining {
-		return nil, fmt.Errorf("bedrockkb: response exceeds %d-byte limit", r.maxResponseBytes)
-	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		headers := response.Header
 		if requestID := headers.Get(nativeRequestIDHeader); requestID != "" {
 			headers = headers.Clone()
 			headers.Set(canonicalRequestIDHeader, requestID)
 		}
-		return nil, fmt.Errorf("bedrockkb: retrieve: %w", httpclient.NewResponseError(response.StatusCode, headers))
+		return page, fmt.Errorf("bedrockkb: retrieve: %w", httpclient.NewResponseError(response.StatusCode, headers))
 	}
-	return raw, nil
+	if err := jsonv2.UnmarshalRead(response.Body, &page); err != nil {
+		return retrievalPage{}, fmt.Errorf("bedrockkb: decode native retrieval: %w", err)
+	}
+	return page, nil
 }

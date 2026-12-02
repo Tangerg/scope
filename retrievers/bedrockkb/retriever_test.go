@@ -318,20 +318,22 @@ func TestNativeSourceIdentityAndInvalidRecords(t *testing.T) {
 }
 
 func TestConfigAndNativeReadBudget(t *testing.T) {
-	fixture := newProtocolFixture(t, strings.Repeat("x", 32))
+	const first = `{"retrievalResults":[],"nextToken":"next"}`
+	fixture := newProtocolFixture(t, first, `{"retrievalResults":[]}`)
 	config := fixture.config()
-	config.MaxResponseBytes = 4
+	config.MaxResponseBytes = int64(len(first) + 4)
 	store, err := New(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := store.Retrieve(t.Context(), testQuery(t))
-	if err == nil || response != nil || !strings.Contains(err.Error(), "4-byte limit") {
+	limit, limited := errors.AsType[*http.MaxBytesError](err)
+	if response != nil || !limited || limit.Limit != 4 {
 		t.Fatalf("read budget = %v, %v", response, err)
 	}
 	for _, change := range []func(*Config){
 		func(config *Config) { config.HTTPClient = nil }, func(config *Config) { config.BaseURL = "https://service/path" },
-		func(config *Config) { config.MaxResponseBytes = math.MaxInt64 }, func(config *Config) { config.KnowledgeBaseID = " " },
+		func(config *Config) { config.MaxResponseBytes = -1 }, func(config *Config) { config.KnowledgeBaseID = " " },
 		func(config *Config) {
 			config.RerankingModelConfiguration = &types.VectorSearchBedrockRerankingModelConfiguration{}
 		},
