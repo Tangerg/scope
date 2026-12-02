@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ type moduleChecksum struct {
 	source string
 }
 
-func TestReleaseEntryDerivesModulesAndKeepsTagsImmutable(t *testing.T) {
+func TestReleaseEntryIsRunnableAndNeverRewritesTags(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(repositoryRoot(t), "scripts", "release.sh")
 	info, err := os.Stat(path)
@@ -31,24 +32,9 @@ func TestReleaseEntryDerivesModulesAndKeepsTagsImmutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Behavior is held by the release fixtures; the script text is checked
+	// only for operations no release path may contain.
 	script := string(data)
-	for _, required := range []string{
-		"go work edit -json",
-		"mod edit -json",
-		"depth[path] + 0",
-		"release plan has invalid layer",
-		"release plan has no modules in layer",
-		"release_env scripts/check.sh",
-		"go clean -modcache",
-		"git tag -a",
-		"mod download -json",
-		"refs/tags/$release_tag:refs/tags/$release_tag",
-		"push --atomic",
-	} {
-		if !strings.Contains(script, required) {
-			t.Errorf("scripts/release.sh no longer contains required release boundary %q", required)
-		}
-	}
 	for _, forbidden := range []string{
 		"tag -d",
 		"--force",
@@ -119,6 +105,11 @@ func TestReleasePublishesNotesFromVerifiedModuleTags(t *testing.T) {
 			}
 			if cacheMarker, readErr := os.ReadFile(filepath.Join(fixture.root, "cache", "borrowed")); readErr != nil || string(cacheMarker) != "preserve" {
 				t.Fatalf("borrowed module cache was modified: %v", readErr)
+			}
+			for _, cache := range []string{"staged-modcache", "published-modcache"} {
+				if !regexp.MustCompile(`cleanup-cache /tmp/scope-release\.[^/\n]+/` + cache + `\n`).MatchString(calls) {
+					t.Fatalf("release did not clean its %s:\n%s", cache, calls)
+				}
 			}
 			action := "create"
 			if mode == "existing" {
