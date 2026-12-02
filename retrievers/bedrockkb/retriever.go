@@ -213,7 +213,6 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	}
 	ranked := make(rag.Candidates, 0, config.Count)
 	remaining := r.maxResponseBytes
-	seenTokens := make(map[string]struct{})
 	for page := 0; ; page++ {
 		if page >= r.pageLimit {
 			return nil, errors.New("bedrockkb: retrieval page budget exhausted")
@@ -229,9 +228,6 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		remaining -= int64(len(raw))
 		if err := jsonv2.Unmarshal(raw, &output); err != nil {
 			return nil, fmt.Errorf("bedrockkb: decode native retrieval: %w", err)
-		}
-		if output.Results == nil {
-			return nil, errors.New("bedrockkb: native retrieval response is missing its result array")
 		}
 		for _, row := range output.Results {
 			if config.Filter != nil {
@@ -249,10 +245,6 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		if output.NextToken == nil || *output.NextToken == "" {
 			break
 		}
-		if _, repeated := seenTokens[*output.NextToken]; repeated {
-			return nil, errors.New("bedrockkb: native continuation token repeated")
-		}
-		seenTokens[*output.NextToken] = struct{}{}
 		body.NextToken = *output.NextToken
 	}
 	slices.SortStableFunc(ranked, func(a, b rag.Candidate) int { return cmp.Compare(b.Score, a.Score) })

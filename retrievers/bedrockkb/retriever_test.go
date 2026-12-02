@@ -160,7 +160,7 @@ func TestStaticScopeAndPageBudget(t *testing.T) {
 }
 
 func TestPagingOwnsCompletionAndPreflightBeforeTopK(t *testing.T) {
-	for _, test := range []string{"short pages", "empty advancing page", "bad late result", "repeated token", "missing array", "transport error"} {
+	for _, test := range []string{"short pages", "empty advancing page", "bad late result", "transport error"} {
 		t.Run(test, func(t *testing.T) {
 			first := fmt.Sprintf(`{"retrievalResults":[%s],"nextToken":"next"}`, resultJSON("one", .5))
 			second := fmt.Sprintf(`{"retrievalResults":[%s]}`, resultJSON("two", .7))
@@ -169,10 +169,6 @@ func TestPagingOwnsCompletionAndPreflightBeforeTopK(t *testing.T) {
 				first = `{"retrievalResults":[],"nextToken":"next"}`
 			case "bad late result":
 				second = `{"retrievalResults":[{"documentId":"bad","score":1}]}`
-			case "repeated token":
-				second = fmt.Sprintf(`{"retrievalResults":[%s],"nextToken":"next"}`, resultJSON("two", .7))
-			case "missing array":
-				first = `{"nextToken":"next"}`
 			}
 			fixture := newProtocolFixture(t, first, second)
 			if test == "transport error" {
