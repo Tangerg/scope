@@ -120,8 +120,17 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 // ValidateFor admits these options for request, whose tools and tool choice
 // DeepSeek constrains too.
 func (r RequestOptions) ValidateFor(request *corechat.Request, stream bool) error {
-	generation := request.Options
-	thinkingEnabled := generation.ReasoningEffort != reasoningEffortNone
+	thinkingEnabled := request.Options.ReasoningEffort != reasoningEffortNone
+	if err := validateGeneration(request.Options, thinkingEnabled); err != nil {
+		return err
+	}
+	if err := validateTools(request, thinkingEnabled); err != nil {
+		return err
+	}
+	return r.validate(stream)
+}
+
+func validateGeneration(generation corechat.Options, thinkingEnabled bool) error {
 	switch generation.ReasoningEffort {
 	// DeepSeek maps minimal to low and medium or xhigh to high, so those words
 	// would silently become another level; only its own levels are admitted.
@@ -151,13 +160,20 @@ func (r RequestOptions) ValidateFor(request *corechat.Request, stream bool) erro
 			return fmt.Errorf("options.stop[%d] must contain at most %d bytes for DeepSeek", index, maximumStopSequenceBytes)
 		}
 	}
+	return nil
+}
+
+func validateTools(request *corechat.Request, thinkingEnabled bool) error {
 	if len(request.Tools) > maximumTools {
 		return fmt.Errorf("tools must contain at most %d functions for DeepSeek", maximumTools)
 	}
 	if choice := request.ToolChoice; thinkingEnabled && choice != nil && (choice.Mode == corechat.ToolChoiceRequired || choice.Mode == corechat.ToolChoiceNamed) {
 		return errors.New("options.tool_choice required and named modes are not supported while DeepSeek thinking is enabled")
 	}
+	return nil
+}
 
+func (r RequestOptions) validate(stream bool) error {
 	if r.TopLogProbs != nil {
 		if *r.TopLogProbs < 0 || *r.TopLogProbs > maximumTopLogProbs {
 			return fmt.Errorf("top_logprobs must be between 0 and %d", maximumTopLogProbs)

@@ -47,6 +47,23 @@ type Thinking struct {
 	Keep ThinkingKeep `json:"keep,omitempty"`
 }
 
+func (t Thinking) Validate() error {
+	switch t.Type {
+	case ThinkingEnabled, ThinkingDisabled:
+	default:
+		return fmt.Errorf("thinking.type must be %q or %q", ThinkingEnabled, ThinkingDisabled)
+	}
+	switch t.Keep {
+	case "", ThinkingKeepAll:
+	default:
+		return fmt.Errorf("thinking.keep must be %q when set", ThinkingKeepAll)
+	}
+	if t.Type == ThinkingDisabled && t.Keep != "" {
+		return fmt.Errorf("thinking.keep requires thinking.type %q", ThinkingEnabled)
+	}
+	return nil
+}
+
 // ChatRequestOptions contains Kimi Chat Completions fields without a
 // provider-neutral Core equivalent.
 type ChatRequestOptions struct {
@@ -68,20 +85,9 @@ func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 			return errors.New("partial cannot be combined with JSON output mode")
 		}
 	}
-	model := options.Model
 	if c.Thinking != nil {
-		switch c.Thinking.Type {
-		case ThinkingEnabled, ThinkingDisabled:
-		default:
-			return fmt.Errorf("thinking.type must be %q or %q", ThinkingEnabled, ThinkingDisabled)
-		}
-		switch c.Thinking.Keep {
-		case "", ThinkingKeepAll:
-		default:
-			return fmt.Errorf("thinking.keep must be %q when set", ThinkingKeepAll)
-		}
-		if c.Thinking.Type == ThinkingDisabled && c.Thinking.Keep != "" {
-			return fmt.Errorf("thinking.keep requires thinking.type %q", ThinkingEnabled)
+		if err := c.Thinking.Validate(); err != nil {
+			return err
 		}
 	}
 	switch options.ReasoningEffort {
@@ -89,7 +95,12 @@ func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 	default:
 		return fmt.Errorf("options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
 	}
+	return c.validateModel(options)
+}
 
+// validateModel admits the reasoning controls each Kimi model family accepts.
+func (c ChatRequestOptions) validateModel(options corechat.Options) error {
+	model := options.Model
 	switch model {
 	case ModelK3:
 		if c.Thinking != nil {
