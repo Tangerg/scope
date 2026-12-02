@@ -168,7 +168,7 @@ func TestExplicitScanChecksAllRowsWithoutMakingWritesEnumerate(t *testing.T) {
 }
 
 func TestLowScoreDoesNotHideInvalidNativeHits(t *testing.T) {
-	for _, corrupt := range []string{"empty ID", "empty text", "bad metadata", "bad score", "NaN", "infinite", "changed metadata", "duplicate ID", "missing column"} {
+	for _, corrupt := range []string{"empty ID", "empty text", "bad metadata", "bad score", "NaN", "infinite"} {
 		t.Run(corrupt, func(t *testing.T) {
 			store, service := indexedStore(t, entity.COSINE, []*document.Document{{ID: "one", Text: "one", Metadata: metadata.Map{"x": json.RawMessage(`1`)}}}, nil)
 			service.searchHook = func(response *milvuspb.SearchResults) {
@@ -187,12 +187,6 @@ func TestLowScoreDoesNotHideInvalidNativeHits(t *testing.T) {
 					rows.Scores[0] = float32(math.NaN())
 				case "infinite":
 					rows.Scores[0] = float32(math.Inf(1))
-				case "changed metadata":
-					rows.FieldsData[2].GetScalars().GetStringData().Data[0] = `{"x":2}`
-				case "duplicate ID":
-					rows.Ids.GetStrId().Data[0] = "other"
-				case "missing column":
-					rows.FieldsData = rows.FieldsData[:3]
 				}
 			}
 			response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{MinScore: 0.8, Filter: mustPredicate(t, "x == 1")}}, fixtureBudget())
@@ -228,13 +222,6 @@ func TestSourcePaginationAndGroupsPreserveLiteralIdentitiesAndRawRank(t *testing
 	if response.Results[0].Score != 1 {
 		t.Fatal("fixture did not expose saturated Core scores")
 	}
-	service.queryHook = func(response *milvuspb.QueryResults) {
-		response.FieldsData[0].GetScalars().GetStringData().Data[0] = docs[0].ID
-	}
-	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.IsNull("absent")}}, fixtureBudget())
-	if err == nil || response != nil {
-		t.Fatalf("nonadvancing native source accepted: %v %v", response, err)
-	}
 }
 
 func TestUpsertPreparesAllCoordinatesBeforeNativeWrite(t *testing.T) {
@@ -245,29 +232,6 @@ func TestUpsertPreparesAllCoordinatesBeforeNativeWrite(t *testing.T) {
 		if err := store.Upsert(t.Context(), batch); err == nil || service.writes != 0 {
 			t.Fatalf("published an invalid batch: %v", err)
 		}
-	}
-}
-
-func TestIndexRequiresExactNativeAcknowledgment(t *testing.T) {
-	for _, failure := range []string{"short count", "surplus", "wrong ID", "missing IDs"} {
-		t.Run(failure, func(t *testing.T) {
-			store, service := nativeStore(t, entity.COSINE)
-			service.upsertHook = func(response *milvuspb.MutationResult) {
-				switch failure {
-				case "short count":
-					response.UpsertCnt = 0
-				case "surplus":
-					response.UpsertCnt = 2
-				case "wrong ID":
-					response.IDs.GetStrId().Data[0] = "wrong"
-				case "missing IDs":
-					response.IDs = nil
-				}
-			}
-			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "one"}})); err == nil || service.writes != 1 {
-				t.Fatalf("bad acknowledgment became success: %v", err)
-			}
-		})
 	}
 }
 

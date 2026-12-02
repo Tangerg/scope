@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 
 	"github.com/milvus-io/milvus-proto/go-api/v3/commonpb"
@@ -135,22 +134,15 @@ func (n nativePolicy) compareRaw(left, right float64) int {
 	return cmp.Compare(right, left)
 }
 
-func (n nativePolicy) score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, errors.New("milvus: native score is not finite")
-	}
+// score maps a native score totally; Core rejects the invalid ones it yields.
+// Construction admits only the three metrics, so cosine is the remaining case.
+func (n nativePolicy) score(raw float64) vectorstore.Score {
 	switch n.metric {
-	case entity.COSINE:
-		score := vectorstore.ScoreFromCosineSimilarity(raw)
-		return score, score.Validate()
 	case entity.IP:
-		return vectorstore.ScoreFromInnerProduct(raw), nil
+		return vectorstore.ScoreFromInnerProduct(raw)
 	case entity.L2:
-		if raw < 0 {
-			return 0, errors.New("milvus: squared L2 distance must not be negative")
-		}
-		return vectorstore.ScoreFromDistance(raw), nil
+		return vectorstore.ScoreFromDistance(raw)
 	default:
-		return 0, errors.New("milvus: unknown native metric")
+		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }

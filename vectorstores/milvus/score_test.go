@@ -73,8 +73,8 @@ func TestL2ScoresDecreaseWithDistance(t *testing.T) {
 
 func mustScore(t *testing.T, policy nativePolicy, raw float64) vectorstore.Score {
 	t.Helper()
-	score, err := policy.score(raw)
-	if err != nil {
+	score := policy.score(raw)
+	if err := score.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	return score

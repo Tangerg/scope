@@ -91,18 +91,12 @@ func (s *Store) selectDocuments(ctx context.Context, policy nativePolicy, predic
 		if err != nil {
 			return nil, err
 		}
-		if len(records) > sourcePageSize {
-			return nil, errors.New("milvus: source page exceeds its limit")
-		}
 		if len(records) == 0 {
 			return selected, nil
 		}
 		for _, record := range records {
 			if err := meter.Charge(int64(len(record.doc.ID)) + int64(len(record.doc.Text)) + int64(len(record.metadata)) + 4*int64(policy.dimensions)); err != nil {
 				return nil, err
-			}
-			if record.doc.ID <= cursor {
-				return nil, errors.New("milvus: source identities do not advance")
 			}
 			cursor = record.doc.ID
 			matches, err := filter.Match(predicate, record.doc.Metadata)
@@ -163,25 +157,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err != nil {
 		return err
 	}
-	result, err := s.client.Upsert(ctx, milvusclient.NewColumnBasedInsertOption(s.collectionName, cols...))
-	if err != nil {
+	if _, err := s.client.Upsert(ctx, milvusclient.NewColumnBasedInsertOption(s.collectionName, cols...)); err != nil {
 		return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
-	}
-	if result.UpsertCount != int64(len(docs)) || result.IDs == nil || result.IDs.Len() != len(docs) {
-		return vectorstore.NewWriteError(errors.New("milvus: inconsistent upsert acknowledgment"), vectorstore.WriteOutcome{Unconfirmed: ids})
-	}
-	seen := make(map[string]bool, len(ids))
-	for i := range ids {
-		id, err := result.IDs.GetAsString(i)
-		if err != nil {
-			return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
-		}
-		seen[id] = true
-	}
-	for _, id := range ids {
-		if !seen[id] {
-			return vectorstore.NewWriteError(errors.New("milvus: acknowledged IDs differ from submitted records"), vectorstore.WriteOutcome{Unconfirmed: ids})
-		}
 	}
 	return nil
 }
@@ -287,8 +264,8 @@ func (s *Store) identityGroups(ctx context.Context, policy nativePolicy, predica
 	return slices.Collect(slices.Chunk(ids, identityGroupSize)), nil
 }
 
-// searchGroup ranks one identity group natively and admits each hit only when
-// its identity, membership and metadata still agree with the selection.
+// searchGroup ranks one identity group natively and drops hits below the
+// minimum score.
 func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []float32, ids []string, options vectorstore.SearchOptions) ([]rankedDocument, error) {
 	limit := options.ResultLimit()
 	if ids != nil {
@@ -305,54 +282,23 @@ func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []fl
 	if err != nil {
 		return nil, err
 	}
-	if len(results) != 1 {
-		return nil, errors.New("milvus: search must return exactly one query result")
-	}
 	rows := results[0]
 	records, err := decodeRows(rows, policy)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows.Scores) != len(records) || len(records) > limit || len(records) != 0 && rows.IDs == nil || rows.IDs != nil && rows.IDs.Len() != len(records) {
-		return nil, errors.New("milvus: search result shape is inconsistent")
-	}
 	var ranked []rankedDocument
-	seen := make(map[string]bool, len(records))
 	for position, record := range records {
-		nativeID, err := rows.IDs.GetAsString(position)
+		raw := float64(rows.Scores[position])
+		result, err := vectorstore.NewSearchResult(record.doc, policy.score(raw))
 		if err != nil {
 			return nil, err
 		}
-		if nativeID != record.doc.ID || ids != nil && !slices.Contains(ids, record.doc.ID) || seen[record.doc.ID] {
-			return nil, errors.New("milvus: search identity is inconsistent")
-		}
-		seen[record.doc.ID] = true
-		hit, admitted, err := admitHit(policy, options, record, float64(rows.Scores[position]))
-		if err != nil {
-			return nil, err
-		}
-		if admitted {
-			ranked = append(ranked, hit)
+		if result.Score >= options.MinScore {
+			ranked = append(ranked, rankedDocument{result: result, raw: raw})
 		}
 	}
 	return ranked, nil
-}
-
-// admitHit rechecks the filter against the returned metadata and drops a hit
-// below the minimum score.
-func admitHit(policy nativePolicy, options vectorstore.SearchOptions, record nativeRecord, raw float64) (rankedDocument, bool, error) {
-	matches, err := filter.Match(options.Filter, record.doc.Metadata)
-	if err != nil {
-		return rankedDocument{}, false, err
-	}
-	if !matches {
-		return rankedDocument{}, false, errors.New("milvus: selected metadata changed before search")
-	}
-	score, err := policy.score(raw)
-	if err != nil {
-		return rankedDocument{}, false, err
-	}
-	return rankedDocument{result: &vectorstore.SearchResult{Document: record.doc, Score: score}, raw: raw}, score >= options.MinScore, nil
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

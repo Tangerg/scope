@@ -80,31 +80,14 @@ func decodeRows(rows milvusclient.ResultSet, policy nativePolicy) ([]nativeRecor
 // nativeColumns holds the document columns of one result set by name.
 type nativeColumns map[string]column.Column
 
-// documentColumns returns nil for a result without rows or columns.
+// documentColumns returns nil for a result without rows.
 func documentColumns(rows milvusclient.ResultSet) (nativeColumns, error) {
-	if rows.Err != nil {
+	if rows.Err != nil || rows.Len() == 0 {
 		return nil, rows.Err
 	}
-	if rows.Len() < 0 {
-		return nil, errors.New("milvus: negative result count")
-	}
-	if rows.Len() == 0 && len(rows.Fields) == 0 {
-		return nil, nil
-	}
-	if len(rows.Fields) != len(documentFields) {
-		return nil, errors.New("milvus: native rows do not have the document column shape")
-	}
-	columns := make(nativeColumns, len(documentFields))
+	columns := make(nativeColumns, len(rows.Fields))
 	for _, value := range rows.Fields {
-		if value == nil || columns[value.Name()] != nil || value.Len() != rows.Len() {
-			return nil, errors.New("milvus: native column shape is inconsistent")
-		}
 		columns[value.Name()] = value
-	}
-	for _, name := range documentFields {
-		if columns[name] == nil {
-			return nil, fmt.Errorf("milvus: missing native column %s", name)
-		}
 	}
 	return columns, nil
 }
@@ -129,9 +112,6 @@ func (n nativeColumns) record(position int, policy nativePolicy) (nativeRecord, 
 	doc.ID, doc.Text = id, content
 	if err = vectorstore.ValidateDocument(doc); err != nil {
 		return nativeRecord{}, err
-	}
-	if len(id) > policy.idBytes || len(content) > policy.contentBytes || len(facts) > policy.metadataBytes {
-		return nativeRecord{}, errors.New("milvus: native value exceeds its VARCHAR capacity")
 	}
 	raw, err := n[fieldVector].Get(position)
 	if err != nil {
