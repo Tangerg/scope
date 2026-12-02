@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 
@@ -143,7 +144,7 @@ func (t *toolSet) list(ctx context.Context, request ListSkillsRequest) (ListPage
 	if err != nil {
 		return ListPage{}, err
 	}
-	snapshot := contentSnapshot("list", "", "", encoded)
+	snapshot := listSnapshot(encoded)
 	start, err := request.Cursor.start(snapshot, len(summaries))
 	if err != nil {
 		return ListPage{}, inputFailure(err)
@@ -196,6 +197,9 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 	}
 	if truncated {
 		return TextPage{}, inputFailure(fmt.Errorf("%w: resource exceeds %d bytes", skillsrc.ErrContentTooLarge, t.maxResourceBytes))
+	}
+	if !utf8.Valid(data) {
+		return TextPage{}, inputFailure(fmt.Errorf("%w: content must be valid UTF-8", skillsrc.ErrInvalidSkill))
 	}
 	page, err := textPage(request.Name, request.Path, string(data), request.Cursor, t.maxOutputBytes)
 	if err != nil {

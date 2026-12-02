@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/jsonschema"
@@ -51,10 +50,8 @@ func (c *Cursor) validate() error {
 	return nil
 }
 
+// start checks an admitted cursor against the loaded snapshot.
 func (c *Cursor) start(snapshot string, length int) (int, error) {
-	if err := c.validate(); err != nil {
-		return 0, err
-	}
 	if c == nil {
 		return 0, nil
 	}
@@ -79,9 +76,9 @@ type TextPage struct {
 	NextCursor *Cursor `json:"next_cursor,omitzero"`
 }
 
-func contentSnapshot(operation, name, path string, content []byte) string {
+func listSnapshot(content []byte) string {
 	digest := sha256.New()
-	_, _ = fmt.Fprintf(digest, "%s\x00%s\x00%s\x00", operation, name, path)
+	_, _ = digest.Write([]byte("list\x00\x00\x00"))
 	_, _ = digest.Write(content)
 	return hex.EncodeToString(digest.Sum(nil))
 }
@@ -120,9 +117,6 @@ func boundedPage[T any](remaining int, maxBytes int64, makePage func(int) T) (T,
 }
 
 func textPage(name, path, content string, cursor *Cursor, maxBytes int64) (TextPage, error) {
-	if !utf8.ValidString(content) {
-		return TextPage{}, fmt.Errorf("%w: content must be valid UTF-8", skillsrc.ErrInvalidSkill)
-	}
 	ref, err := skillsrc.NewReference(name, path, []byte(content))
 	if err != nil {
 		return TextPage{}, err

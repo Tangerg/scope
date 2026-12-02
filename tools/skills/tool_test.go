@@ -207,6 +207,22 @@ func TestReadSkillResourceRejectsInadmissibleRequestAsDefiniteFailure(t *testing
 	}
 }
 
+func TestMalformedPageCursorIsRejectedBeforeSourceAccess(t *testing.T) {
+	tools := toolsForSource(t, &panicSource{}, Config{})
+	cursor := `"cursor":{"offset":1,"snapshot":"` + strings.Repeat("z", snapshotHexLength) + `"}`
+	for _, test := range []struct{ name, arguments string }{
+		{"list_skills", "{" + cursor + "}"},
+		{"load_skill", `{"name":"guide",` + cursor + "}"},
+		{"read_skill_resource", `{"name":"guide","path":"guide.txt",` + cursor + "}"},
+	} {
+		_, err := invokeTestTool(t.Context(), tools[test.name], test.arguments)
+		failure, ok := toolcontract.ClassifyFailure(err)
+		if !ok || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), ErrInvalidCursor) {
+			t.Fatalf("%s: %v, want definite invalid cursor failure", test.name, err)
+		}
+	}
+}
+
 func TestLoadSkillRejectsInadmissibleNameAsDefiniteFailure(t *testing.T) {
 	// panicSource panics on any I/O, proving the name rule runs before the source
 	// is touched. "Bad Name" clears schema admission but fails ValidateName.
