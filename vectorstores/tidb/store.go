@@ -447,7 +447,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 		if contextErr := ctx.Err(); contextErr != nil {
 			return vectorstore.NewWriteError(contextErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unattempted: ids[i:]})
 		}
-		if execErr := acknowledgeUpsert(stmt.ExecContext(ctx, row...)); execErr != nil {
+		if _, execErr := stmt.ExecContext(ctx, row...); execErr != nil {
 			return vectorstore.NewWriteError(execErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unconfirmed: ids[i : i+1], Unattempted: ids[i+1:]})
 		}
 	}
@@ -485,27 +485,6 @@ func (s *Store) upsertStatement() string {
 		s.metadataColumn.sql(), s.metadataColumn.sql(),
 		s.embeddingColumn.sql(), s.embeddingColumn.sql(),
 	)
-}
-
-// maxUpsertRowsAffected is MySQL's count for an upsert that updated an
-// existing row; an insert counts one and an unchanged row zero.
-const maxUpsertRowsAffected = 2
-
-func acknowledgeUpsert(result sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	if result == nil {
-		return errors.New("tidb: missing native row acknowledgment")
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count < 0 || count > maxUpsertRowsAffected {
-		return fmt.Errorf("tidb: invalid upsert acknowledgment %d", count)
-	}
-	return nil
 }
 
 func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
