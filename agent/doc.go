@@ -5,7 +5,7 @@
 //
 //   - run: the kernel. Deterministic Programs run as processes over an
 //     append-only tree log; Steps are replayed on recovery, and Effects are
-//     external work executed once and recorded.
+//     external work whose intent and result are recorded.
 //   - interaction: the model and tool loop, compiled into a Program.
 //   - workflow, planning, coordination, team: the other strategies, each a
 //     sibling policy package over the same kernel.
@@ -18,8 +18,9 @@
 // Every extension seam fixes two properties. Retention: whether a change
 // affects one call or is written back to the Program's state. Placement: a
 // Step runs inside the deterministic Execution, is replayed on recovery, and
-// must be bounded and free of I/O; an Effect is external work, executed once
-// and recorded.
+// must be bounded and free of I/O; an Effect is external work whose result is
+// recorded, and it is dispatched again only as the replay policy its Step
+// declared permits.
 //
 //   - To change only one model request, such as temporary instructions,
 //     redaction, routing or caching, decorate the model with chat.Wrap. It runs
