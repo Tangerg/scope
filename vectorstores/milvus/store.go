@@ -282,6 +282,9 @@ func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []fl
 	if err != nil {
 		return nil, err
 	}
+	if len(results) != 1 {
+		return nil, errors.New("milvus: search must return exactly one query result")
+	}
 	rows := results[0]
 	records, err := decodeRows(rows, policy)
 	if err != nil {

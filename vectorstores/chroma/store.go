@@ -312,9 +312,17 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// decodeQuery reads the single result group of the one query embedding.
+// decodeQuery reads the single result group of the one query embedding. The
+// client passes the server's column arrays through unchecked.
 func (s *Store) decodeQuery(result v2.QueryResult) ([]rankedResult, error) {
-	ids, texts, facts, vectors, distances := result.GetIDGroups()[0], result.GetDocumentsGroups()[0], result.GetMetadatasGroups()[0], result.GetEmbeddingsGroups()[0], result.GetDistancesGroups()[0]
+	idGroups, textGroups, factGroups, vectorGroups, distanceGroups := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetEmbeddingsGroups(), result.GetDistancesGroups()
+	if len(idGroups) != 1 || len(textGroups) != 1 || len(factGroups) != 1 || len(vectorGroups) != 1 || len(distanceGroups) != 1 {
+		return nil, errors.New("chroma: query must return one result group")
+	}
+	ids, texts, facts, vectors, distances := idGroups[0], textGroups[0], factGroups[0], vectorGroups[0], distanceGroups[0]
+	if len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) || len(distances) != len(ids) {
+		return nil, errors.New("chroma: query returned ragged columns")
+	}
 	ranked := make([]rankedResult, 0, len(ids))
 	for i, id := range ids {
 		doc, err := decodeDocument(id, texts[i], facts[i], vectors[i])
@@ -431,6 +439,9 @@ func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]scannedRecor
 		return nil, errors.Join(nativeFailure(ctx, "scan records", err), context.Cause(ctx))
 	}
 	ids, texts, facts, vectors := page.GetIDs(), page.GetDocuments(), page.GetMetadatas(), page.GetEmbeddings()
+	if len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) {
+		return nil, errors.New("chroma: scan returned ragged columns")
+	}
 	records := make([]scannedRecord, len(ids))
 	for index, id := range ids {
 		records[index] = scannedRecord{id: id, text: texts[index], facts: facts[index], vector: vectors[index]}

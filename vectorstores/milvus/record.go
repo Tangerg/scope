@@ -89,6 +89,11 @@ func documentColumns(rows milvusclient.ResultSet) (nativeColumns, error) {
 	for _, value := range rows.Fields {
 		columns[value.Name()] = value
 	}
+	for _, name := range documentFields {
+		if columns[name] == nil {
+			return nil, fmt.Errorf("milvus: missing native column %s", name)
+		}
+	}
 	return columns, nil
 }
 

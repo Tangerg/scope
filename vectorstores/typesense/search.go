@@ -51,6 +51,9 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 	if err := jsonv2.Unmarshal(raw, &wire); err != nil {
 		return false, err
 	}
+	if len(wire.Results) != 1 {
+		return false, errors.New("typesense: multi-search must return exactly one result")
+	}
 	page := wire.Results[0]
 	if err := page.validate(); err != nil {
 		return false, err
