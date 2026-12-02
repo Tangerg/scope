@@ -4,7 +4,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -95,23 +94,16 @@ func (c containerSchema) nearness(raw float64) float64 {
 	return raw
 }
 
-func (c containerSchema) score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, errors.New("azurecosmos: native score must be finite")
-	}
+// score maps a native score totally; Core rejects the invalid ones it yields.
+// Construction admits only the three functions, so cosine is the remaining case.
+func (c containerSchema) score(raw float64) vectorstore.Score {
 	switch c.function {
-	case azcosmos.VectorDistanceFunctionCosine:
-		score := vectorstore.ScoreFromCosineSimilarity(raw)
-		return score, score.Validate()
 	case azcosmos.VectorDistanceFunctionDotProduct:
-		return vectorstore.ScoreFromInnerProduct(raw), nil
+		return vectorstore.ScoreFromInnerProduct(raw)
 	case azcosmos.VectorDistanceFunctionEuclidean:
-		if raw < 0 {
-			return 0, errors.New("azurecosmos: Euclidean distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(raw), nil
+		return vectorstore.ScoreFromDistance(raw)
 	default:
-		return 0, ErrIncompatibleContainer
+		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }
 

@@ -195,7 +195,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 
 func (s *Store) query(ctx context.Context, query string, parameters []azcosmos.QueryParameter, visit func([]byte) error) error {
 	pager := s.container.NewQueryItemsPager(query, azcosmos.NewPartitionKeyString(s.partitionKey), &azcosmos.QueryOptions{QueryParameters: parameters})
-	tokens := make(map[string]struct{})
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
@@ -205,12 +204,6 @@ func (s *Store) query(ctx context.Context, query string, parameters []azcosmos.Q
 			if err = visit(raw); err != nil {
 				return err
 			}
-		}
-		if page.ContinuationToken != nil && *page.ContinuationToken != "" {
-			if _, repeated := tokens[*page.ContinuationToken]; repeated {
-				return errors.New("azurecosmos: query repeated a continuation token")
-			}
-			tokens[*page.ContinuationToken] = struct{}{}
 		}
 	}
 	return nil
@@ -261,7 +254,6 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		return nil, err
 	}
 	var ranked []rankedResult
-	seen := make(map[string]struct{})
 	parameters := []azcosmos.QueryParameter{{Name: queryVectorParam, Value: queryVector}, {Name: topKParam, Value: request.Options.ResultLimit()}}
 	distance := "VectorDistance(c.embedding, " + queryVectorParam + ")"
 	sql := "SELECT TOP " + topKParam + " c AS item, " + distance + " AS score FROM c ORDER BY " + distance
@@ -280,18 +272,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		if decodeErr != nil {
 			return decodeErr
 		}
-		if _, duplicate := seen[doc.ID]; duplicate {
-			return errors.New("azurecosmos: ranked queries repeated an item ID")
-		}
-		seen[doc.ID] = struct{}{}
-		if len(seen) > request.Options.ResultLimit() {
-			return errors.New("azurecosmos: service returned more records than requested")
-		}
-		score, scoreErr := s.schema.score(*row.Score)
-		if scoreErr != nil {
-			return scoreErr
-		}
-		result, resultErr := vectorstore.NewSearchResult(doc, score)
+		result, resultErr := vectorstore.NewSearchResult(doc, s.schema.score(*row.Score))
 		if resultErr != nil {
 			return resultErr
 		}
@@ -335,7 +316,6 @@ func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest
 		return nil, err
 	}
 	var selected []selectedItem
-	seen := make(map[string]bool)
 	err = s.query(ctx, "SELECT VALUE c FROM c", nil, func(raw []byte) error {
 		if chargeErr := meter.Charge(int64(len(raw))); chargeErr != nil {
 			return chargeErr
@@ -344,10 +324,6 @@ func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest
 		if decodeErr != nil {
 			return decodeErr
 		}
-		if seen[doc.ID] {
-			return errors.New("azurecosmos: partition scan repeated an item ID")
-		}
-		seen[doc.ID] = true
 		matched, matchErr := filter.Match(request.Filter, doc.Metadata)
 		if matchErr != nil || !matched {
 			return matchErr

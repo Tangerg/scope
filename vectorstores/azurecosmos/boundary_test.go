@@ -84,7 +84,7 @@ func TestContainerOwnsNativeVectorPolicy(t *testing.T) {
 }
 
 func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
-	for _, fault := range []string{"metadata", "dimension", "null coordinate", "unknown field", "partition", "etag", "duplicate ID", "whitespace ID", "predicate type", "token"} {
+	for _, fault := range []string{"metadata", "dimension", "null coordinate", "unknown field", "partition", "etag", "whitespace ID", "predicate type"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionCosine)
 			store := fixture.store()
@@ -108,21 +108,14 @@ func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
 				fields["partition_key"] = json.RawMessage(`"elsewhere"`)
 			case "etag":
 				fields["_etag"] = json.RawMessage(`"*"`)
-			case "duplicate ID":
-				second = first
 			case "whitespace ID":
 				fields["id"] = json.RawMessage(`" "`)
 			case "predicate type":
 				fields["metadata"] = mustJSON(t, `{"value":42}`)
 				predicate = filter.Like("value", "%")
 			}
-			if fault != "duplicate ID" {
-				second = mustJSON(t, fields)
-			}
+			second = mustJSON(t, fields)
 			fixture.scanScript = []queryPage{{items: []json.RawMessage{first}, token: "next"}, {items: []json.RawMessage{}, token: "last"}, {items: []json.RawMessage{second}}}
-			if fault == "token" {
-				fixture.scanScript = []queryPage{{items: []json.RawMessage{}, token: "loop"}, {items: []json.RawMessage{}, token: "loop"}}
-			}
 			response, err := store.Scan(t.Context(), testScanRequest(predicate))
 			if err == nil || response != nil {
 				t.Fatalf("Search = %#v, %v", response, err)
@@ -132,7 +125,7 @@ func TestSearchValidatesFullPartitionBeforeEmbedding(t *testing.T) {
 }
 
 func TestSearchCompletesNativePagesBeforeTruncation(t *testing.T) {
-	for _, fault := range []string{"none", "late item", "missing score", "late score", "duplicate", "cycle", "transport"} {
+	for _, fault := range []string{"none", "late item", "missing score", "late score", "duplicate", "transport"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionDotProduct)
 			store := fixture.store()
@@ -152,9 +145,6 @@ func TestSearchCompletesNativePagesBeforeTruncation(t *testing.T) {
 				last.items = []json.RawMessage{json.RawMessage(`{"item":{},"score":1e1000}`)}
 			case "duplicate":
 				last.items = []json.RawMessage{early}
-			case "cycle":
-				last.items = []json.RawMessage{}
-				last.token = "next"
 			case "transport":
 				last.items = []json.RawMessage{}
 				last.status = http.StatusForbidden
@@ -229,23 +219,22 @@ func TestDeleteWhereUsesObservedETag(t *testing.T) {
 	}
 }
 
-func TestNativeScoresAreValidated(t *testing.T) {
+func TestNativeScoresMapThroughCore(t *testing.T) {
 	for _, test := range []struct {
 		function azcosmos.VectorDistanceFunction
 		raw      float64
 		want     float64
 	}{{azcosmos.VectorDistanceFunctionCosine, -1, 0}, {azcosmos.VectorDistanceFunctionCosine, 1, 1}, {azcosmos.VectorDistanceFunctionDotProduct, 0, 0.5}, {azcosmos.VectorDistanceFunctionEuclidean, 3, 0.25}} {
-		score, err := (containerSchema{function: test.function}).score(test.raw)
-		if err != nil || score.Float64() != test.want {
-			t.Fatalf("score = %v, %v", score, err)
+		if score := (containerSchema{function: test.function}).score(test.raw); score.Float64() != test.want {
+			t.Fatalf("score = %v, want %v", score, test.want)
 		}
 	}
 	for _, test := range []struct {
 		function azcosmos.VectorDistanceFunction
 		raw      float64
-	}{{azcosmos.VectorDistanceFunctionCosine, 2}, {azcosmos.VectorDistanceFunctionEuclidean, -1}, {azcosmos.VectorDistanceFunctionDotProduct, math.Inf(1)}, {azcosmos.VectorDistanceFunctionDotProduct, math.NaN()}, {"unknown", 1}} {
-		if _, err := (containerSchema{function: test.function}).score(test.raw); err == nil {
-			t.Fatalf("invalid native score accepted: %+v", test)
+	}{{azcosmos.VectorDistanceFunctionCosine, 2}, {azcosmos.VectorDistanceFunctionEuclidean, -1}, {azcosmos.VectorDistanceFunctionDotProduct, math.Inf(1)}, {azcosmos.VectorDistanceFunctionDotProduct, math.NaN()}} {
+		if err := (containerSchema{function: test.function}).score(test.raw).Validate(); err == nil {
+			t.Fatalf("invalid native score mapped to a valid score: %+v", test)
 		}
 	}
 }
