@@ -154,17 +154,6 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 	return admittedIndex{schema: schema, resultWindow: min(limit, nativeMaximumK)}, nil
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	current, err := s.admit(ctx)
-	if err != nil {
-		return err
-	}
-	if current != s.index {
-		return ErrIncompatibleIndex
-	}
-	return nil
-}
-
 func (s *Store) checkDocument(d *document.Document) error {
 	if d.Media != nil {
 		return vectorstore.ErrInvalidDocument
@@ -187,7 +176,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -221,9 +210,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 			return err
 		}
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	return plan.Publish(ctx, s.client)
 }
 
@@ -243,7 +229,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 // admitOptions holds validated options to what one native kNN search can answer.
@@ -307,9 +293,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	}
 	query := vector.Float32(request.Values)
 	if err := s.index.schema.ValidateQueryVector(query); err != nil {
-		return nil, err
-	}
-	if err := s.verify(ctx); err != nil {
 		return nil, err
 	}
 	groups := [][]string{nil}
@@ -451,9 +434,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 			return err
 		}
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	return plan.Publish(ctx, s.client)
 }
 
@@ -469,9 +449,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		return vectorstore.ErrMissingFilter
 	}
 	if err := predicate.Validate(); err != nil {
-		return err
-	}
-	if err := s.verify(ctx); err != nil {
 		return err
 	}
 	matches, err := s.selectMatches(ctx, predicate, budget)

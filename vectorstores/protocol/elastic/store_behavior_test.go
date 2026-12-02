@@ -645,15 +645,6 @@ func newBulkBudgetIndex(t *testing.T, limit int, docs []*document.Document) (*el
 	return index, store
 }
 
-func TestStoreReadmitsTheIndexBeforeEveryMutation(t *testing.T) {
-	index := newBehaviorIndex(t)
-	store := mustBehaviorStore(t, index)
-	index.Mapping.Properties[elastic.EmbeddingField] = behaviorField{Dimensions: 3}
-	if err := store.Upsert(t.Context(), behaviorBatch([]*document.Document{{ID: "one", Text: "text"}})); !errors.Is(err, elastic.ErrIncompatibleIndex) || len(index.BulkBodies) != 0 {
-		t.Fatalf("a changed index received a write: %v, %d bulk requests", err, len(index.BulkBodies))
-	}
-}
-
 func TestStoreJoinsItsSearchMembersWithEngineSyntax(t *testing.T) {
 	index := newBehaviorIndex(t)
 	store := mustBehaviorStore(t, index)
@@ -813,13 +804,6 @@ func TestStorePreflightChecksAdmitWhatTheOperationsAccept(t *testing.T) {
 		if err := store.CheckQuery(ctx, behaviorSpace, test.options); err == nil || test.want != nil && !errors.Is(err, test.want) {
 			t.Fatalf("%s: CheckQuery = %v, want %v", name, err, test.want)
 		}
-	}
-	index.Mapping.Properties[elastic.EmbeddingField] = behaviorField{Dimensions: 3}
-	if err := store.CheckDocuments(ctx, behaviorSpace, valid); !errors.Is(err, elastic.ErrIncompatibleIndex) {
-		t.Fatalf("changed index admitted documents: %v", err)
-	}
-	if err := store.CheckQuery(ctx, behaviorSpace, vectorstore.SearchOptions{TopK: 1}); !errors.Is(err, elastic.ErrIncompatibleIndex) {
-		t.Fatalf("changed index admitted a query: %v", err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
