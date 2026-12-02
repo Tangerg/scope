@@ -73,7 +73,7 @@ func TestSearchDoesNotHideMalformedLowScoreHits(t *testing.T) {
 			store, native := fixtureStore(t)
 			installDocuments(t, store, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"a"`)}})
 			if failure == "negative distance" {
-				store.binding.schema.metric, native.metric = pineconesdk.IndexMetricEuclidean, pineconesdk.IndexMetricEuclidean
+				store.schema.metric, native.metric = pineconesdk.IndexMetricEuclidean, pineconesdk.IndexMetricEuclidean
 			}
 			native.query = func(*pineconesdk.QueryByVectorValuesRequest) (*pineconesdk.QueryVectorsResponse, error) {
 				point := clonePoint(native.points["one"])
@@ -153,43 +153,8 @@ func TestQueryAdmissionRejectsBeforeNativePolicyReads(t *testing.T) {
 			if response, err := store.Query(t.Context(), request); response != nil || !errors.Is(err, sample.want) {
 				t.Fatalf("query: %v, %v", response, err)
 			}
-			if native.describes != 0 || len(native.queries) != 0 {
-				t.Fatal("invalid query reached native policy or data plane")
-			}
-		})
-	}
-}
-
-func TestNativeBindingDriftCannotRedirectOrReinterpretQueries(t *testing.T) {
-	for _, sample := range []struct {
-		name   string
-		mutate func(*pineconesdk.Index)
-		want   error
-	}{
-		{name: "space", mutate: func(index *pineconesdk.Index) { (*index.Tags)[SpaceTag] = "other" }, want: vectorstore.ErrIncompatibleSpace},
-		{name: "host", mutate: func(index *pineconesdk.Index) { index.Host = "other.fixture" }, want: ErrIncompatibleIndex},
-		{name: "dimension", mutate: func(index *pineconesdk.Index) { index.Schema.Fields[vectorField].DenseVector.Dimension = 3 }, want: ErrIncompatibleIndex},
-		{name: "metric", mutate: func(index *pineconesdk.Index) {
-			index.Schema.Fields[vectorField].DenseVector.Metric = pineconesdk.IndexMetricEuclidean
-		}, want: ErrIncompatibleIndex},
-	} {
-		t.Run(sample.name, func(t *testing.T) {
-			store, native := fixtureStore(t)
-			opening := store.binding
-			native.describe = func() (*pineconesdk.Index, error) {
-				index := declaredIndex()
-				sample.mutate(index)
-				return index, nil
-			}
-			if err := store.CheckQuery(t.Context(), fixtureSpace, vectorstore.SearchOptions{}); !errors.Is(err, sample.want) {
-				t.Fatalf("preflight: %v", err)
-			}
-			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}})
-			if response != nil || !errors.Is(err, sample.want) || len(native.queries) != 0 {
-				t.Fatalf("query accepted drift: %v, %v", response, err)
-			}
-			if store.binding != opening {
-				t.Fatal("drift changed the opening binding")
+			if len(native.queries) != 0 {
+				t.Fatal("invalid query reached the native data plane")
 			}
 		})
 	}

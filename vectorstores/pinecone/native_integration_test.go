@@ -38,14 +38,14 @@ func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pinecone
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := readIndexBinding(t.Context(), client, name, fixtureSpace)
+	host, schema, err := readIndex(t.Context(), client, name, fixtureSpace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding.schema.metric != metric || binding.schema.dimensions != 2 {
-		t.Fatalf("local fixture policy differs: %+v", binding.schema)
+	if schema.metric != metric || schema.dimensions != 2 {
+		t.Fatalf("local fixture policy differs: %+v", schema)
 	}
-	connection, err := client.Index(pineconesdk.NewIndexConnParams{Host: "http://" + binding.host, Namespace: "scope-test-" + rand.Text()})
+	connection, err := client.Index(pineconesdk.NewIndexConnParams{Host: "http://" + host, Namespace: "scope-test-" + rand.Text()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func localStore(t *testing.T, metric pineconesdk.IndexMetric) (*Store, *pinecone
 			t.Error(closeErr)
 		}
 	})
-	return &Store{index: connection, binding: binding}, connection
+	return &Store{index: connection, space: fixtureSpace, schema: schema}, connection
 }
 
 func TestLocalNativeCoreFilterConformance(t *testing.T) {
@@ -106,10 +106,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 				t.Fatalf("raw query=%v error=%v", page, err)
 			}
 			for _, hit := range page.Matches {
-				score, scoreErr := store.binding.schema.score(float64(hit.Score))
-				if scoreErr != nil {
-					t.Fatal(scoreErr)
-				}
+				score := store.schema.score(float64(hit.Score))
 				if !slices.ContainsFunc(response.Results, func(result *vectorstore.SearchResult) bool {
 					return result.Document.ID == hit.Vector.Id && result.Score == score
 				}) {

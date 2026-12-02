@@ -32,34 +32,34 @@ type indexConnection interface {
 }
 
 type Store struct {
-	index   indexConnection
-	binding indexBinding
+	index  indexConnection
+	space  vectorstore.SpaceID
+	schema nativeSchema
 }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	binding, err := readIndexBinding(ctx, config.Client, config.IndexName, config.Space)
+	host, schema, err := readIndex(ctx, config.Client, config.IndexName, config.Space)
 	if err != nil {
 		return nil, err
 	}
-	index, err := config.Client.Index(pineconesdk.NewIndexConnParams{Host: binding.host, Namespace: config.Namespace})
+	index, err := config.Client.Index(pineconesdk.NewIndexConnParams{Host: host, Namespace: config.Namespace})
 	if err != nil {
 		return nil, err
 	}
 	// Construction verifies connectivity and schema compatibility; it does not
 	// audit every record. Full-source integrity is an explicit maintenance concern,
 	// not an implicit cost of opening the store.
-	store := &Store{index: index, binding: binding}
-	return store, nil
+	return &Store{index: index, space: config.Space, schema: schema}, nil
 }
 
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := space.Require(s.binding.space); err != nil {
+	if err := space.Require(s.space); err != nil {
 		return err
 	}
 	if err := vectorstore.ValidateDocuments(docs); err != nil {
@@ -70,11 +70,11 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.binding.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
-	if err := batch.ValidateFor(s.binding.space); err != nil {
+	if err := batch.ValidateFor(s.space); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -86,7 +86,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err != nil {
 			return err
 		}
-		values, err := s.binding.schema.vector(record.Values)
+		values, err := s.schema.vector(record.Values)
 		if err != nil {
 			return err
 		}
@@ -95,9 +95,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	prepared, err := newUpsertBatchPlan(s.index.Namespace(), points)
 	if err != nil {
-		return err
-	}
-	if err := s.binding.verify(ctx); err != nil {
 		return err
 	}
 	for batchIndex, points := range prepared {
@@ -126,34 +123,29 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := space.Require(s.binding.space); err != nil {
+	if err := space.Require(s.space); err != nil {
 		return err
 	}
 	if err := opts.Validate(); err != nil {
 		return err
 	}
-	if _, err := admitQuery(opts); err != nil {
-		return err
-	}
-	return s.binding.verify(ctx)
+	_, err := admitQuery(opts)
+	return err
 }
 
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, contextErr
 	}
-	if err := request.ValidateFor(s.binding.space); err != nil {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
 	where, err := admitQuery(request.Options)
 	if err != nil {
 		return nil, err
 	}
-	query, err := s.binding.schema.vector(request.Values)
+	query, err := s.schema.vector(request.Values)
 	if err != nil {
-		return nil, err
-	}
-	if err = s.binding.verify(ctx); err != nil {
 		return nil, err
 	}
 	native := &pineconesdk.QueryByVectorValuesRequest{Vector: query, TopK: uint32(request.Options.ResultLimit()), IncludeMetadata: true, IncludeValues: true, MetadataFilter: where}
@@ -182,16 +174,16 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 func (s *Store) rankHits(hits []*pineconesdk.ScoredVector) ([]scoredDocument, error) {
 	ranked := make([]scoredDocument, 0, len(hits))
 	for _, hit := range hits {
-		doc, _, err := s.binding.schema.decode(hit.Vector)
+		doc, _, err := s.schema.decode(hit.Vector)
 		if err != nil {
 			return nil, err
 		}
 		raw := float64(hit.Score)
-		result, err := vectorstore.NewSearchResult(doc, s.binding.schema.score(raw))
+		result, err := vectorstore.NewSearchResult(doc, s.schema.score(raw))
 		if err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, scoredDocument{result: result, rank: s.binding.schema.nearness(raw)})
+		ranked = append(ranked, scoredDocument{result: result, rank: s.schema.nearness(raw)})
 	}
 	slices.SortFunc(ranked, func(left, right scoredDocument) int {
 		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
@@ -210,9 +202,6 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	if err != nil {
 		return err
 	}
-	if err := s.binding.verify(ctx); err != nil {
-		return err
-	}
 	return s.index.DeleteVectorsByFilter(ctx, where)
 }
 
@@ -228,9 +217,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	if len(unique) == 0 {
 		return nil
-	}
-	if err := s.binding.verify(ctx); err != nil {
-		return err
 	}
 	for group := range slices.Chunk(unique, maximumIDsPerDelete) {
 		if err := s.index.DeleteVectorsById(ctx, group); err != nil {

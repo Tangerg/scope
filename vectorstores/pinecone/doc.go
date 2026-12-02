@@ -1,8 +1,8 @@
 // Package pinecone stores and ranks precomputed float32 vectors under an
 // explicit index-space binding. Provision a ready dense serverless index with
-// the SpaceTag tag; the adapter verifies its space, host, dimensions and metric
-// against the native control plane. A model or document batcher is not a store
-// dependency. The Host must coordinate reprovisioning across control/data RPCs.
+// the SpaceTag tag; NewStore verifies its space, host, dimensions and metric
+// against the native control plane. A model or document batcher is not a
+// store dependency.
 //
 // Each upsert writes the original content, the lossless metadata_json, and the
 // scalar keyword projection metadata_terms together. Reindex older two-field

@@ -26,7 +26,7 @@ func TestMetadataAdmissionMatchesCompleteSDKMetadata(t *testing.T) {
 	})
 	for _, text := range []string{strings.Repeat("x", textBytes), strings.Repeat("界", textBytes/3) + strings.Repeat("x", textBytes%3)} {
 		t.Run(fmt.Sprintf("first rune %q", []rune(text)[0]), func(t *testing.T) {
-			store, native := fixtureStore(t)
+			store, _ := fixtureStore(t)
 			calls := 0
 			store.index = sdkUpsertConnection(t, "fixture", func(message proto.Message) {
 				calls++
@@ -45,12 +45,11 @@ func TestMetadataAdmissionMatchesCompleteSDKMetadata(t *testing.T) {
 				t.Fatalf("upsert=%v RPCs=%d", err, calls)
 			}
 			docs[0].Text += "x"
-			describes := native.describes
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) || native.describes != describes {
-				t.Fatalf("admission=%v control RPCs=%d", err, native.describes-describes)
+			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+				t.Fatalf("admission=%v", err)
 			}
-			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || calls != 1 || native.describes != describes {
-				t.Fatalf("upsert=%v data RPCs=%d control RPCs=%d", err, calls, native.describes-describes)
+			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || calls != 1 {
+				t.Fatalf("upsert=%v data RPCs=%d", err, calls)
 			}
 		})
 	}
@@ -75,11 +74,11 @@ func TestOversizedLaterMetadataPreventsEveryNativeWrite(t *testing.T) {
 				docs[index] = &document.Document{ID: fmt.Sprintf("doc-%d", index), Text: "valid"}
 			}
 			docs[len(docs)-1] = test.last
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) || native.describes != 0 {
-				t.Fatalf("admission=%v control RPCs=%d", err, native.describes)
+			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+				t.Fatalf("admission=%v", err)
 			}
-			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || len(native.upserts) != 0 || native.describes != 0 {
-				t.Fatalf("upsert=%v writes=%v control RPCs=%d", err, native.upserts, native.describes)
+			if err := store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, vectorstore.ErrInvalidDocument) || len(native.upserts) != 0 {
+				t.Fatalf("upsert=%v writes=%v", err, native.upserts)
 			}
 		})
 	}
