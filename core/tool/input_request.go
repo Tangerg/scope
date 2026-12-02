@@ -142,12 +142,12 @@ func parseInputJSON(data json.RawMessage) (json.RawMessage, error) {
 	if len(data) == 0 || len(data) > MaxInputBytes {
 		return nil, fmt.Errorf("JSON value must contain at most %d bytes", MaxInputBytes)
 	}
-	value := jsontext.Value(bytes.Clone(data))
-	if err := value.Format(jsontext.ReorderRawObjects(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true)); err != nil {
+	value, err := jsontext.AppendFormat(nil, data, jsontext.ReorderRawObjects(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
+	if err != nil {
 		return nil, err
 	}
 	if len(value) > MaxInputBytes {
 		return nil, fmt.Errorf("normalized JSON value exceeds %d bytes", MaxInputBytes)
 	}
-	return json.RawMessage(value), nil
+	return value, nil
 }

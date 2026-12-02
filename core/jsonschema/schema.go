@@ -162,9 +162,13 @@ func For[T any]() (Schema, error) {
 // document. References may resolve within the document or to standard metaschemas;
 // implicit loading of external resources is prohibited.
 func Parse(raw []byte) (Schema, error) {
-	normalized, err := normalize(raw)
+	if len(raw) > maxDocumentBytes {
+		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
+	}
+	// Minimal formatting and object ordering never expand the input.
+	normalized, err := jsontext.AppendFormat(nil, raw, jsontext.ReorderRawObjects(true))
 	if err != nil {
-		return Schema{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
 	}
 	document, err := validation.UnmarshalJSON(bytes.NewReader(normalized))
 	if err != nil {
@@ -182,26 +186,6 @@ func Parse(raw []byte) (Schema, error) {
 		return Schema{}, fmt.Errorf("%w: compile: %w", ErrInvalid, err)
 	}
 	return Schema{raw: normalized, compiled: compiled}, nil
-}
-
-func normalize(raw []byte) (json.RawMessage, error) {
-	if len(raw) == 0 {
-		return nil, errors.New("document is empty")
-	}
-	if len(raw) > maxDocumentBytes {
-		return nil, fmt.Errorf("document exceeds %d bytes", maxDocumentBytes)
-	}
-	if !jsontext.Value(raw).IsValid() {
-		return nil, errors.New("document is not valid RFC 7493 JSON")
-	}
-	normalized := jsontext.Value(bytes.Clone(raw))
-	if err := normalized.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return nil, fmt.Errorf("normalize document: %w", err)
-	}
-	if len(normalized) > maxDocumentBytes {
-		return nil, fmt.Errorf("normalized document exceeds %d bytes", maxDocumentBytes)
-	}
-	return normalized, nil
 }
 
 func (s Schema) JSON() json.RawMessage { return bytes.Clone(s.raw) }

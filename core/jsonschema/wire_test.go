@@ -1,6 +1,7 @@
 package jsonschema_test
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"strings"
@@ -148,15 +149,22 @@ func TestUnmarshalJSONRejectsNilReceiverAndInvalidDocuments(t *testing.T) {
 	}
 }
 
-func TestJSONReturnsAnIndependentDocument(t *testing.T) {
-	schema := personSchema(t)
-	document := schema.JSON()
-	if len(document) == 0 {
-		t.Fatal("JSON returned an empty document")
-	}
-	document[0] = 'X'
-	if schema.JSON()[0] == 'X' {
-		t.Fatal("JSON aliases the compiled document")
+func TestSchemaOwnsItsCanonicalDocument(t *testing.T) {
+	const canonical = `{"type":"integer"}`
+	for _, input := range []string{canonical, `{ "type" : "integer" }`} {
+		raw := []byte(input)
+		schema, err := jsonschema.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != input {
+			t.Fatalf("Parse rewrote the caller's input: %s", raw)
+		}
+		raw[0] = 'X'
+		schema.JSON()[0] = 'Y'
+		if got := string(schema.JSON()); got != canonical {
+			t.Errorf("schema document = %s, want %s", got, canonical)
+		}
 	}
 }
 
@@ -176,6 +184,14 @@ func TestNormalizeRejectsUnusableDocuments(t *testing.T) {
 				t.Fatalf("Parse error = %v, want ErrInvalid", err)
 			}
 		})
+	}
+}
+
+func TestParsePreservesSchemaSyntaxLocation(t *testing.T) {
+	_, err := jsonschema.Parse([]byte(`{"properties":{"age":{"type":"integer","type":"string"}}}`))
+	syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
+	if !errors.Is(err, jsonschema.ErrInvalid) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/properties/age/type" {
+		t.Fatalf("duplicate property lost its class or location: %v", err)
 	}
 }
 
