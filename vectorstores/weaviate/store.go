@@ -58,17 +58,6 @@ func (s *Store) readSchema(ctx context.Context) (schema nativeSchema, err error)
 	return schema, err
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	schema, err := s.readSchema(ctx)
-	if err != nil {
-		return err
-	}
-	if schema != s.schema {
-		return vectorstore.ErrIncompatibleSpace
-	}
-	return nil
-}
-
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := space.Require(s.space); err != nil {
 		return err
@@ -84,7 +73,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
@@ -110,9 +99,6 @@ func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 		obj.Collection = s.collection
 		obj.Vectors = []*pb.Vectors{packVector(vector)}
 		objects[i] = obj
-	}
-	if err := s.verify(ctx); err != nil {
-		return err
 	}
 	ids := make([]string, len(objects))
 	for i, obj := range objects {
@@ -157,9 +143,9 @@ func batchOutcome(ids []string, reply *pb.BatchObjectsReply, cause error) error 
 	return vectorstore.NewWriteError(errors.Join(reasons...), outcome)
 }
 
-// prepareQuery holds validated options to what one native search can answer
-// and translates their filter.
-func (s *Store) prepareQuery(ctx context.Context, o vectorstore.SearchOptions) (*pb.Filters, error) {
+// admitQuery holds validated options to what one native search can answer and
+// translates their filter.
+func admitQuery(o vectorstore.SearchOptions) (*pb.Filters, error) {
 	if err := o.RequireMode(vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid); err != nil {
 		return nil, err
 	}
@@ -174,7 +160,7 @@ func (s *Store) prepareQuery(ctx context.Context, o vectorstore.SearchOptions) (
 		}
 		where = &pb.Filters{Target: &pb.FilterTarget{Target: &pb.FilterTarget_Property{Property: fieldTerms}}, Operator: pb.Filters_OPERATOR_CONTAINS_ANY, TestValue: &pb.Filters_ValueTextArray{ValueTextArray: &pb.TextArray{Values: []string{hex.EncodeToString([]byte(term))}}}}
 	}
-	return where, s.verify(ctx)
+	return where, nil
 }
 
 func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, o vectorstore.SearchOptions) error {
@@ -184,7 +170,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, o vec
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	_, err := s.prepareQuery(ctx, o)
+	_, err := admitQuery(o)
 	return err
 }
 
@@ -199,7 +185,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	where, err := s.prepareQuery(ctx, request.Options)
+	where, err := admitQuery(request.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +242,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	if len(ids) == 0 {
 		return nil
-	}
-	if err := s.verify(ctx); err != nil {
-		return err
 	}
 	for _, id := range ids {
 		if err := s.client.delete(ctx, s.collection, id); err != nil {

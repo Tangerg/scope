@@ -5,9 +5,6 @@ import (
 	"testing"
 
 	"encoding/json"
-
-	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 func TestNativeCollectionOwnsMetricWithoutConfiguredCounterpart(t *testing.T) {
@@ -75,17 +72,5 @@ func TestNativeSchemaRejectsCompetingVectorizersAndInvalidRepresentations(t *tes
 				t.Fatalf("invalid schema admitted: %v", err)
 			}
 		})
-	}
-}
-
-func TestWrongSpaceReprovisioningPreventsWrite(t *testing.T) {
-	f := &nativeFixture{}
-	s := newNativeStore(t, f)
-	f.mu.Lock()
-	f.class.Description = vectorstore.SpaceID("different").StorageKey()
-	f.mu.Unlock()
-	err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "00000000-0000-0000-0000-000000000001", Text: "text"}}))
-	if !errors.Is(err, vectorstore.ErrIncompatibleSpace) || f.batches.Load() != 0 {
-		t.Fatalf("err=%v writes=%d", err, f.batches.Load())
 	}
 }
