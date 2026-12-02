@@ -172,12 +172,21 @@ func (r *Reader) openReader(ctx context.Context, source io.ReaderAt) (*parser.Re
 }
 
 func (r *Reader) readWhole(ctx context.Context, pdfReader *parser.Reader, total int, p *document.Provenance) ([]*document.Document, error) {
-	body, readErr := r.readAllText(ctx, pdfReader, total)
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return nil, readErr
+	var body strings.Builder
+	failures, err := r.pageTexts(ctx, pdfReader, total, func(_ int, text string) error {
+		if body.Len() > 0 {
+			body.WriteString("\n\n")
+		}
+		body.WriteString(text)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	doc, err := document.NewDocument(body, nil)
+	if body.Len() == 0 {
+		return nil, failures.err()
+	}
+	doc, err := document.NewDocument(body.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("pdf: build document: %w", err)
 	}
@@ -186,12 +195,40 @@ func (r *Reader) readWhole(ctx context.Context, pdfReader *parser.Reader, total 
 		return nil, fmt.Errorf("pdf: encode metadata: %w", err)
 	}
 	doc.Provenance = p
-	return []*document.Document{doc}, readErr
+	return []*document.Document{doc}, failures.err()
 }
 
 func (r *Reader) readPages(ctx context.Context, pdfReader *parser.Reader, total int, p *document.Provenance) ([]*document.Document, error) {
 	docs := make([]*document.Document, 0, total)
-	var failures pageErrors
+	failures, err := r.pageTexts(ctx, pdfReader, total, func(page int, text string) error {
+		doc, err := document.NewDocument(text, nil)
+		if err != nil {
+			return fmt.Errorf("pdf: page %d build: %w", page, err)
+		}
+		md, err := r.baseMetadata(total)
+		if err != nil {
+			return fmt.Errorf("pdf: page %d metadata: %w", page, err)
+		}
+		doc.Provenance = p.Clone()
+		if doc.Provenance == nil {
+			doc.Provenance = &document.Provenance{}
+		}
+		doc.Provenance.Page = page
+		doc.Metadata = md
+		docs = append(docs, doc)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return docs, failures.err()
+}
+
+// pageTexts visits the trimmed text of every readable, nonblank page in order.
+// Pages are read one at a time so a malformed page is skipped and reported in
+// failures instead of aborting the document. Cancellation, an exhausted parse
+// budget and visit errors end the read; the caller then discards its output.
+func (r *Reader) pageTexts(ctx context.Context, pdfReader *parser.Reader, total int, visit func(page int, text string) error) (failures pageErrors, err error) {
 	for index := range total {
 		page := index + 1
 		if err := ctx.Err(); err != nil {
@@ -212,23 +249,11 @@ func (r *Reader) readPages(ctx context.Context, pdfReader *parser.Reader, total 
 		if text == "" {
 			continue
 		}
-		doc, err := document.NewDocument(text, nil)
-		if err != nil {
-			return nil, fmt.Errorf("pdf: page %d build: %w", page, err)
+		if err := visit(page, text); err != nil {
+			return nil, err
 		}
-		md, err := r.baseMetadata(total)
-		if err != nil {
-			return nil, fmt.Errorf("pdf: page %d metadata: %w", page, err)
-		}
-		doc.Provenance = p.Clone()
-		if doc.Provenance == nil {
-			doc.Provenance = &document.Provenance{}
-		}
-		doc.Provenance.Page = page
-		doc.Metadata = md
-		docs = append(docs, doc)
 	}
-	return docs, failures.err()
+	return failures, nil
 }
 
 func (r *Reader) baseMetadata(total int) (coremetadata.Map, error) {
@@ -237,39 +262,6 @@ func (r *Reader) baseMetadata(total int) (coremetadata.Map, error) {
 		return nil, err
 	}
 	return md, nil
-}
-
-// The per-page API is used instead of Reader.PlainText so one bad page is
-// skipped rather than aborting the whole document.
-func (r *Reader) readAllText(ctx context.Context, pdfReader *parser.Reader, total int) (string, error) {
-	var b strings.Builder
-	var failures pageErrors
-	for index := range total {
-		page := index + 1
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		text, err := r.pageText(pdfReader, page)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		if err != nil {
-			if errors.Is(err, ErrParseBudget) {
-				return "", err
-			}
-			failures = append(failures, err)
-			continue
-		}
-		text = strings.TrimSpace(text)
-		if text == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(text)
-	}
-	return b.String(), failures.err()
 }
 
 type pageErrors []error
