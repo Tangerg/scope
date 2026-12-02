@@ -40,7 +40,9 @@ func TestChatBindings(t *testing.T) {
 			t.Cleanup(server.Close)
 			entry.BaseURL = server.URL
 			for _, scenario := range chatcheck.LiveCases(entry.ID) {
-				t.Run(scenario.Semantics, func(t *testing.T) { runChatScenario(t, entry, chatcheck.LiveScenario(scenario.Semantics), "test-key", "test-model") })
+				t.Run(scenario.Semantics, func(t *testing.T) {
+					runChatScenario(t, entry, chatcheck.LiveScenario(scenario.Semantics), "test-key", "test-model")
+				})
 			}
 		})
 	}
