@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/tools/skills
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.65.0
-	github.com/Tangerg/scope/skills v0.65.0
+	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/skills v0.66.0
 	github.com/samber/lo v1.53.0
 )
 
