@@ -230,6 +230,56 @@ func TestUpsertPreparesAllCoordinatesBeforeNativeWrite(t *testing.T) {
 	}
 }
 
+func TestUpsertRequiresACompleteNativeReceipt(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		count int64
+		ids   []string
+		valid bool
+	}{
+		{name: "same identities in native order", count: 2, ids: []string{"one", "two"}, valid: true},
+		{name: "same identities reordered", count: 2, ids: []string{"two", "one"}, valid: true},
+		{name: "short count", count: 1, ids: []string{"one", "two"}},
+		{name: "surplus count", count: 3, ids: []string{"one", "two"}},
+		{name: "foreign identity", count: 2, ids: []string{"one", "three"}},
+		{name: "duplicate identity", count: 2, ids: []string{"one", "one"}},
+		{name: "missing identities", count: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, service := nativeStore(t, entity.COSINE)
+			service.upsertHook = func(receipt *milvuspb.MutationResult) {
+				receipt.UpsertCnt = test.count
+				if test.ids == nil {
+					receipt.IDs = nil
+					return
+				}
+				receipt.IDs.GetStrId().Data = test.ids
+			}
+			batch := fixtureBatch([]*document.Document{{ID: "one", Text: "first"}, {ID: "two", Text: "second"}})
+			err := store.Upsert(t.Context(), batch)
+			if service.writes != 1 {
+				t.Fatalf("native writes = %d; want 1", service.writes)
+			}
+			if test.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			failure, ok := errors.AsType[*vectorstore.WriteError](err)
+			if !ok {
+				t.Fatalf("write error = %v; want *vectorstore.WriteError", err)
+			}
+			outcome := failure.Outcome()
+			if !slices.Equal(outcome.Unconfirmed, []string{"one", "two"}) ||
+				len(outcome.Acknowledged) != 0 || len(outcome.Rejected) != 0 ||
+				len(outcome.Unattempted) != 0 || outcome.AcknowledgedCount != nil {
+				t.Fatalf("receipt established an outcome: %+v", outcome)
+			}
+		})
+	}
+}
+
 func TestNativeCapacitiesAndFailuresAreNotOverridden(t *testing.T) {
 	service := newNativeService(entity.IP)
 	for _, field := range service.schema.Fields {

@@ -48,6 +48,7 @@ type nativeService struct {
 	deletions    int
 	groups       []int
 	searchHook   func(*milvuspb.SearchResults)
+	upsertHook   func(*milvuspb.MutationResult)
 	beforeSearch func()
 	nativeError  error
 }
@@ -141,6 +142,9 @@ func (n *nativeService) Upsert(_ context.Context, request *milvuspb.UpsertReques
 	}
 	n.writes++
 	response := &milvuspb.MutationResult{Status: &commonpb.Status{}, UpsertCnt: int64(request.NumRows), IDs: &schemapb.IDs{IdField: &schemapb.IDs_StrId{StrId: &schemapb.StringArray{Data: slices.Clone(ids)}}}}
+	if n.upsertHook != nil {
+		n.upsertHook(response)
+	}
 	return response, nil
 }
 

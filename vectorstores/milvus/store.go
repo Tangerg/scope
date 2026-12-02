@@ -153,8 +153,34 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.client.Upsert(ctx, milvusclient.NewColumnBasedInsertOption(s.collectionName, cols...)); err != nil {
+	receipt, err := s.client.Upsert(ctx, milvusclient.NewColumnBasedInsertOption(s.collectionName, cols...))
+	if err == nil {
+		err = checkUpsertReceipt(receipt, ids)
+	}
+	if err != nil {
 		return vectorstore.NewWriteError(err, vectorstore.WriteOutcome{Unconfirmed: ids})
+	}
+	return nil
+}
+
+// The SDK decodes the receipt without comparing it to the submitted records.
+func checkUpsertReceipt(receipt milvusclient.UpsertResult, ids []string) error {
+	if receipt.UpsertCount != int64(len(ids)) || receipt.IDs.Len() != len(ids) {
+		return errors.New("milvus: inconsistent upsert acknowledgment")
+	}
+	pending := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		pending[id] = struct{}{}
+	}
+	for position := range ids {
+		id, err := receipt.IDs.GetAsString(position)
+		if err != nil {
+			return fmt.Errorf("milvus: read upsert acknowledgment: %w", err)
+		}
+		if _, ok := pending[id]; !ok {
+			return fmt.Errorf("milvus: unexpected upsert acknowledgment for ID %q", id)
+		}
+		delete(pending, id)
 	}
 	return nil
 }
