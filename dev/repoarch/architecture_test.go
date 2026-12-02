@@ -817,13 +817,20 @@ func assertConformanceCall(t *testing.T, provider providerPackage, suite string)
 		return
 	}
 
-	wantImport := repositoryModulePrefix + "/" + suite
+	if !suiteRunCalled(t, path, file, repositoryModulePrefix+"/"+suite) {
+		t.Errorf("%s must call %s.Run", provider.importPath, suite)
+	}
+}
+
+// suiteRunCalled reports whether file calls Run on any import of suiteImport.
+func suiteRunCalled(t *testing.T, path string, file *ast.File, suiteImport string) bool {
+	t.Helper()
 	aliases := make(map[string]struct{})
 	for _, spec := range file.Imports {
-		if importPathOf(t, path, spec) != wantImport {
+		if importPathOf(t, path, spec) != suiteImport {
 			continue
 		}
-		alias := "storetest"
+		alias := suiteImport[strings.LastIndexByte(suiteImport, '/')+1:]
 		if spec.Name != nil {
 			alias = spec.Name.Name
 		}
@@ -833,21 +840,20 @@ func assertConformanceCall(t *testing.T, provider providerPackage, suite string)
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
-			return true
+			return !found
 		}
 		selector, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok || selector.Sel.Name != "Run" {
-			return true
+			return !found
 		}
-		identifier, ok := selector.X.(*ast.Ident)
-		if ok {
-			_, found = aliases[identifier.Name]
+		if identifier, ok := selector.X.(*ast.Ident); ok {
+			if _, suiteCall := aliases[identifier.Name]; suiteCall {
+				found = true
+			}
 		}
 		return !found
 	})
-	if !found {
-		t.Errorf("%s must call %s.Run", provider.importPath, suite)
-	}
+	return found
 }
 
 func assertDependencyIsland(t *testing.T, provider providerPackage, modules map[string]repositoryModule) {
@@ -1091,4 +1097,28 @@ func TestManagedRetrieverLeavesDoNotDependOnVectorEncodingOrStorage(t *testing.T
 			}
 		}
 	})
+}
+
+func TestSuiteRunCalledIgnoresUnrelatedRunCalls(t *testing.T) {
+	const suite = "github.com/Tangerg/scope/core/vectorstore/storetest"
+	for name, test := range map[string]struct {
+		body string
+		want bool
+	}{
+		"missing":      {`t.Run("unit", func(*testing.T) {})`, false},
+		"suite first":  {`storetest.Run(t, nil); t.Run("unit", func(*testing.T) {})`, true},
+		"suite last":   {`t.Run("unit", func(*testing.T) {}); storetest.Run(t, nil)`, true},
+		"other Runner": {`other.Run(t, nil)`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := "package p\n\nimport (\n\t\"testing\"\n\n\t\"" + suite + "\"\n)\n\nfunc TestConformance(t *testing.T) { " + test.body + " }\n"
+			file, err := parser.ParseFile(token.NewFileSet(), "conformance_test.go", source, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := suiteRunCalled(t, "conformance_test.go", file, suite); got != test.want {
+				t.Fatalf("suiteRunCalled = %t, want %t", got, test.want)
+			}
+		})
+	}
 }
