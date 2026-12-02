@@ -204,9 +204,8 @@ func (m Middleware) finish(ctx context.Context, observation responseObservation,
 		operation.SetAttributes(semconv.GenAIResponseFinishReasons(observation.finishReason.String()))
 	}
 	if usage := observation.usage; usage != nil {
-		operation.SetAttributes(usageAttributes(usage)...)
-		operation.RecordTokens(ctx, m.tokens, genaiconv.TokenTypeInput, usage.InputTokens)
-		operation.RecordTokens(ctx, m.tokens, genaiconv.TokenTypeOutput, usage.OutputTokens)
+		operation.SetAttributes(usageDetailAttributes(usage)...)
+		operation.ObserveUsage(ctx, m.tokens, usage.InputTokens, &usage.OutputTokens)
 	}
 	operation.End(ctx, err)
 }
@@ -298,11 +297,8 @@ func errorTypeAttribute(err error) attribute.KeyValue {
 
 // Only the final known snapshot belongs on the span; optional breakdowns from
 // an earlier snapshot must not survive a replacement that omits them.
-func usageAttributes(usage *corechat.Usage) []attribute.KeyValue {
-	attributes := []attribute.KeyValue{
-		semconv.GenAIUsageInputTokensKey.Int64(usage.InputTokens),
-		semconv.GenAIUsageOutputTokensKey.Int64(usage.OutputTokens),
-	}
+func usageDetailAttributes(usage *corechat.Usage) []attribute.KeyValue {
+	var attributes []attribute.KeyValue
 	if usage.CacheReadInputTokens != nil {
 		attributes = append(attributes, semconv.GenAIUsageCacheReadInputTokensKey.Int64(*usage.CacheReadInputTokens))
 	}

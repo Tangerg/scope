@@ -42,8 +42,19 @@ func (o *Operation) ObserveResponseModel(model string) {
 	o.measurement.SetAttributes(semconv.GenAIResponseModel(model))
 }
 
-func (o *Operation) RecordTokens(ctx context.Context, usage genaiconv.ClientTokenUsage, tokenType genaiconv.TokenTypeAttr, count int64) {
-	usage.Record(ctx, count, o.name, genaiconv.ProviderNameAttr(o.client.Provider), tokenType, o.modelAttributes()...)
+// ObserveUsage records known token totals consistently on the span and in the
+// usage histogram. A nil output count means the capability does not report it.
+func (o *Operation) ObserveUsage(ctx context.Context, usage genaiconv.ClientTokenUsage, inputTokens int64, outputTokens *int64) {
+	provider := genaiconv.ProviderNameAttr(o.client.Provider)
+	models := o.modelAttributes()
+	if inputTokens >= 0 {
+		o.SetAttributes(semconv.GenAIUsageInputTokensKey.Int64(inputTokens))
+		usage.Record(ctx, inputTokens, o.name, provider, genaiconv.TokenTypeInput, models...)
+	}
+	if outputTokens != nil && *outputTokens >= 0 {
+		o.SetAttributes(semconv.GenAIUsageOutputTokensKey.Int64(*outputTokens))
+		usage.Record(ctx, *outputTokens, o.name, provider, genaiconv.TokenTypeOutput, models...)
+	}
 }
 
 // ObserveChunk records the time to the first chunk on the span and in timing,

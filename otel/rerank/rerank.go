@@ -11,7 +11,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
-	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/semconv/v1.41.0/genaiconv"
 	"go.opentelemetry.io/otel/trace"
 
@@ -111,9 +110,8 @@ func requestAttributes(request *corererank.Request) []attribute.KeyValue {
 func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *corererank.Response, err error) {
 	if response != nil && response.Metadata != nil {
 		operation.ObserveResponseModel(response.Metadata.Model)
-		if usage := response.Metadata.Usage; usage != nil && usage.InputTokens >= 0 {
-			operation.SetAttributes(semconv.GenAIUsageInputTokensKey.Int64(usage.InputTokens))
-			operation.RecordTokens(ctx, m.tokens, genaiconv.TokenTypeInput, usage.InputTokens)
+		if usage := response.Metadata.Usage; usage != nil {
+			operation.ObserveUsage(ctx, m.tokens, usage.InputTokens, nil)
 		}
 	}
 	operation.End(ctx, err)

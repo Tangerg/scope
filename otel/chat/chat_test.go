@@ -304,6 +304,41 @@ func TestCallPreservesResponseAndError(t *testing.T) {
 	assertMetricAttribute(t, metrics, "gen_ai.client.operation.duration", "error.type", "*errors.errorString")
 }
 
+func TestCallOmitsUnusableTokenMeasurements(t *testing.T) {
+	middleware, rig := newRig(t, "openai")
+	want := response("answer", "", -1, 0)
+	model := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		return want, nil
+	}))
+	if got, err := model.Call(t.Context(), request("gpt")); got != want || err != nil {
+		t.Fatalf("response/error = %p/%v, want %p/nil", got, err, want)
+	}
+	attrs := spanAttributes(t, rig.spans.Ended()[0])
+	if input, found := attrs["gen_ai.usage.input_tokens"]; found {
+		t.Errorf("span recorded an unusable input count: %v", input)
+	}
+	if output, found := attrs["gen_ai.usage.output_tokens"]; !found || output.AsInt64() != 0 {
+		t.Errorf("span omitted known zero output: %v", attrs)
+	}
+
+	metrics := collectMetrics(t, rig.reader)
+	if sum := histogramInt64Sum(t, metrics, "gen_ai.client.token.usage", "gen_ai.token.type", "output"); sum != 0 {
+		t.Fatalf("known zero output metric = %d", sum)
+	}
+	for _, scope := range metrics.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			if metric.Name != "gen_ai.client.token.usage" {
+				continue
+			}
+			for _, point := range metric.Data.(metricdata.Histogram[int64]).DataPoints {
+				if value, _ := point.Attributes.Value("gen_ai.token.type"); value.AsString() == "input" {
+					t.Errorf("histogram recorded an unusable input count: %d", point.Sum)
+				}
+			}
+		}
+	}
+}
+
 func TestCallClassifiesWrappedErrorsByCause(t *testing.T) {
 	tests := []struct {
 		name     string

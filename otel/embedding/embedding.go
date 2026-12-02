@@ -114,9 +114,8 @@ func requestAttributes(request *coreembedding.Request) []attribute.KeyValue {
 func (m Middleware) finish(ctx context.Context, operation *instrument.Operation, response *coreembedding.Response, err error) {
 	if response != nil && response.Metadata != nil {
 		operation.ObserveResponseModel(response.Metadata.Model)
-		if usage := response.Metadata.Usage; usage != nil && usage.InputTokens >= 0 {
-			operation.SetAttributes(semconv.GenAIUsageInputTokensKey.Int64(usage.InputTokens))
-			operation.RecordTokens(ctx, m.tokens, genaiconv.TokenTypeInput, usage.InputTokens)
+		if usage := response.Metadata.Usage; usage != nil {
+			operation.ObserveUsage(ctx, m.tokens, usage.InputTokens, nil)
 		}
 	}
 	operation.End(ctx, err)
