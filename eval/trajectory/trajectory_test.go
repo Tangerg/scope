@@ -450,3 +450,23 @@ func TestLimitsJSONPreservesNanoseconds(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitsJSONKeepsEachCountUnderItsOwnKey(t *testing.T) {
+	steps, effects, messages, tokens, elapsed := uint64(1), uint64(2), uint64(3), int64(4), time.Duration(5)
+	limits := trajectory.Limits{CommittedSteps: &steps, PreparedEffects: &effects, AcceptedMessages: &messages, TotalTokens: &tokens, Elapsed: &elapsed}
+	encoded, err := jsonv2.Marshal(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"committed_steps":1,"prepared_effects":2,"accepted_messages":3,"total_tokens":4,"elapsed_ns":5}`
+	if string(encoded) != want {
+		t.Fatalf("limits = %s, want %s", encoded, want)
+	}
+	var restored trajectory.Limits
+	if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if *restored.CommittedSteps != steps || *restored.PreparedEffects != effects || *restored.AcceptedMessages != messages || *restored.TotalTokens != tokens || *restored.Elapsed != elapsed {
+		t.Fatalf("restored = %+v", restored)
+	}
+}
