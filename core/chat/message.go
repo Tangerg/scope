@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -163,19 +164,9 @@ func (m Message) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Message) UnmarshalJSON(data []byte) error {
-	if m == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidMessage)
-	}
-	var decoded wireMessage
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidMessage, err)
-	}
-	candidate := Message(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*m = candidate
-	return nil
+	return wirejson.Decode(data, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
+		return (*Message)(value).Validate()
+	})
 }
 
 type wireMessage Message

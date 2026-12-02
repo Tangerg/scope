@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -119,19 +120,9 @@ func (r Request) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidRequest)
-	}
-	var decoded wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidRequest, err)
-	}
-	candidate := Request(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireRequest)(r), ErrInvalidRequest, "chat request", func(value *wireRequest) error {
+		return (*Request)(value).Validate()
+	})
 }
 
 type wireRequest Request

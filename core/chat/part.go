@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -208,19 +209,9 @@ func (p Part) MarshalJSON() ([]byte, error) {
 }
 
 func (p *Part) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidPart)
-	}
-	var decoded wirePart
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidPart, err)
-	}
-	candidate := Part(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*p = candidate
-	return nil
+	return wirejson.Decode(data, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
+		return (*Part)(value).Validate()
+	})
 }
 
 func (p Part) validatePayload(actual, required partPayload, validate func() error) error {

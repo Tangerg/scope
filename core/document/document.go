@@ -7,6 +7,7 @@ import (
 	"maps"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -47,19 +48,9 @@ func (d Document) MarshalJSON() ([]byte, error) {
 }
 
 func (d *Document) UnmarshalJSON(data []byte) error {
-	if d == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidDocument)
-	}
-	var decoded wireDocument
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidDocument, err)
-	}
-	candidate := Document(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*d = candidate
-	return nil
+	return wirejson.Decode(data, (*wireDocument)(d), ErrInvalidDocument, "document", func(value *wireDocument) error {
+		return (*Document)(value).Validate()
+	})
 }
 
 // NewDocument requires text or media; their agreement remains the caller's

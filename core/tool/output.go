@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 var ErrInvalidOutput = errors.New("tool: invalid output")
@@ -64,19 +65,9 @@ func (o Output) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidOutput)
-	}
-	var decoded wireOutput
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidOutput, err)
-	}
-	candidate := Output(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOutput)(o), ErrInvalidOutput, "tool output", func(value *wireOutput) error {
+		return (*Output)(value).Validate()
+	})
 }
 
 func (o Output) Validate() error {

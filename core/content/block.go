@@ -7,6 +7,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -71,19 +72,9 @@ func (b Block) MarshalJSON() ([]byte, error) {
 }
 
 func (b *Block) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return fmt.Errorf("%w: nil content receiver", ErrInvalidBlock)
-	}
-	var decoded wireBlock
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode content: %w", ErrInvalidBlock, err)
-	}
-	candidate := Block(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*b = candidate
-	return nil
+	return wirejson.Decode(data, (*wireBlock)(b), ErrInvalidBlock, "content", func(value *wireBlock) error {
+		return (*Block)(value).Validate()
+	})
 }
 
 type wireBlock Block

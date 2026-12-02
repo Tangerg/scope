@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/Tangerg/scope/core/internal/ptr"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 var ErrInvalidUsage = errors.New("chat: invalid usage")
@@ -82,19 +83,9 @@ func (u Usage) MarshalJSON() ([]byte, error) {
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	if u == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidUsage)
-	}
-	var decoded wireUsage
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidUsage, err)
-	}
-	candidate := Usage(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*u = candidate
-	return nil
+	return wirejson.Decode(data, (*wireUsage)(u), ErrInvalidUsage, "chat usage", func(value *wireUsage) error {
+		return (*Usage)(value).Validate()
+	})
 }
 
 type wireUsage Usage

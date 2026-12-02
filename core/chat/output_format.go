@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
 )
 
@@ -136,19 +137,9 @@ func (o OutputFormat) MarshalJSON() ([]byte, error) {
 }
 
 func (o *OutputFormat) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidOutputFormat)
-	}
-	var decoded wireOutputFormat
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidOutputFormat, err)
-	}
-	candidate := OutputFormat(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOutputFormat)(o), ErrInvalidOutputFormat, "chat output format", func(value *wireOutputFormat) error {
+		return (*OutputFormat)(value).Validate()
+	})
 }
 
 type wireOutputFormat OutputFormat

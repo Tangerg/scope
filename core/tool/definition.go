@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/jsonschema"
 )
 
@@ -76,19 +77,9 @@ func (d Definition) MarshalJSON() ([]byte, error) {
 }
 
 func (d *Definition) UnmarshalJSON(data []byte) error {
-	if d == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidDefinition)
-	}
-	var decoded wireDefinition
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidDefinition, err)
-	}
-	candidate := Definition(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*d = candidate
-	return nil
+	return wirejson.Decode(data, (*wireDefinition)(d), ErrInvalidDefinition, "tool definition", func(value *wireDefinition) error {
+		return (*Definition)(value).Validate()
+	})
 }
 
 type wireDefinition Definition

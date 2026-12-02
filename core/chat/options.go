@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/modelid"
 	"github.com/Tangerg/scope/core/internal/ptr"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -178,19 +179,9 @@ func (o Options) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Options) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidOptions)
-	}
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidOptions, err)
-	}
-	candidate := Options(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOptions)(o), ErrInvalidOptions, "chat options", func(value *wireOptions) error {
+		return (*Options)(value).Validate()
+	})
 }
 
 type wireOptions Options

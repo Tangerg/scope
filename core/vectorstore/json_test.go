@@ -143,6 +143,22 @@ func TestJSONUnmarshalRejectsInvalidModels(t *testing.T) {
 	}
 }
 
+func TestSearchResponseJSONReplacesResultsOnlyAfterAdmission(t *testing.T) {
+	existing := &vectorstore.SearchResult{Document: &document.Document{ID: "original", Text: "text"}, Score: 1}
+	response := vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{existing}}
+	for _, input := range []string{`{}`, `{"results":null}`, `{"results":[null]}`, `{"results":[],"extra":false}`} {
+		if err := jsonv2.Unmarshal([]byte(input), &response); !errors.Is(err, vectorstore.ErrInvalidResponse) {
+			t.Fatalf("decode %s = %v", input, err)
+		}
+		if len(response.Results) != 1 || response.Results[0] != existing {
+			t.Fatalf("rejected %s changed existing results", input)
+		}
+	}
+	if err := jsonv2.Unmarshal([]byte(`{"results":[]}`), &response); err != nil || len(response.Results) != 0 {
+		t.Fatalf("an explicit empty result set failed to replace results: %v, %v", response, err)
+	}
+}
+
 func TestNilJSONReceiversAreRejected(t *testing.T) {
 	var indexRequest *vectorstore.Batch
 	if err := indexRequest.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidRequest) {

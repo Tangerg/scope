@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
@@ -249,22 +250,12 @@ func (s SearchResponse) MarshalJSON() ([]byte, error) {
 }
 
 func (s *SearchResponse) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: search response receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireSearchResponse
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode search response: %w", ErrInvalidResponse, err)
-	}
-	if decoded.Results == nil {
-		return fmt.Errorf("%w: search response requires results", ErrInvalidResponse)
-	}
-	candidate := SearchResponse(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*s = candidate
-	return nil
+	return wirejson.Decode(data, (*wireSearchResponse)(s), ErrInvalidResponse, "search response", func(value *wireSearchResponse) error {
+		if value.Results == nil {
+			return fmt.Errorf("%w: search response requires results", ErrInvalidResponse)
+		}
+		return (*SearchResponse)(value).Validate()
+	})
 }
 
 func (s *SearchResponse) validateOptions(options SearchOptions) error {

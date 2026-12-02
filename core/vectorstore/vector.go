@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/vector"
 )
 
@@ -89,19 +90,12 @@ func (r Record) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Record) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return ErrInvalidRequest
-	}
-	var decoded wireRecord
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	candidate := Record(decoded)
-	if err := candidate.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireRecord)(r), ErrInvalidRequest, "vector record", func(value *wireRecord) error {
+		if err := (*Record)(value).Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		}
+		return nil
+	})
 }
 
 // Batch contains records from exactly one encoder space. Upsert borrows these
@@ -189,19 +183,12 @@ func (b Batch) MarshalJSON() ([]byte, error) {
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return ErrInvalidRequest
-	}
-	var decoded wireBatch
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	candidate := Batch(decoded)
-	if err := candidate.ValidateFor(candidate.Space); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	*b = candidate
-	return nil
+	return wirejson.Decode(data, (*wireBatch)(b), ErrInvalidRequest, "vector batch", func(value *wireBatch) error {
+		if err := (*Batch)(value).ValidateFor(value.Space); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		}
+		return nil
+	})
 }
 
 func (q Query) MarshalJSON() ([]byte, error) {
@@ -212,19 +199,12 @@ func (q Query) MarshalJSON() ([]byte, error) {
 }
 
 func (q *Query) UnmarshalJSON(data []byte) error {
-	if q == nil {
-		return ErrInvalidRequest
-	}
-	var decoded wireQuery
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	candidate := Query(decoded)
-	if err := candidate.ValidateFor(candidate.Space); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-	}
-	*q = candidate
-	return nil
+	return wirejson.Decode(data, (*wireQuery)(q), ErrInvalidRequest, "vector query", func(value *wireQuery) error {
+		if err := (*Query)(value).ValidateFor(value.Space); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		}
+		return nil
+	})
 }
 
 type wireRecord Record
