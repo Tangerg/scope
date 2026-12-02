@@ -480,11 +480,12 @@ func (r *Runtime) load(ctx context.Context, root ProcessID) (Log, bool, error) {
 	return value.log, value.found, err
 }
 
-func (r *Runtime) read(ctx context.Context, root ProcessID, after LSN) ([]Entry, error) {
+// A zero through reads to the store snapshot's head.
+func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, through LSN) ([]Entry, error) {
 	var entries []Entry
 	err := r.scan(ctx, root, after, func(entry Entry) bool {
 		entries = append(entries, entry)
-		return true
+		return through == 0 || entry.LSN < through
 	})
 	return entries, err
 }
@@ -617,17 +618,14 @@ func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN) (Log
 	if r == nil {
 		return Log{}, ErrInvalidConfig
 	}
-	history := Log{Root: root}
-	err := r.scan(ctx, root, 0, func(entry Entry) bool {
-		history.Entries = append(history.Entries, entry)
-		return through == 0 || entry.LSN < through
-	})
+	entries, err := r.readEntries(ctx, root, 0, through)
 	if err != nil {
 		return Log{}, err
 	}
-	if len(history.Entries) == 0 {
+	if len(entries) == 0 {
 		return Log{}, ErrTreeNotFound
 	}
+	history := Log{Root: root, Entries: entries}
 	if through != 0 && history.Head() != through {
 		return Log{}, ErrInvalidLog
 	}

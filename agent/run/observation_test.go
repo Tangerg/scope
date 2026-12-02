@@ -141,7 +141,17 @@ func TestTerminalObservationFencesRecoveryAtFirstPull(t *testing.T) {
 			if test.beforeRead {
 				store.read = func(readContext context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 					recoverOnce()
-					return memory.Read(readContext, root, after)
+					return func(yield func(Entry, error) bool) {
+						for entry, err := range memory.Read(readContext, root, after) {
+							if entry.LSN > head {
+								yield(Entry{}, errors.New("later epoch unavailable"))
+								return
+							}
+							if !yield(entry, err) {
+								return
+							}
+						}
+					}
 				}
 			}
 			var cursor LSN

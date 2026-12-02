@@ -296,47 +296,37 @@ func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, err
 		cursor := after
 		for {
 			commit := h.nextCommit()
-			entries, err := h.runtime.read(ctx, root, cursor)
-			if err == nil && through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN < through) {
+			entries, err := h.runtime.readEntries(ctx, root, cursor, through)
+			if err == nil && through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
 				err = ErrInvalidLog
 			}
 			if err != nil {
 				yield(Entry{}, err)
 				return
 			}
-			next, open := yieldObservations(ctx, root, entries, through, yield)
-			if !open {
+			exited := false
+			for _, entry := range entries {
+				if err := ctx.Err(); err != nil {
+					yield(Entry{}, err)
+					return
+				}
+				if !yield(entry, nil) {
+					return
+				}
+				cursor = entry.LSN
+				if record, ok := entry.Record.(Exited); ok && record.Process == root {
+					exited = true
+				}
+			}
+			if through != 0 || exited {
 				return
 			}
-			cursor = max(cursor, next)
 			if err := h.waitForCommit(ctx, commit); err != nil {
 				yield(Entry{}, err)
 				return
 			}
 		}
 	}
-}
-
-func yieldObservations(ctx context.Context, root ProcessID, entries []Entry, through LSN, yield func(Entry, error) bool) (LSN, bool) {
-	var last LSN
-	exited := false
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			yield(Entry{}, err)
-			return last, false
-		}
-		if !yield(entry, nil) {
-			return last, false
-		}
-		last = entry.LSN
-		if last == through {
-			return last, false
-		}
-		if record, ok := entry.Record.(Exited); ok && record.Process == root {
-			exited = true
-		}
-	}
-	return last, !exited
 }
 
 func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error) {
