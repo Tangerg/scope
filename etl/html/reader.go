@@ -1,13 +1,17 @@
 package html
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
+	"github.com/samber/lo"
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
@@ -15,7 +19,6 @@ import (
 	coremetadata "github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/internal/origin"
-	etltext "github.com/Tangerg/scope/etl/text"
 )
 
 const (
@@ -38,10 +41,12 @@ type ReaderConfig struct {
 	SourceBudget       etl.SourceBudget
 }
 
-// Reader parses the sequential input consumed by [etltext.Reader]. Reopen the
-// original source for a new attempt; cancellation before reading leaves it intact.
+// Reader admits one attempt on the sequential source. Reopen the original
+// source for a new attempt; cancellation before reading leaves it intact.
 type Reader struct {
-	source          *etltext.Reader
+	source          *origin.Stream
+	sourceName      string
+	sourceBudget    etl.SourceBudget
 	selector        string
 	matcher         goquery.Matcher
 	stripWhitespace bool
@@ -51,12 +56,16 @@ type Reader struct {
 // NewReader validates the selector without consuming source. The byte budget is
 // enforced by Read because io.Reader does not provide a source length.
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
-	input, err := etltext.NewReader(source, etltext.ReaderConfig{SourceName: config.SourceName, SourceBudget: config.SourceBudget})
-	if err != nil {
+	if lo.IsNil(source) {
+		return nil, errors.New("html reader: source must not be nil")
+	}
+	if err := document.SourceName(config.SourceName).Validate(); err != nil {
 		return nil, fmt.Errorf("html reader: %w", err)
 	}
 	r := &Reader{
-		source:          input,
+		source:          origin.NewStream(source),
+		sourceName:      config.SourceName,
+		sourceBudget:    config.SourceBudget,
 		selector:        config.Selector,
 		stripWhitespace: !config.PreserveWhitespace,
 		extraMetadata:   config.Metadata.Clone(),
@@ -83,17 +92,23 @@ func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	input, err := r.source.Read(ctx)
+	raw, p, err := r.source.Read(ctx, r.sourceBudget, r.sourceName)
 	if err != nil {
 		return nil, fmt.Errorf("html: read source: %w", err)
 	}
-	if len(input) == 0 {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, nil
 	}
-	// HTML tokenization consumes UTF-8. The text reader owns the bounded
-	// stream and original revision; rendered DOM text has no proven byte span.
-	p := input[0].Provenance.Excerpt()
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(input[0].Text))
+	// The tokenizer would silently replace invalid UTF-8, so it is rejected
+	// here. Rendered DOM text has no proven byte span in the source.
+	if !utf8.Valid(raw) {
+		return nil, fmt.Errorf("html: %w: source is not valid UTF-8", document.ErrInvalidDocument)
+	}
+	p = p.Excerpt()
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("html: parse: %w", err)
 	}
