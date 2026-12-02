@@ -3,6 +3,7 @@ package jina
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -88,7 +89,7 @@ type embeddingResponse struct {
 	Model  string `json:"model"`
 	Data   []struct {
 		Object    string                          `json:"object"`
-		Index     *int64                          `json:"index"`
+		Index     jsontext.Value                  `json:"index"`
 		Embedding corevector.Coordinates[float64] `json:"embedding"`
 	} `json:"data"`
 	Usage struct {

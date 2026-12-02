@@ -3,6 +3,7 @@ package voyage
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -85,7 +86,7 @@ type embeddingResponse struct {
 	Data   []struct {
 		Object    string                          `json:"object"`
 		Embedding corevector.Coordinates[float64] `json:"embedding"`
-		Index     *int64                          `json:"index"`
+		Index     jsontext.Value                  `json:"index"`
 	} `json:"data"`
 	Model string `json:"model"`
 	Usage struct {
