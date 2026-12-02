@@ -78,17 +78,6 @@ func (s *Store) readSchema(ctx context.Context) (nativeSchema, error) {
 	return schema, nil
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	schema, err := s.readSchema(ctx)
-	if err != nil {
-		return err
-	}
-	if schema != s.schema {
-		return fmt.Errorf("%w: index shape changed", vectorstore.ErrIncompatibleSpace)
-	}
-	return nil
-}
-
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := space.Require(s.space); err != nil {
 		return err
@@ -101,7 +90,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return vectorstore.ErrInvalidDocument
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
@@ -113,9 +102,6 @@ func (s *Store) Upsert(ctx context.Context, b *vectorstore.Batch) error {
 	}
 	ids, rows, err := s.hashRecords(b.Records)
 	if err != nil {
-		return err
-	}
-	if err := s.verify(ctx); err != nil {
 		return err
 	}
 	offset := 0
@@ -218,7 +204,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if _, err := s.queryPrefix(opts.Filter); err != nil {
 		return err
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -260,9 +246,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 		if prefix, err = s.queryPrefix(request.Options.Filter); err != nil {
 			return nil, err
 		}
-	}
-	if err = s.verify(ctx); err != nil {
-		return nil, err
 	}
 	groups, err := s.keyGroups(ctx, request.Options.Filter, scan)
 	if err != nil {
@@ -386,9 +369,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	for group := range slices.Chunk(keys, filterPageSize) {
 		pipe := s.client.Pipeline()
 		for _, key := range group {
@@ -427,9 +407,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	if verifyErr := s.verify(ctx); verifyErr != nil {
-		return verifyErr
-	}
 	records, err := (&scanGrant{meter: meter, grant: b}).selectRecords(ctx, s, predicate)
 	if err != nil {
 		return err

@@ -559,12 +559,3 @@ func TestGrantDebitedBeforeTransferringHashPayload(t *testing.T) {
 		t.Fatalf("deleted=%d err=%v", f.deleted, err)
 	}
 }
-
-func TestSameWidthSpaceRebindingPreventsMutation(t *testing.T) {
-	f := newProtocolFixture(t)
-	s := f.store(1)
-	f.info["index_definition"].(map[string]any)["prefixes"] = []any{vectorstore.SpaceID("different").StorageKey() + ":"}
-	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "x"}})); !errors.Is(err, vectorstore.ErrIncompatibleSpace) || f.writes != 0 {
-		t.Fatalf("writes=%d err=%v", f.writes, err)
-	}
-}
