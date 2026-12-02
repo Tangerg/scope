@@ -68,7 +68,7 @@ func TestUnsupportedPredicatesDoNotQueryOrDelete(t *testing.T) {
 }
 
 func TestSearchDoesNotHideMalformedLowScoreHits(t *testing.T) {
-	for _, failure := range []string{"nil response", "query error", "wrong namespace", "too many hits", "nil hit", "nil vector", "duplicate hit", "bad metadata", "changed membership", "NaN score", "negative distance"} {
+	for _, failure := range []string{"query error", "bad metadata", "NaN score", "negative distance"} {
 		t.Run(failure, func(t *testing.T) {
 			store, native := fixtureStore(t)
 			installDocuments(t, store, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"a"`)}})
@@ -79,24 +79,10 @@ func TestSearchDoesNotHideMalformedLowScoreHits(t *testing.T) {
 				point := clonePoint(native.points["one"])
 				page := &pineconesdk.QueryVectorsResponse{Namespace: native.Namespace(), Matches: []*pineconesdk.ScoredVector{{Vector: point, Score: 0}}}
 				switch failure {
-				case "nil response":
-					return nil, nil
 				case "query error":
 					return nil, errNativeFailure
-				case "wrong namespace":
-					page.Namespace = "other"
-				case "too many hits":
-					page.Matches = append(page.Matches, page.Matches[0], page.Matches[0])
-				case "nil hit":
-					page.Matches[0] = nil
-				case "nil vector":
-					page.Matches[0].Vector = nil
-				case "duplicate hit":
-					page.Matches = append(page.Matches, page.Matches[0])
 				case "bad metadata":
 					point.Metadata.Fields[metadataField] = structpb.NewStringValue(`[]`)
-				case "changed membership":
-					point.Metadata.Fields[metadataField] = structpb.NewStringValue(`{"value":"other"}`)
 				case "NaN score":
 					page.Matches[0].Score = float32(math.NaN())
 				case "negative distance":

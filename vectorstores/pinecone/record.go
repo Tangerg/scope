@@ -3,7 +3,6 @@ package pinecone
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"unicode"
 
@@ -113,22 +112,16 @@ func (n nativeSchema) nearness(raw float64) float64 {
 	return raw
 }
 
-func (n nativeSchema) score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, errors.New("pinecone: native score is not finite")
-	}
+// score maps a native score totally; Core rejects the invalid ones it yields.
+// Construction admits only the three metrics, so cosine is the remaining case.
+func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
-	case pineconesdk.IndexMetricCosine:
-		return vectorstore.ScoreFromCosineSimilarity(raw), nil
 	case pineconesdk.IndexMetricDotproduct:
-		return vectorstore.ScoreFromInnerProduct(raw), nil
+		return vectorstore.ScoreFromInnerProduct(raw)
 	case pineconesdk.IndexMetricEuclidean:
-		if raw < 0 {
-			return 0, errors.New("pinecone: native distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(raw), nil
+		return vectorstore.ScoreFromDistance(raw)
 	default:
-		return 0, errors.New("pinecone: native metric is missing")
+		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }
 

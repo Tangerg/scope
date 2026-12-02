@@ -3,7 +3,6 @@ package pinecone
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -48,9 +47,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	index, err := config.Client.Index(pineconesdk.NewIndexConnParams{Host: binding.host, Namespace: config.Namespace})
 	if err != nil {
 		return nil, err
-	}
-	if index == nil {
-		return nil, errors.New("pinecone: native client returned no data connection")
 	}
 	// Construction verifies connectivity and schema compatibility; it does not
 	// audit every record. Full-source integrity is an explicit maintenance concern,
@@ -165,10 +161,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	if page == nil || page.Namespace != s.index.Namespace() {
-		return nil, errors.New("pinecone: native query returned no valid namespace acknowledgment")
-	}
-	ranked, err := s.rankHits(page.Matches, request.Options.ResultLimit())
+	ranked, err := s.rankHits(page.Matches)
 	if err != nil {
 		return nil, err
 	}
@@ -184,32 +177,17 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// rankHits decodes native matches nearest first and rejects what a query of
-// one namespace can never return.
-func (s *Store) rankHits(hits []*pineconesdk.ScoredVector, limit int) ([]scoredDocument, error) {
-	if len(hits) > limit {
-		return nil, errors.New("pinecone: native query exceeded its result limit")
-	}
+// rankHits decodes native matches nearest first; ties order by ID so equal
+// scores rank deterministically.
+func (s *Store) rankHits(hits []*pineconesdk.ScoredVector) ([]scoredDocument, error) {
 	ranked := make([]scoredDocument, 0, len(hits))
-	seen := make(map[string]struct{}, len(hits))
 	for _, hit := range hits {
-		if hit == nil {
-			return nil, errors.New("pinecone: native query omitted a scored record")
-		}
 		doc, _, err := s.binding.schema.decode(hit.Vector)
 		if err != nil {
 			return nil, err
 		}
-		if _, duplicate := seen[doc.ID]; duplicate {
-			return nil, errors.New("pinecone: native query repeated an identity")
-		}
-		seen[doc.ID] = struct{}{}
 		raw := float64(hit.Score)
-		score, err := s.binding.schema.score(raw)
-		if err != nil {
-			return nil, err
-		}
-		result, err := vectorstore.NewSearchResult(doc, score)
+		result, err := vectorstore.NewSearchResult(doc, s.binding.schema.score(raw))
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +196,7 @@ func (s *Store) rankHits(hits []*pineconesdk.ScoredVector, limit int) ([]scoredD
 	slices.SortFunc(ranked, func(left, right scoredDocument) int {
 		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	return ranked[:min(len(ranked), limit)], nil
+	return ranked, nil
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) error {

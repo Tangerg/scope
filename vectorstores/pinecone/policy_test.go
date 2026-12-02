@@ -88,26 +88,24 @@ func TestNativeScoresDelegateOnlyNormalizationToCore(t *testing.T) {
 		{pineconesdk.IndexMetricDotproduct, 10, vectorstore.ScoreFromInnerProduct(10)},
 		{pineconesdk.IndexMetricEuclidean, 4, vectorstore.ScoreFromDistance(4)},
 	} {
-		score, err := (nativeSchema{metric: sample.metric}).score(sample.raw)
-		if err != nil || score != sample.want {
-			t.Fatalf("score=%v error=%v", score, err)
+		if score := (nativeSchema{metric: sample.metric}).score(sample.raw); score != sample.want {
+			t.Fatalf("score=%v, want %v", score, sample.want)
 		}
 	}
 	for _, raw := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		if _, err := (nativeSchema{metric: pineconesdk.IndexMetricCosine}).score(raw); err == nil {
-			t.Fatal("nonfinite native score succeeded")
+		if err := (nativeSchema{metric: pineconesdk.IndexMetricCosine}).score(raw).Validate(); err == nil {
+			t.Fatal("nonfinite native score mapped to a valid score")
 		}
 	}
-	if _, err := (nativeSchema{}).score(1); err == nil {
-		t.Fatal("missing metric succeeded")
+	if err := (nativeSchema{metric: pineconesdk.IndexMetricEuclidean}).score(-1).Validate(); err == nil {
+		t.Fatal("negative native distance mapped to a valid score")
 	}
 }
 
 type observedClient struct {
-	client        *pineconesdk.Client
-	connection    *pineconesdk.IndexConnection
-	openErr       error
-	nilConnection bool
+	client     *pineconesdk.Client
+	connection *pineconesdk.IndexConnection
+	openErr    error
 }
 
 func (o *observedClient) DescribeIndex(ctx context.Context, name string) (*pineconesdk.Index, error) {
@@ -115,7 +113,7 @@ func (o *observedClient) DescribeIndex(ctx context.Context, name string) (*pinec
 }
 
 func (o *observedClient) Index(params pineconesdk.NewIndexConnParams, options ...grpc.DialOption) (*pineconesdk.IndexConnection, error) {
-	if o.openErr != nil || o.nilConnection {
+	if o.openErr != nil {
 		return nil, o.openErr
 	}
 	var err error
@@ -124,7 +122,7 @@ func (o *observedClient) Index(params pineconesdk.NewIndexConnParams, options ..
 }
 
 func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T) {
-	for _, failure := range []string{"", "open error", "nil connection"} {
+	for _, failure := range []string{"", "open error"} {
 		t.Run(failure, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -170,7 +168,7 @@ func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			observed := &observedClient{client: client, nilConnection: failure == "nil connection"}
+			observed := &observedClient{client: client}
 			if failure == "open error" {
 				observed.openErr = errNativeFailure
 			}

@@ -28,7 +28,7 @@ func readIndexBinding(ctx context.Context, control indexPolicy, name string, spa
 	if err != nil {
 		return indexBinding{}, fmt.Errorf("pinecone: describe native index: %w", err)
 	}
-	if native == nil || native.Tags == nil || (*native.Tags)[SpaceTag] != string(space) {
+	if native.Tags == nil || (*native.Tags)[SpaceTag] != string(space) {
 		return indexBinding{}, vectorstore.ErrIncompatibleSpace
 	}
 	var schema nativeSchema
