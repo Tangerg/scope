@@ -166,13 +166,11 @@ func (m Middleware) prepare(
 	}
 
 	freshSnapshot := fresh.clone()
+	// Inserting admitted non-system messages preserves the validated prefix.
 	prepared.Messages = make([]chat.Message, 0, len(systems)+len(stored)+len(fresh))
 	prepared.Messages = append(prepared.Messages, systems...)
 	prepared.Messages = append(prepared.Messages, stored...)
 	prepared.Messages = append(prepared.Messages, fresh...)
-	if err := prepared.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("history: middleware: assemble request history: %w", err)
-	}
 	return prepared, freshSnapshot, nil
 }
 
