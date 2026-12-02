@@ -3,7 +3,6 @@ package qdrant
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -172,7 +171,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	ranked, err := s.rankHits(hits, request.Options.ResultLimit())
+	ranked, err := s.rankHits(hits)
 	if err != nil {
 		return nil, err
 	}
@@ -188,32 +187,17 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// rankHits decodes native hits nearest first and rejects what a query of one
-// unsharded collection can never return.
-func (s *Store) rankHits(hits []*qdrantclient.ScoredPoint, limit int) ([]scoredDocument, error) {
-	if len(hits) > limit {
-		return nil, errors.New("qdrant: native query exceeded its result limit")
-	}
+// rankHits decodes native hits nearest first; ties order by ID so equal
+// scores rank deterministically.
+func (s *Store) rankHits(hits []*qdrantclient.ScoredPoint) ([]scoredDocument, error) {
 	ranked := make([]scoredDocument, 0, len(hits))
-	seen := make(map[string]struct{}, len(hits))
 	for _, hit := range hits {
-		if hit == nil || hit.ShardKey != nil {
-			return nil, errors.New("qdrant: native query returned a missing or shard-keyed hit")
-		}
 		doc, _, err := s.schema.decode(hit.Id, hit.Payload, hit.Vectors)
 		if err != nil {
 			return nil, err
 		}
-		if _, duplicate := seen[doc.ID]; duplicate {
-			return nil, errors.New("qdrant: native query repeated an identity")
-		}
-		seen[doc.ID] = struct{}{}
 		raw := float64(hit.Score)
-		score, err := s.schema.score(raw)
-		if err != nil {
-			return nil, err
-		}
-		result, err := vectorstore.NewSearchResult(doc, score)
+		result, err := vectorstore.NewSearchResult(doc, s.schema.score(raw))
 		if err != nil {
 			return nil, err
 		}
@@ -222,7 +206,7 @@ func (s *Store) rankHits(hits []*qdrantclient.ScoredPoint, limit int) ([]scoredD
 	slices.SortFunc(ranked, func(left, right scoredDocument) int {
 		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	return ranked[:min(len(ranked), limit)], nil
+	return ranked, nil
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) error {

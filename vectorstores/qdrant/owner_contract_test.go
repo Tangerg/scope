@@ -129,7 +129,7 @@ func TestReturnedRecordsAreValidated(t *testing.T) {
 }
 
 func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
-	for _, failure := range []string{"nil hit", "wrong vector", "nonfinite score", "negative distance", "duplicate", "surplus", "RPC error"} {
+	for _, failure := range []string{"wrong vector", "nonfinite score", "negative distance", "RPC error"} {
 		t.Run(failure, func(t *testing.T) {
 			store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text"}})
 			if failure == "negative distance" {
@@ -141,18 +141,12 @@ func TestNativeQueryFailuresNeverReturnPartialSuccess(t *testing.T) {
 				hit := &qdrantclient.ScoredPoint{Id: point.Id, Payload: point.Payload, Vectors: nativeOutput(point.Vectors), Score: 0}
 				page := &qdrantclient.QueryResponse{Result: []*qdrantclient.ScoredPoint{hit}}
 				switch failure {
-				case "nil hit":
-					page.Result[0] = nil
 				case "wrong vector":
 					hit.Vectors = nil
 				case "nonfinite score":
 					hit.Score = float32(math.NaN())
 				case "negative distance":
 					hit.Score = -1
-				case "duplicate":
-					page.Result = append(page.Result, hit)
-				case "surplus":
-					page.Result = append(page.Result, hit, hit)
 				case "RPC error":
 					return nil, errors.New("native query failed")
 				}

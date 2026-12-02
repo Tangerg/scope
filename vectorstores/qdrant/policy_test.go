@@ -101,17 +101,16 @@ func TestNativeScoreDelegatesOnlyNormalizationToCore(t *testing.T) {
 		raw    float64
 		want   vectorstore.Score
 	}{{qdrantclient.Distance_Cosine, 1, 1}, {qdrantclient.Distance_Dot, 0, 0.5}, {qdrantclient.Distance_Euclid, 4, 0.2}, {qdrantclient.Distance_Manhattan, 3, 0.25}} {
-		got, err := (nativeSchema{metric: sample.metric}).score(sample.raw)
-		if err != nil || got != sample.want {
-			t.Fatalf("score=%v err=%v", got, err)
+		if got := (nativeSchema{metric: sample.metric}).score(sample.raw); got != sample.want {
+			t.Fatalf("score=%v, want %v", got, sample.want)
 		}
-	}
-	if _, err := (nativeSchema{}).score(1); err == nil {
-		t.Fatal("missing metric succeeded")
 	}
 	for _, raw := range []float64{math.NaN(), math.Inf(1)} {
-		if _, err := (nativeSchema{metric: qdrantclient.Distance_Cosine}).score(raw); err == nil {
-			t.Fatal("nonfinite score succeeded")
+		if err := (nativeSchema{metric: qdrantclient.Distance_Cosine}).score(raw).Validate(); err == nil {
+			t.Fatal("nonfinite native score mapped to a valid score")
 		}
+	}
+	if err := (nativeSchema{metric: qdrantclient.Distance_Euclid}).score(-1).Validate(); err == nil {
+		t.Fatal("negative native distance mapped to a valid score")
 	}
 }

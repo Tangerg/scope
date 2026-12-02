@@ -57,22 +57,16 @@ func (n nativeSchema) validateVector(vector []float32) error {
 	return nil
 }
 
-func (n nativeSchema) score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, errors.New("qdrant: native score is not finite")
-	}
+// score maps a native score totally; Core rejects the invalid ones it yields.
+// Construction admits only the four metrics, so cosine is the remaining case.
+func (n nativeSchema) score(raw float64) vectorstore.Score {
 	switch n.metric {
-	case qdrantclient.Distance_Cosine:
-		return vectorstore.ScoreFromCosineSimilarity(raw), nil
 	case qdrantclient.Distance_Dot:
-		return vectorstore.ScoreFromInnerProduct(raw), nil
+		return vectorstore.ScoreFromInnerProduct(raw)
 	case qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan:
-		if raw < 0 {
-			return 0, errors.New("qdrant: native distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(raw), nil
+		return vectorstore.ScoreFromDistance(raw)
 	default:
-		return 0, errors.New("qdrant: native metric is missing")
+		return vectorstore.ScoreFromCosineSimilarity(raw)
 	}
 }
 
