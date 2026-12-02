@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 // ReasoningBlockKind identifies the official Anthropic reasoning block carried
@@ -27,7 +28,7 @@ func NewThinkingPart(text string, signature []byte) (corechat.Part, error) {
 		return corechat.Part{}, errors.New("anthropic: thinking signature is required")
 	}
 	part := corechat.NewReasoningPart(text, signature)
-	if err := setProtocolReasoningState(&part, Provider, ReasoningBlockThinking); err != nil {
+	if err := setProtocolReasoningState(&part.Metadata, Provider, ReasoningBlockThinking); err != nil {
 		return corechat.Part{}, err
 	}
 	return part, nil
@@ -40,7 +41,7 @@ func NewRedactedThinkingPart(data []byte) (corechat.Part, error) {
 		return corechat.Part{}, errors.New("anthropic: redacted thinking data is required")
 	}
 	part := corechat.NewReasoningPart("", data)
-	if err := setProtocolReasoningState(&part, Provider, ReasoningBlockRedacted); err != nil {
+	if err := setProtocolReasoningState(&part.Metadata, Provider, ReasoningBlockRedacted); err != nil {
 		return corechat.Part{}, err
 	}
 	return part, nil
@@ -50,6 +51,18 @@ func NewRedactedThinkingPart(data []byte) (corechat.Part, error) {
 // reasoning replay state and, when it does, which official block variant it is.
 func ReasoningBlockKindOf(part corechat.Part) (ReasoningBlockKind, bool, error) {
 	return reasoningBlockKindFor(part, Provider)
+}
+
+// setProtocolReasoningState records the replay state reasoningBlockKindFor
+// reads back, on a complete Part or a streamed PartDelta alike.
+func setProtocolReasoningState(target *metadata.Map, provider string, kind ReasoningBlockKind) error {
+	if err := target.Set(protocolReasoningProviderKey, provider); err != nil {
+		return fmt.Errorf("anthropic: preserve reasoning provider: %w", err)
+	}
+	if err := target.Set(protocolReasoningKindKey, kind); err != nil {
+		return fmt.Errorf("anthropic: preserve reasoning kind: %w", err)
+	}
+	return nil
 }
 
 func reasoningBlockKindFor(part corechat.Part, provider string) (ReasoningBlockKind, bool, error) {
