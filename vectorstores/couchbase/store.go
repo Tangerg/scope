@@ -110,22 +110,8 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		}
 	}
 	// Probe the actual query capability without model I/O.
-	probeRows := 0
-	if err := store.runStatement(ctx, fmt.Sprintf(`SELECT VECTOR_DISTANCE(c.embedding, [1,0], %q) AS distance FROM [{"embedding":[1,0]}] AS c`, config.Similarity), nil, func(raw json.RawMessage) error {
-		probeRows++
-		var row distanceRow
-		if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return err
-		}
-		if row.Distance == nil {
-			return errors.New("couchbase: native vector distance is missing")
-		}
-		return config.Similarity.score(*row.Distance).Validate()
-	}); err != nil {
+	if err := store.runStatement(ctx, fmt.Sprintf(`SELECT VECTOR_DISTANCE(c.embedding, [1,0], %q) AS distance FROM [{"embedding":[1,0]}] AS c`, config.Similarity), nil, nil); err != nil {
 		return nil, fmt.Errorf("couchbase: require native vector distance: %w", err)
-	}
-	if probeRows != 1 {
-		return nil, errors.New("couchbase: native vector distance probe is incomplete")
 	}
 	if err := store.runStatement(ctx, "SELECT RAW META(c).id FROM "+store.keyspace+" AS c LIMIT 1", nil, nil); err != nil {
 		return nil, fmt.Errorf("couchbase: require queryable collection: %w", err)
@@ -226,24 +212,22 @@ const (
 )
 
 // rankBatch has the server measure each candidate's distance to the query and
-// keeps the hits at or above MinScore. Every candidate must be measured once.
+// keeps the hits at or above MinScore.
 func (s *Store) rankBatch(ctx context.Context, request *vectorstore.Query, batch []storedCandidate) ([]rankedResult, error) {
 	projections := make([]vectorProjection, len(batch))
 	for i, candidate := range batch {
 		projections[i] = vectorProjection{Position: i, Embedding: candidate.embedding}
 	}
 	statement := fmt.Sprintf("SELECT c.position, VECTOR_DISTANCE(c.embedding, $%s, %q) AS distance FROM $%s AS c", vectorParam, s.vectors.similarity, candidatesParam)
-	seen := make([]bool, len(batch))
 	var ranked []rankedResult
 	err := s.runStatement(ctx, statement, map[string]any{candidatesParam: projections, vectorParam: request.Values}, func(raw json.RawMessage) error {
 		var row distanceRow
 		if err := jsonv2.Unmarshal(raw, &row, jsonv2.RejectUnknownMembers(true)); err != nil {
 			return fmt.Errorf("couchbase: decode distance: %w", err)
 		}
-		if row.Position == nil || *row.Position < 0 || *row.Position >= len(batch) || seen[*row.Position] || row.Distance == nil {
-			return errors.New("couchbase: invalid native distance result")
+		if row.Position == nil || row.Distance == nil {
+			return errors.New("couchbase: incomplete native distance result")
 		}
-		seen[*row.Position] = true
 		hit, err := vectorstore.NewSearchResult(batch[*row.Position].document, s.vectors.similarity.score(*row.Distance))
 		if err != nil {
 			return err
@@ -255,9 +239,6 @@ func (s *Store) rankBatch(ctx context.Context, request *vectorstore.Query, batch
 	})
 	if err != nil {
 		return nil, err
-	}
-	if slices.Contains(seen, false) {
-		return nil, errors.New("couchbase: native distance result is incomplete")
 	}
 	return ranked, nil
 }
