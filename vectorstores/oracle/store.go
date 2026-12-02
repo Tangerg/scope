@@ -456,7 +456,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 		if contextErr := ctx.Err(); contextErr != nil {
 			return vectorstore.NewWriteError(contextErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unattempted: ids[i:]})
 		}
-		if execErr := acknowledgeMerge(stmt.ExecContext(ctx, row...)); execErr != nil {
+		if _, execErr := stmt.ExecContext(ctx, row...); execErr != nil {
 			return vectorstore.NewWriteError(execErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unconfirmed: ids[i : i+1], Unattempted: ids[i+1:]})
 		}
 	}
@@ -501,25 +501,6 @@ func (s *Store) mergeStatement() string {
 		s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(),
 		s.idColumn.sql(), s.contentColumn.sql(), s.metadataColumn.sql(), s.embeddingColumn.sql(),
 	)
-}
-
-// acknowledgeMerge requires the one row a MERGE of a single source row writes,
-// whether it inserted or updated.
-func acknowledgeMerge(result sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	if result == nil {
-		return errors.New("oracle: missing native row acknowledgment")
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return fmt.Errorf("oracle: invalid upsert acknowledgment %d", count)
-	}
-	return nil
 }
 
 func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
