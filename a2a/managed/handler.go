@@ -97,6 +97,15 @@ func (h *handler) scope(ctx context.Context, tenant string) (string, error) {
 	return authorityScopePrefix + key, nil
 }
 
+// resolveTaskKey resolves a client task ID within the caller's tenant scope.
+func (h *handler) resolveTaskKey(ctx context.Context, tenant string, id sdk.TaskID) (taskKey, error) {
+	scope, err := h.scope(ctx, tenant)
+	if err != nil {
+		return taskKey{}, err
+	}
+	return parseTaskKey(scope, id)
+}
+
 func (h *handler) load(ctx context.Context, k taskKey) (run.TreeInspection, error) {
 	head, err := h.runtime.Inspect(ctx, k.start.Root())
 	if errors.Is(err, run.ErrProcessNotFound) {
@@ -204,11 +213,7 @@ func (h *handler) GetTask(ctx context.Context, p *sdk.GetTaskRequest) (*sdk.Task
 	if err := validateHistoryLength(p.HistoryLength); err != nil {
 		return nil, err
 	}
-	scope, err := h.scope(ctx, p.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	k, err := parseTaskKey(scope, p.ID)
+	k, err := h.resolveTaskKey(ctx, p.Tenant, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -223,11 +228,7 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 	if p == nil {
 		return nil, sdk.ErrInvalidParams
 	}
-	scope, err := h.scope(ctx, p.Tenant)
-	if err != nil {
-		return nil, err
-	}
-	k, err := parseTaskKey(scope, p.ID)
+	k, err := h.resolveTaskKey(ctx, p.Tenant, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -413,11 +414,7 @@ func (h *handler) SubscribeToTask(ctx context.Context, p *sdk.SubscribeToTaskReq
 	if p == nil {
 		return failStream(sdk.ErrInvalidParams)
 	}
-	scope, err := h.scope(ctx, p.Tenant)
-	if err != nil {
-		return failStream(err)
-	}
-	k, err := parseTaskKey(scope, p.ID)
+	k, err := h.resolveTaskKey(ctx, p.Tenant, p.ID)
 	if err != nil {
 		return failStream(err)
 	}
