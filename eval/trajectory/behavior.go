@@ -128,14 +128,13 @@ func behaviorToolOf(call ToolCall, path string) (behaviorTool, error) {
 	}
 	if call.Settlement != nil && call.Settlement.Result != nil {
 		result := call.Settlement.Result
-		value.Result = &behaviorToolResult{Output: result.Output.Clone(), IsError: result.IsError}
+		value.Result = &behaviorToolResult{Output: result.Output, IsError: result.IsError}
 	}
 	return value, nil
 }
 
 func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload, json.RawMessage]) (behaviorProjection, error) {
-	models := trajectory.ModelCalls()
-	paths, err := semanticProcessPaths(trajectory.log, models)
+	paths, err := semanticProcessPaths(trajectory.log, trajectory.calls.models)
 	if err != nil {
 		return behaviorProjection{}, err
 	}
@@ -145,7 +144,9 @@ func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload,
 	}
 	projection.foldLog(trajectory.log, paths)
 	projection.sortRecords()
-	slices.SortFunc(models, func(left, right ModelCall) int { return compareSemanticEffects(left.EffectID, right.EffectID, paths) })
+	models := slices.SortedFunc(maps.Values(trajectory.calls.models), func(left, right ModelCall) int {
+		return compareSemanticEffects(left.EffectID, right.EffectID, paths)
+	})
 	for _, call := range models {
 		value, projectionErr := behaviorModelOf(call, paths[call.EffectID.Process])
 		if projectionErr != nil {
@@ -153,11 +154,7 @@ func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload,
 		}
 		projection.Models = append(projection.Models, value)
 	}
-	tools, err := trajectory.semanticToolCalls()
-	if err != nil {
-		return behaviorProjection{}, err
-	}
-	for _, call := range tools {
+	for _, call := range trajectory.semanticToolCalls(paths) {
 		value, projectionErr := behaviorToolOf(call, paths[call.EffectID.Process])
 		if projectionErr != nil {
 			return behaviorProjection{}, projectionErr
@@ -246,11 +243,12 @@ type delegateAddress struct {
 	key    run.ChildKey
 }
 
-func semanticProcessPaths(log run.Log, models []ModelCall) (map[run.ProcessID]string, error) {
+func semanticProcessPaths(log run.Log, models map[run.EffectID]ModelCall) (map[run.ProcessID]string, error) {
 	segments := make(map[delegateAddress]string)
 	ordinals := make(map[run.ProcessID]uint64)
-	for _, model := range models {
-		process := model.EffectID.Process
+	for _, id := range slices.SortedFunc(maps.Keys(models), run.EffectID.Compare) {
+		model := models[id]
+		process := id.Process
 		ordinals[process]++
 		for index, decision := range model.toolDecisions() {
 			key, err := interaction.DelegateChildKey(model.Sequence, decision)

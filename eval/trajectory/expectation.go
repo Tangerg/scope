@@ -339,11 +339,14 @@ func (s Sample) reports(project eval.Projection[run.Payload, json.RawMessage]) (
 }
 
 func (s Sample) toolReport() (eval.Report, error) {
-	calls, err := s.Actual.semanticToolCalls()
+	if err := s.Actual.CheckCoverage(); err != nil {
+		return eval.Report{}, err
+	}
+	paths, err := semanticProcessPaths(s.Actual.log, s.Actual.calls.models)
 	if err != nil {
 		return eval.Report{}, err
 	}
-	return s.Expected.Tools.report(calls)
+	return s.Expected.Tools.report(s.Actual.semanticToolCalls(paths))
 }
 
 func (s Sample) outcomeReport() (eval.Report, error) {

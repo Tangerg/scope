@@ -129,7 +129,7 @@ func (c *callProjection) intended(intent run.EffectIntent, protocol protocol) er
 		return fmt.Errorf("%w: interaction intent %s: %w", ErrInvalidTrajectory, intent.ID, err)
 	}
 	if isModel {
-		c.models[intent.ID] = ModelCall{EffectID: intent.ID, Sequence: model.Sequence, Request: model.Request.Clone()}
+		c.models[intent.ID] = ModelCall{EffectID: intent.ID, Sequence: model.Sequence, Request: model.Request}
 		return nil
 	}
 	call, isTool, err := interaction.ToolCallFromEffect(intent.Effect)

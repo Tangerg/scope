@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -225,17 +226,10 @@ func (t Trajectory) BehaviorDigest(project eval.Projection[run.Payload, json.Raw
 	return hex.EncodeToString(digest[:]), nil
 }
 
-func (t Trajectory) semanticToolCalls() ([]ToolCall, error) {
-	if err := t.CheckCoverage(); err != nil {
-		return nil, err
-	}
-	paths, err := semanticProcessPaths(t.log, t.ModelCalls())
-	if err != nil {
-		return nil, err
-	}
-	calls := t.ToolCalls()
-	slices.SortFunc(calls, func(left, right ToolCall) int { return compareSemanticEffects(left.EffectID, right.EffectID, paths) })
-	return calls, nil
+func (t Trajectory) semanticToolCalls(paths map[run.ProcessID]string) []ToolCall {
+	return slices.SortedFunc(maps.Values(t.calls.tools), func(left, right ToolCall) int {
+		return compareSemanticEffects(left.EffectID, right.EffectID, paths)
+	})
 }
 
 const baselineDigestParameter = "baseline_digest"
