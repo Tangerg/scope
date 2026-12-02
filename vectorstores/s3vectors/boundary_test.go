@@ -31,16 +31,10 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 			}
 		})
 	}
-	for _, test := range []string{"name", "bucket", "dimension", "data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "key projection", "vector width", "bad Core JSON"} {
+	for _, test := range []string{"data type", "metric", "missing metadata configuration", "filterable content", "unknown nonfilterable key", "legacy record", "key projection", "vector width", "bad Core JSON"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "first", Text: "text"}, &document.Document{ID: "late", Text: "text"})
 			switch test {
-			case "name":
-				fixture.index["indexName"] = "other"
-			case "bucket":
-				fixture.index["vectorBucketName"] = "other"
-			case "dimension":
-				fixture.index["dimension"] = 0
 			case "data type":
 				fixture.index["dataType"] = "float64"
 			case "metric":
@@ -88,7 +82,7 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 }
 
 func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
-	for _, test := range []string{"predicate", "malformed late record", "duplicate key", "invalid width", "list token loop"} {
+	for _, test := range []string{"predicate", "malformed late record", "invalid width"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`42`)}})
 			config := fixture.config()
@@ -105,12 +99,8 @@ func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
 				row := fixture.record(&document.Document{ID: "late", Text: "text"}, .5)
 				row.Metadata = json.RawMessage(`{"scope_id":"late","scope_content":"text","scope_metadata":"{]"}`)
 				fixture.records = append(fixture.records, row)
-			case "duplicate key":
-				fixture.records = append(fixture.records, fixture.records[0])
 			case "invalid width":
 				fixture.records[0].Data.Vector = []float32{1}
-			case "list token loop":
-				fixture.listScript = []string{`{"vectors":[],"nextToken":"one"}`, `{"vectors":[],"nextToken":"two"}`, `{"vectors":[],"nextToken":"one"}`}
 			}
 			response, err := store.Scan(t.Context(), vectorstore.ScanRequest{Filter: predicate, Budget: scanBudget()})
 			if err == nil || response != nil || len(fixture.queries) != 0 {
@@ -124,7 +114,7 @@ func TestNativeQueryPagesValidateToCompletionAndOwnRank(t *testing.T) {
 	row := func(key string, distance string) string {
 		return fmt.Sprintf(`{"key":%q,"distance":%s,"metadata":{"scope_id":%q,"scope_content":"text","scope_metadata":"{}"}}`, key, distance, key)
 	}
-	for _, test := range []string{"rank", "empty advancing page", "bad late metadata", "token loop", "metric changed", "nonfinite distance", "duplicate key"} {
+	for _, test := range []string{"rank", "empty advancing page", "bad late metadata", "nonfinite distance"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t, &document.Document{ID: "a", Text: "text"}, &document.Document{ID: "b", Text: "text"})
 			store := fixture.store()
@@ -136,14 +126,8 @@ func TestNativeQueryPagesValidateToCompletionAndOwnRank(t *testing.T) {
 				first = `{"distanceMetric":"cosine","vectors":[],"nextToken":"more"}`
 			case "bad late metadata":
 				second = `{"distanceMetric":"cosine","vectors":[{"key":"b","distance":0,"metadata":{"scope_content":"old"}}]}`
-			case "token loop":
-				second = `{"distanceMetric":"cosine","vectors":[],"nextToken":"more"}`
-			case "metric changed":
-				second = fmt.Sprintf(`{"distanceMetric":"euclidean","vectors":[%s]}`, row("b", "0"))
 			case "nonfinite distance":
 				second = fmt.Sprintf(`{"distanceMetric":"cosine","vectors":[%s]}`, row("b", `"NaN"`))
-			case "duplicate key":
-				second = fmt.Sprintf(`{"distanceMetric":"cosine","vectors":[%s]}`, row("a", "0"))
 			}
 			fixture.queryScript = []string{first, second}
 			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, MinScore: 1}})
@@ -282,12 +266,12 @@ func TestInvalidOptionsAndNativeFailuresReturnNoResponse(t *testing.T) {
 func TestNativeMetricScoreProjection(t *testing.T) {
 	for _, metric := range []types.DistanceMetric{types.DistanceMetricCosine, types.DistanceMetricEuclidean} {
 		schema := indexSchema{dimensions: 2, metric: metric}
-		if score, err := schema.score(0); err != nil || score != 1 {
-			t.Fatal(score, err)
+		if score := schema.score(0); score != 1 {
+			t.Fatal(score)
 		}
 		for _, distance := range []float64{math.NaN(), math.Inf(1), -1} {
-			if _, err := schema.score(distance); err == nil {
-				t.Fatal("invalid native distance was accepted")
+			if err := schema.score(distance).Validate(); err == nil {
+				t.Fatal("invalid native distance mapped to a valid score")
 			}
 		}
 	}

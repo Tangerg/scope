@@ -90,10 +90,7 @@ func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
 	if err != nil {
 		return indexSchema{}, fmt.Errorf("s3vectors: GetIndex: %w", err)
 	}
-	if output == nil {
-		return indexSchema{}, fmt.Errorf("%w: GetIndex returned no response", ErrIncompatibleIndex)
-	}
-	return newIndexSchema(output.Index, s.vectorBucketName, s.indexName, s.space)
+	return newIndexSchema(output.Index, s.space)
 }
 
 func (s *Store) checkBinding(ctx context.Context) error {
@@ -159,11 +156,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	offset := 0
 	for _, req := range requests {
-		out, err := s.client.PutVectors(ctx, req)
-		if err != nil || out == nil {
-			if err == nil {
-				err = errors.New("s3vectors: missing put acknowledgment")
-			}
+		if _, err := s.client.PutVectors(ctx, req); err != nil {
 			return incompleteWrite(keys, offset, len(req.Vectors), err)
 		}
 		offset += len(req.Vectors)
@@ -189,20 +182,15 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		return nil, err
 	}
 	var docs []*document.Document
-	seenKeys := make(map[string]struct{})
-	seenTokens := make(map[string]struct{})
 	// One record past the grant proves that the source exceeds it.
-	input := &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true, ReturnData: true}
-	for {
-		page, err := s.client.ListVectors(ctx, input)
+	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true, ReturnData: true})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("s3vectors: ListVectors: %w", err)
 		}
-		if page == nil || page.Vectors == nil {
-			return nil, errors.New("s3vectors: ListVectors returned no vector array")
-		}
 		for _, row := range page.Vectors {
-			doc, err := s.admitListed(meter, row, seenKeys)
+			doc, err := s.admitListed(meter, row)
 			if err != nil {
 				return nil, err
 			}
@@ -210,32 +198,20 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 			if err != nil {
 				return nil, fmt.Errorf("s3vectors: evaluate Core predicate: %w", err)
 			}
-			if !matched {
-				continue
+			if matched {
+				docs = append(docs, doc)
 			}
-			docs = append(docs, doc)
 		}
-		if page.NextToken == nil || *page.NextToken == "" {
-			return docs, nil
-		}
-		if _, repeated := seenTokens[*page.NextToken]; repeated {
-			return nil, errors.New("s3vectors: ListVectors repeated a continuation token")
-		}
-		seenTokens[*page.NextToken] = struct{}{}
-		input.NextToken = page.NextToken
 	}
+	return docs, nil
 }
 
 // admitListed charges one listed vector's key, encoded metadata and float32
-// coordinates before decoding it, and rejects a repeated key.
-func (s *Store) admitListed(meter *vectorstore.ScanMeter, row types.ListOutputVector, seen map[string]struct{}) (*document.Document, error) {
+// coordinates before decoding it.
+func (s *Store) admitListed(meter *vectorstore.ScanMeter, row types.ListOutputVector) (*document.Document, error) {
 	if row.Key == nil {
 		return nil, errors.New("s3vectors: listed vector is missing its key")
 	}
-	if _, duplicate := seen[*row.Key]; duplicate {
-		return nil, errors.New("s3vectors: ListVectors repeated a vector key")
-	}
-	seen[*row.Key] = struct{}{}
 	data, ok := row.Data.(*types.VectorDataMemberFloat32)
 	if !ok || data == nil {
 		return nil, errors.New("s3vectors: listed vector is missing float32 data")
@@ -331,60 +307,35 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// queryPages follows QueryVectors continuation tokens and rejects a repeated
-// key or token, either of which would make the native result incomplete.
 func (s *Store) queryPages(ctx context.Context, query []float32, limit int) ([]rankedResult, error) {
-	input := &awss3.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(limit)), ReturnDistance: true, ReturnMetadata: true}
+	pages := awss3.NewQueryVectorsPaginator(s.client, &awss3.QueryVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), QueryVector: &types.VectorDataMemberFloat32{Value: query}, TopK: aws.Int32(int32(limit)), ReturnDistance: true, ReturnMetadata: true})
 	var ranked []rankedResult
-	seen := make(map[string]struct{})
-	seenTokens := make(map[string]struct{})
-	for {
-		page, err := s.client.QueryVectors(ctx, input)
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("s3vectors: QueryVectors: %w", err)
 		}
-		if page == nil || page.Vectors == nil {
-			return nil, errors.New("s3vectors: QueryVectors returned no vector array")
-		}
-		if page.DistanceMetric != s.schema.metric {
-			return nil, fmt.Errorf("%w: native query metric changed", ErrIncompatibleIndex)
-		}
 		for _, row := range page.Vectors {
-			result, err := s.rankRow(row, seen)
+			result, err := s.rankRow(row)
 			if err != nil {
 				return nil, err
 			}
 			ranked = append(ranked, result)
 		}
-		if page.NextToken == nil || *page.NextToken == "" {
-			return ranked, nil
-		}
-		if _, repeated := seenTokens[*page.NextToken]; repeated {
-			return nil, errors.New("s3vectors: QueryVectors repeated a continuation token")
-		}
-		seenTokens[*page.NextToken] = struct{}{}
-		input.NextToken = page.NextToken
 	}
+	return ranked, nil
 }
 
-func (s *Store) rankRow(row types.QueryOutputVector, seen map[string]struct{}) (rankedResult, error) {
+func (s *Store) rankRow(row types.QueryOutputVector) (rankedResult, error) {
 	if row.Key == nil || row.Distance == nil {
 		return rankedResult{}, errors.New("s3vectors: query result is missing key or distance")
 	}
-	if _, duplicate := seen[*row.Key]; duplicate {
-		return rankedResult{}, errors.New("s3vectors: QueryVectors repeated a vector key")
-	}
-	seen[*row.Key] = struct{}{}
 	doc, err := decodeDocument(*row.Key, row.Metadata)
 	if err != nil {
 		return rankedResult{}, err
 	}
 	distance := float64(*row.Distance)
-	score, err := s.schema.score(distance)
-	if err != nil {
-		return rankedResult{}, err
-	}
-	result, err := vectorstore.NewSearchResult(doc, score)
+	result, err := vectorstore.NewSearchResult(doc, s.schema.score(distance))
 	if err != nil {
 		return rankedResult{}, err
 	}
@@ -409,12 +360,8 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	offset := 0
 	for chunk := range slices.Chunk(keys, MaxVectorsPerWrite) {
-		output, err := s.client.DeleteVectors(ctx, &awss3.DeleteVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), Keys: chunk})
-		if err != nil {
+		if _, err := s.client.DeleteVectors(ctx, &awss3.DeleteVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), Keys: chunk}); err != nil {
 			return incompleteWrite(keys, offset, len(chunk), fmt.Errorf("s3vectors: DeleteVectors: %w", err))
-		}
-		if output == nil {
-			return incompleteWrite(keys, offset, len(chunk), errors.New("s3vectors: DeleteVectors returned no acknowledgment"))
 		}
 		offset += len(chunk)
 	}

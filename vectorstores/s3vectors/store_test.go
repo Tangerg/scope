@@ -51,7 +51,6 @@ type protocolFixture struct {
 	putBytes    []int
 	deleted     []string
 	pageSize    int
-	listScript  []string
 	queryScript []string
 	status      map[string]int
 }
@@ -133,11 +132,6 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 	case "/ListVectors":
 		if !input.ReturnMetadata || !input.ReturnData {
 			p.t.Error("complete native record preflight was not requested")
-		}
-		if len(p.listScript) != 0 {
-			fmt.Fprint(writer, p.listScript[0])
-			p.listScript = p.listScript[1:]
-			return
 		}
 		offset := 0
 		if input.Next != "" {

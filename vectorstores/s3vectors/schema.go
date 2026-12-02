@@ -1,11 +1,10 @@
 package s3vectors
 
 import (
-	"errors"
 	"fmt"
-	"math"
 	"slices"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
 
 	corevector "github.com/Tangerg/scope/core/vector"
@@ -23,16 +22,18 @@ func NonFilterableKeys(space vectorstore.SpaceID) []string {
 	return []string{contentMetaKey, metadataMetaKey, space.StorageKey()}
 }
 
-func newIndexSchema(index *types.Index, bucket, name string, space vectorstore.SpaceID) (indexSchema, error) {
-	if index == nil || index.IndexName == nil || *index.IndexName != name || index.VectorBucketName == nil || *index.VectorBucketName != bucket || index.Dimension == nil || *index.Dimension < 1 || *index.Dimension > 4096 || index.DataType != types.DataTypeFloat32 || (index.DistanceMetric != types.DistanceMetricCosine && index.DistanceMetric != types.DistanceMetricEuclidean) || index.MetadataConfiguration == nil {
-		return indexSchema{}, fmt.Errorf("%w: native identity, dimensions, data type or metric are invalid", ErrIncompatibleIndex)
+func newIndexSchema(index *types.Index, space vectorstore.SpaceID) (indexSchema, error) {
+	if index.DataType != types.DataTypeFloat32 || (index.DistanceMetric != types.DistanceMetricCosine && index.DistanceMetric != types.DistanceMetricEuclidean) {
+		return indexSchema{}, fmt.Errorf("%w: index requires float32 data and a cosine or euclidean metric", ErrIncompatibleIndex)
 	}
-	keys := slices.Clone(index.MetadataConfiguration.NonFilterableMetadataKeys)
-	slices.Sort(keys)
+	var keys []string
+	if index.MetadataConfiguration != nil {
+		keys = slices.Sorted(slices.Values(index.MetadataConfiguration.NonFilterableMetadataKeys))
+	}
 	if !slices.Equal(keys, NonFilterableKeys(space)) {
 		return indexSchema{}, fmt.Errorf("%w: index does not carry the required content and coordinate-space binding", ErrIncompatibleIndex)
 	}
-	return indexSchema{dimensions: int(*index.Dimension), metric: index.DistanceMetric}, nil
+	return indexSchema{dimensions: int(aws.ToInt32(index.Dimension)), metric: index.DistanceMetric}, nil
 }
 
 func (i indexSchema) narrow(vector []float64) ([]float32, error) {
@@ -59,20 +60,11 @@ func (i indexSchema) validateVector(vector []float32) error {
 	return nil
 }
 
-func (i indexSchema) score(distance float64) (vectorstore.Score, error) {
-	if math.IsNaN(distance) || math.IsInf(distance, 0) {
-		return 0, errors.New("s3vectors: native distance must be finite")
+// score maps a native distance totally; Core rejects the invalid ones it
+// yields. Construction admits only the two metrics, so cosine is the other case.
+func (i indexSchema) score(distance float64) vectorstore.Score {
+	if i.metric == types.DistanceMetricEuclidean {
+		return vectorstore.ScoreFromDistance(distance)
 	}
-	switch i.metric {
-	case types.DistanceMetricCosine:
-		score := vectorstore.ScoreFromCosineDistance(distance)
-		return score, score.Validate()
-	case types.DistanceMetricEuclidean:
-		if distance < 0 {
-			return 0, errors.New("s3vectors: native Euclidean distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(distance), nil
-	default:
-		return 0, ErrIncompatibleIndex
-	}
+	return vectorstore.ScoreFromCosineDistance(distance)
 }
