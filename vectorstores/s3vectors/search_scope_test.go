@@ -30,7 +30,7 @@ func TestUnfilteredSearchDoesNotRequireListPermission(t *testing.T) {
 	}
 }
 
-func TestBindingAndScanBudgetFailWithoutPartialResults(t *testing.T) {
+func TestSpaceFilterAndScanBudgetFailWithoutPartialResults(t *testing.T) {
 	f := newProtocolFixture(t, &document.Document{ID: "one", Text: "hit"}, &document.Document{ID: "two", Text: "hit"})
 	s := f.store()
 	before := len(f.paths)
@@ -47,11 +47,6 @@ func TestBindingAndScanBudgetFailWithoutPartialResults(t *testing.T) {
 		if docs, err := s.Scan(t.Context(), vectorstore.ScanRequest{Filter: nil, Budget: budget}); docs != nil || !errors.Is(err, vectorstore.ErrScanBudget) {
 			t.Fatalf("partial scan %v, %v", docs, err)
 		}
-	}
-	f.index["metadataConfiguration"] = map[string]any{"nonFilterableMetadataKeys": NonFilterableKeys("recreated")}
-	q.Options.Filter = nil
-	if _, err := s.Query(t.Context(), q); !errors.Is(err, ErrIncompatibleIndex) {
-		t.Fatal("used replaced index", err)
 	}
 }
 

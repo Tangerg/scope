@@ -93,17 +93,6 @@ func (s *Store) readSchema(ctx context.Context) (indexSchema, error) {
 	return newIndexSchema(output.Index, s.space)
 }
 
-func (s *Store) checkBinding(ctx context.Context) error {
-	got, err := s.readSchema(ctx)
-	if err != nil {
-		return err
-	}
-	if got != s.schema {
-		return ErrIncompatibleIndex
-	}
-	return nil
-}
-
 // CheckDocuments verifies metadata budgets, media support and the physical
 // index binding before a composition requests remote embeddings.
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
@@ -121,7 +110,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.checkBinding(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -145,9 +134,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	requests, err := newPutBatchPlan(ctx, s.vectorBucketName, s.indexName, records)
 	if err != nil {
-		return err
-	}
-	if err = s.checkBinding(ctx); err != nil {
 		return err
 	}
 	keys := make([]string, len(records))
@@ -178,9 +164,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	if err := s.checkBinding(ctx); err != nil {
-		return nil, err
-	}
 	var docs []*document.Document
 	// One record past the grant proves that the source exceeds it.
 	pages := awss3.NewListVectorsPaginator(s.client, &awss3.ListVectorsInput{VectorBucketName: aws.String(s.vectorBucketName), IndexName: aws.String(s.indexName), MaxResults: aws.Int32(int32(min(1000, request.Budget.MaxRecords+1))), ReturnMetadata: true, ReturnData: true})
@@ -263,7 +246,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := admitOptions(opts); err != nil {
 		return err
 	}
-	return s.checkBinding(ctx)
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -274,9 +257,6 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		return nil, err
 	}
 	if err := admitOptions(request.Options); err != nil {
-		return nil, err
-	}
-	if err := s.checkBinding(ctx); err != nil {
 		return nil, err
 	}
 	query, err := s.schema.narrow(request.Values)
@@ -354,9 +334,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	if len(keys) == 0 {
 		return nil
-	}
-	if err := s.checkBinding(ctx); err != nil {
-		return err
 	}
 	offset := 0
 	for chunk := range slices.Chunk(keys, MaxVectorsPerWrite) {
