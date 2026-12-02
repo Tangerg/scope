@@ -146,7 +146,11 @@ func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embeddin
 		if item.Index == nil {
 			return nil, fmt.Errorf("%w: voyage: embedding result %d requires index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, int(*item.Index), item.Embedding, nil); err != nil {
+		index := int(*item.Index)
+		if int64(index) != *item.Index {
+			return nil, fmt.Errorf("%w: voyage: embedding index %d is not representable as int", embedding.ErrInvalidResponse, *item.Index)
+		}
+		if err := embedding.PlaceOutput(outputs, index, item.Embedding, nil); err != nil {
 			return nil, fmt.Errorf("voyage: embedding response: %w", err)
 		}
 	}

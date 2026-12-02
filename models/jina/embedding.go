@@ -119,7 +119,11 @@ func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embeddin
 		if item.Index == nil {
 			return nil, fmt.Errorf("%w: jina: embedding result %d requires index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, int(*item.Index), item.Embedding, nil); err != nil {
+		index := int(*item.Index)
+		if int64(index) != *item.Index {
+			return nil, fmt.Errorf("%w: jina: embedding index %d is not representable as int", embedding.ErrInvalidResponse, *item.Index)
+		}
+		if err := embedding.PlaceOutput(outputs, index, item.Embedding, nil); err != nil {
 			return nil, fmt.Errorf("jina: embedding response: %w", err)
 		}
 	}
