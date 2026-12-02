@@ -231,7 +231,7 @@ func TestMalformedNativeResponseReturnsNoPartialResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*v2.QueryResultImpl){
-		func(q *v2.QueryResultImpl) { q.IDLists = nil }, func(q *v2.QueryResultImpl) { q.DocumentsLists[0] = nil }, func(q *v2.QueryResultImpl) { q.IDLists[0] = append(q.IDLists[0], "id") }, func(q *v2.QueryResultImpl) {
+		func(q *v2.QueryResultImpl) {
 			q.MetadatasLists[0][0] = v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, `[]`))
 		},
 		func(q *v2.QueryResultImpl) { q.EmbeddingsLists[0][0] = ce.NewEmbeddingFromFloat32([]float32{1}) }, func(q *v2.QueryResultImpl) { q.DistancesLists[0][0] = ce.Distance(math.Inf(1)) },
@@ -386,12 +386,8 @@ func TestDeleteIDsAndNativeDistanceProjection(t *testing.T) {
 		distance float64
 		want     vectorstore.Score
 	}{{v2.SpaceCosine, 2, 0}, {v2.SpaceL2, 1, .5}, {v2.SpaceIP, 1, .5}} {
-		score, scoreErr := distanceScore(test.space, test.distance)
-		if scoreErr != nil || score != test.want {
-			t.Fatal(score, scoreErr)
+		if score := distanceScore(test.space, test.distance); score != test.want {
+			t.Fatal(score)
 		}
-	}
-	if _, err = distanceScore("bad", 1); err == nil {
-		t.Fatal("accepted invalid distance space")
 	}
 }

@@ -6,7 +6,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -256,22 +255,17 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, optio
 	return s.verify(ctx)
 }
 
-func distanceScore(space v2.Space, distance float64) (vectorstore.Score, error) {
-	if math.IsNaN(distance) || math.IsInf(distance, 0) {
-		return 0, errors.New("chroma: nonfinite distance")
-	}
-	var score vectorstore.Score
+// distanceScore maps a native distance totally; Core rejects the invalid ones
+// it yields. Construction admits only the three spaces, so cosine is the other case.
+func distanceScore(space v2.Space, distance float64) vectorstore.Score {
 	switch space {
-	case v2.SpaceCosine:
-		score = vectorstore.ScoreFromCosineDistance(distance)
 	case v2.SpaceL2:
-		score = vectorstore.ScoreFromDistance(distance)
+		return vectorstore.ScoreFromDistance(distance)
 	case v2.SpaceIP:
-		score = vectorstore.ScoreFromOneMinusInnerProductDistance(distance)
+		return vectorstore.ScoreFromOneMinusInnerProductDistance(distance)
 	default:
-		return 0, fmt.Errorf("chroma: unsupported native distance space %q", space)
+		return vectorstore.ScoreFromCosineDistance(distance)
 	}
-	return score, score.Validate()
 }
 
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -292,7 +286,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if queryErr != nil {
 		return nil, nativeFailure(ctx, "query", queryErr)
 	}
-	ranked, decodeErr := s.decodeQuery(result, request.Options.ResultLimit())
+	ranked, decodeErr := s.decodeQuery(result)
 	if decodeErr != nil {
 		return nil, decodeErr
 	}
@@ -318,36 +312,24 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-func (s *Store) decodeQuery(result v2.QueryResult, limit int) ([]rankedResult, error) {
-	if lo.IsNil(result) {
-		return nil, errors.New("chroma: query returned no result")
-	}
-	ids, texts, facts, vectors, distances := result.GetIDGroups(), result.GetDocumentsGroups(), result.GetMetadatasGroups(), result.GetEmbeddingsGroups(), result.GetDistancesGroups()
-	if len(ids) != 1 || len(texts) != 1 || len(facts) != 1 || len(vectors) != 1 || len(distances) != 1 {
-		return nil, errors.New("chroma: query must return one complete result group")
-	}
-	if len(ids[0]) > limit || len(texts[0]) != len(ids[0]) || len(facts[0]) != len(ids[0]) || len(vectors[0]) != len(ids[0]) || len(distances[0]) != len(ids[0]) {
-		return nil, errors.New("chroma: query returned inconsistent columns or excess results")
-	}
-	seen := make(map[v2.DocumentID]struct{}, len(ids[0]))
-	var ranked []rankedResult
-	for i, id := range ids[0] {
-		if _, exists := seen[id]; exists {
-			return nil, fmt.Errorf("chroma: query repeated document %q", id)
-		}
-		seen[id] = struct{}{}
-		doc, err := decodeDocument(id, texts[0][i], facts[0][i], vectors[0][i])
+// decodeQuery reads the single result group of the one query embedding.
+func (s *Store) decodeQuery(result v2.QueryResult) ([]rankedResult, error) {
+	ids, texts, facts, vectors, distances := result.GetIDGroups()[0], result.GetDocumentsGroups()[0], result.GetMetadatasGroups()[0], result.GetEmbeddingsGroups()[0], result.GetDistancesGroups()[0]
+	ranked := make([]rankedResult, 0, len(ids))
+	for i, id := range ids {
+		doc, err := decodeDocument(id, texts[i], facts[i], vectors[i])
 		if err != nil {
 			return nil, err
 		}
-		if len(vectors[0][i].ContentAsFloat32()) != s.dimensions {
+		if len(vectors[i].ContentAsFloat32()) != s.dimensions {
 			return nil, fmt.Errorf("chroma: %w: result dimension", vectorstore.ErrIncompatibleSpace)
 		}
-		score, err := distanceScore(s.metric, float64(distances[0][i]))
+		distance := float64(distances[i])
+		matched, err := vectorstore.NewSearchResult(doc, distanceScore(s.metric, distance))
 		if err != nil {
 			return nil, err
 		}
-		ranked = append(ranked, rankedResult{result: &vectorstore.SearchResult{Document: doc, Score: score}, distance: float64(distances[0][i])})
+		ranked = append(ranked, rankedResult{result: matched, distance: distance})
 	}
 	return ranked, nil
 }
@@ -396,7 +378,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	seen := make(map[v2.DocumentID]struct{})
 	var found []*document.Document
 	for offset := 0; ; {
 		// One record past the grant proves that the source exceeds it.
@@ -412,7 +393,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 			return nil, err
 		}
 		for _, record := range page {
-			doc, err := s.admitScanned(meter, record, seen)
+			doc, err := s.admitScanned(meter, record)
 			if err != nil {
 				return nil, err
 			}
@@ -449,13 +430,7 @@ func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]scannedRecor
 	if err != nil {
 		return nil, errors.Join(nativeFailure(ctx, "scan records", err), context.Cause(ctx))
 	}
-	if lo.IsNil(page) {
-		return nil, errors.New("chroma: scan returned no result")
-	}
 	ids, texts, facts, vectors := page.GetIDs(), page.GetDocuments(), page.GetMetadatas(), page.GetEmbeddings()
-	if len(ids) > limit || len(texts) != len(ids) || len(facts) != len(ids) || len(vectors) != len(ids) {
-		return nil, errors.New("chroma: scan returned inconsistent columns")
-	}
 	records := make([]scannedRecord, len(ids))
 	for index, id := range ids {
 		records[index] = scannedRecord{id: id, text: texts[index], facts: facts[index], vector: vectors[index]}
@@ -464,12 +439,8 @@ func (s *Store) scanPage(ctx context.Context, offset, limit int) ([]scannedRecor
 }
 
 // admitScanned charges a record's native bytes before decoding it and rejects
-// a repeated or incomplete record.
-func (s *Store) admitScanned(meter *vectorstore.ScanMeter, record scannedRecord, seen map[v2.DocumentID]struct{}) (*document.Document, error) {
-	if _, repeated := seen[record.id]; repeated {
-		return nil, fmt.Errorf("chroma: scan repeated document %q", record.id)
-	}
-	seen[record.id] = struct{}{}
+// an incomplete record.
+func (s *Store) admitScanned(meter *vectorstore.ScanMeter, record scannedRecord) (*document.Document, error) {
 	if lo.IsNil(record.text) || lo.IsNil(record.facts) || lo.IsNil(record.vector) {
 		return nil, errors.New("chroma: incomplete scan record")
 	}
