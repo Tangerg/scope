@@ -94,7 +94,7 @@ type searchResponse struct {
 	Data    *searchResponseData `json:"data"`
 }
 
-func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.SearchResponse, error) {
+func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Data == nil {
 		return nil, fmt.Errorf("firecrawl: %w: response is missing data", web.ErrInvalidSearchResponse)
 	}
@@ -109,14 +109,10 @@ func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.Sear
 			Snippet: searchResult.Description,
 		})
 	}
-	response := &web.SearchResponse{Query: request.Query, Results: results}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("firecrawl: %w", err)
-	}
-	return response, nil
+	return results, nil
 }
 
-func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.SearchResponse, error) {
+func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web.SearchResult, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("firecrawl: prepare search request: %w", err)
@@ -135,20 +131,20 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.S
 	if !raw.Success {
 		return nil, errors.New("firecrawl: search response reported failure")
 	}
-	return raw.toSearchResponse(prepared)
+	return raw.results()
 }
 
-func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (*web.FetchResponse, error) {
+func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("firecrawl: prepare fetch request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	format := prepared.Format
 	scrapeFormat, supported := contentScrapeFormat(format)
 	if !supported {
 		cause := fmt.Errorf("firecrawl: %w: %s", web.ErrUnsupportedFormat, format)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	var raw fetchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
@@ -158,20 +154,16 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (*web.Fet
 	})
 	err = providerhttp.Execute(httpRequest, http.MethodPost, scrapePath, &raw)
 	if err != nil {
-		return nil, fmt.Errorf("firecrawl: fetch request: %w", err)
+		return "", fmt.Errorf("firecrawl: fetch request: %w", err)
 	}
 	if !raw.Success {
-		return nil, errors.New("firecrawl: fetch response reported failure")
+		return "", errors.New("firecrawl: fetch response reported failure")
 	}
 	content := raw.Data.content(format)
 	if content == nil {
-		return nil, fmt.Errorf("firecrawl: response is missing requested %s content", format)
+		return "", fmt.Errorf("firecrawl: response is missing requested %s content", format)
 	}
-	result := &web.FetchResponse{Content: *content, Format: format}
-	if err := result.ValidateFor(prepared); err != nil {
-		return nil, fmt.Errorf("firecrawl: %w", err)
-	}
-	return result, nil
+	return *content, nil
 }
 
 // contentScrapeFormat maps a content format onto Firecrawl's scrape format,

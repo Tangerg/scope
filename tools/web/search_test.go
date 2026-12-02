@@ -14,17 +14,17 @@ import (
 )
 
 type fakeSearcher struct {
-	last *SearchRequest
-	resp *SearchResponse
-	err  error
+	last    *SearchRequest
+	results []*SearchResult
+	err     error
 }
 
-func (f *fakeSearcher) Search(_ context.Context, req *SearchRequest) (*SearchResponse, error) {
+func (f *fakeSearcher) Search(_ context.Context, req *SearchRequest) ([]*SearchResult, error) {
 	f.last = req
 	if f.err != nil {
 		return nil, f.err
 	}
-	return f.resp, nil
+	return f.results, nil
 }
 
 func TestSearchNewTool_NilSearcher(t *testing.T) {
@@ -57,12 +57,8 @@ func TestSearchTool_Definition(t *testing.T) {
 
 func TestSearchTool_Call_HappyPath(t *testing.T) {
 	searcher := &fakeSearcher{
-
-		resp: &SearchResponse{
-			Query: "kittens",
-			Results: []*SearchResult{
-				{Title: "Cats", URL: "https://example.com/cats", Snippet: "purr"},
-			},
+		results: []*SearchResult{
+			{Title: "Cats", URL: "https://example.com/cats", Snippet: "purr"},
 		},
 	}
 	tool := mustSearchTool(t, searcher)
@@ -96,30 +92,29 @@ func TestSearchTool_Call_HappyPath(t *testing.T) {
 	}
 }
 
-func TestSearchResponseAdmissionOwnsQueryAndResultLimit(t *testing.T) {
-	request := &SearchRequest{Query: " scope ", MaxResults: 1}
-	response := &SearchResponse{Query: "scope", Results: []*SearchResult{{URL: "https://example.com/a"}}}
-	if err := response.ValidateFor(request); err != nil {
-		t.Fatal(err)
-	}
-	response.Query = "different"
-	if err := response.ValidateFor(request); !errors.Is(err, ErrInvalidSearchResponse) {
-		t.Fatalf("different query accepted: %v", err)
-	}
-	response.Query = "scope"
-	response.Results = append(response.Results, &SearchResult{URL: "https://example.com/b"})
-	if err := response.ValidateFor(request); !errors.Is(err, ErrInvalidSearchResponse) {
-		t.Fatalf("excess results accepted: %v", err)
-	}
-	tool, err := NewSearchTool(&fakeSearcher{resp: response})
+func TestSearchResponseOwnsQueryAndResultLimit(t *testing.T) {
+	prepared, err := (&SearchRequest{Query: " scope ", MaxResults: 1}).Prepare()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := invokeTestTool(t.Context(), tool, `{"query":"scope","max_results":1}`); !errors.Is(settledCause(err), ErrInvalidSearchResponse) {
+	results := []*SearchResult{{URL: "https://example.com/a"}}
+	response, err := newSearchResponse(prepared, results)
+	if err != nil || response.Query != "scope" {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	results = append(results, &SearchResult{URL: "https://example.com/b"})
+	if _, err = newSearchResponse(prepared, results); !errors.Is(err, ErrInvalidSearchResponse) {
+		t.Fatalf("excess results accepted: %v", err)
+	}
+	tool, err := NewSearchTool(&fakeSearcher{results: results})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = invokeTestTool(t.Context(), tool, `{"query":"scope","max_results":1}`); !errors.Is(settledCause(err), ErrInvalidSearchResponse) {
 		t.Fatalf("tool accepted excess results: %v", err)
 	}
-	request.MaxResults = 0
-	if err := response.ValidateFor(request); err != nil {
+	prepared.MaxResults = 0
+	if _, err = newSearchResponse(prepared, results); err != nil {
 		t.Fatalf("provider default rejected: %v", err)
 	}
 }
@@ -243,18 +238,17 @@ func TestSearchToolDoesNotInferOutcomeFromDiagnosticSentinels(t *testing.T) {
 }
 
 func TestSearchToolRejectsInvalidProviderResponse(t *testing.T) {
-	for _, response := range []*SearchResponse{
-		nil,
-		{Query: "query", Results: []*SearchResult{nil}},
-		{Query: "query", Results: []*SearchResult{{URL: "not-a-url"}}},
-		{Query: "query", Results: []*SearchResult{{URL: "http://:80/page"}}},
+	for _, results := range [][]*SearchResult{
+		{nil},
+		{{URL: "not-a-url"}},
+		{{URL: "http://:80/page"}},
 	} {
-		tool, err := NewSearchTool(&fakeSearcher{resp: response})
+		tool, err := NewSearchTool(&fakeSearcher{results: results})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := invokeTestTool(t.Context(), tool, `{"query":"query"}`); err == nil {
-			t.Fatalf("provider response %#v was accepted", response)
+			t.Fatalf("provider results %#v were accepted", results)
 		}
 	}
 }
@@ -340,7 +334,7 @@ func TestSearchRecency_Validate(t *testing.T) {
 }
 
 func TestSearchTool_Call_DomainsForwarded(t *testing.T) {
-	searcher := &fakeSearcher{resp: &SearchResponse{Query: "x", Results: nil}}
+	searcher := &fakeSearcher{}
 	tool := mustSearchTool(t, searcher)
 	if _, err := invokeTestTool(t.Context(), tool,
 		`{"query":"x","allowed_domains":["github.com","stackoverflow.com"]}`); err != nil {

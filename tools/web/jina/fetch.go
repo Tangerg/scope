@@ -24,8 +24,7 @@ type fetchResponse struct {
 	Data fetchResponseData `json:"data"`
 }
 
-func (f *fetchResponse) toFetchResponse(request *web.FetchRequest) (*web.FetchResponse, error) {
-	format := request.Format
+func (f *fetchResponse) content(format web.ContentFormat) (string, error) {
 	var content *string
 	switch format {
 	case web.FormatMarkdown:
@@ -35,14 +34,10 @@ func (f *fetchResponse) toFetchResponse(request *web.FetchRequest) (*web.FetchRe
 	case web.FormatText:
 		content = f.Data.Text
 	default:
-		return nil, fmt.Errorf("jina: %w: unknown requested format %q", web.ErrInvalidFetchResponse, format)
+		return "", fmt.Errorf("jina: %w: unknown requested format %q", web.ErrInvalidFetchResponse, format)
 	}
 	if content == nil {
-		return nil, fmt.Errorf("jina: %w: response is missing the %s payload", web.ErrInvalidFetchResponse, format)
+		return "", fmt.Errorf("jina: %w: response is missing the %s payload", web.ErrInvalidFetchResponse, format)
 	}
-	response := &web.FetchResponse{Content: *content, Format: format}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("jina: %w", err)
-	}
-	return response, nil
+	return *content, nil
 }

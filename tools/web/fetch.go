@@ -93,29 +93,18 @@ func isHTTPURL(raw string) bool {
 	return err == nil && parsed.Hostname() != "" && (parsed.Scheme == httpScheme || parsed.Scheme == httpsScheme)
 }
 
+// FetchResponse is the fetch tool's output: the content a Fetcher returned in
+// the format the request asked for.
 type FetchResponse struct {
 	Content string        `json:"content"`
 	Format  ContentFormat `json:"format"`
 }
 
-func (f *FetchResponse) ValidateFor(request *FetchRequest) error {
-	prepared, err := request.Prepare()
-	if err != nil {
-		return err
+func newFetchResponse(prepared *FetchRequest, content string) (*FetchResponse, error) {
+	if !utf8.ValidString(content) {
+		return nil, fmt.Errorf("%w: content must be valid UTF-8", ErrInvalidFetchResponse)
 	}
-	if f == nil {
-		return ErrMissingFetchResponse
-	}
-	if !utf8.ValidString(f.Content) {
-		return fmt.Errorf("%w: content must be valid UTF-8", ErrInvalidFetchResponse)
-	}
-	if f.Format == "" {
-		return fmt.Errorf("%w: response format is empty", ErrInvalidFetchResponse)
-	}
-	if f.Format != prepared.Format {
-		return fmt.Errorf("%w: response format %q differs from requested %q", ErrInvalidFetchResponse, f.Format, prepared.Format)
-	}
-	return nil
+	return &FetchResponse{Content: content, Format: prepared.Format}, nil
 }
 
 // Fetcher is the provider boundary behind the model-facing page fetch tool.
@@ -125,11 +114,11 @@ func (f *FetchResponse) ValidateFor(request *FetchRequest) error {
 // advertise parallel calls.
 type Fetcher interface {
 	// Fetch retrieves exactly request.URL in the requested format without
-	// mutating or retaining request, and transfers ownership of the response to
-	// the caller. Implementations must honor ctx and preserve network error
+	// mutating or retaining request and returns its content, which may be
+	// empty. Implementations must honor ctx and preserve network error
 	// causes.
 	// A model-correctable local rejection owns an explicit core/tool.Failure;
 	// diagnostic sentinels alone never establish an outcome. External errors
 	// must not supply another invocation's outcome or model feedback.
-	Fetch(ctx context.Context, request *FetchRequest) (*FetchResponse, error)
+	Fetch(ctx context.Context, request *FetchRequest) (string, error)
 }

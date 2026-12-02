@@ -130,7 +130,7 @@ type searchResponse struct {
 	Data []*searchResult `json:"data"`
 }
 
-func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.SearchResponse, error) {
+func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Data == nil {
 		return nil, fmt.Errorf("jina: %w: response is missing data", web.ErrInvalidSearchResponse)
 	}
@@ -146,14 +146,10 @@ func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.Sear
 			PublishedTime: parseDate(searchResult.Date),
 		})
 	}
-	response := &web.SearchResponse{Query: request.Query, Results: results}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("jina: %w", err)
-	}
-	return response, nil
+	return results, nil
 }
 
-func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.SearchResponse, error) {
+func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web.SearchResult, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("jina: prepare search request: %w", err)
@@ -173,28 +169,28 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.S
 	if err := providerhttp.Execute(httpRequest, http.MethodGet, search.path(), &raw); err != nil {
 		return nil, fmt.Errorf("jina: search request: %w", err)
 	}
-	return raw.toSearchResponse(prepared)
+	return raw.results()
 }
 
-func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (*web.FetchResponse, error) {
+func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("jina: prepare fetch request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	respondWith, supported := contentRespondWith(prepared.Format)
 	if !supported {
 		cause := fmt.Errorf("jina: %w: %s", web.ErrUnsupportedFormat, prepared.Format)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	var raw fetchResponse
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).
 		SetHeader(respondWithHeader, respondWith).
 		SetBody(&fetchRequest{URL: prepared.URL})
 	if err := providerhttp.Execute(httpRequest, http.MethodPost, fetchPath, &raw); err != nil {
-		return nil, fmt.Errorf("jina: fetch request: %w", err)
+		return "", fmt.Errorf("jina: fetch request: %w", err)
 	}
-	return raw.toFetchResponse(prepared)
+	return raw.content(prepared.Format)
 }
 
 func parseDate(s string) time.Time {

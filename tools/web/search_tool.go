@@ -39,7 +39,7 @@ func NewSearchTool(searcher Searcher) (*SearchTool, error) {
 }
 
 func (s *SearchTool) search(ctx context.Context, request SearchRequest) (*SearchResponse, error) {
-	return invokePort[SearchRequest](ctx, &request, "search", s.searcher.Search)
+	return invokePort(ctx, &request, "search", s.searcher.Search, newSearchResponse)
 }
 
 const webSearchDescription = `Search the web for current information. Results include titles, URLs, and snippets.

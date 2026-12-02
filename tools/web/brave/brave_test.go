@@ -39,10 +39,10 @@ func TestSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Query != "scope" || len(response.Results) != 1 || response.Results[0].Snippet != "cat" {
+	if len(response) != 1 || response[0].Snippet != "cat" {
 		t.Fatalf("response = %#v", response)
 	}
-	if !response.Results[0].PublishedTime.IsZero() {
-		t.Fatalf("ambiguous page_age became a publication time: %v", response.Results[0].PublishedTime)
+	if !response[0].PublishedTime.IsZero() {
+		t.Fatalf("ambiguous page_age became a publication time: %v", response[0].PublishedTime)
 	}
 }

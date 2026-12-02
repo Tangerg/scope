@@ -18,7 +18,6 @@ var (
 	ErrInvalidRecency    = errors.New("web: recency must be hour, day, week, month, or year")
 
 	ErrMissingSearcher       = errors.New("web: searcher is required")
-	ErrMissingSearchResponse = errors.New("web: search response must not be nil")
 	ErrInvalidSearchResponse = errors.New("web: search response is invalid")
 	ErrUnsupportedFilter     = errors.New("web: search filter is not supported by provider")
 )

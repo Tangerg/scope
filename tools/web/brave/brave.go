@@ -108,7 +108,7 @@ type searchResponse struct {
 	Web *webResults `json:"web,omitzero"`
 }
 
-func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.SearchResponse, error) {
+func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web.SearchResult, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("brave: prepare search request: %w", err)
@@ -123,7 +123,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.S
 	if err := providerhttp.Execute(httpRequest, http.MethodGet, searchPath, &raw); err != nil {
 		return nil, fmt.Errorf("brave: search request: %w", err)
 	}
-	return raw.toSearchResponse(prepared)
+	return raw.results()
 }
 
 // recencyFreshness maps a recency onto Brave's freshness window. Brave has no
@@ -145,7 +145,7 @@ func recencyFreshness(recency web.Recency) (string, bool) {
 	}
 }
 
-func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.SearchResponse, error) {
+func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	var results []*web.SearchResult
 	if s.Web != nil {
 		results = make([]*web.SearchResult, 0, len(s.Web.Results))
@@ -160,9 +160,5 @@ func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.Sear
 			})
 		}
 	}
-	response := &web.SearchResponse{Query: request.Query, Results: results}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("brave: %w", err)
-	}
-	return response, nil
+	return results, nil
 }

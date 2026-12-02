@@ -114,7 +114,7 @@ type searchResponse struct {
 	Results []*searchResult `json:"results"`
 }
 
-func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.SearchResponse, error) {
+func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Results == nil {
 		return nil, fmt.Errorf("perplexity: %w: response is missing results", web.ErrInvalidSearchResponse)
 	}
@@ -130,14 +130,10 @@ func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.Sear
 			PublishedTime: parseDate(searchResult.Date),
 		})
 	}
-	response := &web.SearchResponse{Query: request.Query, Results: results}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("perplexity: %w", err)
-	}
-	return response, nil
+	return results, nil
 }
 
-func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.SearchResponse, error) {
+func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web.SearchResult, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("perplexity: prepare search request: %w", err)
@@ -152,7 +148,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.S
 	if err := providerhttp.Execute(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
 		return nil, fmt.Errorf("perplexity: search request: %w", err)
 	}
-	return raw.toSearchResponse(prepared)
+	return raw.results()
 }
 
 func parseDate(s string) time.Time {

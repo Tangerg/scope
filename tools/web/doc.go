@@ -4,11 +4,12 @@
 // provider supports both. A provider client may implement either or both;
 // each provider owns one package and one transport client. [NewSearchTool]
 // and [NewFetchTool] adapt those capabilities to the core tool contract.
-// Requests and responses reject invalid UTF-8. Published times use Core's
-// lossless timestamp admission before a search result can be returned by a tool.
-// Provider clients validate their own result projections: malformed records and
-// missing required result payloads fail, while an explicit empty search result
-// remains valid. Requested fetched content must be present even when it is empty.
+// Searchers return results and Fetchers return content; each tool composes its
+// response from the prepared request and validates the provider's payload
+// once. Requests and responses reject invalid UTF-8, and published times use
+// Core's lossless timestamp admission. Provider clients reject null records and
+// missing required payloads while decoding; an explicit empty search result
+// remains valid, and requested fetched content must be present even when empty.
 //
 // Provider clients establish model-correctable input failures before I/O with
 // core/tool.Failure. Its Cause retains the validation diagnostic. Transport and

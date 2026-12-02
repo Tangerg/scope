@@ -10,9 +10,9 @@ import (
 	"github.com/Tangerg/scope/tools/web"
 )
 
-func TestSearchProvidersPreserveEmptyResultsAndRejectInvalidRecords(t *testing.T) {
+func TestSearchProvidersPreserveEmptyResultsAndRejectNullRecords(t *testing.T) {
 	for _, provider := range testProviders {
-		for _, record := range []string{"", "null", "{}"} {
+		for _, record := range []string{"", "null"} {
 			t.Run(provider.name+"/"+record, func(t *testing.T) {
 				client := newTestProvider(t, provider, func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
@@ -20,13 +20,13 @@ func TestSearchProvidersPreserveEmptyResultsAndRejectInvalidRecords(t *testing.T
 				})
 				response, err := client.Search(t.Context(), &web.SearchRequest{Query: "scope"})
 				if record == "" {
-					if err != nil || response == nil || len(response.Results) != 0 {
+					if err != nil || len(response) != 0 {
 						t.Fatalf("explicit empty result: response=%v error=%v", response, err)
 					}
 					return
 				}
 				if response != nil || !errors.Is(err, web.ErrInvalidSearchResponse) {
-					t.Fatalf("invalid record became success: response=%v error=%v", response, err)
+					t.Fatalf("null record became success: response=%v error=%v", response, err)
 				}
 			})
 		}
@@ -54,10 +54,10 @@ func TestTavilyFetchedContentRequiresPresence(t *testing.T) {
 			})
 			response, err := client.(web.Fetcher).Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com"})
 			if sample.valid {
-				if err != nil || response == nil || response.Content != "" {
+				if err != nil || response != "" {
 					t.Fatalf("explicit empty content: response=%v error=%v", response, err)
 				}
-			} else if response != nil || !errors.Is(err, web.ErrInvalidFetchResponse) {
+			} else if response != "" || !errors.Is(err, web.ErrInvalidFetchResponse) {
 				t.Fatalf("missing content became success: response=%v error=%v", response, err)
 			}
 		})

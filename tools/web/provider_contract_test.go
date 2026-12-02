@@ -27,7 +27,7 @@ func providerResponse(request *http.Request, status int, body string) *http.Resp
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: request}
 }
 
-func TestSearchProvidersAdmitResultsAgainstTheRequest(t *testing.T) {
+func TestSearchProvidersReturnEveryNativeResult(t *testing.T) {
 	for _, provider := range testProviders {
 		t.Run(provider.name, func(t *testing.T) {
 			transport := providerTransport(func(request *http.Request) (*http.Response, error) {
@@ -37,13 +37,9 @@ func TestSearchProvidersAdmitResultsAgainstTheRequest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := client.Search(t.Context(), &web.SearchRequest{Query: "scope", MaxResults: 1})
-			if response != nil || !errors.Is(err, web.ErrInvalidSearchResponse) {
-				t.Fatalf("explicit maximum: response=%v error=%v", response, err)
-			}
-			response, err = client.Search(t.Context(), &web.SearchRequest{Query: "scope"})
-			if err != nil || response == nil || len(response.Results) != 2 {
-				t.Fatalf("provider default: response=%v error=%v", response, err)
+			results, err := client.Search(t.Context(), &web.SearchRequest{Query: "scope"})
+			if err != nil || len(results) != 2 {
+				t.Fatalf("results=%v error=%v", results, err)
 			}
 		})
 	}
@@ -158,10 +154,10 @@ func TestFetchProvidersRespectRequestedURLOutcomes(t *testing.T) {
 				}
 				response, err := client.(web.Fetcher).Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com/requested"})
 				if failed {
-					if response != nil || err == nil {
+					if response != "" || err == nil {
 						t.Fatalf("requested failure became success: response=%v error=%v", response, err)
 					}
-				} else if err != nil || response == nil || response.Content != "page" {
+				} else if err != nil || response != "page" {
 					t.Fatalf("canonical destination: response=%v error=%v", response, err)
 				}
 			})

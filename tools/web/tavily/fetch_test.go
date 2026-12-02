@@ -47,7 +47,7 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Format != web.FormatMarkdown || response.Content != "example" {
+	if response != "example" {
 		t.Fatalf("response = %#v", response)
 	}
 	_, err = client.Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com", Format: web.FormatHTML})

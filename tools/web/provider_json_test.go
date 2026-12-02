@@ -106,7 +106,7 @@ func TestProvidersRejectSuccessWithoutJSONBody(t *testing.T) {
 					return
 				}
 				fetchResponse, err := fetcher.Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com", Format: web.FormatMarkdown})
-				if fetchResponse != nil || err == nil {
+				if fetchResponse != "" || err == nil {
 					t.Fatalf("Fetch accepted a body without JSON: response = %#v, error = %v", fetchResponse, err)
 				}
 			})

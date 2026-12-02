@@ -21,7 +21,7 @@ func TestFetchRejectsUnsupportedPlainTextBeforeIO(t *testing.T) {
 	}
 	response, err := client.Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com", Format: web.FormatText})
 	failure, definite := toolcontract.ClassifyFailure(err)
-	if response != nil || !definite || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrUnsupportedFormat) {
+	if response != "" || !definite || failure.Kind() != toolcontract.FailureKindFailed || !errors.Is(failure.Cause(), web.ErrUnsupportedFormat) {
 		t.Fatalf("response = %#v, error = %v", response, err)
 	}
 }

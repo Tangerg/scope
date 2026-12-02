@@ -101,7 +101,7 @@ type searchResponse struct {
 	Results []*searchResult `json:"results"`
 }
 
-func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.SearchResponse, error) {
+func (s *searchResponse) results() ([]*web.SearchResult, error) {
 	if s.Results == nil {
 		return nil, fmt.Errorf("tavily: %w: response is missing results", web.ErrInvalidSearchResponse)
 	}
@@ -117,14 +117,10 @@ func (s *searchResponse) toSearchResponse(request *web.SearchRequest) (*web.Sear
 			FaviconURL: searchResult.Favicon,
 		})
 	}
-	response := &web.SearchResponse{Query: request.Query, Results: results}
-	if err := response.ValidateFor(request); err != nil {
-		return nil, fmt.Errorf("tavily: %w", err)
-	}
-	return response, nil
+	return results, nil
 }
 
-func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.SearchResponse, error) {
+func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web.SearchResult, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("tavily: prepare search request: %w", err)
@@ -139,20 +135,20 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) (*web.S
 	if err := providerhttp.Execute(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
 		return nil, fmt.Errorf("tavily: search request: %w", err)
 	}
-	return raw.toSearchResponse(prepared)
+	return raw.results()
 }
 
-func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (*web.FetchResponse, error) {
+func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, error) {
 	prepared, err := request.Prepare()
 	if err != nil {
 		cause := fmt.Errorf("tavily: prepare fetch request: %w", err)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	format := prepared.Format
 	extractFormat, supported := contentExtractFormat(format)
 	if !supported {
 		cause := fmt.Errorf("tavily: %w: %s", web.ErrUnsupportedFormat, format)
-		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
+		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	var raw fetchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
@@ -161,17 +157,13 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (*web.Fet
 		Format:       extractFormat,
 	})
 	if err = providerhttp.Execute(httpRequest, http.MethodPost, extractPath, &raw); err != nil {
-		return nil, fmt.Errorf("tavily: fetch request: %w", err)
+		return "", fmt.Errorf("tavily: fetch request: %w", err)
 	}
 	content, err := raw.content(prepared.URL)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	result := &web.FetchResponse{Content: content, Format: format}
-	if err := result.ValidateFor(prepared); err != nil {
-		return nil, fmt.Errorf("tavily: %w", err)
-	}
-	return result, nil
+	return content, nil
 }
 
 // recencyTimeRange maps a recency onto Tavily's time range. Tavily has no

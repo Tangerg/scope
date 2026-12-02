@@ -46,7 +46,7 @@ func TestSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Query != "scope" || len(response.Results) != 1 {
+	if len(response) != 1 {
 		t.Fatalf("response = %#v", response)
 	}
 }

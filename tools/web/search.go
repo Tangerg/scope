@@ -241,34 +241,25 @@ func (s *SearchResult) Validate() error {
 	return nil
 }
 
+// SearchResponse is the search tool's output, composed from the request the
+// Searcher received and the results it returned.
 type SearchResponse struct {
-	// Query is the caller's prepared query, never a provider's echo of it:
-	// providers may receive rewritten text such as appended site: operators
-	// for domain filters.
+	// Query is the prepared query, never a provider's echo of it: providers may
+	// receive rewritten text such as appended site: operators for domain filters.
 	Query   string          `json:"query"`
 	Results []*SearchResult `json:"results"`
 }
 
-func (s *SearchResponse) ValidateFor(request *SearchRequest) error {
-	prepared, err := request.Prepare()
-	if err != nil {
-		return err
+func newSearchResponse(prepared *SearchRequest, results []*SearchResult) (*SearchResponse, error) {
+	if prepared.MaxResults > 0 && len(results) > prepared.MaxResults {
+		return nil, fmt.Errorf("%w: returned %d results, maximum is %d", ErrInvalidSearchResponse, len(results), prepared.MaxResults)
 	}
-	if s == nil {
-		return ErrMissingSearchResponse
-	}
-	if s.Query != prepared.Query {
-		return fmt.Errorf("%w: query differs from the prepared request", ErrInvalidSearchResponse)
-	}
-	if prepared.MaxResults > 0 && len(s.Results) > prepared.MaxResults {
-		return fmt.Errorf("%w: returned %d results, maximum is %d", ErrInvalidSearchResponse, len(s.Results), prepared.MaxResults)
-	}
-	for index, result := range s.Results {
+	for index, result := range results {
 		if err := result.Validate(); err != nil {
-			return fmt.Errorf("web: result %d: %w", index, err)
+			return nil, fmt.Errorf("web: result %d: %w", index, err)
 		}
 	}
-	return nil
+	return &SearchResponse{Query: prepared.Query, Results: results}, nil
 }
 
 // Searcher is the provider boundary behind the model-facing search tool.
@@ -277,13 +268,13 @@ func (s *SearchResponse) ValidateFor(request *SearchRequest) error {
 // search tools advertise parallel calls.
 type Searcher interface {
 	// Search performs one request without mutating or retaining it and
-	// transfers ownership of the response to the caller. Implementations must
+	// transfers ownership of the results to the caller. Implementations must
 	// honor ctx, preserve provider error causes, and reject unsupported
 	// explicit fields instead of ignoring them.
 	// A model-correctable local rejection owns an explicit core/tool.Failure;
 	// diagnostic sentinels alone never establish an outcome. External errors
 	// must not supply another invocation's outcome or model feedback.
-	Search(ctx context.Context, request *SearchRequest) (*SearchResponse, error)
+	Search(ctx context.Context, request *SearchRequest) ([]*SearchResult, error)
 }
 
 func (SearchRequest) JSONSchemaConstraints() jsonschema.Constraints {

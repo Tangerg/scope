@@ -39,7 +39,7 @@ func NewFetchTool(fetcher Fetcher) (*FetchTool, error) {
 }
 
 func (f *FetchTool) fetch(ctx context.Context, request FetchRequest) (*FetchResponse, error) {
-	return invokePort[FetchRequest](ctx, &request, "fetch", f.fetcher.Fetch)
+	return invokePort(ctx, &request, "fetch", f.fetcher.Fetch, newFetchResponse)
 }
 
 const webFetchDescription = `Fetch a fully formed HTTP(S) URL. Returns page content in markdown (default), html, or text format.

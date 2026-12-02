@@ -84,12 +84,12 @@ func TestFetchUsesTheRequestedNativeResponseField(t *testing.T) {
 				t.Fatalf("transport calls = %d", transport.calls)
 			}
 			if test.wantError {
-				if !errors.Is(err, web.ErrInvalidFetchResponse) || response != nil {
+				if !errors.Is(err, web.ErrInvalidFetchResponse) || response != "" {
 					t.Fatalf("invalid native shape: response=%+v error=%v", response, err)
 				}
 				return
 			}
-			if err != nil || response == nil || response.Format != format || response.Content != test.content {
+			if err != nil || response != test.content {
 				t.Fatalf("native format %s: response=%+v error=%v", format, response, err)
 			}
 		})

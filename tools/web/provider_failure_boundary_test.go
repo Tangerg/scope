@@ -231,7 +231,7 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 			request := &web.FetchRequest{URL: "https://example.com", Format: format}
 			response, callErr := fetcher.Fetch(t.Context(), request)
 			assertProviderAdmission(t, callErr, want, feedback)
-			if response != nil || calls != 0 {
+			if response != "" || calls != 0 {
 				t.Fatalf("invalid fetch reached provider: response=%v calls=%d", response, calls)
 			}
 			if errors.Is(want, web.ErrUnsupportedFormat) {

@@ -48,7 +48,7 @@ func TestSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Query != "scope" || len(response.Results) != 1 || response.Results[0].FaviconURL == "" {
+	if len(response) != 1 || response[0].FaviconURL == "" {
 		t.Fatalf("response = %#v", response)
 	}
 }

@@ -13,17 +13,17 @@ import (
 )
 
 type fakeFetcher struct {
-	last *FetchRequest
-	resp *FetchResponse
-	err  error
+	last    *FetchRequest
+	content string
+	err     error
 }
 
-func (f *fakeFetcher) Fetch(_ context.Context, req *FetchRequest) (*FetchResponse, error) {
+func (f *fakeFetcher) Fetch(_ context.Context, req *FetchRequest) (string, error) {
 	f.last = req
 	if f.err != nil {
-		return nil, f.err
+		return "", f.err
 	}
-	return f.resp, nil
+	return f.content, nil
 }
 
 func TestFetchNewTool_NilFetcher(t *testing.T) {
@@ -57,7 +57,7 @@ func TestFetchTool_Definition(t *testing.T) {
 func TestFetchTool_Call_HappyPath(t *testing.T) {
 	fetcher := &fakeFetcher{
 
-		resp: &FetchResponse{Content: "# Hello", Format: FormatMarkdown},
+		content: "# Hello",
 	}
 	tool := mustFetchTool(t, fetcher)
 	output, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"markdown"}`)
@@ -165,33 +165,30 @@ func TestFetchToolDoesNotInferOutcomeFromDiagnosticSentinels(t *testing.T) {
 	}
 }
 
-func TestFetchToolRejectsInvalidProviderResponse(t *testing.T) {
-	for _, response := range []*FetchResponse{
-		nil,
-		{Content: "body"},
-		{Content: "body", Format: ContentFormat("binary")},
-	} {
-		tool, err := NewFetchTool(&fakeFetcher{resp: response})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com"}`); err == nil {
-			t.Fatalf("provider response %#v was accepted", response)
-		}
+func TestFetchToolRejectsInvalidProviderContent(t *testing.T) {
+	tool, err := NewFetchTool(&fakeFetcher{content: "\xff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com"}`); !errors.Is(settledCause(err), ErrInvalidFetchResponse) {
+		t.Fatalf("invalid UTF-8 content was accepted: %v", err)
 	}
 }
 
-func TestFetchToolRejectsAResponseInAnotherFormat(t *testing.T) {
-	for _, format := range []ContentFormat{FormatHTML, FormatText} {
-		t.Run(string(format), func(t *testing.T) {
-			executable, err := NewFetchTool(&fakeFetcher{resp: &FetchResponse{Content: "body", Format: format}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := invokeTestTool(t.Context(), executable, `{"url":"https://example.com","format":"markdown"}`); !errors.Is(settledCause(err), ErrInvalidFetchResponse) {
-				t.Fatalf("another format replaced the requested representation: %v", err)
-			}
-		})
+func TestFetchToolAnswersInTheRequestedFormat(t *testing.T) {
+	for _, format := range []ContentFormat{FormatMarkdown, FormatHTML, FormatText} {
+		tool, err := NewFetchTool(&fakeFetcher{content: "body"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"`+string(format)+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var response FetchResponse
+		if err := jsonv2.Unmarshal(output.Details, &response); err != nil || response.Format != format || response.Content != "body" {
+			t.Fatalf("response=%+v error=%v, want format %q", response, err, format)
+		}
 	}
 }
 

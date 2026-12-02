@@ -46,7 +46,7 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Format != web.FormatHTML || response.Content != "<main>example</main>" {
+	if response != "<main>example</main>" {
 		t.Fatalf("response = %#v", response)
 	}
 }

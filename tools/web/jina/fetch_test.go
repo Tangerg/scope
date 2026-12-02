@@ -52,7 +52,7 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Format != web.FormatText || response.Content != "example" {
+	if response != "example" {
 		t.Fatalf("response = %#v", response)
 	}
 }
@@ -69,7 +69,7 @@ func TestFetchRequiresContent(t *testing.T) {
 		}
 		response, err := client.Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com"})
 		server.Close()
-		if response != nil || err == nil {
+		if response != "" || err == nil {
 			t.Fatalf("body %s: response = %#v, error = %v", body, response, err)
 		}
 	}
