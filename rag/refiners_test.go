@@ -2,6 +2,8 @@ package rag_test
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
@@ -104,6 +106,42 @@ func TestTopKSortsAndCaps(t *testing.T) {
 	}
 	if got[0].Score != 0.9 || got[1].Score != 0.5 {
 		t.Fatalf("sort order broken: %v, %v", got[0].Score, got[1].Score)
+	}
+	for _, unused := range got[len(got):cap(got)] {
+		if unused.Document != nil {
+			t.Fatal("top K result retains a discarded document")
+		}
+	}
+}
+
+func BenchmarkRefinersSelectDocuments(b *testing.B) {
+	const retained = 8
+	input := make(rag.Candidates, 128)
+	for index := range input {
+		doc := &document.Document{ID: strconv.Itoa(index % retained), Text: "source"}
+		if err := doc.Metadata.Set("excerpt", strings.Repeat("text", 512)); err != nil {
+			b.Fatal(err)
+		}
+		input[index] = rag.Candidate{Document: doc, Score: rag.Score(index)}
+	}
+	query, err := rag.NewQuery("source")
+	if err != nil {
+		b.Fatal(err)
+	}
+	top, err := rag.TopK(retained)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for name, refiner := range map[string]rag.Refiner{"topK": top, "deduplicate": rag.Deduplicator{}} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				selected, err := refiner.Refine(b.Context(), query, input)
+				if err != nil || len(selected) != retained {
+					b.Fatalf("selected %d candidates: %v", len(selected), err)
+				}
+			}
+		})
 	}
 }
 

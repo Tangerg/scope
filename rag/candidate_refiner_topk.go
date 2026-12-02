@@ -3,6 +3,7 @@ package rag
 import (
 	"context"
 	"errors"
+	"slices"
 )
 
 var _ Refiner = (*TopKRefiner)(nil)
@@ -13,7 +14,8 @@ type TopKRefiner struct {
 }
 
 // TopK returns a [Refiner] that stably sorts candidates by descending score and
-// returns at most topK candidates. topK must be positive. Use [Deduplicator] before
+// returns at most topK candidates. The result retains only the selected documents.
+// topK must be positive. Use [Deduplicator] before
 // TopK when unique document identities are required.
 func TopK(topK int) (*TopKRefiner, error) {
 	if topK < 1 {
@@ -36,11 +38,7 @@ func (t *TopKRefiner) Refine(ctx context.Context, query Query, candidates Candid
 		return nil, err
 	}
 
-	sorted := candidates.Clone()
+	sorted := slices.Clone(candidates)
 	sorted.sortByScore()
-
-	if len(sorted) > t.topK {
-		sorted = sorted[:t.topK]
-	}
-	return sorted, nil
+	return sorted[:min(t.topK, len(sorted))].Clone(), nil
 }

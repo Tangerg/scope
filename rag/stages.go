@@ -93,31 +93,6 @@ func (c Candidate) documentKey() (documentKey, error) {
 	return k, nil
 }
 
-func (c Candidates) uniqueBest() (Candidates, error) {
-	positions := make(map[documentKey]int, len(c))
-	unique := make(Candidates, 0, len(c))
-	for _, candidate := range c {
-		id, err := candidate.documentKey()
-		if err != nil {
-			return nil, err
-		}
-		if id.id == "" {
-			unique = append(unique, candidate.Clone())
-			continue
-		}
-		position, exists := positions[id]
-		if !exists {
-			positions[id] = len(unique)
-			unique = append(unique, candidate.Clone())
-			continue
-		}
-		if candidate.Score > unique[position].Score {
-			unique[position] = candidate.Clone()
-		}
-	}
-	return unique, nil
-}
-
 // sortByScore sorts in place, so the caller must own the receiver.
 func (c Candidates) sortByScore() {
 	slices.SortStableFunc(c, func(left, right Candidate) int {

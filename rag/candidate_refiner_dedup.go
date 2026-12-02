@@ -24,5 +24,23 @@ func (d Deduplicator) Refine(ctx context.Context, query Query, candidates Candid
 	if err := candidates.Validate(); err != nil {
 		return nil, err
 	}
-	return candidates.uniqueBest()
+	positions := make(map[documentKey]int, len(candidates))
+	selected := make(Candidates, 0, len(candidates))
+	for _, candidate := range candidates {
+		key, err := candidate.documentKey()
+		if err != nil {
+			return nil, err
+		}
+		if key.id != "" {
+			if position, exists := positions[key]; exists {
+				if candidate.Score > selected[position].Score {
+					selected[position] = candidate
+				}
+				continue
+			}
+			positions[key] = len(selected)
+		}
+		selected = append(selected, candidate)
+	}
+	return selected.Clone(), nil
 }
