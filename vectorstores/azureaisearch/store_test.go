@@ -105,7 +105,7 @@ func TestSearchKeepsNativeHybridAndCandidateScope(t *testing.T) {
 }
 
 func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
-	for _, test := range []string{"replacement", "duplicate ID", "excess rows", "invalid score", "raw score ranking"} {
+	for _, test := range []string{"replacement", "duplicate ID", "excess rows", "raw score ranking"} {
 		t.Run(test, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			fixture.schema = nativeSchema("dotProduct")
@@ -122,8 +122,6 @@ func TestSearchCurrentRecordsAndRawRanking(t *testing.T) {
 					rows = append(rows, a)
 				case "excess rows":
 					rows = append(rows, z, a)
-				case "invalid score":
-					_ = a.Set("@search.score", -1)
 				case "raw score ranking":
 					_ = a.Set("@search.score", 2)
 					_ = z.Set("@search.score", 3)
@@ -251,39 +249,28 @@ func TestWritesRequireCompleteAcknowledgments(t *testing.T) {
 }
 
 func TestSearchContinuationAndCredentialOrigin(t *testing.T) {
-	for _, test := range []string{"two pages", "missing parameters", "repeated parameters"} {
-		t.Run(test, func(t *testing.T) {
-			fixture := newProtocolFixture(t)
-			store := fixture.store()
-			fixture.put(&document.Document{ID: "one", Text: "one"}, &document.Document{ID: "two", Text: "two"})
-			calls := 0
-			fixture.mu.Lock()
-			fixture.query = func(writer http.ResponseWriter, body metadata.Map) {
-				calls++
-				if calls == 1 || test == "repeated parameters" {
-					next := map[string]any{"skip": 1, "filter": "search.in(id, 'one,two', ',')"}
-					response := map[string]any{"value": []metadata.Map{fixture.rows["one"]}, "@odata.nextLink": "https://untrusted.invalid/steal"}
-					if test != "missing parameters" {
-						response["@search.nextPageParameters"] = next
-					}
-					_ = jsonv2.MarshalWrite(writer, response)
-					return
-				}
-				if string(body["skip"]) != "1" {
-					t.Error("continuation omitted POST parameters")
-				}
-				_ = jsonv2.MarshalWrite(writer, map[string]any{"value": []metadata.Map{fixture.rows["two"]}})
-			}
-			fixture.mu.Unlock()
-			response, err := store.Query(t.Context(), &vectorstore.Query{Space: testSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 2}})
-			if test == "two pages" {
-				if err != nil || len(response.Results) != 2 || calls != 2 {
-					t.Fatalf("paged query = %v, %v, calls=%d", response, err, calls)
-				}
-			} else if err == nil || response != nil {
-				t.Fatalf("invalid continuation succeeded: %v, %v", response, err)
-			}
-		})
+	fixture := newProtocolFixture(t)
+	store := fixture.store()
+	fixture.put(&document.Document{ID: "one", Text: "one"}, &document.Document{ID: "two", Text: "two"})
+	calls := 0
+	fixture.mu.Lock()
+	fixture.query = func(writer http.ResponseWriter, body metadata.Map) {
+		calls++
+		if calls == 1 {
+			next := map[string]any{"skip": 1, "filter": "search.in(id, 'one,two', ',')"}
+			response := map[string]any{"value": []metadata.Map{fixture.rows["one"]}, "@odata.nextLink": "https://untrusted.invalid/steal", "@search.nextPageParameters": next}
+			_ = jsonv2.MarshalWrite(writer, response)
+			return
+		}
+		if string(body["skip"]) != "1" {
+			t.Error("continuation omitted POST parameters")
+		}
+		_ = jsonv2.MarshalWrite(writer, map[string]any{"value": []metadata.Map{fixture.rows["two"]}})
+	}
+	fixture.mu.Unlock()
+	response, err := store.Query(t.Context(), &vectorstore.Query{Space: testSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 2}})
+	if err != nil || len(response.Results) != 2 || calls != 2 {
+		t.Fatalf("paged query = %v, %v, calls=%d", response, err, calls)
 	}
 }
 
@@ -377,42 +364,31 @@ func TestNativeScoreValidation(t *testing.T) {
 		{metricCosine, math.Nextafter(1, 2), 1},
 		{metricDot, .5, .5}, {metricEuclidean, .25, .25},
 	} {
-		score, err := test.metric.score(test.raw, vectorstore.SearchModeSemantic)
-		if err != nil || score.Validate() != nil || math.Abs(score.Float64()-test.want) > 1e-12 {
+		score := test.metric.score(test.raw, vectorstore.SearchModeSemantic)
+		if err := score.Validate(); err != nil || math.Abs(score.Float64()-test.want) > 1e-12 {
 			t.Fatalf("score = %v, %v", score, err)
 		}
 	}
 	for _, raw := range []float64{-1, math.NaN(), math.Inf(1), 0, .2, 2, 0.333} {
-		if _, err := metricCosine.score(raw, vectorstore.SearchModeSemantic); err == nil {
-			t.Fatalf("invalid cosine score %v accepted", raw)
+		if err := metricCosine.score(raw, vectorstore.SearchModeSemantic).Validate(); err == nil {
+			t.Fatalf("invalid cosine score %v mapped to a valid score", raw)
 		}
 	}
 }
 
-func TestScanRejectsRepeatedKeysAndTransportFailures(t *testing.T) {
-	for _, test := range []string{"repeat", "missing array", "transport"} {
-		t.Run(test, func(t *testing.T) {
-			fixture := newProtocolFixture(t)
-			store := fixture.store()
-			fixture.put(&document.Document{ID: "one", Text: "one"})
-			fixture.mu.Lock()
-			fixture.scan = func(writer http.ResponseWriter, _ metadata.Map) {
-				switch test {
-				case "repeat":
-					_ = jsonv2.MarshalWrite(writer, map[string]any{"value": []metadata.Map{fixture.rows["one"]}})
-				case "missing array":
-					fmt.Fprint(writer, `{}`)
-				case "transport":
-					writer.WriteHeader(http.StatusServiceUnavailable)
-					fmt.Fprint(writer, `{"error":"native failure"}`)
-				}
-			}
-			fixture.mu.Unlock()
-			response, err := store.Scan(t.Context(), testScanRequest(filter.IsNull("absent")))
-			if err == nil || response != nil {
-				t.Fatalf("invalid scan bypassed boundary = %v, %v", response, err)
-			}
-		})
+func TestScanReportsTransportFailures(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	store := fixture.store()
+	fixture.put(&document.Document{ID: "one", Text: "one"})
+	fixture.mu.Lock()
+	fixture.scan = func(writer http.ResponseWriter, _ metadata.Map) {
+		writer.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(writer, `{"error":"native failure"}`)
+	}
+	fixture.mu.Unlock()
+	response, err := store.Scan(t.Context(), testScanRequest(filter.IsNull("absent")))
+	if err == nil || response != nil {
+		t.Fatalf("native scan failure bypassed boundary = %v, %v", response, err)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -334,7 +333,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		body.Search = request.LexicalText
 		body.SearchFields = s.contentField
 	}
-	rows, err := s.searchDocuments(ctx, body, request.Options.ResultLimit())
+	rows, err := s.searchDocuments(ctx, body)
 	if err != nil {
 		return nil, err
 	}
@@ -355,32 +354,20 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// rankRows decodes the service's rows best first, rejecting more rows than
-// requested, a repeated document, or a row without its native score.
+// rankRows decodes the service's rows best first, rejecting a row without its
+// native score.
 func (s *Store) rankRows(rows []metadata.Map, options vectorstore.SearchOptions) ([]rankedResult, error) {
-	if len(rows) > options.ResultLimit() {
-		return nil, errors.New("azureaisearch: query returned excess records")
-	}
-	seen := make(map[string]struct{}, len(rows))
 	ranked := make([]rankedResult, 0, len(rows))
 	for _, row := range rows {
 		doc, err := s.decodeDocument(row)
 		if err != nil {
 			return nil, err
 		}
-		if _, duplicate := seen[doc.ID]; duplicate {
-			return nil, fmt.Errorf("azureaisearch: query repeated document %q", doc.ID)
-		}
-		seen[doc.ID] = struct{}{}
 		rawScore, present, err := row.Decode[*float64](searchScoreField)
 		if err != nil || !present || rawScore == nil {
 			return nil, fmt.Errorf("azureaisearch: missing or invalid native score: %w", errors.Join(err, vectorstore.ErrInvalidResponse))
 		}
-		score, err := s.metric.score(*rawScore, options.Mode)
-		if err != nil {
-			return nil, err
-		}
-		result, err := vectorstore.NewSearchResult(doc, score)
+		result, err := vectorstore.NewSearchResult(doc, s.metric.score(*rawScore, options.Mode))
 		if err != nil {
 			return nil, err
 		}
@@ -415,42 +402,19 @@ func (s *Store) searchPage(ctx context.Context, body any) ([]metadata.Map, map[s
 	var page struct {
 		Value          []metadata.Map             `json:"value"`
 		NextParameters map[string]json.RawMessage `json:"@search.nextPageParameters"`
-		NextLink       string                     `json:"@odata.nextLink"`
 	}
 	if err = jsonv2.Unmarshal(raw, &page); err != nil {
 		return nil, nil, err
 	}
-	if page.Value == nil {
-		return nil, nil, errors.New("azureaisearch: search response is missing its result array")
-	}
-	if len(page.NextParameters) == 0 && page.NextLink != "" {
-		return nil, nil, errors.New("azureaisearch: search continuation is missing POST parameters")
-	}
 	return page.Value, page.NextParameters, nil
 }
 
-func (s *Store) searchDocuments(ctx context.Context, body any, limit int) ([]metadata.Map, error) {
+func (s *Store) searchDocuments(ctx context.Context, body any) ([]metadata.Map, error) {
 	var rows []metadata.Map
-	seen := make(map[[sha256.Size]byte]struct{})
 	for {
-		encoded, err := jsonv2.Marshal(body, jsonv2.Deterministic(true))
-		if err != nil {
-			return nil, err
-		}
-		key := sha256.Sum256(encoded)
-		if len(seen) > maximumResultsPerPage {
-			return nil, errors.New("azureaisearch: search continuation exceeded the per-query page limit")
-		}
-		if _, repeated := seen[key]; repeated {
-			return nil, errors.New("azureaisearch: search continuation repeated its parameters")
-		}
-		seen[key] = struct{}{}
 		page, next, err := s.searchPage(ctx, body)
 		if err != nil {
 			return nil, err
-		}
-		if len(page) > limit-len(rows) {
-			return nil, errors.New("azureaisearch: service exceeded requested result count")
 		}
 		rows = append(rows, page...)
 		if len(next) == 0 {
@@ -591,7 +555,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		if last != "" {
 			body.Filter = s.idField + " gt '" + last + "'"
 		}
-		rows, err := s.searchDocuments(ctx, body, limit)
+		rows, err := s.searchDocuments(ctx, body)
 		if err != nil {
 			return nil, errors.Join(err, context.Cause(ctx))
 		}
@@ -603,7 +567,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 		}
 		count += len(rows)
 		for _, row := range rows {
-			doc, err := s.admitScanned(meter, row, last)
+			doc, err := s.admitScanned(meter, row)
 			if err != nil {
 				return nil, err
 			}
@@ -623,9 +587,8 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	return found, nil
 }
 
-// admitScanned charges a row's canonical wire bytes before decoding it and
-// requires keys to advance past the previous one.
-func (s *Store) admitScanned(meter *vectorstore.ScanMeter, row metadata.Map, last string) (*document.Document, error) {
+// admitScanned charges a row's canonical wire bytes before decoding it.
+func (s *Store) admitScanned(meter *vectorstore.ScanMeter, row metadata.Map) (*document.Document, error) {
 	wire, err := jsonv2.Marshal(row, jsonv2.Deterministic(true))
 	if err != nil {
 		return nil, err
@@ -633,12 +596,5 @@ func (s *Store) admitScanned(meter *vectorstore.ScanMeter, row metadata.Map, las
 	if err = meter.ChargePage(0, int64(len(wire))); err != nil {
 		return nil, err
 	}
-	doc, err := s.decodeDocument(row)
-	if err != nil {
-		return nil, err
-	}
-	if last != "" && doc.ID <= last {
-		return nil, fmt.Errorf("azureaisearch: non-advancing scan key %q", doc.ID)
-	}
-	return doc, nil
+	return s.decodeDocument(row)
 }

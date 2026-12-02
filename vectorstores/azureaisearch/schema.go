@@ -3,7 +3,6 @@ package azureaisearch
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -31,19 +30,16 @@ func (n nativeMetric) valid() bool {
 	return n == metricCosine || n == metricDot || n == metricEuclidean
 }
 
-func (n nativeMetric) score(raw float64, mode vectorstore.SearchMode) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
-		return 0, errors.New("azureaisearch: invalid native score")
-	}
+// score maps a native score totally; Core rejects the invalid ones it yields.
+func (n nativeMetric) score(raw float64, mode vectorstore.SearchMode) vectorstore.Score {
 	if mode == vectorstore.SearchModeSemantic && n == metricCosine {
 		// Azure reports cosine as 1/(2-cosine); inverting it hands Core the
 		// cosine, whose range and endpoint rounding Core owns.
-		score := vectorstore.ScoreFromCosineSimilarity(cosineScoreOffset - 1/raw)
-		return score, score.Validate()
+		return vectorstore.ScoreFromCosineSimilarity(cosineScoreOffset - 1/raw)
 	}
 	// Azure publishes an invertible transform only for cosine. Other native
 	// scores, including hybrid RRF, retain their native ranking and clamp to Core.
-	return vectorstore.ScoreFromValue(raw), nil
+	return vectorstore.ScoreFromValue(raw)
 }
 
 const (
