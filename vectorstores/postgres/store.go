@@ -13,6 +13,7 @@ import (
 	pgvec "github.com/pgvector/pgvector-go"
 
 	"github.com/Tangerg/scope/core/document"
+	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -95,34 +96,30 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	for _, r := range batch.Records {
-		if err = validateText(r.Document); err != nil {
+	prepared := &pgx.Batch{}
+	// pgwire infers untyped parameters from the target column. Bind the binary
+	// representation explicitly so a JSONB column cannot normalize Core facts.
+	statement := fmt.Sprintf("INSERT INTO %s (id,content,%s,embedding) VALUES ($1::bytea,$2,$3::bytea,$4) ON CONFLICT(id) DO UPDATE SET content=EXCLUDED.content,%s=EXCLUDED.%s,embedding=EXCLUDED.embedding", s.fullTable, s.metadataColumn, s.metadataColumn, s.metadataColumn)
+	for _, record := range batch.Records {
+		doc := record.Document
+		if err = validateText(doc); err != nil {
 			return err
 		}
+		facts, metadataErr := doc.MarshalStoredMetadata()
+		if metadataErr != nil {
+			return metadataErr
+		}
+		coords, vectorErr := s.distanceMetric.Vector(record.Values, s.width)
+		if vectorErr != nil {
+			return vectorErr
+		}
+		prepared.Queue(statement, []byte(doc.ID), doc.Text, facts, coords)
 	}
 	transaction, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return err
 	}
 	defer s.rollbackTransaction(ctx, transaction, &err)
-	width := s.width
-	if err = vectorstore.RequireWidth(batch.Records[0].Values, width); err != nil {
-		return err
-	}
-	prepared := &pgx.Batch{}
-	statement := fmt.Sprintf("INSERT INTO %s (id,content,%s,embedding) VALUES ($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET content=EXCLUDED.content,%s=EXCLUDED.%s,embedding=EXCLUDED.embedding", s.fullTable, s.metadataColumn, s.metadataColumn, s.metadataColumn)
-	for _, record := range batch.Records {
-		doc := record.Document
-		facts, metadataErr := doc.MarshalStoredMetadata()
-		if metadataErr != nil {
-			return metadataErr
-		}
-		coords, vectorErr := s.distanceMetric.Vector(record.Values, width)
-		if vectorErr != nil {
-			return vectorErr
-		}
-		prepared.Queue(statement, []byte(doc.ID), doc.Text, facts, coords)
-	}
 	results := transaction.SendBatch(ctx, prepared)
 	for range prepared.Len() {
 		if _, execErr := results.Exec(); execErr != nil {
@@ -154,10 +151,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, optio
 	if err := options.Validate(); err != nil {
 		return err
 	}
-	if err := admitOptions(options); err != nil {
-		return err
-	}
-	return nil
+	return admitOptions(options)
 }
 
 // admitOptions holds validated options to what one native nearest-neighbor
@@ -187,6 +181,10 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err = admitOptions(request.Options); err != nil {
 		return nil, err
 	}
+	queryVector, err := s.distanceMetric.Vector(request.Values, s.width)
+	if err != nil {
+		return nil, err
+	}
 	transaction, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
@@ -197,15 +195,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			response = nil
 		}
 	}()
-	width := s.width
-	if err = vectorstore.RequireWidth(request.Values, width); err != nil {
-		return nil, err
-	}
-	queryVector, err := s.distanceMetric.Vector(request.Values, width)
-	if err != nil {
-		return nil, err
-	}
-	results, err := s.rank(ctx, transaction, request, queryVector, width)
+	results, err := s.rank(ctx, transaction, request.Options, queryVector)
 	if err != nil {
 		return nil, err
 	}
@@ -221,9 +211,9 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 
 // rank reads the nearest rows in distance order and keeps those at or above
 // MinScore.
-func (s *Store) rank(ctx context.Context, transaction pgx.Tx, request *vectorstore.Query, queryVector pgvec.Vector, width int) ([]*vectorstore.SearchResult, error) {
+func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) ([]*vectorstore.SearchResult, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s,embedding,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
-	rows, err := transaction.Query(ctx, statement, queryVector, request.Options.ResultLimit())
+	rows, err := transaction.Query(ctx, statement, queryVector, options.ResultLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -242,14 +232,14 @@ func (s *Store) rank(ctx context.Context, transaction pgx.Tx, request *vectorsto
 		if err != nil {
 			return nil, err
 		}
-		if err = s.validateNativeVector(vector, width); err != nil {
+		if err = s.validateNativeVector(vector); err != nil {
 			return nil, err
 		}
 		score, err := s.distanceMetric.Score(distance)
 		if err != nil {
 			return nil, err
 		}
-		if score >= request.Options.MinScore {
+		if score >= options.MinScore {
 			results = append(results, &vectorstore.SearchResult{Document: doc, Score: score})
 		}
 	}
@@ -372,7 +362,7 @@ func (s *Store) requirePrimaryKey(ctx context.Context, query rowQuerier, idNumbe
 // requireSpaceBinding reads every space marker: multiple bindings cannot
 // authorize mixed spaces.
 func (s *Store) requireSpaceBinding(ctx context.Context, query rowQuerier) error {
-	binding, err := query.Query(ctx, `SELECT conname FROM pg_constraint WHERE conrelid=to_regclass($1) AND contype='c' AND left(conname,length($2))=$2`, s.fullTable, vectorstore.SpaceStorageKeyPrefix)
+	binding, err := query.Query(ctx, `SELECT conname FROM pg_constraint WHERE conrelid=to_regclass($1) AND contype='c' AND left(conname,length($2::text))=$2`, s.fullTable, vectorstore.SpaceStorageKeyPrefix)
 	if err != nil {
 		return err
 	}
@@ -411,16 +401,15 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 			result = nil
 		}
 	}()
-	width := s.width
 	var fits bool
 	stmt := fmt.Sprintf("SELECT count(*) <= $2 AND COALESCE(sum(n),0) <= $3 FROM (SELECT octet_length(id)::bigint + octet_length(content) + octet_length(%s) + 4::bigint * $4 AS n FROM %s LIMIT $1) AS bounded", s.metadataColumn, s.fullTable)
-	if err = tx.QueryRow(ctx, stmt, request.Budget.MaxRecords+1, request.Budget.MaxRecords, request.Budget.MaxBytes, width).Scan(&fits); err != nil {
+	if err = tx.QueryRow(ctx, stmt, request.Budget.MaxRecords+1, request.Budget.MaxRecords, request.Budget.MaxBytes, s.width).Scan(&fits); err != nil {
 		return nil, err
 	}
 	if !fits {
 		return nil, vectorstore.ErrScanBudget
 	}
-	docs, err := s.readSource(ctx, tx, width)
+	docs, err := s.readSource(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +423,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 	return result, nil
 }
 
-func (s *Store) readSource(ctx context.Context, transaction pgx.Tx, width int) ([]*document.Document, error) {
+func (s *Store) readSource(ctx context.Context, transaction pgx.Tx) ([]*document.Document, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s,embedding FROM %s ORDER BY id", s.metadataColumn, s.fullTable)
 
 	rows, err := transaction.Query(ctx, statement)
@@ -455,7 +444,7 @@ func (s *Store) readSource(ctx context.Context, transaction pgx.Tx, width int) (
 		if err != nil {
 			return nil, err
 		}
-		if err = s.validateNativeVector(vector, width); err != nil {
+		if err = s.validateNativeVector(vector); err != nil {
 			return nil, err
 		}
 		docs = append(docs, doc)
@@ -463,13 +452,12 @@ func (s *Store) readSource(ctx context.Context, transaction pgx.Tx, width int) (
 	return docs, rows.Err()
 }
 
-func (s *Store) validateNativeVector(vector pgvec.Vector, width int) error {
-	values := make([]float64, len(vector.Slice()))
-	for index, value := range vector.Slice() {
-		values[index] = float64(value)
+func (s *Store) validateNativeVector(vector pgvec.Vector) error {
+	values := corevector.Coordinates[float32](vector.Slice())
+	if err := vectorstore.RequireWidth(values, s.width); err != nil {
+		return err
 	}
-	_, err := s.distanceMetric.Vector(values, width)
-	return err
+	return s.distanceMetric.validateNativeCoordinates(values)
 }
 
 func (s *Store) rollbackTransaction(ctx context.Context, transaction pgx.Tx, operationErr *error) {

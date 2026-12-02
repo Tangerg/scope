@@ -144,6 +144,9 @@ func TestLiveCurrentOwners(t *testing.T) {
 				if err := fixture.upsert(t.Context(), []*document.Document{{ID: "one", Text: "text"}}); err == nil {
 					t.Fatal("superseded JSONB schema accepted")
 				}
+				if ids, err := fixture.ids(t.Context()); err != nil || len(ids) != 0 {
+					t.Fatalf("rejected write changed native rows: ids=%v error=%v", ids, err)
+				}
 			})
 			t.Run("large_array_index_and_NUL_filter", func(t *testing.T) {
 				fixture := newNativeFixture(t, backend, "")

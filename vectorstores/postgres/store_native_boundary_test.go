@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/vectorstore"
-
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	pgvec "github.com/pgvector/pgvector-go"
+
+	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 type fixtureRows struct {
@@ -127,6 +129,32 @@ func TestNativeSchemaOwnsRequiredShape(t *testing.T) {
 	}
 }
 
+func TestRequestWidthRejectedBeforeOpeningTransaction(t *testing.T) {
+	config, err := pgxpool.ParseConfig("postgres://fixture@127.0.0.1:1/fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.BeforeConnect = func(context.Context, *pgx.ConnConfig) error {
+		return errors.New("invalid input attempted to open a database connection")
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	store := Store{pool: pool, space: "fixture", width: 2, distanceMetric: DistanceCosine}
+	if got, err := store.Query(t.Context(), &vectorstore.Query{Space: store.space, Values: []float64{1}}); got != nil || !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Errorf("query result = %v, %v", got, err)
+	}
+	batch := &vectorstore.Batch{Space: store.space, Records: []vectorstore.Record{{
+		Document: &document.Document{ID: "one", Text: "text"},
+		Values:   []float64{1},
+	}}}
+	if err := store.Upsert(t.Context(), batch); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("upsert error = %v", err)
+	}
+}
+
 func TestNativeSourceValidatedBeforeSelection(t *testing.T) {
 	for name, alter := range map[string]func(*fixtureRows){
 		"current":      func(*fixtureRows) {},
@@ -147,8 +175,8 @@ func TestNativeSourceValidatedBeforeSelection(t *testing.T) {
 				}
 				return rows, nil
 			}}
-			store := Store{distanceMetric: DistanceCosine, metadataColumn: "facts", fullTable: "documents"}
-			docs, err := store.readSource(t.Context(), transaction, 2)
+			store := Store{distanceMetric: DistanceCosine, metadataColumn: "facts", fullTable: "documents", width: 2}
+			docs, err := store.readSource(t.Context(), transaction)
 			if name == "current" {
 				if err != nil || len(docs) != 1 || docs[0].Metadata != nil {
 					t.Fatalf("native source: docs=%v error=%v", docs, err)
