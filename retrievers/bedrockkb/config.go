@@ -65,22 +65,32 @@ type Config struct {
 }
 
 func (c Config) Validate() error {
+	_, err := c.admit()
+	return err
+}
+
+// admit owns every local configuration rule. Validate reports its verdict and
+// New builds from its result, so the two entry points cannot disagree.
+func (c Config) admit() (nativeConfiguration, error) {
 	if err := validateEndpoint(c.BaseURL); err != nil {
-		return err
+		return nativeConfiguration{}, err
 	}
 	if c.HTTPClient == nil {
-		return errors.New("bedrockkb: HTTPClient is required")
+		return nativeConfiguration{}, errors.New("bedrockkb: HTTPClient is required")
 	}
 	if !knowledgeBaseIdentity.MatchString(c.KnowledgeBaseID) || len(c.KnowledgeBaseID) > maximumKnowledgeBaseIdentityBytes {
-		return errors.New("bedrockkb: invalid knowledge base ID or ARN")
+		return nativeConfiguration{}, errors.New("bedrockkb: invalid knowledge base ID or ARN")
 	}
 	if c.UserID != "" && (!utf8.ValidString(c.UserID) || strings.TrimSpace(c.UserID) == "") {
-		return errors.New("bedrockkb: invalid user identity")
+		return nativeConfiguration{}, errors.New("bedrockkb: invalid user identity")
 	}
 	if c.MaxResponseBytes < 0 || c.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("bedrockkb: MaxResponseBytes must be nonnegative and below MaxInt64")
+		return nativeConfiguration{}, errors.New("bedrockkb: MaxResponseBytes must be nonnegative and below MaxInt64")
 	}
-	return c.validateRetrieval()
+	if err := c.validateRetrieval(); err != nil {
+		return nativeConfiguration{}, err
+	}
+	return c.nativePolicy()
 }
 
 func validateEndpoint(raw string) error {

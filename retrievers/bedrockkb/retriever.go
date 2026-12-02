@@ -52,14 +52,11 @@ type Retriever struct {
 // New performs no I/O. The host provisions the knowledge base and owns
 // native retrieval policy; Retrieve is the only network operation.
 func New(ctx context.Context, config Config) (*Retriever, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	ownedHTTP, err := httpclient.New(ctx, httpclient.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
+	configuration, err := config.admit()
 	if err != nil {
 		return nil, err
 	}
-	configuration, err := config.nativePolicy()
+	ownedHTTP, err := httpclient.New(ctx, httpclient.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
 	if err != nil {
 		return nil, err
 	}

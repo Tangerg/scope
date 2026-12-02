@@ -342,9 +342,15 @@ func TestConfigAndNativeReadBudget(t *testing.T) {
 		func(config *Config) {
 			config.RerankingMetadataConfiguration = &types.MetadataConfigurationForReranking{}
 		},
+		func(config *Config) {
+			config.ImplicitFilterConfiguration = &types.ImplicitFilterConfiguration{}
+		},
 	} {
 		config = fixture.config()
 		change(&config)
+		if validateErr := config.Validate(); validateErr == nil {
+			t.Fatal("Validate accepted a config New rejects")
+		}
 		if store, err = New(t.Context(), config); err == nil || store != nil {
 			t.Fatal("invalid config accepted")
 		}
