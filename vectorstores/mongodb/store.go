@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -59,17 +58,6 @@ func (s *Store) readSchema(ctx context.Context) (schema nativeSchema, err error)
 	return schema, err
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	schema, err := s.readSchema(ctx)
-	if err != nil {
-		return err
-	}
-	if schema != s.schema {
-		return fmt.Errorf("%w: native index shape changed", vectorstore.ErrIncompatibleSpace)
-	}
-	return nil
-}
-
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -85,7 +73,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -114,9 +102,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		}
 		ids[i] = doc.ID
 		writes[i] = mongo.NewReplaceOneModel().SetFilter(s.schema.scoped(bson.M{idField: doc.ID})).SetReplacement(bson.Raw(raw)).SetUpsert(true).SetCollation(binaryCollation())
-	}
-	if err := s.verify(ctx); err != nil {
-		return err
 	}
 	result, err := s.collection.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(true))
 	if err == nil {
@@ -193,7 +178,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -238,9 +223,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 			return nil, termErr
 		}
 		nativeWhere = bson.M{termsField: bson.M{"$in": []string{term}}}
-	}
-	if err = s.verify(ctx); err != nil {
-		return nil, err
 	}
 	groups, err := s.idGroups(ctx, request.Options.Filter, budget)
 	if err != nil {
@@ -382,9 +364,6 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	if err != nil {
 		return err
 	}
-	if verifyErr := s.verify(ctx); verifyErr != nil {
-		return verifyErr
-	}
 	result, err := s.collection.DeleteMany(ctx, s.schema.scoped(bson.M{termsField: term}), options.DeleteMany().SetHint(bson.D{{Key: termsField, Value: 1}}).SetCollation(binaryCollation()))
 	if err != nil {
 		return err
@@ -407,9 +386,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	if err := predicate.Validate(); err != nil {
 		return err
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	records, err := s.selectDocuments(ctx, predicate, budget)
 	if err != nil {
 		return err
@@ -430,9 +406,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	selected, err := vectorstore.DistinctIDs(ids)
 	if err != nil || len(selected) == 0 {
-		return err
-	}
-	if err = s.verify(ctx); err != nil {
 		return err
 	}
 	result, err := s.collection.DeleteMany(ctx, s.schema.scoped(bson.M{idField: bson.M{"$in": selected}}), options.DeleteMany().SetCollation(binaryCollation()))

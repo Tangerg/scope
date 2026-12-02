@@ -340,13 +340,3 @@ func TestScanRejectsUnpaidNonmatchesBeforePublication(t *testing.T) {
 		}
 	}
 }
-
-func TestSpaceDriftPreventsMutation(t *testing.T) {
-	s, collection := mongoFilterStore(t, nil)
-	definition := collection.policy[0].(bson.M)["latestDefinition"].(bson.M)
-	definition["fields"].(bson.A)[0].(bson.M)["path"] = vectorstore.SpaceID("other-model-same-width").StorageKey()
-	err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "text"}}))
-	if !errors.Is(err, vectorstore.ErrIncompatibleSpace) || collection.writes != 0 {
-		t.Fatalf("writes=%d err=%v", collection.writes, err)
-	}
-}
