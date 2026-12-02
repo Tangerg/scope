@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,7 @@ func TestSearchTool_Call_HappyPath(t *testing.T) {
 			},
 		},
 	}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 
 	output, err := invokeTestTool(t.Context(), tool, `{"query":"kittens","max_results":3,"recency":"week"}`)
 	if err != nil {
@@ -125,7 +126,7 @@ func TestSearchResponseAdmissionOwnsQueryAndResultLimit(t *testing.T) {
 
 func TestSearchTool_Call_EmptyQuery(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	if _, err := invokeTestTool(t.Context(), tool, `{"query":""}`); err == nil {
 		t.Fatal("Call empty query: want schema admission error")
 	}
@@ -140,7 +141,7 @@ func TestSearchTool_Call_EmptyQuery(t *testing.T) {
 }
 
 func TestSearchTool_Call_BadJSON(t *testing.T) {
-	tool, _ := NewSearchTool(&fakeSearcher{})
+	tool := mustSearchTool(t, &fakeSearcher{})
 	if _, err := invokeTestTool(t.Context(), tool, `{bad json`); err == nil {
 		t.Fatal("want error on bad JSON")
 	}
@@ -148,7 +149,7 @@ func TestSearchTool_Call_BadJSON(t *testing.T) {
 
 func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	for _, arguments := range []string{
 		`{"query":"runtime","limit":3}`,
 		`{"query":"runtime","max_results":21}`,
@@ -166,7 +167,7 @@ func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 
 func TestSearchTool_Call_DomainsMutuallyExclusive(t *testing.T) {
 	searcher := &fakeSearcher{}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	_, err := invokeTestTool(t.Context(), tool,
 		`{"query":"x","allowed_domains":["a.com"],"blocked_domains":["b.com"]}`)
 	rejection, public := toolcontract.ClassifyInputRejection(err)
@@ -180,7 +181,7 @@ func TestSearchTool_Call_DomainsMutuallyExclusive(t *testing.T) {
 
 func TestSearchTool_Call_SearcherError(t *testing.T) {
 	searcher := &fakeSearcher{err: errors.New("upstream boom")}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	_, err := invokeTestTool(t.Context(), tool, `{"query":"hello"}`)
 	if err == nil {
 		t.Fatal("want error when searcher fails")
@@ -199,7 +200,7 @@ func TestSearchToolPreservesProviderFilterAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	searcher := &fakeSearcher{err: owned}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	_, err = invokeTestTool(t.Context(), tool, `{"query":"hello","recency":"hour"}`)
 	failure, ok := toolcontract.ClassifyFailure(err)
 	if !ok || failure != owned {
@@ -340,12 +341,21 @@ func TestSearchRecency_Validate(t *testing.T) {
 
 func TestSearchTool_Call_DomainsForwarded(t *testing.T) {
 	searcher := &fakeSearcher{resp: &SearchResponse{Query: "x", Results: nil}}
-	tool, _ := NewSearchTool(searcher)
+	tool := mustSearchTool(t, searcher)
 	if _, err := invokeTestTool(t.Context(), tool,
 		`{"query":"x","allowed_domains":["github.com","stackoverflow.com"]}`); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	if got := searcher.last.AllowedDomains; len(got) != 2 || got[0] != "github.com" {
+	if got := searcher.last.AllowedDomains; !slices.Equal(got, []string{"github.com", "stackoverflow.com"}) {
 		t.Errorf("AllowedDomains forwarded = %v", got)
 	}
+}
+
+func mustSearchTool(t *testing.T, port Searcher) *SearchTool {
+	t.Helper()
+	tool, err := NewSearchTool(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tool
 }

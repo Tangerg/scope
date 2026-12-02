@@ -59,7 +59,7 @@ func TestFetchTool_Call_HappyPath(t *testing.T) {
 
 		resp: &FetchResponse{Content: "# Hello", Format: FormatMarkdown},
 	}
-	tool, _ := NewFetchTool(fetcher)
+	tool := mustFetchTool(t, fetcher)
 	output, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"markdown"}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
@@ -84,7 +84,7 @@ func TestFetchTool_Call_HappyPath(t *testing.T) {
 
 func TestFetchTool_Call_EmptyURL(t *testing.T) {
 	fetcher := &fakeFetcher{}
-	tool, _ := NewFetchTool(fetcher)
+	tool := mustFetchTool(t, fetcher)
 	if _, err := invokeTestTool(t.Context(), tool, `{"url":""}`); err == nil {
 		t.Fatal("Call empty url: want schema admission error")
 	}
@@ -99,7 +99,7 @@ func TestFetchTool_Call_EmptyURL(t *testing.T) {
 }
 
 func TestFetchTool_Call_BadJSON(t *testing.T) {
-	tool, _ := NewFetchTool(&fakeFetcher{})
+	tool := mustFetchTool(t, &fakeFetcher{})
 	if _, err := invokeTestTool(t.Context(), tool, `{bad json`); err == nil {
 		t.Fatal("want error on bad JSON")
 	}
@@ -107,7 +107,7 @@ func TestFetchTool_Call_BadJSON(t *testing.T) {
 
 func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	fetcher := &fakeFetcher{}
-	tool, _ := NewFetchTool(fetcher)
+	tool := mustFetchTool(t, fetcher)
 	for _, arguments := range []string{
 		`{"url":"https://example.com","response_format":"text"}`,
 		`{"url":"https://example.com","format":"json"}`,
@@ -126,7 +126,7 @@ func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 
 func TestFetchTool_Call_FetcherError(t *testing.T) {
 	fetcher := &fakeFetcher{err: errors.New("fetch boom")}
-	tool, _ := NewFetchTool(fetcher)
+	tool := mustFetchTool(t, fetcher)
 	_, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com"}`)
 	if err == nil {
 		t.Fatal("want error when fetcher fails")
@@ -145,7 +145,7 @@ func TestFetchToolPreservesProviderFormatAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	fetcher := &fakeFetcher{err: owned}
-	tool, _ := NewFetchTool(fetcher)
+	tool := mustFetchTool(t, fetcher)
 	_, err = invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"text"}`)
 	failure, ok := toolcontract.ClassifyFailure(err)
 	if !ok || failure != owned {
@@ -224,5 +224,28 @@ func TestFetchRequestPrepareReturnsNormalizedCopy(t *testing.T) {
 	}
 	if original.URL != "  https://example.com/page  " || original.Format != "" {
 		t.Fatalf("Prepare mutated its input: %#v", original)
+	}
+}
+
+func mustFetchTool(t *testing.T, port Fetcher) *FetchTool {
+	t.Helper()
+	tool, err := NewFetchTool(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tool
+}
+
+func TestFetchRequestValidateAndPrepareAgree(t *testing.T) {
+	for _, request := range []*FetchRequest{
+		{URL: " ", Format: "pdf"},
+		{URL: "ftp://example.com", Format: "pdf"},
+		{URL: "https://example.com", Format: "pdf"},
+	} {
+		_, prepareErr := request.Prepare()
+		rejection, public := toolcontract.ClassifyInputRejection(request.Validate())
+		if prepareErr == nil || !public || !errors.Is(rejection.Cause(), prepareErr) {
+			t.Fatalf("%+v: Prepare = %v, Validate = %v", request, prepareErr, rejection)
+		}
 	}
 }
