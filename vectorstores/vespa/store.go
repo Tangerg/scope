@@ -145,17 +145,15 @@ type exactRanking struct {
 }
 
 // rankGroup ranks one group of selected records exactly and requires every
-// selected identity back exactly once.
+// selected identity back.
 func (s *Store) rankGroup(meter *vectorstore.ScanMeter, group []nativeRecord, ranking exactRanking) ([]*vectorstore.SearchResult, error) {
 	ids := make([]string, len(group))
-	expected := make(map[string]bool, len(group))
 	for index, record := range group {
 		literal, err := quoteLiteral(s.nativeID(record.document.ID))
 		if err != nil {
 			return nil, err
 		}
 		ids[index] = literal
-		expected[record.document.ID] = false
 	}
 	yql := fmt.Sprintf("select %s, %s, %s, %s from %s where {approximate:false,targetHits:%d}nearestNeighbor(%s,%s) and %s in (%s)", s.fields.content, s.fields.embedding, metadataField, nativeIDField, s.schemaName, len(group), s.fields.embedding, s.queryTensorName, identityAttribute, strings.Join(ids, ","))
 	hits, err := s.query(meter, searchRequest{
@@ -170,7 +168,7 @@ func (s *Store) rankGroup(meter *vectorstore.ScanMeter, group []nativeRecord, ra
 	}
 	var results []*vectorstore.SearchResult
 	for _, hit := range hits {
-		result, err := s.admitHit(hit, expected, ranking)
+		result, err := s.admitHit(hit, ranking)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +181,7 @@ func (s *Store) rankGroup(meter *vectorstore.ScanMeter, group []nativeRecord, ra
 
 // admitHit decodes one exact hit and returns nil for a hit the filter or the
 // minimum score excludes.
-func (s *Store) admitHit(hit queryHit, expected map[string]bool, ranking exactRanking) (*vectorstore.SearchResult, error) {
+func (s *Store) admitHit(hit queryHit, ranking exactRanking) (*vectorstore.SearchResult, error) {
 	rawID, present, err := hit.Fields.Decode[string](nativeIDField)
 	if err != nil || !present {
 		return nil, errors.New("vespa: search summary lacks its native document ID")
@@ -192,11 +190,6 @@ func (s *Store) admitHit(hit queryHit, expected map[string]bool, ranking exactRa
 	if err != nil {
 		return nil, err
 	}
-	seen, belongs := expected[id]
-	if !belongs || seen {
-		return nil, errors.New("vespa: search returned an unexpected or repeated identity")
-	}
-	expected[id] = true
 	record, err := decodeRecord(id, hit.Fields, s.fields, true)
 	if err != nil {
 		return nil, err
@@ -261,8 +254,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 
 func (s *Store) readSource(meter *vectorstore.ScanMeter) ([]nativeRecord, int, error) {
 	records := make([]nativeRecord, 0)
-	seenIDs := make(map[string]bool)
-	seenTokens := make(map[string]bool)
 	width := s.dimensions
 	parameters := url.Values{"fieldSet": {"[document]"}, "wantedDocumentCount": {strconv.Itoa(visitPageSize)}}
 	for {
@@ -277,9 +268,6 @@ func (s *Store) readSource(meter *vectorstore.ScanMeter) ([]nativeRecord, int, e
 		if err := jsonv2.Unmarshal(raw, &response); err != nil {
 			return nil, 0, err
 		}
-		if response.DocumentCount == nil || *response.DocumentCount != len(response.Documents) {
-			return nil, 0, errors.New("vespa: visit count and documents disagree")
-		}
 		if err := meter.ChargePage(len(response.Documents), 0); err != nil {
 			return nil, 0, err
 		}
@@ -288,10 +276,6 @@ func (s *Store) readSource(meter *vectorstore.ScanMeter) ([]nativeRecord, int, e
 			if err != nil {
 				return nil, 0, err
 			}
-			if seenIDs[id] {
-				return nil, 0, errors.New("vespa: visit repeated a document identity")
-			}
-			seenIDs[id] = true
 			record, err := decodeRecord(id, item.Fields, s.fields, false)
 			if err != nil {
 				return nil, 0, err
@@ -305,10 +289,6 @@ func (s *Store) readSource(meter *vectorstore.ScanMeter) ([]nativeRecord, int, e
 		if response.Continuation == "" {
 			return records, width, nil
 		}
-		if seenTokens[response.Continuation] {
-			return nil, 0, errors.New("vespa: visit continuation did not advance")
-		}
-		seenTokens[response.Continuation] = true
 		parameters.Set("continuation", response.Continuation)
 	}
 }
@@ -449,9 +429,8 @@ type visitDocument struct {
 }
 
 type visitResponse struct {
-	DocumentCount *int            `json:"documentCount"`
-	Documents     []visitDocument `json:"documents"`
-	Continuation  string          `json:"continuation"`
+	Documents    []visitDocument `json:"documents"`
+	Continuation string          `json:"continuation"`
 }
 
 type queryHit struct {

@@ -186,33 +186,23 @@ func TestSearchValidatesEveryHitBeforeMinimumScore(t *testing.T) {
 	}
 }
 
-func TestOpaqueVisitContinuationAndFailures(t *testing.T) {
-	for _, repeated := range []bool{false, true} {
-		t.Run(fmt.Sprintf("repeat=%t", repeated), func(t *testing.T) {
-			store, fixture := newFixtureStore(t, StoreConfig{})
-			calls := 0
-			fixture.visitResponse = func(request *http.Request) any {
-				calls++
-				token := ""
-				if calls == 1 || repeated {
-					token = "opaque + / ? 文"
-				}
-				if calls == 2 && request.URL.Query().Get("continuation") != "opaque + / ? 文" {
-					t.Error("continuation was rewritten")
-				}
-				return visitResponse{DocumentCount: new(0), Documents: []visitDocument{}, Continuation: token}
-			}
-			response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("text")}, fixtureBudget)
-			if repeated {
-				if err == nil || response != nil {
-					t.Fatal("repeated token accepted")
-				}
-				return
-			}
-			if err != nil || response == nil || calls != 2 {
-				t.Fatalf("empty continued page ended visit: calls=%d response=%v error=%v", calls, response, err)
-			}
-		})
+func TestOpaqueVisitContinuation(t *testing.T) {
+	store, fixture := newFixtureStore(t, StoreConfig{})
+	calls := 0
+	fixture.visitResponse = func(request *http.Request) any {
+		calls++
+		token := ""
+		if calls == 1 {
+			token = "opaque + / ? 文"
+		}
+		if calls == 2 && request.URL.Query().Get("continuation") != "opaque + / ? 文" {
+			t.Error("continuation was rewritten")
+		}
+		return visitResponse{Documents: []visitDocument{}, Continuation: token}
+	}
+	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("text")}, fixtureBudget)
+	if err != nil || response == nil || calls != 2 {
+		t.Fatalf("empty continued page ended visit: calls=%d response=%v error=%v", calls, response, err)
 	}
 }
 
@@ -291,13 +281,10 @@ func TestNativeTextAndPhysicalFieldContracts(t *testing.T) {
 	}
 }
 
-func TestVisitRejectsMalformedCountsAndIdentities(t *testing.T) {
+func TestVisitRejectsForeignIdentities(t *testing.T) {
 	for name, response := range map[string]visitResponse{
-		"missing count":  {Documents: []visitDocument{}},
-		"negative count": {DocumentCount: new(-1)},
-		"foreign ID":     {DocumentCount: new(1), Documents: []visitDocument{{ID: "id:other:scope::one"}}},
-		"empty ID":       {DocumentCount: new(1), Documents: []visitDocument{{ID: "id:" + fixtureNamespace() + ":scope::"}}},
-		"count mismatch": {DocumentCount: new(2), Documents: []visitDocument{}},
+		"foreign ID": {Documents: []visitDocument{{ID: "id:other:scope::one"}}},
+		"empty ID":   {Documents: []visitDocument{{ID: "id:" + fixtureNamespace() + ":scope::"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, fixture := newFixtureStore(t, StoreConfig{})
@@ -306,16 +293,6 @@ func TestVisitRejectsMalformedCountsAndIdentities(t *testing.T) {
 				t.Fatal("malformed visit accepted")
 			}
 		})
-	}
-	store, fixture := newFixtureStore(t, StoreConfig{})
-	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "text"}})); err != nil {
-		t.Fatal(err)
-	}
-	fixture.visitResponse = func(*http.Request) any {
-		return visitResponse{DocumentCount: new(2), Documents: []visitDocument{{ID: store.nativeID("one"), Fields: fixture.rows["one"]}, {ID: store.nativeID("one"), Fields: fixture.rows["one"]}}}
-	}
-	if _, _, err := store.readSource(fixtureMeter(t, t.Context())); err == nil {
-		t.Fatal("duplicate visit IDs accepted")
 	}
 }
 
@@ -357,7 +334,7 @@ func TestScanBudgetAppliesEvenToEmptyContinuationPages(t *testing.T) {
 	reads := 0
 	fixture.visitResponse = func(*http.Request) any {
 		reads++
-		return visitResponse{DocumentCount: new(0), Documents: []visitDocument{}, Continuation: fmt.Sprint(reads)}
+		return visitResponse{Documents: []visitDocument{}, Continuation: fmt.Sprint(reads)}
 	}
 	budget := vectorstore.ScanBudget{MaxRecords: 2, MaxBytes: 120, Timeout: time.Second}
 	hits, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}}, budget)

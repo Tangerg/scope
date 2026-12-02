@@ -178,7 +178,7 @@ func (n *nativeFixture) serve(writer http.ResponseWriter, request *http.Request)
 			}
 			slices.Sort(ids)
 			end := min(start+n.pageSize, len(ids))
-			page := visitResponse{DocumentCount: new(end - start), Documents: make([]visitDocument, 0, end-start)}
+			page := visitResponse{Documents: make([]visitDocument, 0, end-start)}
 			for _, identity := range ids[start:end] {
 				page.Documents = append(page.Documents, visitDocument{ID: "id:" + fixtureNamespace() + ":scope::" + identity, Fields: n.rows[identity]})
 			}
