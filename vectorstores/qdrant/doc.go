@@ -1,8 +1,7 @@
 // Package qdrant stores and ranks precomputed coordinates in one concrete native
 // collection. Provision one unnamed dense float32 vector and place its immutable
-// encoder space ID in the collection metadata under SpaceMetadataKey. Width,
-// metric and space are checked against the native collection; the Host must
-// coordinate reprovisioning because schema checks and point RPCs are separate.
+// encoder space ID in the collection metadata under SpaceMetadataKey. NewStore
+// checks width, metric and space against the native collection.
 //
 // A complete point owns its native ID, text and lossless metadata_json. The
 // metadata_terms keyword array is derived in the same write and has no independent

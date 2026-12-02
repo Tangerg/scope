@@ -60,17 +60,6 @@ func (s *Store) readSchema(ctx context.Context) (nativeSchema, error) {
 	return schema, err
 }
 
-func (s *Store) verifyCollection(ctx context.Context) error {
-	schema, err := s.readSchema(ctx)
-	if err != nil {
-		return err
-	}
-	if schema != s.schema {
-		return fmt.Errorf("%w: collection vector configuration changed", ErrIncompatibleCollection)
-	}
-	return nil
-}
-
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -86,7 +75,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verifyCollection(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -108,9 +97,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		}
 		point.Vectors = qdrantclient.NewVectorsDense(values)
 		req.Points = append(req.Points, point)
-	}
-	if err := s.verifyCollection(ctx); err != nil {
-		return err
 	}
 	result, err := s.client.Upsert(ctx, req)
 	if err == nil {
@@ -145,7 +131,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if _, err := nativeFilter(opts.Filter); err != nil {
 		return err
 	}
-	return s.verifyCollection(ctx)
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -161,9 +147,6 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	}
 	query, err := s.schema.vector(request.Values)
 	if err != nil {
-		return nil, err
-	}
-	if err = s.verifyCollection(ctx); err != nil {
 		return nil, err
 	}
 	native := &qdrantclient.QueryPoints{CollectionName: s.collectionName, Limit: new(uint64(request.Options.ResultLimit())), WithPayload: qdrantclient.NewWithPayload(true), WithVectors: qdrantclient.NewWithVectors(true), Query: qdrantclient.NewQueryDense(query), Filter: where}
@@ -220,9 +203,6 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	if err != nil {
 		return err
 	}
-	if err = s.verifyCollection(ctx); err != nil {
-		return err
-	}
 	result, err := s.client.Delete(ctx, s.buildDeletePoints(qdrantclient.NewPointsSelectorFilter(where)))
 	if err != nil {
 		return err
@@ -245,9 +225,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	if len(points) == 0 {
 		return nil
-	}
-	if err = s.verifyCollection(ctx); err != nil {
-		return err
 	}
 	result, err := s.client.Delete(ctx, s.buildDeletePoints(qdrantclient.NewPointsSelector(points...)))
 	if err != nil {
