@@ -140,19 +140,11 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 	return apiReq, nil
 }
 
-// buildResponse assembles one output per input text. Sizing the slice from the
-// request rather than the reply is what makes every mismatch a local error: an
-// index the request cannot hold and a repeated index are refused as they
-// arrive, and an input the provider never answered stays nil and fails when the
-// Response is built, naming the text that went unanswered.
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for position, item := range apiResp.Data {
 		if item.Index == nil {
 			return nil, fmt.Errorf("%w: voyage: embedding result %d requires index", embedding.ErrInvalidResponse, position)
-		}
-		if *item.Index < 0 || *item.Index >= int64(len(outputs)) {
-			return nil, fmt.Errorf("%w: voyage: embedding index %d is outside the input batch", embedding.ErrInvalidResponse, *item.Index)
 		}
 		if err := embedding.PlaceOutput(outputs, int(*item.Index), item.Embedding, nil); err != nil {
 			return nil, fmt.Errorf("voyage: embedding response: %w", err)
