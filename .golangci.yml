@@ -57,8 +57,6 @@ linters:
           - staticcheck
         path: models/([^/]+/)?internal/arch/.*_test\.go
         text: QF1011
-    paths:
-      - node_modules
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
@@ -72,5 +70,3 @@ formatters:
         - github.com/Tangerg/scope
   exclusions:
     generated: lax
-    paths:
-      - node_modules

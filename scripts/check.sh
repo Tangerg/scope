@@ -105,16 +105,7 @@ run_in_module() {
   local check=$2
   echo "── $mod ── $check"
   case "$check" in
-    build)
-      if [[ ${#MODULE_BUILD_PACKAGES[@]} -eq 0 ]]; then
-        echo "$mod: test-only module; no production package to build"
-      elif [[ ${#MODULE_BUILD_PACKAGES[@]} -eq 1 ]] &&
-        [[ $(cd "$mod" && go list -f '{{.Name}}' "${MODULE_BUILD_PACKAGES[0]}") == "main" ]]; then
-        (cd "$mod" && go build -o /dev/null "${MODULE_BUILD_PACKAGES[0]}")
-      else
-        (cd "$mod" && go build "${MODULE_BUILD_PACKAGES[@]}")
-      fi
-      ;;
+    build) (cd "$mod" && go build -o /dev/null ./...) ;;
     vet)   (cd "$mod" && go vet "${MODULE_PACKAGES[@]}") ;;
     integration-compile) (cd "$mod" && go test -tags=integration -run '^$' ./...) ;;
     test)
@@ -149,14 +140,11 @@ fi
 for mod in "${MODULES[@]}"; do
   [[ ${#MODULE_CHECKS[@]} -gt 0 ]] || break
   MODULE_PACKAGES=()
-  MODULE_BUILD_PACKAGES=()
   needs_packages=0
-  needs_buildable_packages=0
   for check in "${MODULE_CHECKS[@]}"; do
     case "$check" in
       build|vet|test|bench|race) needs_packages=1 ;;
     esac
-    [[ "$check" == "build" ]] && needs_buildable_packages=1
   done
   if [[ $needs_packages -eq 1 ]]; then
     if ! packages=$(scripts/module-packages.sh "$mod"); then
@@ -170,15 +158,6 @@ for mod in "${MODULES[@]}"; do
       echo "$mod: no Go packages found" >&2
       failed+=("$mod/packages")
       continue
-    fi
-    if [[ $needs_buildable_packages -eq 1 ]]; then
-      if ! build_packages=$(scripts/module-packages.sh --buildable "$mod"); then
-        failed+=("$mod/build-packages")
-        continue
-      fi
-      while IFS= read -r package; do
-        [[ -z "$package" ]] || MODULE_BUILD_PACKAGES+=("$package")
-      done <<< "$build_packages"
     fi
   fi
   for check in "${MODULE_CHECKS[@]}"; do

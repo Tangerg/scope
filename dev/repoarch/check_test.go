@@ -24,7 +24,7 @@ func TestCheckSelectionRunsRequiredCommands(t *testing.T) {
 	const packages = "example.test/first example.test/second"
 	defaultCalls := []string{
 		"candidate:consumer",
-		"workspace:go build " + packages,
+		"workspace:go build -o /dev/null ./...",
 		"workspace:go vet " + packages,
 		"workspace:go test -count=1 " + packages,
 		"workspace:go test -race -count=1 " + packages,
@@ -363,16 +363,13 @@ func (c checkFixture) run(t *testing.T, directory string, args ...string) (strin
 func TestEnumerationFailureStopsChecks(t *testing.T) {
 	t.Parallel()
 	for _, partial := range []bool{false, true} {
-		for _, boundary := range []string{"workspace", "packages", "buildable"} {
+		for _, boundary := range []string{"workspace", "packages"} {
 			t.Run(fmt.Sprintf("%s/partial=%t", boundary, partial), func(t *testing.T) {
 				fixture := newCheckFixture(t, checkPseudoVersion)
 				name := "module-packages.sh"
 				body := "#!/usr/bin/env bash\n"
 				if boundary == "workspace" {
 					name = "workspace-modules.sh"
-				}
-				if boundary == "buildable" {
-					body += "if [[ $1 != --buildable ]]; then echo github.com/Tangerg/scope/consumer; exit 0; fi\n"
 				}
 				if partial {
 					if boundary == "workspace" {
@@ -400,10 +397,23 @@ func TestModulePackagesPropagatesGoListFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fixture.root, "consumer", "broken.go"), []byte("package 123broken\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"consumer"}, {"--buildable", "consumer"}} {
-		output, err := fixture.run(t, "", append([]string{"bash", "scripts/module-packages.sh"}, args...)...)
-		if err == nil || !strings.Contains(output, "expected 'IDENT'") {
-			t.Fatalf("go list failure must propagate: %v\n%s", err, output)
-		}
+	output, err := fixture.run(t, "", "bash", "scripts/module-packages.sh", "consumer")
+	if err == nil || !strings.Contains(output, "expected 'IDENT'") {
+		t.Fatalf("go list failure must propagate: %v\n%s", err, output)
+	}
+}
+
+func TestBuildChecksCommandsAlongsideTestOnlyPackages(t *testing.T) {
+	t.Parallel()
+	fixture := newCheckFixture(t, checkPseudoVersion)
+	writeCandidateFile(t, fixture.root, "consumer/checks/check_test.go", "package checks\n")
+	const command = "consumer/cmd/report/main.go"
+	writeCandidateFile(t, fixture.root, command, "package main\nfunc main() {}\n")
+	if output, err := fixture.run(t, "", "bash", "scripts/check.sh", "build"); err != nil {
+		t.Fatalf("build mixed module: %v\n%s", err, output)
+	}
+	writeCandidateFile(t, fixture.root, command, "package main\nfunc main() { missing() }\n")
+	if output, err := fixture.run(t, "", "bash", "scripts/check.sh", "build"); err == nil || !strings.Contains(output, "undefined: missing") {
+		t.Fatalf("build omitted a command package: %v\n%s", err, output)
 	}
 }

@@ -1070,7 +1070,7 @@ func shouldSkipRepositoryDir(relative, name string) bool {
 	if relative == "." {
 		return false
 	}
-	return strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata" || name == "vendor"
+	return strings.HasPrefix(name, ".") || name == "testdata" || name == "vendor"
 }
 
 func repositoryRoot(t *testing.T) string {
