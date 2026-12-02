@@ -26,15 +26,15 @@ func TestErrorTypeAttributeStaysLowCardinality(t *testing.T) {
 		},
 		"invalid request": {
 			err:  fmt.Errorf("provider: %w", coreimage.ErrInvalidRequest),
-			want: errorTypeInvalidRequest,
+			want: "image.invalid_request",
 		},
 		"invalid options": {
 			err:  fmt.Errorf("provider: %w", coreimage.ErrInvalidOptions),
-			want: errorTypeInvalidOptions,
+			want: "image.invalid_options",
 		},
 		"invalid response": {
 			err:  fmt.Errorf("provider: %w", coreimage.ErrInvalidResponse),
-			want: errorTypeInvalidResponse,
+			want: "image.invalid_response",
 		},
 	}
 	for name, testCase := range cases {

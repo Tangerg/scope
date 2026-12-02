@@ -26,15 +26,15 @@ func TestErrorTypeAttributeStaysLowCardinality(t *testing.T) {
 		},
 		"invalid request": {
 			err:  fmt.Errorf("provider: %w", coreembedding.ErrInvalidRequest),
-			want: errorTypeInvalidRequest,
+			want: "embedding.invalid_request",
 		},
 		"invalid options": {
 			err:  fmt.Errorf("provider: %w", coreembedding.ErrInvalidOptions),
-			want: errorTypeInvalidOptions,
+			want: "embedding.invalid_options",
 		},
 		"invalid response": {
 			err:  fmt.Errorf("provider: %w", coreembedding.ErrInvalidResponse),
-			want: errorTypeInvalidResponse,
+			want: "embedding.invalid_response",
 		},
 	}
 	for name, testCase := range cases {
