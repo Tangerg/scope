@@ -19,14 +19,11 @@ type Stream struct {
 func NewStream(source io.Reader) *Stream { return &Stream{source: source} }
 
 func (s *Stream) Read(ctx context.Context, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	if err := document.SourceName(name).Validate(); err != nil {
+	if err := admitRead(ctx, name); err != nil {
 		return nil, nil, err
 	}
 	if !s.admitted.CompareAndSwap(false, true) {
 		return nil, nil, etl.ErrSourceConsumed
 	}
-	return Read(ctx, s.source, budget, name)
+	return readSnapshot(ctx, s.source, budget, name)
 }

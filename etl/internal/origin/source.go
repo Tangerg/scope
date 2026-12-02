@@ -11,21 +11,26 @@ import (
 )
 
 func Read(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
+	if err := admitRead(ctx, name); err != nil {
+		return nil, nil, err
+	}
+	return readSnapshot(ctx, r, budget, name)
+}
+
+func admitRead(ctx context.Context, name string) error {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return err
 	}
-	if err := document.SourceName(name).Validate(); err != nil {
-		return nil, nil, err
-	}
+	return document.SourceName(name).Validate()
+}
+
+func readSnapshot(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
 	raw, err := budget.ReadAll(ctx, r)
 	if err != nil {
 		return nil, nil, err
 	}
 	p := document.NewProvenance(name, raw)
-	if err = p.Validate(); err != nil {
-		return nil, nil, err
-	}
-	if err = ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	return raw, p, nil
