@@ -12,10 +12,7 @@ import (
 
 func TestAgentVocabularyNamesOneConcept(t *testing.T) {
 	t.Parallel()
-	forEachGoFile(t, func(path string, fset *token.FileSet, file *ast.File) {
-		if !strings.HasPrefix(filepath.ToSlash(path), "agent/") {
-			return
-		}
+	walkGoFiles(t, filepath.Join(repositoryRoot(t), "agent"), false, func(_ string, fset *token.FileSet, file *ast.File) {
 		check := func(position token.Pos, text string) {
 			text = strings.ToLower(text)
 			for _, retired := range []string{"deployment", "engine"} {
@@ -45,9 +42,8 @@ func TestAgentVocabularyNamesOneConcept(t *testing.T) {
 func TestAgentKernelOwnsItsAtomicContracts(t *testing.T) {
 	t.Parallel()
 	var storeMethods, messageImplementations []string
-	forEachGoFile(t, func(path string, fset *token.FileSet, file *ast.File) {
-		path = filepath.ToSlash(path)
-		if filepath.Dir(path) != "agent/run" || strings.HasSuffix(path, "_test.go") {
+	walkProductionGoFiles(t, filepath.Join(repositoryRoot(t), "agent", "run"), func(path string, fset *token.FileSet, file *ast.File) {
+		if filepath.Dir(path) != "." {
 			return
 		}
 		for _, declaration := range file.Decls {
@@ -126,29 +122,31 @@ func assertRuntimeRootRouting(t *testing.T, fset *token.FileSet, declaration *as
 
 func TestAgentProgramsHaveOneConstructionBoundary(t *testing.T) {
 	t.Parallel()
+	// NewDispatcher is legal outside strategy packages, which are known only
+	// once every Compile entry point has been seen.
 	strategyPackages := make(map[string]bool)
-	forEachGoFile(t, func(path string, _ *token.FileSet, file *ast.File) {
-		path = filepath.ToSlash(path)
-		if !strings.HasPrefix(path, "agent/") || strings.HasSuffix(path, "_test.go") {
-			return
-		}
-		for _, declaration := range file.Decls {
-			function, ok := declaration.(*ast.FuncDecl)
-			if ok && function.Recv == nil && function.Name.Name == "Compile" {
-				strategyPackages[filepath.Dir(path)] = true
-			}
-		}
-	})
-	forEachGoFile(t, func(path string, fset *token.FileSet, file *ast.File) {
-		path = filepath.ToSlash(path)
-		if !strings.HasPrefix(path, "agent/") || strings.HasSuffix(path, "_test.go") {
-			return
-		}
+	var dispatcherConstructors []struct {
+		pkg      string
+		position token.Position
+	}
+	walkProductionGoFiles(t, filepath.Join(repositoryRoot(t), "agent"), func(path string, fset *token.FileSet, file *ast.File) {
+		pkg := filepath.Dir(path)
 		for _, declaration := range file.Decls {
 			switch declaration := declaration.(type) {
 			case *ast.FuncDecl:
-				if declaration.Recv == nil && (declaration.Name.Name == "NewDefinition" || declaration.Name.Name == "NewDispatcher" && strategyPackages[filepath.Dir(path)]) {
+				if declaration.Recv != nil {
+					continue
+				}
+				switch declaration.Name.Name {
+				case "Compile":
+					strategyPackages[pkg] = true
+				case "NewDefinition":
 					t.Errorf("%s: strategy programs must use their Compile entry point", fset.Position(declaration.Pos()))
+				case "NewDispatcher":
+					dispatcherConstructors = append(dispatcherConstructors, struct {
+						pkg      string
+						position token.Position
+					}{pkg, fset.Position(declaration.Pos())})
 				}
 			case *ast.GenDecl:
 				if declaration.Tok != token.TYPE {
@@ -179,6 +177,11 @@ func TestAgentProgramsHaveOneConstructionBoundary(t *testing.T) {
 			}
 		}
 	})
+	for _, constructor := range dispatcherConstructors {
+		if strategyPackages[constructor.pkg] {
+			t.Errorf("%s: strategy programs must use their Compile entry point", constructor.position)
+		}
+	}
 }
 
 func TestAgentKernelDependencyDirection(t *testing.T) {
