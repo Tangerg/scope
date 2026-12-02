@@ -353,11 +353,11 @@ exec "$SCRIPT_REAL_GIT" "$@"
 func TestReleaseClearsDevelopmentGateSelectors(t *testing.T) {
 	t.Parallel()
 	fixture := newReleasePublicationFixture(t, "new", "")
-	fixture.env = append(fixture.env, "MODULE=core", "FAST=1", "GOFLAGS=-run=^$ -skip=.")
+	fixture.env = append(fixture.env, "MODULE=core", "FAST=1", "CHECK_SCOPE=module", "GOFLAGS=-run=^$ -skip=.")
 	fixture.write(t, "scripts/check.sh", `#!/usr/bin/env bash
 echo repository-gates >> "$SCRIPT_CALLS"
-if [[ -n "${MODULE+x}${FAST+x}" ]]; then
-  printf 'release-gates-inherited-selectors MODULE=%s FAST=%s\n' "${MODULE-}" "${FAST-}" >&2
+if [[ -n "${MODULE+x}${FAST+x}${CHECK_SCOPE+x}" ]]; then
+  printf 'release-gates-inherited-selectors MODULE=%s FAST=%s CHECK_SCOPE=%s\n' "${MODULE-}" "${FAST-}" "${CHECK_SCOPE-}" >&2
   exit 23
 fi
 if [[ "${GOFLAGS-unset}" != "" ]]; then

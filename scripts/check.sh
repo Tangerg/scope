@@ -10,7 +10,14 @@
 #   scripts/check.sh candidate             # check current sources as independent modules
 #   FAST=1 scripts/check.sh                # skip govulncheck (slowest)
 #   MODULE=core scripts/check.sh           # Core module only
-#   MODULE=models/google scripts/check.sh  # nested workspace module only
+#   MODULE="core agent" scripts/check.sh   # several workspace modules
+#   CHECK_SCOPE=module scripts/check.sh    # default module checks only
+#   CHECK_SCOPE=workspace scripts/check.sh # default workspace checks only
+#
+# The default set has two scopes. Module checks run once per selected module;
+# workspace checks prepare the whole workspace once for every selected module.
+# CI runs each scope in its own job, so the candidate workspace is prepared
+# once per run rather than once per module.
 #
 # Required tools:
 #   go             — the version in go.work
@@ -33,24 +40,35 @@ if [[ ${#MODULES[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# Override module list via env (single module spot-check).
+# MODULE selects workspace modules, separated by whitespace.
 if [[ -n "${MODULE:-}" ]]; then
-  known=0
-  for workspace_module in "${MODULES[@]}"; do
-    if [[ "$workspace_module" == "$MODULE" ]]; then
-      known=1
-      break
+  selected=()
+  for requested in $MODULE; do
+    known=0
+    for workspace_module in "${MODULES[@]}"; do
+      if [[ "$workspace_module" == "$requested" ]]; then
+        known=1
+        break
+      fi
+    done
+    if [[ $known -eq 0 ]]; then
+      echo "unknown workspace module: $requested" >&2
+      exit 2
     fi
+    selected+=("$requested")
   done
-  if [[ $known -eq 0 ]]; then
-    echo "unknown workspace module: $MODULE" >&2
-    exit 2
-  fi
-  MODULES=("$MODULE")
+  MODULES=("${selected[@]}")
 fi
 
+MODULE_DEFAULTS=(build vet test race integration-compile bench tidy isolate lint coverage vuln)
+WORKSPACE_DEFAULTS=(candidate)
 if [[ $# -eq 0 ]]; then
-  CHECKS=(build vet test race integration-compile bench tidy isolate candidate lint coverage vuln)
+  case "${CHECK_SCOPE:-}" in
+    "") CHECKS=("${WORKSPACE_DEFAULTS[@]}" "${MODULE_DEFAULTS[@]}") ;;
+    module) CHECKS=("${MODULE_DEFAULTS[@]}") ;;
+    workspace) CHECKS=("${WORKSPACE_DEFAULTS[@]}") ;;
+    *) echo "unknown CHECK_SCOPE: $CHECK_SCOPE" >&2; exit 2 ;;
+  esac
 else
   CHECKS=("$@")
 fi

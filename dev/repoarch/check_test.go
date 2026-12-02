@@ -40,10 +40,13 @@ func TestCheckSelectionRunsRequiredCommands(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		fast  string
+		scope string
 		args  []string
 		calls []string
 	}{
 		{name: "default", fast: "0", calls: defaultCalls},
+		{name: "module scope", fast: "0", scope: "module", calls: defaultCalls[1:]},
+		{name: "workspace scope", fast: "0", scope: "workspace", calls: defaultCalls[:1]},
 		{
 			name: "subset", fast: "0", args: []string{"isolate", "race"},
 			calls: []string{
@@ -82,7 +85,7 @@ printf '%s:go %s\n' "${GOWORK:-workspace}" "$*" >> "$CHECK_CALLS"
 			fixture := checkFixture{
 				root: root,
 				env: append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-					"GOWORK=", "MODULE=", "FAST="+test.fast, "CHECK_CALLS="+callsPath),
+					"GOWORK=", "MODULE=", "FAST="+test.fast, "CHECK_SCOPE="+test.scope, "CHECK_CALLS="+callsPath),
 			}
 			args := append([]string{"bash", "scripts/check.sh"}, test.args...)
 			if output, err := fixture.run(t, "", args...); err != nil {
@@ -174,7 +177,7 @@ if [[ "$SCRIPT_COVERAGE_FAILURE" == 1 ]]; then echo coverage-budget-failed >&2; 
 
 func TestCandidateSelectionRunsOnceAndPreservesFailure(t *testing.T) {
 	t.Parallel()
-	for _, selected := range []string{"", "second"} {
+	for _, selected := range []string{"", "second", "first second"} {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("module=%s/fail=%t", selected, fail), func(t *testing.T) {
 				fixture := newScriptFailureFixture(t, "check.sh")

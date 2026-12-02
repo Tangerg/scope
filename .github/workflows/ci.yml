@@ -29,6 +29,7 @@ jobs:
       - name: Process, filesystem, and shell contracts
         env:
           MODULE: tools
+          CHECK_SCOPE: module
         run: scripts/check.sh
       - name: Darwin completed process-group cancellation
         working-directory: tools
@@ -114,4 +115,28 @@ jobs:
       - name: Checks
         env:
           MODULE: ${{ matrix.module }}
+          CHECK_SCOPE: module
         run: scripts/check.sh
+
+  # Workspace checks prepare the unpublished candidate graph once and test
+  # every module the matrix checks as its consumer.
+  workspace:
+    needs: discover
+    if: needs.discover.outputs.modules != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: |
+            go.work.sum
+            **/go.sum
+
+      - name: Checks
+        env:
+          SELECTED: ${{ needs.discover.outputs.modules }}
+          CHECK_SCOPE: workspace
+        run: MODULE="$(jq -r '.[]' <<< "$SELECTED")" scripts/check.sh

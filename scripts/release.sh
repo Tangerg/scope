@@ -217,7 +217,7 @@ remote_tag_commit() {
 release_env() {
   # Empty GOFLAGS alone reactivates defaults saved with go env -w. Release
   # gates own their complete build/test scope, including the Go environment file.
-  env -u MODULE -u FAST \
+  env -u MODULE -u FAST -u CHECK_SCOPE \
     GOENV=off \
     GOFLAGS= \
     GOWORK="$release_root/go.work" \
