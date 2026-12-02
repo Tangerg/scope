@@ -254,7 +254,7 @@ func observe[I, O, H any](ctx context.Context, b *binding[I, O], h *run.Handle[H
 	if err != nil || head.Root != h.ID() {
 		return nil, errUnavailable
 	}
-	if out, err := b.project(head, auth); out != nil || err != nil {
+	if out, err := b.outcome(head, auth); out != nil || err != nil {
 		return out, err
 	}
 	for entry, err := range h.Observe(ctx, head.Head) {
@@ -268,7 +268,7 @@ func observe[I, O, H any](ctx context.Context, b *binding[I, O], h *run.Handle[H
 		if err != nil {
 			return nil, errUnavailable
 		}
-		if out, err := b.project(head, auth); out != nil || err != nil {
+		if out, err := b.outcome(head, auth); out != nil || err != nil {
 			return out, err
 		}
 	}
@@ -280,14 +280,18 @@ func (b *binding[I, O]) viewOnly(ctx context.Context, id run.StartID, auth []byt
 	if err != nil {
 		return nil, errUnavailable
 	}
-	out, err := b.project(head, auth)
+	out, err := b.outcome(head, auth)
 	if out == nil && err == nil {
 		return nil, errUnavailable
 	}
 	return out, err
 }
 
-func (b *binding[I, O]) project(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {
+// outcome projects what head can tell the client: the run's final result or
+// its first pending question. A run still working without a question has no
+// outcome yet, reported as nil, nil; observe waits for one and viewOnly treats
+// it as unavailable.
+func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {
 	root, ok := head.Process(head.Root)
 	if !ok || root.Program != b.cfg.Program.ProgramRef() {
 		return nil, errContinuation
