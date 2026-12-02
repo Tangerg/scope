@@ -133,7 +133,11 @@ type report struct {
 func run(ctx context.Context) (report, error) {
 	var result report
 	model := embedding.ModelFunc(result.calls.encode)
-	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "offline/keyword-v1", Documents: embeddingclient.Config{Model: model, Options: embedding.Options{Model: documentEmbeddingModel}}, Queries: embeddingclient.Config{Model: model, Options: embedding.Options{Model: queryEmbeddingModel}}})
+	encoder, err := vector.NewEncoder(vector.EncoderConfig{
+		Space:     "offline/keyword-v1",
+		Documents: embeddingclient.Config{Model: model, Options: embedding.Options{Model: documentEmbeddingModel}},
+		Queries:   embeddingclient.Config{Model: model, Options: embedding.Options{Model: queryEmbeddingModel}},
+	})
 	if err != nil {
 		return result, err
 	}
