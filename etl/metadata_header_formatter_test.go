@@ -51,17 +51,17 @@ func TestMetadataHeaderFormatterExcludesConfiguredKeys(t *testing.T) {
 func TestMetadataHeaderFormatterPreservesTypedMetadataBoundary(t *testing.T) {
 	doc, _ := document.NewDocument("body", nil)
 	doc.Metadata = metadata.Map{
-		"null":   []byte("null"),
+		"null":   []byte(" null "),
 		"number": []byte("9007199254740993"),
-		"object": []byte(`{ "nested": true }`),
-		"string": []byte(`"plain"`),
+		"object": []byte(`{ "escaped": "\u0061", "number": 1.00e+4 }`),
+		"string": []byte(` "\u0061\/b" `),
 	}
 
 	formatted, err := etl.NewMetadataHeaderFormatter(etl.MetadataHeaderFormatterConfig{}).Format(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "null: \nnumber: 9007199254740993\nobject: {\"nested\":true}\nstring: plain\n\nbody"
+	want := "null: \nnumber: 9007199254740993\nobject: " + `{"escaped":"\u0061","number":1.00e+4}` + "\nstring: a/b\n\nbody"
 	if formatted != want {
 		t.Fatalf("Format = %q, want %q", formatted, want)
 	}

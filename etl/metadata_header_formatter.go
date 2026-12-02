@@ -1,10 +1,11 @@
 package etl
 
 import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/samber/lo"
 
@@ -49,19 +50,38 @@ func (m MetadataHeaderFormatter) Format(doc *document.Document) (string, error) 
 	if doc.Media != nil {
 		return "", document.ErrUnsupportedMedia
 	}
-	entries := make([]string, 0, len(doc.Metadata))
+	var header []byte
 	for _, key := range slices.Sorted(maps.Keys(doc.Metadata)) {
 		if _, excluded := m.excludedMetadata[key]; excluded {
 			continue
 		}
-		value, err := metadataValue(doc.Metadata[key]).text()
+		header = append(header, key...)
+		header = append(header, ':', ' ')
+		var err error
+		header, err = appendMetadataText(header, jsontext.Value(doc.Metadata[key]))
 		if err != nil {
 			return "", fmt.Errorf("etl: format metadata %q: %w", key, err)
 		}
-		entries = append(entries, key+": "+value)
+		header = append(header, '\n')
 	}
-	if len(entries) == 0 {
+	if len(header) == 0 {
 		return doc.Text, nil
 	}
-	return strings.Join(entries, "\n") + "\n\n" + doc.Text, nil
+	return string(header) + "\n" + doc.Text, nil
+}
+
+// Strings render as text. Nested JSON retains the document's string and number spellings.
+func appendMetadataText(dst []byte, value jsontext.Value) ([]byte, error) {
+	switch value.Kind() {
+	case jsontext.KindNull:
+		return dst, nil
+	case jsontext.KindString:
+		var text string
+		if err := jsonv2.Unmarshal(value, &text); err != nil {
+			return nil, err
+		}
+		return append(dst, text...), nil
+	default:
+		return jsontext.AppendFormat(dst, value, jsontext.PreserveRawStrings(true))
+	}
 }
