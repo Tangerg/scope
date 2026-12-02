@@ -119,12 +119,9 @@ type job struct {
 	Language        string    `json:"language"`
 }
 
-func (j *job) validateIdentity(expected string) error {
+func (j *job) validateIdentity() error {
 	if j.ID == "" {
 		return fmt.Errorf("%w: revai: job requires id", transcription.ErrInvalidResponse)
-	}
-	if expected != "" && j.ID != expected {
-		return fmt.Errorf("%w: revai: polled job id %q differs from submitted id %q", transcription.ErrInvalidResponse, j.ID, expected)
 	}
 	return nil
 }
@@ -143,7 +140,7 @@ func (a *api) submitURL(ctx context.Context, opts jobOptions) (*job, error) {
 	if !resp.IsSuccess() {
 		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	if err := out.validateIdentity(""); err != nil {
+	if err := out.validateIdentity(); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -171,7 +168,7 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jo
 	if !resp.IsSuccess() {
 		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	if err := out.validateIdentity(""); err != nil {
+	if err := out.validateIdentity(); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -186,7 +183,7 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	if !resp.IsSuccess() {
 		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	if err := out.validateIdentity(id); err != nil {
+	if err := out.validateIdentity(); err != nil {
 		return nil, err
 	}
 	return &out, nil

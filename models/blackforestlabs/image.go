@@ -249,9 +249,6 @@ func (i *ImageModel) pollUntilDone(ctx context.Context, submitted *asyncResponse
 		if err != nil {
 			return nil, false, err
 		}
-		if resp.ID != submitted.ID {
-			return nil, false, fmt.Errorf("%w: blackforestlabs: polled task id %q differs from submitted id %q", image.ErrInvalidResponse, resp.ID, submitted.ID)
-		}
 		switch resp.Status {
 		case pollStatusReady, pollStatusError, pollStatusFailed, pollStatusContentModerated, pollStatusRequestModerated:
 			return resp, true, nil

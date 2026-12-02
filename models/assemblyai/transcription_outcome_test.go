@@ -27,7 +27,6 @@ func TestTranscriptionOutcomeEvidence(t *testing.T) {
 			kind invocation.FailureKind
 		}{
 			{name: "known failure", body: `{"id":"job-1","status":"error","error":"cannot transcribe"}`, kind: invocation.FailureFailed},
-			{name: "different job failed", body: `{"id":"other","status":"error","error":"cannot transcribe"}`, kind: invocation.FailureUnknown},
 			{name: "unknown status", body: `{"id":"job-1","status":"new_status"}`, kind: invocation.FailureUnknown},
 			{name: "canceled poll", cancel: true, kind: invocation.FailureUnknown},
 			{name: "nested operation did not execute", pollError: nestedFailure, kind: invocation.FailureUnknown},

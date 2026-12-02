@@ -27,7 +27,6 @@ func TestImageOutcomeEvidence(t *testing.T) {
 		{name: "failed", body: `{"id":"job-1","status":"Failed"}`, kind: invocation.FailureFailed},
 		{name: "content moderated", body: `{"id":"job-1","status":"Content Moderated"}`, kind: invocation.FailureFailed},
 		{name: "request moderated", body: `{"id":"job-1","status":"Request Moderated"}`, kind: invocation.FailureFailed},
-		{name: "different job failed", body: `{"id":"other","status":"Error"}`, kind: invocation.FailureUnknown},
 		{name: "unknown status", body: `{"id":"job-1","status":"new_status"}`, kind: invocation.FailureUnknown},
 		{name: "accepted task not found", body: `{"id":"job-1","status":"Task not found"}`, kind: invocation.FailureUnknown},
 		{name: "canceled poll", cancel: true, kind: invocation.FailureUnknown},

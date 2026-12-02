@@ -66,7 +66,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 
 func (a *api) createGeneration(ctx context.Context, params lumaagents.GenerationNewParams) (*lumaagents.Generation, error) {
 	generation, err := a.client.Generations.New(ctx, params)
-	return admitGeneration(generation, "", err)
+	return admitGeneration(generation, err)
 }
 
 func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
@@ -74,10 +74,10 @@ func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagen
 		return nil, errors.New("luma: generation ID is required")
 	}
 	generation, err := a.client.Generations.Get(ctx, httpclient.PathSegment(generationID))
-	return admitGeneration(generation, generationID, err)
+	return admitGeneration(generation, err)
 }
 
-func admitGeneration(generation *lumaagents.Generation, expectedID string, err error) (*lumaagents.Generation, error) {
+func admitGeneration(generation *lumaagents.Generation, err error) (*lumaagents.Generation, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +86,6 @@ func admitGeneration(generation *lumaagents.Generation, expectedID string, err e
 	}
 	if generation.ID == "" {
 		return nil, fmt.Errorf("%w: luma: generation response requires id", image.ErrInvalidResponse)
-	}
-	if expectedID != "" && generation.ID != expectedID {
-		return nil, fmt.Errorf("%w: luma: polled generation id %q differs from submitted id %q", image.ErrInvalidResponse, generation.ID, expectedID)
 	}
 	return generation, nil
 }

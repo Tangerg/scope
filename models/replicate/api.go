@@ -81,9 +81,6 @@ func (p predictionRunner) poll(ctx context.Context, submitted *predictionRespons
 		if err != nil {
 			return nil, false, err
 		}
-		if response.ID != submitted.ID {
-			return nil, false, fmt.Errorf("%w: replicate: polled prediction id %q differs from submitted id %q", p.invalidResponse, response.ID, submitted.ID)
-		}
 		terminal, err := predictionTerminal(response)
 		return response, terminal, err
 	})

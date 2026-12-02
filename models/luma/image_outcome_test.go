@@ -24,7 +24,6 @@ func TestImageOutcomeEvidence(t *testing.T) {
 		kind            invocation.FailureKind
 	}{
 		{name: "known failure", body: `{"id":"job-1","state":"failed","failure_code":"generation_failed","failure_reason":"cannot generate"}`, kind: invocation.FailureFailed},
-		{name: "different job failed", body: `{"id":"other","state":"failed"}`, kind: invocation.FailureUnknown},
 		{name: "unknown status", body: `{"id":"job-1","state":"new_status"}`, kind: invocation.FailureUnknown},
 		{name: "canceled poll", cancel: true, kind: invocation.FailureUnknown},
 		{name: "poll HTTP failure", httpFailure: true, kind: invocation.FailureUnknown},
