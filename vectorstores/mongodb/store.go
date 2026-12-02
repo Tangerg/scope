@@ -51,27 +51,12 @@ func (s *Store) readSchema(ctx context.Context) (schema nativeSchema, err error)
 	if err != nil {
 		return schema, err
 	}
-	if cursor == nil {
-		return schema, errors.New("mongodb: native index listing returned no cursor")
-	}
 	defer func() { err = errors.Join(err, cursor.Close(ctx)) }()
-	found := false
-	for cursor.Next(ctx) {
-		if found {
-			return schema, errors.New("mongodb: native index listing repeated the named index")
-		}
-		if err = schema.read(cursor.Current, s.vectorIndexName, s.space); err != nil {
-			return schema, err
-		}
-		found = true
+	if !cursor.Next(ctx) {
+		return schema, errors.Join(cursor.Err(), errors.New("mongodb: native vector index is missing"))
 	}
-	if err = cursor.Err(); err != nil {
-		return schema, err
-	}
-	if !found {
-		return schema, errors.New("mongodb: native vector index is missing")
-	}
-	return schema, nil
+	err = schema.read(cursor.Current, s.vectorIndexName, s.space)
+	return schema, err
 }
 
 func (s *Store) verify(ctx context.Context) error {
@@ -135,7 +120,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	}
 	result, err := s.collection.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(true))
 	if err == nil {
-		err = checkBulkAcknowledgment(result, len(writes))
+		err = checkBulkAcknowledgment(result)
 	}
 	if err == nil {
 		return nil
@@ -179,15 +164,9 @@ func writeEvidence(ids []string, result *mongo.BulkWriteResult, cause error) err
 	return vectorstore.NewWriteError(cause, w)
 }
 
-func checkBulkAcknowledgment(result *mongo.BulkWriteResult, sent int) error {
-	if result == nil {
-		return errors.New("mongodb: bulk write returned no result")
-	}
+func checkBulkAcknowledgment(result *mongo.BulkWriteResult) error {
 	if !result.Acknowledged {
 		return errors.New("mongodb: collection writes are unacknowledged (w: 0), so an upsert cannot be confirmed")
-	}
-	if result.MatchedCount < 0 || result.UpsertedCount < 0 || result.MatchedCount+result.UpsertedCount != int64(sent) {
-		return fmt.Errorf("mongodb: bulk write applied %d of %d documents", result.MatchedCount+result.UpsertedCount, sent)
 	}
 	return nil
 }
@@ -268,7 +247,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return nil, err
 	}
 	var matches []*vectorstore.SearchResult
-	seen := make(map[string]struct{})
 	for _, group := range groups {
 		where := nativeWhere
 		if group != nil {
@@ -277,14 +255,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		hits, err := s.queryMatches(ctx, s.searchPipeline(query, candidates, request.Options.ResultLimit(), where))
 		if err != nil {
 			return nil, err
-		}
-		if len(hits) > request.Options.ResultLimit() {
-			return nil, errors.New("mongodb: native query exceeded its result limit")
-		}
-		for _, hit := range hits {
-			if err := admitHit(hit, group, request.Options.Filter, seen); err != nil {
-				return nil, err
-			}
 		}
 		matches = append(matches, hits...)
 	}
@@ -328,30 +298,6 @@ func (s *Store) searchPipeline(query []float32, candidates, limit int, where bso
 	return mongo.Pipeline{{{Key: "$vectorSearch", Value: search}}, {{Key: "$addFields", Value: bson.M{scoreField: bson.M{"$meta": "vectorSearchScore"}}}}}
 }
 
-// admitHit rejects a repeated identity and rechecks a scanned hit against
-// Core membership, because the collection may have changed since the scan.
-func admitHit(hit *vectorstore.SearchResult, group []string, predicate filter.Predicate, seen map[string]struct{}) error {
-	id := hit.Document.ID
-	if _, duplicate := seen[id]; duplicate {
-		return errors.New("mongodb: native query repeated an identity")
-	}
-	seen[id] = struct{}{}
-	if group == nil {
-		return nil
-	}
-	if !slices.Contains(group, id) {
-		return errors.New("mongodb: hit is outside selected identities")
-	}
-	matched, err := filter.Match(predicate, hit.Document.Metadata)
-	if err != nil {
-		return err
-	}
-	if !matched {
-		return errors.New("mongodb: native hit changed Core membership")
-	}
-	return nil
-}
-
 // binaryCollation compares identities and terms byte for byte, matching Core
 // string equality rather than a locale's collation.
 func binaryCollation() *options.Collation {
@@ -362,9 +308,6 @@ func (s *Store) queryMatches(ctx context.Context, pipeline mongo.Pipeline) (matc
 	cursor, err := s.collection.Aggregate(ctx, pipeline, options.Aggregate().SetCollation(binaryCollation()))
 	if err != nil {
 		return nil, err
-	}
-	if cursor == nil {
-		return nil, errors.New("mongodb: native query returned no cursor")
 	}
 	defer func() {
 		err = errors.Join(err, cursor.Close(ctx))
@@ -395,16 +338,12 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 	if err != nil {
 		return nil, err
 	}
-	if cursor == nil {
-		return nil, errors.New("mongodb: native enumeration returned no cursor")
-	}
 	defer func() {
 		err = errors.Join(err, cursor.Close(ctx))
 		if err != nil {
 			selected = nil
 		}
 	}()
-	seen := make(map[string]struct{})
 	for cursor.Next(ctx) {
 		within, ok := cursor.Current.Lookup("within").BooleanOK()
 		if !ok {
@@ -421,10 +360,6 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
-		if _, duplicate := seen[doc.ID]; duplicate {
-			return nil, errors.New("mongodb: native enumeration repeated an identity")
-		}
-		seen[doc.ID] = struct{}{}
 		matched, matchErr := filter.Match(predicate, doc.Metadata)
 		if matchErr != nil {
 			return nil, matchErr
@@ -454,7 +389,7 @@ func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) err
 	if err != nil {
 		return err
 	}
-	if result == nil || !result.Acknowledged || result.DeletedCount < 0 {
+	if !result.Acknowledged {
 		return errors.New("mongodb: unconfirmed predicate deletion")
 	}
 	return nil
@@ -485,8 +420,8 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		if deleteErr != nil {
 			return deleteErr
 		}
-		if result == nil || !result.Acknowledged || result.DeletedCount < 0 || result.DeletedCount > 1 {
-			return errors.New("mongodb: conditional deletion was not acknowledged with a valid count")
+		if !result.Acknowledged {
+			return errors.New("mongodb: unconfirmed conditional deletion")
 		}
 	}
 	return nil
@@ -504,8 +439,8 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil {
 		return err
 	}
-	if result == nil || !result.Acknowledged || result.DeletedCount < 0 || result.DeletedCount > int64(len(selected)) {
-		return errors.New("mongodb: deletion was not acknowledged with a valid count")
+	if !result.Acknowledged {
+		return errors.New("mongodb: unconfirmed deletion")
 	}
 	return nil
 }

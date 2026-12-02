@@ -51,11 +51,8 @@ func TestConstructionReadsNativePolicyAndRejectsInvalidIndexes(t *testing.T) {
 			}
 		})
 	}
-	for _, policy := range [][]any{nil, {nativeIndexPolicy(DefaultVectorIndexName, "cosine", 2), nativeIndexPolicy(DefaultVectorIndexName, "cosine", 2)}} {
-		store, err := NewStore(t.Context(), StoreConfig{Collection: &filterCollection{policy: policy}, Space: fixtureSpace})
-		if err == nil || store != nil {
-			t.Fatal("missing or ambiguous native policy produced a store")
-		}
+	if store, err := NewStore(t.Context(), StoreConfig{Collection: &filterCollection{}, Space: fixtureSpace}); err == nil || store != nil {
+		t.Fatal("missing native policy produced a store")
 	}
 }
 

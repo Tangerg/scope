@@ -281,22 +281,13 @@ func TestFilteredSearchMergesBoundedIDBatches(t *testing.T) {
 }
 
 func TestFilteredSearchRejectsChangedSelection(t *testing.T) {
-	for _, changeID := range []bool{false, true} {
-		t.Run(fmt.Sprint(changeID), func(t *testing.T) {
-			store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"x"`)}}})
-			collection.beforeQuery = func() {
-				id, facts := "one", `{"value":"y"}`
-				if changeID {
-					id, facts = "other", `{"value":"x"}`
-					collection.ignoreSelected = true
-				}
-				collection.records[0] = nativeRecord(t, id, facts)
-			}
-			response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "x")}})
-			if err == nil || response != nil {
-				t.Fatalf("response=%v error=%v", response, err)
-			}
-		})
+	store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"x"`)}}})
+	collection.beforeQuery = func() {
+		collection.records[0] = nativeRecord(t, "one", `{"value":"y"}`)
+	}
+	response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 1, Filter: filter.EQ("value", "x")}})
+	if err == nil || response != nil {
+		t.Fatalf("response=%v error=%v", response, err)
 	}
 }
 

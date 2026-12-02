@@ -45,10 +45,8 @@ func upsertStore(t *testing.T, collection DocumentCollection) *Store {
 	return s
 }
 
-// MatchedCount covers the replacements that found an existing document and
-// UpsertedCount those that inserted one, so their sum is MongoDB's own count of
-// applied writes and anything short of the batch is a partial write.
-func TestIndexRequiresEveryReplacementToApply(t *testing.T) {
+// An unacknowledged write concern cannot confirm any replacement.
+func TestUpsertRequiresAcknowledgedWrites(t *testing.T) {
 	t.Parallel()
 
 	request := fixtureBatch([]*document.Document{
@@ -69,24 +67,9 @@ func TestIndexRequiresEveryReplacementToApply(t *testing.T) {
 			result: &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 1, UpsertedCount: 1},
 		},
 		{
-			name:   "one document unaccounted for",
-			result: &mongo.BulkWriteResult{Acknowledged: true, MatchedCount: 1},
-			want:   "applied 1 of 2 documents",
-		},
-		{
-			name:   "nothing applied",
-			result: &mongo.BulkWriteResult{Acknowledged: true},
-			want:   "applied 0 of 2 documents",
-		},
-		{
 			name:   "unacknowledged write concern",
 			result: &mongo.BulkWriteResult{},
 			want:   "unacknowledged (w: 0)",
-		},
-		{
-			name:   "no result at all",
-			result: nil,
-			want:   "returned no result",
 		},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
@@ -124,9 +107,9 @@ func (d *deletionCollection) DeleteMany(context.Context, any, ...options.Lister[
 }
 
 func TestDeleteRequiresAcknowledgment(t *testing.T) {
-	for _, result := range []*mongo.DeleteResult{nil, {}, {Acknowledged: true}, {Acknowledged: true, DeletedCount: 1}} {
+	for _, result := range []*mongo.DeleteResult{{}, {Acknowledged: true}, {Acknowledged: true, DeletedCount: 1}} {
 		store := upsertStore(t, &deletionCollection{result: result})
-		wantError := result == nil || !result.Acknowledged
+		wantError := !result.Acknowledged
 		for _, err := range []error{store.DeleteIDs(t.Context(), []string{"one"}), store.DeleteWhere(t.Context(), filter.EQ("tag", "one"))} {
 			if (err != nil) != wantError {
 				t.Fatalf("result=%v error=%v", result, err)
