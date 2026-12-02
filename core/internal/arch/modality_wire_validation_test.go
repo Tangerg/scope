@@ -2,17 +2,22 @@ package arch
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
-func TestModalityWireValuesValidateAtJSONBoundary(t *testing.T) {
+// Every modality wire value owns its JSON methods, so encoding and decoding
+// pass through its validation; each package's encoding tests prove the
+// rejections. A modality in modalitySPIs without rows here fails.
+func TestModalityWireValuesOwnTheirJSONCodec(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -59,6 +64,24 @@ func TestModalityWireValuesValidateAtJSONBoundary(t *testing.T) {
 		{"moderation.Output", moderation.Output{}, new(moderation.Output)},
 		{"moderation.ResponseMetadata", moderation.ResponseMetadata{}, new(moderation.ResponseMetadata)},
 		{"moderation.Response", moderation.Response{}, new(moderation.Response)},
+
+		{"rerank.Options", rerank.Options{}, new(rerank.Options)},
+		{"rerank.Request", rerank.Request{}, new(rerank.Request)},
+		{"rerank.Result", rerank.Result{}, new(rerank.Result)},
+		{"rerank.Usage", rerank.Usage{}, new(rerank.Usage)},
+		{"rerank.ResponseMetadata", rerank.ResponseMetadata{}, new(rerank.ResponseMetadata)},
+		{"rerank.Response", rerank.Response{}, new(rerank.Response)},
+	}
+
+	covered := make(map[string]bool)
+	for _, test := range tests {
+		modality, _, _ := strings.Cut(test.name, ".")
+		covered[modality] = true
+	}
+	for modality := range modalitySPIs {
+		if !covered[modality] {
+			t.Errorf("modality %s has no wire values in this table", modality)
+		}
 	}
 
 	for _, test := range tests {
