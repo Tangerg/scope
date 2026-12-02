@@ -323,10 +323,7 @@ func (r *Repository) OpenResource(ctx context.Context, name, resource string) (f
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	if err := ValidateName(name); err != nil {
-		return nil, err
-	}
-	if err := validateResourcePath(resource); err != nil {
+	if err := ValidateResourceRequest(name, resource); err != nil {
 		return nil, err
 	}
 	if _, err := r.Load(ctx, name); err != nil {

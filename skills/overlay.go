@@ -161,10 +161,7 @@ func (o *OverlaySource) Load(ctx context.Context, name string) (*Skill, error) {
 }
 
 func (o *OverlaySource) OpenResource(ctx context.Context, name, resource string) (fs.File, error) {
-	if err := ValidateName(name); err != nil {
-		return nil, err
-	}
-	if err := validateResourcePath(resource); err != nil {
+	if err := ValidateResourceRequest(name, resource); err != nil {
 		return nil, err
 	}
 	operation := fmt.Sprintf("open resource %q/%q", name, resource)
