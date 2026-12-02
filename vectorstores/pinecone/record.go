@@ -125,48 +125,48 @@ func (n nativeSchema) score(raw float64) vectorstore.Score {
 	}
 }
 
-func (n nativeSchema) decode(point *pineconesdk.Vector) (*document.Document, string, error) {
+func (n nativeSchema) decode(point *pineconesdk.Vector) (*document.Document, error) {
 	if point == nil || point.Id == "" || point.Values == nil || point.SparseValues != nil || point.Metadata == nil || len(point.Metadata.Fields) != len(metadataFields) {
-		return nil, "", errors.New("pinecone: native record does not have the dense document shape")
+		return nil, errors.New("pinecone: native record does not have the dense document shape")
 	}
 	if err := n.validateVector(*point.Values); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	content := point.Metadata.Fields[contentField]
 	payload := point.Metadata.Fields[metadataField]
 	if content == nil || payload == nil {
-		return nil, "", errors.New("pinecone: native record is missing content or metadata_json")
+		return nil, errors.New("pinecone: native record is missing content or metadata_json")
 	}
 	text, textOK := content.Kind.(*structpb.Value_StringValue)
 	facts, factsOK := payload.Kind.(*structpb.Value_StringValue)
 	if !textOK || !factsOK {
-		return nil, "", errors.New("pinecone: native content and metadata_json must be strings")
+		return nil, errors.New("pinecone: native content and metadata_json must be strings")
 	}
 	doc := new(document.Document)
 	if err := doc.UnmarshalStoredMetadata([]byte(facts.StringValue)); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	terms, err := keyword.Project(doc.Metadata)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	list := point.Metadata.Fields[termsField].GetListValue()
 	if list == nil || len(list.Values) != len(terms) {
-		return nil, "", errors.New("pinecone: missing or inconsistent metadata terms")
+		return nil, errors.New("pinecone: missing or inconsistent metadata terms")
 	}
 	for i, v := range list.Values {
 		if v.GetStringValue() != terms[i] {
-			return nil, "", errors.New("pinecone: invalid derived metadata term")
+			return nil, errors.New("pinecone: invalid derived metadata term")
 		}
 	}
 	doc.ID, doc.Text = point.Id, text.StringValue
 	if err := validateNativeIdentifier(doc.ID, false); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return doc, facts.StringValue, nil
+	return doc, nil
 }
 
 func encodeRecord(doc *document.Document) (*pineconesdk.Vector, error) {

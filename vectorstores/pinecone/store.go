@@ -174,7 +174,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 func (s *Store) rankHits(hits []*pineconesdk.ScoredVector) ([]scoredDocument, error) {
 	ranked := make([]scoredDocument, 0, len(hits))
 	for _, hit := range hits {
-		doc, _, err := s.schema.decode(hit.Vector)
+		doc, err := s.schema.decode(hit.Vector)
 		if err != nil {
 			return nil, err
 		}

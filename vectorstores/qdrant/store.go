@@ -175,7 +175,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 func (s *Store) rankHits(hits []*qdrantclient.ScoredPoint) ([]scoredDocument, error) {
 	ranked := make([]scoredDocument, 0, len(hits))
 	for _, hit := range hits {
-		doc, _, err := s.schema.decode(hit.Id, hit.Payload, hit.Vectors)
+		doc, err := s.schema.decode(hit.Id, hit.Payload, hit.Vectors)
 		if err != nil {
 			return nil, err
 		}

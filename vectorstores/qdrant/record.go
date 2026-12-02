@@ -79,50 +79,50 @@ func (n nativeSchema) nearness(raw float64) float64 {
 	return raw
 }
 
-func (n nativeSchema) decode(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value, vectors *qdrantclient.VectorsOutput) (*document.Document, string, error) {
+func (n nativeSchema) decode(id *qdrantclient.PointId, payload map[string]*qdrantclient.Value, vectors *qdrantclient.VectorsOutput) (*document.Document, error) {
 	identity, err := formatPointID(id)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if vectors.GetVector().GetDense() == nil {
-		return nil, "", errors.New("qdrant: native record lacks the dense vector")
+		return nil, errors.New("qdrant: native record lacks the dense vector")
 	}
 	if err = n.validateVector(vectors.GetVector().GetDense().Data); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if len(payload) != len(payloadFields) || payload[contentField] == nil || payload[metadataField] == nil {
-		return nil, "", errors.New("qdrant: native record does not have the document payload shape")
+		return nil, errors.New("qdrant: native record does not have the document payload shape")
 	}
 	content, contentOK := payload[contentField].Kind.(*qdrantclient.Value_StringValue)
 	facts, factsOK := payload[metadataField].Kind.(*qdrantclient.Value_StringValue)
 	if !contentOK || !factsOK {
-		return nil, "", errors.New("qdrant: content and metadata_json must be strings")
+		return nil, errors.New("qdrant: content and metadata_json must be strings")
 	}
 	doc := new(document.Document)
 	if err = doc.UnmarshalStoredMetadata([]byte(facts.StringValue)); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	terms, err := keyword.Project(doc.Metadata)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if payload[termsField] == nil || payload[termsField].GetListValue() == nil {
-		return nil, "", errors.New("qdrant: missing derived metadata terms")
+		return nil, errors.New("qdrant: missing derived metadata terms")
 	}
 	if got := payload[termsField].GetListValue().GetValues(); len(got) != len(terms) {
-		return nil, "", errors.New("qdrant: inconsistent derived metadata terms")
+		return nil, errors.New("qdrant: inconsistent derived metadata terms")
 	} else {
 		for i, v := range got {
 			if v.GetStringValue() != terms[i] {
-				return nil, "", errors.New("qdrant: corrupted derived metadata term")
+				return nil, errors.New("qdrant: corrupted derived metadata term")
 			}
 		}
 	}
 	doc.ID, doc.Text = identity, content.StringValue
 	if err = vectorstore.ValidateDocument(doc); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	return doc, facts.StringValue, nil
+	return doc, nil
 }
 
 func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
