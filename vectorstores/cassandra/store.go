@@ -399,9 +399,6 @@ func (s *Store) selectCandidates(meter *vectorstore.ScanMeter, predicate filter.
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
-		if vectorErr := s.validateNativeVector(ctx, record.vector); vectorErr != nil {
-			return nil, vectorErr
-		}
 		match, matchErr := filter.Match(predicate, doc.Metadata)
 		if matchErr != nil {
 			return nil, fmt.Errorf("cassandra: filter document %q: %w", doc.ID, matchErr)

@@ -21,8 +21,9 @@
 // This schema has no vector index. QueryByScan and DeleteMatching require an explicit
 // record, byte and time grant. The scan charges every observed row, including
 // nonmatches, for its ID, content, original metadata JSON and float32 vector.
-// It decodes exact metadata, applies Core filter semantics before scoring and
-// emits no partial top-K. Cassandra has no collection snapshot. Conditional
+// Stored vectors have passed metric admission at write time. The scan decodes
+// exact metadata and applies Core filter semantics before native scoring.
+// It emits no partial top-K. Cassandra has no collection snapshot. Conditional
 // deletion compares the captured columns and cannot delete a replacement.
 // DeleteIDs does not scan, and a missing identity is an idempotent success.
 // The host owns its session and retry policy.

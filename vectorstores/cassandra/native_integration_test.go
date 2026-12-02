@@ -296,29 +296,61 @@ func TestNativeCASPreservesConcurrentReplacement(t *testing.T) {
 	}
 }
 
+func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
+	f := newNativeFixture(t)
+	store := f.store(t, SimilarityCosine)
+	nativeIndex(t, store,
+		&document.Document{ID: "match", Text: "query", Metadata: metadata.Map{"tag": json.RawMessage(`"selected"`)}},
+		&document.Document{ID: "other-a", Text: "far"},
+		&document.Document{ID: "other-b", Text: "query"},
+	)
+	calls := 0
+	f.beforeQuery = func(statement string, _ []any) {
+		if strings.HasPrefix(statement, "SELECT similarity_") {
+			calls++
+		}
+	}
+	predicate := filter.EQ("tag", "selected")
+	request := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: predicate}}
+	response, err := store.QueryByScan(t.Context(), request, fixtureBudget)
+	if err != nil || response == nil || len(response.Results) != 1 || response.First().Document.ID != "match" {
+		t.Fatalf("scan response=%v error=%v", response, err)
+	}
+	if calls != 2 {
+		t.Errorf("expected the query's admission and one native score, got %d similarity calls", calls)
+	}
+	calls = 0
+	if err := store.DeleteMatching(t.Context(), predicate, fixtureBudget); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Errorf("predicate deletion made %d similarity calls", calls)
+	}
+	if remaining := f.ids(t); len(remaining) != 2 || slices.Contains(remaining, "match") {
+		t.Fatalf("predicate deletion left %v", remaining)
+	}
+}
+
 func TestNativeSearchUsesCapturedVectorsAndMetadata(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
 	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`"before"`)}})
 	// The scan captures the row before scoring. Replace the source after the
 	// iterator has read it, at the final scalar similarity call.
-	scoreCalls := 0
-	f.beforeQuery = func(statement string, _ []any) {
-		if strings.HasPrefix(statement, "SELECT similarity_") {
-			scoreCalls++
-			if scoreCalls == 3 {
-				f.beforeQuery = nil
-				if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "far", Metadata: metadata.Map{"value": json.RawMessage(`"after"`)}}})); err != nil {
-					t.Fatal(err)
-				}
+	f.beforeQuery = func(statement string, values []any) {
+		if strings.HasPrefix(statement, "SELECT similarity_") && !slices.Equal(values[0].([]float32), values[1].([]float32)) {
+			f.beforeQuery = nil
+			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "far", Metadata: metadata.Map{"value": json.RawMessage(`"after"`)}}})); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
-	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
+	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query")}
+	response, err := store.QueryByScan(t.Context(), query, fixtureBudget)
 	if err != nil || response.First() == nil || response.First().Document.Text != "query" || response.First().Score != 1 || string(response.First().Document.Metadata["value"]) != `"before"` {
 		t.Fatalf("captured: %v %v", response, err)
 	}
-	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
+	response, err = store.QueryByScan(t.Context(), query, fixtureBudget)
 	if err != nil || response.First().Score != .5 || response.First().Document.Text != "far" {
 		t.Fatalf("current response=%v err=%v", response, err)
 	}
@@ -379,9 +411,12 @@ func TestNativeSchemaAndCancellation(t *testing.T) {
 	if _, err := NewStore(t.Context(), f.config(SimilarityCosine, false)); err != nil {
 		t.Fatal(err)
 	}
-	creation := f.config(SimilarityCosine, true)
-	creation.CreateDimensions = 4
-	reopened, err := NewStore(t.Context(), creation)
+	wrongWidth := f.config(SimilarityCosine, true)
+	wrongWidth.CreateDimensions = 4
+	if reopened, err := NewStore(t.Context(), wrongWidth); reopened != nil || !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("reopened a table with a different width: %v, %v", reopened, err)
+	}
+	reopened, err := NewStore(t.Context(), f.config(SimilarityCosine, true))
 	if err != nil {
 		t.Fatal(err)
 	}
