@@ -22,7 +22,7 @@
 // A successful stream begins with one message_start, opens each content block
 // before its deltas, and ends with message_stop after all blocks close and a
 // message_delta supplies the finish reason. Invalid event order or mismatched
-// delta types fail with [chat.ErrInvalidResponse]. Native server-tool blocks,
+// delta types fail with [corechat.ErrInvalidResponse]. Native server-tool blocks,
 // unrepresentable content, and pause_turn fail with [errors.ErrUnsupported]:
 // continuing these responses requires native content and tools that this
 // binding cannot replay. Previously emitted deltas remain observable; no local

@@ -39,7 +39,7 @@
 // Stream termination. A messageStop event is the only claim that the message is
 // whole. An event stream can end cleanly mid-message without the SDK reporting
 // an error, so a stream that stops without one fails with
-// [chat.ErrInvalidResponse] rather than passing off a partial answer.
+// [corechat.ErrInvalidResponse] rather than passing off a partial answer.
 //
 // Token usage. With prompt caching, Converse reports inputTokens as the
 // non-cached part only and the cache counts beside it, so the store adds the
@@ -66,7 +66,7 @@
 // Stream shape. ConverseStream sends its metadata event — the one carrying
 // usage — after messageStop, so the finish reason is held and stamped onto
 // whichever delta turns out to be last. Reporting the end at messageStop put
-// the usage delta after a finished stream, and a [chat.ResponseAccumulator]
+// the usage delta after a finished stream, and a [corechat.ResponseAccumulator]
 // rejects that: a consumer that already saw the answer end cannot fold
 // anything more into it. Exactly one delta reports the end, and it is the one
 // a consumer sees last.

@@ -43,7 +43,7 @@
 // selection, sorting, and deduplication remain consumer policy.
 //
 // Model id constants aren't exported here — they're maintained by
-// openai-go ([openai.ChatModelGPT5_6Sol], [openai.EmbeddingModelTextEmbedding3Large],
+// openai-go ([openaisdk.ChatModelGPT5_6Sol], [openaisdk.EmbeddingModelTextEmbedding3Large],
 // etc.). Import openai-go directly when you need them.
 //
 // Provider-specific fields not modeled by Core reach the wire through request

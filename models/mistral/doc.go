@@ -16,7 +16,7 @@
 // Stream termination. A chunk carrying finish_reason is the only claim that
 // the answer is whole; the closing [DONE] marker is not, and neither is a body
 // that simply ends. A stream that stops without one fails with
-// [chat.ErrInvalidResponse] rather than handing back the fragment it did
+// [corechat.ErrInvalidResponse] rather than handing back the fragment it did
 // deliver. finish_reason model_length is the model's own context filling
 // rather than the caller's budget, and both report as a truncation.
 // The native reason owns completion; Core receives it only on the last delta
@@ -24,13 +24,13 @@
 // failure cannot follow a published terminal delta. Content and Tool calls
 // after the native finish_reason are invalid.
 // Each stream binds the first reported response ID and model; later omissions
-// preserve them, while conflicting values fail with [chat.ErrInvalidResponse].
+// preserve them, while conflicting values fail with [corechat.ErrInvalidResponse].
 //
 // Finish reasons. Mistral's own client types the field as stop, length,
 // model_length, error or an unrecognized string. error and an unrecognized
-// value both map to [chat.FinishReasonOther] — a known terminal state with
+// value both map to [corechat.FinishReasonOther] — a known terminal state with
 // no portable match — and every response carries the provider's own word as
-// [chat.ResponseMetadata].NativeFinishReason, so an errored generation stays
+// [corechat.ResponseMetadata].NativeFinishReason, so an errored generation stays
 // distinguishable from a provider limit.
 //
 // See https://docs.mistral.ai/ for the full API reference.

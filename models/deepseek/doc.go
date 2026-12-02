@@ -5,7 +5,7 @@
 //
 // Provider-specific behavior handled transparently:
 //
-//   - reasoning_content is decoded into a [chat.PartReasoning];
+//   - reasoning_content is decoded into a [corechat.PartReasoning];
 //   - provider-issued reasoning from every prior assistant turn is replayed
 //     as reasoning_content, as required when the next request includes tools.
 //

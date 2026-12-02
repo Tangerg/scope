@@ -4,16 +4,16 @@
 // preserving interrupted outcomes and the native done reason.
 // Core ToolCall.ID is replayed unchanged on the call and its matching result,
 // including IDs synthesized when the provider omitted one.
-// Unknown native message roles fail with [chat.ErrInvalidResponse] before a
+// Unknown native message roles fail with [corechat.ErrInvalidResponse] before a
 // response delta can reinterpret them as assistant content.
 //
 // Stream termination. A chunk with done true is the only claim that the
 // generation finished, and the non-streaming path already refuses a response
 // without it. A stream whose body ends before that chunk fails with
-// [chat.ErrInvalidResponse], because to a delta consumer a truncated body looks
+// [corechat.ErrInvalidResponse], because to a delta consumer a truncated body looks
 // exactly like a completed answer.
 // Each stream binds its first nonempty native model; later omissions retain
-// that identity and changes fail with [chat.ErrInvalidResponse]. A request alias
+// that identity and changes fail with [corechat.ErrInvalidResponse]. A request alias
 // need not equal the resolved model name. Non-2xx HTTP responses fail before
 // chat or embedding decoding with an httpclient.ResponseError.
 // Reasoning. Native chat's think field is configured exclusively through

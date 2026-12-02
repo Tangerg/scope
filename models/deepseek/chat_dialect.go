@@ -46,7 +46,7 @@ var userIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // RequestOptions contains documented DeepSeek Chat Completions fields that
 // have no provider-neutral Core equivalent. Store it in
-// [chat.Options.Extensions] under [RequestExtensionKey].
+// [corechat.Options.Extensions] under [RequestExtensionKey].
 type RequestOptions struct {
 	LogProbs     *bool  `json:"logprobs,omitzero"`
 	TopLogProbs  *int64 `json:"top_logprobs,omitzero"`
