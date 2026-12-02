@@ -127,12 +127,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	}
 	results := transaction.SendBatch(ctx, prepared)
 	for range prepared.Len() {
-		tag, execErr := results.Exec()
-		if execErr != nil {
+		if _, execErr := results.Exec(); execErr != nil {
 			return errors.Join(execErr, results.Close())
-		}
-		if tag.RowsAffected() != 1 {
-			return errors.Join(errors.New("postgres: upsert did not acknowledge one row"), results.Close())
 		}
 	}
 	if err = results.Close(); err != nil {
