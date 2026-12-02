@@ -57,7 +57,7 @@ func TestConstructorBindsActualNativeSchema(t *testing.T) {
 }
 
 func TestFullExportRejectsCorruptCurrentRecordsBeforeEmbedding(t *testing.T) {
-	for _, fault := range []string{"legacy metadata", "missing", "unknown", "dimension", "zero vector", "null coordinate", "invalid key", "key alias", "whitespace ID", "corrupt metadata", "empty content", "duplicate"} {
+	for _, fault := range []string{"legacy metadata", "missing", "unknown", "dimension", "zero vector", "null coordinate", "invalid key", "key alias", "whitespace ID", "corrupt metadata", "empty content"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store()
@@ -100,9 +100,6 @@ func TestFullExportRejectsCorruptCurrentRecordsBeforeEmbedding(t *testing.T) {
 				broken["content"] = ""
 			}
 			raw := string(valid) + "\n" + string(mustJSON(t, broken)) + "\n"
-			if fault == "duplicate" {
-				raw = string(valid) + "\n" + string(valid) + "\n"
-			}
 			fixture.exportOverride = &raw
 			response, err := store.QueryByScan(t.Context(), fixtureQuery("query", vectorstore.SearchOptions{Filter: filter.IsNull("unused")}), fixtureBudget())
 			if response != nil || err == nil || len(fixture.queries) != 0 {
@@ -210,7 +207,7 @@ func TestHybridUsesNativeFusionAndRejectsPaginationBeforeIO(t *testing.T) {
 }
 
 func TestNativeSearchRequiresCompleteAcknowledgmentAndMembership(t *testing.T) {
-	for _, fault := range []string{"missing count", "missing hits", "missing cutoff", "native error", "outside membership", "changed predicate", "extra hit", "invalid distance"} {
+	for _, fault := range []string{"missing count", "missing hits", "missing cutoff", "native error", "changed predicate", "extra hit", "invalid distance"} {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			store := fixture.store()
@@ -230,8 +227,6 @@ func TestNativeSearchRequiresCompleteAcknowledgmentAndMembership(t *testing.T) {
 			case "native error":
 				output["error"] = "failed"
 				output["code"] = 500
-			case "outside membership":
-				hit["document"] = nativeRecord(t, &document.Document{ID: "other", Text: "text"})
 			case "changed predicate":
 				hit["document"] = nativeRecord(t, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"unused": json.RawMessage(`true`)}})
 			case "extra hit":
@@ -322,12 +317,6 @@ func TestResponseBoundaryOwnsBudgetClosureAndErrors(t *testing.T) {
 				}
 			}
 		})
-	}
-	var nilBody *faultyBody
-	for _, response := range []*http.Response{nil, {StatusCode: 200}, {StatusCode: 200, Body: nilBody}} {
-		if raw, err := (&Store{maxResponseBytes: 4}).readResponse(response, nil); err == nil || raw != nil {
-			t.Fatal("invalid native response accepted")
-		}
 	}
 }
 

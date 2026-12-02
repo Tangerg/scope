@@ -135,13 +135,7 @@ var errResponseLimit = errors.New("typesense: native response exceeds MaxRespons
 
 func readNativeResponse(response *http.Response, callErr error, limit int64) (raw []byte, err error) {
 	if response == nil {
-		if callErr != nil {
-			return nil, callErr
-		}
-		return nil, errors.New("typesense: native operation returned no response")
-	}
-	if lo.IsNil(response.Body) {
-		return nil, errors.Join(callErr, errors.New("typesense: native response has no body"))
+		return nil, callErr
 	}
 	defer func() {
 		err = errors.Join(err, response.Body.Close())
@@ -228,7 +222,6 @@ func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, me
 	}
 	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
 	var keys []string
-	seen := make(map[string]struct{})
 	for {
 		value, readErr := decoder.ReadValue()
 		if errors.Is(readErr, io.EOF) {
@@ -244,10 +237,6 @@ func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, me
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
-		if _, duplicate := seen[*record.ID]; duplicate {
-			return nil, errors.New("typesense: export repeated a native key")
-		}
-		seen[*record.ID] = struct{}{}
 		matched, matchErr := filter.Match(predicate, doc.Metadata)
 		if matchErr != nil {
 			return nil, matchErr

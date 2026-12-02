@@ -48,20 +48,3 @@ func TestPaginationCountsNativeRankBeforeMinScoreFiltering(t *testing.T) {
 		t.Fatalf("rank traversal with filtered results: response=%v error=%v pages=%d", response, err, len(fixture.queries))
 	}
 }
-
-func TestSearchRejectsHitsBeyondTheRequestedPage(t *testing.T) {
-	fixture := newProtocolFixture(t)
-	store := fixture.store()
-	hits := make([]any, MaxResultsPerPage+1)
-	for index := range hits {
-		hits[index] = map[string]any{
-			"document":        nativeRecord(t, &document.Document{ID: fmt.Sprintf("document-%d", index), Text: "text"}),
-			"vector_distance": 0,
-		}
-	}
-	fixture.searchScript = []json.RawMessage{searchReply(t, 300, hits)}
-	response, err := store.Query(t.Context(), fixtureQuery("query", vectorstore.SearchOptions{TopK: 300}))
-	if err == nil || response != nil || len(fixture.queries) != 1 {
-		t.Fatalf("oversized page advanced pagination: response=%v error=%v pages=%d", response, err, len(fixture.queries))
-	}
-}

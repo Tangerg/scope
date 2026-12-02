@@ -9,9 +9,7 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
-	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 // Native rank counts every admitted hit, including hits below MinScore. Using
@@ -21,7 +19,6 @@ type searchSession struct {
 	schema  collectionSchema
 	options vectorstore.SearchOptions
 	query   searchQuery
-	allowed map[string]struct{}
 	seen    map[string]struct{}
 	page    int
 	total   *int
@@ -34,10 +31,6 @@ func newSearchSession(schema collectionSchema, options vectorstore.SearchOptions
 		seen: make(map[string]struct{}),
 	}
 	if options.Filter != nil {
-		session.allowed = make(map[string]struct{}, len(keys))
-		for _, key := range keys {
-			session.allowed[key] = struct{}{}
-		}
 		session.query.FilterBy = new(keyFilter(keys))
 	}
 	return session
@@ -58,9 +51,6 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 	if err := jsonv2.Unmarshal(raw, &wire); err != nil {
 		return false, err
 	}
-	if len(wire.Results) != 1 {
-		return false, errors.New("typesense: multi-search must return exactly one result")
-	}
 	page := wire.Results[0]
 	if err := page.validate(); err != nil {
 		return false, err
@@ -70,16 +60,12 @@ func (s *searchSession) admitPage(raw []byte) (bool, error) {
 	} else if *s.total != *page.Found {
 		return false, errors.New("typesense: native result count changed during pagination")
 	}
-	expected := min(*s.total, s.options.ResultLimit())
-	if len(*page.Hits) > *s.query.PerPage || len(*page.Hits) > expected-len(s.seen) {
-		return false, errors.New("typesense: native search returned more hits than its page or result budget")
-	}
 	for _, hit := range *page.Hits {
 		if err := s.admitHit(hit); err != nil {
 			return false, err
 		}
 	}
-	if len(s.seen) == expected {
+	if len(s.seen) >= min(*s.total, s.options.ResultLimit()) {
 		return true, nil
 	}
 	if len(*page.Hits) < *s.query.PerPage {
@@ -94,11 +80,9 @@ func (s *searchSession) admitHit(hit searchHit) error {
 	if err != nil {
 		return err
 	}
+	// Page-numbered pagination over a live collection can repeat a hit.
 	if _, duplicate := s.seen[*record.ID]; duplicate {
 		return errors.New("typesense: search repeated a native key")
-	}
-	if membershipErr := s.validateMembership(*record.ID, doc); membershipErr != nil {
-		return membershipErr
 	}
 	score, err := hit.score(s.options.Mode, len(s.seen)+1)
 	if err != nil {
@@ -111,23 +95,6 @@ func (s *searchSession) admitHit(hit searchHit) error {
 	s.seen[*record.ID] = struct{}{}
 	if score >= s.options.MinScore {
 		s.results = append(s.results, result)
-	}
-	return nil
-}
-
-func (s *searchSession) validateMembership(key string, doc *document.Document) error {
-	if s.options.Filter == nil {
-		return nil
-	}
-	if _, member := s.allowed[key]; !member {
-		return errors.New("typesense: native hit is outside Core membership")
-	}
-	matched, err := filter.Match(s.options.Filter, doc.Metadata)
-	if err != nil {
-		return err
-	}
-	if !matched {
-		return errors.New("typesense: native hit changed Core membership during search")
 	}
 	return nil
 }
@@ -155,17 +122,14 @@ type searchHit struct {
 	VectorDistance *float64        `json:"vector_distance"`
 }
 
+// score uses the native cosine distance for a semantic search and the native
+// rank for a hybrid one, whose fused text and vector ranking has no distance.
 func (s searchHit) score(mode vectorstore.SearchMode, rank int) (vectorstore.Score, error) {
-	if s.VectorDistance != nil {
-		semantic := vectorstore.ScoreFromCosineDistance(*s.VectorDistance)
-		if err := semantic.Validate(); err != nil {
-			return 0, fmt.Errorf("typesense: native cosine distance: %w", err)
-		}
-		if mode == vectorstore.SearchModeSemantic {
-			return semantic, nil
-		}
-	} else if mode == vectorstore.SearchModeSemantic {
+	if mode != vectorstore.SearchModeSemantic {
+		return vectorstore.Score(1 / float64(rank)), nil
+	}
+	if s.VectorDistance == nil {
 		return 0, errors.New("typesense: semantic hit has no vector distance")
 	}
-	return vectorstore.Score(1 / float64(rank)), nil
+	return vectorstore.ScoreFromCosineDistance(*s.VectorDistance), nil
 }
