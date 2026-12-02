@@ -85,9 +85,9 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 				return fmt.Errorf("rag/index: format document %d: %w", i, err)
 			}
 		}
-		if _, inputErr := embedding.NewRequest([]string{texts[i]}); inputErr != nil {
-			return inputErr
-		}
+	}
+	if inputErr := (&embedding.Request{Texts: texts}).Validate(); inputErr != nil {
+		return fmt.Errorf("rag/index: formatted embedding input: %w", inputErr)
 	}
 	groups, err := w.config.Batching.Batches(ctx, texts)
 	if err != nil {

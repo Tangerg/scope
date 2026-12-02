@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/samber/lo"
 
@@ -110,19 +109,18 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	if err != nil {
 		return nil, err
 	}
-	// Validate the reply against the admitted grant even if a third-party
-	// adapter rewrites its local query while building a native request.
-	wire := *request
-	wire.Values = slices.Clone(request.Values)
-	wire.Options = request.Options.Clone()
-	response, err := r.vectorStore.Query(ctx, &wire)
+	// The encoder gives the store its own request. The retriever keeps the
+	// admitted options for checking the reply.
+	admitted := *request
+	admitted.Options = grant
+	response, err := r.vectorStore.Query(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := admitted.ValidateResponse(response); err != nil {
 		return nil, fmt.Errorf("rag: vector-store response: %w", err)
 	}
 	candidates := make(rag.Candidates, 0, len(response.Results))

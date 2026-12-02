@@ -164,8 +164,14 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 		"oversize": func(c *index.WriterConfig) {
 			c.Batching = tokenizer.BatchConfig{Tokens: tokenLimit(t, 1, new(counter))}
 		},
-		"empty model input": func(c *index.WriterConfig) {
-			c.Formatter = document.FormatterFunc(func(*document.Document) (string, error) { return "", nil })
+		"empty later model input": func(c *index.WriterConfig) {
+			c.Batching.MaxItems = 1
+			c.Formatter = document.FormatterFunc(func(d *document.Document) (string, error) {
+				if d.ID == "two" {
+					return "", nil
+				}
+				return d.Text, nil
+			})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -176,6 +182,9 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 				t.Fatal(buildErr)
 			}
 			writeErr := writer.Write(t.Context(), input)
+			if name == "empty later model input" && !errors.Is(writeErr, embedding.ErrInvalidRequest) {
+				t.Fatalf("empty embedding input returned %v", writeErr)
+			}
 			if writeErr == nil || name == "formatter" && !errors.Is(writeErr, failure) || len(model.texts) != 0 || target.received != nil {
 				t.Fatalf("rejected preparation spent work: %v", writeErr)
 			}
