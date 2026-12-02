@@ -37,6 +37,7 @@ type Store struct {
 	client         collectionClient
 	space          vectorstore.SpaceID
 	collectionName string
+	policy         nativePolicy
 }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
@@ -44,9 +45,11 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{client: config.Client, space: config.Space, collectionName: config.CollectionName}
-	if _, err := s.readPolicy(ctx); err != nil {
+	policy, err := s.readPolicy(ctx)
+	if err != nil {
 		return nil, err
 	}
+	s.policy = policy
 	return s, nil
 }
 
@@ -55,7 +58,7 @@ func (s *Store) readPolicy(ctx context.Context) (nativePolicy, error) {
 	if err != nil {
 		return nativePolicy{}, err
 	}
-	if collection == nil || collection.Schema == nil || collection.Schema.Description != s.space.StorageKey() {
+	if collection.Schema.Description != s.space.StorageKey() {
 		return nativePolicy{}, fmt.Errorf("%w: incorrect physical space binding", ErrSchemaMismatch)
 	}
 	policy, err := decodePolicy(collection, s.collectionName)
@@ -122,11 +125,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return vectorstore.ErrInvalidDocument
 		}
 	}
-	policy, err := s.readPolicy(ctx)
-	if err != nil {
-		return err
-	}
-	_, err = encodeDocuments(docs, policy)
+	_, err := encodeDocuments(docs, s.policy)
 	return err
 }
 
@@ -145,10 +144,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		values[i] = r.Values
 		ids[i] = r.Document.ID
 	}
-	policy, err := s.readPolicy(ctx)
-	if err != nil {
-		return err
-	}
+	policy := s.policy
 	records, err := encodeDocuments(docs, policy)
 	if err != nil {
 		return err
@@ -176,8 +172,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	_, err := s.readPolicy(ctx)
-	return err
+	return nil
 }
 
 // admitOptions holds validated options to what one native search can answer.
@@ -214,10 +209,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if meter == nil && request.Options.Filter != nil {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
-	policy, err := s.readPolicy(ctx)
-	if err != nil {
-		return nil, err
-	}
+	policy := s.policy
 	query, err := policy.vector(request.Values)
 	if err != nil {
 		return nil, err
@@ -309,10 +301,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil || len(unique) == 0 {
 		return err
 	}
-	policy, err := s.readPolicy(ctx)
-	if err != nil {
-		return err
-	}
+	policy := s.policy
 	for _, id := range unique {
 		if len(id) > policy.idBytes {
 			return ErrDocumentIDTooLong

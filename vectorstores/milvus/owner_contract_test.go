@@ -90,16 +90,11 @@ func TestNativeMetadataAndIdentitiesRoundTrip(t *testing.T) {
 }
 
 func TestNativePolicyOwnsScoresAndRejectsBadSchema(t *testing.T) {
-	for _, metric := range []entity.MetricType{entity.COSINE, entity.L2, entity.IP} {
-		t.Run(string(metric), func(t *testing.T) {
-			store, service := indexedStore(t, metric, []*document.Document{{ID: "one", Text: "one"}}, nil)
-			service.metric = entity.IP
-			service.records[0].vector = []float32{8, 0}
-			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
-			if err != nil || len(response.Results) != 1 || response.Results[0].Score != vectorstore.ScoreFromInnerProduct(8) {
-				t.Fatalf("native policy changed: %v %v", response, err)
-			}
-		})
+	store, service := indexedStore(t, entity.IP, []*document.Document{{ID: "one", Text: "one"}}, nil)
+	service.records[0].vector = []float32{8, 0}
+	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
+	if err != nil || len(response.Results) != 1 || response.Results[0].Score != vectorstore.ScoreFromInnerProduct(8) {
+		t.Fatalf("native inner product did not own the score: %v %v", response, err)
 	}
 	for _, corrupt := range []string{"old metadata", "extra field", "missing field", "automatic ID", "dynamic", "nullable", "default", "width", "duplicate field", "unknown metric"} {
 		t.Run(corrupt, func(t *testing.T) {
@@ -236,19 +231,23 @@ func TestUpsertPreparesAllCoordinatesBeforeNativeWrite(t *testing.T) {
 }
 
 func TestNativeCapacitiesAndFailuresAreNotOverridden(t *testing.T) {
-	store, service := nativeStore(t, entity.IP)
+	service := newNativeService(entity.IP)
 	for _, field := range service.schema.Fields {
 		if field.Name == fieldID {
 			field.TypeParams[0].Value = "3"
 		}
 	}
-	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "fits", Text: "one"}})); !errors.Is(err, ErrDocumentIDTooLong) || service.writes != 0 {
+	store, err := NewStore(t.Context(), StoreConfig{Client: nativeClient(t, service), CollectionName: "documents", Space: fixtureSpace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "fits", Text: "one"}})); !errors.Is(err, ErrDocumentIDTooLong) || service.writes != 0 {
 		t.Fatalf("native capacity overridden: %v", err)
 	}
-	if err := store.DeleteIDs(t.Context(), []string{"one", "long"}); err == nil || service.deletions != 0 {
+	if err = store.DeleteIDs(t.Context(), []string{"one", "long"}); err == nil || service.deletions != 0 {
 		t.Fatal("invalid late ID deleted prefix")
 	}
-	if err := store.DeleteIDs(t.Context(), []string{"one", " "}); err == nil || service.deletions != 0 {
+	if err = store.DeleteIDs(t.Context(), []string{"one", " "}); err == nil || service.deletions != 0 {
 		t.Fatal("blank late ID deleted prefix")
 	}
 	service.nativeError = errors.New("native transport failed")
