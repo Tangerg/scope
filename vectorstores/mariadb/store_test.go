@@ -51,9 +51,28 @@ func closedDatabase(t *testing.T) (*sql.DB, error) {
 	return db, closedErr
 }
 
+// offlineStore binds the two-dimensional TEXT and LONGTEXT table its fixtures
+// declare, without reading the catalog.
 func offlineStore(t *testing.T, db *sql.DB) *Store {
 	t.Helper()
-	return &Store{db: db, tableName: "documents", idColumn: "id", contentColumn: "content", metadataColumn: "facts", embeddingColumn: "embedding", space: fixtureSpace, distanceMetric: DistanceCosine}
+	binding := nativeBinding{
+		dimensions: 2,
+		content:    nativeTextColumn{name: "content", dataType: "text", charset: "utf8mb4", maxBytes: 65535},
+		metadata:   nativeTextColumn{name: "facts", dataType: "longtext", charset: "utf8mb4", maxBytes: 4294967295},
+	}
+	return &Store{db: db, tableName: "documents", idColumn: "id", contentColumn: "content", metadataColumn: "facts", embeddingColumn: "embedding", space: fixtureSpace, distanceMetric: DistanceCosine, binding: binding}
+}
+
+// catalogStore binds whatever table the fixture catalog declares.
+func catalogStore(t *testing.T, db *sql.DB) *Store {
+	t.Helper()
+	store := offlineStore(t, db)
+	binding, err := store.readBinding(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.binding = binding
+	return store
 }
 
 func TestClosedDatabaseFailuresPreserveEffectsAndCause(t *testing.T) {
