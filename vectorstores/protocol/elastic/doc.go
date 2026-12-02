@@ -46,8 +46,9 @@
 // receipt cannot erase a transport error, and a contradictory summary cannot
 // establish per-document success.
 //
-// Scroll validates complete shard acknowledgments, exact totals, unique document
-// identities and cumulative scan budgets. Every observed cursor is eligible for
-// cleanup even when its page was truncated. Cleanup errors invalidate the scan;
-// cancellation does not relinquish ownership of the server cursor.
+// Scroll validates complete shard acknowledgments, exact totals and cumulative
+// scan budgets; its point-in-time snapshot does not repeat documents. Every
+// observed cursor is eligible for cleanup even when its page was truncated.
+// Cleanup errors invalidate the scan; cancellation does not relinquish
+// ownership of the server cursor.
 package elastic
