@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -201,19 +202,9 @@ func (p PartDelta) MarshalJSON() ([]byte, error) {
 }
 
 func (p *PartDelta) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return fmt.Errorf("%w: part delta receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wirePartDelta
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode part delta: %w", ErrInvalidResponse, err)
-	}
-	candidate := PartDelta(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*p = candidate
-	return nil
+	return wirejson.Decode(data, (*wirePartDelta)(p), ErrInvalidResponse, "part delta", func(candidate *wirePartDelta) error {
+		return (*PartDelta)(candidate).Validate()
+	})
 }
 
 // ResponseDelta is one independently owned stream increment. Usage is a
@@ -292,19 +283,9 @@ func (r ResponseDelta) MarshalJSON() ([]byte, error) {
 }
 
 func (r *ResponseDelta) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: response delta receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireResponseDelta
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode response delta: %w", ErrInvalidResponse, err)
-	}
-	candidate := ResponseDelta(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
+		return (*ResponseDelta)(candidate).Validate()
+	})
 }
 
 type wirePartDelta PartDelta

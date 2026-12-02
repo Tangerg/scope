@@ -147,6 +147,7 @@ package_budget=(
   "core/internal/errscope 94.1"
   "core/internal/modelid 100"
   "core/internal/ptr 100.0"
+  "core/internal/wirejson 100.0"
   "core/invocation 90"
   "core/jsonschema 89.4"
   "core/media 92.9"

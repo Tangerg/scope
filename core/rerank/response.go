@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -181,19 +182,9 @@ func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
 }
 
 func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: response metadata receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireResponseMetadata
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode response metadata: %w", ErrInvalidResponse, err)
-	}
-	candidate := ResponseMetadata(decoded)
-	if err := candidate.validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+		return (*ResponseMetadata)(candidate).validate()
+	})
 }
 
 // Response is a relevance-descending subset of the input document indices.
@@ -270,19 +261,9 @@ func (r Response) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Response) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: response receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireResponse
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode response: %w", ErrInvalidResponse, err)
-	}
-	candidate := Response(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+		return (*Response)(candidate).Validate()
+	})
 }
 
 type wireScore Score

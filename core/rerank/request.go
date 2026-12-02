@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 // Request is one reranking call. Result indices address Documents in this
@@ -68,19 +70,9 @@ func (r Request) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: request receiver is nil", ErrInvalidRequest)
-	}
-	var decoded wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode request: %w", ErrInvalidRequest, err)
-	}
-	candidate := Request(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireRequest)(r), ErrInvalidRequest, "request", func(candidate *wireRequest) error {
+		return (*Request)(candidate).Validate()
+	})
 }
 
 type wireRequest Request

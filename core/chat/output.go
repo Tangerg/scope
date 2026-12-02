@@ -3,6 +3,8 @@ package chat
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 // FinishReason explains why generation stopped. Complete outputs require a
@@ -96,19 +98,9 @@ func (o Output) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: output receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireOutput
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode output: %w", ErrInvalidResponse, err)
-	}
-	candidate := Output(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
+		return (*Output)(candidate).Validate()
+	})
 }
 
 type wireOutput Output

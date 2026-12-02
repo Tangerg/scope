@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/timestamp"
@@ -59,19 +60,9 @@ func (o Output) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: output receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireOutput
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode output: %w", ErrInvalidResponse, err)
-	}
-	candidate := Output(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
+		return (*Output)(candidate).Validate()
+	})
 }
 
 type ResponseMetadata struct {
@@ -106,19 +97,9 @@ func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
 }
 
 func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: response metadata receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireResponseMetadata
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode response metadata: %w", ErrInvalidResponse, err)
-	}
-	candidate := ResponseMetadata(decoded)
-	if err := candidate.validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+		return (*ResponseMetadata)(candidate).validate()
+	})
 }
 
 // Response is one TTS call's audio output plus shared metadata. For
@@ -159,19 +140,9 @@ func (r Response) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Response) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: response receiver is nil", ErrInvalidResponse)
-	}
-	var decoded wireResponse
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode response: %w", ErrInvalidResponse, err)
-	}
-	candidate := Response(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+		return (*Response)(candidate).Validate()
+	})
 }
 
 type wireOutput Output

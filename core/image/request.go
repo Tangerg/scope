@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/modelid"
 	"github.com/Tangerg/scope/core/internal/ptr"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -132,19 +133,9 @@ func (o Options) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Options) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: options receiver is nil", ErrInvalidOptions)
-	}
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode options: %w", ErrInvalidOptions, err)
-	}
-	candidate := Options(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*o = candidate
-	return nil
+	return wirejson.Decode(data, (*wireOptions)(o), ErrInvalidOptions, "options", func(candidate *wireOptions) error {
+		return (*Options)(candidate).Validate()
+	})
 }
 
 type Request struct {
@@ -185,19 +176,9 @@ func (r Request) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: request receiver is nil", ErrInvalidRequest)
-	}
-	var decoded wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode request: %w", ErrInvalidRequest, err)
-	}
-	candidate := Request(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+	return wirejson.Decode(data, (*wireRequest)(r), ErrInvalidRequest, "request", func(candidate *wireRequest) error {
+		return (*Request)(candidate).Validate()
+	})
 }
 
 type wireOptions Options
