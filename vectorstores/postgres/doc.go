@@ -15,8 +15,8 @@
 // NewStore validates the deployed column types, constraints, and vector width.
 // A positive CreateDimensions provisions the schema when it is missing,
 // never alters an existing table, and requires an existing table to declare
-// that width. Every operation reads
-// the native schema again; no Scope width override advances that fact.
+// that width. The deployed width is the only width; no Scope override
+// advances that fact.
 //
 // Ordinary Query ranks the supplied vector with native distance and TopK,
 // without enumerating source rows. Opaque binary metadata has no equivalent

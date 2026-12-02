@@ -41,6 +41,7 @@ type Store struct {
 	metadataName   string
 	space          vectorstore.SpaceID
 	distanceMetric DistanceMetric
+	width          int
 }
 
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
@@ -55,6 +56,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	store.width = width
 	if err := config.CreateDimensions.Admit(width); err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
 	}
@@ -83,8 +85,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 	if err := space.Require(s.space); err != nil {
 		return err
 	}
-	_, err := s.readSchema(ctx, s.pool)
-	return err
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error) {
@@ -104,10 +105,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 		return err
 	}
 	defer s.rollbackTransaction(ctx, transaction, &err)
-	width, err := s.readSchema(ctx, transaction)
-	if err != nil {
-		return err
-	}
+	width := s.width
 	if err = vectorstore.RequireWidth(batch.Records[0].Values, width); err != nil {
 		return err
 	}
@@ -159,8 +157,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, optio
 	if err := admitOptions(options); err != nil {
 		return err
 	}
-	_, err := s.readSchema(ctx, s.pool)
-	return err
+	return nil
 }
 
 // admitOptions holds validated options to what one native nearest-neighbor
@@ -200,10 +197,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			response = nil
 		}
 	}()
-	width, err := s.readSchema(ctx, transaction)
-	if err != nil {
-		return nil, err
-	}
+	width := s.width
 	if err = vectorstore.RequireWidth(request.Values, width); err != nil {
 		return nil, err
 	}
@@ -281,9 +275,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) (err error) {
 		return err
 	}
 	defer s.rollbackTransaction(ctx, transaction, &err)
-	if _, err = s.readSchema(ctx, transaction); err != nil {
-		return err
-	}
 	if _, err = transaction.Exec(ctx, "DELETE FROM "+s.fullTable+" WHERE id=ANY($1)", nativeIDs); err != nil {
 		return err
 	}
@@ -420,10 +411,7 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (resu
 			result = nil
 		}
 	}()
-	width, err := s.readSchema(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
+	width := s.width
 	var fits bool
 	stmt := fmt.Sprintf("SELECT count(*) <= $2 AND COALESCE(sum(n),0) <= $3 FROM (SELECT octet_length(id)::bigint + octet_length(content) + octet_length(%s) + 4::bigint * $4 AS n FROM %s LIMIT $1) AS bounded", s.metadataColumn, s.fullTable)
 	if err = tx.QueryRow(ctx, stmt, request.Budget.MaxRecords+1, request.Budget.MaxRecords, request.Budget.MaxBytes, width).Scan(&fits); err != nil {
