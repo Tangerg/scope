@@ -84,8 +84,8 @@ printf '%s:go %s\n' "${GOWORK:-workspace}" "$*" >> "$CHECK_CALLS"
 			callsPath := filepath.Join(root, "calls")
 			fixture := checkFixture{
 				root: root,
-				env: append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-					"GOWORK=", "MODULE=", "FAST="+test.fast, "CHECK_SCOPE="+test.scope, "CHECK_CALLS="+callsPath),
+				env: checkEnvironment("PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"GOWORK=", "FAST="+test.fast, "CHECK_SCOPE="+test.scope, "CHECK_CALLS="+callsPath),
 			}
 			args := append([]string{"bash", "scripts/check.sh"}, test.args...)
 			if output, err := fixture.run(t, "", args...); err != nil {
@@ -335,7 +335,7 @@ func TestDependencyValue(t *testing.T) {
 	write(prefix+".info", fmt.Appendf(nil, `{"Version":%q,"Time":"2026-09-10T00:00:00Z"}`, version))
 	write(prefix+".zip", archive.Bytes())
 	proxy := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(fixture.root, "proxy"))}
-	fixture.env = append(os.Environ(),
+	fixture.env = checkEnvironment(
 		"MODULE=consumer",
 		"GOWORK="+filepath.Join(fixture.root, "go.work"),
 		"GOMODCACHE="+filepath.Join(fixture.root, "modcache"),

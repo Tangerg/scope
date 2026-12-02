@@ -236,7 +236,7 @@ func newScriptFailureFixture(t *testing.T, script string) scriptFailureFixture {
 	}
 	fixture := scriptFailureFixture{
 		root: root,
-		env: append(os.Environ(),
+		env: checkEnvironment(
 			"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"SCRIPT_ROOT="+root,
 			"SCRIPT_CALLS="+filepath.Join(root, "calls"),
@@ -255,6 +255,12 @@ func newScriptFailureFixture(t *testing.T, script string) scriptFailureFixture {
 	fixture.write(t, "core/go.mod", "module github.com/Tangerg/scope/core\n")
 	fixture.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n")
 	return fixture
+}
+
+// checkEnvironment is the ambient environment with every check.sh selector
+// cleared, so a fixture run inside a scoped check job sees only what it sets.
+func checkEnvironment(extra ...string) []string {
+	return append(append(os.Environ(), "MODULE=", "FAST=", "CHECK_SCOPE="), extra...)
 }
 
 func (s scriptFailureFixture) write(t *testing.T, name, content string) {
