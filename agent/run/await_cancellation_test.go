@@ -17,7 +17,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log := integrityInitialLog(t)
 				state := controlValue(projectLog(log))
-				tree := newTreeRuntime(nil, state, t.Context())
+				tree := newTreeRuntime(t.Context(), nil, state)
 				defer tree.cancel()
 				process := state.processes[log.Root]
 				handle := &Handle[string]{tree: tree, process: process, id: log.Root, epoch: state.epoch}

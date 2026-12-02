@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -66,15 +67,21 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	interval := config.CheckpointInterval
-	if interval == 0 {
-		interval = defaultCheckpointInterval
-	}
-	timeout := config.StoreTimeout
-	if timeout == 0 {
-		timeout = defaultStoreTimeout
-	}
-	return &Runtime{store: config.Store, compiler: &Compiler{build: config.Build}, resolver: config.ProgramResolver, admitter: config.ProcessAdmitter, deltas: config.Deltas, budget: config.Budget, limits: limits, capabilities: config.Capabilities, checkpointInterval: interval, storeTimeout: timeout, dispatchMiddlewares: slices.Clone(config.DispatchMiddlewares), roots: make(map[ProcessID]*treeRuntime), starting: make(map[ProcessID]*startup)}, nil
+	return &Runtime{
+		store:               config.Store,
+		compiler:            &Compiler{build: config.Build},
+		resolver:            config.ProgramResolver,
+		admitter:            config.ProcessAdmitter,
+		deltas:              config.Deltas,
+		budget:              config.Budget,
+		limits:              limits,
+		capabilities:        config.Capabilities,
+		checkpointInterval:  cmp.Or(config.CheckpointInterval, defaultCheckpointInterval),
+		storeTimeout:        cmp.Or(config.StoreTimeout, defaultStoreTimeout),
+		dispatchMiddlewares: slices.Clone(config.DispatchMiddlewares),
+		roots:               make(map[ProcessID]*treeRuntime),
+		starting:            make(map[ProcessID]*startup),
+	}, nil
 }
 
 func (r *Runtime) Compiler() *Compiler {
@@ -174,7 +181,7 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*Handle[Payload], error) {
 	root := started.Process
 	state := newTreeState(root)
-	tree := newTreeRuntime(r, state, work)
+	tree := newTreeRuntime(work, r, state)
 	if err := tree.append(ctx, []Record{started, Activated{Epoch: 1}}); err != nil {
 		tree.cancel()
 		if appendConflict(err) {
@@ -254,7 +261,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	if err != nil {
 		return nil, err
 	}
-	tree := newTreeRuntime(r, state, context.WithoutCancel(ctx))
+	tree := newTreeRuntime(context.WithoutCancel(ctx), r, state)
 	if err := tree.append(ctx, []Record{Activated{Epoch: state.epoch + 1}}); err != nil {
 		tree.cancel()
 		return nil, err
@@ -487,26 +494,25 @@ func (r *Runtime) read(ctx context.Context, root ProcessID, after LSN) ([]Entry,
 func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) bool) error {
 	ctx, cancel := context.WithTimeout(requireContext(ctx), r.storeTimeout)
 	defer cancel()
-	_, err := invokeCallback("Store.Read", func() (struct{}, error) {
+	return invokeCallbackErr("Store.Read", func() error {
 		next := after + 1
 		for entry, err := range r.store.Read(ctx, root, after) {
 			if err != nil {
-				return struct{}{}, err
+				return err
 			}
 			if entry.LSN != next {
-				return struct{}{}, ErrInvalidLog
+				return ErrInvalidLog
 			}
 			if err := entry.ValidateFor(root); err != nil {
-				return struct{}{}, err
+				return err
 			}
 			next++
 			if !visit(entry) {
 				break
 			}
 		}
-		return struct{}{}, nil
+		return nil
 	})
-	return err
 }
 
 // Answered reports whether wait already admitted exactly this answer, so a

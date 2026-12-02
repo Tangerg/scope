@@ -125,10 +125,19 @@ func (p ProcessCheckpoint) waitsAndReceiptsValid() bool {
 	return true
 }
 
+// prepared reports whether id names an Effect this process could have prepared:
+// one of its own, from a committed Step, within its prepared Effect count.
+func (p ProcessCheckpoint) prepared(id EffectID) bool {
+	return id.Process == p.Started.Process && id.Step <= p.Usage.CommittedSteps && uint64(id.Index) < p.Usage.PreparedEffects
+}
+
 func (p ProcessCheckpoint) pendingValid() bool {
 	for index, pending := range p.Pending {
 		id := pending.Intent.ID
-		if !pending.valid() || id.Process != p.Started.Process || id.Step > p.Usage.CommittedSteps || uint64(id.Index) >= p.Usage.PreparedEffects || p.Started.permits(pending.Intent.Effect.Policy()) != nil || index > 0 && p.Pending[index-1].Intent.ID.Compare(id) >= 0 {
+		if !pending.valid() || !p.prepared(id) || p.Started.permits(pending.Intent.Effect.Policy()) != nil {
+			return false
+		}
+		if index > 0 && p.Pending[index-1].Intent.ID.Compare(id) >= 0 {
 			return false
 		}
 	}
@@ -188,11 +197,10 @@ func (p ProcessCheckpoint) signalAdmitted(signal Signal) bool {
 // completionOwed requires an undelivered completion to settle an Effect this
 // process prepared and no longer holds as pending.
 func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
-	id := completion.Effect
-	if !completion.Valid() || id.Process != p.Started.Process || id.Step > p.Usage.CommittedSteps || uint64(id.Index) >= p.Usage.PreparedEffects {
+	if !completion.Valid() || !p.prepared(completion.Effect) {
 		return false
 	}
-	_, pending := slices.BinarySearchFunc(p.Pending, id, func(pending PendingCheckpoint, id EffectID) int { return pending.Intent.ID.Compare(id) })
+	_, pending := slices.BinarySearchFunc(p.Pending, completion.Effect, func(pending PendingCheckpoint, id EffectID) int { return pending.Intent.ID.Compare(id) })
 	return !pending
 }
 

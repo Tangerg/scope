@@ -27,7 +27,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 					Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()},
 					Exited{Process: log.Root, Termination: terminal, At: started.At})
 				state := controlValue(projectLog(log))
-				tree := newTreeRuntime(nil, state, t.Context())
+				tree := newTreeRuntime(t.Context(), nil, state)
 				defer tree.cancel()
 				runtime := &Runtime{roots: map[ProcessID]*treeRuntime{log.Root: tree}}
 				ctx, cancel := context.WithCancel(t.Context())
@@ -44,7 +44,7 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 					t.Fatal("release dropped ownership before the writer stopped")
 				}
 				if test.replace {
-					replacement := newTreeRuntime(nil, state, t.Context())
+					replacement := newTreeRuntime(t.Context(), nil, state)
 					defer replacement.cancel()
 					runtime.mu.Lock()
 					runtime.roots[log.Root] = replacement

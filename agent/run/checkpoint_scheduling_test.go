@@ -52,7 +52,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			state := controlValue(runtime.restore(t.Context(), program.Erase(), log))
 			host, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			tree := newTreeRuntime(runtime, state, host)
+			tree := newTreeRuntime(host, runtime, state)
 			defer tree.stop()
 			tree.checkpointAfter = 1
 			_, stopDispatch := context.WithCancel(tree.ctx)
