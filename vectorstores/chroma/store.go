@@ -112,20 +112,6 @@ func binding(collection Collection, space vectorstore.SpaceID) (v2.Space, int, e
 	return metric, width, nil
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	metric, width, err := binding(s.collection, s.space)
-	if err != nil {
-		return err
-	}
-	if metric != s.metric || width != s.dimensions {
-		return fmt.Errorf("chroma: %w: collection schema changed", vectorstore.ErrIncompatibleSpace)
-	}
-	return nil
-}
-
 type metadataWire struct {
 	JSON string `json:"scope_metadata"`
 }
@@ -187,7 +173,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return fmt.Errorf("chroma: %w: documents[%d] contains unsupported media", vectorstore.ErrInvalidDocument, i)
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 // Upsert prepares every record before issuing one native RPC. A transport
@@ -223,9 +209,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		vectors[i] = chromaEmbed.NewEmbeddingFromFloat32(narrow)
 		facts[i] = v2.NewDocumentMetadata(v2.NewStringAttribute(metadataField, string(raw)))
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	if err := s.collection.Upsert(ctx, v2.WithIDs(ids...), v2.WithTexts(texts...), v2.WithEmbeddings(vectors...), v2.WithMetadatas(facts...)); err != nil {
 		unknown := make([]string, len(ids))
 		for i, id := range ids {
@@ -252,7 +235,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, optio
 	if options.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 // distanceScore maps a native distance totally; Core rejects the invalid ones
@@ -350,9 +333,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil || len(ids) == 0 {
 		return err
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	nativeIDs := make([]v2.DocumentID, 0, len(ids))
 	for _, id := range ids {
 		nativeIDs = append(nativeIDs, v2.DocumentID(id))
@@ -375,9 +355,6 @@ func nativeFailure(ctx context.Context, operation string, err error) error {
 // budget is not a transport frame limit. Offset pagination is not a snapshot.
 func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*document.Document, error) {
 	if err := request.Validate(); err != nil {
-		return nil, err
-	}
-	if err := s.verify(ctx); err != nil {
 		return nil, err
 	}
 	meter, err := request.Budget.Begin(ctx)

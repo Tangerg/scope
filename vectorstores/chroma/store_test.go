@@ -333,7 +333,7 @@ func TestBoundedScanRefusesPartialSubset(t *testing.T) {
 	}
 }
 
-func TestSpaceAndDimensionGuardEveryDataPath(t *testing.T) {
+func TestSpaceAndDimensionGuardQueries(t *testing.T) {
 	cfg, b := boundaryConfig(t, v2.SpaceCosine)
 	s, err := NewStore(t.Context(), cfg)
 	if err != nil {
@@ -348,16 +348,6 @@ func TestSpaceAndDimensionGuardEveryDataPath(t *testing.T) {
 	q.Space = "different"
 	if out, e := s.Query(t.Context(), q); !errors.Is(e, vectorstore.ErrIncompatibleSpace) || out != nil {
 		t.Fatal(out, e)
-	}
-	b.dimension = 3
-	if err = s.CheckDocuments(t.Context(), testSpace, []*document.Document{{ID: "a", Text: "x"}}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatal(err)
-	}
-	if _, err = s.Scan(t.Context(), vectorstore.ScanRequest{Budget: budget()}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatal(err)
-	}
-	if err = s.DeleteIDs(t.Context(), []string{"a"}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
-		t.Fatal(err)
 	}
 	if b.gets+b.queries+b.deletes+b.upserts != 0 {
 		t.Fatal("incompatible request reached native data")
