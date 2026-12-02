@@ -131,23 +131,16 @@ func (n nativeSchema) decode(key string, fields map[string]string) (*document.Do
 	return doc, nil
 }
 
-func (n nativeSchema) score(distance float64) (vectorstore.Score, error) {
-	if math.IsNaN(distance) || math.IsInf(distance, 0) {
-		return 0, errors.New("redis: native distance is not finite")
-	}
+// score maps a native distance totally; Core rejects the invalid ones it
+// yields. Construction admits only the three metrics, so cosine is the other case.
+func (n nativeSchema) score(distance float64) vectorstore.Score {
 	switch n.metric {
-	case metricCosine:
-		score := vectorstore.ScoreFromCosineDistance(distance)
-		return score, score.Validate()
 	case metricL2:
-		if distance < 0 {
-			return 0, errors.New("redis: native L2 distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(distance), nil
+		return vectorstore.ScoreFromDistance(distance)
 	case metricIP:
-		return vectorstore.ScoreFromOneMinusInnerProductDistance(distance), nil
+		return vectorstore.ScoreFromOneMinusInnerProductDistance(distance)
 	default:
-		return 0, errors.New("redis: native distance metric is unsupported")
+		return vectorstore.ScoreFromCosineDistance(distance)
 	}
 }
 

@@ -268,7 +268,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 	if err != nil {
 		return nil, err
 	}
-	search := groupSearch{store: s, options: request.Options, prefix: prefix, query: query, scanned: scan != nil, seen: make(map[string]struct{})}
+	search := groupSearch{store: s, options: request.Options, prefix: prefix, query: query}
 	var ranked []rankedHit
 	for _, group := range groups {
 		hits, err := search.rank(ctx, group)
@@ -306,15 +306,12 @@ func (s *Store) keyGroups(ctx context.Context, predicate filter.Predicate, scan 
 	return slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(records)), filterPageSize)), nil
 }
 
-// groupSearch runs one query's KNN searches. seen spans every group, so a key
-// returned twice is rejected even across groups.
+// groupSearch runs one query's KNN searches.
 type groupSearch struct {
 	store   *Store
 	options vectorstore.SearchOptions
 	prefix  string
 	query   []byte
-	scanned bool
-	seen    map[string]struct{}
 }
 
 func (g groupSearch) rank(ctx context.Context, keys []string) ([]rankedHit, error) {
@@ -326,16 +323,9 @@ func (g groupSearch) rank(ctx context.Context, keys []string) ([]rankedHit, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(result.Docs) != min(result.Total, g.options.ResultLimit()) {
-		return nil, errors.New("redis: native result count does not acknowledge complete hits")
-	}
 	ranked := make([]rankedHit, 0, len(result.Docs))
 	for _, hit := range result.Docs {
-		if _, duplicate := g.seen[hit.ID]; duplicate {
-			return nil, errors.New("redis: native search repeated a document key")
-		}
-		g.seen[hit.ID] = struct{}{}
-		admitted, err := g.admit(hit, keys)
+		admitted, err := g.admit(hit)
 		if err != nil {
 			return nil, err
 		}
@@ -361,9 +351,8 @@ func (g groupSearch) command(keys []string) []any {
 	return append(args, distanceFieldName, "SORTBY", distanceFieldName, "ASC", "LIMIT", 0, limit, "PARAMS", 2, vectorParamName, g.query, "DIALECT", redisSearchDialectVersion)
 }
 
-// admit decodes one hit and rechecks a filtered hit against Core membership,
-// because the native index may have changed since the scan selected it.
-func (g groupSearch) admit(hit goredis.Document, keys []string) (rankedHit, error) {
+// admit decodes one hit.
+func (g groupSearch) admit(hit goredis.Document) (rankedHit, error) {
 	fields := maps.Clone(hit.Fields)
 	raw, ok := fields[distanceFieldName]
 	if !ok {
@@ -374,27 +363,11 @@ func (g groupSearch) admit(hit goredis.Document, keys []string) (rankedHit, erro
 	if err != nil {
 		return rankedHit{}, err
 	}
-	if g.options.Filter != nil {
-		if g.scanned && !slices.Contains(keys, hit.ID) {
-			return rankedHit{}, errors.New("redis: native hit is outside Core membership")
-		}
-		matched, matchErr := filter.Match(g.options.Filter, doc.Metadata)
-		if matchErr != nil {
-			return rankedHit{}, matchErr
-		}
-		if !matched {
-			return rankedHit{}, errors.New("redis: native hit changed Core membership")
-		}
-	}
 	distance, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
 		return rankedHit{}, err
 	}
-	score, err := g.store.schema.score(distance)
-	if err != nil {
-		return rankedHit{}, err
-	}
-	match, err := vectorstore.NewSearchResult(doc, score)
+	match, err := vectorstore.NewSearchResult(doc, g.store.schema.score(distance))
 	if err != nil {
 		return rankedHit{}, err
 	}

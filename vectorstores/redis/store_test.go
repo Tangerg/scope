@@ -456,8 +456,8 @@ func TestReadRejectsMissingFactsAndInvalidNativeDistances(t *testing.T) {
 		})
 	}
 	for _, distance := range []float64{-1, 3, math.NaN(), math.Inf(1)} {
-		if _, err := (nativeSchema{metric: "COSINE"}).score(distance); err == nil {
-			t.Fatalf("invalid cosine distance %g became success", distance)
+		if err := (nativeSchema{metric: metricCosine}).score(distance).Validate(); err == nil {
+			t.Fatalf("invalid cosine distance %g mapped to a valid score", distance)
 		}
 	}
 }

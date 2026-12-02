@@ -19,10 +19,6 @@ func parseSearchResult(raw any) (goredis.FTSearchResult, error) {
 	if fields["format"] != searchResultFormatString {
 		return result, errors.New("redis: FT.SEARCH requires the RESP3 STRING format")
 	}
-	total, ok := fields["total_results"].(int64)
-	if !ok || total < 0 || int64(int(total)) != total {
-		return result, errors.New("redis: FT.SEARCH has an invalid total_results")
-	}
 	warnings, ok := fields["warning"].([]any)
 	if !ok {
 		return result, errors.New("redis: FT.SEARCH is missing its warning channel")
@@ -34,7 +30,6 @@ func parseSearchResult(raw any) (goredis.FTSearchResult, error) {
 	if !ok {
 		return result, errors.New("redis: FT.SEARCH has invalid results")
 	}
-	result.Total = int(total)
 	for _, rawHit := range hits {
 		hit, err := responseFields(rawHit)
 		if err != nil {
