@@ -144,15 +144,12 @@ func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*reran
 	if err := request.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	effectiveRequest := *request
-	var err error
-	effectiveRequest.Options, err = r.defaultOptions.Resolve(request.Options)
+	options, err := r.defaultOptions.Resolve(request.Options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	if err = effectiveRequest.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
+	effectiveRequest := *request
+	effectiveRequest.Options = options
 	request = &effectiveRequest
 	apiRequest, err := r.buildAPIRequest(request)
 	if err != nil {

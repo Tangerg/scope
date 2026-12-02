@@ -46,15 +46,15 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 	return &RerankModel{api: api, defaultOptions: config.DefaultOptions.Clone()}, nil
 }
 
-func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {
+func newRerankRequest(request *rerank.Request) rerankRequest {
 	effective := request.Options
-	apiRequest := &rerankRequest{
+	apiRequest := rerankRequest{
 		Model: effective.Model, Query: request.Query, Documents: request.Documents,
 	}
 	if effective.TopK != nil && *effective.TopK > 0 {
 		apiRequest.TopN = new(effective.ResultLimit(len(request.Documents)))
 	}
-	return apiRequest, nil
+	return apiRequest
 }
 
 func (r *RerankModel) buildResponse(apiResponse *rerankResponse) (*rerank.Response, error) {
@@ -83,21 +83,14 @@ func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*reran
 	if err := request.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
+	options, err := r.defaultOptions.Resolve(request.Options)
+	if err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
 	effectiveRequest := *request
-	var err error
-	effectiveRequest.Options, err = r.defaultOptions.Resolve(request.Options)
-	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	if err = effectiveRequest.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
+	effectiveRequest.Options = options
 	request = &effectiveRequest
-	apiRequest, err := r.buildAPIRequest(request)
-	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	apiResponse, err := r.api.rerank(ctx, *apiRequest)
+	apiResponse, err := r.api.rerank(ctx, newRerankRequest(request))
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
