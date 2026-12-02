@@ -79,17 +79,6 @@ func (s *Store) binding(ctx context.Context) (containerSchema, error) {
 	return newContainerSchema(response.ContainerProperties, s.container.ID(), s.partitionKey)
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	schema, err := s.binding(ctx)
-	if err != nil {
-		return err
-	}
-	if schema != s.schema {
-		return vectorstore.ErrIncompatibleSpace
-	}
-	return nil
-}
-
 func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, docs []*document.Document) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -105,7 +94,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -132,9 +121,6 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 			return err
 		}
 		ids[i] = r.Document.ID
-	}
-	if err := s.verify(ctx); err != nil {
-		return err
 	}
 	return s.writeItems(ctx, ids, func(i int) error {
 		_, err := s.container.UpsertItem(ctx, azcosmos.NewPartitionKeyString(s.partitionKey), bodies[i], nil)
@@ -179,9 +165,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	if len(keys) == 0 {
 		return nil
-	}
-	if err := s.verify(ctx); err != nil {
-		return err
 	}
 	return s.writeItems(ctx, keys, func(i int) error {
 		_, err := s.container.DeleteItem(ctx, azcosmos.NewPartitionKeyString(s.partitionKey), keys[i], nil)
@@ -230,7 +213,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 // The parameters of the ranked query; the statement refers to each by name.
@@ -312,9 +295,6 @@ func (s *Store) selectItems(ctx context.Context, request vectorstore.ScanRequest
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	if err = s.verify(ctx); err != nil {
-		return nil, err
-	}
 	var selected []selectedItem
 	err = s.query(ctx, "SELECT VALUE c FROM c", nil, func(raw []byte) error {
 		if chargeErr := meter.Charge(int64(len(raw))); chargeErr != nil {
