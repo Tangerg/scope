@@ -51,8 +51,9 @@ func TestCoverageUsesExactWholeModuleStatementCounts(t *testing.T) {
 			if (err == nil) != test.pass || strings.Contains(output, "coverage budget passed") != test.pass {
 				t.Fatalf("coverage = %d/%d: %v\n%s", test.covered, test.total, err, output)
 			}
-			if !strings.Contains(fixture.calls(t), "test -count=1 -coverpkg=./... -coverprofile=") || !strings.HasSuffix(strings.TrimSpace(fixture.calls(t)), " ./...") {
-				t.Fatalf("coverage omitted module consumers or owners: %q", fixture.calls(t))
+			calls := fixture.calls(t)
+			if !strings.Contains(calls, "test -count=1 -coverpkg=./... -coverprofile=") || !strings.HasSuffix(strings.TrimSpace(calls), " ./...") || strings.Contains(calls, "-run=^$") {
+				t.Fatalf("coverage omitted module consumers or owners: %q", calls)
 			}
 		})
 	}
@@ -144,12 +145,15 @@ func TestCoverageNoStatementsBudgetRejectsNewExecutableCode(t *testing.T) {
 		t.Run(fmt.Sprint(statements), func(t *testing.T) {
 			profile := "mode: set\n"
 			if statements {
-				profile += "github.com/Tangerg/scope/dev/repoarch/value.go:1.1,2.1 1 1\n"
+				profile += "github.com/Tangerg/scope/dev/repoarch/value.go:1.1,2.1 1 0\n"
 			}
 			fixture := newCoverageFixture(t, profile)
 			output, err := fixture.run(t, "check-coverage.sh", "dev/repoarch")
 			if (err != nil) != statements {
 				t.Fatalf("new executable code bypassed budget admission: %v\n%s", err, output)
+			}
+			if calls := fixture.calls(t); !strings.Contains(calls, "-run=^$") {
+				t.Fatalf("the zero-statement budget ran the test suite: %q", calls)
 			}
 		})
 	}

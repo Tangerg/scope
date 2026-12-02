@@ -303,7 +303,12 @@ for budget in "${module_budget[@]}"; do
   read -r module minimum <<< "$budget"
   [[ -z "$target" || "$target" == "$module" ]] || continue
   : > "$profile"
-  if ! output=$(cd "$module" && go test -count=1 -coverpkg=./... -coverprofile="$profile" ./... 2>&1); then
+  test_flags=(-count=1 -coverpkg=./... -coverprofile="$profile")
+  if [[ "$minimum" == "none" ]]; then
+    # The instrumented profile counts statements even with no selected tests.
+    test_flags+=('-run=^$')
+  fi
+  if ! output=$(cd "$module" && go test "${test_flags[@]}" ./... 2>&1); then
     echo "$output" >&2
     exit 1
   fi
