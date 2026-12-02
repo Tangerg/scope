@@ -1,7 +1,6 @@
 package bedrock
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -12,9 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
@@ -349,22 +345,19 @@ func (e *EmbeddingModel) embedTitan(ctx context.Context, modelID string, bodies 
 		responseBodies: make([]json.RawMessage, 0, len(bodies)),
 	}
 	for index, body := range bodies {
-		responseBody, err := e.invokeEmbedding(ctx, modelID, body)
+		var response titanEmbeddingResponse
+		responseBody, err := e.api.invokeEmbedding(ctx, modelID, body, &response)
 		if err != nil {
 			return nil, fmt.Errorf("bedrock: invoke Titan embedding request %d: %w", index, err)
 		}
-		var response titanEmbeddingResponse
-		if err := jsonv2.Unmarshal(responseBody, &response); err != nil {
-			return nil, fmt.Errorf("%w: bedrock: decode Titan embedding response %d: %w", embedding.ErrInvalidResponse, index, err)
-		}
 		if len(response.Embedding) == 0 {
-			return nil, fmt.Errorf("bedrock: Titan embedding response %d has no float embedding", index)
+			return nil, fmt.Errorf("%w: bedrock: Titan embedding response %d has no float embedding", embedding.ErrInvalidResponse, index)
 		}
 		if err := batch.addInputTokens(response.InputTextTokenCount); err != nil {
 			return nil, fmt.Errorf("bedrock: Titan embedding response %d: %w", index, err)
 		}
 		batch.vectors = append(batch.vectors, response.Embedding)
-		batch.responseBodies = append(batch.responseBodies, bytes.Clone(responseBody))
+		batch.responseBodies = append(batch.responseBodies, responseBody)
 	}
 	return batch, nil
 }
@@ -377,7 +370,31 @@ type cohereEmbeddingRequest struct {
 }
 
 type cohereEmbeddingResponse struct {
-	Embeddings json.RawMessage `json:"embeddings"`
+	Embeddings cohereFloatEmbeddings `json:"embeddings"`
+}
+
+type cohereFloatEmbeddings []corevector.Coordinates[float64]
+
+func (c *cohereFloatEmbeddings) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	var vectors []corevector.Coordinates[float64]
+	if decoder.PeekKind() == jsontext.KindBeginArray {
+		if err := jsonv2.UnmarshalDecode(decoder, &vectors); err != nil {
+			return err
+		}
+	} else {
+		var byType struct {
+			Float []corevector.Coordinates[float64] `json:"float"`
+		}
+		if err := jsonv2.UnmarshalDecode(decoder, &byType); err != nil {
+			return err
+		}
+		vectors = byType.Float
+	}
+	if len(vectors) == 0 {
+		return errors.New("bedrock: Cohere embedding response has no float embeddings")
+	}
+	*c = vectors
+	return nil
 }
 
 func (e embeddingFamily) encodeCohereRequest(texts []string, dimensions *int64, native *EmbeddingRequestOptions) ([]byte, error) {
@@ -406,25 +423,18 @@ func (e embeddingFamily) encodeCohereRequest(texts []string, dimensions *int64, 
 }
 
 func (e *EmbeddingModel) embedCohere(ctx context.Context, modelID string, inputCount int, body []byte) (*embeddingBatch, error) {
-	responseBody, err := e.invokeEmbedding(ctx, modelID, body)
+	var response cohereEmbeddingResponse
+	responseBody, err := e.api.invokeEmbedding(ctx, modelID, body, &response)
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: invoke Cohere embedding request: %w", err)
 	}
 
-	var response cohereEmbeddingResponse
-	if unmarshalErr := jsonv2.Unmarshal(responseBody, &response); unmarshalErr != nil {
-		return nil, fmt.Errorf("bedrock: decode Cohere embedding response: %w", unmarshalErr)
-	}
-	vectors, err := decodeCohereFloatEmbeddings(response.Embeddings)
-	if err != nil {
-		return nil, err
-	}
-	if len(vectors) != inputCount {
-		return nil, fmt.Errorf("bedrock: Cohere embedding response returned %d outputs for %d inputs", len(vectors), inputCount)
+	if len(response.Embeddings) != inputCount {
+		return nil, fmt.Errorf("%w: bedrock: Cohere embedding response returned %d outputs for %d inputs", embedding.ErrInvalidResponse, len(response.Embeddings), inputCount)
 	}
 	return &embeddingBatch{
-		vectors:        vectors,
-		responseBodies: []json.RawMessage{bytes.Clone(responseBody)},
+		vectors:        response.Embeddings,
+		responseBodies: []json.RawMessage{responseBody},
 	}, nil
 }
 
@@ -447,48 +457,4 @@ func validateDimensions(model string, dimensions *int64, allowed ...int64) error
 		return nil
 	}
 	return fmt.Errorf("bedrock: embedding: dimensions %d are unsupported by %s; allowed values are %v", *dimensions, model, allowed)
-}
-
-func decodeCohereFloatEmbeddings(raw json.RawMessage) ([]corevector.Coordinates[float64], error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return nil, errors.New("bedrock: Cohere embedding response has no embeddings")
-	}
-	var coordinates []corevector.Coordinates[float64]
-	if trimmed[0] == '[' {
-		if err := jsonv2.Unmarshal(raw, &coordinates); err != nil {
-			return nil, fmt.Errorf("%w: bedrock: decode Cohere embeddings: %w", embedding.ErrInvalidResponse, err)
-		}
-	} else {
-		var byType struct {
-			Float []corevector.Coordinates[float64] `json:"float"`
-		}
-		if err := jsonv2.Unmarshal(raw, &byType); err != nil {
-			return nil, fmt.Errorf("%w: bedrock: decode Cohere float embeddings: %w", embedding.ErrInvalidResponse, err)
-		}
-		coordinates = byType.Float
-	}
-	if len(coordinates) == 0 {
-		return nil, errors.New("bedrock: Cohere embedding response has no float embeddings")
-	}
-	return coordinates, nil
-}
-
-func (e *EmbeddingModel) invokeEmbedding(ctx context.Context, modelID string, body []byte) ([]byte, error) {
-	output, err := e.api.invokeModel(ctx, bedrockruntime.InvokeModelInput{
-		ModelId:     aws.String(modelID),
-		ContentType: aws.String(mediaTypeJSON),
-		Accept:      aws.String(mediaTypeJSON),
-		Body:        body,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(output.Body) == 0 {
-		return nil, errors.New("bedrock: InvokeModel returned an empty response body")
-	}
-	if !jsontext.Value(output.Body).IsValid() {
-		return nil, errors.New("bedrock: InvokeModel returned invalid JSON")
-	}
-	return output.Body, nil
 }

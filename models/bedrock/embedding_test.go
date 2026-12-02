@@ -1,7 +1,7 @@
 package bedrock
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"strings"
 	"testing"
 )
@@ -81,8 +81,8 @@ func TestDecodeCohereFloatEmbeddings(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			vectors, err := decodeCohereFloatEmbeddings(json.RawMessage(test.raw))
-			if err != nil {
+			var vectors cohereFloatEmbeddings
+			if err := jsonv2.Unmarshal([]byte(test.raw), &vectors); err != nil {
 				t.Fatal(err)
 			}
 			if len(vectors) != 2 || len(vectors[0]) != 2 {
@@ -90,7 +90,8 @@ func TestDecodeCohereFloatEmbeddings(t *testing.T) {
 			}
 		})
 	}
-	if _, err := decodeCohereFloatEmbeddings(json.RawMessage(`{"int8":[[1,2]]}`)); err == nil {
-		t.Fatal("decodeCohereFloatEmbeddings accepted a response without float vectors")
+	var vectors cohereFloatEmbeddings
+	if err := jsonv2.Unmarshal([]byte(`{"int8":[[1,2]]}`), &vectors); err == nil {
+		t.Fatal("accepted a Cohere response without float vectors")
 	}
 }

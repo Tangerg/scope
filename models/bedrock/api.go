@@ -2,6 +2,8 @@ package bedrock
 
 import (
 	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
+	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/httpclient"
 )
 
@@ -180,6 +183,18 @@ func (a *api) converseStream(ctx context.Context, params bedrockruntime.Converse
 	return output.GetStream(), nil
 }
 
-func (a *api) invokeModel(ctx context.Context, params bedrockruntime.InvokeModelInput) (*bedrockruntime.InvokeModelOutput, error) {
-	return a.client.InvokeModel(ctx, &params)
+func (a *api) invokeEmbedding[T any](ctx context.Context, modelID string, body []byte, result *T) (json.RawMessage, error) {
+	output, err := a.client.InvokeModel(ctx, &bedrockruntime.InvokeModelInput{
+		ModelId:     aws.String(modelID),
+		ContentType: aws.String(mediaTypeJSON),
+		Accept:      aws.String(mediaTypeJSON),
+		Body:        body,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := jsonv2.Unmarshal(output.Body, result); err != nil {
+		return nil, fmt.Errorf("%w: decode Bedrock embedding response: %w", embedding.ErrInvalidResponse, err)
+	}
+	return output.Body, nil
 }
