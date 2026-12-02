@@ -28,7 +28,6 @@ require (
 	github.com/Tangerg/scope/models/stability v0.66.0
 	github.com/Tangerg/scope/models/voyage v0.66.0
 	github.com/Tangerg/scope/models/xiaomi v0.66.0
-	github.com/Tangerg/scope/tools v0.66.0
 )
 
 require (

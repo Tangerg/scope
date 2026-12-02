@@ -163,36 +163,37 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 				t.Fatal(err)
 			}
 			type searchAdmission struct {
-				request  web.SearchRequest
+				request  *web.SearchRequest
 				want     error
 				feedback string
 			}
 			searchCases := []searchAdmission{
-				{request: web.SearchRequest{}, want: web.ErrEmptyQuery, feedback: provider.name + ": prepare search request: web: search query must not be empty"},
+				{want: web.ErrMissingSearchRequest, feedback: provider.name + ": prepare search request: " + web.ErrMissingSearchRequest.Error()},
+				{request: &web.SearchRequest{}, want: web.ErrEmptyQuery, feedback: provider.name + ": prepare search request: " + web.ErrEmptyQuery.Error()},
 			}
 			switch provider.name {
 			case "brave":
 				searchCases = append(searchCases,
-					searchAdmission{web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "brave: web: search filter is not supported by provider: hour recency"},
-					searchAdmission{web.SearchRequest{Query: strings.Repeat("a", 601)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
-					searchAdmission{web.SearchRequest{Query: strings.Repeat("word ", 76)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
-					searchAdmission{web.SearchRequest{Query: strings.Repeat("a", 595), AllowedDomains: []string{"example.com"}}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"})
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "brave: web: search filter is not supported by provider: hour recency"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 601)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("word ", 76)}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 595), AllowedDomains: []string{"example.com"}}, web.ErrInvalidQuery, "brave: web: invalid search query: final query must contain at most 600 characters and 75 words"})
 			case "tavily":
 				searchCases = append(searchCases,
-					searchAdmission{web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "tavily: web: search filter is not supported by provider: hour recency"},
-					searchAdmission{web.SearchRequest{Query: strings.Repeat("a", 401)}, web.ErrInvalidQuery, "tavily: web: invalid search query: query must contain at most 400 characters"})
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyHour}, web.ErrUnsupportedFilter, "tavily: web: search filter is not supported by provider: hour recency"},
+					searchAdmission{&web.SearchRequest{Query: strings.Repeat("a", 401)}, web.ErrInvalidQuery, "tavily: web: invalid search query: query must contain at most 400 characters"})
 			case "jina":
 				searchCases = append(searchCases,
-					searchAdmission{web.SearchRequest{Query: "scope", BlockedDomains: []string{"example.com"}}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: blocked_domains"},
-					searchAdmission{web.SearchRequest{Query: "scope", Recency: web.RecencyDay}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: recency"})
+					searchAdmission{&web.SearchRequest{Query: "scope", BlockedDomains: []string{"example.com"}}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: blocked_domains"},
+					searchAdmission{&web.SearchRequest{Query: "scope", Recency: web.RecencyDay}, web.ErrUnsupportedFilter, "jina: web: search filter is not supported by provider: recency"})
 			}
 			for _, rejection := range searchCases {
-				response, callErr := client.Search(t.Context(), &rejection.request)
+				response, callErr := client.Search(t.Context(), rejection.request)
 				assertProviderAdmission(t, callErr, rejection.want, rejection.feedback)
 				if response != nil || calls != 0 {
 					t.Fatalf("invalid search reached provider: response=%v calls=%d", response, calls)
 				}
-				if rejection.request.Query == "" {
+				if rejection.request == nil || rejection.request.Query == "" {
 					continue
 				}
 				arguments, marshalErr := jsonv2.Marshal(rejection.request)
@@ -229,10 +230,20 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 				feedback = "tavily: web: content format is not supported by provider: html"
 			}
 			request := &web.FetchRequest{URL: "https://example.com", Format: format}
-			response, callErr := fetcher.Fetch(t.Context(), request)
-			assertProviderAdmission(t, callErr, want, feedback)
-			if response != "" || calls != 0 {
-				t.Fatalf("invalid fetch reached provider: response=%v calls=%d", response, calls)
+			for _, rejection := range []struct {
+				request  *web.FetchRequest
+				want     error
+				feedback string
+			}{
+				{want: web.ErrMissingFetchRequest, feedback: provider.name + ": prepare fetch request: " + web.ErrMissingFetchRequest.Error()},
+				{request: &web.FetchRequest{}, want: web.ErrEmptyURL, feedback: provider.name + ": prepare fetch request: " + web.ErrEmptyURL.Error()},
+				{request: request, want: want, feedback: feedback},
+			} {
+				response, callErr := fetcher.Fetch(t.Context(), rejection.request)
+				assertProviderAdmission(t, callErr, rejection.want, rejection.feedback)
+				if response != "" || calls != 0 {
+					t.Fatalf("invalid fetch reached provider: response=%v calls=%d", response, calls)
+				}
 			}
 			if errors.Is(want, web.ErrUnsupportedFormat) {
 				arguments, marshalErr := jsonv2.Marshal(request)
@@ -240,7 +251,7 @@ func TestProviderAdmissionOwnsCorrectableFailuresBeforeIO(t *testing.T) {
 					t.Fatal(marshalErr)
 				}
 				binding, invocation := prepareProviderTool(t, fetch, string(arguments))
-				_, callErr = binding.Call(t.Context(), invocation)
+				_, callErr := binding.Call(t.Context(), invocation)
 				assertProviderAdmission(t, callErr, want, feedback)
 			}
 			if calls != 0 {

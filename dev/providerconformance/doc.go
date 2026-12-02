@@ -8,10 +8,9 @@
 // visible at once, which a provider module must not have because providers
 // never import siblings.
 //
-// Model constructor checks discover providers from the source tree, and the web
-// suites fail when a provider asserting a web contract is missing from them. A
-// provider that fails a check is inconsistent with the family: fix the provider
-// before relaxing the check.
+// Model constructor checks discover providers from the source tree. A provider
+// that fails a check is inconsistent with its family: fix the provider before
+// relaxing the check.
 //
 // Chat evidence reuses Core modeltest and the native protocol corpus for four
 // official bindings: OpenAI Chat Completions and Responses, Anthropic Messages,

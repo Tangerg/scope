@@ -1,36 +1,42 @@
-package providerconformance_test
+package web_test
 
 import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/scope/tools/web"
 )
 
 // The web suites enumerate providers by hand, so a provider that asserts a web
 // contract without joining its suite would otherwise escape validation.
 func TestWebSuitesCoverEveryAssertedContract(t *testing.T) {
-	root := filepath.Join(repositoryRoot(t), "tools", "web")
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
 	suites := map[string]map[string]bool{"Searcher": {}, "Fetcher": {}}
-	for name := range webSearchers {
-		suites["Searcher"][name] = true
-	}
-	for name := range webFetchers {
-		suites["Fetcher"][name] = true
+	for _, provider := range testProviders {
+		client, clientErr := provider.newClient(t.Context(), "https://provider.example", &http.Client{})
+		if clientErr != nil {
+			t.Fatalf("construct %s: %v", provider.name, clientErr)
+		}
+		suites["Searcher"][provider.name] = true
+		if _, ok := client.(web.Fetcher); ok {
+			suites["Fetcher"][provider.name] = true
+		}
 	}
 	providers := 0
 	for _, entry := range entries {
 		if !entry.IsDir() || entry.Name() == "internal" {
 			continue
 		}
-		contracts := assertedWebContracts(t, filepath.Join(root, entry.Name()))
+		contracts := assertedWebContracts(t, entry.Name())
 		if len(contracts) == 0 {
 			continue
 		}
