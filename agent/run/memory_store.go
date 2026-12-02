@@ -82,7 +82,7 @@ func (m *MemoryStore) stream(ctx context.Context, batch Batch, owned []Entry) (*
 	if stream := m.logs[batch.Root]; stream != nil {
 		return stream, false, nil
 	}
-	if _, _, err := batch.admitValidated(0, 0, nil); err != nil {
+	if _, _, err := batch.admitEntries(owned, 0, 0, nil); err != nil {
 		return nil, false, err
 	}
 	if m.logs == nil {
@@ -124,7 +124,7 @@ func (m *memoryLog) append(ctx context.Context, batch Batch, owned []Entry) erro
 	if end := batch.After + LSN(len(batch.Records)); batch.After < head && end <= head {
 		existing = m.entries[batch.After:end]
 	}
-	_, duplicate, err := batch.admitValidated(m.entries[len(m.entries)-1].Epoch, head, existing)
+	_, duplicate, err := batch.admitEntries(owned, m.entries[len(m.entries)-1].Epoch, head, existing)
 	if err != nil || duplicate {
 		return err
 	}

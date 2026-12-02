@@ -99,22 +99,18 @@ func (b Batch) Admit(current Epoch, head LSN, existing []Entry) (next Epoch, ret
 	if err := b.Validate(); err != nil {
 		return current, false, err
 	}
-	return b.admitValidated(current, head, existing)
+	return b.admitEntries(b.Entries(), current, head, existing)
 }
 
-// MemoryStore already validated and detached its batch before taking the append
-// lock, so rechecking its structure would re-encode unchanged payloads.
-func (b Batch) admitValidated(current Epoch, head LSN, existing []Entry) (next Epoch, retry bool, err error) {
-	entries := b.Entries()
+// admitEntries consumes the validated batch's projection. MemoryStore already
+// owns it before taking the append lock.
+func (b Batch) admitEntries(entries []Entry, current Epoch, head LSN, existing []Entry) (next Epoch, retry bool, err error) {
 	next = entries[len(entries)-1].Epoch
 	activationRetry := b.After < head && next == current && next == b.Epoch+1
 	if b.Epoch != current && !activationRetry {
 		return current, false, ErrEpochConflict
 	}
 	if b.After == head {
-		if b.Epoch != current {
-			return current, false, ErrEpochConflict
-		}
 		return next, false, nil
 	}
 	if b.After > head || len(existing) != len(entries) {
