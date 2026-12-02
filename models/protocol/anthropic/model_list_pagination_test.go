@@ -62,7 +62,6 @@ func TestListModelsRejectsFailuresAfterTheFirstPage(t *testing.T) {
 		maxModels int
 	}{
 		"invalid JSON":         {"{", 10},
-		"repeated cursor":      {`{"data":[{"id":"first"}],"has_more":true,"last_id":"first"}`, 10},
 		"empty page with more": {`{"data":[],"has_more":true,"last_id":"second"}`, 10},
 		"invalid cursor type":  {`{"data":[{"id":"second"}],"has_more":true,"last_id":12}`, 10},
 		"model limit":          {`{"data":[{"id":"second"},{"id":"third"}],"has_more":false}`, 2},

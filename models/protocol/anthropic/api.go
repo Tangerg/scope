@@ -153,7 +153,6 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 		option.WithMaxRetries(0), option.WithMiddleware(budget.Apply),
 	)
 	var ids []string
-	cursors := make(map[string]struct{})
 	for {
 		if err != nil {
 			return nil, a.wrapError(err)
@@ -175,13 +174,9 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 		if len(pageIDs) == 0 || !jsonString(page.JSON.LastID) || page.LastID == "" {
 			return nil, errors.New("anthropic: incomplete model list has no next-page cursor")
 		}
-		if _, repeated := cursors[page.LastID]; repeated {
-			return nil, errors.New("anthropic: model list pagination repeated a cursor")
-		}
 		if len(ids) == maxModels {
 			return nil, fmt.Errorf("anthropic: incomplete model list reached %d-model limit", maxModels)
 		}
-		cursors[page.LastID] = struct{}{}
 		page, err = page.GetNextPage()
 	}
 }
