@@ -403,7 +403,6 @@ func (s *Store) selectNodes(ctx context.Context, tx neo4j.ManagedTransaction, pr
 		return nil, err
 	}
 	var selected []*storedNode
-	seen := make(map[string]struct{})
 	for result.Next(ctx) {
 		record := result.Record()
 		props, _ := record.Get(propertiesColumn)
@@ -429,10 +428,6 @@ func (s *Store) selectNodes(ctx context.Context, tx neo4j.ManagedTransaction, pr
 		if err != nil {
 			return nil, err
 		}
-		if _, exists := seen[node.document.ID]; exists {
-			return nil, fmt.Errorf("neo4j: duplicate document ID %q", node.document.ID)
-		}
-		seen[node.document.ID] = struct{}{}
 		match, err := filter.Match(predicate, node.document.Metadata)
 		if err != nil {
 			return nil, fmt.Errorf("neo4j: filter node %q: %w", node.document.ID, err)
@@ -465,15 +460,10 @@ func (s *Store) scoreVectors(ctx context.Context, tx neo4j.ManagedTransaction, v
 		if err != nil {
 			return nil, err
 		}
-		seen := make([]bool, len(rows))
-		count := 0
 		for result.Next(ctx) {
 			record := result.Record()
 			raw, _ := record.Get(positionColumn)
-			position, ok := raw.(int64)
-			if !ok || position < 0 || position >= int64(len(rows)) || seen[position] {
-				return nil, errors.New("neo4j: invalid or duplicate native score position")
-			}
+			position, _ := raw.(int64)
 			raw, _ = record.Get(scoreColumn)
 			value, ok := raw.(float64)
 			if !ok {
@@ -484,14 +474,9 @@ func (s *Store) scoreVectors(ctx context.Context, tx neo4j.ManagedTransaction, v
 				return nil, err
 			}
 			scores[start+int(position)] = score
-			seen[position] = true
-			count++
 		}
 		if err := result.Err(); err != nil {
 			return nil, err
-		}
-		if count != len(rows) {
-			return nil, errors.New("neo4j: native score count differs from candidate count")
 		}
 	}
 	return scores, nil
