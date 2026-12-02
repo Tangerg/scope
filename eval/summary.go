@@ -60,10 +60,6 @@ type MetricSummary struct {
 	Measurements Distribution
 }
 
-func (m MetricSummary) identity() (string, error) {
-	return observationIdentity(m.Metric, m.Details)
-}
-
 // AssessmentSummary preserves declared membership even if no evaluation
 // produced a metric. Its four execution counts partition its case count.
 type AssessmentSummary struct {
@@ -150,10 +146,15 @@ func (e ExperimentReport) Compare(candidate ExperimentReport) (Comparison, error
 		return Comparison{}, err
 	}
 	baselineSummary, candidateSummary := e.Summary(), candidate.Summary()
-	metricPairs, err := comparableMetrics(baselineSummary.Metrics, candidateSummary.Metrics)
+	baselineGroups, err := groupObservations(e.cases, baselineSummary.Metrics)
 	if err != nil {
 		return Comparison{}, err
 	}
+	candidateGroups, err := groupObservations(candidate.cases, candidateSummary.Metrics)
+	if err != nil {
+		return Comparison{}, err
+	}
+	metricPairs := pairMetrics(baselineGroups, candidateGroups)
 	comparison := Comparison{
 		Baseline: baselineSummary, Candidate: candidateSummary,
 		EvaluatedDelta: candidateSummary.Evaluated - baselineSummary.Evaluated,
@@ -161,18 +162,13 @@ func (e ExperimentReport) Compare(candidate ExperimentReport) (Comparison, error
 		Metrics:        make([]MetricComparison, len(metricPairs)),
 	}
 	for index, pair := range metricPairs {
-		compared, err := pair.compare(e.cases, candidate.cases)
+		compared, err := pair.compare(e.cases)
 		if err != nil {
 			return Comparison{}, err
 		}
 		comparison.Metrics[index] = compared
 	}
 	return comparison, nil
-}
-
-type observationKey struct {
-	assessment AssessmentID
-	metric     string
 }
 
 func summarize(results []CaseResult) (ExperimentSummary, error) {
@@ -241,11 +237,10 @@ func (s *summaryBuilder) assessment(id AssessmentID) *AssessmentSummary {
 
 func (s *summaryBuilder) observe(id AssessmentID, report Report) error {
 	details := detailMetricsOf(report.Details)
-	identity, err := observationIdentity(report.Metric, details)
+	key, err := newObservationKey(id, report.Metric, details)
 	if err != nil {
 		return err
 	}
-	key := observationKey{assessment: id, metric: identity}
 	samples := s.metrics[key]
 	if samples == nil {
 		samples = &metricSamples{index: len(s.summary.Metrics)}

@@ -66,103 +66,93 @@ func comparableCases(baseline, candidate []CaseResult) error {
 	return nil
 }
 
+type metricGroup struct {
+	key     observationKey
+	summary *MetricSummary
+	cases   map[CaseID]*Report
+}
+
+// Summary and case observations come from the same admitted reports.
+func groupObservations(cases []CaseResult, metrics []MetricSummary) ([]metricGroup, error) {
+	groups := make([]metricGroup, len(metrics))
+	byKey := make(map[observationKey]map[CaseID]*Report, len(metrics))
+	for index := range metrics {
+		metric := &metrics[index]
+		key, err := newObservationKey(metric.AssessmentID, metric.Metric, metric.Details)
+		if err != nil {
+			return nil, fmt.Errorf("%w: metric %d: %w", ErrInvalidComparison, index, err)
+		}
+		observations := make(map[CaseID]*Report, metric.Evaluated)
+		groups[index] = metricGroup{key: key, summary: metric, cases: observations}
+		byKey[key] = observations
+	}
+	for _, result := range cases {
+		for _, assessment := range result.Result.Results {
+			report := assessment.Report
+			if report == nil {
+				continue
+			}
+			key, err := newObservationKey(assessment.ID, report.Metric, detailMetricsOf(report.Details))
+			if err != nil {
+				return nil, err
+			}
+			byKey[key][result.ID] = report
+		}
+	}
+	return groups, nil
+}
+
 type metricPair struct {
-	baseline  *MetricSummary
-	candidate *MetricSummary
+	baseline  metricGroup
+	candidate metricGroup
 }
 
-func comparableMetrics(baseline, candidate []MetricSummary) ([]metricPair, error) {
-	candidateByIdentity := make(map[observationKey]*MetricSummary, len(candidate))
-	for index := range candidate {
-		identity, err := candidate[index].identity()
-		if err != nil {
-			return nil, fmt.Errorf("%w: candidate metric %d: %w", ErrInvalidComparison, index, err)
-		}
-		key := observationKey{assessment: candidate[index].AssessmentID, metric: identity}
-		candidateByIdentity[key] = &candidate[index]
-	}
+func pairMetrics(baseline, candidate []metricGroup) []metricPair {
 	pairs := make([]metricPair, 0, len(baseline)+len(candidate))
-	for index := range baseline {
-		identity, err := baseline[index].identity()
-		if err != nil {
-			return nil, fmt.Errorf("%w: baseline metric %d: %w", ErrInvalidComparison, index, err)
-		}
-		key := observationKey{assessment: baseline[index].AssessmentID, metric: identity}
-		pairs = append(pairs, metricPair{baseline: &baseline[index], candidate: candidateByIdentity[key]})
-		delete(candidateByIdentity, key)
+	baselineIndex := make(map[observationKey]int, len(baseline))
+	for index, group := range baseline {
+		baselineIndex[group.key] = index
+		pairs = append(pairs, metricPair{baseline: group})
 	}
-	for index := range candidate {
-		identity, err := candidate[index].identity()
-		if err != nil {
-			return nil, err
-		}
-		key := observationKey{assessment: candidate[index].AssessmentID, metric: identity}
-		if remaining, found := candidateByIdentity[key]; found {
-			pairs = append(pairs, metricPair{candidate: remaining})
+	for _, group := range candidate {
+		if matched, ok := baselineIndex[group.key]; ok {
+			pairs[matched].candidate = group
+		} else {
+			pairs = append(pairs, metricPair{candidate: group})
 		}
 	}
-	return pairs, nil
+	return pairs
 }
 
-func (m metricPair) compare(baselineCases, candidateCases []CaseResult) (MetricComparison, error) {
+func (m metricPair) compare(cases []CaseResult) (MetricComparison, error) {
 	var baseline, candidate MetricSummary
 	comparison := MetricComparison{}
-	if m.baseline != nil {
-		baseline = *m.baseline
+	if m.baseline.summary != nil {
+		baseline = *m.baseline.summary
 		comparison.Metric, comparison.Details, comparison.AssessmentID = baseline.Metric, baseline.Details, baseline.AssessmentID
 		comparison.Baseline = &baseline
 	}
-	if m.candidate != nil {
-		candidate = *m.candidate
+	if m.candidate.summary != nil {
+		candidate = *m.candidate.summary
 		comparison.Metric, comparison.Details, comparison.AssessmentID = candidate.Metric, candidate.Details, candidate.AssessmentID
 		comparison.Candidate = &candidate
 	}
-	identity, err := observationIdentity(comparison.Metric, comparison.Details)
-	if err != nil {
-		return MetricComparison{}, err
-	}
-	key := observationKey{assessment: comparison.AssessmentID, metric: identity}
-	left, err := caseObservations(baselineCases, key)
-	if err != nil {
-		return MetricComparison{}, err
-	}
-	right, err := caseObservations(candidateCases, key)
-	if err != nil {
-		return MetricComparison{}, err
-	}
-	comparison.ScoreDelta, err = signalScore.compare(baselineCases, left, right)
+	left, right := m.baseline.cases, m.candidate.cases
+	var err error
+	comparison.ScoreDelta, err = signalScore.compare(cases, left, right)
 	if err != nil {
 		return MetricComparison{}, fmt.Errorf("eval: compare metric %q scores: %w", comparison.Metric, err)
 	}
-	comparison.MeasurementDelta, err = signalMeasurement.compare(baselineCases, left, right)
+	comparison.MeasurementDelta, err = signalMeasurement.compare(cases, left, right)
 	if err != nil {
 		return MetricComparison{}, fmt.Errorf("eval: compare metric %q measurements: %w", comparison.Metric, err)
 	}
-	comparison.DecisionDelta, err = compareDecisions(baselineCases, left, right)
+	comparison.DecisionDelta, err = compareDecisions(cases, left, right)
 	if err != nil {
 		return MetricComparison{}, err
 	}
 	comparison.EvaluatedDelta = candidate.Evaluated - baseline.Evaluated
 	return comparison, nil
-}
-
-func caseObservations(cases []CaseResult, key observationKey) (map[CaseID]*Report, error) {
-	observations := make(map[CaseID]*Report, len(cases))
-	for _, result := range cases {
-		for _, assessment := range result.Result.Results {
-			if assessment.ID != key.assessment || assessment.Status() != AssessmentCompleted {
-				continue
-			}
-			identity, err := observationIdentity(assessment.Report.Metric, detailMetricsOf(assessment.Report.Details))
-			if err != nil {
-				return nil, err
-			}
-			if identity == key.metric {
-				observations[result.ID] = assessment.Report
-			}
-		}
-	}
-	return observations, nil
 }
 
 type numericSignal uint8
@@ -240,11 +230,11 @@ func decidedReport(report *Report) *Report {
 // pair relies on a Decision verdict being exactly pass or fail, so one pass
 // verdict moving between runs shifts both counts.
 func (d *DecisionDelta) pair(baseline, candidate Report) error {
-	baselineIdentity, err := baseline.decisionIdentity()
+	baselineIdentity, err := canonicalIdentity(baseline.decisionRule())
 	if err != nil {
 		return err
 	}
-	candidateIdentity, err := candidate.decisionIdentity()
+	candidateIdentity, err := canonicalIdentity(candidate.decisionRule())
 	if err != nil {
 		return err
 	}

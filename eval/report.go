@@ -88,17 +88,6 @@ func (r Report) decisionRule() decisionRule {
 	return rule
 }
 
-// decisionIdentity is the canonical identity of the rule behind r's Decision.
-func (r Report) decisionIdentity() (string, error) {
-	if r.Decision == nil {
-		return "", fmt.Errorf("%w: report has no decision", ErrInvalidReport)
-	}
-	if err := r.Validate(); err != nil {
-		return "", err
-	}
-	return canonicalIdentity(r.decisionRule())
-}
-
 // DetailMetric is the Metric of one Report Detail with those of its own
 // Details. A summary's Details define what it observed, so its Metric and its
 // DetailMetrics together identify the observation; the summary Metric does not
@@ -130,14 +119,18 @@ func detailMetricsOf(details []Report) []DetailMetric {
 	return metrics
 }
 
-// observationIdentity groups and pairs observations of the same Metric over
-// the same Detail Metrics.
-func observationIdentity(metric Metric, details []DetailMetric) (string, error) {
+type observationKey struct {
+	assessment AssessmentID
+	metric     string
+}
+
+// newObservationKey groups and pairs observations by assessment and the complete metric tree.
+func newObservationKey(assessment AssessmentID, metric Metric, details []DetailMetric) (observationKey, error) {
 	identity, err := canonicalIdentity(DetailMetric{Metric: metric, Details: details})
 	if err != nil {
-		return "", fmt.Errorf("%w: encode identity: %w", ErrInvalidMetric, err)
+		return observationKey{}, fmt.Errorf("%w: encode identity: %w", ErrInvalidMetric, err)
 	}
-	return identity, nil
+	return observationKey{assessment: assessment, metric: identity}, nil
 }
 
 func canonicalIdentity(value any) (string, error) {

@@ -419,3 +419,46 @@ func TestSummaryDoesNotAliasTheReport(t *testing.T) {
 		t.Fatalf("self comparison = %+v, %v", comparison, err)
 	}
 }
+
+func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
+	observed := func(id eval.CaseID, cutoff string, score eval.Score) eval.CaseResult {
+		metric, err := eval.NewMetric(eval.MetricConfig{
+			Name: "recall", Parameters: metadata.Map{"cutoff": json.RawMessage(cutoff)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return eval.CaseResult{ID: id, Result: eval.SuiteResult{Results: []eval.AssessmentResult{{
+			ID: "retrieval", Report: &eval.Report{Metric: metric, Score: &score},
+		}}}}
+	}
+	baseline, err := eval.NewExperimentReport("queries", []eval.CaseResult{
+		observed("a", "5", 0.25), observed("b", "5", 0.5), observed("c", "10", 1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := eval.NewExperimentReport("queries", []eval.CaseResult{
+		observed("c", "20", 1), observed("b", "10", 0.75), observed("a", "5", 0.75),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comparison, err := baseline.Compare(candidate)
+	if err != nil || len(comparison.Metrics) != 3 {
+		t.Fatalf("metric comparison = %+v, %v", comparison, err)
+	}
+	for index, want := range []struct {
+		cutoff string
+		delta  eval.DistributionDelta
+	}{
+		{"5", eval.DistributionDelta{Present: true, Matched: 1, Mean: 0.5, BaselineOnly: 1}},
+		{"10", eval.DistributionDelta{BaselineOnly: 1, CandidateOnly: 1}},
+		{"20", eval.DistributionDelta{CandidateOnly: 1}},
+	} {
+		got := comparison.Metrics[index]
+		if string(got.Metric.Parameters()["cutoff"]) != want.cutoff || got.ScoreDelta != want.delta {
+			t.Errorf("metric %d = %+v, want cutoff %s and %+v", index, got, want.cutoff, want.delta)
+		}
+	}
+}
