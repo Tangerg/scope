@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -62,16 +61,6 @@ func (d DistanceMetric) score(distance float64) vectorstore.Score {
 	}
 	return vectorstore.ScoreFromCosineDistance(distance)
 }
-
-// admits reports whether distance lies in the metric's native range.
-func (d DistanceMetric) admits(distance float64) bool {
-	if math.IsNaN(distance) || math.IsInf(distance, 0) || distance < 0 {
-		return false
-	}
-	return d == DistanceL2 || distance <= maxCosineDistance
-}
-
-const maxCosineDistance = 2
 
 // Native statement parameters bound by name.
 const (
@@ -411,19 +400,13 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 }
 
 // readResults admits every native row and keeps those at or above MinScore.
-// The native LIMIT bounds the rows, so an extra or repeated row is corrupt.
 func (s *Store) readResults(rows *sql.Rows, options vectorstore.SearchOptions) ([]*vectorstore.SearchResult, error) {
 	results := make([]*vectorstore.SearchResult, 0, options.ResultLimit())
-	seen := make(map[string]bool)
 	for rows.Next() {
 		result, err := s.scanResult(rows)
 		if err != nil {
 			return nil, err
 		}
-		if seen[result.Document.ID] || len(seen) >= options.ResultLimit() {
-			return nil, fmt.Errorf("clickhouse: %w: duplicate or excess rows", vectorstore.ErrInvalidResponse)
-		}
-		seen[result.Document.ID] = true
 		if result.Score >= options.MinScore {
 			results = append(results, result)
 		}
@@ -443,9 +426,6 @@ func (s *Store) scanResult(rows *sql.Rows) (*vectorstore.SearchResult, error) {
 	}
 	if err := doc.UnmarshalStoredMetadata([]byte(encoded)); err != nil {
 		return nil, fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
-	}
-	if !s.distanceMetric.admits(distance) {
-		return nil, fmt.Errorf("clickhouse: %w: invalid native distance", vectorstore.ErrInvalidScore)
 	}
 	return vectorstore.NewSearchResult(doc, s.distanceMetric.score(distance))
 }
