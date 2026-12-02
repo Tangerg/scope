@@ -141,10 +141,7 @@ func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
 				if identityErr != nil {
 					t.Fatal(identityErr)
 				}
-				score, scoreErr := store.schema.score(float64(hit.Score))
-				if scoreErr != nil {
-					t.Fatal(scoreErr)
-				}
+				score := store.schema.score(float64(hit.Score))
 				found := false
 				for _, result := range response.Results {
 					if result.Document.ID == id && result.Score == score {
