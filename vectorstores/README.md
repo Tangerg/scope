@@ -75,6 +75,9 @@ root. Use `-check` to detect drift or omit flags to print the current matrix.
 - External details do not alter or leak through shared contracts.
 - Construction, authority, and unsupported capabilities are explicit.
 - Runtime policy and product workflows remain outside adapter modules.
+- A store reads its native binding (space marker, width, metric) once, at
+  construction. Operations do not re-read it; reprovisioning the native
+  resource requires a new store.
 
 ## A successful call is not a completed operation
 
