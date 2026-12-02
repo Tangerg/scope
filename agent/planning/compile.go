@@ -66,14 +66,29 @@ func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Outpu
 			child = new(b.child.Program.ProgramRef())
 		}
 		a := b.action
-		actions = append(actions, configuredAction{a.Name(), a.Description(), a.Preconditions(), a.Effects(), b.policy, child, b.child.Budget, b.child.Capabilities})
+		actions = append(actions, configuredAction{
+			Name:          a.Name(),
+			Description:   a.Description(),
+			Preconditions: a.Preconditions(),
+			Effects:       a.Effects(),
+			Policy:        b.policy,
+			Child:         child,
+			Budget:        b.child.Budget,
+			Capabilities:  b.child.Capabilities,
+		})
 	}
 	configuration := struct {
 		Goal, Description string
 		Conditions        []Condition
 		Actions           []configuredAction
 		Attempts          run.Quota
-	}{def.goal.Name(), def.goal.Description(), def.goal.Conditions(), actions, def.maxActionAttempts}
+	}{
+		Goal:        def.goal.Name(),
+		Description: def.goal.Description(),
+		Conditions:  def.goal.Conditions(),
+		Actions:     actions,
+		Attempts:    def.maxActionAttempts,
+	}
 	return run.Bind[I, Output](compiler, run.BindingConfig{
 		Definition: def, Dispatcher: dispatch, Revision: config.Revision,
 		Configuration: configuration,
