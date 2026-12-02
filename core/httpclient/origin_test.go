@@ -134,6 +134,10 @@ func TestRestrictedClientReachesOnlyItsOrigins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	third, err := httpclient.ParseOrigin("https://third.example")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, restrictErr := httpclient.Restrict(nil, nil); restrictErr == nil {
 		t.Fatal("a client was restricted to no origin")
 	}
@@ -145,24 +149,39 @@ func TestRestrictedClientReachesOnlyItsOrigins(t *testing.T) {
 		calls++
 		return reply(request, http.StatusOK, ""), nil
 	}}}
-	restricted, err := httpclient.Restrict(host, httpclient.Origins{first, second})
+	allowed := httpclient.Origins{first, second}
+	restricted, err := httpclient.Restrict(host, allowed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for target, allowed := range map[string]bool{
-		"https://first.example/a":  true,
-		"https://second.example/b": true,
-		"https://third.example/c":  false,
+	allowed[0] = third
+	for _, test := range []struct {
+		target     string
+		authority  string
+		authorized bool
+	}{
+		{target: "https://first.example/a", authorized: true},
+		{target: "https://second.example/b", authorized: true},
+		{target: "https://third.example/c"},
+		{target: "https://first.example/a", authority: "second.example"},
+		{target: "https://first.example/a", authority: "FIRST.example:443", authorized: true},
 	} {
-		response, err := restricted.Get(target)
-		if allowed != (err == nil) || err != nil && !errors.Is(err, httpclient.ErrOriginNotAllowed) {
-			t.Fatalf("Get(%s) error = %v, want allowed %t", target, err, allowed)
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, test.target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.authority != "" {
+			request.Host = test.authority
+		}
+		response, err := restricted.Do(request)
+		if test.authorized != (err == nil) || err != nil && !errors.Is(err, httpclient.ErrOriginNotAllowed) {
+			t.Fatalf("Do(%s, %s) error = %v, want allowed %t", test.target, test.authority, err, test.authorized)
 		}
 		if response != nil {
 			_ = response.Body.Close()
 		}
 	}
-	if calls != 2 || restricted == host || host.CheckRedirect != nil {
+	if calls != 3 || restricted == host || host.CheckRedirect != nil {
 		t.Fatalf("calls = %d; restriction must reach only authorized origins without changing the host", calls)
 	}
 }

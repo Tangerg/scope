@@ -16,14 +16,15 @@ const (
 )
 
 // Restrict returns a copy of client whose requests, including every redirect,
-// reach only allowed origins. A nil client is an empty client on the default
-// transport. The host keeps ownership of the shared transport and cookie jar.
+// reach only the origins supplied at construction. A nil client is an empty
+// client on the default transport. The host keeps ownership of the shared
+// transport and cookie jar.
 func Restrict(client *http.Client, allowed Origins) (*http.Client, error) {
 	if len(allowed) == 0 || slices.Contains(allowed, Origin{}) {
 		return nil, errors.New("httpclient: restriction requires at least one valid origin")
 	}
 	owned := copyClient(client)
-	restriction{allowed: allowed}.apply(owned)
+	restriction{allowed: slices.Clone(allowed)}.apply(owned)
 	return owned, nil
 }
 

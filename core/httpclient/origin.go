@@ -28,6 +28,7 @@ var ErrOriginNotAllowed = errors.New("httpclient: request origin is not authoriz
 type Origin struct {
 	scheme string
 	host   string
+	port   string
 }
 
 // ParseBaseURL admits a configured API base URL: an absolute HTTP(S) URL with
@@ -36,31 +37,37 @@ type Origin struct {
 // paths appended to it. The raw text is checked because url.URL drops an
 // empty fragment.
 func ParseBaseURL(raw string) (*url.URL, error) {
+	endpoint, _, err := parseBaseURL(raw)
+	return endpoint, err
+}
+
+func parseBaseURL(raw string) (*url.URL, Origin, error) {
 	endpoint, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("base URL must be an absolute HTTP(S) URL: %w", err)
+		return nil, Origin{}, fmt.Errorf("base URL must be an absolute HTTP(S) URL: %w", err)
 	}
-	if _, err := NewOrigin(endpoint); err != nil {
-		return nil, err
+	origin, err := NewOrigin(endpoint)
+	if err != nil {
+		return nil, Origin{}, err
 	}
 	if strings.ContainsAny(raw, "?#") {
-		return nil, errors.New("base URL must not contain a query or fragment")
+		return nil, Origin{}, errors.New("base URL must not contain a query or fragment")
 	}
-	return endpoint, nil
+	return endpoint, origin, nil
 }
 
 // ParseOrigin admits a configured origin: a base URL with no path beyond "/",
 // so a value that names a resource cannot be mistaken for the authority it
 // grants.
 func ParseOrigin(raw string) (Origin, error) {
-	endpoint, err := ParseBaseURL(raw)
+	endpoint, origin, err := parseBaseURL(raw)
 	if err != nil {
 		return Origin{}, err
 	}
 	if endpoint.Path != "" && endpoint.Path != "/" {
 		return Origin{}, errors.New("origin must contain only a scheme, host, and port")
 	}
-	return NewOrigin(endpoint)
+	return origin, nil
 }
 
 // NewOrigin takes the origin of an absolute, hierarchical HTTP(S) URL. Its
@@ -82,33 +89,17 @@ func NewOrigin(endpoint *url.URL) (Origin, error) {
 	default:
 		return Origin{}, errors.New("endpoint scheme must be HTTP or HTTPS")
 	}
-	return Origin{scheme: endpoint.Scheme, host: net.JoinHostPort(strings.ToLower(endpoint.Hostname()), port)}, nil
-}
-
-func (o Origin) validate(endpoint *url.URL) error {
-	actual, err := NewOrigin(endpoint)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrOriginNotAllowed, err)
-	}
-	if actual != o {
-		return fmt.Errorf("%w: %s://%s", ErrOriginNotAllowed, actual.scheme, actual.host)
-	}
-	return nil
+	return Origin{scheme: endpoint.Scheme, host: strings.ToLower(endpoint.Hostname()), port: port}, nil
 }
 
 // ValidateRequest checks both the destination URL and the authority sent on the
 // wire, because Request.Host can override URL.Host without changing the URL.
 func (o Origin) ValidateRequest(request *http.Request) error {
-	if request == nil {
-		return fmt.Errorf("%w: request is nil", ErrOriginNotAllowed)
-	}
-	if err := o.validate(request.URL); err != nil {
-		return err
-	}
-	if request.Host != "" {
-		return o.validate(&url.URL{Scheme: request.URL.Scheme, Host: request.Host})
-	}
-	return nil
+	return Origins{o}.ValidateRequest(request)
+}
+
+func (o Origin) unauthorized() error {
+	return fmt.Errorf("%w: %s://%s", ErrOriginNotAllowed, o.scheme, net.JoinHostPort(o.host, o.port))
 }
 
 // Destination authorizes the target of one request, including the authority
@@ -131,7 +122,16 @@ func (o Origins) ValidateRequest(request *http.Request) error {
 		return fmt.Errorf("%w: %w", ErrOriginNotAllowed, err)
 	}
 	if !slices.Contains(o, destination) {
-		return fmt.Errorf("%w: %s://%s", ErrOriginNotAllowed, destination.scheme, destination.host)
+		return destination.unauthorized()
 	}
-	return destination.ValidateRequest(request)
+	if request.Host != "" && request.Host != request.URL.Host {
+		authority, err := NewOrigin(&url.URL{Scheme: request.URL.Scheme, Host: request.Host})
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrOriginNotAllowed, err)
+		}
+		if authority != destination {
+			return authority.unauthorized()
+		}
+	}
+	return nil
 }
