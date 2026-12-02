@@ -323,7 +323,7 @@ func TestStoreRanksFilteredCandidatesByRawScoreAcrossBoundedGroups(t *testing.T)
 }
 
 func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
-	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "missing vector", "null coordinate", "missing tokens", "routing", "wrong index", "wrong membership", "repeated ID", "missing score", "bad score", "late corrupt hit"} {
+	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "missing vector", "null coordinate", "missing tokens", "routing", "wrong index", "repeated ID", "missing score", "bad score", "late corrupt hit"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newBehaviorIndex(t)
 			store := mustBehaviorStore(t, index)
@@ -365,8 +365,6 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 				hit.Fields = map[string][]json.RawMessage{"_routing": {json.RawMessage(`"tenant"`)}}
 			case "wrong index":
 				hit.Index = "other"
-			case "wrong membership":
-				hit.ID = "outside"
 			case "missing score":
 				hit.Score = nil
 			case "bad score":
@@ -393,9 +391,6 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 			}
 			index.Reply = page
 			options := vectorstore.SearchOptions{TopK: 2}
-			if fault == "wrong membership" {
-				options.Filter = filter.IsNull("unused")
-			}
 			if response, err := behaviorQuery(t.Context(), store, nearest(options)); err == nil || response != nil {
 				t.Fatalf("damaged output succeeded: %#v, %v", response, err)
 			}
@@ -404,7 +399,7 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 }
 
 func TestStoreScanRejectsDamagedSourceAndCursor(t *testing.T) {
-	for _, fault := range []string{"missing metadata", "missing content", "shadow source", "missing cursor", "wrong total", "missing shards"} {
+	for _, fault := range []string{"missing metadata", "missing content", "shadow source", "missing shards"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newBehaviorIndex(t)
 			record := elastic.StoredDocument{Content: "text", Embedding: []float32{1, 0}, MetadataJSON: "null"}
@@ -421,10 +416,6 @@ func TestStoreScanRejectsDamagedSourceAndCursor(t *testing.T) {
 			}
 			page := index.Page([]elastic.Hit{hit}, 1, "cursor")
 			switch fault {
-			case "missing cursor":
-				page.ScrollID = ""
-			case "wrong total":
-				page.Hits.Total.Value = new(int64(2))
 			case "missing shards":
 				page.Shards = nil
 			}

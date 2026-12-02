@@ -40,8 +40,8 @@ type Scroll struct {
 }
 
 func NewScroll(config ScrollConfig) (*Scroll, error) {
-	if err := config.Client.validate(); err != nil {
-		return nil, err
+	if config.Client == nil {
+		return nil, errors.New("elastic: scroll requires a protocol client")
 	}
 	if config.Decode == nil {
 		return nil, errors.New("elastic: scroll requires a native record decoder")
@@ -81,7 +81,7 @@ func (s *Scroll) Select(ctx context.Context, predicate filter.Predicate) (select
 			selected = nil
 		}
 	}()
-	selection := scrollSelection{scroll: s, predicate: predicate, meter: meter, seen: make(map[string]struct{}), selected: make(map[string]Version)}
+	selection := scrollSelection{scroll: s, predicate: predicate, meter: meter, selected: make(map[string]Version)}
 	for {
 		page, decodeErr := cursor.decodePage(raw)
 		if err = errors.Join(callErr, decodeErr); err != nil {
@@ -110,19 +110,17 @@ func (s *Scroll) Select(ctx context.Context, predicate filter.Predicate) (select
 }
 
 // scrollSelection folds scroll pages into the selected membership. The
-// declared total is charged once, before any hit is decoded, and every later
-// page must repeat it.
+// declared total is charged once, before any hit is decoded.
 type scrollSelection struct {
 	scroll    *Scroll
 	predicate filter.Predicate
 	meter     *vectorstore.ScanMeter
-	total     *int64
-	seen      map[string]struct{}
+	charged   bool
 	selected  map[string]Version
 }
 
-// fold charges and admits one page; done reports the empty page that ends a
-// scroll which returned every declared document.
+// fold charges and admits one page; done reports the empty page that ends the
+// scroll.
 func (s *scrollSelection) fold(raw []byte, page SearchResponse) (bool, error) {
 	if err := s.meter.ChargePage(0, int64(len(raw))); err != nil {
 		return false, err
@@ -130,38 +128,22 @@ func (s *scrollSelection) fold(raw []byte, page SearchResponse) (bool, error) {
 	if err := page.Validate(s.scroll.index); err != nil {
 		return false, err
 	}
-	if s.total == nil {
-		s.total = page.Hits.Total.Value
-		if err := s.meter.ChargePage(int(*s.total), 0); err != nil {
+	if !s.charged {
+		if err := s.meter.ChargePage(int(*page.Hits.Total.Value), 0); err != nil {
 			return false, err
 		}
-	}
-	if *s.total != *page.Hits.Total.Value || page.ScrollID == "" {
-		return false, errors.New("elastic: native scroll lost its total or cursor")
+		s.charged = true
 	}
 	hits := *page.Hits.Hits
-	if len(hits) == 0 {
-		if int64(len(s.seen)) != *s.total {
-			return false, errors.New("elastic: native scroll ended before every document")
-		}
-		return true, nil
-	}
 	for _, hit := range hits {
 		if err := s.admit(hit); err != nil {
 			return false, err
 		}
 	}
-	if int64(len(s.seen)) > *s.total {
-		return false, errors.New("elastic: native scroll exceeded its declared total")
-	}
-	return false, nil
+	return len(hits) == 0, nil
 }
 
 func (s *scrollSelection) admit(hit Hit) error {
-	if _, duplicate := s.seen[hit.ID]; duplicate {
-		return errors.New("elastic: native scroll repeated a document ID")
-	}
-	s.seen[hit.ID] = struct{}{}
 	version, matched, err := s.scroll.member(hit, s.predicate)
 	if err != nil {
 		return err

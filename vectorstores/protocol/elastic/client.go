@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
@@ -59,9 +57,6 @@ func NewClient(config ClientConfig) (*Client, error) {
 // Path is already escaped, so an encoded segment keeps its encoding.
 // A zero limit uses the client bound; a positive limit may only narrow it.
 func (c *Client) Read(ctx context.Context, method, path string, query url.Values, body []byte, limit int64) (raw []byte, err error) {
-	if err = c.validate(); err != nil {
-		return nil, err
-	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -85,17 +80,15 @@ func (c *Client) Read(ctx context.Context, method, path string, query url.Values
 	}
 	request.Header.Set("Content-Type", contentType)
 	response, callErr := c.perform(request)
-	if response == nil || lo.IsNil(response.Body) {
-		return nil, errors.Join(callErr, errors.New("elastic: native client returned no response body"))
+	if response == nil {
+		return nil, callErr
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	raw, err = io.ReadAll(io.LimitReader(response.Body, limit+1))
 	err = errors.Join(callErr, err)
-	if response.StatusCode == 0 {
-		if callErr != nil {
-			return nil, err
-		}
-		return nil, errors.Join(err, errors.New("elastic: native response has no HTTP status"))
+	// A failed exchange without a status has no HTTP envelope to classify.
+	if response.StatusCode == 0 && callErr != nil {
+		return nil, err
 	}
 	if int64(len(raw)) > limit {
 		if limit < c.maxResponseBytes {
@@ -108,11 +101,4 @@ func (c *Client) Read(ctx context.Context, method, path string, query url.Values
 		err = errors.Join(err, httpclient.NewResponseError(response.StatusCode, response.Header))
 	}
 	return raw, err
-}
-
-func (c *Client) validate() error {
-	if c == nil || c.perform == nil {
-		return errors.New("elastic: uninitialized protocol client")
-	}
-	return nil
 }

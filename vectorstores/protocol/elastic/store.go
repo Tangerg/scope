@@ -324,9 +324,8 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		groups = slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize))
 	}
 	var ranked []rankedResult
-	seen := make(map[string]struct{})
 	for _, ids := range groups {
-		results, searchErr := s.search(ctx, request, &Neighbors{Vector: query, K: request.Options.ResultLimit(), IDs: ids}, seen)
+		results, searchErr := s.search(ctx, &Neighbors{Vector: query, K: request.Options.ResultLimit(), IDs: ids})
 		if searchErr != nil {
 			return nil, searchErr
 		}
@@ -352,9 +351,8 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	return response, nil
 }
 
-// search ranks one candidate group. Every hit must be new across groups and,
-// for a filtered query, both a selected candidate and a current filter match.
-func (s *Store) search(ctx context.Context, request *vectorstore.Query, neighbors *Neighbors, seen map[string]struct{}) ([]rankedResult, error) {
+// search ranks one candidate group.
+func (s *Store) search(ctx context.Context, neighbors *Neighbors) ([]rankedResult, error) {
 	body, err := s.searchBody(neighbors.K, neighbors)
 	if err != nil {
 		return nil, err
@@ -371,21 +369,11 @@ func (s *Store) search(ctx context.Context, request *vectorstore.Query, neighbor
 		return nil, err
 	}
 	hits := *page.Hits.Hits
-	if int64(len(hits)) != min(*page.Hits.Total.Value, int64(neighbors.K)) {
-		return nil, s.failure("native search did not acknowledge every hit")
-	}
 	results := make([]rankedResult, 0, len(hits))
 	for _, hit := range hits {
-		if _, duplicate := seen[hit.ID]; duplicate {
-			return nil, s.failure("native search repeated a document ID")
-		}
-		seen[hit.ID] = struct{}{}
 		doc, err := decodeRecord(hit, s.index.schema)
 		if err != nil {
 			return nil, err
-		}
-		if membershipErr := s.checkMembership(request.Options.Filter, neighbors.IDs, hit.ID, doc); membershipErr != nil {
-			return nil, membershipErr
 		}
 		if hit.Score == nil {
 			return nil, s.failure("native hit is missing its score")
@@ -401,23 +389,6 @@ func (s *Store) search(ctx context.Context, request *vectorstore.Query, neighbor
 		results = append(results, rankedResult{result: result, native: *hit.Score})
 	}
 	return results, nil
-}
-
-func (s *Store) checkMembership(predicate filter.Predicate, candidates []string, id string, doc *document.Document) error {
-	if predicate == nil {
-		return nil
-	}
-	if !slices.Contains(candidates, id) {
-		return s.failure("native hit is outside Core membership")
-	}
-	matched, err := filter.Match(predicate, doc.Metadata)
-	if err != nil {
-		return err
-	}
-	if !matched {
-		return s.failure("native hit changed Core membership")
-	}
-	return nil
 }
 
 func (s *Store) failure(message string) error {

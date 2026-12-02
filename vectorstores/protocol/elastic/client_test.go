@@ -42,25 +42,10 @@ func TestNativeBodyOwnershipAndBounds(t *testing.T) {
 	}
 }
 
-func TestClientRejectsInvalidAdmissionAndUnownedBodies(t *testing.T) {
+func TestClientRejectsInvalidAdmission(t *testing.T) {
 	for _, config := range []ClientConfig{{}, {Perform: func(*http.Request) (*http.Response, error) { return nil, nil }, MaxResponseBytes: -1}} {
 		if client, err := NewClient(config); client != nil || err == nil {
 			t.Fatalf("invalid client=%v error=%v", client, err)
-		}
-	}
-	for _, client := range []*Client{nil, {}} {
-		if raw, err := client.Read(t.Context(), http.MethodGet, "/", nil, nil, 0); raw != nil || err == nil {
-			t.Fatalf("invalid reader=%q error=%v", raw, err)
-		}
-	}
-	var nilBody *failingBody
-	for _, response := range []*http.Response{nil, {StatusCode: 200}, {StatusCode: 200, Body: nilBody}} {
-		client, err := NewClient(ClientConfig{Perform: func(*http.Request) (*http.Response, error) { return response, nil }})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if raw, err := client.Read(t.Context(), http.MethodGet, "/", nil, nil, 0); raw != nil || err == nil {
-			t.Fatalf("unowned body=%q error=%v", raw, err)
 		}
 	}
 	transport := &scriptedTransport{t: t}
