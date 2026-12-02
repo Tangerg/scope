@@ -45,9 +45,11 @@ func closedDatabase(t *testing.T) (*sql.DB, error) {
 	return db, closedErr
 }
 
+// offlineStore binds the two-dimensional table its fixtures declare, without
+// reading the catalog.
 func offlineStore(t *testing.T, db *sql.DB) *Store {
 	t.Helper()
-	return &Store{db: db, schemaName: "APP", tableName: "documents", idColumn: "id", contentColumn: "content", metadataColumn: "facts", embeddingColumn: "embedding", space: fixtureSpace, distanceMetric: DistanceCosine}
+	return &Store{db: db, schemaName: "APP", tableName: "documents", idColumn: "id", contentColumn: "content", metadataColumn: "facts", embeddingColumn: "embedding", space: fixtureSpace, distanceMetric: DistanceCosine, dimensions: 2}
 }
 
 func TestClosedDatabaseFailuresPreserveEffectsAndCause(t *testing.T) {

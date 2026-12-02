@@ -69,22 +69,14 @@ func TestContentBindingRequiresLosslessDatabaseCharset(t *testing.T) {
 				}
 			})
 			store, err := NewStore(t.Context(), StoreConfig{DB: db, SchemaName: "APP", Space: fixtureSpace})
-			if store != nil || err == nil || connection.charsetQueries != 1 {
+			if store != nil || err == nil || connection.charsetQueries != 1 || len(statement.ids) != 0 {
 				t.Fatalf("store=%v error=%v charset queries=%d", store, err, connection.charsetQueries)
-			}
-			store = offlineStore(t, db)
-			docs := []*document.Document{{ID: "one", Text: "证据 😀"}}
-			if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); err == nil {
-				t.Fatal("lossy CLOB admission succeeded")
-			}
-			if err := store.Upsert(t.Context(), fixtureBatch(docs)); err == nil || len(statement.ids) != 0 {
-				t.Fatalf("upsert=%v writes=%v", err, statement.ids)
 			}
 		})
 	}
 }
 
-func TestContentBindingAcceptsUnicodeAndRechecksCharset(t *testing.T) {
+func TestContentBindingAcceptsUnicode(t *testing.T) {
 	statement := &writeStmt{}
 	connection := &charsetSchemaConnection{resultConnection: resultConnection{stmt: statement}, characterSet: "AL32UTF8", contentType: "CLOB", contentNullable: "N"}
 	db := sql.OpenDB(charsetSchemaConnector{connection: connection})
@@ -103,10 +95,6 @@ func TestContentBindingAcceptsUnicodeAndRechecksCharset(t *testing.T) {
 	}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil || len(statement.ids) != 1 {
 		t.Fatalf("upsert=%v writes=%v", err, statement.ids)
-	}
-	connection.characterSet = "WE8MSWIN1252"
-	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err == nil || len(statement.ids) != 1 {
-		t.Fatalf("changed charset admitted: upsert=%v writes=%v", err, statement.ids)
 	}
 }
 

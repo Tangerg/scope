@@ -164,6 +164,7 @@ type Store struct {
 	embeddingColumn identifier
 	space           vectorstore.SpaceID
 	distanceMetric  DistanceMetric
+	dimensions      int
 }
 
 // NewStore creates the table when requested and verifies the storage
@@ -209,11 +210,10 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err = store.validateSchema(ctx); err != nil {
 		return nil, fmt.Errorf("oracle: open store: %w", err)
 	}
-	width, err := store.binding(ctx)
-	if err != nil {
+	if store.dimensions, err = store.readBinding(ctx); err != nil {
 		return nil, err
 	}
-	if err := config.CreateDimensions.Admit(width); err != nil {
+	if err := config.CreateDimensions.Admit(store.dimensions); err != nil {
 		return nil, fmt.Errorf("oracle: %w", err)
 	}
 	return store, nil
@@ -343,10 +343,7 @@ func (s *Store) requireIdentityIndexes(ctx context.Context) (err error) {
 	return nil
 }
 
-func (s *Store) binding(ctx context.Context) (int, error) {
-	if err := s.requireContentCharacterSet(ctx); err != nil {
-		return 0, err
-	}
+func (s *Store) readBinding(ctx context.Context) (int, error) {
 	var shape string
 	err := s.db.QueryRowContext(ctx, `SELECT VECTOR_INFO FROM ALL_TAB_COLS WHERE OWNER=:1 AND TABLE_NAME=:2 AND COLUMN_NAME=:3`, s.schemaName.name(), s.tableName.name(), s.embeddingColumn.name()).Scan(&shape)
 	if err != nil {
@@ -412,8 +409,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	_, err := s.binding(ctx)
-	return err
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error) {
@@ -428,11 +424,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 			return docErr
 		}
 	}
-	width, err := s.binding(ctx)
-	if err != nil {
-		return err
-	}
-	if err = vectorstore.RequireWidth(batch.Records[0].Values, width); err != nil {
+	if err = vectorstore.RequireWidth(batch.Records[0].Values, s.dimensions); err != nil {
 		return err
 	}
 	ids, rows, err := upsertRows(ctx, batch.Records)
@@ -516,8 +508,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	_, err := s.binding(ctx)
-	return err
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -550,11 +541,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, fmt.Errorf("oracle: rank query: %w", err)
 	}
-	width, err := s.binding(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err = vectorstore.RequireWidth(request.Values, width); err != nil {
+	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
 		return nil, err
 	}
 	vectorJSON, err := jsonv2.Marshal(corevector.Float32(request.Values))
@@ -697,9 +684,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
 	defer cancel()
-	if _, bindingErr := s.binding(ctx); bindingErr != nil {
-		return bindingErr
-	}
 	if predicate == nil {
 		return vectorstore.ErrMissingFilter
 	}

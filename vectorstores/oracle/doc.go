@@ -6,9 +6,9 @@
 // Configured schema, table and column names use Oracle's uppercase identity;
 // SQL quotes that canonical name so reserved words remain valid identifiers.
 // Content requires a non-null CLOB in an AL32UTF8 database. Construction checks
-// the character set before optional schema creation, and native bindings recheck
-// it before admission and writes because driver conversion can silently replace
-// unsupported Unicode characters. Metadata retains exact encoded bytes in BLOB.
+// the character set before optional schema creation because driver conversion
+// can silently replace unsupported Unicode characters. Metadata retains exact
+// encoded bytes in BLOB.
 //
 // Query performs native nearest-neighbor ranking without enumerating metadata.
 // The stored metadata representation cannot implement exact Core predicates
