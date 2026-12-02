@@ -183,8 +183,8 @@ func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	if !resp.IsSuccess() {
 		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	if err := out.validateIdentity(); err != nil {
-		return nil, err
+	if out.ID != id {
+		return nil, fmt.Errorf("%w: revai: polled job id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
 	}
 	return &out, nil
 }

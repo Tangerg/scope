@@ -208,6 +208,9 @@ func (a *api) get(ctx context.Context, id string) (*transcriptResponse, error) {
 	if !resp.IsSuccess() {
 		return nil, fmt.Errorf("assemblyai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
+	if out.ID != id {
+		return nil, fmt.Errorf("%w: assemblyai: polled transcript id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
+	}
 	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
 		return nil, fmt.Errorf("assemblyai: preserve transcript response: %w", err)
 	}
