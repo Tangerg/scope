@@ -58,39 +58,31 @@ type FetchRequest struct {
 	Format ContentFormat `json:"format,omitempty" jsonschema_description:"Content format: markdown (default and best for readable structure), html, or text."`
 }
 
-// Prepare does not mutate f; it returns an independently owned request.
+// Prepare owns the request's rules and returns an independently owned,
+// normalized copy; f is never mutated. Validate reports the same verdict.
 func (f *FetchRequest) Prepare() (*FetchRequest, error) {
 	if f == nil {
 		return nil, ErrMissingFetchRequest
 	}
 	prepared := *f
 	prepared.URL = strings.TrimSpace(f.URL)
+	if prepared.URL == "" {
+		return nil, ErrEmptyURL
+	}
+	if !isHTTPURL(prepared.URL) {
+		return nil, ErrInvalidURL
+	}
 	format, err := f.Format.Normalize()
 	if err != nil {
 		return nil, err
 	}
 	prepared.Format = format
-	if err := prepared.inputError(); err != nil {
-		return nil, err
-	}
 	return &prepared, nil
 }
 
 func (f *FetchRequest) Validate() error {
-	return toolinput.Rejection(f.inputError())
-}
-
-func (f *FetchRequest) inputError() error {
-	if f == nil {
-		return ErrMissingFetchRequest
-	}
-	if strings.TrimSpace(f.URL) == "" {
-		return ErrEmptyURL
-	}
-	if !isHTTPURL(f.URL) {
-		return ErrInvalidURL
-	}
-	return f.Format.Validate()
+	_, err := f.Prepare()
+	return toolinput.Rejection(err)
 }
 
 func isHTTPURL(raw string) bool {

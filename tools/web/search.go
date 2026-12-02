@@ -68,9 +68,8 @@ type SearchRequest struct {
 	Recency Recency `json:"recency,omitempty" jsonschema_description:"Optional time window: hour, day, week, month, or year."`
 }
 
-// Prepare returns an independently owned, normalized request after validating
-// it. The receiver is never mutated. It normalizes each domain list once, keeping
-// the result Validate would otherwise compute and discard.
+// Prepare owns the request's rules and returns an independently owned,
+// normalized copy; s is never mutated. Validate reports the same verdict.
 func (s *SearchRequest) Prepare() (*SearchRequest, error) {
 	if s == nil {
 		return nil, ErrMissingSearchRequest
@@ -92,20 +91,8 @@ func (s *SearchRequest) Prepare() (*SearchRequest, error) {
 }
 
 func (s *SearchRequest) Validate() error {
-	return toolinput.Rejection(s.inputError())
-}
-
-func (s *SearchRequest) inputError() error {
-	if s == nil {
-		return ErrMissingSearchRequest
-	}
-	if err := s.validateQuery(); err != nil {
-		return err
-	}
-	if _, _, err := s.normalizeFilters(); err != nil {
-		return err
-	}
-	return s.Recency.Validate()
+	_, err := s.Prepare()
+	return toolinput.Rejection(err)
 }
 
 func (s *SearchRequest) validateQuery() error {
