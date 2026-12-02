@@ -87,49 +87,30 @@ func (e Experiment[T]) Run(ctx context.Context) (ExperimentReport, error) {
 	if e.suite == nil || e.dataset.fixtureID == "" {
 		return ExperimentReport{}, fmt.Errorf("%w: uninitialized experiment", ErrInvalidExperiment)
 	}
-	cases := e.dataset.cases
-	results := make([]CaseResult, len(cases))
-	for index, caseValue := range cases {
-		results[index] = CaseResult{ID: caseValue.ID, Metadata: caseValue.Metadata.Clone(), Result: e.suite.unevaluated(nil)}
-	}
-	if len(cases) == 0 {
-		report, err := NewExperimentReport(e.dataset.fixtureID, results)
-		if err != nil {
-			return report, err
-		}
-		return report, ctx.Err()
-	}
-
-	attempted, runErr := e.execute(ctx, cases, results)
-	if err := ctx.Err(); err != nil {
-		for index := range results {
-			if !attempted[index] {
-				results[index].Result = e.suite.unevaluated(err)
-			}
+	results := make([]CaseResult, len(e.dataset.cases))
+	runErr := e.execute(ctx, results)
+	cause := ctx.Err()
+	for index, caseValue := range e.dataset.cases {
+		result := &results[index]
+		result.ID, result.Metadata = caseValue.ID, caseValue.Metadata
+		if len(result.Result.Results) == 0 {
+			result.Result = e.suite.unevaluated(cause)
 		}
 	}
-	report, summaryErr := NewExperimentReport(e.dataset.fixtureID, results)
+	report, err := NewExperimentReport(e.dataset.fixtureID, results)
 	if runErr != nil {
 		return report, runErr
 	}
-	if err := ctx.Err(); err != nil {
-		return report, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return report, ctxErr
 	}
-	if summaryErr != nil {
-		return report, summaryErr
-	}
-	return report, nil
+	return report, err
 }
 
-func (e Experiment[T]) execute(
-	ctx context.Context,
-	cases []Case[T],
-	results []CaseResult,
-) ([]bool, error) {
+func (e Experiment[T]) execute(ctx context.Context, results []CaseResult) error {
 	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(min(e.maxConcurrency, len(cases)))
-	attempted := make([]bool, len(cases))
-	for index, caseValue := range cases {
+	group.SetLimit(min(e.maxConcurrency, len(results)))
+	for index, caseValue := range e.dataset.cases {
 		if groupContext.Err() != nil {
 			break
 		}
@@ -137,7 +118,6 @@ func (e Experiment[T]) execute(
 			if groupContext.Err() != nil {
 				return nil
 			}
-			attempted[index] = true
 			result, err := e.suite.Run(groupContext, caseValue.Subject)
 			results[index].Result = result
 			if e.errorPolicy == ErrorFailFast {
@@ -151,5 +131,5 @@ func (e Experiment[T]) execute(
 			return nil
 		})
 	}
-	return attempted, group.Wait()
+	return group.Wait()
 }

@@ -54,7 +54,7 @@ func (t *Trial[I, O]) Run(ctx context.Context, caseValue Case[I]) (TrialResult[O
 		return TrialResult[O]{}, err
 	}
 	result := TrialResult[O]{Case: CaseResult{
-		ID: caseValue.ID, Metadata: caseValue.Metadata.Clone(), Result: t.suite.unevaluated(nil),
+		ID: caseValue.ID, Metadata: caseValue.Metadata.Clone(),
 	}}
 	if err := ctx.Err(); err != nil {
 		result.ExecutionError = err
@@ -66,6 +66,7 @@ func (t *Trial[I, O]) Run(ctx context.Context, caseValue Case[I]) (TrialResult[O
 		err = execution.Validate()
 	}
 	if err != nil {
+		result.Case.Result = t.suite.unevaluated(nil)
 		result.ExecutionError = err
 		return result, err
 	}

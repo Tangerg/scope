@@ -71,13 +71,17 @@ func (a Assessment[T]) Valid() bool { return a.evaluator != nil }
 
 func (a Assessment[T]) run(ctx context.Context, subject T) AssessmentResult {
 	if err := ctx.Err(); err != nil {
-		return AssessmentResult{ID: a.id, Err: errors.Join(ErrNotEvaluated, err)}
+		return a.unevaluated(err)
 	}
 	report, err := a.Evaluate(ctx, subject)
 	if err != nil {
 		return AssessmentResult{ID: a.id, Err: err}
 	}
 	return AssessmentResult{ID: a.id, Report: &report}
+}
+
+func (a Assessment[T]) unevaluated(err error) AssessmentResult {
+	return AssessmentResult{ID: a.id, Err: errors.Join(ErrNotEvaluated, err)}
 }
 
 // AssessmentStatus describes execution, independently of a quality verdict.
