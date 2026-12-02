@@ -166,6 +166,15 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var payload struct {
+		Messages json.RawMessage `json:"messages"`
+	}
+	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(payload.Messages, batch.EncodedMessages()) {
+		t.Fatalf("serialized append changed the canonical messages: %s", payload.Messages)
+	}
 	var recovered history.Batch
 	if err := jsonv2.Unmarshal(wire, &recovered); err != nil {
 		t.Fatal(err)

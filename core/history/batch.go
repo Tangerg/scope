@@ -122,14 +122,14 @@ func (b Batch) MarshalJSON() ([]byte, error) {
 	if err := b.Validate(); err != nil {
 		return nil, err
 	}
-	return jsonv2.Marshal(batchWire{ConversationID: b.conversationID, ID: b.id, Messages: b.messages}, jsonv2.Deterministic(true))
+	return jsonv2.Marshal(batchWire[json.RawMessage]{ConversationID: b.conversationID, ID: b.id, Messages: b.encoded})
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
 	if b == nil {
 		return ErrInvalidBatch
 	}
-	var wire batchWire
+	var wire batchWire[[]chat.Message]
 	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode batch: %w", ErrInvalidBatch, err)
 	}
@@ -141,13 +141,13 @@ func (b *Batch) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type batchWire struct {
+type batchWire[M any] struct {
 	ConversationID ConversationID `json:"conversation_id"`
 	ID             AppendID       `json:"id"`
-	Messages       []chat.Message `json:"messages"`
+	Messages       M              `json:"messages"`
 }
 
-func (Batch) JSONSchemaModel() any { return batchWire{} }
+func (Batch) JSONSchemaModel() any { return batchWire[[]chat.Message]{} }
 
 // Receipt acknowledges the entire named batch. A zero receipt proves nothing
 // about a failed attempt; submitting the same Batch safely resolves that doubt.
