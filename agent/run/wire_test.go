@@ -15,19 +15,33 @@ type wireFixture struct {
 }
 
 func TestPayloadOwnsNormalizedJSON(t *testing.T) {
-	source := json.RawMessage(` { "message": "hello" } `)
-	input, err := ParsePayload(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source[3] = 'x'
-	if got := string(input.JSON()); got != `{"message":"hello"}` {
-		t.Fatalf("Payload.JSON() = %s", got)
-	}
-	copyOfJSON := input.JSON()
-	copyOfJSON[0] = '['
-	if got := string(input.JSON()); got != `{"message":"hello"}` {
-		t.Fatalf("Payload shared returned bytes: %s", got)
+	for _, test := range []struct {
+		name string
+		load func(json.RawMessage) (Payload, error)
+	}{
+		{"parse", ParsePayload},
+		{"encode", EncodePayload[json.RawMessage]},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const original = ` { "message": "hello" } `
+			source := json.RawMessage(original)
+			input, err := test.load(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(source) != original {
+				t.Fatalf("payload construction rewrote input: %s", source)
+			}
+			clear(source)
+			if got := string(input.JSON()); got != `{"message":"hello"}` {
+				t.Fatalf("Payload.JSON() = %s", got)
+			}
+			copyOfJSON := input.JSON()
+			copyOfJSON[0] = '['
+			if got := string(input.JSON()); got != `{"message":"hello"}` {
+				t.Fatalf("Payload shared returned bytes: %s", got)
+			}
+		})
 	}
 }
 
@@ -70,12 +84,6 @@ func TestWireZeroValuesAreInvalid(t *testing.T) {
 	}
 	if _, err := jsonv2.Marshal(Payload{}); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("marshal Payload error = %v, want ErrInvalidPayload", err)
-	}
-}
-
-func TestNormalizeJSONEnforcesNormalizedLimit(t *testing.T) {
-	if _, err := normalizeJSON([]byte(`"<"`), 3); err == nil {
-		t.Fatal("normalizeJSON accepted a value that exceeded the limit after normalization")
 	}
 }
 
@@ -169,14 +177,16 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 	}
 }
 
-func TestNormalizeJSONClassifiesOversizeWithSentinel(t *testing.T) {
+func TestPayloadClassifiesOversizeWithSentinel(t *testing.T) {
 	// Both the supplied-size and normalized-size guards tag oversize with the
 	// sentinel so a caller reusing this encoding as an admission bound can tell an
 	// undeliverable payload from an otherwise invalid one.
-	if _, err := normalizeJSON([]byte(`"abcdef"`), 3); !errors.Is(err, ErrPayloadTooLarge) {
-		t.Fatalf("oversize supplied input = %v, want ErrPayloadTooLarge", err)
+	for _, data := range []string{`"abcdef"`, `"<"`} {
+		if _, err := normalizePayload([]byte(data), 3, false); !errors.Is(err, ErrInvalidPayload) || !errors.Is(err, ErrPayloadTooLarge) {
+			t.Fatalf("oversize input %s = %v, want ErrPayloadTooLarge", data, err)
+		}
 	}
-	if _, err := normalizeJSON([]byte(`"ab"`), 100); err != nil {
+	if _, err := normalizePayload([]byte(`"ab"`), 100, false); err != nil {
 		t.Fatalf("in-bound input rejected: %v", err)
 	}
 }

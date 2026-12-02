@@ -42,11 +42,7 @@ type Payload struct {
 }
 
 func ParsePayload(data json.RawMessage) (Payload, error) {
-	normalized, err := normalizeJSON(data, MaxPayloadBytes)
-	if err != nil {
-		return Payload{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
-	}
-	return Payload{data: normalized}, nil
+	return normalizePayload(data, MaxPayloadBytes, true)
 }
 
 // EncodePayload strictly encodes a typed value into an independently owned Payload.
@@ -57,7 +53,7 @@ func EncodePayload[T any](value T) (Payload, error) {
 	if err != nil {
 		return Payload{}, fmt.Errorf("%w: encode: %w", ErrInvalidPayload, err)
 	}
-	return ParsePayload(data)
+	return normalizePayload(data, MaxPayloadBytes, false)
 }
 
 // Decode strictly decodes p into a typed value. Unknown object fields are
@@ -108,19 +104,23 @@ func (p *Payload) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func normalizeJSON(data []byte, limit int) (json.RawMessage, error) {
+func normalizePayload(data []byte, limit int, copyInput bool) (Payload, error) {
 	if len(data) == 0 {
-		return nil, errors.New("JSON value is empty")
+		return Payload{}, fmt.Errorf("%w: JSON value is empty", ErrInvalidPayload)
 	}
 	if len(data) > limit {
-		return nil, fmt.Errorf("%w: %d bytes exceeds %d", ErrPayloadTooLarge, len(data), limit)
+		return Payload{}, fmt.Errorf("%w: %w: %d bytes exceeds %d", ErrInvalidPayload, ErrPayloadTooLarge, len(data), limit)
 	}
-	normalized := jsontext.Value(bytes.Clone(data))
+	// Format can rewrite the buffer. JSON marshaling already returns owned bytes.
+	if copyInput {
+		data = bytes.Clone(data)
+	}
+	normalized := jsontext.Value(data)
 	if err := normalized.Format(jsontext.ReorderRawObjects(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true)); err != nil {
-		return nil, fmt.Errorf("JSON value is not valid RFC 7493 JSON: %w", err)
+		return Payload{}, fmt.Errorf("%w: JSON value is not valid RFC 7493 JSON: %w", ErrInvalidPayload, err)
 	}
 	if len(normalized) > limit {
-		return nil, fmt.Errorf("%w: normalized %d bytes exceeds %d", ErrPayloadTooLarge, len(normalized), limit)
+		return Payload{}, fmt.Errorf("%w: %w: normalized %d bytes exceeds %d", ErrInvalidPayload, ErrPayloadTooLarge, len(normalized), limit)
 	}
-	return json.RawMessage(normalized), nil
+	return Payload{data: json.RawMessage(normalized)}, nil
 }
