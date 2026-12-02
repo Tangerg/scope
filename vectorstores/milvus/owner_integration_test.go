@@ -108,16 +108,12 @@ func TestLiveFilterConformance(t *testing.T) {
 				if deleteErr := store.DeleteIDs(ctx, ids); deleteErr != nil {
 					return nil, deleteErr
 				}
-				policy, err := store.readPolicy(ctx)
-				if err != nil {
-					return nil, err
-				}
 				meter, meterErr := fixtureBudget().Begin(ctx)
 				if meterErr != nil {
 					return nil, meterErr
 				}
 				defer meter.Close()
-				remaining, err := store.selectDocuments(ctx, policy, nil, meter)
+				remaining, err := store.selectDocuments(ctx, nil, meter)
 				if err != nil {
 					return nil, err
 				}

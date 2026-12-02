@@ -82,7 +82,7 @@ func (s *Store) readPolicy(ctx context.Context) (nativePolicy, error) {
 	return policy, nil
 }
 
-func (s *Store) selectDocuments(ctx context.Context, policy nativePolicy, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]nativeRecord, error) {
+func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]nativeRecord, error) {
 	var selected []nativeRecord
 	cursor := ""
 	for {
@@ -90,7 +90,7 @@ func (s *Store) selectDocuments(ctx context.Context, policy nativePolicy, predic
 		if err != nil {
 			return nil, err
 		}
-		records, err := decodeRows(rows, policy)
+		records, err := decodeRows(rows, s.policy)
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +98,7 @@ func (s *Store) selectDocuments(ctx context.Context, policy nativePolicy, predic
 			return selected, nil
 		}
 		for _, record := range records {
-			if err := meter.Charge(int64(len(record.doc.ID)) + int64(len(record.doc.Text)) + int64(len(record.metadata)) + 4*int64(policy.dimensions)); err != nil {
+			if err := meter.Charge(int64(len(record.doc.ID)) + int64(len(record.doc.Text)) + int64(len(record.metadata)) + 4*int64(s.policy.dimensions)); err != nil {
 				return nil, err
 			}
 			cursor = record.doc.ID
@@ -121,35 +121,18 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 		return err
 	}
 	for _, doc := range docs {
-		if doc.Media != nil {
-			return vectorstore.ErrInvalidDocument
+		if _, err := encodeDocumentMetadata(doc, s.policy); err != nil {
+			return err
 		}
 	}
-	_, err := encodeDocuments(docs, s.policy)
-	return err
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.space); err != nil {
 		return err
 	}
-	docs := make([]*document.Document, len(batch.Records))
-	values := make([][]float64, len(docs))
-	ids := make([]string, len(docs))
-	for i, r := range batch.Records {
-		if r.Document.Media != nil {
-			return vectorstore.ErrInvalidDocument
-		}
-		docs[i] = r.Document
-		values[i] = r.Values
-		ids[i] = r.Document.ID
-	}
-	policy := s.policy
-	records, err := encodeDocuments(docs, policy)
-	if err != nil {
-		return err
-	}
-	cols, err := encodeColumns(records, values, policy)
+	cols, ids, err := encodeColumns(batch.Records, s.policy)
 	if err != nil {
 		return err
 	}
@@ -235,25 +218,24 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if meter == nil && request.Options.Filter != nil {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
-	policy := s.policy
-	query, err := policy.vector(request.Values)
+	query, err := s.policy.vector(request.Values)
 	if err != nil {
 		return nil, err
 	}
-	groups, err := s.identityGroups(ctx, policy, request.Options.Filter, meter)
+	groups, err := s.identityGroups(ctx, request.Options.Filter, meter)
 	if err != nil {
 		return nil, err
 	}
 	var ranked []rankedDocument
 	for _, group := range groups {
-		hits, err := s.searchGroup(ctx, policy, query, group, request.Options)
+		hits, err := s.searchGroup(ctx, query, group, request.Options)
 		if err != nil {
 			return nil, err
 		}
 		ranked = append(ranked, hits...)
 	}
 	slices.SortFunc(ranked, func(left, right rankedDocument) int {
-		return cmp.Or(policy.compareRaw(left.raw, right.raw), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
+		return cmp.Or(s.policy.compareRaw(left.raw, right.raw), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
 	response := &vectorstore.SearchResponse{}
 	for _, hit := range ranked[:min(request.Options.ResultLimit(), len(ranked))] {
@@ -267,11 +249,11 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 
 // identityGroups bounds each native search: one unrestricted group without a
 // filter, otherwise the selected identities in groups the filter template admits.
-func (s *Store) identityGroups(ctx context.Context, policy nativePolicy, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([][]string, error) {
+func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([][]string, error) {
 	if predicate == nil {
 		return [][]string{nil}, nil
 	}
-	candidates, err := s.selectDocuments(ctx, policy, predicate, meter)
+	candidates, err := s.selectDocuments(ctx, predicate, meter)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +266,7 @@ func (s *Store) identityGroups(ctx context.Context, policy nativePolicy, predica
 
 // searchGroup ranks one identity group natively and drops hits below the
 // minimum score.
-func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []float32, ids []string, options vectorstore.SearchOptions) ([]rankedDocument, error) {
+func (s *Store) searchGroup(ctx context.Context, query []float32, ids []string, options vectorstore.SearchOptions) ([]rankedDocument, error) {
 	limit := options.ResultLimit()
 	if ids != nil {
 		limit = min(limit, len(ids))
@@ -292,7 +274,7 @@ func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []fl
 	search := milvusclient.NewSearchOption(s.collectionName, limit, []entity.Vector{entity.FloatVector(query)}).
 		WithANNSField(fieldVector).WithOutputFields(documentFields...).
 		WithConsistencyLevel(entity.ClStrong).
-		WithSearchParam(index.MetricTypeKey, string(policy.metric))
+		WithSearchParam(index.MetricTypeKey, string(s.policy.metric))
 	if ids != nil {
 		search = search.WithFilter(identityFilter).WithTemplateParam(identitiesParam, ids)
 	}
@@ -304,14 +286,14 @@ func (s *Store) searchGroup(ctx context.Context, policy nativePolicy, query []fl
 		return nil, errors.New("milvus: search must return exactly one query result")
 	}
 	rows := results[0]
-	records, err := decodeRows(rows, policy)
+	records, err := decodeRows(rows, s.policy)
 	if err != nil {
 		return nil, err
 	}
 	var ranked []rankedDocument
 	for position, record := range records {
 		raw := float64(rows.Scores[position])
-		result, err := vectorstore.NewSearchResult(record.doc, policy.score(raw))
+		result, err := vectorstore.NewSearchResult(record.doc, s.policy.score(raw))
 		if err != nil {
 			return nil, err
 		}
@@ -327,9 +309,8 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil || len(unique) == 0 {
 		return err
 	}
-	policy := s.policy
 	for _, id := range unique {
-		if len(id) > policy.idBytes {
+		if len(id) > s.policy.idBytes {
 			return ErrDocumentIDTooLong
 		}
 	}

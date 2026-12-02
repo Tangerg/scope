@@ -291,7 +291,11 @@ func TestNativeCapacitiesAndFailuresAreNotOverridden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "fits", Text: "one"}})); !errors.Is(err, ErrDocumentIDTooLong) || service.writes != 0 {
+	docs := []*document.Document{{ID: "fits", Text: "one"}}
+	if err = store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, ErrDocumentIDTooLong) {
+		t.Fatalf("document preflight missed the bound ID capacity: %v", err)
+	}
+	if err = store.Upsert(t.Context(), fixtureBatch(docs)); !errors.Is(err, ErrDocumentIDTooLong) || service.writes != 0 {
 		t.Fatalf("native capacity overridden: %v", err)
 	}
 	if err = store.DeleteIDs(t.Context(), []string{"one", "long"}); err == nil || service.deletions != 0 {

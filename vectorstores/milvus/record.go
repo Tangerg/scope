@@ -22,45 +22,47 @@ type rankedDocument struct {
 	raw    float64
 }
 
-func encodeDocuments(docs []*document.Document, policy nativePolicy) ([]nativeRecord, error) {
-	records := make([]nativeRecord, len(docs))
-	for position, doc := range docs {
-		if len(doc.ID) > policy.idBytes {
-			return nil, ErrDocumentIDTooLong
-		}
-		if len(doc.Text) > policy.contentBytes {
-			return nil, ErrDocumentContentTooLong
-		}
-		facts, err := doc.MarshalStoredMetadata()
-		if err != nil {
-			return nil, err
-		}
-		if len(facts) > policy.metadataBytes {
-			return nil, errors.New("milvus: metadata exceeds the native VARCHAR capacity")
-		}
-		records[position] = nativeRecord{doc: doc, metadata: string(facts)}
+func encodeDocumentMetadata(doc *document.Document, policy nativePolicy) (string, error) {
+	if doc.Media != nil {
+		return "", vectorstore.ErrInvalidDocument
 	}
-	return records, nil
+	if len(doc.ID) > policy.idBytes {
+		return "", ErrDocumentIDTooLong
+	}
+	if len(doc.Text) > policy.contentBytes {
+		return "", ErrDocumentContentTooLong
+	}
+	facts, err := doc.MarshalStoredMetadata()
+	if err != nil {
+		return "", err
+	}
+	if len(facts) > policy.metadataBytes {
+		return "", errors.New("milvus: metadata exceeds the native VARCHAR capacity")
+	}
+	return string(facts), nil
 }
 
-func encodeColumns(records []nativeRecord, vectors [][]float64, policy nativePolicy) ([]column.Column, error) {
-	if len(vectors) != len(records) || len(records) == 0 {
-		return nil, errors.New("milvus: embedding count is inconsistent")
-	}
+func encodeColumns(records []vectorstore.Record, policy nativePolicy) ([]column.Column, []string, error) {
 	ids, content, facts := make([]string, len(records)), make([]string, len(records)), make([]string, len(records))
 	dense := make([][]float32, len(records))
 	for position, record := range records {
-		ids[position], content[position], facts[position] = record.doc.ID, record.doc.Text, record.metadata
-		vector, err := policy.vector(vectors[position])
+		metadata, err := encodeDocumentMetadata(record.Document, policy)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		vector, err := policy.vector(record.Values)
+		if err != nil {
+			return nil, nil, err
+		}
+		ids[position] = record.Document.ID
+		content[position] = record.Document.Text
+		facts[position] = metadata
 		dense[position] = vector
 	}
 	return []column.Column{
 		column.NewColumnVarChar(fieldID, ids), column.NewColumnVarChar(fieldContent, content),
 		column.NewColumnVarChar(fieldMeta, facts), column.NewColumnFloatVector(fieldVector, policy.dimensions, dense),
-	}, nil
+	}, ids, nil
 }
 
 func decodeRows(rows milvusclient.ResultSet, policy nativePolicy) ([]nativeRecord, error) {
