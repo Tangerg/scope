@@ -420,26 +420,18 @@ func (s *Store) selectCandidates(meter *vectorstore.ScanMeter, predicate filter.
 	return selected, nil
 }
 
-func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (response *vectorstore.SearchResponse, err error) {
-	if err = request.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
-	if err = vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
+	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
 		return nil, err
 	}
 	queryVector := corevector.Float32(request.Values)
-	if err = corevector.Coordinates[float32](queryVector).Validate(); err != nil {
+	if err := corevector.Coordinates[float32](queryVector).Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", vectorstore.ErrInvalidRequest, err)
 	}
 	meter, err := budget.Begin(ctx)
@@ -484,7 +476,11 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	for i := range results {
 		results[i] = ranked[i].result
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {

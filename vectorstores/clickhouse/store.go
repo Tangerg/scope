@@ -381,14 +381,6 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err = s.CheckQuery(ctx, request.Space, request.Options); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	vector, err := s.narrow(request.Values)
 	if err != nil {
 		return nil, err
@@ -411,7 +403,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err != nil {
 		return nil, err
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response = &vectorstore.SearchResponse{Results: results}
+	if err = request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // readResults admits every native row and keeps those at or above MinScore.

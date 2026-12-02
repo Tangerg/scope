@@ -142,25 +142,17 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	return s.binding.verify(ctx)
 }
 
-func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response *vectorstore.SearchResponse, err error) {
+func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, contextErr
 	}
-	if err = request.ValidateFor(s.binding.space); err != nil {
+	if err := request.ValidateFor(s.binding.space); err != nil {
 		return nil, err
 	}
 	where, err := admitQuery(request.Options)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	query, err := s.binding.schema.vector(request.Values)
 	if err != nil {
 		return nil, err
@@ -180,11 +172,14 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 	if err != nil {
 		return nil, err
 	}
-	response = &vectorstore.SearchResponse{}
+	response := &vectorstore.SearchResponse{}
 	for _, hit := range ranked {
 		if hit.result.Score >= request.Options.MinScore {
 			response.Results = append(response.Results, hit.result)
 		}
+	}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
 	}
 	return response, nil
 }

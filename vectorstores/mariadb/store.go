@@ -553,18 +553,10 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 }
 
 // rank expects a request its entry point already validated for this store.
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (response *vectorstore.SearchResponse, err error) {
-	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, fmt.Errorf("mariadb: rank query: %w", err)
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	binding, err := s.binding(ctx)
 	if err != nil {
 		return nil, err
@@ -586,7 +578,11 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	for index, candidate := range ranked {
 		results[index] = candidate.result
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // rankFiltered ranks the filter matches page by page inside one read-only

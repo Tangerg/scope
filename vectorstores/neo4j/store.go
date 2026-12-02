@@ -497,22 +497,14 @@ func (s *Store) scoreVectors(ctx context.Context, tx neo4j.ManagedTransaction, v
 	return scores, nil
 }
 
-func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (response *vectorstore.SearchResponse, err error) {
-	if err = request.ValidateFor(s.space); err != nil {
+func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, budget vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, fmt.Errorf("neo4j: search: %w", err)
 	}
-	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
-	if err = vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
+	if err := vectorstore.RequireWidth(request.Values, s.dimensions); err != nil {
 		return nil, err
 	}
 	meter, err := budget.Begin(ctx)
@@ -561,7 +553,11 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return strings.Compare(left.Document.ID, right.Document.ID)
 	})
 	results = results[:min(len(results), request.Options.ResultLimit())]
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // DeleteMatching validates the entire observed collection before any deletion.

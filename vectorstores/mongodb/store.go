@@ -240,21 +240,13 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 }
 
 // rank expects a request its entry point already validated for this store.
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = admitOptions(request.Options); err != nil {
+	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	candidates := s.searchCandidates(request.Options.ResultLimit())
 	query, err := s.schema.vector(request.Values)
 	if err != nil {
@@ -299,11 +291,14 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	slices.SortFunc(matches, func(left, right *vectorstore.SearchResult) int {
 		return cmp.Or(cmp.Compare(right.Score, left.Score), strings.Compare(left.Document.ID, right.Document.ID))
 	})
-	response = &vectorstore.SearchResponse{}
+	response := &vectorstore.SearchResponse{}
 	for _, hit := range matches[:min(len(matches), request.Options.ResultLimit())] {
 		if hit.Score >= request.Options.MinScore {
 			response.Results = append(response.Results, hit)
 		}
+	}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
 	}
 	return response, nil
 }

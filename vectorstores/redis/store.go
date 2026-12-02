@@ -244,21 +244,13 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectors
 }
 
 // rank expects a request its entry point already validated for this store.
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scanGrant) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scanGrant) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
+	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	query, err := s.schema.vector(request.Values)
 	if err != nil {
 		return nil, err
@@ -294,7 +286,11 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 			results = append(results, hit.result)
 		}
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // keyGroups bounds each native search: one unrestricted group for a native

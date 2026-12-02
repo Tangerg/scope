@@ -290,36 +290,28 @@ type rankedResult struct {
 	native float64
 }
 
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = s.admitOptions(request.Options); err != nil {
+	if err := s.admitOptions(request.Options); err != nil {
 		return nil, err
 	}
 	if request.Options.Filter != nil {
-		if err = s.index.schema.CheckFilteredSearch(); err != nil {
+		if err := s.index.schema.CheckFilteredSearch(); err != nil {
 			return nil, err
 		}
 	}
-	if err = vectorstore.RequireWidth(request.Values, s.index.schema.Dimensions()); err != nil {
+	if err := vectorstore.RequireWidth(request.Values, s.index.schema.Dimensions()); err != nil {
 		return nil, err
 	}
 	query := vector.Float32(request.Values)
-	if err = s.index.schema.ValidateQueryVector(query); err != nil {
+	if err := s.index.schema.ValidateQueryVector(query); err != nil {
 		return nil, err
 	}
-	if err = s.verify(ctx); err != nil {
+	if err := s.verify(ctx); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	groups := [][]string{nil}
 	if request.Options.Filter != nil {
 		matches, selectErr := s.selectMatches(ctx, request.Options.Filter, *budget)
@@ -353,7 +345,11 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 			results = append(results, hit.result)
 		}
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // search ranks one candidate group. Every hit must be new across groups and,

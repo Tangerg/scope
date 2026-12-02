@@ -290,27 +290,19 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	return s.checkBinding(ctx)
 }
 
-func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = request.ValidateFor(s.space); err != nil {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = admitOptions(request.Options); err != nil {
+	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
-	if err = s.checkBinding(ctx); err != nil {
+	if err := s.checkBinding(ctx); err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	query, err := s.schema.narrow(request.Values)
 	if err != nil {
 		return nil, err
@@ -332,7 +324,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			break
 		}
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 // queryPages follows QueryVectors continuation tokens and rejects a repeated

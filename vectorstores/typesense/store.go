@@ -303,14 +303,14 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	return s.checkBinding(ctx)
 }
 
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vectorstore.ScanMeter) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vectorstore.ScanMeter) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = request.ValidateFor(s.space); err != nil {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = admitOptions(request.Options); err != nil {
+	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
 	if meter == nil && request.Options.Filter != nil {
@@ -320,14 +320,6 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 
 	if err = s.checkBinding(ctx); err != nil {
 		return nil, err
@@ -361,7 +353,11 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 			return nil, pageErr
 		}
 		if done {
-			return &vectorstore.SearchResponse{Results: session.results}, nil
+			response := &vectorstore.SearchResponse{Results: session.results}
+			if err := request.ValidateResponse(response); err != nil {
+				return nil, err
+			}
+			return response, nil
 		}
 	}
 }

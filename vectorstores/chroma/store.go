@@ -274,28 +274,20 @@ func distanceScore(space v2.Space, distance float64) (vectorstore.Score, error) 
 	return score, score.Validate()
 }
 
-func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response *vectorstore.SearchResponse, err error) {
-	if err = ctx.Err(); err != nil {
+func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectorstore.SearchResponse, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = request.ValidateFor(s.space); err != nil {
+	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err = s.CheckQuery(ctx, request.Space, request.Options); err != nil {
+	if err := s.CheckQuery(ctx, request.Space, request.Options); err != nil {
 		return nil, err
 	}
 	vector, err := s.coordinates(request.Values)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err == nil {
-			err = request.ValidateResponse(response)
-		}
-		if err != nil {
-			response = nil
-		}
-	}()
 	result, queryErr := s.collection.Query(ctx, v2.WithQueryEmbeddings(chromaEmbed.NewEmbeddingFromFloat32(vector)), v2.WithNResults(request.Options.ResultLimit()), v2.WithInclude(v2.IncludeDocuments, v2.IncludeMetadatas, v2.IncludeEmbeddings, v2.IncludeDistances))
 	if queryErr != nil {
 		return nil, nativeFailure(ctx, "query", queryErr)
@@ -319,7 +311,11 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 			}
 		}
 	}
-	return &vectorstore.SearchResponse{Results: results}, nil
+	response := &vectorstore.SearchResponse{Results: results}
+	if err := request.ValidateResponse(response); err != nil {
+		return nil, err
+	}
+	return response, nil
 }
 
 func (s *Store) decodeQuery(result v2.QueryResult, limit int) ([]rankedResult, error) {
