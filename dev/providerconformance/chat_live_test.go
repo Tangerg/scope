@@ -26,7 +26,7 @@ func TestChatLive(t *testing.T) {
 					if !selected[entry.ID] {
 						t.Skip("unverified: live binding was not explicitly selected")
 					}
-					runChatScenario(t, entry, scenario.Semantics, os.Getenv(entry.KeyEnv), os.Getenv(entry.ModelEnv))
+					runChatScenario(t, entry, chatcheck.LiveScenario(scenario.Semantics), os.Getenv(entry.KeyEnv), os.Getenv(entry.ModelEnv))
 				})
 			}
 		})

@@ -73,10 +73,20 @@ func Plan() []Entry {
 	}
 }
 
+// LiveScenario names a live chat request the conformance tests implement; a
+// name they do not implement fails before any request is built.
+type LiveScenario string
+
+const (
+	LiveText          LiveScenario = "text"
+	LiveToolRoundTrip LiveScenario = "tool_round_trip"
+	LiveJSONSchema    LiveScenario = "json_schema"
+)
+
 func LiveCases(entry string) []Case {
 	var cases []Case
-	for _, scenario := range []string{"text", "tool_round_trip", "json_schema"} {
-		cases = append(cases, Case{Test: "TestChatLive/" + entry + "/" + scenario, Semantics: scenario, Support: SupportSupported})
+	for _, scenario := range [...]LiveScenario{LiveText, LiveToolRoundTrip, LiveJSONSchema} {
+		cases = append(cases, Case{Test: "TestChatLive/" + entry + "/" + string(scenario), Semantics: string(scenario), Support: SupportSupported})
 	}
 	return cases
 }

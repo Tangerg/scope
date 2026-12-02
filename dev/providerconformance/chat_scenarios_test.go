@@ -18,19 +18,23 @@ import (
 	"github.com/Tangerg/scope/models/openai"
 )
 
-func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario, key, modelID string) {
+func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario chatcheck.LiveScenario, key, modelID string) {
 	t.Helper()
+	budget := int64(2)
+	switch scenario {
+	case chatcheck.LiveText, chatcheck.LiveJSONSchema:
+	case chatcheck.LiveToolRoundTrip:
+		budget = 4
+	default:
+		t.Fatalf("live scenario %q has no implementation", scenario)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	budget := int64(2)
-	if scenario == "tool_round_trip" {
-		budget = 4
-	}
 	client := newLiveHTTPClient(t, entry.BaseURL, budget)
 	construct := func(t *testing.T) (chat.Model, chat.Streamer) {
 		return newChatBinding(t, ctx, entry, client, key, modelID)
 	}
-	if scenario == "tool_round_trip" {
+	if scenario == chatcheck.LiveToolRoundTrip {
 		runChatToolRoundTrip(t, ctx, construct)
 		return
 	}
@@ -38,7 +42,7 @@ func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario, key, modelID
 		if response.Output.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.Usage == nil {
 			t.Fatal("expected complete response with reported usage")
 		}
-		if scenario == "json_schema" {
+		if scenario == chatcheck.LiveJSONSchema {
 			var value struct {
 				Answer string `json:"answer"`
 			}
@@ -83,10 +87,10 @@ func newChatBinding(t *testing.T, ctx context.Context, entry chatcheck.Entry, cl
 	return model, streamer
 }
 
-func chatScenarioRequest(t *testing.T, scenario string) *chat.Request {
+func chatScenarioRequest(t *testing.T, scenario chatcheck.LiveScenario) *chat.Request {
 	t.Helper()
 	prompt := "Reply with exactly SCOPE_OK and no other text."
-	if scenario == "json_schema" {
+	if scenario == chatcheck.LiveJSONSchema {
 		prompt = "Return JSON with answer equal to scope."
 	}
 	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart(prompt)))
@@ -95,7 +99,7 @@ func chatScenarioRequest(t *testing.T, scenario string) *chat.Request {
 	}
 	limit := int64(256)
 	request.Options.MaxOutputTokens = &limit
-	if scenario == "json_schema" {
+	if scenario == chatcheck.LiveJSONSchema {
 		format, formatErr := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}`)})
 		if formatErr != nil {
 			t.Fatal(formatErr)
