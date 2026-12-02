@@ -21,7 +21,11 @@ func TestTranscriptionLanguageSelectionBeforeUpload(t *testing.T) {
 		name, language, native string
 		codes                  []string
 		detection              *bool
-		invalid                bool
+		// invalid selections are rejected before any request. One that
+		// conflicts alone is rejected by the constructor when it is a
+		// default; one that conflicts only with the Core language reaches
+		// the call.
+		invalid, conflictsAlone bool
 	}{
 		{name: "default", native: `{}`},
 		{name: "single language", language: "en", native: `{}`},
@@ -31,8 +35,8 @@ func TestTranscriptionLanguageSelectionBeforeUpload(t *testing.T) {
 		{name: "single language with disabled detection", language: "en", native: `{"language_detection":false}`, detection: new(false)},
 		{name: "core and language set", language: "en", native: `{"language_codes":["es","fr"]}`, invalid: true},
 		{name: "core and automatic", language: "en", native: `{"language_detection":true}`, invalid: true},
-		{name: "set and automatic", native: `{"language_codes":["es","fr"],"language_detection":true}`, invalid: true},
-		{name: "all modes", language: "en", native: `{"language_codes":["es","fr"],"language_detection":true}`, invalid: true},
+		{name: "set and automatic", native: `{"language_codes":["es","fr"],"language_detection":true}`, invalid: true, conflictsAlone: true},
+		{name: "all modes", language: "en", native: `{"language_codes":["es","fr"],"language_detection":true}`, invalid: true, conflictsAlone: true},
 	} {
 		for _, defaults := range []bool{false, true} {
 			for _, inline := range []bool{false, true} {
@@ -82,10 +86,10 @@ func TestTranscriptionLanguageSelectionBeforeUpload(t *testing.T) {
 						t.Fatal(setErr)
 					}
 					model, err := assemblyai.NewTranscriptionModel(t.Context(), assemblyai.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
-					// A native selection that conflicts on its own fails
-					// construction; one that conflicts only with the request's
-					// language still fails at the call.
-					if defaults && err != nil && test.invalid {
+					if defaults && test.conflictsAlone {
+						if err == nil || model != nil || calls.Load() != 0 {
+							t.Fatalf("constructor admitted a self-conflicting default: model=%v error=%v requests=%d", model, err, calls.Load())
+						}
 						return
 					}
 					if err != nil {
