@@ -189,6 +189,7 @@ type Store struct {
 	embeddingColumn identifier
 	space           vectorstore.SpaceID
 	distanceMetric  DistanceMetric
+	binding         nativeBinding
 }
 
 // NewStore creates the schema when requested and verifies the storage
@@ -218,11 +219,10 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err = store.validateSchema(ctx); err != nil {
 		return nil, fmt.Errorf("tidb: open store: %w", err)
 	}
-	binding, err := store.binding(ctx)
-	if err != nil {
+	if store.binding, err = store.readBinding(ctx); err != nil {
 		return nil, err
 	}
-	if err := config.CreateDimensions.Admit(binding.dimensions); err != nil {
+	if err := config.CreateDimensions.Admit(store.binding.dimensions); err != nil {
 		return nil, fmt.Errorf("tidb: %w", err)
 	}
 	return store, nil
@@ -341,7 +341,7 @@ func (s *Store) createTableStatement(dimensions int) string {
 	)
 }
 
-func (s *Store) binding(ctx context.Context) (nativeBinding, error) {
+func (s *Store) readBinding(ctx context.Context) (nativeBinding, error) {
 	var marker, shape, contentCharset string
 	var contentType nativeTextType
 	const query = `SELECT t.TABLE_COMMENT, v.COLUMN_TYPE, c.DATA_TYPE, c.CHARACTER_SET_NAME
@@ -398,12 +398,8 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	binding, err := s.binding(ctx)
-	if err != nil {
-		return err
-	}
 	for _, d := range docs {
-		if err := binding.checkContent(d.Text); err != nil {
+		if err := s.binding.checkContent(d.Text); err != nil {
 			return err
 		}
 	}
@@ -422,11 +418,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 			return docErr
 		}
 	}
-	binding, err := s.binding(ctx)
-	if err != nil {
-		return err
-	}
-	ids, rows, err := s.upsertRows(binding, batch.Records)
+	ids, rows, err := s.upsertRows(batch.Records)
 	if err != nil {
 		return err
 	}
@@ -454,19 +446,19 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error
 	return nil
 }
 
-func (s *Store) upsertRows(binding nativeBinding, records []vectorstore.Record) ([]string, [][]any, error) {
+func (s *Store) upsertRows(records []vectorstore.Record) ([]string, [][]any, error) {
 	ids := make([]string, len(records))
 	rows := make([][]any, len(records))
 	for i, r := range records {
 		doc := r.Document
-		if err := binding.checkContent(doc.Text); err != nil {
+		if err := s.binding.checkContent(doc.Text); err != nil {
 			return nil, nil, err
 		}
 		metaJSON, err := doc.MarshalStoredMetadata()
 		if err != nil {
 			return nil, nil, err
 		}
-		vectorJSON, err := s.distanceMetric.encodeVector(r.Values, binding.dimensions)
+		vectorJSON, err := s.distanceMetric.encodeVector(r.Values, s.binding.dimensions)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -500,8 +492,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	_, err := s.binding(ctx)
-	return err
+	return nil
 }
 
 func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -534,11 +525,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err := request.Options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return nil, fmt.Errorf("tidb: rank query: %w", err)
 	}
-	binding, err := s.binding(ctx)
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := s.distanceMetric.encodeVector(request.Values, binding.dimensions)
+	encoded, err := s.distanceMetric.encodeVector(request.Values, s.binding.dimensions)
 	if err != nil {
 		return nil, err
 	}
@@ -669,9 +656,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
 	defer cancel()
-	if _, bindingErr := s.binding(ctx); bindingErr != nil {
-		return bindingErr
-	}
 	if predicate == nil {
 		return vectorstore.ErrMissingFilter
 	}
