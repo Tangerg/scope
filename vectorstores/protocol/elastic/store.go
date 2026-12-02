@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,17 +69,15 @@ func (s StoreConfig) bulk(operation Operation) BulkConfig {
 	return BulkConfig{Index: cmp.Or(s.IndexName, DefaultIndexName), Operation: operation, MaxBytes: s.MaxBulkBytes}
 }
 
-// Store implements the Core vector-store capabilities over one host-provisioned
-// index. It never creates or modifies the index; it re-admits the native mapping
-// and settings before every mutation and query so a changed index cannot
-// receive or answer with records under the admitted schema.
+// Store implements the Core vector-store capabilities over one Host-provisioned
+// index. Construction binds the mapping and settings for the lifetime of the
+// Store. Reprovisioning the index requires a new Store.
 type Store struct {
 	client *Client
 	config StoreConfig
 	index  admittedIndex
 }
 
-// admittedIndex is what Store re-reads and compares before every request.
 type admittedIndex struct {
 	schema       Schema
 	resultWindow int
@@ -99,9 +96,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	store.index, err = store.admit(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if !reflect.TypeOf(store.index.schema).Comparable() {
-		return nil, fmt.Errorf("%s: engine schema %T is not comparable", config.Engine.Name(), store.index.schema)
 	}
 	return store, nil
 }
@@ -146,6 +140,9 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 	schema, err := s.config.Engine.Admit(mapping.Mappings.Properties[EmbeddingField], native)
 	if err != nil {
 		return admittedIndex{}, err
+	}
+	if lo.IsNil(schema) {
+		return admittedIndex{}, fmt.Errorf("%s: %w: engine did not supply a schema", s.config.Engine.Name(), ErrIncompatibleIndex)
 	}
 	limit, err := strconv.Atoi(native.Value(maxResultWindowSetting))
 	if err != nil || limit <= 0 {

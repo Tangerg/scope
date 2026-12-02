@@ -31,8 +31,7 @@ const behaviorSpace vectorstore.SpaceID = "paired-v1"
 // raw scores already in Core's range and a fake nearest-neighbor clause. Every
 // Store behavior below is engine-neutral, so it is proven once against it.
 type behaviorEngine struct {
-	// uncomparable admits a schema Store cannot compare across re-admissions.
-	uncomparable bool
+	sliceBacked bool
 }
 
 type behaviorField struct {
@@ -49,7 +48,7 @@ func (b behaviorEngine) Admit(embedding jsontext.Value, _ elastic.IndexSettings)
 		return nil, fmt.Errorf("%w: behavior embedding needs a dimension", elastic.ErrIncompatibleIndex)
 	}
 	schema := behaviorSchema{dimensions: field.Dimensions}
-	if b.uncomparable {
+	if b.sliceBacked {
 		return listSchema{behaviorSchema: schema}, nil
 	}
 	return schema, nil
@@ -670,11 +669,54 @@ func TestStoreJoinsItsSearchMembersWithEngineSyntax(t *testing.T) {
 	}
 }
 
-func TestStoreRequiresAComparableSchema(t *testing.T) {
+func TestStoreBindsTheEngineSchemaAtConstruction(t *testing.T) {
 	index := newBehaviorIndex(t)
-	store, err := elastic.NewStore(t.Context(), elastic.StoreConfig{Engine: behaviorEngine{uncomparable: true}, Perform: index.Perform, IndexName: elastictest.IndexName, Space: behaviorSpace})
-	if store != nil || err == nil || !strings.Contains(err.Error(), "not comparable") {
-		t.Fatalf("NewStore = %v, want rejection of a schema it cannot compare", err)
+	var mappings, settings int
+	perform := func(request *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(request.URL.Path, "/_mapping"):
+			mappings++
+		case strings.HasSuffix(request.URL.Path, "/_settings"):
+			settings++
+		}
+		return index.Perform(request)
+	}
+	store, err := elastic.NewStore(t.Context(), elastic.StoreConfig{
+		Engine: behaviorEngine{sliceBacked: true}, Perform: perform, IndexName: elastictest.IndexName, Space: behaviorSpace,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writeErr := store.Upsert(t.Context(), behaviorBatch([]*document.Document{{ID: "one", Text: "first"}})); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	response, err := store.Query(t.Context(), nearest(vectorstore.SearchOptions{}))
+	if err != nil || response == nil || len(response.Results) != 1 || response.Results[0].Document.ID != "one" {
+		t.Fatalf("query = %+v, error = %v; want document one", response, err)
+	}
+	if mappings != 1 || settings != 1 {
+		t.Fatalf("mapping reads = %d, settings reads = %d; want 1 each", mappings, settings)
+	}
+}
+
+type schemalessEngine struct {
+	behaviorEngine
+	schema elastic.Schema
+}
+
+func (s schemalessEngine) Admit(jsontext.Value, elastic.IndexSettings) (elastic.Schema, error) {
+	return s.schema, nil
+}
+
+func TestStoreRejectsAnEngineWithoutASchema(t *testing.T) {
+	for _, schema := range []elastic.Schema{nil, (*behaviorSchema)(nil)} {
+		index := newBehaviorIndex(t)
+		store, err := elastic.NewStore(t.Context(), elastic.StoreConfig{
+			Engine: schemalessEngine{schema: schema}, Perform: index.Perform, IndexName: elastictest.IndexName, Space: behaviorSpace,
+		})
+		if store != nil || !errors.Is(err, elastic.ErrIncompatibleIndex) {
+			t.Fatalf("NewStore with schema %T = %v, %v; want incompatible index", schema, store, err)
+		}
 	}
 }
 

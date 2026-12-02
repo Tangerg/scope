@@ -7,8 +7,8 @@
 // Collection(Edm.Single) named Space.StorageKey(); and a plain unindexed string
 // holding the complete Core metadata JSON, including null and precise numbers.
 // The vector field's native profile defines dimension and metric. A different
-// space needs a different index even if widths match. NewStore reads this schema;
-// operations recheck it, without fencing concurrent administrative index changes.
+// space needs a different index even if widths match. NewStore binds this schema.
+// The Host opens a new Store when reprovisioning the index.
 //
 // Upsert validates IDs, text-only documents, float32 coordinates and the size
 // of all requests before publication. Each native upload replaces the whole

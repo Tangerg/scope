@@ -19,9 +19,8 @@ type Engine interface {
 	Admit(embedding jsontext.Value, settings IndexSettings) (Schema, error)
 }
 
-// Schema is an engine's admission of one concrete index. Store re-admits the
-// index before every mutation and query and compares the two schemas with ==,
-// so implementations must be comparable values.
+// Schema holds the rules the engine admitted for one concrete index. Store
+// uses it for the lifetime of that binding.
 type Schema interface {
 	// Dimensions is the width of every vector the index holds.
 	Dimensions() int

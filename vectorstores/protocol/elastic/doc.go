@@ -15,11 +15,9 @@
 // Core value keeps its exact meaning. Media is unsupported.
 //
 // The mapping must bind _meta.scope_vector_space to the Host's immutable encoder
-// space. Changing that declaration is a rebuild, not permission to reuse an old
-// index. Store re-admits the mapping and settings before every mutation and
-// query and refuses to proceed when the admitted Schema or result window
-// changed; HTTP configuration checks and data requests remain distinct
-// operations, so the Host must coordinate physical index replacement.
+// space. NewStore reads the mapping and settings, including the native result
+// window. The Host coordinates physical index replacement and opens a new
+// Store for the replacement.
 //
 // Upsert checks every record's FLOAT32 representation before publishing NDJSON
 // in independent MaxBulkBytes groups. Upsert, DeleteIDs and DeleteMatching share
