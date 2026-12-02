@@ -195,6 +195,24 @@ func TestParsePreservesSchemaSyntaxLocation(t *testing.T) {
 	}
 }
 
+func TestInstancePreservesSyntaxLocationAndNumberPrecision(t *testing.T) {
+	schema, err := jsonschema.Parse([]byte(`{"properties":{"id":{"const":9007199254740993}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = schema.Validate([]byte(`{"data":{"id":1,"id":2}}`))
+	syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
+	if !errors.Is(err, jsonschema.ErrValidation) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/data/id" {
+		t.Fatalf("duplicate instance key lost its class or location: %v", err)
+	}
+	if err := schema.Validate([]byte(`{"id":9007199254740993}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate([]byte(`{"id":9007199254740992}`)); !errors.Is(err, jsonschema.ErrValidation) {
+		t.Fatalf("neighboring integer matched schema const: %v", err)
+	}
+}
+
 func oversizedDocument() []byte {
 	var builder strings.Builder
 	builder.WriteString(`{"title":"`)
@@ -205,8 +223,11 @@ func oversizedDocument() []byte {
 
 func TestValidateRejectsUndecodableValues(t *testing.T) {
 	schema := personSchema(t)
-	if err := schema.Validate([]byte(`{`)); err == nil {
-		t.Fatal("Validate accepted malformed JSON")
+	for _, raw := range []string{`{`, `{"age":1e+}`} {
+		err := schema.Validate([]byte(raw))
+		if _, ok := errors.AsType[*jsontext.SyntacticError](err); !ok || !errors.Is(err, jsonschema.ErrValidation) {
+			t.Fatalf("Validate(%s) = %v, want a syntax and validation error", raw, err)
+		}
 	}
 	if err := schema.Validate([]byte(`{"name":"ada","age":"36"}`)); err == nil {
 		t.Fatal("Validate accepted a value with the wrong property type")

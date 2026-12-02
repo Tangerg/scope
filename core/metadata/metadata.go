@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	reflection "github.com/invopop/jsonschema"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 var (
@@ -47,49 +49,36 @@ func (m Map) Values() (map[string]any, error) {
 	if m == nil {
 		return nil, nil
 	}
-	if err := m.Validate(); err != nil {
-		return nil, err
-	}
 	values := make(map[string]any, len(m))
 	for key, raw := range m {
-		value, err := decodeValue(raw)
+		if err := validateKey(key); err != nil {
+			return nil, err
+		}
+		value, err := wirejson.DecodeValue(raw)
 		if err != nil {
-			return nil, fmt.Errorf("metadata: decode %q: %w", key, err)
+			return nil, fmt.Errorf("metadata: decode %q: %w: %w", key, ErrInvalidValue, err)
 		}
 		values[key] = value
 	}
 	return values, nil
 }
 
-func decodeValue(raw json.RawMessage) (any, error) {
-	numbers := jsonv2.UnmarshalFromFunc(func(decoder *jsontext.Decoder, value *any) error {
-		if decoder.PeekKind() != jsontext.KindNumber {
-			return errors.ErrUnsupported
-		}
-		number, err := decoder.ReadValue()
-		if err != nil {
-			return err
-		}
-		*value = json.Number(number)
-		return nil
-	})
-	var value any
-	if err := jsonv2.Unmarshal(raw, &value, jsonv2.WithUnmarshalers(numbers)); err != nil {
-		return nil, err
+func validateKey(key string) error {
+	if key == "" {
+		return ErrEmptyKey
 	}
-	return value, nil
+	if !utf8.ValidString(key) {
+		return fmt.Errorf("metadata: key %q: %w", key, ErrInvalidValue)
+	}
+	return nil
 }
 
 func (m *Map) Set(key string, value any) error {
 	if m == nil {
 		return ErrNilMap
 	}
-	if key == "" {
-		return ErrEmptyKey
-	}
-
-	if !utf8.ValidString(key) {
-		return fmt.Errorf("metadata: key %q: %w", key, ErrInvalidValue)
+	if err := validateKey(key); err != nil {
+		return err
 	}
 	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
 	if err != nil {
@@ -169,10 +158,10 @@ func (m Map) Equal(other Map) bool {
 
 func (m Map) Validate() error {
 	for key, value := range m {
-		if key == "" {
-			return ErrEmptyKey
+		if err := validateKey(key); err != nil {
+			return err
 		}
-		if !utf8.ValidString(key) || !jsontext.Value(value).IsValid() {
+		if !jsontext.Value(value).IsValid() {
 			return fmt.Errorf("metadata: key %q: %w", key, ErrInvalidValue)
 		}
 	}
@@ -195,11 +184,10 @@ func (m *Map) UnmarshalJSON(data []byte) error {
 	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
 		return fmt.Errorf("metadata: decode map: %w", err)
 	}
-	candidate := Map(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
+	if _, empty := decoded[""]; empty {
+		return ErrEmptyKey
 	}
-	*m = candidate
+	*m = Map(decoded)
 	return nil
 }
 

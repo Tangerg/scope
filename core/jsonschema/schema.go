@@ -13,6 +13,8 @@ import (
 
 	reflection "github.com/invopop/jsonschema"
 	validation "github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 const (
@@ -170,7 +172,7 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
 	}
-	document, err := validation.UnmarshalJSON(bytes.NewReader(normalized))
+	document, err := wirejson.DecodeValue(normalized)
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: decode: %w", ErrInvalid, err)
 	}
@@ -203,10 +205,7 @@ func (s Schema) Validate(raw []byte) error {
 	if !s.Valid() {
 		return ErrInvalid
 	}
-	if !jsontext.Value(raw).IsValid() {
-		return fmt.Errorf("%w: value must be one valid RFC 7493 JSON document", ErrValidation)
-	}
-	value, err := validation.UnmarshalJSON(bytes.NewReader(raw))
+	value, err := wirejson.DecodeValue(raw)
 	if err != nil {
 		return fmt.Errorf("%w: decode value: %w", ErrValidation, err)
 	}

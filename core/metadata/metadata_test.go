@@ -2,6 +2,7 @@ package metadata_test
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
@@ -302,6 +303,15 @@ func TestValuesPreservesJSONNumbers(t *testing.T) {
 	}
 }
 
+func TestValuesClassifiesMalformedStoredJSON(t *testing.T) {
+	m := metadata.Map{"facts": json.RawMessage(`{"tags":{"id":1,"id":2}}`)}
+	values, err := m.Values()
+	syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
+	if values != nil || !errors.Is(err, metadata.ErrInvalidValue) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/tags/id" {
+		t.Fatalf("malformed metadata yielded %v, %v", values, err)
+	}
+}
+
 func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 	invalid := string([]byte{0xff})
 	value := metadata.Map{"retained": json.RawMessage(`true`)}
@@ -316,8 +326,8 @@ func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 			t.Fatal("rejection mutated metadata")
 		}
 	}
-	for _, raw := range [][]byte{[]byte(`{"value":{"key":1,"key":2}}`), {'{', '"', 0xff, '"', ':', '1', '}'}} {
-		if err := jsonv2.Unmarshal(raw, &value); err == nil {
+	for _, raw := range [][]byte{[]byte(`{"value":{"key":1,"key":2}}`), []byte(`{"":1}`), {'{', '"', 0xff, '"', ':', '1', '}'}} {
+		if err := value.UnmarshalJSON(raw); err == nil {
 			t.Fatal("metadata parsed lossy JSON")
 		}
 		if len(value) != 1 || string(value["retained"]) != "true" {

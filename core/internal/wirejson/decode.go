@@ -1,4 +1,4 @@
-// Package wirejson owns strict replacement of validated Core wire values.
+// Package wirejson decodes strict Core wire values.
 package wirejson
 
 import (
