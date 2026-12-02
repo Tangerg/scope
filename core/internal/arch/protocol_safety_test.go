@@ -114,22 +114,48 @@ func hasRequiredPointerValidation(file *ast.File, typeName, fieldName string) bo
 		receiverName := receiver.Names[0].Name
 		validated := false
 		ast.Inspect(function.Body, func(node ast.Node) bool {
-			binary, ok := node.(*ast.BinaryExpr)
-			if !ok || binary.Op != token.EQL {
-				return true
-			}
-			if requiredPointerNilComparison(binary.X, binary.Y, receiverName, fieldName) ||
-				requiredPointerNilComparison(binary.Y, binary.X, receiverName, fieldName) {
+			branch, ok := node.(*ast.IfStmt)
+			if ok && rejectsWithError(branch.Body) && conditionTestsNil(branch.Cond, receiverName, fieldName) {
 				validated = true
-				return false
 			}
-			return true
+			return !validated
 		})
 		if validated {
 			return true
 		}
 	}
 	return false
+}
+
+// conditionTestsNil reports whether condition is true whenever the field is
+// nil: the comparison itself or one operand of an || chain.
+func conditionTestsNil(condition ast.Expr, receiverName, fieldName string) bool {
+	switch typed := condition.(type) {
+	case *ast.ParenExpr:
+		return conditionTestsNil(typed.X, receiverName, fieldName)
+	case *ast.BinaryExpr:
+		switch typed.Op {
+		case token.LOR:
+			return conditionTestsNil(typed.X, receiverName, fieldName) || conditionTestsNil(typed.Y, receiverName, fieldName)
+		case token.EQL:
+			return requiredPointerNilComparison(typed.X, typed.Y, receiverName, fieldName) ||
+				requiredPointerNilComparison(typed.Y, typed.X, receiverName, fieldName)
+		}
+	}
+	return false
+}
+
+// rejectsWithError reports whether a branch ends by returning a non-nil error.
+func rejectsWithError(body *ast.BlockStmt) bool {
+	if len(body.List) == 0 {
+		return false
+	}
+	ret, ok := body.List[len(body.List)-1].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) == 0 {
+		return false
+	}
+	last, isIdentifier := ret.Results[len(ret.Results)-1].(*ast.Ident)
+	return !isIdentifier || last.Name != "nil"
 }
 
 func hasJSONTagOption(tag, option string) bool {
@@ -220,4 +246,31 @@ func containsArbitraryRuntimeValue(expression ast.Expr) bool {
 		return !found
 	})
 	return found
+}
+
+func TestRequiredPointerValidationMustRejectNil(t *testing.T) {
+	for name, test := range map[string]struct {
+		body string
+		want bool
+	}{
+		"rejects":          {`if d.Field == nil { return errMissing }; return nil`, true},
+		"reversed":         {`if nil == d.Field { return fmt.Errorf("missing") }; return nil`, true},
+		"or chain":         {`if d.Other == nil || d.Field == nil { return errMissing }; return nil`, true},
+		"nested":           {`if d.Ready { if d.Field == nil { return errMissing } }; return nil`, true},
+		"compared only":    {`missing := d.Field == nil; _ = missing; return nil`, false},
+		"accepts nil":      {`if d.Field == nil { return nil }; return d.Field.Validate()`, false},
+		"no return":        {`if d.Field == nil { log(d) }; return nil`, false},
+		"guarded by and":   {`if d.Strict && d.Field == nil { return errMissing }; return nil`, false},
+		"other field only": {`if d.Other == nil { return errMissing }; return nil`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file, err := parser.ParseFile(token.NewFileSet(), "dto.go", "package p\n\nfunc (d *DTO) Validate() error {\n"+test.body+"\n}\n", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hasRequiredPointerValidation(file, "DTO", "Field"); got != test.want {
+				t.Fatalf("hasRequiredPointerValidation = %t, want %t", got, test.want)
+			}
+		})
+	}
 }
