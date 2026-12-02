@@ -54,9 +54,8 @@ func TestSimilarityProjectsNativeScores(t *testing.T) {
 		want   vectorstore.Score
 	}{{SimilarityCosine, .5, .5}, {SimilarityEuclidean, 1, 1}, {SimilarityDotProduct, .5, .5}, {SimilarityDotProduct, 100.5, 1}, {SimilarityDotProduct, -1000, 0}}
 	for _, test := range tests {
-		score, err := test.metric.score(test.raw)
-		if err != nil || score != test.want {
-			t.Fatalf("score=%v err=%v want %v", score, err, test.want)
+		if score := test.metric.score(test.raw); score != test.want {
+			t.Fatalf("score=%v, want %v", score, test.want)
 		}
 	}
 	for _, metric := range []SimilarityFunction{SimilarityCosine, SimilarityEuclidean, SimilarityDotProduct} {
@@ -64,12 +63,12 @@ func TestSimilarityProjectsNativeScores(t *testing.T) {
 			t.Fatal(metric)
 		}
 		for _, raw := range []float64{math.NaN(), math.Inf(1)} {
-			if _, err := metric.score(raw); !errors.Is(err, vectorstore.ErrInvalidScore) {
+			if err := metric.score(raw).Validate(); !errors.Is(err, vectorstore.ErrInvalidScore) {
 				t.Fatal(err)
 			}
 		}
 	}
-	if _, err := SimilarityCosine.score(2); err == nil {
+	if err := SimilarityCosine.score(2).Validate(); err == nil {
 		t.Fatal("clamped invalid cosine score")
 	}
 	if SimilarityFunction("wrong").Valid() {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -53,18 +52,14 @@ func (s SimilarityFunction) Valid() bool {
 
 func (s SimilarityFunction) String() string { return string(s) }
 
-func (s SimilarityFunction) score(raw float64) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, fmt.Errorf("cassandra: %w: non-finite native similarity", vectorstore.ErrInvalidScore)
-	}
-	score := vectorstore.Score(raw)
+// score maps a native similarity totally; Core rejects the invalid ones it
+// yields. Cassandra reports a dot product as (1+dot)/2, so the product is
+// recovered before Core maps it.
+func (s SimilarityFunction) score(raw float64) vectorstore.Score {
 	if s == SimilarityDotProduct {
-		score = vectorstore.ScoreFromInnerProduct(2*raw - 1)
+		return vectorstore.ScoreFromInnerProduct(2*raw - 1)
 	}
-	if err := score.Validate(); err != nil {
-		return 0, err
-	}
-	return score, nil
+	return vectorstore.Score(raw)
 }
 
 // StoreConfig selects an exclusively owned table whose document mutations all
@@ -306,11 +301,7 @@ func (s *Store) nativeSimilarity(ctx context.Context, left, right []float32) (fl
 	if err := s.session.Query(query, left, right).ScanContext(ctx, &value); err != nil {
 		return 0, fmt.Errorf("cassandra: native similarity: %w", err)
 	}
-	raw := float64(value)
-	if _, err := s.similarity.score(raw); err != nil {
-		return 0, err
-	}
-	return raw, nil
+	return float64(value), nil
 }
 
 func (s *Store) validateNativeVector(ctx context.Context, vector []float32) error {
@@ -320,8 +311,11 @@ func (s *Store) validateNativeVector(ctx context.Context, vector []float32) erro
 	if s.similarity == SimilarityCosine {
 		right = vector
 	}
-	_, err := s.nativeSimilarity(ctx, vector, right)
-	return err
+	raw, err := s.nativeSimilarity(ctx, vector, right)
+	if err != nil {
+		return err
+	}
+	return s.similarity.score(raw).Validate()
 }
 
 func (s *Store) Upsert(ctx context.Context, request *vectorstore.Batch) error {
@@ -453,15 +447,11 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		if scoreErr != nil {
 			return nil, scoreErr
 		}
-		score, scoreErr := s.similarity.score(raw)
-		if scoreErr != nil {
-			return nil, scoreErr
-		}
-		result, resultErr := vectorstore.NewSearchResult(candidate.document, score)
+		result, resultErr := vectorstore.NewSearchResult(candidate.document, s.similarity.score(raw))
 		if resultErr != nil {
 			return nil, resultErr
 		}
-		if score >= request.Options.MinScore {
+		if result.Score >= request.Options.MinScore {
 			ranked = append(ranked, rankedResult{result: result, nativeSimilarity: raw})
 		}
 	}
