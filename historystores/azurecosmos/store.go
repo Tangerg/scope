@@ -174,44 +174,41 @@ func (s *Store) Append(ctx context.Context, batch history.Batch) (history.Receip
 		if err := ctx.Err(); err != nil {
 			return history.Receipt{}, err
 		}
-		stored, duplicate, applied, err := s.appendAttempt(ctx, batch, payload)
+		applied, err := s.appendAttempt(ctx, batch, payload)
 		if err != nil {
 			return history.Receipt{}, err
 		}
-		if !applied {
-			continue
+		if applied {
+			return batch.Receipt(), nil
 		}
-		if duplicate && stored.Digest != batch.Digest() {
-			return history.Receipt{}, history.ErrAppendConflict
-		}
-		return batch.Receipt(), nil
 	}
 }
 
 // appendAttempt commits one optimistic append: it fences the conversation at
 // the ETag it read and creates the append document unless that identity is
 // already stored. applied is false when another writer moved the conversation
-// first, so the caller reads again.
-func (s *Store) appendAttempt(ctx context.Context, batch history.Batch, payload appendDocument) (stored appendDocument, duplicate, applied bool, err error) {
+// first, so the caller reads again. A stored append with another digest is
+// reported only once the fence confirms the read it came from.
+func (s *Store) appendAttempt(ctx context.Context, batch history.Batch, payload appendDocument) (applied bool, err error) {
 	conversation, etag, exists, err := s.readConversation(ctx, batch.ConversationID())
 	if err != nil {
-		return appendDocument{}, false, false, err
+		return false, err
 	}
 	if conversation.closed() {
-		return appendDocument{}, false, false, history.ErrConversationClosed
+		return false, history.ErrConversationClosed
 	}
-	stored, duplicate, err = s.readAppend(ctx, batch, payload.ID)
+	stored, duplicate, err := s.readAppend(ctx, batch, payload.ID)
 	if err != nil {
-		return appendDocument{}, false, false, err
+		return false, err
 	}
 	if !duplicate {
 		if conversation, err = conversation.advance(); err != nil {
-			return appendDocument{}, false, false, err
+			return false, err
 		}
 	}
 	gate, err := jsonv2.Marshal(conversation)
 	if err != nil {
-		return appendDocument{}, false, false, fmt.Errorf("azurecosmos: encode conversation: %w", err)
+		return false, fmt.Errorf("azurecosmos: encode conversation: %w", err)
 	}
 	transaction := s.container.NewTransactionalBatch(azcosmos.NewPartitionKeyString(batch.ConversationID().String()))
 	if exists {
@@ -224,13 +221,18 @@ func (s *Store) appendAttempt(ctx context.Context, batch history.Batch, payload 
 		payload.Sequence = conversation.LastSequence
 		body, encodeErr := jsonv2.Marshal(payload)
 		if encodeErr != nil {
-			return appendDocument{}, false, false, fmt.Errorf("azurecosmos: encode append: %w", encodeErr)
+			return false, fmt.Errorf("azurecosmos: encode append: %w", encodeErr)
 		}
 		transaction.CreateItem(body, nil)
 		operations++
 	}
-	applied, err = s.apply(ctx, transaction, operations)
-	return stored, duplicate, applied, err
+	if applied, err = s.apply(ctx, transaction, operations); err != nil || !applied {
+		return false, err
+	}
+	if duplicate && stored.Digest != batch.Digest() {
+		return false, history.ErrAppendConflict
+	}
+	return true, nil
 }
 
 func (s *Store) Read(ctx context.Context, id history.ConversationID) ([]chat.Message, error) {
