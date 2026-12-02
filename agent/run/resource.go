@@ -238,16 +238,19 @@ func (t TreeLimits) admitsTreeSize(processes uint64) bool {
 // record is the unit a Store must accept atomically. The enclosing Entry or
 // Batch has already admitted its structure and membership.
 func (t TreeLimits) admitRecord(record Record) error {
-	_, checkpoint := record.(Checkpoint)
-	if bounded := t.MaxRecordBytes.limited || checkpoint && t.MaxCheckpointBytes.limited; !bounded {
+	kind := record.recordKind()
+	if bounded := t.MaxRecordBytes.limited || kind == RecordKindCheckpoint && t.MaxCheckpointBytes.limited; !bounded {
 		return nil
 	}
 	_, encoded, err := encodeAdmittedRecord(record)
 	if err != nil {
 		return err
 	}
-	size := uint64(len(encoded))
-	if !t.MaxRecordBytes.Allows(size) || checkpoint && !t.MaxCheckpointBytes.Allows(size) {
+	return t.admitRecordBytes(kind, uint64(len(encoded)))
+}
+
+func (t TreeLimits) admitRecordBytes(kind RecordKind, size uint64) error {
+	if !t.MaxRecordBytes.Allows(size) || kind == RecordKindCheckpoint && !t.MaxCheckpointBytes.Allows(size) {
 		return ErrResourceLimitExceeded
 	}
 	return nil

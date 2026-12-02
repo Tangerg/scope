@@ -75,6 +75,19 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 	}
 }
 
+func TestInitialBatchUsesTheLimitsDeclaredByItsRoot(t *testing.T) {
+	initial := integrityInitialLog(t)
+	started := initial.Entries[0].Record.(Started)
+	started.Limits.MaxRecordBytes = NewQuota(1)
+	batch := Batch{Root: initial.Root, Records: []Record{started, initial.Entries[1].Record}}
+	if err := batch.Validate(); err != nil {
+		t.Fatalf("structurally valid batch: %v", err)
+	}
+	if err := batch.validateLimits(DefaultTreeLimits()); !errors.Is(err, ErrResourceLimitExceeded) {
+		t.Fatalf("initial batch bypassed its record size limit: %v", err)
+	}
+}
+
 func TestCheckpointByteBoundStopsTheWriterWithoutInventingProgress(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1, TreeLimits: TreeLimits{MaxCheckpointBytes: NewQuota(1)}})

@@ -20,31 +20,14 @@ type Batch struct {
 
 // A creation batch carries the limits that govern its own records.
 func (b Batch) validateLimits(limits TreeLimits) error {
-	if err := b.Validate(); err != nil {
-		return err
-	}
-	if started, creates := b.Records[0].(Started); creates && b.After == 0 {
-		limits = started.Limits
-	}
-	for _, record := range b.Records {
-		if err := limits.admitRecord(record); err != nil {
-			return err
-		}
-	}
-	return nil
+	return b.validate(&limits)
 }
 
-func (b Batch) Validate() error {
+func (b Batch) Validate() error { return b.validate(nil) }
+
+func (b Batch) validate(limits *TreeLimits) error {
 	if !b.Root.Valid() || b.Root.Depth() != 0 || len(b.Records) == 0 || uint64(len(b.Records)) > math.MaxUint64-uint64(b.After) {
 		return ErrInvalidLog
-	}
-	for _, entry := range b.Entries() {
-		if err := entry.ValidateFor(b.Root); err != nil {
-			return err
-		}
-		if _, _, err := encodeAdmittedRecord(entry.Record); err != nil {
-			return err
-		}
 	}
 	if b.After == 0 {
 		started, ok := b.Records[0].(Started)
@@ -54,6 +37,23 @@ func (b Batch) Validate() error {
 		activation, ok := b.Records[1].(Activated)
 		if !ok || activation.Epoch != 1 {
 			return ErrInvalidLog
+		}
+		if limits != nil {
+			limits = &started.Limits
+		}
+	}
+	for _, record := range b.Records {
+		if err := validateRecordForRoot(record, b.Root); err != nil {
+			return err
+		}
+		kind, encoded, err := encodeAdmittedRecord(record)
+		if err != nil {
+			return err
+		}
+		if limits != nil {
+			if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
+				return err
+			}
 		}
 	}
 	return b.validateActivation()

@@ -20,10 +20,14 @@ func (e Entry) ValidateFor(root ProcessID) error {
 	if !root.Valid() || root.Depth() != 0 || e.LSN == 0 {
 		return ErrInvalidLog
 	}
-	if err := validateRecord(e.Record); err != nil {
+	return validateRecordForRoot(e.Record, root)
+}
+
+func validateRecordForRoot(record Record, root ProcessID) error {
+	if err := validateRecord(record); err != nil {
 		return err
 	}
-	process := recordProcess(e.Record)
+	process := recordProcess(record)
 	if process.Valid() && process.Root() != root {
 		return ErrInvalidLog
 	}
