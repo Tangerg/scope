@@ -283,6 +283,10 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := opts.Validate(); err != nil {
 		return err
 	}
+	return admitOptions(opts)
+}
+
+func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid); err != nil {
 		return err
 	}
@@ -307,7 +311,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err := request.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if err := s.CheckQuery(ctx, request.Space, request.Options); err != nil {
+	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
 	queryVector, err := s.coordinates(request.Values)

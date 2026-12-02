@@ -116,6 +116,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	return nil
 }
 
+const searchMode = vectorstore.SearchModeSemantic
+
 func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -126,14 +128,17 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := opts.Validate(); err != nil {
 		return err
 	}
-	return opts.RequireMode(vectorstore.SearchModeSemantic)
+	return opts.RequireMode(searchMode)
 }
 
 func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if err := req.ValidateFor(s.space); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	if err := s.CheckQuery(ctx, req.Space, req.Options); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("inmemory: search: %w", err)
+	}
+	if err := req.Options.RequireMode(searchMode); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
 

@@ -17,13 +17,18 @@ func TestSpaceFilterAndScanBudget(t *testing.T) {
 	s := f.store()
 	f.put(&document.Document{ID: "a", Text: "a"}, &document.Document{ID: "b", Text: "b"})
 	for _, test := range []struct {
-		space  vectorstore.SpaceID
-		filter filter.Predicate
-		want   error
+		space   vectorstore.SpaceID
+		options vectorstore.SearchOptions
+		want    error
 	}{
-		{"other", nil, vectorstore.ErrIncompatibleSpace}, {testSpace, filter.EQ("nonmatch", 1), vectorstore.ErrUnsupportedFilter},
+		{"other", vectorstore.SearchOptions{}, vectorstore.ErrIncompatibleSpace},
+		{testSpace, vectorstore.SearchOptions{Filter: filter.EQ("nonmatch", 1)}, vectorstore.ErrUnsupportedFilter},
+		{testSpace, vectorstore.SearchOptions{TopK: maximumResultsPerPage + 1}, vectorstore.ErrInvalidOptions},
 	} {
-		q := &vectorstore.Query{Space: test.space, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{Filter: test.filter}}
+		if err := s.CheckQuery(t.Context(), test.space, test.options); !errors.Is(err, test.want) {
+			t.Fatalf("query preflight = %v, want %v", err, test.want)
+		}
+		q := &vectorstore.Query{Space: test.space, Values: []float64{1, 0}, Options: test.options}
 		if found, err := s.Query(t.Context(), q); found != nil || !errors.Is(err, test.want) {
 			t.Fatalf("query=%v, err=%v", found, err)
 		}
