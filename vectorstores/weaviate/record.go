@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/weaviate/weaviate-go-client/v6/collections"
@@ -159,27 +158,19 @@ func nearness(raw float64, mode vectorstore.SearchMode) float64 {
 	return -raw
 }
 
-func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) (vectorstore.Score, error) {
-	if math.IsNaN(raw) || math.IsInf(raw, 0) {
-		return 0, errors.New("weaviate: native relevance is not finite")
-	}
+// score maps a native value totally; Core rejects the invalid ones it yields.
+// Construction admits only the five metrics, so cosine is the remaining case.
+func (n nativeSchema) score(raw float64, mode vectorstore.SearchMode) vectorstore.Score {
 	if mode == vectorstore.SearchModeHybrid {
-		score := vectorstore.Score(raw)
-		return score, score.Validate()
+		return vectorstore.Score(raw)
 	}
 	switch n.metric {
-	case distanceCosine:
-		score := vectorstore.ScoreFromCosineDistance(raw)
-		return score, score.Validate()
 	case distanceDot:
-		return vectorstore.ScoreFromNegativeInnerProductDistance(raw), nil
+		return vectorstore.ScoreFromNegativeInnerProductDistance(raw)
 	case distanceL2Squared, distanceHamming, distanceManhattan:
-		if raw < 0 {
-			return 0, errors.New("weaviate: native distance is negative")
-		}
-		return vectorstore.ScoreFromDistance(raw), nil
+		return vectorstore.ScoreFromDistance(raw)
 	default:
-		return 0, errors.New("weaviate: native metric is missing")
+		return vectorstore.ScoreFromCosineDistance(raw)
 	}
 }
 

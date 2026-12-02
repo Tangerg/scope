@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
-
 	pb "github.com/weaviate/weaviate/grpc/generated/protocol/v1"
 
 	"github.com/Tangerg/scope/core/document"
@@ -209,10 +207,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	if native == nil {
-		return nil, errors.New("weaviate: malformed native result envelope")
-	}
-	ranked, err := s.rankHits(native.Results, request.Options, len(query))
+	ranked, err := s.rankHits(native.Results, request.Options.Mode, len(query))
 	if err != nil {
 		return nil, err
 	}
@@ -228,37 +223,25 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	return response, nil
 }
 
-// rankHits decodes native hits nearest first, rejecting more hits than
-// requested or a repeated object.
-func (s *Store) rankHits(hits []*pb.SearchResult, options vectorstore.SearchOptions, dimensions int) ([]rankedDocument, error) {
-	if len(hits) > options.ResultLimit() {
-		return nil, errors.New("weaviate: malformed native result envelope")
-	}
+// rankHits decodes native hits nearest first; ties order by ID so equal
+// scores rank deterministically.
+func (s *Store) rankHits(hits []*pb.SearchResult, mode vectorstore.SearchMode, dimensions int) ([]rankedDocument, error) {
 	ranked := make([]rankedDocument, 0, len(hits))
-	seen := make(map[uuid.UUID]bool, len(hits))
 	for _, hit := range hits {
-		doc, id, raw, err := decodeHit(hit, options.Mode, dimensions)
+		doc, raw, err := decodeHit(hit, mode, dimensions)
 		if err != nil {
 			return nil, err
 		}
-		if seen[id] {
-			return nil, errors.New("weaviate: duplicate native object ID")
-		}
-		seen[id] = true
-		score, err := s.schema.score(raw, options.Mode)
+		result, err := vectorstore.NewSearchResult(doc, s.schema.score(raw, mode))
 		if err != nil {
 			return nil, err
 		}
-		result, err := vectorstore.NewSearchResult(doc, score)
-		if err != nil {
-			return nil, err
-		}
-		ranked = append(ranked, rankedDocument{result: result, rank: nearness(raw, options.Mode)})
+		ranked = append(ranked, rankedDocument{result: result, rank: nearness(raw, mode)})
 	}
 	slices.SortFunc(ranked, func(left, right rankedDocument) int {
 		return cmp.Or(cmp.Compare(right.rank, left.rank), strings.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	return ranked[:min(len(ranked), options.ResultLimit())], nil
+	return ranked, nil
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {

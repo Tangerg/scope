@@ -38,46 +38,46 @@ func searchRequest(collection string, request *vectorstore.Query, values []float
 	return out
 }
 
-func decodeHit(hit *pb.SearchResult, mode vectorstore.SearchMode, dimensions int) (*document.Document, uuid.UUID, float64, error) {
+func decodeHit(hit *pb.SearchResult, mode vectorstore.SearchMode, dimensions int) (*document.Document, float64, error) {
 	m := hit.GetMetadata()
 	id, err := uuid.FromBytes(m.GetIdAsBytes())
 	if err != nil || id == uuid.Nil {
-		return nil, uuid.Nil, 0, ErrInvalidObjectID
+		return nil, 0, ErrInvalidObjectID
 	}
 	fields := hit.GetProperties().GetNonRefProps().GetFields()
 	text, okText := fields[fieldContent].GetKind().(*pb.Value_TextValue)
 	facts, okFacts := fields[fieldMetadata].GetKind().(*pb.Value_TextValue)
 	terms := fields[fieldTerms].GetListValue().GetTextValues()
 	if len(fields) != len(documentProperties) || !okText || !okFacts || terms == nil {
-		return nil, id, 0, errors.New("weaviate: invalid native property shape")
+		return nil, 0, errors.New("weaviate: invalid native property shape")
 	}
 	doc, err := decodeDocument(id.String(), text.TextValue, facts.TextValue, terms.Values)
 	if err != nil {
-		return nil, id, 0, err
+		return nil, 0, err
 	}
 	vectors := m.GetVectors()
 	if len(vectors) != 1 || vectors[0].GetName() != vectorName || vectors[0].GetType() != pb.Vectors_VECTOR_TYPE_SINGLE_FP32 {
-		return nil, id, 0, errors.New("weaviate: missing requested dense vector")
+		return nil, 0, errors.New("weaviate: missing requested dense vector")
 	}
 	raw := vectors[0].GetVectorBytes()
 	if len(raw)%4 != 0 || len(raw)/4 != dimensions {
-		return nil, id, 0, errors.New("weaviate: named vector has invalid width")
+		return nil, 0, errors.New("weaviate: named vector has invalid width")
 	}
 	coordinates := make(corevector.Coordinates[float32], dimensions)
 	for index := range coordinates {
 		coordinates[index] = math.Float32frombits(binary.LittleEndian.Uint32(raw[index*4:]))
 	}
 	if err := coordinates.Validate(); err != nil {
-		return nil, id, 0, err
+		return nil, 0, err
 	}
 	if mode == vectorstore.SearchModeHybrid {
 		if !m.ScorePresent {
-			return nil, id, 0, errors.New("weaviate: missing hybrid score")
+			return nil, 0, errors.New("weaviate: missing hybrid score")
 		}
-		return doc, id, float64(m.Score), nil
+		return doc, float64(m.Score), nil
 	}
 	if !m.DistancePresent {
-		return nil, id, 0, errors.New("weaviate: missing native distance")
+		return nil, 0, errors.New("weaviate: missing native distance")
 	}
-	return doc, id, float64(m.Distance), nil
+	return doc, float64(m.Distance), nil
 }

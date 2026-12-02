@@ -13,9 +13,8 @@ func TestNativeMetricNormalizesOnlyThroughCore(t *testing.T) {
 		raw    float64
 		want   vectorstore.Score
 	}{{distanceCosine, 0, 1}, {distanceDot, 0, .5}, {distanceL2Squared, 1, .5}, {distanceHamming, 1, .5}, {distanceManhattan, 1, .5}} {
-		score, err := (nativeSchema{metric: sample.metric}).score(sample.raw, vectorstore.SearchModeSemantic)
-		if err != nil || score != sample.want {
-			t.Fatalf("score=%v error=%v", score, err)
+		if score := (nativeSchema{metric: sample.metric}).score(sample.raw, vectorstore.SearchModeSemantic); score != sample.want {
+			t.Fatalf("score=%v, want %v", score, sample.want)
 		}
 	}
 }
