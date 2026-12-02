@@ -57,7 +57,8 @@ func (r ResponseBodyLimit) limit(request *http.Request, next func(*http.Request)
 // ResponseBudget is one aggregate byte grant shared by every response of an
 // operation, such as the pages of a listing, so a scan that follows a server's
 // pagination cannot read more in total than its caller granted. Each body is
-// read in full against what remains; a successful body must be one JSON value.
+// charged for the bytes read even if it fails. A successful body must be one
+// JSON value. An exhausted grant stops before another request is sent.
 // It is not safe for concurrent use.
 type ResponseBudget struct {
 	remaining int64
@@ -74,16 +75,19 @@ func (r *ResponseBudget) Apply(request *http.Request, next func(*http.Request) (
 	if next == nil {
 		return nil, errors.New("httpclient: next request handler must not be nil")
 	}
+	if r.remaining == 0 {
+		return nil, fmt.Errorf("httpclient: response budget exhausted: %w", &http.MaxBytesError{Limit: 0})
+	}
 	response, err := next(request)
 	if err != nil || response == nil || response.Body == nil {
 		return response, err
 	}
 	body := http.MaxBytesReader(nil, response.Body, r.remaining)
 	content, readErr := io.ReadAll(body)
+	r.remaining -= int64(len(content))
 	if err := errors.Join(readErr, body.Close()); err != nil {
 		return nil, fmt.Errorf("httpclient: read budgeted response: %w", err)
 	}
-	r.remaining -= int64(len(content))
 	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices && !jsontext.Value(content).IsValid() {
 		return nil, errors.New("httpclient: budgeted response is not valid JSON")
 	}
