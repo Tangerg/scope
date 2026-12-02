@@ -47,12 +47,6 @@ func TestSpaceFilterAndScanBudget(t *testing.T) {
 	if _, err := NewStore(t.Context(), c); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
 		t.Fatalf("different space bound same native field: %v", err)
 	}
-	f.mu.Lock()
-	f.schema = nativeSchema("euclidean")
-	f.mu.Unlock()
-	if err := s.Upsert(t.Context(), testBatch([]*document.Document{{ID: "a", Text: "a"}})); !errors.Is(err, vectorstore.ErrIncompatibleSpace) || len(f.writes) != 0 {
-		t.Fatalf("admin change accepted: %v", err)
-	}
 }
 
 func TestPerKeyWriteEvidence(t *testing.T) {

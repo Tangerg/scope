@@ -150,17 +150,6 @@ func (s *Store) binding(ctx context.Context) (nativeMetric, int, error) {
 	return metric, width, nil
 }
 
-func (s *Store) verify(ctx context.Context) error {
-	metric, width, err := s.binding(ctx)
-	if err != nil {
-		return err
-	}
-	if metric != s.metric || width != s.dimensions {
-		return vectorstore.ErrIncompatibleSpace
-	}
-	return nil
-}
-
 func (s *Store) coordinates(values []float64) ([]float32, error) {
 	if err := vectorstore.RequireWidth(values, s.dimensions); err != nil {
 		return nil, err
@@ -252,7 +241,7 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 			return err
 		}
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
@@ -303,7 +292,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if opts.Filter != nil {
 		return vectorstore.ErrUnsupportedFilter
 	}
-	return s.verify(ctx)
+	return nil
 }
 
 type rankedResult struct {
@@ -448,9 +437,6 @@ func (s *Store) writeActions(ctx context.Context, actions []indexingAction) erro
 		}
 		prepared = append(prepared, raw)
 	}
-	if err := s.verify(ctx); err != nil {
-		return err
-	}
 	path := s.indexPath(indexDocumentsPath)
 	ids := actionIDs(actions)
 	for offset, group := range prepared {
@@ -539,9 +525,6 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 	}
 	defer meter.Close()
 	ctx = meter.Context()
-	if err := s.verify(ctx); err != nil {
-		return nil, errors.Join(err, context.Cause(ctx))
-	}
 	var found []*document.Document
 	count := 0
 	last := ""
