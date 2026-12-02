@@ -1,12 +1,24 @@
 package protocol
 
 import (
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"google.golang.org/genai"
 )
+
+func TestGenerationPartErrorIdentifiesTheResponseField(t *testing.T) {
+	client := &GenerationClient{config: genai.ClientConfig{Backend: genai.BackendGeminiAPI}}
+	frame := []byte(`{"candidates":[{"content":{"parts":[{"text":"ok"},{"text":123}]}}]}`)
+	response, err := client.decode(frame, nil)
+	field, ok := errors.AsType[*jsonv2.SemanticError](err)
+	if response != nil || !errors.Is(err, ErrInvalidGenerationResponse) || !ok || field.JSONPointer != "/candidates/0/content/parts/1/text" {
+		t.Fatalf("invalid text field: response=%v, error=%v", response, err)
+	}
+}
 
 func TestGenerationDecoderRejectsEveryConflictingPartPayload(t *testing.T) {
 	payloads := []string{

@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,20 +19,15 @@ func (s serverToolParts) MarshalJSON() ([]byte, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	parts := make([]json.RawMessage, len(s))
+	// A selected empty server-tool object still identifies the Part's payload.
+	type wirePart struct {
+		*generationPart
+		ToolCall     *genai.ToolCall     `json:"toolCall,omitzero"`
+		ToolResponse *genai.ToolResponse `json:"toolResponse,omitzero"`
+	}
+	parts := make([]wirePart, len(s))
 	for index, part := range s {
-		// SDK omitempty follows v1 semantics: a selected empty server-tool
-		// object still identifies the Part's data and must survive v2 storage.
-		wire := struct {
-			generationPart
-			ToolCall     *genai.ToolCall     `json:"toolCall,omitzero"`
-			ToolResponse *genai.ToolResponse `json:"toolResponse,omitzero"`
-		}{generationPart(*part), part.ToolCall, part.ToolResponse}
-		raw, err := jsonv2.Marshal(wire)
-		if err != nil {
-			return nil, err
-		}
-		parts[index] = raw
+		parts[index] = wirePart{(*generationPart)(part), part.ToolCall, part.ToolResponse}
 	}
 	return jsonv2.Marshal(parts)
 }

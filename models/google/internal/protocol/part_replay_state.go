@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -78,22 +77,24 @@ func (p partReplayState) apply(part *genai.Part, kind corechat.PartKind) error {
 
 func (p *partReplayState) UnmarshalJSON(data []byte) error {
 	type wirePartReplayState partReplayState
-	var decoded wirePartReplayState
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber))); err != nil {
+	var wire struct {
+		wirePartReplayState
+		Thought jsontext.Value `json:"thought"`
+	}
+	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber))); err != nil {
 		return err
 	}
-	var presence struct {
-		Thought json.RawMessage `json:"thought"`
+	value := partReplayState(wire.wirePartReplayState)
+	if wire.Thought != nil {
+		kind := wire.Thought.Kind()
+		if kind != jsontext.KindTrue && kind != jsontext.KindFalse {
+			return errors.New("part replay thought flag must be a boolean")
+		}
+		value.Thought = new(kind == jsontext.KindTrue)
 	}
-	if err := jsonv2.Unmarshal(data, &presence); err != nil {
-		return err
-	}
-	if jsontext.Value(presence.Thought).Kind() == jsontext.Null.Kind() {
-		return errors.New("part replay thought flag must be a boolean")
-	}
-	if !partReplayState(decoded).hasFields() {
+	if !value.hasFields() {
 		return errors.New("part replay state has no native fields")
 	}
-	*p = partReplayState(decoded)
+	*p = value
 	return nil
 }

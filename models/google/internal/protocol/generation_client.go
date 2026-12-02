@@ -243,9 +243,17 @@ func validateGenerationObjects(value reflect.Value) error {
 			}
 		}
 	case reflect.Slice, reflect.Array:
+		elementType := value.Type().Elem()
+		switch elementType.Kind() {
+		case reflect.Pointer, reflect.Struct, reflect.Slice, reflect.Array:
+		default:
+			// Scalar elements, including inline media bytes, cannot contain SDK objects.
+			return nil
+		}
+		objectPointers := elementType.Kind() == reflect.Pointer && elementType.Elem().Kind() == reflect.Struct
 		for index := range value.Len() {
 			element := value.Index(index)
-			if element.Kind() == reflect.Pointer && element.Type().Elem().Kind() == reflect.Struct && element.IsNil() {
+			if objectPointers && element.IsNil() {
 				return fmt.Errorf("google: null generation object at index %d", index)
 			}
 			if err := validateGenerationObjects(element); err != nil {

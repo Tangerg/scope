@@ -43,22 +43,18 @@ func validateGenerationPartData(part *genai.Part, textPresent bool) error {
 }
 
 func unmarshalGenerationPart(decoder *jsontext.Decoder, part *genai.Part) error {
-	raw, err := decoder.ReadValue()
-	if err != nil {
-		return err
-	}
-	var decoded generationPart
-	if err := jsonv2.Unmarshal(raw, &decoded, jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber))); err != nil {
-		return err
-	}
-	var presence struct {
+	var wire struct {
+		generationPart
 		Text *string `json:"text"`
 	}
-	if err := jsonv2.Unmarshal(raw, &presence); err != nil {
+	if err := jsonv2.UnmarshalDecode(decoder, &wire); err != nil {
 		return err
 	}
-	value := genai.Part(decoded)
-	if err := validateGenerationPartData(&value, presence.Text != nil); err != nil {
+	value := genai.Part(wire.generationPart)
+	if wire.Text != nil {
+		value.Text = *wire.Text
+	}
+	if err := validateGenerationPartData(&value, wire.Text != nil); err != nil {
 		return err
 	}
 	*part = value
