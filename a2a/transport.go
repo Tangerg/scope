@@ -112,9 +112,6 @@ func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sd
 	if err != nil {
 		return nil, fmt.Errorf("a2a: resolve agent card: %w", err)
 	}
-	if card == nil {
-		return nil, ErrNilCard
-	}
 	return card, nil
 }
 

@@ -182,9 +182,6 @@ func (a *api) countTokens(ctx context.Context, modelName string, contents []*gen
 	if err != nil {
 		return nil, err
 	}
-	if response == nil || response.TotalTokens < 0 {
-		return nil, errors.New("google: invalid totalTokens count")
-	}
 	return response, nil
 }
 

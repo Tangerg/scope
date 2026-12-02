@@ -123,7 +123,7 @@ func (s *Store) ensureGate(ctx context.Context, id history.ConversationID) error
 	if err != nil {
 		return err
 	}
-	if result == nil || !result.Acknowledged {
+	if !result.Acknowledged {
 		return errUnacknowledged("initialize conversation")
 	}
 	return nil
@@ -174,14 +174,14 @@ func (s *Store) Append(ctx context.Context, batch history.Batch) (history.Receip
 		if err != nil {
 			return err
 		}
-		if result == nil || !result.Acknowledged {
+		if !result.Acknowledged {
 			return errUnacknowledged("append")
 		}
 		updated, err := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(batch.ConversationID())}}, bson.D{{Key: operatorSet, Value: bson.D{{Key: fieldNextSequence, Value: record.Sequence}}}})
 		if err != nil {
 			return err
 		}
-		if updated == nil || !updated.Acknowledged || updated.MatchedCount != 1 {
+		if !updated.Acknowledged || updated.MatchedCount != 1 {
 			return errUnacknowledged("advance conversation sequence")
 		}
 		return nil
@@ -253,7 +253,7 @@ func (s *Store) Clear(ctx context.Context, id history.ConversationID) error {
 		if err != nil {
 			return err
 		}
-		if updated == nil || !updated.Acknowledged || updated.MatchedCount != 1 {
+		if !updated.Acknowledged || updated.MatchedCount != 1 {
 			return errUnacknowledged("close conversation")
 		}
 		return nil
@@ -268,7 +268,7 @@ func (s *Store) Clear(ctx context.Context, id history.ConversationID) error {
 		if err != nil {
 			return err
 		}
-		if deleted == nil || !deleted.Acknowledged {
+		if !deleted.Acknowledged {
 			return errUnacknowledged("clear messages")
 		}
 		return nil
