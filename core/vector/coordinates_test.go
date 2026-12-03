@@ -51,3 +51,40 @@ func TestCoordinatesWithoutDirectionAreRejected(t *testing.T) {
 		t.Fatalf("a vector with one nonzero component has a direction: %v", err)
 	}
 }
+
+func TestCoordinatesRoundAtDestinationPrecision(t *testing.T) {
+	// Just above the float32 midpoint. Rounding via float64 would select 1.
+	wire := []byte(`[1.00000005960464477539062500000001,-0]`)
+	var narrow vector.Coordinates[float32]
+	if err := jsonv2.Unmarshal(wire, &narrow); err != nil {
+		t.Fatal(err)
+	}
+	if narrow[0] != math.Nextafter32(1, 2) || !math.Signbit(float64(narrow[1])) {
+		t.Fatalf("float32 coordinates = %v", narrow)
+	}
+	var wide vector.Coordinates[float64]
+	if err := jsonv2.Unmarshal(wire, &wide); err != nil {
+		t.Fatal(err)
+	}
+	if wide[0] != 1+0x1p-24 || !math.Signbit(wide[1]) {
+		t.Fatalf("float64 coordinates = %v", wide)
+	}
+}
+
+func BenchmarkDecodeEmbeddingCoordinates(b *testing.B) {
+	values := make([]float64, 1536)
+	for i := range values {
+		values[i] = float64(i%127-63) / 128
+	}
+	wire, err := jsonv2.Marshal(values)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var coordinates vector.Coordinates[float64]
+		if decodeErr := jsonv2.Unmarshal(wire, &coordinates); decodeErr != nil {
+			b.Fatal(decodeErr)
+		}
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"strconv"
 )
 
 var ErrInvalidCoordinates = errors.New("vector: invalid coordinates")
@@ -47,17 +49,22 @@ func (c *Coordinates[T]) UnmarshalJSON(data []byte) error {
 	if c == nil {
 		return fmt.Errorf("%w: nil receiver", ErrInvalidCoordinates)
 	}
-	var decoded []*T
-	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
+	// JSON supplies one complete value. Parsing it at T's width rejects null
+	// and rounds float32 coordinates directly to their destination precision.
+	bits := reflect.TypeFor[T]().Bits()
+	component := jsonv2.UnmarshalFunc(func(raw []byte, dest *T) error {
+		number, err := strconv.ParseFloat(string(raw), bits)
+		if err != nil {
+			return err
+		}
+		*dest = T(number)
+		return nil
+	})
+	var values []T
+	if err := jsonv2.Unmarshal(data, &values, jsonv2.WithUnmarshalers(component)); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCoordinates, err)
 	}
-	candidate := make(Coordinates[T], len(decoded))
-	for index, value := range decoded {
-		if value == nil {
-			return fmt.Errorf("%w: component %d must be a number", ErrInvalidCoordinates, index)
-		}
-		candidate[index] = *value
-	}
+	candidate := Coordinates[T](values)
 	if err := candidate.Validate(); err != nil {
 		return err
 	}
