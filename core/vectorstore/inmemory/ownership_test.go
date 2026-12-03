@@ -57,14 +57,22 @@ func TestStableTies(t *testing.T) {
 	if err := s.Upsert(t.Context(), batch(ds)); err != nil {
 		t.Fatal(err)
 	}
-	q := &vectorstore.Query{Space: testSpace, Values: vectorFor("same"), Options: vectorstore.SearchOptions{TopK: 1}}
+	q := &vectorstore.Query{Space: testSpace, Values: vectorFor("same"), Options: vectorstore.SearchOptions{TopK: 5}}
 	for range 20 {
 		r, err := s.Query(t.Context(), q)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if id := r.Results[0].Document.ID; id != "doc-00" {
-			t.Fatalf("TopK ID=%q, want doc-00", id)
+		if err := q.ValidateResponse(r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Results) != q.Options.TopK {
+			t.Fatalf("returned %d results, want %d", len(r.Results), q.Options.TopK)
+		}
+		for rank, hit := range r.Results {
+			if want := fmt.Sprintf("doc-%02d", rank); hit.Document.ID != want {
+				t.Fatalf("rank %d ID=%q, want %q", rank, hit.Document.ID, want)
+			}
 		}
 	}
 }

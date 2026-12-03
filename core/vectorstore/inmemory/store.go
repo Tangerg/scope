@@ -139,19 +139,20 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	if err := req.Options.RequireMode(searchMode); err != nil {
+	options := req.Options
+	if err := options.RequireMode(searchMode); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
 
-	candidates, err := s.searchCandidates(ctx, req.Values, req.Options)
+	candidates, err := s.searchCandidates(ctx, req.Values, options)
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(candidates, func(a, b scoredDocument) int {
+	slices.SortFunc(candidates, func(a, b scoredDocument) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.doc.ID, b.doc.ID))
 	})
 
-	limit := min(req.Options.ResultLimit(), len(candidates))
+	limit := min(options.ResultLimit(), len(candidates))
 	out := make([]*vectorstore.SearchResult, 0, limit)
 	for i := range limit {
 		out = append(out, &vectorstore.SearchResult{Document: candidates[i].doc.Clone(), Score: candidates[i].score})
@@ -159,11 +160,7 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	response := &vectorstore.SearchResponse{Results: out}
-	if err := req.ValidateResponse(response); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return &vectorstore.SearchResponse{Results: out}, nil
 }
 
 type scoredDocument struct {
