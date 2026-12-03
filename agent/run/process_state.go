@@ -15,26 +15,25 @@ type processState struct {
 	started  Started
 	inbox    Inbox
 	receipts map[SignalID]SignalReceipt
-	// children keeps every key this process has started, even after reaping, so
+	// childStarts keeps every key this process has started, even after reaping, so
 	// a key never names a second child. The LSN of each child's Started record
 	// bounds the history read that answers for the subtree once it is reaped.
-	children         map[ChildKey]LSN
-	waits            map[WaitKey]WaitCheckpoint
-	pending          map[EffectID]PendingCheckpoint
-	usage            Usage
-	allocated        Allocation
-	activeChildren   uint32
-	retainedChildren uint32
-	paused           bool
-	yielded          bool
-	terminal         Termination
-	exitedAt         time.Time
-	execution        Execution
-	program          Program[Payload, Payload]
+	childStarts map[ChildKey]LSN
+	children    map[ChildKey]*processState
+	waits       map[WaitKey]WaitCheckpoint
+	pending     map[EffectID]PendingCheckpoint
+	usage       Usage
+	allocated   Allocation
+	paused      bool
+	yielded     bool
+	terminal    Termination
+	exitedAt    time.Time
+	execution   Execution
+	program     Program[Payload, Payload]
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, receipts: make(map[SignalID]SignalReceipt), children: make(map[ChildKey]LSN), waits: make(map[WaitKey]WaitCheckpoint), pending: make(map[EffectID]PendingCheckpoint)}
+	return &processState{done: make(chan struct{}), started: started, receipts: make(map[SignalID]SignalReceipt), childStarts: make(map[ChildKey]LSN), waits: make(map[WaitKey]WaitCheckpoint), pending: make(map[EffectID]PendingCheckpoint)}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -82,7 +81,7 @@ func (p *processState) admitControl(kind ControlKind) error {
 // Unknown stays on the exited process as evidence instead of withholding the
 // Exit its recorded termination already decided.
 func (p *processState) drained() bool {
-	if p.activeChildren != 0 || p.retainedChildren != 0 {
+	if len(p.children) != 0 {
 		return false
 	}
 	for _, pending := range p.pending {
@@ -240,10 +239,10 @@ func (p *processState) authorizesChild(spec ChildSpec) bool {
 
 // startedChildren counts every child this process has started, reaped or not,
 // because each one permanently claimed a key.
-func (p *processState) startedChildren() uint64 { return uint64(len(p.children)) }
+func (p *processState) startedChildren() uint64 { return uint64(len(p.childStarts)) }
 
 func (p *processState) adopted(key ChildKey) bool {
-	_, adopted := p.children[key]
+	_, adopted := p.childStarts[key]
 	return adopted
 }
 
@@ -266,22 +265,72 @@ func (p *processState) childDebit(spec ChildSpec) (Allocation, error) {
 
 // adopt debits the child's grant and claims its key for this parent's
 // lifetime; a key never names a second child, even after the first is reaped.
-func (p *processState) adopt(key ChildKey, debit Allocation, started LSN) error {
+func (p *processState) adopt(child *processState, debit Allocation, started LSN) error {
 	allocated, ok := p.allocated.add(debit)
 	if !ok {
 		return ErrCounterExhausted
 	}
 	p.allocated = allocated
-	p.children[key] = started
-	p.activeChildren++
-	p.retainedChildren++
+	key, _ := child.started.Process.Key()
+	p.childStarts[key] = started
+	p.retain(key, child)
 	return nil
+}
+
+func (p *processState) retain(key ChildKey, child *processState) {
+	if p.children == nil {
+		p.children = make(map[ChildKey]*processState)
+	}
+	p.children[key] = child
+}
+
+func (p *processState) activeChildren() uint64 {
+	var count uint64
+	for _, child := range p.children {
+		if !child.exited() {
+			count++
+		}
+	}
+	return count
+}
+
+// subtree includes p and its unreaped descendants. A missing root has no members.
+func (p *processState) subtree(yield func(*processState) bool) {
+	if p == nil {
+		return
+	}
+	stack := []*processState{p}
+	for len(stack) > 0 {
+		last := len(stack) - 1
+		member := stack[last]
+		stack = stack[:last]
+		if !yield(member) {
+			return
+		}
+		for _, child := range member.children {
+			stack = append(stack, child)
+		}
+	}
 }
 
 // restoredConsistently reports whether checkpointed accounting covers what p
 // has granted its children and still fits the tree's limits.
-func (p *processState) restoredConsistently(limits TreeLimits, granted Allocation) bool {
-	if !p.allocated.covers(granted) || !limits.admitsChildren(p.startedChildren(), uint64(p.activeChildren)) || p.admitMessages(limits, 0, nil, 0) != nil {
+func (p *processState) restoredConsistently(limits TreeLimits) bool {
+	var granted Allocation
+	for key, child := range p.children {
+		if !p.adopted(key) {
+			return false
+		}
+		debit, err := p.childDebit(child.started.childSpec())
+		if err != nil {
+			return false
+		}
+		var fits bool
+		if granted, fits = granted.add(debit); !fits {
+			return false
+		}
+	}
+	if !p.allocated.covers(granted) || !limits.admitsChildren(p.startedChildren(), p.activeChildren()) || p.admitMessages(limits, 0, nil, 0) != nil {
 		return false
 	}
 	return !p.exited() || p.drained()
@@ -309,8 +358,8 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 		value.ExitedAt = new(p.exitedAt)
 	}
 	value.Receipts = slices.SortedFunc(maps.Values(p.receipts), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
-	for _, key := range slices.SortedFunc(maps.Keys(p.children), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
-		value.Children = append(value.Children, StartedChild{Key: key, Started: p.children[key]})
+	for _, key := range slices.SortedFunc(maps.Keys(p.childStarts), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
+		value.Children = append(value.Children, StartedChild{Key: key, Started: p.childStarts[key]})
 	}
 	value.Waits = p.orderedWaits()
 	value.Pending = p.orderedPending()
@@ -351,7 +400,7 @@ func (p *processState) admitTransition(transition Transition, limits TreeLimits,
 	if err := p.admitMessages(limits, uint64(transition.consumed), transition.effects, 0); err != nil {
 		return err
 	}
-	if transition.kind == TransitionKindYield && len(transition.effects) == 0 && len(transition.waits) == 0 && p.activeChildren == 0 && len(p.pending) == 0 && len(p.inbox) == int(delivered) {
+	if transition.kind == TransitionKindYield && len(transition.effects) == 0 && len(transition.waits) == 0 && p.activeChildren() == 0 && len(p.pending) == 0 && len(p.inbox) == int(delivered) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
 	}
 	if err := p.admitWaits(transition.waits, delivered); err != nil {
@@ -420,8 +469,8 @@ func (p *processState) result() Result[Payload] {
 	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exitedAt, termination: p.terminal, usage: p.usage}
 }
 
-func (p *processState) reservedMessages(effects []Effect) uint64 {
-	reserved := uint64(p.activeChildren) + uint64(len(p.pending)) + uint64(len(effects))
+func (p *processState) effectReservations(effects []Effect) uint64 {
+	reserved := uint64(len(p.pending)) + uint64(len(effects))
 	for _, pending := range p.pending {
 		if pending.Intent.Effect.start != nil {
 			reserved++
@@ -436,14 +485,23 @@ func (p *processState) reservedMessages(effects []Effect) uint64 {
 }
 
 func (p *processState) admitMessages(limits TreeLimits, consumed uint64, effects []Effect, incoming uint64) error {
-	reserved := p.reservedMessages(effects)
-	if !resourceQuantitiesFit(math.MaxUint64, p.usage.AcceptedMessages, reserved, incoming) {
-		return ErrCounterExhausted
+	byEffect := p.effectReservations(effects)
+	check := func(children uint64) error {
+		reserved := children + byEffect
+		if !resourceQuantitiesFit(math.MaxUint64, p.usage.AcceptedMessages, reserved, incoming) {
+			return ErrCounterExhausted
+		}
+		if !p.started.Budget.Messages.Allows(p.usage.AcceptedMessages, p.allocated.Messages, reserved, incoming) || !resourceQuantitiesFit(limits.MaxPendingMessages, uint64(len(p.inbox))-consumed, reserved, incoming) {
+			return ErrResourceLimitExceeded
+		}
+		return nil
 	}
-	if !p.started.Budget.Messages.Allows(p.usage.AcceptedMessages, p.allocated.Messages, reserved, incoming) || !resourceQuantitiesFit(limits.MaxPendingMessages, uint64(len(p.inbox))-consumed, reserved, incoming) {
-		return ErrResourceLimitExceeded
+	// If even the retained children that already exited would fit, the
+	// reservation fits without visiting any siblings on the delivery path.
+	if err := check(uint64(len(p.children))); err == nil || len(p.children) == 0 {
+		return err
 	}
-	return nil
+	return check(p.activeChildren())
 }
 
 func (p *processState) answered(wait WaitKey) bool {

@@ -84,7 +84,7 @@ func (h *Handle[O]) admissionClosed() bool {
 		return true
 	}
 	h.tree.mu.RLock()
-	process := h.tree.state.processes[h.id]
+	process := h.tree.state.lookup(h.id)
 	finished := process == nil || process.exited()
 	h.tree.mu.RUnlock()
 	if finished {
@@ -254,7 +254,7 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 	if err != nil {
 		return Result[O]{}, err
 	}
-	if process := state.processes[h.id]; process != nil && process.exited() {
+	if process := state.lookup(h.id); process != nil && process.exited() {
 		return Result[O](process.result()), nil
 	}
 	for entry, err := range h.Observe(ctx, state.head) {
@@ -268,7 +268,7 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 	if state, err = h.committedState(ctx); err != nil {
 		return Result[O]{}, err
 	}
-	process := state.processes[h.id]
+	process := state.lookup(h.id)
 	if process == nil || !process.exited() {
 		return Result[O]{}, ErrProcessNotFound
 	}
@@ -335,7 +335,7 @@ func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error)
 	if position > state.head {
 		return 0, ErrCommitConflict
 	}
-	if state.processes[state.root].exited() {
+	if state.rootProcess.exited() {
 		return state.head, nil
 	}
 	return 0, nil

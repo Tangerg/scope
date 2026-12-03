@@ -19,7 +19,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				state := controlValue(projectLog(log))
 				tree := newTreeRuntime(t.Context(), nil, state)
 				defer tree.cancel()
-				process := state.processes[log.Root]
+				process := state.rootProcess
 				handle := &Handle[string]{tree: tree, process: process, id: log.Root, epoch: state.epoch}
 				terminal := Termination{output: process.started.Input}
 				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()}

@@ -38,22 +38,26 @@ func (c Checkpoint) root() ProcessID {
 	return c.Processes[0].Started.Process.Root()
 }
 
-// tree restores the materialization recorded at entry. Child counters are
-// derived from the captured membership instead of being stored a second time.
+// tree attaches a checkpoint's canonically ordered processes parent first.
 func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
-	if c.root() != root {
+	if len(c.Processes) == 0 || c.Processes[0].Started.Process != root {
 		return nil, ErrInvalidLog
 	}
 	state := newTreeState(root)
 	state.head, state.epoch, state.startedProcesses = entry.LSN, entry.Epoch, c.StartedProcesses
-	for _, captured := range c.Processes {
+	state.rootProcess = c.Processes[0].process()
+	state.limits = state.rootProcess.started.Limits
+	for _, captured := range c.Processes[1:] {
 		id := captured.Started.Process
-		if state.processes[id] != nil {
+		parentID, _ := id.Parent()
+		parent := state.lookup(parentID)
+		if parent == nil {
 			return nil, ErrInvalidLog
 		}
-		state.processes[id] = captured.process()
+		key, _ := id.Key()
+		parent.retain(key, captured.process())
 	}
-	if err := state.restoreFromCheckpoint(entry.LSN); err != nil {
+	if err := state.validateCheckpoint(entry.LSN); err != nil {
 		return nil, err
 	}
 	return state, nil
@@ -232,7 +236,7 @@ func (p ProcessCheckpoint) process() *processState {
 		process.receipts[receipt.ID] = receipt
 	}
 	for _, child := range p.Children {
-		process.children[child.Key] = child.Started
+		process.childStarts[child.Key] = child.Started
 	}
 	for _, wait := range p.Waits {
 		process.waits[wait.Wait.Key] = wait

@@ -3,8 +3,10 @@ package run
 import (
 	"context"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
+	"strings"
 )
 
 // Records are the only input to this materialization. Scheduling, inspection and
@@ -15,12 +17,12 @@ type treeState struct {
 	head             LSN
 	epoch            Epoch
 	startedProcesses uint64
-	processes        map[ProcessID]*processState
+	rootProcess      *processState
 	unsettledChild   ProcessID
 }
 
 func newTreeState(root ProcessID) *treeState {
-	return &treeState{root: root, processes: make(map[ProcessID]*processState)}
+	return &treeState{root: root}
 }
 
 func (t *treeState) apply(entry Entry) error {
@@ -135,7 +137,7 @@ func (t *treeState) applyToProcess(record Record) error {
 // different Transition proves the Definition is not deterministic over its
 // inputs, so continuing would diverge from what the log already promised.
 func (t *treeState) verifyStep(ctx context.Context, stepped Stepped) error {
-	p := t.processes[stepped.Process]
+	p := t.lookup(stepped.Process)
 	if p == nil || p.execution == nil || int(stepped.Delivered) > len(p.inbox) {
 		return ErrInvalidLog
 	}
@@ -147,8 +149,27 @@ func (t *treeState) verifyStep(ctx context.Context, stepped Stepped) error {
 	return nil
 }
 
+// lookup follows the durable child keys from the root. Reaping removes the
+// single edge by which the runtime can reach that child.
+func (t *treeState) lookup(id ProcessID) *processState {
+	root, path, child := strings.Cut(id.path, pathSeparator)
+	if root != t.root.path {
+		return nil
+	}
+	p := t.rootProcess
+	if child {
+		for key := range strings.SplitSeq(path, pathSeparator) {
+			if p == nil {
+				break
+			}
+			p = p.children[ChildKey{identity{key}}]
+		}
+	}
+	return p
+}
+
 func (t *treeState) process(id ProcessID) (*processState, error) {
-	p := t.processes[id]
+	p := t.lookup(id)
 	if p == nil {
 		return nil, ErrProcessNotFound
 	}
@@ -157,7 +178,7 @@ func (t *treeState) process(id ProcessID) (*processState, error) {
 
 func (t *treeState) child(parent, id ProcessID) (*processState, error) {
 	ancestor, ok := id.Parent()
-	child := t.processes[id]
+	child := t.lookup(id)
 	if !ok || ancestor != parent || child == nil {
 		return nil, ErrInvalidChildControl
 	}
@@ -232,48 +253,35 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 }
 
 func (t *treeState) start(started Started, lsn LSN) error {
-	if !started.valid() || started.Process.Root() != t.root || t.processes[started.Process] != nil {
+	if !started.valid() || started.Process.Root() != t.root {
 		return ErrInvalidChildStart
 	}
-	if err := t.admitStart(started, lsn); err != nil {
-		return err
-	}
-	if t.startedProcesses == math.MaxUint64 {
-		return ErrCounterExhausted
-	}
-	if !t.limits.admitsTreeSize(t.startedProcesses + 1) {
-		return ErrResourceLimitExceeded
-	}
-	t.startedProcesses++
-	t.processes[started.Process] = newProcessState(started)
-	return nil
-}
-
-func (t *treeState) admitStart(started Started, lsn LSN) error {
 	parentID, child := started.Process.Parent()
 	if !child {
-		if len(t.processes) != 0 {
-			return ErrInvalidLog
+		if t.rootProcess != nil {
+			return ErrInvalidChildStart
 		}
 		t.limits = started.Limits
-		return nil
+		t.rootProcess = newProcessState(started)
+	} else {
+		parent, err := t.process(parentID)
+		if err != nil {
+			return err
+		}
+		spec := started.childSpec()
+		debit, err := t.admitChild(parent, spec)
+		if err != nil {
+			return err
+		}
+		if !parent.authorizesChild(spec) {
+			return ErrInvalidChildStart
+		}
+		if err := parent.adopt(newProcessState(started), debit, lsn); err != nil {
+			return err
+		}
+		t.unsettledChild = started.Process
 	}
-	parent, err := t.process(parentID)
-	if err != nil {
-		return err
-	}
-	spec := started.childSpec()
-	debit, err := t.admitChild(parent, spec)
-	if err != nil {
-		return err
-	}
-	if !parent.authorizesChild(spec) {
-		return ErrInvalidChildStart
-	}
-	if err := parent.adopt(spec.Key, debit, lsn); err != nil {
-		return err
-	}
-	t.unsettledChild = started.Process
+	t.startedProcesses++
 	return nil
 }
 
@@ -286,11 +294,7 @@ func (t *treeState) exit(exited Exited) error {
 		return ErrInvalidLog
 	}
 	if parentID, child := exited.Process.Parent(); child {
-		parent, err := t.process(parentID)
-		if err != nil || parent.activeChildren == 0 {
-			return ErrInvalidLog
-		}
-		parent.activeChildren--
+		parent := t.lookup(parentID)
 		parent.inbox = append(parent.inbox, Exit{Child: exited.Process, Termination: p.terminal})
 		parent.yielded = false
 	}
@@ -308,10 +312,7 @@ func (t *treeState) reap(reaped Reaped) error {
 	if !ok {
 		return ErrInvalidLog
 	}
-	parent, err := t.process(parentID)
-	if err != nil || parent.retainedChildren == 0 {
-		return ErrInvalidLog
-	}
+	parent := t.lookup(parentID)
 	for _, message := range parent.inbox {
 		if exit, ok := message.(Exit); ok && exit.Child == reaped.Process && !parent.terminal.Valid() {
 			return ErrInvalidLog
@@ -320,8 +321,8 @@ func (t *treeState) reap(reaped Reaped) error {
 	if parent.terminal.Valid() {
 		parent.inbox = slices.DeleteFunc(parent.inbox, func(message Message) bool { exit, ok := message.(Exit); return ok && exit.Child == reaped.Process })
 	}
-	parent.retainedChildren--
-	delete(t.processes, reaped.Process)
+	key, _ := reaped.Process.Key()
+	delete(parent.children, key)
 	return nil
 }
 
@@ -347,12 +348,12 @@ func (t *treeState) control(control ControlRequested) error {
 // terminate records the control's intent on the named process and every live
 // descendant, unless a stronger intent is already recorded there.
 func (t *treeState) terminate(control ControlRequested) {
-	for id, member := range t.processes {
-		if !control.Process.Contains(id) || member.exited() {
+	for member := range t.lookup(control.Process).subtree {
+		if member.exited() {
 			continue
 		}
 		origin := control.Origin
-		if id != control.Process {
+		if member.started.Process != control.Process {
 			origin = ControlOriginParent
 		}
 		cause := control.Kind.terminationCause(origin)
@@ -362,110 +363,53 @@ func (t *treeState) terminate(control ControlRequested) {
 	}
 }
 
-// children lists parent's retained children in canonical order.
-func (t *treeState) children(parent ProcessID) []ProcessID {
-	var children []ProcessID
-	for _, id := range t.ordered() {
-		if owner, child := id.Parent(); child && owner == parent {
-			children = append(children, id)
-		}
-	}
-	return children
-}
-
-// restoreFromCheckpoint re-derives the membership counters a Checkpoint does
-// not store, through the same grant rule live admission applies, and rejects
-// a Checkpoint no sequence of admissions could have produced.
-func (t *treeState) restoreFromCheckpoint(cut LSN) error {
-	root := t.processes[t.root]
-	if root == nil {
-		return ErrInvalidLog
-	}
-	t.limits = root.started.Limits
+// validateCheckpoint checks the captured child grants, lifetime key claims,
+// and the exit each retained, exited child owes its parent.
+func (t *treeState) validateCheckpoint(cut LSN) error {
 	if !t.limits.admitsTreeSize(t.startedProcesses) {
 		return ErrInvalidLog
 	}
-	granted, err := t.restoreChildren(cut)
-	if err != nil {
-		return err
-	}
-	for id, process := range t.processes {
-		if !process.restoredConsistently(t.limits, granted[id]) || !t.checkpointExitsValid(process) {
+	claimedStarts := make(map[LSN]struct{})
+	knownProcesses := uint64(1)
+	for process := range t.rootProcess.subtree {
+		if !t.limits.admitsDepth(process.started.Process.Depth()) || !resourceQuantitiesFit(t.startedProcesses, knownProcesses, process.startedChildren()) {
+			return ErrInvalidLog
+		}
+		knownProcesses += process.startedChildren()
+		for _, started := range process.childStarts {
+			if !claim(claimedStarts, started) || started >= cut {
+				return ErrInvalidLog
+			}
+		}
+		if !process.restoredConsistently(t.limits) || !t.checkpointExitsValid(process) {
 			return ErrInvalidLog
 		}
 	}
 	return nil
 }
 
-// restoreChildren returns what each parent has granted its retained children.
-func (t *treeState) restoreChildren(cut LSN) (map[ProcessID]Allocation, error) {
-	claimedStarts := make(map[LSN]struct{})
-	knownProcesses := uint64(1)
-	granted := make(map[ProcessID]Allocation)
-	for id, process := range t.processes {
-		if !t.limits.admitsDepth(id.Depth()) || !resourceQuantitiesFit(t.startedProcesses, knownProcesses, process.startedChildren()) {
-			return nil, ErrInvalidLog
-		}
-		knownProcesses += process.startedChildren()
-		for _, started := range process.children {
-			if _, duplicate := claimedStarts[started]; duplicate || started >= cut {
-				return nil, ErrInvalidLog
-			}
-			claimedStarts[started] = struct{}{}
-		}
-		parentID, child := id.Parent()
-		if !child {
-			continue
-		}
-		parent := t.processes[parentID]
-		key, _ := id.Key()
-		if parent == nil || parent.exited() || !parent.adopted(key) {
-			return nil, ErrInvalidLog
-		}
-		debit, err := parent.childDebit(process.started.childSpec())
-		if err != nil {
-			return nil, ErrInvalidLog
-		}
-		total, fits := granted[parentID].add(debit)
-		if !fits {
-			return nil, ErrInvalidLog
-		}
-		granted[parentID] = total
-		parent.retainedChildren++
-		if !process.exited() {
-			parent.activeChildren++
-		}
-	}
-	return granted, nil
-}
-
 func (t *treeState) checkpointExitsValid(process *processState) bool {
 	var exits uint64
 	for _, message := range process.inbox {
 		if exit, ok := message.(Exit); ok {
-			child := t.processes[exit.Child]
+			child := t.lookup(exit.Child)
 			if child == nil || !child.exited() || !exit.Termination.equal(child.terminal) {
 				return false
 			}
 			exits++
 		}
 	}
-	return exits == uint64(process.retainedChildren-process.activeChildren)
+	return exits == uint64(len(process.children))-process.activeChildren()
 }
 
-func (t *treeState) ordered() []ProcessID {
-	ids := make([]ProcessID, 0, len(t.processes))
-	for id := range t.processes {
-		ids = append(ids, id)
-	}
-	slices.SortFunc(ids, ProcessID.compare)
-	return ids
+func orderedProcesses(members iter.Seq[*processState]) []*processState {
+	return slices.SortedFunc(members, func(a, b *processState) int { return a.started.Process.compare(b.started.Process) })
 }
 
 func (t *treeState) checkpoint() (Checkpoint, error) {
-	value := Checkpoint{StartedProcesses: t.startedProcesses, Processes: make([]ProcessCheckpoint, 0, len(t.processes))}
-	for _, id := range t.ordered() {
-		process, err := t.processes[id].checkpoint()
+	value := Checkpoint{StartedProcesses: t.startedProcesses}
+	for _, p := range orderedProcesses(t.rootProcess.subtree) {
+		process, err := p.checkpoint()
 		if err != nil {
 			return Checkpoint{}, err
 		}
@@ -482,9 +426,9 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 		if !child {
 			return ProcessID{}, 0, false
 		}
-		if parent := t.processes[parentID]; parent != nil {
+		if parent := t.lookup(parentID); parent != nil {
 			key, _ := subtree.Key()
-			started, adopted := parent.children[key]
+			started, adopted := parent.childStarts[key]
 			return subtree, started, adopted
 		}
 		subtree = parentID
@@ -518,9 +462,8 @@ func (t *treeState) validateBoundary() error {
 
 func (t *treeState) inspect() TreeInspection {
 	view := TreeInspection{Root: t.root, Head: t.head, Epoch: t.epoch}
-	for _, id := range t.ordered() {
-		p := t.processes[id]
-		inspected := ProcessInspection{ID: id, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
+	for _, p := range orderedProcesses(t.rootProcess.subtree) {
+		inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
 		if p.exited() {
 			inspected.Termination = p.terminal
 			inspected.FinishedAt = p.exitedAt
@@ -540,9 +483,6 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (Allocation
 	if parent.terminal.Valid() {
 		return Allocation{}, ErrInvalidChildStart
 	}
-	if parent.activeChildren == math.MaxUint32 || parent.retainedChildren == math.MaxUint32 {
-		return Allocation{}, ErrCounterExhausted
-	}
 	debit, err := parent.childDebit(spec)
 	if err != nil {
 		return Allocation{}, err
@@ -557,10 +497,11 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (Allocation
 	if t.startedProcesses == math.MaxUint64 {
 		return Allocation{}, ErrCounterExhausted
 	}
-	if !t.limits.admitsDepth(child.Depth()) || !t.limits.admitsChildren(parent.startedChildren()+1, uint64(parent.activeChildren)+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
+	active := parent.activeChildren()
+	if !t.limits.admitsDepth(child.Depth()) || !t.limits.admitsChildren(parent.startedChildren()+1, active+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
 		return Allocation{}, ErrResourceLimitExceeded
 	}
-	if !parent.started.Budget.canAllocate(parent.usage, parent.allocated, spec.Budget) || !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, parent.allocated.Messages, debit.Messages, parent.reservedMessages(nil)) {
+	if !parent.started.Budget.canAllocate(parent.usage, parent.allocated, spec.Budget) || !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, parent.allocated.Messages, debit.Messages, active+parent.effectReservations(nil)) {
 		return Allocation{}, ErrResourceLimitExceeded
 	}
 	return debit, nil

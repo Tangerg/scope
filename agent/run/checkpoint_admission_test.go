@@ -144,6 +144,9 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
+	// The one available inbox slot already holds the exit. Restoring the
+	// child must not reserve another slot for that same exit.
+	parent.Limits.MaxPendingMessages = 1
 	key := controlValue(ParseChildKey("child"))
 	child := parent
 	child.Process, child.Limits = controlValue(parent.Process.Child(key)), TreeLimits{}
@@ -257,7 +260,7 @@ func TestCheckpointUsageOwnsTheNextStepIdentity(t *testing.T) {
 		Started: started, State: controlValue(NewExecutionState("fixture", started.Input)), Usage: Usage{CommittedSteps: 7},
 	}}}
 	state := controlValue(checkpoint.tree(log.Root, Entry{LSN: 20, Epoch: 1, Record: checkpoint}))
-	process := state.processes[log.Root]
+	process := state.rootProcess
 	step := Stepped{Process: log.Root, Step: 8, Transition: controlValue(Yield(0, nil, kernelWait())), At: recordedNow()}
 	if err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: step}); err != nil || process.usage.CommittedSteps != 8 {
 		t.Fatalf("recovered usage did not own step admission: usage=%+v error=%v", process.usage, err)

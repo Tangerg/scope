@@ -191,7 +191,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 		}
 		return nil, tree.interrupted(err)
 	}
-	p := state.processes[root]
+	p := state.rootProcess
 	p.execution, p.program = execution, program
 	if err := r.publish(tree); err != nil {
 		tree.cancel()
@@ -270,9 +270,9 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		tree.cancel()
 		return nil, err
 	}
-	handle := &Handle[O]{runtime: r, tree: tree, process: state.processes[root], id: root, program: program.ProgramRef(), epoch: state.epoch}
-	for _, id := range state.ordered() {
-		tree.enqueue(id)
+	handle := &Handle[O]{runtime: r, tree: tree, process: state.rootProcess, id: root, program: program.ProgramRef(), epoch: state.epoch}
+	for _, p := range orderedProcesses(state.rootProcess.subtree) {
+		tree.enqueue(p.started.Process)
 	}
 	go tree.run()
 	return handle, nil
@@ -294,7 +294,7 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 	}
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
-	p := tree.state.processes[id]
+	p := tree.state.lookup(id)
 	if p == nil {
 		return nil, false
 	}
@@ -377,7 +377,7 @@ func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 	case <-tree.done:
 	default:
 		tree.mu.RLock()
-		exited := tree.state.processes[root].exited()
+		exited := tree.state.rootProcess.exited()
 		tree.mu.RUnlock()
 		if !exited {
 			return ErrActiveProcesses
@@ -557,7 +557,7 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (map[SignalID
 	if err != nil {
 		return nil, false, err
 	}
-	if live := state.processes[process]; live != nil {
+	if live := state.lookup(process); live != nil {
 		return live.receipts, live.exited(), nil
 	}
 	subtree, started, found := state.reapedSubtree(process)
@@ -697,7 +697,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if !ok {
 		return nil
 	}
-	process := state.processes[started.Process]
+	process := state.lookup(started.Process)
 	if err := r.bindRestoredProcess(state, process, program); err != nil {
 		return err
 	}
@@ -712,7 +712,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, root Program[Payload, Payload]) error {
 	bound := root
 	if parentID, isChild := process.started.Process.Parent(); isChild {
-		parent := state.processes[parentID]
+		parent := state.lookup(parentID)
 		if parent == nil {
 			return ErrInvalidLog
 		}
@@ -745,12 +745,8 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 }
 
 func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root Program[Payload, Payload], checkpoint Checkpoint) error {
-	processes := slices.Clone(checkpoint.Processes)
-	// Parents must be bound before their live children. Reaped history needs no
-	// implementation because its Steps are already covered by this checkpoint.
-	slices.SortFunc(processes, func(a, b ProcessCheckpoint) int { return a.Started.Process.compare(b.Started.Process) })
-	for _, captured := range processes {
-		process := state.processes[captured.Started.Process]
+	for _, captured := range checkpoint.Processes {
+		process := state.lookup(captured.Started.Process)
 		if err := r.bindRestoredProcess(state, process, root); err != nil {
 			return err
 		}

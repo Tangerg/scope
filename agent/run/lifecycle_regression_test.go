@@ -209,18 +209,21 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newTreeState(root)
-			for _, id := range []ProcessID{root, child, grandchild} {
-				state.processes[id] = newProcessState(Started{Process: id})
-			}
+			state.rootProcess = newProcessState(Started{Process: root})
+			childState := newProcessState(Started{Process: child})
+			childKey, _ := child.Key()
+			grandchildKey, _ := grandchild.Key()
+			state.rootProcess.retain(childKey, childState)
+			childState.retain(grandchildKey, newProcessState(Started{Process: grandchild}))
 			state.terminate(ControlRequested{Process: test.target, Origin: test.origin, Kind: test.kind, Reason: "stop"})
-			if cause := state.processes[test.target].terminal.Cause(); cause != test.want {
+			if cause := state.lookup(test.target).terminal.Cause(); cause != test.want {
 				t.Fatalf("target cause=%s want=%s", cause, test.want)
 			}
 			wantDescendant := TerminationCauseParentCancellation
 			if test.kind == ControlDeadline {
 				wantDescendant = TerminationCauseParentDeadline
 			}
-			if cause := state.processes[grandchild].terminal.Cause(); cause != wantDescendant {
+			if cause := state.lookup(grandchild).terminal.Cause(); cause != wantDescendant {
 				t.Fatalf("descendant cause=%s want=%s", cause, wantDescendant)
 			}
 		})

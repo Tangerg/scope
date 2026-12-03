@@ -29,7 +29,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 				if checkpointed {
 					state := controlValue(projectLog(log))
 					checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{
-						state.processes[log.Root].materialize(controlValue(NewExecutionState("fixture", started.Input))),
+						state.rootProcess.materialize(controlValue(NewExecutionState("fixture", started.Input))),
 					}}
 					kind, encoded, err := EncodeRecord(checkpoint)
 					if err != nil {
@@ -64,7 +64,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 							return
 						}
 						state := controlValue(projectLog(proposed))
-						waits := state.processes[log.Root].pendingWaits()
+						waits := state.rootProcess.pendingWaits()
 						if len(waits) != 1 || !waits[0].equal(original) {
 							t.Fatalf("same contract did not reopen its original wait: %+v", waits)
 						}
