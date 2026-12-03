@@ -3,16 +3,18 @@ module github.com/Tangerg/scope/models/alibaba
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/models/protocol/openai v0.66.0
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/protocol/openai v0.66.1-0.20261203160557-7f51f96af414
 )
 
 require (
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c // indirect
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/openai/openai-go/v3 v3.111.0 // indirect
+	github.com/openai/openai-go/v4 v4.1.0 // indirect
 	github.com/pb33f/go-yaml v0.2.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/samber/lo v1.53.0 // indirect

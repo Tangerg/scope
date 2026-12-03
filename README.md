@@ -26,7 +26,8 @@ Each capability has one owning package and one public representation. Scope avoi
 | External input and observation | `Handle.Inspect`, `Handle.Answer`, `Handle.Observe` | [Typed programs](agent/interaction/doc.go) |
 
 Start with ordinary calls when you only need model I/O. The first consumer and
-its tests depend on Core alone. Managed execution records progress in an
+its tests use Core's chat API, which depends on the JSON Schema foundation.
+Managed execution records progress in an
 append-only log; `MemoryStore` retains facts only for that instance's lifetime.
 Persistent storage and business transactions stay with the Host. A Process
 publishes its terminal result only after its descendants exit and its in-flight

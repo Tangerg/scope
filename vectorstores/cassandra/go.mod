@@ -3,19 +3,15 @@ module github.com/Tangerg/scope/vectorstores/cassandra
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
 	github.com/apache/cassandra-gocql-driver/v2 v2.2.0
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/bahlo/generic-list-go v0.2.0 // indirect
-	github.com/buger/jsonparser v1.6.1 // indirect
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
-	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
-	github.com/pb33f/go-yaml v0.2.0 // indirect
-	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/pierrec/lz4/v4 v4.1.35 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect

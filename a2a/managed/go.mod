@@ -3,15 +3,16 @@ module github.com/Tangerg/scope/a2a/managed
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/a2a v0.66.0
-	github.com/Tangerg/scope/agent v0.66.0
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203154604-003fc1227a3f
+	github.com/Tangerg/scope/a2a v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/agent v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414
 	github.com/a2aproject/a2a-go/v2 v2.9.0
 )
 
 require (
-	github.com/Tangerg/scope/otel v0.66.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c // indirect
+	github.com/Tangerg/scope/otel v0.66.1-0.20261203160557-7f51f96af414 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -29,7 +30,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

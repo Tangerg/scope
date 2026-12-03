@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/protocol/anthropic
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203154604-003fc1227a3f
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
 )
 
@@ -42,6 +42,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

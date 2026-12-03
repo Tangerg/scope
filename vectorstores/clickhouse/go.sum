@@ -4,8 +4,10 @@ github.com/ClickHouse/clickhouse-go/v2 v2.52.0 h1:9KWqAOLCEchM0NYS+zO65nJglrR8Dd
 github.com/ClickHouse/clickhouse-go/v2 v2.52.0/go.mod h1:OtxyO7m9lEoPc25aUPCFJ8REeke4iNymUBp8dKuTKjo=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
-github.com/Tangerg/scope/core v0.66.0 h1:Xb5B3ETtbroGhel4FhO8mux5Sg0ux85wMRk7DUnQNVA=
-github.com/Tangerg/scope/core v0.66.0/go.mod h1:pzBzmt8hi7nhM0lfH9qvNXONyt3L9f5p6mzAYL742Pc=
+github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414 h1:EJVyPpoom34akiR7Wp6fygAK2coJTEb3KJm4nReUS6Y=
+github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:v5Xd09cqh60mgJ/seano+UqBUtvGAVxmldZVP9LN9dw=
+github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 h1:buM3adC2N/5EPYqh8ajFPICuwbEs2Hi9J54fx8DqL24=
+github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=

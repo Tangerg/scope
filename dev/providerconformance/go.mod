@@ -3,47 +3,48 @@ module github.com/Tangerg/scope/dev/providerconformance
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/models/anthropic v0.66.0
-	github.com/Tangerg/scope/models/assemblyai v0.66.0
-	github.com/Tangerg/scope/models/bedrock v0.66.0
-	github.com/Tangerg/scope/models/blackforestlabs v0.66.0
-	github.com/Tangerg/scope/models/cohere v0.66.0
-	github.com/Tangerg/scope/models/deepgram v0.66.0
-	github.com/Tangerg/scope/models/elevenlabs v0.66.0
-	github.com/Tangerg/scope/models/gladia v0.66.0
-	github.com/Tangerg/scope/models/google v0.66.0
-	github.com/Tangerg/scope/models/hume v0.66.0
-	github.com/Tangerg/scope/models/jina v0.66.0
-	github.com/Tangerg/scope/models/luma v0.66.0
-	github.com/Tangerg/scope/models/mistral v0.66.0
-	github.com/Tangerg/scope/models/nomic v0.66.0
-	github.com/Tangerg/scope/models/ollama v0.66.0
-	github.com/Tangerg/scope/models/openai v0.66.0
-	github.com/Tangerg/scope/models/openrouter v0.66.0
-	github.com/Tangerg/scope/models/prodia v0.66.0
-	github.com/Tangerg/scope/models/protocol/openai v0.66.0
-	github.com/Tangerg/scope/models/replicate v0.66.0
-	github.com/Tangerg/scope/models/revai v0.66.0
-	github.com/Tangerg/scope/models/stability v0.66.0
-	github.com/Tangerg/scope/models/voyage v0.66.0
-	github.com/Tangerg/scope/models/xiaomi v0.66.0
-	github.com/Tangerg/scope/tools v0.66.0
-	github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/exa v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/firecrawl v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/jina v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/perplexity v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/serper v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/tools/web/tavily v0.0.0-20261203154604-003fc1227a3f
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c
+	github.com/Tangerg/scope/models/anthropic v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/assemblyai v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/bedrock v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/blackforestlabs v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/cohere v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/deepgram v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/elevenlabs v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/gladia v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/google v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/hume v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/jina v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/luma v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/mistral v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/nomic v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/ollama v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/openai v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/openrouter v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/prodia v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/protocol/openai v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/replicate v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/revai v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/stability v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/voyage v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/models/xiaomi v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/exa v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/firecrawl v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/jina v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/perplexity v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/serper v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools/web/tavily v0.0.0-20261203160557-7f51f96af414
 )
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.5 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/Tangerg/scope/models/protocol/anthropic v0.66.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
+	github.com/Tangerg/scope/models/protocol/anthropic v0.66.1-0.20261203160557-7f51f96af414 // indirect
 	github.com/Tangerg/sse v0.1.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.49.0 // indirect
@@ -79,7 +80,7 @@ require (
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/lumalabs/luma-agents-go v0.5.0 // indirect
-	github.com/openai/openai-go/v3 v3.111.0 // indirect
+	github.com/openai/openai-go/v4 v4.1.0 // indirect
 	github.com/pb33f/go-yaml v0.2.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/samber/lo v1.53.0 // indirect
@@ -102,7 +103,6 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/api v0.317.0 // indirect
 	google.golang.org/genai v1.80.0 // indirect
-	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect

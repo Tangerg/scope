@@ -3,12 +3,13 @@ module github.com/Tangerg/scope/models/gladia
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203154604-003fc1227a3f
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c
 	github.com/go-resty/resty/v2 v2.17.2
 )
 
 require (
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect

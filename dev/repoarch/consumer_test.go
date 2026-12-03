@@ -43,9 +43,9 @@ func TestExamplesConsumePublishedModules(t *testing.T) {
 	}
 }
 
-func TestOrdinaryConsumerLoadsOnlyCore(t *testing.T) {
+func TestOrdinaryConsumerLoadsOnlyCoreAndItsFoundations(t *testing.T) {
 	t.Parallel()
-	command := exec.CommandContext(t.Context(), "go", "list", "-deps", "-test", "-f", "{{.ImportPath}}", "./chat")
+	command := exec.CommandContext(t.Context(), "go", "list", "-deps", "-test", "-f", "{{if .Module}}{{.Module.Path}} {{.ImportPath}}{{end}}", "./chat")
 	command.Dir = filepath.Join(repositoryRoot(t), "examples")
 	command.Env = append(command.Environ(), "GOWORK=off")
 	output, err := command.CombinedOutput()
@@ -54,14 +54,18 @@ func TestOrdinaryConsumerLoadsOnlyCore(t *testing.T) {
 	}
 	seenClient := false
 	for line := range strings.Lines(string(output)) {
-		dependency := strings.TrimSpace(line)
-		if dependency == "github.com/Tangerg/scope/core/chatclient" {
+		module, dependency, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if dependency == repositoryModulePrefix+"/core/chatclient" {
 			seenClient = true
 		}
-		if strings.HasPrefix(dependency, "github.com/Tangerg/scope/") &&
-			!strings.HasPrefix(dependency, "github.com/Tangerg/scope/core/") &&
-			!strings.HasPrefix(dependency, "github.com/Tangerg/scope/examples/chat") {
-			t.Errorf("ordinary consumer or tests load a non-Core dependency: %s", dependency)
+		dir, owned := strings.CutPrefix(module, repositoryModulePrefix+"/")
+		if !owned || dir == "core" || isFoundationModule(dir) {
+			continue
+		}
+		// go list includes the test binary and its copy of the command.
+		pkg, _, _ := strings.Cut(dependency, " [")
+		if strings.TrimSuffix(pkg, ".test") != repositoryModulePrefix+"/examples/chat" {
+			t.Errorf("ordinary consumer or tests load an unexpected Scope package: %s", dependency)
 		}
 	}
 	if !seenClient {

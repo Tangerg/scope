@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/vectorstores/weaviate
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203154604-003fc1227a3f
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.0.0-20261203154604-003fc1227a3f
+	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.0.0-20261203160557-7f51f96af414
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
 	github.com/weaviate/weaviate-go-client/v6 v6.0.1
@@ -15,18 +15,14 @@ require (
 )
 
 require (
-	github.com/bahlo/generic-list-go v0.2.0 // indirect
-	github.com/buger/jsonparser v1.6.1 // indirect
+	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
 	github.com/getkin/kin-openapi v0.153.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.3 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
-	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/oapi-codegen/oapi-codegen/v2 v2.9.0 // indirect
 	github.com/oapi-codegen/runtime v1.9.1 // indirect
 	github.com/oasdiff/yaml v0.1.3 // indirect
 	github.com/oasdiff/yaml3 v0.0.16 // indirect
-	github.com/pb33f/go-yaml v0.2.0 // indirect
-	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/theory/jsonpath v0.13.1 // indirect
