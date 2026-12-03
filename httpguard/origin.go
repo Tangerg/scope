@@ -37,6 +37,7 @@ type Origin struct {
 	port   string
 }
 
+// String returns the origin with its effective port, as scheme://host:port.
 func (o Origin) String() string {
 	return o.scheme + "://" + net.JoinHostPort(o.host, o.port)
 }
@@ -163,6 +164,7 @@ func canonicalHost(host string) (string, error) {
 	return strings.ToLower(host), nil
 }
 
+// URL returns a copy, so a caller cannot change the admitted endpoint.
 func (e Endpoint) URL() *url.URL {
 	clone := e.url
 	return &clone
@@ -177,22 +179,34 @@ func (e Endpoint) CanonicalBase() string {
 	return strings.TrimRight(base.String(), "/")
 }
 
+// String returns the URL with its canonical host.
 func (e Endpoint) String() string { return e.url.String() }
 
+// Secure reports whether the endpoint uses HTTPS.
 func (e Endpoint) Secure() bool { return e.url.Scheme == schemeHTTPS }
 
+// Loopback reports whether the endpoint names this machine, as localhost or a
+// loopback IP address, so plain HTTP to it does not cross a network.
 func (e Endpoint) Loopback() bool {
 	return e.url.Hostname() == localhostName || e.LoopbackIP()
 }
 
+// LoopbackIP reports whether the host is a loopback IP address without a zone.
+// A listener that must stay on this machine needs it, because a name such as
+// localhost depends on resolution.
 func (e Endpoint) LoopbackIP() bool {
 	address, err := netip.ParseAddr(e.url.Hostname())
 	return err == nil && address.Zone() == "" && address.IsLoopback()
 }
 
-func (e Endpoint) HasQuery() bool    { return e.url.RawQuery != "" || e.url.ForceQuery }
+// HasQuery reports whether the URL has a query, including an empty one.
+func (e Endpoint) HasQuery() bool { return e.url.RawQuery != "" || e.url.ForceQuery }
+
+// HasFragment reports whether the URL has a fragment, including an empty one.
 func (e Endpoint) HasFragment() bool { return e.fragment }
 
+// Port returns the effective port: the explicit one without leading zeros, or
+// the scheme's default.
 func (e Endpoint) Port() string {
 	if port := strings.TrimLeft(e.url.Port(), "0"); port != "" {
 		return port
@@ -203,11 +217,14 @@ func (e Endpoint) Port() string {
 	return portHTTP
 }
 
+// IsOrigin reports whether the endpoint names only an authority, with no path
+// beyond "/", query, or fragment.
 func (e Endpoint) IsOrigin() bool {
 	path := e.url.EscapedPath()
 	return (path == "" || path == "/") && !e.HasQuery() && !e.HasFragment()
 }
 
+// Origin returns the origin the endpoint belongs to.
 func (e Endpoint) Origin() Origin {
 	return Origin{scheme: e.url.Scheme, host: e.url.Hostname(), port: e.Port()}
 }
@@ -233,6 +250,8 @@ type Destination interface {
 // destination, including the authority written to the wire, is one of them.
 type Origins []Origin
 
+// ValidateRequest returns ErrOriginNotAllowed unless both the request URL and
+// the authority written to the wire are origins in the set.
 func (o Origins) ValidateRequest(request *http.Request) error {
 	if request == nil {
 		return fmt.Errorf("%w: request is nil", ErrOriginNotAllowed)
