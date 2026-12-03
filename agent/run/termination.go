@@ -182,7 +182,7 @@ func (t *Termination) UnmarshalJSON(data []byte) error {
 }
 
 type terminationWire struct {
-	CorrelationID string           `json:"correlationId,omitempty"`
+	CorrelationID string           `json:"correlation_id,omitempty"`
 	Cause         TerminationCause `json:"cause,omitzero"`
 	Reason        string           `json:"reason,omitempty"`
 	Failure       *Failure         `json:"failure,omitzero"`

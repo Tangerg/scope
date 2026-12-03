@@ -254,7 +254,7 @@ type ControlRequested struct {
 	Origin        ControlOrigin `json:"origin"`
 	Reason        string        `json:"reason"`
 	At            time.Time     `json:"at"`
-	CorrelationID string        `json:"correlationId,omitempty"`
+	CorrelationID string        `json:"correlation_id,omitempty"`
 }
 
 func (ControlRequested) recordKind() RecordKind { return RecordKindControlRequested }

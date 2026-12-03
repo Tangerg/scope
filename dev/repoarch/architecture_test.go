@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -294,6 +296,35 @@ func TestLibrariesReadNoProcessEnvironment(t *testing.T) {
 			return true
 		})
 	})
+}
+
+// Scope's own wire vocabulary is persisted in logs and checkpoints and read by
+// stores and hosts in other languages, so one spelling must hold for every
+// member: snake_case. Provider, protocol and benchmark adapters (eval reads
+// SWE-bench reports) mirror their peer's spelling instead, so the rule covers
+// only the modules whose wire Scope alone defines.
+func TestScopeWireMembersAreSnakeCase(t *testing.T) {
+	t.Parallel()
+	root := repositoryRoot(t)
+	for _, dir := range []string{"core", "agent", "rag", "etl", "skills"} {
+		walkProductionGoFiles(t, filepath.Join(root, dir), func(path string, fset *token.FileSet, file *ast.File) {
+			ast.Inspect(file, func(node ast.Node) bool {
+				field, ok := node.(*ast.Field)
+				if !ok || field.Tag == nil {
+					return true
+				}
+				tag, err := strconv.Unquote(field.Tag.Value)
+				if err != nil {
+					t.Fatalf("%s/%s:%d: struct tag: %v", dir, path, fset.Position(field.Pos()).Line, err)
+				}
+				name, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ",")
+				if name != strings.ToLower(name) {
+					t.Errorf("%s/%s:%d declares JSON member %q; Scope wire members are snake_case", dir, path, fset.Position(field.Pos()).Line, name)
+				}
+				return true
+			})
+		})
+	}
 }
 
 func TestNewModulesDefaultToCapabilityClassification(t *testing.T) {
