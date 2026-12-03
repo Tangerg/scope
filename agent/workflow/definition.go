@@ -72,8 +72,8 @@ func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run
 func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
 	var children []run.Program[run.Payload, run.Payload]
 	for _, stage := range d.stages {
-		for _, binding := range stage.childBindings() {
-			children = append(children, binding.Program)
+		for _, child := range stage.children {
+			children = append(children, child.binding.Program)
 		}
 	}
 	return children

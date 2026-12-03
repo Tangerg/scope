@@ -100,7 +100,7 @@ func (s singleChild) belongsTo(stage Stage) bool {
 	case StageKindCall:
 		return s.Case == "" && s.Iteration == 0
 	case StageKindSwitch:
-		_, found := stage.switcher.binding(s.Case)
+		_, found := stage.caseBinding(s.Case)
 		return found && s.Iteration == 0
 	case StageKindLoop:
 		return s.Case == "" && s.Iteration > 0 && stage.loop.maxIterations.Allows(s.Iteration)
@@ -124,6 +124,7 @@ func (e executionState) validateFanout(ctx context.Context, stage Stage) error {
 	}); err != nil {
 		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
 	}
+	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
 	for index, invocation := range e.Fanout.Window {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -132,13 +133,18 @@ func (e executionState) validateFanout(ctx context.Context, stage Stage) error {
 			continue
 		}
 		if output, completed := invocation.Termination.Output(); completed {
-			if err := stage.fanout.validateMemberOutput(output); err != nil {
+			if err := schema.Validate(output.JSON()); err != nil {
 				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, err)
 			}
 		}
 	}
-	if err := e.validateCompletedFanoutOutputs(ctx, stage); err != nil {
-		return err
+	for index, output := range e.Fanout.Completed {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := schema.Validate(output.JSON()); err != nil {
+			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, err)
+		}
 	}
 	return ctx.Err()
 }
@@ -156,7 +162,7 @@ func (e executionState) validateFanoutBoundary(ctx context.Context, stage Stage)
 	if stage.kind != StageKindFork && stage.kind != StageKindMap {
 		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
 	}
-	input, err := stage.fanout.source.prepareInput(ctx, e.CurrentValue)
+	input, err := stage.prepareFanoutInput(ctx, e.CurrentValue)
 	if err != nil {
 		return fmt.Errorf("%w: fan-out count: %w", ErrInvalidExecutionState, err)
 	}
@@ -169,21 +175,6 @@ func (e executionState) validateFanoutBoundary(ctx context.Context, stage Stage)
 		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
 	}
 	return nil
-}
-
-func (e executionState) validateCompletedFanoutOutputs(ctx context.Context, stage Stage) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	for index, output := range e.Fanout.Completed {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := stage.fanout.validateMemberOutput(output); err != nil {
-			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, err)
-		}
-	}
-	return ctx.Err()
 }
 
 func (e *executionState) finishStage() {

@@ -36,7 +36,6 @@ type LoopConfig[T any] struct {
 }
 
 type loopStage struct {
-	binding       run.ChildBinding
 	maxIterations run.Quota
 	predicate     func(run.Payload) (bool, error)
 	result        func(run.Payload, uint64, bool) (run.Payload, error)
@@ -65,10 +64,11 @@ func Loop[T any](config LoopConfig[T]) (Stage, error) {
 	return Stage{
 		id: config.ID, kind: StageKindLoop,
 		inputSchema: valueSchema, outputSchema: resultSchema,
+		children: []stageChild{{binding: binding}},
 		loop: loopStage{
-			binding: binding, maxIterations: config.MaxIterations,
-			predicate: loopPredicate(config.ID, config.Predicate),
-			result:    loopResult[T](resultSchema),
+			maxIterations: config.MaxIterations,
+			predicate:     loopPredicate(config.ID, config.Predicate),
+			result:        loopResult[T](resultSchema),
 		},
 	}, nil
 }

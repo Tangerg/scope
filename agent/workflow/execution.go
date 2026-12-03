@@ -56,13 +56,13 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		e.state.CurrentValue = value
 		return e.finishStage(0)
 	case StageKindCall:
-		return e.startSingleChild(turn, 0, stage.call, "", 0)
+		return e.startSingleChild(turn, 0, stage.children[0].binding, "", 0)
 	case StageKindSwitch:
-		selected, err := stage.switcher.selectCase(e.state.CurrentValue)
+		selected, err := stage.selectCase(e.state.CurrentValue)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		binding, found := stage.switcher.binding(selected)
+		binding, found := stage.caseBinding(selected)
 		if !found {
 			return stepfail.Transition(
 				0, run.FailureKindContract, stage.failureCode(failureSuffixCaseUnknown),
@@ -73,7 +73,7 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 	case StageKindFork, StageKindMap:
 		return e.startFanoutWindow(ctx, turn, 0)
 	case StageKindLoop:
-		return e.startSingleChild(turn, 0, stage.loop.binding, "", 1)
+		return e.startSingleChild(turn, 0, stage.children[0].binding, "", 1)
 	default:
 		return run.Transition{}, fmt.Errorf("%w: Stage %q has an unknown kind %q", ErrInvalidExecutionState, stage.id, stage.kind)
 	}
@@ -182,14 +182,14 @@ func (e *execution) finishLoopIteration(
 	if iteration == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	return e.startSingleChild(turn, consumedMessages, stage.loop.binding, "", iteration+1)
+	return e.startSingleChild(turn, consumedMessages, stage.children[0].binding, "", iteration+1)
 }
 
 func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
 	stage := e.stage()
 	start := e.state.fanoutWindowStart()
 	if e.fanoutInput == nil {
-		input, err := stage.fanout.source.prepareInput(ctx, e.state.CurrentValue)
+		input, err := stage.prepareFanoutInput(ctx, e.state.CurrentValue)
 		if err != nil {
 			if _, exceeded := errors.AsType[mapMaxItemsExceededError](err); exceeded {
 				return stepfail.Transition(consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixMaxItemsExceeded),

@@ -8,23 +8,11 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-type fanoutSource interface {
-	prepareInput(ctx context.Context, input run.Payload) (fanoutInput, error)
-	member(index uint32) (fanoutMember, bool)
-	topology(inputSchema, outputSchema jsonschema.Schema) ([]BindingTopology, uint32)
-	bindings() []run.ChildBinding
-}
-
 // fanoutInput is an execution-local view of the current stage input. It cannot
 // advance progress, and is discarded when the owning stage finishes.
 type fanoutInput interface {
 	count() uint32
 	windowInputs(ctx context.Context, start, windowSize uint32) ([]run.Payload, error)
-}
-
-type fanoutMember struct {
-	id      string
-	binding run.ChildBinding
 }
 
 // fanoutWindowLen is how many of count members the window at start covers:
@@ -34,20 +22,11 @@ func fanoutWindowLen(start, count, windowSize uint32) uint32 {
 }
 
 type fanoutStage struct {
-	source     fanoutSource
+	mapping    *mapSource
 	windowSize uint32
-	// memberOutputSchema governs one branch or item, not the Stage result.
-	memberOutputSchema jsonschema.Schema
 	// complete receives the Stage input with the member outputs, so members
 	// never carry the input forward themselves.
 	complete func(ctx context.Context, input run.Payload, outputs []run.Payload) (run.Payload, error)
-}
-
-// validateMemberOutput admits a member output restored from opaque state. A
-// live output needs no check: the Runtime held it to the member's Program,
-// whose output schema construction requires to equal memberOutputSchema.
-func (f fanoutStage) validateMemberOutput(output run.Payload) error {
-	return f.memberOutputSchema.Validate(output.JSON())
 }
 
 type fanoutOutputs struct {

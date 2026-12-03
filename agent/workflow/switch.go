@@ -27,16 +27,6 @@ type SwitchConfig[I any] struct {
 	Cases []SwitchCase
 }
 
-type switchCase struct {
-	id      string
-	binding run.ChildBinding
-}
-
-type switchStage struct {
-	selectCase func(run.Payload) (string, error)
-	cases      []switchCase
-}
-
 // Switch constructs one selected managed child-Process Stage. Every case must
 // accept the same I schema and produce one exactly matching output schema.
 func Switch[I any](config SwitchConfig[I]) (Stage, error) {
@@ -47,7 +37,7 @@ func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 	if err != nil {
 		return Stage{}, fmt.Errorf("%w: Switch %q input schema: %w", ErrInvalidStage, config.ID, err)
 	}
-	cases, outputSchema, err := newSwitchCases(config.ID, inputSchema, config.Cases)
+	cases, err := namedChildren(config.ID, config.Cases, inputSchema, jsonschema.Schema{})
 	if err != nil {
 		return Stage{}, err
 	}
@@ -65,43 +55,7 @@ func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 	}
 	return Stage{
 		id: config.ID, kind: StageKindSwitch,
-		inputSchema: inputSchema, outputSchema: outputSchema,
-		switcher: switchStage{selectCase: selectCase, cases: cases},
+		inputSchema: inputSchema, outputSchema: cases[0].binding.Program.Descriptor().OutputSchema(),
+		children: cases, selectCase: selectCase,
 	}, nil
-}
-
-func newSwitchCases(stageID string, inputSchema jsonschema.Schema, declared []SwitchCase) ([]switchCase, jsonschema.Schema, error) {
-	cases := make([]switchCase, 0, len(declared))
-	seen := make(map[string]struct{}, len(declared))
-	var outputSchema jsonschema.Schema
-	for index, candidate := range declared {
-		binding := candidate.Child
-		if !run.QualifiedName(candidate.ID).Valid() || !binding.Valid() {
-			return nil, jsonschema.Schema{}, fmt.Errorf("%w: Switch %q Cases[%d]", ErrInvalidStage, stageID, index)
-		}
-		if _, duplicate := seen[candidate.ID]; duplicate {
-			return nil, jsonschema.Schema{}, fmt.Errorf("%w: Switch %q has duplicate case %q", ErrInvalidStage, stageID, candidate.ID)
-		}
-		seen[candidate.ID] = struct{}{}
-		descriptor := binding.Program.Descriptor()
-		if !inputSchema.Equal(descriptor.InputSchema()) {
-			return nil, jsonschema.Schema{}, fmt.Errorf("%w: Switch %q case %q input schema mismatch", ErrInvalidStage, stageID, candidate.ID)
-		}
-		if index == 0 {
-			outputSchema = descriptor.OutputSchema()
-		} else if !outputSchema.Equal(descriptor.OutputSchema()) {
-			return nil, jsonschema.Schema{}, fmt.Errorf("%w: Switch %q case %q output schema mismatch", ErrInvalidStage, stageID, candidate.ID)
-		}
-		cases = append(cases, switchCase{id: candidate.ID, binding: binding})
-	}
-	return cases, outputSchema, nil
-}
-
-func (s switchStage) binding(caseID string) (run.ChildBinding, bool) {
-	for _, candidate := range s.cases {
-		if candidate.id == caseID {
-			return candidate.binding, true
-		}
-	}
-	return run.ChildBinding{}, false
 }

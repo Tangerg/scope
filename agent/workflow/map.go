@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
@@ -33,7 +32,6 @@ type MapConfig[I, O any] struct {
 }
 
 type mapSource struct {
-	binding    run.ChildBinding
 	codec      mapValueCodec
 	decodeItem func(jsontext.Value) (run.Payload, error)
 }
@@ -45,16 +43,6 @@ func (m mapSource) prepareInput(ctx context.Context, input run.Payload) (fanoutI
 		return nil, errors.Join(ErrInvalidExecutionState, err)
 	}
 	return mapInputIndex{raw: raw, spans: spans, decodeItem: m.decodeItem, stageID: m.codec.id}, nil
-}
-
-func (m mapSource) member(index uint32) (fanoutMember, bool) {
-	return fanoutMember{id: strconv.FormatUint(uint64(index), 10), binding: m.binding}, true
-}
-
-func (m mapSource) bindings() []run.ChildBinding { return []run.ChildBinding{m.binding} }
-
-func (m mapSource) topology(_ jsonschema.Schema, outputSchema jsonschema.Schema) ([]BindingTopology, uint32) {
-	return []BindingTopology{bindingTopology(m.binding, BindingRoleItem, "", m.codec.schemas.itemInput, outputSchema)}, m.codec.maxItems
 }
 
 // The immutable stage input owns item bytes. Offsets are a disposable index;
@@ -121,9 +109,10 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 	return Stage{
 		id: config.ID, kind: StageKindMap,
 		inputSchema: schemas.input, outputSchema: schemas.output,
+		children: []stageChild{{binding: binding}},
 		fanout: fanoutStage{
-			source:     mapSource{binding: binding, codec: codec, decodeItem: codec.item[I]},
-			windowSize: config.WindowSize, memberOutputSchema: schemas.itemOutput, complete: collect,
+			mapping:    &mapSource{codec: codec, decodeItem: codec.item[I]},
+			windowSize: config.WindowSize, complete: collect,
 		},
 	}, nil
 }

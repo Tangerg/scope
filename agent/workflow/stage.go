@@ -1,7 +1,9 @@
 package workflow
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/run"
@@ -61,8 +63,8 @@ type Stage struct {
 	inputSchema  jsonschema.Schema
 	outputSchema jsonschema.Schema
 	transform    transformStage
-	call         run.ChildBinding
-	switcher     switchStage
+	children     []stageChild
+	selectCase   func(run.Payload) (string, error)
 	fanout       fanoutStage
 	loop         loopStage
 }
@@ -121,7 +123,7 @@ func Call(config CallConfig) (Stage, error) {
 	return Stage{
 		id: config.ID, kind: StageKindCall,
 		inputSchema: descriptor.InputSchema(), outputSchema: descriptor.OutputSchema(),
-		call: binding,
+		children: []stageChild{{binding: binding}},
 	}, nil
 }
 
@@ -133,19 +135,79 @@ func (s Stage) follows(previous Stage) bool {
 	return s.inputSchema.Equal(previous.outputSchema)
 }
 
-// fanoutChild returns the fan-out member at index and the key of the child
-// Process that runs it.
-func (s Stage) fanoutChild(index uint32) (fanoutMember, run.ChildKey, error) {
-	member, found := s.fanout.source.member(index)
+// stageChild is one binding in declaration order. Only Switch cases and Fork
+// branches have names; a Map binds one program for all item indices.
+type stageChild struct {
+	id      string
+	binding run.ChildBinding
+}
+
+func namedChildren[T SwitchCase | ForkBranch](id string, declared []T, input, output jsonschema.Schema) ([]stageChild, error) {
+	children := make([]stageChild, len(declared))
+	names := make(map[string]struct{}, len(declared))
+	for index, declaration := range declared {
+		config := CallConfig(declaration)
+		child := stageChild{id: config.ID, binding: config.Child}
+		if !run.QualifiedName(child.id).Valid() || !child.binding.Valid() {
+			return nil, fmt.Errorf("%w: stage %q child at index %d", ErrInvalidStage, id, index)
+		}
+		if _, duplicate := names[child.id]; duplicate {
+			return nil, fmt.Errorf("%w: stage %q has duplicate child %q", ErrInvalidStage, id, child.id)
+		}
+		descriptor := child.binding.Program.Descriptor()
+		if !output.Valid() {
+			output = descriptor.OutputSchema()
+		}
+		if !input.Equal(descriptor.InputSchema()) || !output.Equal(descriptor.OutputSchema()) {
+			return nil, fmt.Errorf("%w: stage %q child %q schema mismatch", ErrInvalidStage, id, child.id)
+		}
+		names[child.id] = struct{}{}
+		children[index] = child
+	}
+	return children, nil
+}
+
+func (s Stage) caseBinding(id string) (run.ChildBinding, bool) {
+	for _, child := range s.children {
+		if child.id == id {
+			return child.binding, true
+		}
+	}
+	return run.ChildBinding{}, false
+}
+
+func (s Stage) prepareFanoutInput(ctx context.Context, input run.Payload) (fanoutInput, error) {
+	if s.kind == StageKindMap {
+		return s.fanout.mapping.prepareInput(ctx, input)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return forkInputValue{payload: input, branchCount: uint32(len(s.children))}, nil
+}
+
+// A Map names each invocation by input position; a Fork uses the declared branch ID.
+func (s Stage) fanoutMember(index uint32) (stageChild, bool) {
+	if s.kind == StageKindMap {
+		return stageChild{id: strconv.FormatUint(uint64(index), 10), binding: s.children[0].binding}, true
+	}
+	if uint64(index) >= uint64(len(s.children)) {
+		return stageChild{}, false
+	}
+	return s.children[index], true
+}
+
+func (s Stage) fanoutChild(index uint32) (stageChild, run.ChildKey, error) {
+	member, found := s.fanoutMember(index)
 	if !found {
-		return fanoutMember{}, run.ChildKey{}, ErrInvalidExecutionState
+		return stageChild{}, run.ChildKey{}, ErrInvalidExecutionState
 	}
 	key, err := workflowChildKey(string(s.kind), s.id, member.id)
 	return member, key, err
 }
 
 func (s Stage) fanoutMemberLabel(index uint32) string {
-	member, present := s.fanout.source.member(index)
+	member, present := s.fanoutMember(index)
 	if !present {
 		panic("workflow: fanout diagnostic refers to an absent member")
 	}
@@ -195,51 +257,33 @@ func childOutcome(outcome run.Termination, code func(suffix string) string, subj
 	return nil, output, nil
 }
 
-// childBindings returns every child binding of the Stage in topology order.
-func (s Stage) childBindings() []run.ChildBinding {
-	switch s.kind {
-	case StageKindCall:
-		return []run.ChildBinding{s.call}
-	case StageKindSwitch:
-		bindings := make([]run.ChildBinding, len(s.switcher.cases))
-		for index, candidate := range s.switcher.cases {
-			bindings[index] = candidate.binding
-		}
-		return bindings
-	case StageKindFork, StageKindMap:
-		return s.fanout.source.bindings()
-	case StageKindLoop:
-		return []run.ChildBinding{s.loop.binding}
-	default:
-		return nil
-	}
-}
-
 func (s Stage) topology() StageTopology {
-	projected := StageTopology{
-		ID: s.id, Kind: s.kind,
-		InputSchema: s.inputSchema, OutputSchema: s.outputSchema,
-	}
+	projected := StageTopology{ID: s.id, Kind: s.kind, InputSchema: s.inputSchema, OutputSchema: s.outputSchema}
+	var role BindingRole
 	switch s.kind {
 	case StageKindCall:
-		projected.Bindings = []BindingTopology{
-			bindingTopology(s.call, BindingRoleCall, "", s.inputSchema, s.outputSchema),
-		}
+		role = BindingRoleCall
 	case StageKindSwitch:
-		projected.Bindings = make([]BindingTopology, len(s.switcher.cases))
-		for index, candidate := range s.switcher.cases {
-			projected.Bindings[index] = bindingTopology(candidate.binding,
-				BindingRoleCase, candidate.id, s.inputSchema, s.outputSchema,
-			)
-		}
-	case StageKindFork, StageKindMap:
-		projected.WindowSize = s.fanout.windowSize
-		projected.Bindings, projected.MaxItems = s.fanout.source.topology(s.inputSchema, s.fanout.memberOutputSchema)
+		role = BindingRoleCase
+	case StageKindFork:
+		role = BindingRoleBranch
+	case StageKindMap:
+		role = BindingRoleItem
+		projected.MaxItems = s.fanout.mapping.codec.maxItems
 	case StageKindLoop:
+		role = BindingRoleBody
 		projected.MaxIterations = new(s.loop.maxIterations)
-		projected.Bindings = []BindingTopology{bindingTopology(s.loop.binding,
-			BindingRoleBody, "", s.inputSchema, s.inputSchema,
-		)}
+	}
+	projected.WindowSize = s.fanout.windowSize
+	for _, child := range s.children {
+		projected.Bindings = append(projected.Bindings, child.topology(role))
 	}
 	return projected
+}
+
+func (s stageChild) topology(role BindingRole) BindingTopology {
+	descriptor := s.binding.Program.Descriptor()
+	return BindingTopology{Role: role, ID: s.id, ProgramRef: s.binding.Program.ProgramRef(),
+		InputSchema: descriptor.InputSchema(), OutputSchema: descriptor.OutputSchema(),
+		Budget: s.binding.Budget, Capabilities: s.binding.Capabilities}
 }
