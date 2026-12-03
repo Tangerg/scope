@@ -29,64 +29,46 @@ func (b Batch) validate(limits *TreeLimits) error {
 	if !b.Root.Valid() || b.Root.Depth() != 0 || len(b.Records) == 0 || uint64(len(b.Records)) > math.MaxUint64-uint64(b.After) {
 		return ErrInvalidLog
 	}
-	if b.After == 0 {
-		started, ok := b.Records[0].(Started)
-		if !ok || started.Process != b.Root || b.Epoch != 0 || len(b.Records) < 2 {
-			return ErrInvalidLog
-		}
-		activation, ok := b.Records[1].(Activated)
-		if !ok || activation.Epoch != 1 {
-			return ErrInvalidLog
-		}
-		if limits != nil {
-			limits = &started.Limits
-		}
+	// Creation commits the root Start and its activation atomically.
+	if b.After == 1 || b.After == 0 && len(b.Records) < 2 {
+		return ErrInvalidLog
 	}
+	previous := Entry{LSN: b.After, Epoch: b.Epoch}
 	for _, record := range b.Records {
-		if err := validateRecordForRoot(record, b.Root); err != nil {
+		entry := previous.next(record)
+		if err := entry.ValidateFor(b.Root); err != nil {
 			return err
 		}
-		kind, encoded, err := encodeAdmittedRecord(record)
+		if !entry.followsEpoch(previous.Epoch) {
+			return ErrEpochConflict
+		}
+		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(b.Records) != 1 {
+			return ErrInvalidLog
+		}
+		previous = entry
+		kind, encoded, err := encodeAdmittedRecord(entry.Record)
 		if err != nil {
 			return err
 		}
 		if limits != nil {
+			if entry.LSN == 1 {
+				started := entry.Record.(Started)
+				limits = &started.Limits
+			}
 			if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
 				return err
 			}
 		}
-	}
-	return b.validateActivation()
-}
-
-// validateActivation admits at most one Activated record, advancing the epoch
-// by exactly one; after the first batch it must stand alone.
-func (b Batch) validateActivation() error {
-	epoch := b.Epoch
-	activations := 0
-	for _, record := range b.Records {
-		if activation, ok := record.(Activated); ok {
-			if epoch == Epoch(math.MaxUint64) || activation.Epoch != epoch+1 {
-				return ErrEpochConflict
-			}
-			epoch = activation.Epoch
-			activations++
-		}
-	}
-	if activations > 1 || activations != 0 && b.After != 0 && len(b.Records) != 1 {
-		return ErrInvalidLog
 	}
 	return nil
 }
 
 func (b Batch) Entries() []Entry {
 	entries := make([]Entry, len(b.Records))
-	epoch := b.Epoch
+	previous := Entry{LSN: b.After, Epoch: b.Epoch}
 	for index, record := range b.Records {
-		if activation, ok := record.(Activated); ok {
-			epoch = activation.Epoch
-		}
-		entries[index] = Entry{LSN: b.After + LSN(index) + 1, Epoch: epoch, Record: record}
+		previous = previous.next(record)
+		entries[index] = previous
 	}
 	return entries
 }

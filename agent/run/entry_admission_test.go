@@ -90,3 +90,56 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckpointCannotSubstituteForTreeCreation(t *testing.T) {
+	history := integrityInitialLog(t)
+	started := history.Entries[0].Record.(Started)
+	_, program := integrityRuntime(t, NewMemoryStore())
+	execution := controlValue(program.Definition().Start(started.Input))
+	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started, State: controlValue(execution.Snapshot())}}}
+	for _, sample := range []struct {
+		name     string
+		position LSN
+		epoch    Epoch
+	}{{"root start", 1, 1}, {"first activation", 2, 1}, {"unreachable writer", 3, 2}} {
+		t.Run(sample.name, func(t *testing.T) {
+			entry := Entry{LSN: sample.position, Epoch: sample.epoch, Record: checkpoint}
+			cut := Log{Root: history.Root, Entries: []Entry{entry}}
+			if cut.Complete() {
+				t.Error("checkpoint advertised a complete history")
+			}
+			if err := entry.ValidateFor(history.Root); !errors.Is(err, ErrInvalidLog) {
+				t.Errorf("admitted impossible checkpoint coordinate: %v", err)
+			}
+			if err := cut.Validate(); !errors.Is(err, ErrInvalidLog) {
+				t.Errorf("accepted impossible recovery cut: %v", err)
+			}
+			if _, err := cut.Usage(); !errors.Is(err, ErrInvalidLog) {
+				t.Errorf("certified usage of an impossible history: %v", err)
+			}
+			store := &integrityStore{log: cut}
+			runtime, program := integrityRuntime(t, store)
+			if _, err := runtime.Recover(t.Context(), program, history.Root); !errors.Is(err, ErrInvalidLog) || store.appends != 0 {
+				t.Errorf("recovered an impossible cut: appends=%d err=%v", store.appends, err)
+			}
+		})
+	}
+	legal := Log{Root: history.Root, Entries: []Entry{{LSN: 3, Epoch: 1, Record: checkpoint}}}
+	if err := legal.Validate(); err != nil || legal.Complete() {
+		t.Fatalf("earliest possible recovery cut: complete=%v err=%v", legal.Complete(), err)
+	}
+}
+
+func TestAppendAndEntryEnforceTheSameCreationCoordinates(t *testing.T) {
+	log := integrityInitialLog(t)
+	started := log.Entries[0].Record.(Started)
+	for _, sample := range []Batch{
+		{Root: log.Root, Epoch: 0, After: 1, Records: []Record{Activated{Epoch: 1}}},
+		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{started}},
+		{Root: log.Root, Epoch: 0, After: 2, Records: []Record{Activated{Epoch: 1}}},
+	} {
+		if err := sample.Validate(); !errors.Is(err, ErrInvalidLog) {
+			t.Errorf("admitted misplaced tree creation: %+v err=%v", sample, err)
+		}
+	}
+}

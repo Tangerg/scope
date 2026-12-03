@@ -38,13 +38,10 @@ func (t *treeState) apply(entry Entry) error {
 	if err := t.applyRecord(entry); err != nil {
 		return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
-	if t.epoch != entry.Epoch {
-		return ErrInvalidLog
-	}
 	if counted != nil {
 		counted.usage = usage
 	}
-	t.head = entry.LSN
+	t.head, t.epoch = entry.LSN, entry.Epoch
 	return nil
 }
 
@@ -75,7 +72,8 @@ func (t *treeState) applyRecord(entry Entry) error {
 	case Started:
 		return t.start(value, entry.LSN)
 	case Activated:
-		return t.activate(value)
+		// The admitted entry already carries the writer epoch.
+		return nil
 	case EffectSettled:
 		return t.settle(value)
 	case Exited:
@@ -104,14 +102,6 @@ func (t *treeState) admitDuringChildStart(record Record) error {
 	if settled, ok := record.(EffectSettled); !ok || settled.Outcome.Status() != SettlementStatusSucceeded {
 		return ErrInvalidLog
 	}
-	return nil
-}
-
-func (t *treeState) activate(activated Activated) error {
-	if activated.Epoch != t.epoch+1 {
-		return ErrEpochConflict
-	}
-	t.epoch = activated.Epoch
 	return nil
 }
 

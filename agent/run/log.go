@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"math"
 )
 
 var (
@@ -42,7 +41,9 @@ type Log struct {
 
 // Complete reports whether the log begins at the tree's Start rather than at a
 // Checkpoint, which history projections require.
-func (l Log) Complete() bool { return len(l.Entries) > 0 && l.Entries[0].LSN == 1 }
+func (l Log) Complete() bool {
+	return len(l.Entries) > 0 && l.Root.Valid() && l.Root.Depth() == 0 && l.Entries[0].startsTree(l.Root)
+}
 
 func (l Log) Head() LSN {
 	if len(l.Entries) == 0 {
@@ -68,10 +69,8 @@ func (l Log) rootStarted() (Started, error) {
 			return first, nil
 		}
 	case Checkpoint:
-		for _, process := range first.Processes {
-			if process.Started.Process == l.Root {
-				return process.Started, nil
-			}
+		if len(first.Processes) > 0 && first.Processes[0].Started.Process == l.Root {
+			return first.Processes[0].Started, nil
 		}
 	}
 	return Started{}, ErrInvalidLog
@@ -95,56 +94,28 @@ func (l Log) base() (*treeState, []Entry, error) {
 // positions, monotonic epochs, one root, and resolved record limits. A segment
 // begins either at the tree's Start or at a Checkpoint.
 func (l Log) validateEnvelope() error {
-	if !l.Root.Valid() || l.Root.Depth() != 0 || len(l.Entries) == 0 {
-		return ErrInvalidLog
-	}
-	limits, epoch, err := l.origin()
+	started, err := l.rootStarted()
 	if err != nil {
 		return err
 	}
-	first := l.Entries[0].LSN
+	first := l.Entries[0]
+	if _, isStart := first.Record.(Started); isStart && len(l.Entries) < 2 {
+		return ErrInvalidLog
+	}
+	epoch := first.Epoch
 	for index, entry := range l.Entries {
-		if entry.LSN != first+LSN(index) {
-			return ErrInvalidLog
-		}
 		if err := entry.ValidateFor(l.Root); err != nil {
 			return err
 		}
-		if err := limits.admitRecord(entry.Record); err != nil {
-			return err
-		}
-		if activation, ok := entry.Record.(Activated); ok {
-			if epoch == Epoch(math.MaxUint64) || activation.Epoch != epoch+1 {
-				return ErrInvalidLog
-			}
-			epoch = activation.Epoch
-		}
-		if entry.Epoch != epoch {
+		if entry.LSN != first.LSN+LSN(index) || !entry.followsEpoch(epoch) {
 			return ErrInvalidLog
 		}
+		if err := started.Limits.admitRecord(entry.Record); err != nil {
+			return err
+		}
+		epoch = entry.Epoch
 	}
 	return nil
-}
-
-func (l Log) origin() (TreeLimits, Epoch, error) {
-	started, err := l.rootStarted()
-	if err != nil {
-		return TreeLimits{}, 0, err
-	}
-	first := l.Entries[0]
-	if _, checkpoint := first.Record.(Checkpoint); checkpoint {
-		if first.Epoch == 0 {
-			return TreeLimits{}, 0, ErrInvalidLog
-		}
-		return started.Limits, first.Epoch, nil
-	}
-	if first.LSN != 1 || len(l.Entries) < 2 {
-		return TreeLimits{}, 0, ErrInvalidLog
-	}
-	if activation, ok := l.Entries[1].Record.(Activated); !ok || activation.Epoch != 1 {
-		return TreeLimits{}, 0, ErrInvalidLog
-	}
-	return started.Limits, 0, nil
 }
 
 func (l Log) Clone() (Log, error) {
