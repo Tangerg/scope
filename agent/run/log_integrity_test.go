@@ -347,12 +347,6 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 	if err := jsonv2.Unmarshal([]byte(`{"lsn":0,"epoch":1,"kind":"activated","body":{"epoch":1}}`), &entry); err == nil {
 		t.Fatal("decoded zero LSN")
 	}
-	if err := (*Entry)(nil).UnmarshalJSON(nil); err == nil {
-		t.Fatal("nil Entry receiver accepted JSON")
-	}
-	if err := (*Batch)(nil).UnmarshalJSON(nil); err == nil {
-		t.Fatal("nil Batch receiver accepted JSON")
-	}
 }
 
 type foreignIntegrityRecord struct{}

@@ -142,26 +142,6 @@ func TestMalformedJSONIsRejectedPerType(t *testing.T) {
 	}
 }
 
-func TestNilReceiversAreRejected(t *testing.T) {
-	cases := map[string]struct {
-		target json.Unmarshaler
-		want   error
-	}{
-		"options":           {target: (*speech.Options)(nil), want: speech.ErrInvalidOptions},
-		"request":           {target: (*speech.Request)(nil), want: speech.ErrInvalidRequest},
-		"output":            {target: (*speech.Output)(nil), want: speech.ErrInvalidResponse},
-		"response metadata": {target: (*speech.ResponseMetadata)(nil), want: speech.ErrInvalidResponse},
-		"response":          {target: (*speech.Response)(nil), want: speech.ErrInvalidResponse},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
-			}
-		})
-	}
-}
-
 func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 	options := speech.Options{Model: "keep"}
 	if err := jsonv2.Unmarshal([]byte(`{"model":" padded "}`), &options); !errors.Is(err, speech.ErrInvalidOptions) {

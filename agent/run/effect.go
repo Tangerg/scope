@@ -140,9 +140,6 @@ func (e Effect) MarshalJSON() ([]byte, error) {
 }
 
 func (e *Effect) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return ErrInvalidEffect
-	}
 	wire, err := jsonwire.Decode[effectWire](data)
 	if err != nil {
 		return err

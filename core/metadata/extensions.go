@@ -70,9 +70,6 @@ func (e Extensions) MarshalJSON() ([]byte, error) {
 }
 
 func (e *Extensions) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return ErrNilMap
-	}
 	var values Map
 	if err := jsonv2.Unmarshal(data, &values); err != nil {
 		return fmt.Errorf("metadata: decode extensions: %w", err)

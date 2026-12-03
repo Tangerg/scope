@@ -134,12 +134,4 @@ func TestLocationCodecsRejectInvalidEvidenceWithoutChangingTheirReceivers(t *tes
 			t.Fatalf("invalid evidence encoded: %+v, %v", location, err)
 		}
 	}
-	var span *document.ByteRange
-	if err := span.UnmarshalJSON([]byte(`{"start":0,"end":1}`)); !errors.Is(err, document.ErrInvalidDocument) {
-		t.Fatalf("nil byte range receiver: %v", err)
-	}
-	var chunk *document.Chunk
-	if err := chunk.UnmarshalJSON([]byte(`{"index":0,"total":1}`)); !errors.Is(err, document.ErrInvalidDocument) {
-		t.Fatalf("nil chunk receiver: %v", err)
-	}
 }

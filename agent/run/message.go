@@ -86,9 +86,6 @@ func (i Inbox) MarshalJSON() ([]byte, error) {
 }
 
 func (i *Inbox) UnmarshalJSON(data []byte) error {
-	if i == nil {
-		return ErrInvalidMessage
-	}
 	wire, err := jsonwire.Decode[[]json.RawMessage](data)
 	if err != nil {
 		return err

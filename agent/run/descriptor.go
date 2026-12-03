@@ -171,9 +171,6 @@ func (d Descriptor) MarshalJSON() ([]byte, error) {
 }
 
 func (d *Descriptor) UnmarshalJSON(data []byte) error {
-	if d == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidDescriptor)
-	}
 	wire, err := jsonwire.Decode[descriptorContractWire](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidDescriptor, err)

@@ -50,9 +50,6 @@ func (d Digest) MarshalText() ([]byte, error) {
 }
 
 func (d *Digest) UnmarshalText(text []byte) error {
-	if d == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidDigest)
-	}
 	value, err := ParseDigest(string(text))
 	if err != nil {
 		return err

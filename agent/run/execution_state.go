@@ -67,9 +67,6 @@ func (e ExecutionState) MarshalJSON() ([]byte, error) {
 }
 
 func (e *ExecutionState) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidExecutionState)
-	}
 	wire, err := jsonwire.Decode[executionStateWire](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidExecutionState, err)

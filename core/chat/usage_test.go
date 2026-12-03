@@ -111,8 +111,4 @@ func TestUsageUnmarshalIsAtomic(t *testing.T) {
 	if usage.InputTokens != 10 {
 		t.Fatalf("failed Unmarshal mutated usage: %+v", usage)
 	}
-	var nilUsage *chat.Usage
-	if err := nilUsage.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidUsage) {
-		t.Fatalf("nil UnmarshalJSON error = %v", err)
-	}
 }

@@ -167,9 +167,6 @@ func finalAssistantTextPrefix(messages []corechat.Message) bool {
 }
 
 func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return errors.New("moonshot: nil ChatRequestOptions")
-	}
 	raw := bytes.TrimSpace(data)
 	if len(raw) == 0 || raw[0] != '{' {
 		return errors.New("moonshot: request options must be an object")

@@ -153,9 +153,6 @@ func (l Limits) MarshalJSON() ([]byte, error) {
 }
 
 func (l *Limits) UnmarshalJSON(data []byte) error {
-	if l == nil {
-		return ErrInvalidSample
-	}
 	var wire limitsWire
 	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return err

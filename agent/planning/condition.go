@@ -38,9 +38,6 @@ func (c Condition) MarshalJSON() ([]byte, error) {
 }
 
 func (c *Condition) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidCondition)
-	}
 	wire, err := jsonwire.Decode[conditionWire](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidCondition, err)

@@ -141,9 +141,6 @@ func (m Metric) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Metric) UnmarshalJSON(data []byte) error {
-	if m == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidMetric)
-	}
 	var wire metricWire
 	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidMetric, err)

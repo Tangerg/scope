@@ -40,9 +40,6 @@ func (v Verdict) MarshalJSON() ([]byte, error) {
 }
 
 func (v *Verdict) UnmarshalJSON(data []byte) error {
-	if v == nil {
-		return fmt.Errorf("%w: verdict receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		Flagged *bool    `json:"flagged"`
 		Score   *float64 `json:"score"`

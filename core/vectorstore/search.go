@@ -124,9 +124,6 @@ func (s SearchOptions) MarshalJSON() ([]byte, error) {
 }
 
 func (s *SearchOptions) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: search options receiver is nil", ErrInvalidOptions)
-	}
 	var decoded searchOptionsWire
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode search options: %w", ErrInvalidOptions, err)
@@ -195,9 +192,6 @@ func (s SearchResult) MarshalJSON() ([]byte, error) {
 }
 
 func (s *SearchResult) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: search result receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		Document *document.Document `json:"document"`
 		Score    *Score             `json:"score"`

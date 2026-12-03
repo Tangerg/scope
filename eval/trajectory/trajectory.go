@@ -79,9 +79,6 @@ func (t Trajectory) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Trajectory) UnmarshalJSON(data []byte) error {
-	if t == nil {
-		return ErrInvalidTrajectory
-	}
 	var config Config
 	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidTrajectory, err)

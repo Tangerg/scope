@@ -48,9 +48,6 @@ func (c Content) MarshalJSON() ([]byte, error) {
 }
 
 func (c *Content) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidContent)
-	}
 	var wire contentWire[*string]
 	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidContent, err)

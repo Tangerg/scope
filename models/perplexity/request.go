@@ -38,9 +38,6 @@ type RequestOptions struct {
 }
 
 func (r *RequestOptions) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return errors.New("perplexity: nil RequestOptions")
-	}
 	type wire RequestOptions
 	var value wire
 	if err := jsonv2.Unmarshal(data, &value, jsonv2.RejectUnknownMembers(true)); err != nil {

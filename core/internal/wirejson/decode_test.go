@@ -37,7 +37,4 @@ func TestDecodeReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
 	if err := Decode(input, &value, invalid, "record", validate); err != nil || value != (record{ID: "new"}) {
 		t.Errorf("decode %s = %+v, %v; want replacement without omitted fields", input, value, err)
 	}
-	if err := Decode(input, (*record)(nil), invalid, "record", validate); !errors.Is(err, invalid) {
-		t.Errorf("nil destination: %v; want %v", err, invalid)
-	}
 }

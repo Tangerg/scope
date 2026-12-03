@@ -70,9 +70,6 @@ func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
 }
 
 func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return errors.New("xiaomi: nil ChatRequestOptions")
-	}
 	type wireOptions ChatRequestOptions
 	var decoded wireOptions
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {

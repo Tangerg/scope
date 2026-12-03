@@ -47,9 +47,6 @@ func (c Chunk) MarshalJSON() ([]byte, error) {
 }
 
 func (c *Chunk) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return fmt.Errorf("%w: nil chunk receiver", ErrInvalidDocument)
-	}
 	var decoded struct {
 		Parent string `json:"parent,omitempty"`
 		Index  *int   `json:"index"`
@@ -95,9 +92,6 @@ func (b ByteRange) MarshalJSON() ([]byte, error) {
 }
 
 func (b *ByteRange) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return fmt.Errorf("%w: nil byte range receiver", ErrInvalidDocument)
-	}
 	var decoded struct {
 		Start *int64 `json:"start"`
 		End   *int64 `json:"end"`

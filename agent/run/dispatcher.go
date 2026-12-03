@@ -35,9 +35,6 @@ func (e EffectPolicy) equal(other EffectPolicy) bool {
 }
 
 func (e *EffectPolicy) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return ErrInvalidEffect
-	}
 	type wire EffectPolicy
 	value, err := jsonwire.Decode[wire](data)
 	if err != nil {

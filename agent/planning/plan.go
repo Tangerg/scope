@@ -34,9 +34,6 @@ func (p PlannedAction) MarshalJSON() ([]byte, error) {
 }
 
 func (p *PlannedAction) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return fmt.Errorf("%w: nil PlannedAction receiver", ErrInvalidPlan)
-	}
 	name, err := jsonwire.Decode[string](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode PlannedAction: %w", ErrInvalidPlan, err)
@@ -77,9 +74,6 @@ func (p Plan) MarshalJSON() ([]byte, error) {
 }
 
 func (p *Plan) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidPlan)
-	}
 	wire, err := jsonwire.Decode[planWire](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidPlan, err)

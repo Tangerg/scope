@@ -176,9 +176,6 @@ func (m Map) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Map) UnmarshalJSON(data []byte) error {
-	if m == nil {
-		return errors.New("metadata: map receiver is nil")
-	}
 
 	var decoded map[string]json.RawMessage
 	if err := jsonv2.Unmarshal(data, &decoded); err != nil {

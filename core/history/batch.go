@@ -126,9 +126,6 @@ func (b Batch) MarshalJSON() ([]byte, error) {
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return ErrInvalidBatch
-	}
 	var wire batchWire[[]chat.Message]
 	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode batch: %w", ErrInvalidBatch, err)

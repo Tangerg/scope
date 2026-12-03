@@ -159,33 +159,6 @@ func TestSearchResponseJSONReplacesResultsOnlyAfterAdmission(t *testing.T) {
 	}
 }
 
-func TestNilJSONReceiversAreRejected(t *testing.T) {
-	var indexRequest *vectorstore.Batch
-	if err := indexRequest.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidRequest) {
-		t.Fatalf("Batch.UnmarshalJSON error = %v", err)
-	}
-	var options *vectorstore.SearchOptions
-	if err := options.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidOptions) {
-		t.Fatalf("SearchOptions.UnmarshalJSON error = %v", err)
-	}
-	var request *vectorstore.Query
-	if err := request.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidRequest) {
-		t.Fatalf("Query.UnmarshalJSON error = %v", err)
-	}
-	var result *vectorstore.SearchResult
-	if err := result.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidResponse) {
-		t.Fatalf("SearchResult.UnmarshalJSON error = %v", err)
-	}
-	var response *vectorstore.SearchResponse
-	if err := response.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, vectorstore.ErrInvalidResponse) {
-		t.Fatalf("SearchResponse.UnmarshalJSON error = %v", err)
-	}
-	var score *vectorstore.Score
-	if err := score.UnmarshalJSON([]byte(`0`)); !errors.Is(err, vectorstore.ErrInvalidScore) {
-		t.Fatalf("Score.UnmarshalJSON error = %v", err)
-	}
-}
-
 func roundTripJSON(t *testing.T, source, target any) {
 	t.Helper()
 	data, err := jsonv2.Marshal(source)

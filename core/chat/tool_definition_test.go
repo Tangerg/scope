@@ -141,10 +141,3 @@ func TestToolDefinitionUnmarshalIsAtomic(t *testing.T) {
 		t.Fatalf("failed Unmarshal mutated receiver: %+v", got)
 	}
 }
-
-func TestToolDefinitionNilUnmarshalReceiver(t *testing.T) {
-	var definition *toolcontract.Definition
-	if err := definition.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, toolcontract.ErrInvalidDefinition) {
-		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalidToolDefinition", err)
-	}
-}

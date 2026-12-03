@@ -77,9 +77,6 @@ func (e Execution[O]) MarshalJSON() ([]byte, error) {
 }
 
 func (e *Execution[O]) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidExecution)
-	}
 	var decoded struct {
 		Status   ExecutionStatus `json:"status"`
 		Output   json.RawMessage `json:"output,omitzero"`

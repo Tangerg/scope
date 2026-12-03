@@ -55,9 +55,6 @@ type RequestOptions struct {
 }
 
 func (r *RequestOptions) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return errors.New("deepseek: nil RequestOptions")
-	}
 	var fields map[string]json.RawMessage
 	if err := jsonv2.Unmarshal(data, &fields); err != nil {
 		return err

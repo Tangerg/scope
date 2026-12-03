@@ -80,10 +80,6 @@ func TestStatusToolMismatchAndMissingEvidenceDoNotProduceFalsePasses(t *testing.
 	if _, err := jsonv2.Marshal(trajectory.Trajectory{}); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
 		t.Fatal("zero trajectory serialized", err)
 	}
-	var missing *trajectory.Trajectory
-	if err := missing.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
-		t.Fatal("nil receiver admitted", err)
-	}
 	if _, err := (trajectory.Trajectory{}).TreeUsage(); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
 		t.Fatal("missing log proved usage", err)
 	}

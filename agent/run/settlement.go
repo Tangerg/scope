@@ -113,9 +113,6 @@ func (s Settlement) MarshalJSON() ([]byte, error) {
 }
 
 func (s *Settlement) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidSettlement)
-	}
 	wire, err := jsonwire.Decode[settlementWire](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidSettlement, err)

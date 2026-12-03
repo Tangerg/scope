@@ -109,13 +109,6 @@ func TestPartUnmarshalRejectsUnknownKindWithoutMutatingReceiver(t *testing.T) {
 	}
 }
 
-func TestPartNilUnmarshalReceiver(t *testing.T) {
-	var part *chat.Part
-	if err := part.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidPart) {
-		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalidPart", err)
-	}
-}
-
 func TestPartKindValid(t *testing.T) {
 	for _, kind := range []chat.PartKind{chat.PartText, chat.PartMedia, chat.PartReasoning, chat.PartToolCall, chat.PartToolResult, chat.PartRefusal} {
 		if !kind.Valid() {

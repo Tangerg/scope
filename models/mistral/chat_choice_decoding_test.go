@@ -38,10 +38,3 @@ func TestStreamChoiceDecodingIsAtomic(t *testing.T) {
 		}
 	}
 }
-
-func TestStreamChoiceRejectsNilReceiver(t *testing.T) {
-	var choice *chatCompletionStreamChoice
-	if err := choice.UnmarshalJSON([]byte(`{"index":0}`)); !errors.Is(err, corechat.ErrInvalidResponse) {
-		t.Fatalf("nil receiver error=%v", err)
-	}
-}

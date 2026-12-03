@@ -129,9 +129,6 @@ func TestOutputFormatCloneAndAtomicUnmarshal(t *testing.T) {
 	if nilFormat.Clone() != nil {
 		t.Fatal("nil OutputFormat.Clone must return nil")
 	}
-	if err := nilFormat.UnmarshalJSON([]byte(`{"type":"text"}`)); !errors.Is(err, chat.ErrInvalidOutputFormat) {
-		t.Fatalf("nil receiver = %v, want ErrInvalidOutputFormat", err)
-	}
 }
 
 func TestEmptyOutputSchemaRoundTrip(t *testing.T) {

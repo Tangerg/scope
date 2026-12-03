@@ -195,13 +195,6 @@ func TestMessageUnmarshalRejectsUnknownRoleWithoutMutatingReceiver(t *testing.T)
 	}
 }
 
-func TestMessageNilUnmarshalReceiver(t *testing.T) {
-	var message *chat.Message
-	if err := message.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidMessage) {
-		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalidMessage", err)
-	}
-}
-
 func TestRoleValid(t *testing.T) {
 	for _, role := range []chat.Role{chat.RoleSystem, chat.RoleUser, chat.RoleAssistant, chat.RoleTool} {
 		if !role.Valid() {

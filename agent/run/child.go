@@ -56,9 +56,6 @@ func (c ChildSpec) Equal(other ChildSpec) bool {
 }
 
 func (c *ChildSpec) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return ErrInvalidChildStart
-	}
 	type wire ChildSpec
 	value, err := jsonwire.Decode[wire](data)
 	if err != nil {

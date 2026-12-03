@@ -64,9 +64,6 @@ func (s Status) MarshalText() ([]byte, error) {
 }
 
 func (s *Status) UnmarshalText(text []byte) error {
-	if s == nil {
-		return ErrInvalidStatus
-	}
 	value, err := parseStatus(string(text))
 	if err != nil {
 		return err

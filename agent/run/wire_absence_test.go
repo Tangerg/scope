@@ -31,27 +31,3 @@ func TestAbsentFactsCannotBeEncodedAsDurableEvidence(t *testing.T) {
 		})
 	}
 }
-
-func TestWireDecodersRejectMissingReceivers(t *testing.T) {
-	for _, receiver := range []interface{ UnmarshalJSON([]byte) error }{
-		(*run.Payload)(nil), (*run.ExecutionState)(nil),
-		(*run.Effect)(nil), (*run.Settlement)(nil), (*run.Transition)(nil), (*run.Failure)(nil),
-		(*run.Descriptor)(nil), (*run.ProgramRef)(nil), (*run.Termination)(nil), (*run.Batch)(nil), (*run.Entry)(nil), (*run.Inbox)(nil),
-		(*run.Quota)(nil), (*run.ChildSpec)(nil), (*run.EffectID)(nil), (*run.EffectPolicy)(nil), (*run.CapabilitySet)(nil), (*run.Usage)(nil), (*run.Budget)(nil), (*run.TreeLimits)(nil),
-	} {
-		t.Run(fmt.Sprintf("%T", receiver), func(t *testing.T) {
-			if err := receiver.UnmarshalJSON([]byte(`{}`)); err == nil {
-				t.Fatal("missing receiver accepted a wire document")
-			}
-		})
-	}
-	for _, receiver := range []encoding.TextUnmarshaler{
-		(*run.ProcessID)(nil), (*run.SignalID)(nil), (*run.WaitKey)(nil), (*run.ChildKey)(nil), (*run.Digest)(nil), (*run.Capability)(nil), (*run.Status)(nil),
-	} {
-		t.Run(fmt.Sprintf("%T", receiver), func(t *testing.T) {
-			if err := receiver.UnmarshalText([]byte("candidate")); err == nil {
-				t.Fatal("missing receiver accepted a text identity")
-			}
-		})
-	}
-}

@@ -57,9 +57,6 @@ func (c ChatRequestOptions) Validate() error {
 }
 
 func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return errors.New("mistral: nil ChatRequestOptions")
-	}
 	var reserved struct {
 		ResponseFormat    json.RawMessage `json:"response_format"`
 		ToolChoice        json.RawMessage `json:"tool_choice"`

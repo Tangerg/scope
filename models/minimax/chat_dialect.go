@@ -173,9 +173,6 @@ func (c ChatRequestOptions) validateFor(model string) error {
 }
 
 func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return errors.New("minimax: nil ChatRequestOptions")
-	}
 	raw := bytes.TrimSpace(data)
 	if len(raw) == 0 || raw[0] != '{' {
 		return errors.New("minimax: request options must be an object")

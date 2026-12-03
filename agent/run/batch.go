@@ -137,9 +137,6 @@ func (b Batch) MarshalJSON() ([]byte, error) {
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return ErrInvalidLog
-	}
 	wire, err := jsonwire.Decode[batchWire](data)
 	if err != nil {
 		return err

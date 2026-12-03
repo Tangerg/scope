@@ -52,9 +52,6 @@ func (p ProgramRef) MarshalJSON() ([]byte, error) {
 }
 
 func (p *ProgramRef) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return ErrInvalidProgramRef
-	}
 	wire, err := jsonwire.Decode[programIdentityWire](data)
 	if err != nil {
 		return err

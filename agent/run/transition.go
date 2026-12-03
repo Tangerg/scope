@@ -130,9 +130,6 @@ func (t Transition) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Transition) UnmarshalJSON(data []byte) error {
-	if t == nil {
-		return ErrInvalidTransition
-	}
 	wire, err := jsonwire.Decode[transitionWire](data)
 	if err != nil {
 		return err

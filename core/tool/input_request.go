@@ -70,9 +70,6 @@ func (i InputRequest) MarshalJSON() ([]byte, error) {
 }
 
 func (i *InputRequest) UnmarshalJSON(data []byte) error {
-	if i == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidInputRequest)
-	}
 	var wire inputRequestWire
 	err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true))
 	if err != nil {

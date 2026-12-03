@@ -244,9 +244,6 @@ type chatCompletionStreamChoice struct {
 }
 
 func (c *chatCompletionStreamChoice) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return fmt.Errorf("%w: stream choice receiver is nil", corechat.ErrInvalidResponse)
-	}
 	var decoded struct {
 		Index        *int                  `json:"index"`
 		Delta        chatCompletionMessage `json:"delta"`

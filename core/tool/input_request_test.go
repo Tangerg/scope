@@ -94,9 +94,6 @@ func TestInputRequestAdmissionRejectsInvalidWireWithoutReplacingValue(t *testing
 	if _, err := zero.Continuation([]byte(`true`)); !errors.Is(err, tool.ErrInvalidInputRequest) {
 		t.Fatal(err)
 	}
-	if err := (*tool.InputRequest)(nil).UnmarshalJSON([]byte(`{}`)); !errors.Is(err, tool.ErrInvalidInputRequest) {
-		t.Fatal(err)
-	}
 	schema, err := jsonschema.Parse([]byte(`true`))
 	if err != nil {
 		t.Fatal(err)

@@ -229,13 +229,6 @@ func TestRequestUnmarshalIsAtomic(t *testing.T) {
 	}
 }
 
-func TestRequestNilUnmarshalReceiver(t *testing.T) {
-	var request *chat.Request
-	if err := request.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidRequest) {
-		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalidRequest", err)
-	}
-}
-
 func TestRequestRequiresLeadingSystemPrefix(t *testing.T) {
 	request := &chat.Request{Messages: []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("hello")),

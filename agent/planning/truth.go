@@ -40,9 +40,6 @@ func (t Truth) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Truth) UnmarshalJSON(data []byte) error {
-	if t == nil {
-		return fmt.Errorf("%w: nil Truth receiver", ErrInvalidCondition)
-	}
 	encoded, err := jsonwire.Decode[string](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode Truth: %w", ErrInvalidCondition, err)

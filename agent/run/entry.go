@@ -64,9 +64,6 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 }
 
 func (e *Entry) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return ErrInvalidLog
-	}
 	wire, err := jsonwire.Decode[entryWire](data)
 	if err != nil {
 		return err

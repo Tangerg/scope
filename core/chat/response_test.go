@@ -139,10 +139,6 @@ func TestResultUnmarshalIsAtomic(t *testing.T) {
 	if output.Text() != "keep" {
 		t.Fatalf("failed Unmarshal mutated output: %+v", output)
 	}
-	var nilResult *chat.Output
-	if err := nilResult.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidResponse) {
-		t.Fatalf("nil UnmarshalJSON error = %v", err)
-	}
 }
 
 func TestResponseCloneOwnsNestedProtocolValues(t *testing.T) {
@@ -252,10 +248,6 @@ func TestResponseUnmarshalIsAtomic(t *testing.T) {
 	}
 	if response.Metadata.ID != "keep" {
 		t.Fatalf("failed Unmarshal mutated response: %+v", response)
-	}
-	var nilResponse *chat.Response
-	if err := nilResponse.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidResponse) {
-		t.Fatalf("nil UnmarshalJSON error = %v", err)
 	}
 }
 

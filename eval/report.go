@@ -205,9 +205,6 @@ func (r Report) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidReport)
-	}
 	type wireReport Report
 	var decoded wireReport
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {

@@ -130,9 +130,6 @@ func (p ProcessID) MarshalText() ([]byte, error) {
 }
 
 func (p *ProcessID) UnmarshalText(data []byte) error {
-	if p == nil {
-		return ErrInvalidIdentity
-	}
 	value, err := ParseProcessID(string(data))
 	if err == nil {
 		*p = value
@@ -150,9 +147,6 @@ func ParseSignalID(value string) (SignalID, error) {
 }
 
 func (s *SignalID) UnmarshalText(data []byte) error {
-	if s == nil {
-		return ErrInvalidIdentity
-	}
 	value, err := ParseSignalID(string(data))
 	if err == nil {
 		*s = value
@@ -168,9 +162,6 @@ func ParseWaitKey(value string) (WaitKey, error) {
 }
 
 func (w *WaitKey) UnmarshalText(data []byte) error {
-	if w == nil {
-		return ErrInvalidIdentity
-	}
 	value, err := ParseWaitKey(string(data))
 	if err == nil {
 		*w = value
@@ -202,9 +193,6 @@ func DeriveChildKey(namespace string, parts ...string) (ChildKey, error) {
 const childKeyPartSeparator = ':'
 
 func (c *ChildKey) UnmarshalText(data []byte) error {
-	if c == nil {
-		return ErrInvalidIdentity
-	}
 	value, err := ParseChildKey(string(data))
 	if err == nil {
 		*c = value
@@ -287,9 +275,6 @@ func (e EffectID) MarshalJSON() ([]byte, error) {
 }
 
 func (e *EffectID) UnmarshalJSON(data []byte) error {
-	if e == nil {
-		return ErrInvalidIdentity
-	}
 	value, err := jsonwire.Decode[effectIDWire](data)
 	if err != nil {
 		return err

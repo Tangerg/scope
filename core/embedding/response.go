@@ -76,9 +76,6 @@ func (u Usage) MarshalJSON() ([]byte, error) {
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	if u == nil {
-		return fmt.Errorf("%w: usage receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		InputTokens *int64 `json:"input_tokens"`
 	}

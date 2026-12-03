@@ -45,9 +45,6 @@ func (q Quota) MarshalJSON() ([]byte, error) {
 }
 
 func (q *Quota) UnmarshalJSON(data []byte) error {
-	if q == nil {
-		return errors.New("run: nil quota receiver")
-	}
 	wire, err := jsonwire.Decode[struct {
 		Maximum json.RawMessage `json:"maximum"`
 	}](data)

@@ -223,9 +223,6 @@ func (s Schema) MarshalJSON() ([]byte, error) {
 }
 
 func (s *Schema) UnmarshalJSON(raw []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalid)
-	}
 	parsed, err := Parse(raw)
 	if err != nil {
 		return err

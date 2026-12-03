@@ -135,11 +135,7 @@ func TestZeroSchemaIsUnusable(t *testing.T) {
 	}
 }
 
-func TestUnmarshalJSONRejectsNilReceiverAndInvalidDocuments(t *testing.T) {
-	if err := (*jsonschema.Schema)(nil).UnmarshalJSON([]byte(`{}`)); !errors.Is(err, jsonschema.ErrInvalid) {
-		t.Fatalf("nil receiver error = %v, want ErrInvalid", err)
-	}
-
+func TestUnmarshalJSONRejectsInvalidDocuments(t *testing.T) {
 	kept := personSchema(t)
 	if err := kept.UnmarshalJSON([]byte(`{"type":"not-a-type"}`)); !errors.Is(err, jsonschema.ErrInvalid) {
 		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalid", err)

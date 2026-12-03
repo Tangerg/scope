@@ -98,10 +98,6 @@ func TestAbsentMeasurementsStayAbsent(t *testing.T) {
 }
 
 func TestReportDecodeIsValidatedBeforeAssignment(t *testing.T) {
-	if err := (*eval.Report)(nil).UnmarshalJSON([]byte(`{}`)); !errors.Is(err, eval.ErrInvalidReport) {
-		t.Fatalf("nil receiver error = %v", err)
-	}
-
 	kept := eval.Report{Metric: accuracyMetric(t), Feedback: "kept"}
 	if err := kept.UnmarshalJSON([]byte(`{`)); !errors.Is(err, eval.ErrInvalidReport) {
 		t.Fatalf("malformed decode error = %v", err)

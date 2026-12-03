@@ -31,9 +31,6 @@ type Usage struct {
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	if u == nil {
-		return errors.New("run: nil usage receiver")
-	}
 	type wire Usage
 	value, err := jsonwire.Decode[wire](data)
 	if err != nil {
@@ -88,9 +85,6 @@ type Budget struct {
 }
 
 func (b *Budget) UnmarshalJSON(data []byte) error {
-	if b == nil {
-		return errors.New("run: nil budget receiver")
-	}
 	type wire Budget
 	value, err := jsonwire.Decode[wire](data)
 	if err != nil {
@@ -163,9 +157,6 @@ type TreeLimits struct {
 }
 
 func (t *TreeLimits) UnmarshalJSON(data []byte) error {
-	if t == nil {
-		return errors.New("run: nil tree limits receiver")
-	}
 	type wire TreeLimits
 	value, err := jsonwire.Decode[wire](data)
 	if err != nil {

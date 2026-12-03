@@ -40,9 +40,6 @@ func (c Capability) MarshalText() ([]byte, error) {
 func (Capability) JSONSchemaModel() any { return "" }
 
 func (c *Capability) UnmarshalText(text []byte) error {
-	if c == nil {
-		return ErrInvalidCapability
-	}
 	value, err := ParseCapability(string(text))
 	if err != nil {
 		return err
@@ -101,9 +98,6 @@ func (CapabilitySet) JSONSchemaModel() any { return []Capability{} }
 // UnmarshalJSON rejects duplicate grants and null; ordering is normalized.
 // Construction accepts duplicates because its arguments describe a set.
 func (c *CapabilitySet) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return ErrInvalidCapability
-	}
 	values, err := jsonwire.Decode[[]Capability](data)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCapability, err)

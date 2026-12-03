@@ -239,13 +239,6 @@ func TestOptionsUnmarshalIsAtomic(t *testing.T) {
 	}
 }
 
-func TestOptionsNilUnmarshalReceiver(t *testing.T) {
-	var options *chat.Options
-	if err := options.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, chat.ErrInvalidOptions) {
-		t.Fatalf("UnmarshalJSON error = %v, want ErrInvalidOptions", err)
-	}
-}
-
 func TestToolChoiceValidateAndClone(t *testing.T) {
 	valid := []chat.ToolChoice{
 		{Mode: chat.ToolChoiceAuto},

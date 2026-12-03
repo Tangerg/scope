@@ -49,10 +49,6 @@ func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {
 	if _, err := jsonv2.Marshal(history.Batch{}); !errors.Is(err, history.ErrInvalidBatch) {
 		t.Fatal(err)
 	}
-	var absent *history.Batch
-	if err := absent.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, history.ErrInvalidBatch) {
-		t.Fatal(err)
-	}
 }
 
 func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {

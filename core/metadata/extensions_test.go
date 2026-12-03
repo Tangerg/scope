@@ -45,9 +45,6 @@ func TestExtensionsJSONRejectsInvalidKeys(t *testing.T) {
 	if err := jsonv2.Unmarshal([]byte(`{"provider/value":`), &extensions); err == nil {
 		t.Fatal("UnmarshalJSON accepted invalid JSON")
 	}
-	if err := (*metadata.Extensions)(nil).UnmarshalJSON([]byte(`{}`)); !errors.Is(err, metadata.ErrNilMap) {
-		t.Fatalf("nil UnmarshalJSON error = %v", err)
-	}
 }
 
 func TestExtensionsMergeEqualityAndJSON(t *testing.T) {

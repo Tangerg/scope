@@ -50,9 +50,6 @@ func (o Output) MarshalJSON() ([]byte, error) {
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
-	if o == nil {
-		return fmt.Errorf("%w: output receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		Text     *string      `json:"text"`
 		Metadata metadata.Map `json:"metadata,omitzero"`

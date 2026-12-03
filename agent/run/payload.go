@@ -93,9 +93,6 @@ func (p Payload) MarshalJSON() ([]byte, error) {
 }
 
 func (p *Payload) UnmarshalJSON(data []byte) error {
-	if p == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidPayload)
-	}
 	value, err := ParsePayload(data)
 	if err != nil {
 		return err

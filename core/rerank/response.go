@@ -34,9 +34,6 @@ func (s Score) MarshalJSON() ([]byte, error) {
 }
 
 func (s *Score) UnmarshalJSON(data []byte) error {
-	if s == nil {
-		return fmt.Errorf("%w: score receiver is nil", ErrInvalidResponse)
-	}
 	var decoded *wireScore
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode score: %w", ErrInvalidResponse, err)
@@ -88,9 +85,6 @@ func (r Result) MarshalJSON() ([]byte, error) {
 }
 
 func (r *Result) UnmarshalJSON(data []byte) error {
-	if r == nil {
-		return fmt.Errorf("%w: result receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		Index *int   `json:"index"`
 		Score *Score `json:"score"`
@@ -130,9 +124,6 @@ func (u Usage) MarshalJSON() ([]byte, error) {
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	if u == nil {
-		return fmt.Errorf("%w: usage receiver is nil", ErrInvalidResponse)
-	}
 	var decoded struct {
 		InputTokens *int64 `json:"input_tokens"`
 	}

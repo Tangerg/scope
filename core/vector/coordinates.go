@@ -46,9 +46,6 @@ func (c Coordinates[T]) MarshalJSON() ([]byte, error) {
 }
 
 func (c *Coordinates[T]) UnmarshalJSON(data []byte) error {
-	if c == nil {
-		return fmt.Errorf("%w: nil receiver", ErrInvalidCoordinates)
-	}
 	// JSON supplies one complete value. Parsing it at T's width rejects null
 	// and rounds float32 coordinates directly to their destination precision.
 	bits := reflect.TypeFor[T]().Bits()

@@ -123,11 +123,6 @@ func TestToolOutputJSONOwnsValidation(t *testing.T) {
 	if text, ok := decoded.Text(); !ok || text != `{"ok":true}` {
 		t.Fatalf("failed Unmarshal mutated receiver: Text = %q, %v", text, ok)
 	}
-
-	var nilOutput *toolcontract.Output
-	if err := nilOutput.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, toolcontract.ErrInvalidOutput) {
-		t.Fatalf("nil receiver error = %v, want ErrInvalidToolOutput", err)
-	}
 }
 
 func TestToolOutputPreservesEmptyJSONValues(t *testing.T) {

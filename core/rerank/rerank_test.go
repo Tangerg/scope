@@ -247,10 +247,6 @@ func TestOptionsAndRequestJSONBoundaries(t *testing.T) {
 	if err := decodedOptions.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidOptions) {
 		t.Fatalf("malformed options error = %v", err)
 	}
-	var nilOptions *rerank.Options
-	if err := nilOptions.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidOptions) {
-		t.Fatalf("nil options receiver error = %v", err)
-	}
 
 	request, requestErr := rerank.NewRequest("query", []string{"document"})
 	if requestErr != nil {
@@ -267,10 +263,6 @@ func TestOptionsAndRequestJSONBoundaries(t *testing.T) {
 	}
 	if err := request.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidRequest) {
 		t.Fatalf("malformed request error = %v", err)
-	}
-	var nilRequest *rerank.Request
-	if err := nilRequest.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidRequest) {
-		t.Fatalf("nil request receiver error = %v", err)
 	}
 }
 
@@ -292,10 +284,6 @@ func TestResponseValueJSONBoundaries(t *testing.T) {
 	}
 	if err := decodedScore.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("malformed score error = %v", err)
-	}
-	var nilScore *rerank.Score
-	if err := nilScore.UnmarshalJSON([]byte(`0.5`)); !errors.Is(err, rerank.ErrInvalidResponse) {
-		t.Fatalf("nil score receiver error = %v", err)
 	}
 
 	result, resultErr := rerank.NewResult(1, score)
@@ -323,9 +311,6 @@ func TestResponseValueJSONBoundaries(t *testing.T) {
 	if err := decodedResult.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("malformed result error = %v", err)
 	}
-	if err := nilResult.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidResponse) {
-		t.Fatalf("nil result receiver error = %v", err)
-	}
 }
 
 func TestResponseMetadataJSONBoundaries(t *testing.T) {
@@ -344,10 +329,6 @@ func TestResponseMetadataJSONBoundaries(t *testing.T) {
 	if err := decodedUsage.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("malformed usage error = %v", err)
 	}
-	var nilUsage *rerank.Usage
-	if err := nilUsage.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidResponse) {
-		t.Fatalf("nil usage receiver error = %v", err)
-	}
 
 	responseMetadata := rerank.ResponseMetadata{Model: "model", Usage: &usage}
 	data, marshalErr = jsonv2.Marshal(responseMetadata)
@@ -364,13 +345,9 @@ func TestResponseMetadataJSONBoundaries(t *testing.T) {
 	if err := decodedMetadata.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("malformed metadata error = %v", err)
 	}
-	var nilMetadata *rerank.ResponseMetadata
-	if err := nilMetadata.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidResponse) {
-		t.Fatalf("nil metadata receiver error = %v", err)
-	}
 }
 
-func TestResponseJSONRejectsInvalidReceiversAndValues(t *testing.T) {
+func TestResponseJSONRejectsInvalidValues(t *testing.T) {
 	response := rerank.Response{Results: []*rerank.Result{{Index: 0, Score: 1}}}
 	data, err := jsonv2.Marshal(response)
 	if err != nil {
@@ -391,10 +368,6 @@ func TestResponseJSONRejectsInvalidReceiversAndValues(t *testing.T) {
 	}
 	if err := decoded.UnmarshalJSON([]byte(`{`)); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("malformed response error = %v", err)
-	}
-	var nilResponse *rerank.Response
-	if err := nilResponse.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, rerank.ErrInvalidResponse) {
-		t.Fatalf("nil response receiver error = %v", err)
 	}
 	if err := (&rerank.Response{Results: []*rerank.Result{nil}}).Validate(); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("nil result response error = %v", err)

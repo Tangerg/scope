@@ -162,28 +162,6 @@ func TestMalformedJSONIsRejectedPerType(t *testing.T) {
 	}
 }
 
-func TestNilReceiversAreRejected(t *testing.T) {
-	cases := map[string]struct {
-		target json.Unmarshaler
-		want   error
-	}{
-		"options":           {target: (*moderation.Options)(nil), want: moderation.ErrInvalidOptions},
-		"request":           {target: (*moderation.Request)(nil), want: moderation.ErrInvalidRequest},
-		"verdict":           {target: (*moderation.Verdict)(nil), want: moderation.ErrInvalidResponse},
-		"categories":        {target: (*moderation.Categories)(nil), want: moderation.ErrInvalidResponse},
-		"output":            {target: (*moderation.Output)(nil), want: moderation.ErrInvalidResponse},
-		"response metadata": {target: (*moderation.ResponseMetadata)(nil), want: moderation.ErrInvalidResponse},
-		"response":          {target: (*moderation.Response)(nil), want: moderation.ErrInvalidResponse},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
-			}
-		})
-	}
-}
-
 func TestVerdictRejectsNonFiniteScores(t *testing.T) {
 	for name, score := range map[string]float64{
 		"nan":               math.NaN(),

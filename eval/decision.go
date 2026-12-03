@@ -64,9 +64,6 @@ func (d Decision) MarshalJSON() ([]byte, error) {
 }
 
 func (d *Decision) UnmarshalJSON(data []byte) error {
-	if d == nil {
-		return fmt.Errorf("%w: nil decision receiver", ErrInvalidReport)
-	}
 	type wireDecision Decision
 	var decoded wireDecision
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {

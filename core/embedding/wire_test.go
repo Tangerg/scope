@@ -123,27 +123,6 @@ func TestMalformedJSONIsRejectedPerType(t *testing.T) {
 	}
 }
 
-func TestNilReceiversAreRejected(t *testing.T) {
-	cases := map[string]struct {
-		target json.Unmarshaler
-		want   error
-	}{
-		"options":           {target: (*embedding.Options)(nil), want: embedding.ErrInvalidOptions},
-		"request":           {target: (*embedding.Request)(nil), want: embedding.ErrInvalidRequest},
-		"output":            {target: (*embedding.Output)(nil), want: embedding.ErrInvalidResponse},
-		"usage":             {target: (*embedding.Usage)(nil), want: embedding.ErrInvalidResponse},
-		"response metadata": {target: (*embedding.ResponseMetadata)(nil), want: embedding.ErrInvalidResponse},
-		"response":          {target: (*embedding.Response)(nil), want: embedding.ErrInvalidResponse},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
-			}
-		})
-	}
-}
-
 func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 	options := embedding.Options{Model: "keep"}
 	if err := jsonv2.Unmarshal([]byte(`{"dimensions":0}`), &options); !errors.Is(err, embedding.ErrInvalidOptions) {

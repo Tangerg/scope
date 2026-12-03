@@ -112,11 +112,6 @@ func TestDocumentJSONRejectsInvalidValuesTransactionally(t *testing.T) {
 	if !reflect.DeepEqual(decoded, original) {
 		t.Fatalf("failed Unmarshal mutated receiver: got %#v, want %#v", decoded, original)
 	}
-
-	var nilDocument *document.Document
-	if err := nilDocument.UnmarshalJSON([]byte(`{"text":"value"}`)); !errors.Is(err, document.ErrInvalidDocument) {
-		t.Fatalf("nil receiver error = %v, want ErrInvalidDocument", err)
-	}
 }
 
 func TestDocumentRejectsInvalidUTF8Identity(t *testing.T) {

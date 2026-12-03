@@ -3,7 +3,6 @@ package content_test
 import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -67,10 +66,6 @@ func TestContentRejectsInvalidOrNoncanonicalWireWithoutMutation(t *testing.T) {
 		if !bytes.Equal(value.Bytes(), []byte("retained")) {
 			t.Fatalf("invalid content %s changed receiver", wire)
 		}
-	}
-	var absent *content.Content
-	if err := absent.UnmarshalJSON([]byte(`{}`)); !errors.Is(err, content.ErrInvalidContent) {
-		t.Fatalf("nil Content receiver = %v", err)
 	}
 }
 

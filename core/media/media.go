@@ -319,9 +319,6 @@ func (m Media) MarshalJSON() ([]byte, error) {
 }
 
 func (m *Media) UnmarshalJSON(data []byte) error {
-	if m == nil {
-		return ErrNilMedia
-	}
 	var decoded wireMedia
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("media: decode: %w", err)
