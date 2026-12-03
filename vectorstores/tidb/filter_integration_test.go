@@ -724,7 +724,7 @@ func TestLiveFilteredDeletionRejectsConcurrentMetadataChanges(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return &deletionBarrierConn{Conn: connection, table: f.table, beforeDelete: func() error {
+				return &deletionBarrierConn{Conn: connection, table: f.store.tableSQL(), beforeDelete: func() error {
 					_, err := f.db.ExecContext(ctx, "UPDATE "+f.table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte("doc-0600"))
 					changed = err == nil
 					return err
