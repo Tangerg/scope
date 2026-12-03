@@ -58,16 +58,12 @@ var _ toolcontract.Tool = (*ApplyPatchTool)(nil)
 type applyPatchFunc = toolcontract.Func[ApplyPatchRequest, ApplyPatchResponse]
 
 // ApplyPatchTool preserves both complete and partial PatchApplier outcomes.
-type ApplyPatchTool struct {
-	applyPatchFunc
-	executor PatchApplier
-}
+type ApplyPatchTool struct{ applyPatchFunc }
 
 func NewApplyPatchTool(executor PatchApplier) (*ApplyPatchTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &ApplyPatchTool{executor: executor}
 	typed, err := toolcontract.NewFunc(
 		toolcontract.FuncConfig{
 			Name: applyPatchToolName,
@@ -115,13 +111,18 @@ deleted file mode 100644
 -second
 ` + "```",
 		},
-		t.apply,
+		func(ctx context.Context, req ApplyPatchRequest) (ApplyPatchResponse, error) {
+			response, err := executor.ApplyPatch(ctx, req)
+			if err != nil {
+				return ApplyPatchResponse{}, toolresult.Classify("fs.apply_patch", response, err, ErrMutationRejected)
+			}
+			return response, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewApplyPatchTool: %w", err)
 	}
-	t.applyPatchFunc = typed
-	return t, nil
+	return &ApplyPatchTool{typed}, nil
 }
 
 // MutationPaths returns the sorted, unique file endpoints named by an invocation,
@@ -149,12 +150,4 @@ func (a *ApplyPatchTool) MutationPaths(arguments []byte) ([]string, error) {
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
-}
-
-func (a *ApplyPatchTool) apply(ctx context.Context, req ApplyPatchRequest) (ApplyPatchResponse, error) {
-	response, err := a.executor.ApplyPatch(ctx, req)
-	if err != nil {
-		return ApplyPatchResponse{}, toolresult.Classify("fs.apply_patch", response, err, ErrMutationRejected)
-	}
-	return response, nil
 }

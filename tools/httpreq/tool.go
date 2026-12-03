@@ -9,34 +9,29 @@ import (
 	"github.com/Tangerg/scope/tools/internal/toolresult"
 )
 
-var _ toolcontract.Tool = (*Tool)(nil)
-
 const toolName = "http_request"
 
-// requestFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type requestFunc = toolcontract.Func[Request, *Response]
-
-// Tool requires a Client so every invocation enforces its frozen network policy.
-type Tool struct {
-	requestFunc
-	client *Client
-}
-
-func NewTool(client *Client) (*Tool, error) {
+func NewTool(client *Client) (toolcontract.Tool, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
-	t := &Tool{client: client}
-	typed, err := toolcontract.NewFunc[Request, *Response](
+	typed, err := toolcontract.NewFunc(
 		toolcontract.FuncConfig{Name: toolName, Description: description},
-		t.request,
+		func(ctx context.Context, request Request) (*Response, error) {
+			response, err := client.Do(ctx, &request)
+			if admission, ok := errors.AsType[*admissionError](err); ok {
+				return nil, admissionFailure(admission)
+			}
+			if err != nil && response != nil {
+				return nil, toolresult.Classify("httpreq: request", response, err)
+			}
+			return response, err
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("httpreq: build tool: %w", err)
 	}
-	t.requestFunc = typed
-	return t, nil
+	return typed, nil
 }
 
 const description = `Execute a single HTTP request and return the response.
@@ -47,17 +42,6 @@ const description = `Execute a single HTTP request and return the response.
 - Body and header values contain encoding and data: utf8 is readable text; base64 preserves non-UTF8 bytes.
 - For body with JSON content, pass a JSON-encoded string as "body" and set Content-Type via "headers".
 - Use this for arbitrary REST/JSON APIs. Prefer the dedicated web_search / web_fetch tools for general web pages.`
-
-func (t *Tool) request(ctx context.Context, request Request) (*Response, error) {
-	response, err := t.client.Do(ctx, &request)
-	if admission, ok := errors.AsType[*admissionError](err); ok {
-		return nil, admissionFailure(admission)
-	}
-	if err != nil && response != nil {
-		return nil, toolresult.Classify("httpreq: request", response, err)
-	}
-	return response, err
-}
 
 // admissionFailure is the definite outcome of a request the client never sent:
 // a policy refusal is a rejection and an invalid request a failure.

@@ -11,6 +11,7 @@ import (
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
 const grepToolName = "grep"
@@ -94,23 +95,11 @@ type GrepResponse struct {
 	Truncated bool            `json:"truncated,omitzero"`
 }
 
-var _ toolcontract.Tool = (*GrepTool)(nil)
-
-// grepFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type grepFunc = toolcontract.Func[GrepRequest, GrepResponse]
-
-type GrepTool struct {
-	grepFunc
-	executor Grepper
-}
-
-func NewGrepTool(executor Grepper) (*GrepTool, error) {
+func NewGrepTool(executor Grepper) (toolcontract.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &GrepTool{executor: executor}
-	typed, err := toolcontract.NewFunc(
+	typed, err := toolfunc.NewConcurrent(
 		toolcontract.FuncConfig{
 			Effect: toolcontract.EffectSafe,
 			Name:   grepToolName,
@@ -118,25 +107,18 @@ func NewGrepTool(executor Grepper) (*GrepTool, error) {
 				"Set output_mode=files_with_matches when only file paths are needed; use count for per-file match counts. "+
 				"Set multiline=true only for patterns that span line breaks. Omit max_results to use the default limit of %d entries.", defaultGrepMaxResults),
 		},
-		t.grep,
+		func(ctx context.Context, req GrepRequest) (GrepResponse, error) {
+			response, err := executor.Grep(ctx, req)
+			if err != nil {
+				return GrepResponse{}, lookupError("fs.grep", err)
+			}
+			return response, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewGrepTool: %w", err)
 	}
-	t.grepFunc = typed
-	return t, nil
-}
-
-func (g *GrepTool) ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool) {
-	return func(toolcontract.Invocation) (string, bool) { return "", true }
-}
-
-func (g *GrepTool) grep(ctx context.Context, req GrepRequest) (GrepResponse, error) {
-	response, err := g.executor.Grep(ctx, req)
-	if err != nil {
-		return GrepResponse{}, lookupError("fs.grep", err)
-	}
-	return response, nil
+	return typed, nil
 }
 
 func (GrepRequest) JSONSchemaConstraints() jsonschema.Constraints {

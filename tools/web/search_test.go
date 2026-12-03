@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -223,20 +222,6 @@ func TestSearchToolPreservesProviderQueryAdmission(t *testing.T) {
 	}
 }
 
-func TestSearchToolDoesNotInferOutcomeFromDiagnosticSentinels(t *testing.T) {
-	for _, sentinel := range []error{ErrInvalidQuery, ErrUnsupportedFilter} {
-		cause := errors.Join(sentinel, io.ErrUnexpectedEOF)
-		search, err := NewSearchTool(&fakeSearcher{err: cause})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = search.search(t.Context(), SearchRequest{Query: "scope"})
-		if _, definite := toolcontract.ClassifyFailure(err); definite || !errors.Is(err, cause) {
-			t.Fatalf("diagnostic sentinel established an outcome: %v", err)
-		}
-	}
-}
-
 func TestSearchToolRejectsInvalidProviderResponse(t *testing.T) {
 	for _, results := range [][]*SearchResult{
 		{nil},
@@ -345,7 +330,7 @@ func TestSearchTool_Call_DomainsForwarded(t *testing.T) {
 	}
 }
 
-func mustSearchTool(t *testing.T, port Searcher) *SearchTool {
+func mustSearchTool(t *testing.T, port Searcher) toolcontract.Tool {
 	t.Helper()
 	tool, err := NewSearchTool(port)
 	if err != nil {

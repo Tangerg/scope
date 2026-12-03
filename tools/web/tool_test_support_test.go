@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"errors"
+	"io"
+	"testing"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
@@ -25,4 +28,32 @@ func settledCause(err error) error {
 		return failure.Cause()
 	}
 	return err
+}
+
+func TestBackendDiagnosticSentinelsDoNotDetermineToolOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		sentinel  error
+		makeTool  func(error) toolcontract.Tool
+		arguments string
+	}{
+		{ErrInvalidQuery, func(err error) toolcontract.Tool { return mustSearchTool(t, &fakeSearcher{err: err}) }, `{"query":"scope"}`},
+		{ErrUnsupportedFilter, func(err error) toolcontract.Tool { return mustSearchTool(t, &fakeSearcher{err: err}) }, `{"query":"scope"}`},
+		{ErrUnsupportedFormat, func(err error) toolcontract.Tool { return mustFetchTool(t, &fakeFetcher{err: err}) }, `{"url":"https://example.com"}`},
+	} {
+		cause := errors.Join(test.sentinel, io.ErrUnexpectedEOF)
+		executable := test.makeTool(cause)
+		binding, err := toolcontract.Bind(executable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		invocation, err := binding.Contract().Prepare(toolcontract.Request{Name: executable.Definition().Name, Arguments: test.arguments}, toolcontract.Admission{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A Binding settles safe calls separately from the outcome supplied by the tool.
+		_, err = executable.Call(t.Context(), invocation)
+		if _, definite := toolcontract.ClassifyFailure(err); definite || !errors.Is(err, cause) {
+			t.Errorf("%v established an outcome: %v", test.sentinel, err)
+		}
+	}
 }

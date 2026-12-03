@@ -16,6 +16,6 @@
 // response-reading errors expose their original cause through Cause() error,
 // without unwrapping it into a Tool outcome. The current request's cancellation
 // remains observable through errors.Is; received HTTP status and request ID
-// retain their structured interfaces. SearchTool and FetchTool consume explicit
+// retain their structured interfaces. [NewSearchTool] and [NewFetchTool] consume explicit
 // provider outcomes without inferring them from diagnostic sentinels.
 package web

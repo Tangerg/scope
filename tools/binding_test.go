@@ -13,14 +13,13 @@ import (
 
 func TestBuiltinsDoNotExposeReplaceableExecution(t *testing.T) {
 	caller := reflect.TypeFor[tool.Caller]()
-	for _, model := range []reflect.Type{
-		reflect.TypeFor[fs.ReadTool](), reflect.TypeFor[fs.WriteTool](),
-		reflect.TypeFor[fs.EditTool](), reflect.TypeFor[fs.GlobTool](),
-		reflect.TypeFor[fs.GrepTool](), reflect.TypeFor[fs.ApplyPatchTool](),
-		reflect.TypeFor[shell.Tool](), reflect.TypeFor[httpreq.Tool](),
-		reflect.TypeFor[web.SearchTool](), reflect.TypeFor[web.FetchTool](),
-	} {
-		t.Run(model.PkgPath()+"/"+model.Name(), func(t *testing.T) {
+	check := func(executable tool.Tool, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(executable.Definition().Name, func(t *testing.T) {
+			model := reflect.Indirect(reflect.ValueOf(executable)).Type()
 			for field := range model.NumField() {
 				member := model.Field(field)
 				if member.IsExported() && (member.Type.Implements(caller) || member.Type.Kind() == reflect.Func) {
@@ -29,4 +28,20 @@ func TestBuiltinsDoNotExposeReplaceableExecution(t *testing.T) {
 			}
 		})
 	}
+	files := new(fs.LocalExecutor)
+	check(fs.NewReadTool(files))
+	check(fs.NewWriteTool(files))
+	check(fs.NewEditTool(files))
+	check(fs.NewGlobTool(files))
+	check(fs.NewGrepTool(files))
+	check(fs.NewApplyPatchTool(files))
+	check(shell.NewTool(shell.Config{Executor: new(shell.LocalExecutor)}))
+	check(httpreq.NewTool(new(httpreq.Client)))
+	// Construction inspects contracts and never invokes a backend.
+	ports := struct {
+		web.Searcher
+		web.Fetcher
+	}{}
+	check(web.NewSearchTool(ports))
+	check(web.NewFetchTool(ports))
 }

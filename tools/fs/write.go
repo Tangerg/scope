@@ -38,41 +38,26 @@ type WriteResponse struct {
 	BytesWritten int `json:"bytes_written"`
 }
 
-var _ toolcontract.Tool = (*WriteTool)(nil)
-
-// writeFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type writeFunc = toolcontract.Func[WriteRequest, WriteResponse]
-
-type WriteTool struct {
-	writeFunc
-	executor Writer
-}
-
-func NewWriteTool(executor Writer) (*WriteTool, error) {
+func NewWriteTool(executor Writer) (toolcontract.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &WriteTool{executor: executor}
 	typed, err := toolcontract.NewFunc(
 		toolcontract.FuncConfig{
 			Name: writeToolName,
 			Description: "Create a file or replace the complete contents of an existing file. " +
 				"Use edit for a targeted change to an existing file. Parent directories are created automatically.",
 		},
-		t.write,
+		func(ctx context.Context, req WriteRequest) (WriteResponse, error) {
+			response, err := executor.Write(ctx, req)
+			if err != nil {
+				return WriteResponse{}, toolresult.Classify("fs.write", response, err, ErrMutationRejected)
+			}
+			return response, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewWriteTool: %w", err)
 	}
-	t.writeFunc = typed
-	return t, nil
-}
-
-func (w *WriteTool) write(ctx context.Context, req WriteRequest) (WriteResponse, error) {
-	response, err := w.executor.Write(ctx, req)
-	if err != nil {
-		return WriteResponse{}, toolresult.Classify("fs.write", response, err, ErrMutationRejected)
-	}
-	return response, nil
+	return typed, nil
 }

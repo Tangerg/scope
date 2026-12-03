@@ -1,6 +1,10 @@
 package shell
 
-import "testing"
+import (
+	"testing"
+
+	toolcontract "github.com/Tangerg/scope/core/tool"
+)
 
 func mustLocalExecutor(t testing.TB, config LocalExecutorConfig) *LocalExecutor {
 	t.Helper()
@@ -11,7 +15,7 @@ func mustLocalExecutor(t testing.TB, config LocalExecutorConfig) *LocalExecutor 
 	return executor
 }
 
-func mustTool(t testing.TB, executor Executor) *Tool {
+func mustTool(t testing.TB, executor Executor) toolcontract.Tool {
 	t.Helper()
 	tool, err := NewTool(Config{Executor: executor})
 	if err != nil {

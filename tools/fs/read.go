@@ -7,6 +7,7 @@ import (
 	"github.com/samber/lo"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
 const readToolName = "read"
@@ -27,24 +28,11 @@ type ReadResponse struct {
 	Truncated  bool   `json:"truncated,omitzero"`
 }
 
-var _ toolcontract.Tool = (*ReadTool)(nil)
-
-// readFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type readFunc = toolcontract.Func[ReadRequest, ReadResponse]
-
-// ReadTool declares parallel calls on the strength of the Reader contract.
-type ReadTool struct {
-	readFunc
-	executor Reader
-}
-
-func NewReadTool(executor Reader) (*ReadTool, error) {
+func NewReadTool(executor Reader) (toolcontract.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &ReadTool{executor: executor}
-	typed, err := toolcontract.NewFunc(
+	typed, err := toolfunc.NewConcurrent(
 		toolcontract.FuncConfig{
 			Effect: toolcontract.EffectSafe,
 			Name:   readToolName,
@@ -53,33 +41,26 @@ func NewReadTool(executor Reader) (*ReadTool, error) {
 				"Call this in parallel when you need several files at once. " +
 				"Binary files are rejected; use shell for non-text data, and use glob or grep to locate files or content rather than guessing paths.",
 		},
-		t.read,
+		func(ctx context.Context, req ReadRequest) (ReadResponse, error) {
+			response, err := executor.Read(ctx, ReadInput{
+				Path:     req.Path,
+				Offset:   max(req.StartLine-1, 0),
+				MaxLines: req.MaxLines,
+			})
+			if err != nil {
+				return ReadResponse{}, lookupError("fs.read", err)
+			}
+			return ReadResponse{
+				Content:    response.Content,
+				StartLine:  response.Offset + 1,
+				EndLine:    response.Offset + response.Lines,
+				TotalLines: response.TotalLines,
+				Truncated:  response.Truncated,
+			}, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewReadTool: %w", err)
 	}
-	t.readFunc = typed
-	return t, nil
-}
-
-func (r *ReadTool) ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool) {
-	return func(toolcontract.Invocation) (string, bool) { return "", true }
-}
-
-func (r *ReadTool) read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
-	response, err := r.executor.Read(ctx, ReadInput{
-		Path:     req.Path,
-		Offset:   max(req.StartLine-1, 0),
-		MaxLines: req.MaxLines,
-	})
-	if err != nil {
-		return ReadResponse{}, lookupError("fs.read", err)
-	}
-	return ReadResponse{
-		Content:    response.Content,
-		StartLine:  response.Offset + 1,
-		EndLine:    response.Offset + response.Lines,
-		TotalLines: response.TotalLines,
-		Truncated:  response.Truncated,
-	}, nil
+	return typed, nil
 }

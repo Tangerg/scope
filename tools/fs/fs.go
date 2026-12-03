@@ -12,16 +12,16 @@ import (
 	"github.com/Tangerg/scope/tools/content"
 )
 
-// Reader is the read backend used by ReadTool. Implementations must support
+// Reader is the read backend used by [NewReadTool]. Implementations must support
 // concurrent calls, including calls through other tools sharing the backend;
-// ReadTool advertises parallel reads on that promise. Reads, globs and searches
+// The tool advertises parallel reads on that promise. Reads, globs and searches
 // never request mutations of application state; completed errors with no usable
 // output are definite failures, while cancellation preserves uncertainty.
 type Reader interface {
 	Read(ctx context.Context, in ReadInput) (ReadOutput, error)
 }
 
-// Writer is the narrow backend port consumed by WriteTool. On error the
+// Writer is the narrow backend port consumed by [NewWriteTool]. On error the
 // response retains acknowledged writes; an ordinary error does not establish
 // whether a remote write committed or whether it is safe to repeat.
 // ErrMutationRejected explicitly establishes that no mutation began.

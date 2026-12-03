@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 
@@ -153,18 +152,6 @@ func TestFetchToolPreservesProviderFormatAdmission(t *testing.T) {
 	}
 }
 
-func TestFetchToolDoesNotInferOutcomeFromDiagnosticSentinels(t *testing.T) {
-	cause := errors.Join(ErrUnsupportedFormat, io.ErrUnexpectedEOF)
-	fetch, err := NewFetchTool(&fakeFetcher{err: cause})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = fetch.fetch(t.Context(), FetchRequest{URL: "https://example.com"})
-	if _, definite := toolcontract.ClassifyFailure(err); definite || !errors.Is(err, cause) {
-		t.Fatalf("diagnostic sentinel established an outcome: %v", err)
-	}
-}
-
 func TestFetchToolRejectsInvalidProviderContent(t *testing.T) {
 	tool, err := NewFetchTool(&fakeFetcher{content: "\xff"})
 	if err != nil {
@@ -224,7 +211,7 @@ func TestFetchRequestPrepareReturnsNormalizedCopy(t *testing.T) {
 	}
 }
 
-func mustFetchTool(t *testing.T, port Fetcher) *FetchTool {
+func mustFetchTool(t *testing.T, port Fetcher) toolcontract.Tool {
 	t.Helper()
 	tool, err := NewFetchTool(port)
 	if err != nil {

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
 func mustLocalExecutor(t testing.TB, root string) *LocalExecutor {
@@ -29,7 +31,7 @@ func mustLocalExecutor(t testing.TB, root string) *LocalExecutor {
 	return executor
 }
 
-func mustReadTool(t testing.TB, executor Reader) *ReadTool {
+func mustReadTool(t testing.TB, executor Reader) toolcontract.Tool {
 	t.Helper()
 	read, err := NewReadTool(executor)
 	if err != nil {
@@ -38,7 +40,7 @@ func mustReadTool(t testing.TB, executor Reader) *ReadTool {
 	return read
 }
 
-func mustWriteTool(t testing.TB, executor Writer) *WriteTool {
+func mustWriteTool(t testing.TB, executor Writer) toolcontract.Tool {
 	t.Helper()
 	write, err := NewWriteTool(executor)
 	if err != nil {
@@ -47,7 +49,7 @@ func mustWriteTool(t testing.TB, executor Writer) *WriteTool {
 	return write
 }
 
-func mustEditTool(t testing.TB, executor Editor) *EditTool {
+func mustEditTool(t testing.TB, executor Editor) toolcontract.Tool {
 	t.Helper()
 	edit, err := NewEditTool(executor)
 	if err != nil {
@@ -65,7 +67,7 @@ func mustApplyPatchTool(t testing.TB, executor PatchApplier) *ApplyPatchTool {
 	return applyPatch
 }
 
-func mustGlobTool(t testing.TB, executor Globber) *GlobTool {
+func mustGlobTool(t testing.TB, executor Globber) toolcontract.Tool {
 	t.Helper()
 	glob, err := NewGlobTool(executor)
 	if err != nil {
@@ -74,7 +76,7 @@ func mustGlobTool(t testing.TB, executor Globber) *GlobTool {
 	return glob
 }
 
-func mustGrepTool(t testing.TB, executor Grepper) *GrepTool {
+func mustGrepTool(t testing.TB, executor Grepper) toolcontract.Tool {
 	t.Helper()
 	grep, err := NewGrepTool(executor)
 	if err != nil {

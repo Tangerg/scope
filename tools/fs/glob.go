@@ -10,6 +10,7 @@ import (
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolfunc"
 )
 
 const globToolName = "glob"
@@ -51,48 +52,29 @@ type GlobResponse struct {
 	Truncated bool     `json:"truncated,omitzero"`
 }
 
-var _ toolcontract.Tool = (*GlobTool)(nil)
-
-// globFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type globFunc = toolcontract.Func[GlobRequest, GlobResponse]
-
-type GlobTool struct {
-	globFunc
-	executor Globber
-}
-
-func NewGlobTool(executor Globber) (*GlobTool, error) {
+func NewGlobTool(executor Globber) (toolcontract.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &GlobTool{executor: executor}
-	typed, err := toolcontract.NewFunc(
+	typed, err := toolfunc.NewConcurrent(
 		toolcontract.FuncConfig{
 			Effect: toolcontract.EffectSafe,
 			Name:   globToolName,
 			Description: fmt.Sprintf("List file paths matching a doublestar pattern. Use patterns such as **/*.go or src/**/*.ts. "+
 				"Use grep to search file contents. Omit max_results to use the default limit of %d paths.", defaultGlobMaxResults),
 		},
-		t.glob,
+		func(ctx context.Context, req GlobRequest) (GlobResponse, error) {
+			response, err := executor.Glob(ctx, req)
+			if err != nil {
+				return GlobResponse{}, lookupError("fs.glob", err)
+			}
+			return response, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewGlobTool: %w", err)
 	}
-	t.globFunc = typed
-	return t, nil
-}
-
-func (g *GlobTool) ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool) {
-	return func(toolcontract.Invocation) (string, bool) { return "", true }
-}
-
-func (g *GlobTool) glob(ctx context.Context, req GlobRequest) (GlobResponse, error) {
-	response, err := g.executor.Glob(ctx, req)
-	if err != nil {
-		return GlobResponse{}, lookupError("fs.glob", err)
-	}
-	return response, nil
+	return typed, nil
 }
 
 func (GlobRequest) JSONSchemaConstraints() jsonschema.Constraints {

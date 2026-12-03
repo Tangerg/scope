@@ -42,22 +42,10 @@ type EditResponse struct {
 	Replacements int `json:"replacements"`
 }
 
-var _ toolcontract.Tool = (*EditTool)(nil)
-
-// editFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type editFunc = toolcontract.Func[EditRequest, EditResponse]
-
-type EditTool struct {
-	editFunc
-	executor Editor
-}
-
-func NewEditTool(executor Editor) (*EditTool, error) {
+func NewEditTool(executor Editor) (toolcontract.Tool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &EditTool{executor: executor}
 	typed, err := toolcontract.NewFunc(
 		toolcontract.FuncConfig{
 			Name: editToolName,
@@ -65,19 +53,16 @@ func NewEditTool(executor Editor) (*EditTool, error) {
 				"Copy old_string verbatim from read output and keep it to the few unique lines needed. " +
 				"Set replace_all=true only when every occurrence in this file should change.",
 		},
-		t.edit,
+		func(ctx context.Context, req EditRequest) (EditResponse, error) {
+			response, err := executor.Edit(ctx, req)
+			if err != nil {
+				return EditResponse{}, toolresult.Classify("fs.edit", response, err, ErrMutationRejected)
+			}
+			return response, nil
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewEditTool: %w", err)
 	}
-	t.editFunc = typed
-	return t, nil
-}
-
-func (e *EditTool) edit(ctx context.Context, req EditRequest) (EditResponse, error) {
-	response, err := e.executor.Edit(ctx, req)
-	if err != nil {
-		return EditResponse{}, toolresult.Classify("fs.edit", response, err, ErrMutationRejected)
-	}
-	return response, nil
+	return typed, nil
 }

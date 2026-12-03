@@ -58,19 +58,6 @@ type Response struct {
 	Duration             string          `json:"duration"`
 }
 
-var _ toolcontract.Tool = (*Tool)(nil)
-
-// shellFunc is embedded under an unexported name so the tool keeps its
-// Func private while promoting the Tool methods.
-type shellFunc = toolcontract.Func[Request, Response]
-
-// Tool retains Host-selected execution authority; model arguments cannot
-// change the shell, working directory, or process policy.
-type Tool struct {
-	shellFunc
-	executor Executor
-}
-
 type Config struct {
 	Executor Executor
 	// Description replaces the neutral default with the host's actual shell
@@ -78,38 +65,35 @@ type Config struct {
 	Description string
 }
 
-func NewTool(config Config) (*Tool, error) {
+func NewTool(config Config) (toolcontract.Tool, error) {
 	if lo.IsNil(config.Executor) {
 		return nil, ErrNilExecutor
 	}
-	t := &Tool{executor: config.Executor}
-	typed, err := toolcontract.NewFunc[Request, Response](
+	executor := config.Executor
+	typed, err := toolcontract.NewFunc(
 		toolcontract.FuncConfig{
 			Name:        toolName,
 			Description: cmp.Or(config.Description, "Execute a command through the host-configured shell executor. Returns stdout, stderr, exit code, and duration. Each stream contains encoding and data: utf8 is readable text; base64 preserves non-UTF8 bytes. Dropped byte counts report omitted bytes; only the raw prefix is available. Use timeout_ms when the command needs a hard deadline."),
 		},
-		t.run,
+		func(ctx context.Context, req Request) (Response, error) {
+			result, err := executor.Run(ctx, req.input())
+			response := Response{
+				Stdout:               content.New(result.Stdout),
+				Stderr:               content.New(result.Stderr),
+				StdoutDroppedBytes:   result.StdoutDroppedBytes,
+				StderrDroppedBytes:   result.StderrDroppedBytes,
+				ExitCode:             result.ExitCode,
+				CancellationObserved: result.CancellationObserved,
+				Duration:             result.Duration.String(),
+			}
+			if err == nil {
+				return response, nil
+			}
+			return Response{}, toolresult.Classify("shell.tool: run", response, err, ErrEmptyCommand, ErrInvalidInput)
+		},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("shell.NewTool: %w", err)
 	}
-	t.shellFunc = typed
-	return t, nil
-}
-
-func (t *Tool) run(ctx context.Context, req Request) (Response, error) {
-	result, err := t.executor.Run(ctx, req.input())
-	response := Response{
-		Stdout:               content.New(result.Stdout),
-		Stderr:               content.New(result.Stderr),
-		StdoutDroppedBytes:   result.StdoutDroppedBytes,
-		StderrDroppedBytes:   result.StderrDroppedBytes,
-		ExitCode:             result.ExitCode,
-		CancellationObserved: result.CancellationObserved,
-		Duration:             result.Duration.String(),
-	}
-	if err == nil {
-		return response, nil
-	}
-	return Response{}, toolresult.Classify("shell.tool: run", response, err, ErrEmptyCommand, ErrInvalidInput)
+	return typed, nil
 }
