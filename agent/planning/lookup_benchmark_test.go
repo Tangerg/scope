@@ -24,7 +24,8 @@ func BenchmarkActionHistory(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			bindings := make([]actionDeclaration, count)
+			bindings := make([]ActionBinding, count)
+			executor := ActionExecutorFunc(func(context.Context, ActionRequest) (ActionResult, error) { return ActionSucceeded(), nil })
 			attempts := make([]Attempt, count)
 			for index := range count {
 				name := fmt.Sprintf("action.%04d", index)
@@ -32,13 +33,15 @@ func BenchmarkActionHistory(b *testing.B) {
 				if actionErr != nil {
 					b.Fatal(actionErr)
 				}
-				bindings[index] = actionDeclaration{action: action, policy: run.EffectPolicy{Replay: run.ReplayPolicyNever}}
+				bindings[index] = planningValue(NewDispatcherBinding(DispatcherBindingConfig{Action: action, Executor: executor}))
 				attempts[index] = Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: "operation failed"}
 			}
-			definition, err := newDefinition(Config{Name: "benchmark.planning", Description: "Measure action history admission.", Goal: goal, MaxActionAttempts: run.NewQuota(uint64(count)), Planner: PlannerFunc(func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, nil })}, schema, bindings)
+			config := Config{Revision: "benchmark", Actions: bindings, Sensor: SensorFunc(func(context.Context, SenseRequest) (WorldState, error) { return WorldState{}, nil }), Name: "benchmark.planning", Description: "Measure action history admission.", Goal: goal, MaxActionAttempts: run.NewQuota(uint64(count)), Planner: PlannerFunc(func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, nil })}
+			binding, err := config.binding(schema)
 			if err != nil {
 				b.Fatal(err)
 			}
+			definition := binding.Definition.(*definition)
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := definition.validateActionHistory(context.Background(), attempts); err != nil {

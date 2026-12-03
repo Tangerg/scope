@@ -1,6 +1,10 @@
 package planning
 
-import "github.com/Tangerg/scope/agent/run"
+import (
+	jsonv2 "encoding/json/v2"
+
+	"github.com/Tangerg/scope/agent/run"
+)
 
 // actionDeclaration carries only the facts needed to plan and declare Effects;
 // executable capabilities never enter the definition's action manifest.
@@ -21,4 +25,26 @@ func (a actionDeclaration) valid() bool {
 		return !a.policy.Valid()
 	}
 	return a.childInput == nil && a.policy.Valid()
+}
+
+// MarshalJSON defines the declarative part of the Action's program identity.
+// Revision identifies the cost and child input callbacks.
+func (a actionDeclaration) MarshalJSON() ([]byte, error) {
+	type identity struct {
+		Name, Description      string
+		Preconditions, Effects []Condition
+		Policy                 run.EffectPolicy
+		Child                  *run.ProgramRef `json:"child,omitzero"`
+		Budget                 run.Budget
+		Capabilities           run.CapabilitySet
+	}
+	var child *run.ProgramRef
+	if a.delegatesToChild() {
+		child = new(a.child.Program.ProgramRef())
+	}
+	return jsonv2.Marshal(identity{
+		Name: a.action.Name(), Description: a.action.Description(),
+		Preconditions: a.action.Preconditions(), Effects: a.action.Effects(),
+		Policy: a.policy, Child: child, Budget: a.child.Budget, Capabilities: a.child.Capabilities,
+	})
 }

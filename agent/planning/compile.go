@@ -3,6 +3,8 @@ package planning
 import (
 	"fmt"
 
+	"github.com/samber/lo"
+
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -30,81 +32,82 @@ type Config struct {
 }
 
 func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Output], error) {
-	var zero run.Program[I, Output]
+	input, err := jsonschema.For[I]()
+	if err != nil {
+		return run.Program[I, Output]{}, err
+	}
+	binding, err := config.binding(input)
+	if err != nil {
+		return run.Program[I, Output]{}, err
+	}
+	return run.Bind[I, Output](compiler, binding)
+}
 
-	if config.Revision == "" {
-		return zero, fmt.Errorf("%w: Revision is required", run.ErrInvalidProgram)
+// binding freezes each Action and its executor from the same registration.
+// Steps receive the declarations. The dispatcher retains the executors.
+func (c Config) binding(input jsonschema.Schema) (run.BindingConfig, error) {
+	if c.Revision == "" {
+		return run.BindingConfig{}, fmt.Errorf("%w: Revision is required", run.ErrInvalidProgram)
 	}
-	in, err := jsonschema.For[I]()
+	if !c.MaxActionAttempts.Allows(1) {
+		return run.BindingConfig{}, fmt.Errorf("%w: MaxActionAttempts must admit one Action", ErrInvalidConfig)
+	}
+	if !c.Goal.Valid() || lo.IsNil(c.Planner) || lo.IsNil(c.Sensor) {
+		return run.BindingConfig{}, ErrInvalidConfig
+	}
+	output, err := jsonschema.For[Output]()
 	if err != nil {
-		return zero, err
+		return run.BindingConfig{}, err
 	}
-	declarations, executors, err := splitActionBindings(config.Actions)
+	descriptor, err := run.NewDescriptor(run.DescriptorConfig{
+		Name: c.Name, Description: c.Description, InputSchema: input, OutputSchema: output,
+	})
 	if err != nil {
-		return zero, err
+		return run.BindingConfig{}, fmt.Errorf("%w: descriptor: %w", ErrInvalidConfig, err)
 	}
-	def, err := newDefinition(config, in, declarations)
-	if err != nil {
-		return zero, err
+	def := &definition{
+		descriptor:        descriptor,
+		goal:              c.Goal,
+		planner:           c.Planner,
+		maxActionAttempts: c.MaxActionAttempts,
+		bindings:          make([]actionDeclaration, len(c.Actions)),
+		bindingsByName:    make(map[string]int, len(c.Actions)),
 	}
-	dispatch, err := newDispatcher(def, config.Sensor, executors)
-	if err != nil {
-		return zero, err
-	}
-	type configuredAction struct {
-		Name, Description      string
-		Preconditions, Effects []Condition
-		Policy                 run.EffectPolicy
-		Child                  *run.ProgramRef `json:"child,omitzero"`
-		Budget                 run.Budget
-		Capabilities           run.CapabilitySet
-	}
+	dispatch := &dispatcher{definition: def, sensor: c.Sensor, executors: make([]ActionExecutor, len(c.Actions))}
 	var children []run.Program[run.Payload, run.Payload]
-	actions := make([]configuredAction, 0, len(def.bindings))
-	for _, b := range def.bindings {
-		var child *run.ProgramRef
-		if b.delegatesToChild() {
-			children = append(children, b.child.Program)
-			child = new(b.child.Program.ProgramRef())
+	for index, binding := range c.Actions {
+		if !binding.Valid() {
+			return run.BindingConfig{}, fmt.Errorf("%w: Actions[%d]", ErrInvalidConfig, index)
 		}
-		a := b.action
-		actions = append(actions, configuredAction{
-			Name:          a.Name(),
-			Description:   a.Description(),
-			Preconditions: a.Preconditions(),
-			Effects:       a.Effects(),
-			Policy:        b.policy,
-			Child:         child,
-			Budget:        b.child.Budget,
-			Capabilities:  b.child.Capabilities,
-		})
+		declaration := binding.declaration
+		name := declaration.action.Name()
+		if _, duplicate := def.bindingsByName[name]; duplicate {
+			return run.BindingConfig{}, fmt.Errorf("%w: duplicate Action %q", ErrInvalidConfig, name)
+		}
+		def.bindingsByName[name] = index
+		def.bindings[index] = declaration
+		dispatch.executors[index] = binding.executor
+		if declaration.delegatesToChild() {
+			if declaration.childInput == nil && !input.Equal(declaration.child.Program.Descriptor().InputSchema()) {
+				return run.BindingConfig{}, fmt.Errorf("%w: Action %q passes the planning input to a child with a different input schema", ErrInvalidConfig, name)
+			}
+			children = append(children, declaration.child.Program)
+		}
 	}
 	configuration := struct {
 		Goal, Description string
 		Conditions        []Condition
-		Actions           []configuredAction
+		Actions           []actionDeclaration
 		Attempts          run.Quota
 	}{
 		Goal:        def.goal.Name(),
 		Description: def.goal.Description(),
 		Conditions:  def.goal.Conditions(),
-		Actions:     actions,
+		Actions:     def.bindings,
 		Attempts:    def.maxActionAttempts,
 	}
-	return run.Bind[I, Output](compiler, run.BindingConfig{
-		Definition: def, Children: children, Dispatcher: dispatch, Revision: config.Revision,
+	return run.BindingConfig{
+		Definition: def, Children: children, Dispatcher: dispatch, Revision: c.Revision,
 		Configuration: configuration,
-	})
-}
-
-func splitActionBindings(bindings []ActionBinding) ([]actionDeclaration, []ActionExecutor, error) {
-	declarations := make([]actionDeclaration, len(bindings))
-	executors := make([]ActionExecutor, len(bindings))
-	for index, binding := range bindings {
-		if !binding.Valid() {
-			return nil, nil, fmt.Errorf("%w: Actions[%d]", ErrInvalidConfig, index)
-		}
-		declarations[index], executors[index] = binding.declaration, binding.executor
-	}
-	return declarations, executors, nil
+	}, nil
 }

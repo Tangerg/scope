@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-
-	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
@@ -19,18 +16,6 @@ type dispatcher struct {
 	definition *definition
 	sensor     Sensor
 	executors  []ActionExecutor
-}
-
-func newDispatcher(definition *definition, sensor Sensor, executors []ActionExecutor) (*dispatcher, error) {
-	if lo.IsNil(sensor) || len(executors) != len(definition.bindings) {
-		return nil, ErrInvalidConfig
-	}
-	for index, binding := range definition.bindings {
-		if binding.delegatesToChild() != lo.IsNil(executors[index]) {
-			return nil, fmt.Errorf("%w: Action %q execution owner", ErrInvalidConfig, binding.action.name)
-		}
-	}
-	return &dispatcher{definition: definition, sensor: sensor, executors: slices.Clone(executors)}, nil
 }
 
 // Dispatch executes one validated Planning protocol operation. Sensor errors

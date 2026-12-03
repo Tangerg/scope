@@ -9,11 +9,11 @@ import (
 
 func FuzzPlanningRestoreRoundTrip(f *testing.F) {
 	config := validationConfig(f)
-	definition := planningValue(config.definition())
+	definition := planningValue(validationDefinition(config))
 	input := planningValue(run.EncodePayload("task"))
 	seeds := []executionState{
 		{Input: input, WorldState: validationWorld(f), Sense: &awaitedSense{Effect: validationTurn(1).EffectID(0)}},
-		{Input: input, WorldState: validationWorld(f), Action: &awaitedAction{Name: config.actions[0].action.Name(), Effect: validationTurn(2).EffectID(0)}},
+		{Input: input, WorldState: validationWorld(f), Action: &awaitedAction{Name: config.Actions[0].Action().Name(), Effect: validationTurn(2).EffectID(0)}},
 	}
 	states := make([]run.ExecutionState, len(seeds))
 	for index, seed := range seeds {
