@@ -69,7 +69,7 @@ func NewObserver(config ObserverConfig) (*Observer, error) {
 // A resumed reader records only new facts; missing historical span starts are
 // not fabricated. The caller persists the cursor and owns reader scheduling.
 func (o *Observer) Consume(ctx context.Context, source LogSource, after run.LSN) (run.LSN, error) {
-	if ctx == nil || o == nil || o.tracer == nil || lo.IsNil(source) || !source.ID().Valid() || source.ID().Depth() != 0 {
+	if o == nil || o.tracer == nil || lo.IsNil(source) || !source.ID().Valid() || source.ID().Depth() != 0 {
 		return after, ErrInvalidConfig
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -109,7 +109,7 @@ func (o *Observer) Consume(ctx context.Context, source LogSource, after run.LSN)
 }
 
 func (o *Observer) Close(ctx context.Context) error {
-	if ctx == nil || o == nil || o.tracer == nil {
+	if o == nil || o.tracer == nil {
 		return ErrInvalidConfig
 	}
 	o.mu.Lock()

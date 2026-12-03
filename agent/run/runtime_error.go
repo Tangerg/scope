@@ -1,7 +1,6 @@
 package run
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,15 +21,7 @@ var (
 	ErrEffectReplayForbidden = errors.New("run: effect cannot be replayed under the same identity")
 	ErrEffectOutcomeUnknown  = errors.New("run: effect outcome remains unknown")
 	ErrInvalidProcessControl = errors.New("run: invalid process control")
-	ErrNilContext            = errors.New("run: nil context")
 )
-
-func requireContext(ctx context.Context) context.Context {
-	if ctx == nil {
-		panic(ErrNilContext)
-	}
-	return ctx
-}
 
 type RuntimeError struct {
 	process ProcessID

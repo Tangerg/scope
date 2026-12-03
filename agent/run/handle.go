@@ -54,7 +54,7 @@ func (h *Handle[O]) Inspect(ctx context.Context) (TreeInspection, error) {
 // a SignalID with a different payload is ErrSignalConflict. Once this writer
 // can no longer admit input, only an exact retry succeeds.
 func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool, error) {
-	if err := requireContext(ctx).Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	if h.admissionClosed() {
@@ -213,7 +213,6 @@ func (h *Handle[O]) ReplayUnknownEffect(ctx context.Context, id EffectID) error 
 }
 
 func (h *Handle[O]) Await(ctx context.Context) (Result[O], error) {
-	ctx = requireContext(ctx)
 	if err := ctx.Err(); err != nil {
 		return Result[O]{}, err
 	}
@@ -282,7 +281,6 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 // containing the root's exit. Local commits wake readers; other writers are
 // polled, with each read starting after the last delivered position.
 func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, error] {
-	ctx = requireContext(ctx)
 	return func(yield func(Entry, error) bool) {
 		root := h.id.Root()
 		through, err := h.terminalHead(ctx, after)
@@ -370,7 +368,6 @@ func (h *Handle[O]) waitForCommit(ctx context.Context, commit <-chan struct{}) e
 }
 
 func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation command) (commandResponse, error) {
-	ctx = requireContext(ctx)
 	if err := ctx.Err(); err != nil {
 		return commandResponse{}, err
 	}
