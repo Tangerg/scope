@@ -21,7 +21,7 @@ container=$(docker run -d --pull=missing --label scope.run-store-test=true \
   -p 127.0.0.1::5432 \
   --health-cmd='pg_isready -U scope_test -d scope_run_store_test' \
   --health-interval=1s --health-timeout=3s --health-retries=30 \
-  postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5 \
+  postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f \
   -c fsync=on -c synchronous_commit=on -c full_page_writes=on)
 
 ready=0
