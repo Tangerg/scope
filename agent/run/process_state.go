@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 )
 
 type processState struct {
@@ -27,7 +28,7 @@ type processState struct {
 	paused           bool
 	yielded          bool
 	terminal         Termination
-	exited           *Exited
+	exitedAt         time.Time
 	execution        Execution
 	program          Program[Payload, Payload]
 }
@@ -36,10 +37,12 @@ func newProcessState(started Started) *processState {
 	return &processState{done: make(chan struct{}), started: started, receipts: make(map[SignalID]SignalReceipt), children: make(map[ChildKey]LSN), waits: make(map[WaitKey]WaitCheckpoint), pending: make(map[EffectID]PendingCheckpoint)}
 }
 
+func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
+
 func (p *processState) status() Status {
 	switch {
-	case p.exited != nil:
-		return p.exited.Termination.Status()
+	case p.exited():
+		return p.terminal.Status()
 	case p.terminal.Valid():
 		return StatusDraining
 	case p.paused:
@@ -55,7 +58,7 @@ func (p *processState) status() Status {
 // commands apply it before append and the fold applies it again, so an exited
 // process answers every command with ErrProcessFinished.
 func (p *processState) admitControl(kind ControlKind) error {
-	if p.exited != nil {
+	if p.exited() {
 		return ErrProcessFinished
 	}
 	var accepted bool
@@ -91,14 +94,14 @@ func (p *processState) drained() bool {
 }
 
 func (p *processState) ready() bool {
-	return p.exited == nil && !p.terminal.Valid() && !p.paused && !p.yielded
+	return !p.terminal.Valid() && !p.paused && !p.yielded
 }
 
 // admissible is the one rule deciding whether p accepts a new Signal. Live
 // admission applies it before append; the fold applies it again to every
 // committed SignalAdmitted, so a log can never hold a Signal it would refuse.
 func (p *processState) admissible(signal Signal) error {
-	if p.exited != nil || p.terminal.Valid() {
+	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
 	if signal.Wait.Valid() {
@@ -145,7 +148,7 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 }
 
 func (p *processState) advance(stepped Stepped, limits TreeLimits) error {
-	if stepped.Step != p.usage.CommittedSteps+1 || p.exited != nil || p.terminal.Valid() {
+	if stepped.Step != p.usage.CommittedSteps+1 || p.terminal.Valid() {
 		return ErrInvalidLog
 	}
 	transition := stepped.Transition
@@ -178,7 +181,7 @@ func (p *processState) advance(stepped Stepped, limits TreeLimits) error {
 // failExecution records a Step the runtime rejected; the process then drains
 // its children and pending Effects before it can exit.
 func (p *processState) failExecution(failure Failure) error {
-	if p.exited != nil || p.terminal.Valid() {
+	if p.terminal.Valid() {
 		return ErrInvalidLog
 	}
 	p.terminate(Termination{failure: failure})
@@ -203,7 +206,7 @@ func (p *processState) withdrawWaits() {
 // recorded. Host commands apply it before append and the fold applies it
 // again, so no log can settle an Effect after its process exited.
 func (p *processState) settleable(id EffectID) (PendingCheckpoint, error) {
-	if p.exited != nil {
+	if p.exited() {
 		return PendingCheckpoint{}, ErrProcessFinished
 	}
 	pending, ok := p.pending[id]
@@ -281,7 +284,7 @@ func (p *processState) restoredConsistently(limits TreeLimits, granted Allocatio
 	if !p.allocated.covers(granted) || !limits.admitsChildren(p.startedChildren(), uint64(p.activeChildren)) || p.admitMessages(limits, 0, nil, 0) != nil {
 		return false
 	}
-	return p.exited == nil || p.drained()
+	return !p.exited() || p.drained()
 }
 
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
@@ -302,8 +305,8 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 		terminal := p.terminal
 		value.Terminal = &terminal
 	}
-	if p.exited != nil {
-		value.ExitedAt = new(p.exited.At)
+	if p.exited() {
+		value.ExitedAt = new(p.exitedAt)
 	}
 	value.Receipts = slices.SortedFunc(maps.Values(p.receipts), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	for _, key := range slices.SortedFunc(maps.Keys(p.children), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
@@ -411,10 +414,10 @@ func (p *processState) admitWaits(waits []Wait, delivered uint32) error {
 }
 
 func (p *processState) result() Result[Payload] {
-	if p.exited == nil {
+	if !p.exited() {
 		return Result[Payload]{}
 	}
-	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exited.At, termination: p.exited.Termination, usage: p.usage}
+	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exitedAt, termination: p.terminal, usage: p.usage}
 }
 
 func (p *processState) reservedMessages(effects []Effect) uint64 {

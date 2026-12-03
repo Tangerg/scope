@@ -73,7 +73,7 @@ func (t *treeRuntime) failureError() error {
 	t.mu.RLock()
 	cause := t.failure
 	root := t.state.processes[t.state.root]
-	exited := root != nil && root.exited != nil
+	exited := root != nil && root.exited()
 	t.mu.RUnlock()
 	if cause == nil && exited {
 		return ErrProcessFinished
@@ -171,7 +171,7 @@ func (t *treeRuntime) release() {
 
 func (t *treeRuntime) enqueue(id ProcessID) {
 	p := t.state.processes[id]
-	if p == nil || p.queued || p.exited != nil || t.steps[id] != nil {
+	if p == nil || p.queued || p.exited() || t.steps[id] != nil {
 		return
 	}
 	if !p.ready() && !p.terminal.Valid() {
@@ -237,7 +237,7 @@ func (t *treeRuntime) finished() bool {
 		return false
 	}
 	root := t.state.processes[t.state.root]
-	return !t.accepting() || root != nil && root.exited != nil
+	return !t.accepting() || root != nil && root.exited()
 }
 
 func (t *treeRuntime) servePending(events *treeEvents) bool {
@@ -339,7 +339,7 @@ func (t *treeRuntime) fail(err error) {
 
 func (t *treeRuntime) advance(id ProcessID) error {
 	p := t.state.processes[id]
-	if p == nil || p.exited != nil {
+	if p == nil || p.exited() {
 		return nil
 	}
 	if p.terminal.Valid() {
@@ -461,7 +461,7 @@ func (t *treeRuntime) finish(p *processState) error {
 	var records []Record
 	for _, id := range t.state.children(p.started.Process) {
 		child := t.state.processes[id]
-		if child.exited != nil {
+		if child.exited() {
 			records = append(records, Reaped{Process: id})
 		} else if !child.terminal.Valid() {
 			records = append(records, ControlRequested{Origin: ControlOriginParent, Process: id, Kind: ControlCancel, Reason: reasonParentFinished, At: recordedNow()})
@@ -663,7 +663,7 @@ func (t *treeRuntime) childControl(parent *processState, effect Effect) ([]Recor
 		return t.signals(child, []Signal{effect.signal.Signal})
 	case effect.cancel != nil:
 		child, err := t.state.child(parent.started.Process, effect.cancel.Child)
-		if err != nil || child.exited != nil {
+		if err != nil || child.exited() {
 			return nil, err
 		}
 		return []Record{ControlRequested{Origin: ControlOriginParent, Process: effect.cancel.Child, Kind: ControlCancel, Reason: effect.cancel.Reason, At: recordedNow()}}, nil
@@ -848,7 +848,7 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 	var records []Record
 	for _, id := range t.state.ordered() {
 		p := t.state.processes[id]
-		if p.paused || p.terminal.Valid() || p.exited != nil {
+		if p.paused || p.terminal.Valid() {
 			continue
 		}
 		member, err := pause.records(t, p)
@@ -931,7 +931,7 @@ func (t *treeRuntime) contextCanceled() error {
 	if errors.Is(t.host.Err(), context.DeadlineExceeded) {
 		kind, reason = ControlDeadline, reasonContextDeadlineExceeded
 	}
-	if root := t.state.processes[t.state.root]; root == nil || root.exited != nil {
+	if root := t.state.processes[t.state.root]; root == nil || root.exited() {
 		return nil
 	}
 	err := t.append(t.ctx, []Record{ControlRequested{Origin: ControlOriginHost, Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})

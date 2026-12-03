@@ -377,7 +377,7 @@ func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 	case <-tree.done:
 	default:
 		tree.mu.RLock()
-		exited := tree.state.processes[root].exited != nil
+		exited := tree.state.processes[root].exited()
 		tree.mu.RUnlock()
 		if !exited {
 			return ErrActiveProcesses
@@ -558,7 +558,7 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (map[SignalID
 		return nil, false, err
 	}
 	if live := state.processes[process]; live != nil {
-		return live.receipts, live.exited != nil, nil
+		return live.receipts, live.exited(), nil
 	}
 	subtree, started, found := state.reapedSubtree(process)
 	if !found {

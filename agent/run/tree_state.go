@@ -223,7 +223,7 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 		if err != nil {
 			return err
 		}
-		if child.exited == nil && !child.terminal.Valid() {
+		if !child.terminal.Valid() {
 			return ErrInvalidChildControl
 		}
 		return nil
@@ -282,27 +282,26 @@ func (t *treeState) exit(exited Exited) error {
 	if err != nil {
 		return err
 	}
-	if p.exited != nil || !p.drained() || !p.terminal.equal(exited.Termination) {
+	if p.exited() || !p.drained() || !p.terminal.equal(exited.Termination) {
 		return ErrInvalidLog
 	}
-	p.exited = &exited
-	p.terminal = exited.Termination
-	close(p.done)
 	if parentID, child := exited.Process.Parent(); child {
 		parent, err := t.process(parentID)
 		if err != nil || parent.activeChildren == 0 {
 			return ErrInvalidLog
 		}
 		parent.activeChildren--
-		parent.inbox = append(parent.inbox, Exit{Child: exited.Process, Termination: exited.Termination})
+		parent.inbox = append(parent.inbox, Exit{Child: exited.Process, Termination: p.terminal})
 		parent.yielded = false
 	}
+	p.exitedAt = exited.At
+	close(p.done)
 	return nil
 }
 
 func (t *treeState) reap(reaped Reaped) error {
 	child, err := t.process(reaped.Process)
-	if err != nil || child.exited == nil {
+	if err != nil || !child.exited() {
 		return ErrInvalidLog
 	}
 	parentID, ok := reaped.Process.Parent()
@@ -349,7 +348,7 @@ func (t *treeState) control(control ControlRequested) error {
 // descendant, unless a stronger intent is already recorded there.
 func (t *treeState) terminate(control ControlRequested) {
 	for id, member := range t.processes {
-		if !control.Process.Contains(id) || member.exited != nil {
+		if !control.Process.Contains(id) || member.exited() {
 			continue
 		}
 		origin := control.Origin
@@ -420,7 +419,7 @@ func (t *treeState) restoreChildren(cut LSN) (map[ProcessID]Allocation, error) {
 		}
 		parent := t.processes[parentID]
 		key, _ := id.Key()
-		if parent == nil || parent.exited != nil || !parent.adopted(key) {
+		if parent == nil || parent.exited() || !parent.adopted(key) {
 			return nil, ErrInvalidLog
 		}
 		debit, err := parent.childDebit(process.started.childSpec())
@@ -433,7 +432,7 @@ func (t *treeState) restoreChildren(cut LSN) (map[ProcessID]Allocation, error) {
 		}
 		granted[parentID] = total
 		parent.retainedChildren++
-		if process.exited == nil {
+		if !process.exited() {
 			parent.activeChildren++
 		}
 	}
@@ -445,7 +444,7 @@ func (t *treeState) checkpointExitsValid(process *processState) bool {
 	for _, message := range process.inbox {
 		if exit, ok := message.(Exit); ok {
 			child := t.processes[exit.Child]
-			if child == nil || child.exited == nil || !exit.Termination.equal(child.exited.Termination) {
+			if child == nil || !child.exited() || !exit.Termination.equal(child.terminal) {
 				return false
 			}
 			exits++
@@ -522,9 +521,9 @@ func (t *treeState) inspect() TreeInspection {
 	for _, id := range t.ordered() {
 		p := t.processes[id]
 		inspected := ProcessInspection{ID: id, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
-		if p.exited != nil {
-			inspected.Termination = p.exited.Termination
-			inspected.FinishedAt = p.exited.At
+		if p.exited() {
+			inspected.Termination = p.terminal
+			inspected.FinishedAt = p.exitedAt
 		}
 		inspected.Waits = p.pendingWaits()
 		for _, pending := range p.orderedPending() {
@@ -538,7 +537,7 @@ func (t *treeState) inspect() TreeInspection {
 // admitChild applies the live half of child admission on top of the grant the
 // parent can make, and returns that grant for the parent to debit.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) (Allocation, error) {
-	if parent.exited != nil || parent.terminal.Valid() {
+	if parent.terminal.Valid() {
 		return Allocation{}, ErrInvalidChildStart
 	}
 	if parent.activeChildren == math.MaxUint32 || parent.retainedChildren == math.MaxUint32 {

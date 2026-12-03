@@ -99,7 +99,7 @@ func (p ProcessCheckpoint) valid() bool {
 	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded) {
 		return false
 	}
-	return p.ExitedAt == nil || p.Terminal != nil && p.exit().valid()
+	return p.ExitedAt == nil || p.Terminal != nil && !p.ExitedAt.IsZero()
 }
 
 func (p ProcessCheckpoint) waitsAndReceiptsValid() bool {
@@ -244,15 +244,10 @@ func (p ProcessCheckpoint) process() *processState {
 		process.terminal = *p.Terminal
 	}
 	if p.ExitedAt != nil {
-		process.exited = new(p.exit())
+		process.exitedAt = *p.ExitedAt
 		close(process.done)
 	}
 	return process
-}
-
-// exit restores the Exited record a checkpoint folds into its owners.
-func (p ProcessCheckpoint) exit() Exited {
-	return Exited{Process: p.Started.Process, Termination: *p.Terminal, At: *p.ExitedAt}
 }
 
 func (p ProcessCheckpoint) clone() ProcessCheckpoint {
