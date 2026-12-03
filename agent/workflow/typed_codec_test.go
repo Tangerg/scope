@@ -173,7 +173,11 @@ func codecProgram[I, O any](t *testing.T) run.Program[run.Payload, run.Payload] 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mustProgram(t, codecDefinition{descriptor: descriptor}, "codec-child")
+	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{Definition: codecDefinition{descriptor: descriptor}, Revision: "codec-child"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return program
 }
 
 func codecBranches[I, O any](t *testing.T) []ForkBranch {
@@ -183,8 +187,7 @@ func codecBranches[I, O any](t *testing.T) []ForkBranch {
 
 type codecDefinition struct{ descriptor run.Descriptor }
 
-func (c codecDefinition) Descriptor() run.Descriptor                           { return c.descriptor }
-func (codecDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (c codecDefinition) Descriptor() run.Descriptor { return c.descriptor }
 
 func (codecDefinition) Start(input run.Payload) (run.Execution, error) {
 	return codecExecution{input: input}, nil

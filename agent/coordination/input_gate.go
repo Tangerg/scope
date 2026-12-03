@@ -34,8 +34,7 @@ func newInputGate(name, description string, policy InputGate) (*inputGateDefinit
 	return &inputGateDefinition{descriptor: descriptor, wait: wait}, nil
 }
 
-func (i *inputGateDefinition) Descriptor() run.Descriptor                           { return i.descriptor }
-func (*inputGateDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (i *inputGateDefinition) Descriptor() run.Descriptor { return i.descriptor }
 
 func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &inputGateExecution{definition: i, state: inputGateState{Request: input, Phase: inputGateReady}}, nil

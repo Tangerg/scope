@@ -452,8 +452,8 @@ func (r *Runtime) unpublish(tree *treeRuntime) bool {
 }
 
 func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
-	if err := program.validateDefinition(); err != nil {
-		return err
+	if !program.Valid() {
+		return ErrInvalidProgram
 	}
 	if program.ProgramRef().Build() != r.compiler.build {
 		return fmt.Errorf("%w: program build differs from runtime build", ErrInvalidProgram)
@@ -635,7 +635,7 @@ func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef
 		return parent, nil
 	}
 	if child, found := parent.boundChild(reference); found {
-		return child, r.validateProgram(child)
+		return child, nil
 	}
 	if r.resolver == nil {
 		return Program[Payload, Payload]{}, ErrInvalidProgram

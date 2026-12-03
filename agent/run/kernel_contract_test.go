@@ -62,8 +62,7 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	if changed.ProgramRef() == original.ProgramRef() {
 		t.Fatal("Build did not participate in the reference")
 	}
-	definition.children = []Program[Payload, Payload]{changed.Erase()}
-	if _, err := Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
+	if _, err := Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{changed.Erase()}, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("cross-build child accepted: %v", err)
 	}
 }

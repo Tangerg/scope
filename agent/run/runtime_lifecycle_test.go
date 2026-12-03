@@ -392,7 +392,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store})
 	child := lifecycleEchoProgram(t, runtime, "test.child_receipt")
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent_receipt"), children: []Program[Payload, Payload]{child.Erase()}, hold: true}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Revision: "one"}))
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Children: parent.children, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -645,10 +645,6 @@ type childControlDefinition struct {
 
 func (c *childControlDefinition) Descriptor() Descriptor { return c.descriptor }
 
-func (c *childControlDefinition) ChildPrograms() []Program[Payload, Payload] {
-	return []Program[Payload, Payload]{c.child.Erase()}
-}
-
 func (c *childControlDefinition) Start(Payload) (Execution, error) {
 	return &childControlExecution{definition: c}, nil
 }
@@ -730,7 +726,7 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &childControlDefinition{descriptor: kernelDescriptor(t, "test.child_control"), child: lifecycleEchoProgram(t, runtime, "test.controlled_child"), control: test.control}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: test.name}))
+			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: test.name}))
 			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
@@ -840,75 +836,55 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 	}
 }
 
-func TestMutatedProgramDeclarationsAreRejectedBeforeStartingWork(t *testing.T) {
-	for _, target := range []string{"descriptor", "children", "build"} {
-		t.Run(target, func(t *testing.T) {
-			store := NewMemoryStore()
-			runtime := kernelRuntime(t, Config{Store: store})
-			definition := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.mutable_binding")}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
-			switch target {
-			case "descriptor":
-				definition.descriptor = kernelDescriptor(t, "test.changed_binding")
-			case "children":
-				definition.children = []Program[Payload, Payload]{lifecycleEchoProgram(t, runtime, "test.added_child").Erase()}
-			case "build":
-				other := kernelRuntime(t, Config{Build: "another-build"})
-				program = controlValue(Bind[int, int](other.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
-			}
-			id := hostStartID()
-			if _, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: id}); !errors.Is(err, ErrInvalidProgram) {
-				t.Fatalf("changed binding executed: %v", err)
-			}
-			if _, found, err := store.Load(t.Context(), id.Root()); err != nil || found {
-				t.Fatalf("rejected program created a durable root: found=%t error=%v", found, err)
-			}
-		})
+func TestForeignBuildCannotStartDurableWork(t *testing.T) {
+	store := NewMemoryStore()
+	runtime := kernelRuntime(t, Config{Store: store})
+	other := kernelRuntime(t, Config{Build: "another-build"})
+	program := lifecycleEchoProgram(t, other, "test.foreign_build")
+	id := hostStartID()
+	if _, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: id}); !errors.Is(err, ErrInvalidProgram) {
+		t.Fatalf("foreign program admitted: %v", err)
+	}
+	if _, found, err := store.Load(t.Context(), id.Root()); err != nil || found {
+		t.Fatalf("rejected program created a durable root: found=%t error=%v", found, err)
 	}
 }
 
-func TestMutatedChildBindingCannotReachItsExecution(t *testing.T) {
-	store := NewMemoryStore()
-	runtime := kernelRuntime(t, Config{Store: store})
-	var calls atomic.Int32
-	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.frozen_child"), step: func(context.Context, Turn) (Transition, error) {
-		calls.Add(1)
-		return Complete(0, controlValue(EncodePayload(1)))
+func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.frozen_leaf"), step: func(context.Context, Turn) (Transition, error) {
+		return Complete(0, controlValue(EncodePayload(7)))
 	}}
 	child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "one"}))
-	parent := &childControlDefinition{descriptor: kernelDescriptor(t, "test.frozen_parent"), child: child, control: func(id ProcessID) (Effect, error) {
-		return NewChildCancelEffect(id, "test finished")
-	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Revision: "one"}))
-	leaf.descriptor = kernelDescriptor(t, "test.changed_child")
-	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.frozen_parent"), children: []Program[Payload, Payload]{child.Erase()}}
+	static := []Program[Payload, Payload]{child.Erase()}
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Children: static, Revision: "one"}))
+	static[0] = lifecycleEchoProgram(t, runtime, "test.replacement").Erase()
+	parent.descriptor, leaf.descriptor = Descriptor{}, Descriptor{}
+
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	result := controlValue(handle.Await(ctx))
-	if result.Termination().Status() != StatusFailed || calls.Load() != 0 {
-		t.Fatal("mutated child binding crossed the execution boundary")
+	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	if got := controlValue(controlValue(handle.Await(ctx)).Output()); got != 1 {
+		t.Fatalf("parent received %d child exits", got)
 	}
-	log, _, err := store.Load(ctx, handle.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rejected := false
-	for _, entry := range log.Entries {
-		switch record := entry.Record.(type) {
-		case Started:
-			if record.Process != handle.ID() {
-				t.Fatal("mutated child declaration was durably admitted")
-			}
-		case EffectSettled:
-			if record.Outcome.Status() != SettlementStatusFailed {
-				t.Fatal("mutated child declaration acquired a successful receipt")
-			}
-			failure, _ := record.Outcome.Failure()
-			rejected = failure.Kind() == FailureKindContract && failure.Code() == failureRuntimeChildRequestInvalid.Code()
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	var childExited bool
+	for _, entry := range history.Entries {
+		if exit, ok := entry.Record.(Exited); ok && exit.Process != handle.ID() {
+			output, completed := exit.Termination.Output()
+			childExited = completed && controlValue(output.Decode[int]()) == 7
 		}
 	}
-	if !rejected {
-		t.Fatal("mutated child declaration lost its definite admission rejection")
+	if !childExited {
+		t.Fatal("the originally bound child did not complete")
+	}
+	if err := runtime.ReleaseTree(ctx, handle.ID()); err != nil {
+		t.Fatal(err)
+	}
+	recovered := controlValue(runtime.Recover(ctx, program, handle.ID()))
+	if got := controlValue(controlValue(recovered.Await(ctx)).Output()); got != 1 {
+		t.Fatalf("recovered parent received %d child exits", got)
 	}
 }
 

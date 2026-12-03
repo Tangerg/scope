@@ -23,8 +23,7 @@ func require[T any](value T, err error) T {
 
 type senderDefinition struct{ descriptor run.Descriptor }
 
-func (s senderDefinition) Descriptor() run.Descriptor                           { return s.descriptor }
-func (senderDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (s senderDefinition) Descriptor() run.Descriptor { return s.descriptor }
 
 func (s senderDefinition) Start(input run.Payload) (run.Execution, error) {
 	message, err := input.Decode[Message]()

@@ -59,10 +59,12 @@ func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Outpu
 		Budget                 run.Budget
 		Capabilities           run.CapabilitySet
 	}
+	var children []run.Program[run.Payload, run.Payload]
 	actions := make([]configuredAction, 0, len(def.bindings))
 	for _, b := range def.bindings {
 		var child *run.ProgramRef
 		if b.delegatesToChild() {
+			children = append(children, b.child.Program)
 			child = new(b.child.Program.ProgramRef())
 		}
 		a := b.action
@@ -90,7 +92,7 @@ func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Outpu
 		Attempts:    def.maxActionAttempts,
 	}
 	return run.Bind[I, Output](compiler, run.BindingConfig{
-		Definition: def, Dispatcher: dispatch, Revision: config.Revision,
+		Definition: def, Children: children, Dispatcher: dispatch, Revision: config.Revision,
 		Configuration: configuration,
 	})
 }

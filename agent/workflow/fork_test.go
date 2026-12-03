@@ -323,10 +323,6 @@ func (m *managedBranchDefinition) Descriptor() run.Descriptor {
 	return m.descriptor
 }
 
-func (*managedBranchDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (m *managedBranchDefinition) Start(input run.Payload) (run.Execution, error) {
 	decoded, err := input.Decode[forkInput]()
 	if err != nil {

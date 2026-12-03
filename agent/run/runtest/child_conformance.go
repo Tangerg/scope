@@ -232,7 +232,7 @@ func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run
 	for level := range scenario.Depth {
 		definition := newChildDefinition(t, program, scenario.Duplicate && level == scenario.Depth-1)
 		definition.reuse = scenario.Reuse && level == scenario.Depth-1
-		program, err = run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition, Revision: "one", Configuration: scenario})
+		program, err = run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: scenario})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,10 +261,6 @@ func newChildDefinition(t *testing.T, child run.Program[run.Payload, run.Payload
 }
 
 func (c *childDefinition) Descriptor() run.Descriptor { return c.descriptor }
-
-func (c *childDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return []run.Program[run.Payload, run.Payload]{c.child}
-}
 
 func (c *childDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &childExecution{definition: c, state: childState{Input: input}}, nil

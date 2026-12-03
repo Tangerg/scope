@@ -41,7 +41,7 @@ func TestDelegateArtifactsRestoreWithTheOriginalCallOrder(t *testing.T) {
 		}
 		return finalResponse("evidence complete"), nil
 	}))}))
-	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "artifacts"}, run.Config{}, mustValue(run.EncodePayload(testInput())))
+	result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{delegate.child.Program}, Dispatcher: dispatcher, Revision: "artifacts"}, run.Config{}, mustValue(run.EncodePayload(testInput())))
 	output := mustValue(result.Output())
 	value := mustValue(output.Decode[Output]())
 	if value.ModelResponse.Text() != "evidence complete" || value.ModelCalls != 2 {

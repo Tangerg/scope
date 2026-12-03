@@ -39,8 +39,7 @@ const echoStateKind = "example.echo"
 
 type echoDefinition struct{ descriptor run.Descriptor }
 
-func (e echoDefinition) Descriptor() run.Descriptor                           { return e.descriptor }
-func (echoDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (e echoDefinition) Descriptor() run.Descriptor { return e.descriptor }
 
 func (echoDefinition) Start(input run.Payload) (run.Execution, error) {
 	return echoExecution{input: input}, nil

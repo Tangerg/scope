@@ -85,15 +85,6 @@ func newWorkerBindings(configs []run.ChildBinding) ([]run.ChildBinding, error) {
 	return workers, nil
 }
 
-// ChildPrograms reports the coordinator and every worker binding.
-func (d *definition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	children := []run.Program[run.Payload, run.Payload]{d.coordinator.Program}
-	for _, worker := range d.workers {
-		children = append(children, worker.Program)
-	}
-	return children
-}
-
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }

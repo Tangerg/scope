@@ -66,8 +66,10 @@ func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output],
 		Budget       run.Budget
 		Capabilities run.CapabilitySet
 	}
+	var children []run.Program[run.Payload, run.Payload]
 	var delegates []configuredDelegate
 	for _, d := range definition.delegates {
+		children = append(children, d.child.Program)
 		delegates = append(delegates, configuredDelegate{d.definition, d.child.Program.ProgramRef(), d.child.Budget, d.child.Capabilities})
 	}
 	policy := struct {
@@ -88,6 +90,7 @@ func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output],
 	}
 	return run.Bind[Input, Output](compiler, run.BindingConfig{
 		Definition:    definition,
+		Children:      children,
 		Dispatcher:    dispatcher,
 		Revision:      config.Revision,
 		Configuration: policy,

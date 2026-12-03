@@ -54,10 +54,6 @@ type treeFixtureDefinition struct {
 
 func (t *treeFixtureDefinition) Descriptor() Descriptor { return t.descriptor }
 
-func (t *treeFixtureDefinition) ChildPrograms() []Program[Payload, Payload] {
-	return t.children
-}
-
 func (t *treeFixtureDefinition) Start(Payload) (Execution, error) {
 	return &treeFixtureExecution{definition: t}, nil
 }
@@ -115,7 +111,7 @@ func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, hol
 	for index := range children {
 		children[index] = child.Erase()
 	}
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: holdRoot}, Revision: "parent", Configuration: struct {
+	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: holdRoot}, Children: children, Revision: "parent", Configuration: struct {
 		Count  int
 		Hold   bool
 		Budget Budget
@@ -127,8 +123,7 @@ type boundaryDefinition struct {
 	step       func(context.Context, Turn) (Transition, error)
 }
 
-func (b *boundaryDefinition) Descriptor() Descriptor                   { return b.descriptor }
-func (*boundaryDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
+func (b *boundaryDefinition) Descriptor() Descriptor { return b.descriptor }
 
 func (b *boundaryDefinition) Start(Payload) (Execution, error) {
 	return &boundaryExecution{step: b.step}, nil

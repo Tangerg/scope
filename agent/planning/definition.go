@@ -70,17 +70,6 @@ func newDefinition(config Config, inputSchema jsonschema.Schema, declarations []
 	}, nil
 }
 
-// ChildPrograms reports the child binding of every child Action.
-func (d *definition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	var children []run.Program[run.Payload, run.Payload]
-	for _, binding := range d.bindings {
-		if binding.delegatesToChild() {
-			children = append(children, binding.child.Program)
-		}
-	}
-	return children
-}
-
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }

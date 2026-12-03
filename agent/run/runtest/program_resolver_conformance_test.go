@@ -17,10 +17,6 @@ type resolverTestDefinition struct{ descriptor run.Descriptor }
 
 func (r resolverTestDefinition) Descriptor() run.Descriptor { return r.descriptor }
 
-func (resolverTestDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (r resolverTestDefinition) Start(run.Payload) (run.Execution, error) {
 	return nil, errors.New("runtest: resolver fixture does not execute")
 }

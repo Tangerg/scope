@@ -36,7 +36,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 		Callbacks any      `json:"callbacks,omitzero"`
 	}{Graph: def.Topology(), Callbacks: config.Configuration}
 	return run.Bind[I, O](compiler, run.BindingConfig{
-		Definition: def, Revision: config.Revision,
+		Definition: def, Children: def.boundPrograms(), Revision: config.Revision,
 		Configuration: configuration,
 	})
 }

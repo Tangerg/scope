@@ -530,8 +530,7 @@ func newRecoveryDefinition(t *testing.T, mode recoveryMode) *recoveryDefinition 
 	return &recoveryDefinition{descriptor: descriptor, mode: mode, replay: run.ReplayPolicyNever}
 }
 
-func (r *recoveryDefinition) Descriptor() run.Descriptor                             { return r.descriptor }
-func (r *recoveryDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (r *recoveryDefinition) Descriptor() run.Descriptor { return r.descriptor }
 
 func (r *recoveryDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &recoveryExecution{definition: r, state: recoveryState{Input: input}}, nil

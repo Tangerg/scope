@@ -84,7 +84,7 @@ func TestChildCancelRetainsParentOrigin(t *testing.T) {
 		child:      lifecycleEchoProgram(t, runtime, "test.child"),
 		control:    func(id ProcessID) (Effect, error) { return NewChildCancelEffect(id, "parent no longer needs child") },
 	}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))

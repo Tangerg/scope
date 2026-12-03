@@ -8,8 +8,8 @@ import "context"
 // The Runtime calls Start only with input that satisfies the Descriptor's input
 // schema, so Start validates only what that schema cannot express.
 type Definition interface {
+	// Descriptor supplies the contract at bind time. The resulting Program owns it.
 	Descriptor() Descriptor
-	ChildPrograms() []Program[Payload, Payload]
 	Start(input Payload) (Execution, error)
 	Restore(ctx context.Context, state ExecutionState) (Execution, error)
 }

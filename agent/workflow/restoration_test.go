@@ -47,7 +47,7 @@ func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			definition := mustDefinition(t, "test."+row.name, row.stage)
-			result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Revision: "graph", Configuration: definition.Topology()}, run.Config{}, mustPayload(t, 2))
+			result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Children: definition.boundPrograms(), Revision: "graph", Configuration: definition.Topology()}, run.Config{}, mustPayload(t, 2))
 			value, outputErr := result.Output()
 			if outputErr != nil {
 				t.Fatal(outputErr)
@@ -60,7 +60,7 @@ func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
 	}
 	t.Run("loop", func(t *testing.T) {
 		definition := mustDefinition(t, "test.loop", loop)
-		result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Revision: "loop", Configuration: definition.Topology()}, run.Config{}, mustPayload(t, 8))
+		result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Children: definition.boundPrograms(), Revision: "loop", Configuration: definition.Topology()}, run.Config{}, mustPayload(t, 8))
 		output, outputErr := result.Output()
 		if outputErr != nil {
 			t.Fatal(outputErr)
@@ -76,7 +76,7 @@ func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
 	}
 	t.Run("map", func(t *testing.T) {
 		definition := mustDefinition(t, "test.map", mapped)
-		result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Configuration: definition.Topology()}, run.Config{}, mustPayload(t, []int{1, 2, 3}))
+		result := conformancetest.Run(t, run.BindingConfig{Definition: definition, Children: definition.boundPrograms(), Configuration: definition.Topology()}, run.Config{}, mustPayload(t, []int{1, 2, 3}))
 		output, outputErr := result.Output()
 		if outputErr != nil {
 			t.Fatal(outputErr)

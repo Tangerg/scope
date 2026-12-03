@@ -53,8 +53,7 @@ const callStateKind = "example.call"
 // the call's result.
 type callDefinition struct{ descriptor run.Descriptor }
 
-func (c callDefinition) Descriptor() run.Descriptor                           { return c.descriptor }
-func (callDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (c callDefinition) Descriptor() run.Descriptor { return c.descriptor }
 
 func (callDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &callExecution{state: callState{Input: input}}, nil

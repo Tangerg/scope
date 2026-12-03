@@ -19,8 +19,6 @@ type typedFixtureDefinition struct {
 
 func (t *typedFixtureDefinition) Descriptor() Descriptor { return t.descriptor }
 
-func (*typedFixtureDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
-
 func (t *typedFixtureDefinition) Start(input Payload) (Execution, error) {
 	t.starts++
 	return &typedFixtureExecution{state: input}, nil

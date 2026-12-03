@@ -25,7 +25,7 @@ func TestInvalidBindingsCannotStartDurableWork(t *testing.T) {
 		{"unserializable configuration", runtime.Compiler(), BindingConfig{Definition: definition, Configuration: func() {}, Revision: "one"}},
 		{"invalid revision", runtime.Compiler(), BindingConfig{Definition: definition, Revision: " padded "}},
 		{"invalid descriptor", runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{}, Revision: "one"}},
-		{"invalid child", runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: definition.descriptor, children: []Program[Payload, Payload]{{}}}, Revision: "one"}},
+		{"invalid child", runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{{}}, Revision: "one"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if program, err := Bind[int, int](test.compiler, test.config); err == nil || program.Valid() {
@@ -39,20 +39,7 @@ func TestInvalidBindingsCannotStartDurableWork(t *testing.T) {
 	if _, err := Bind[int, string](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("mismatched output port: %v", err)
 	}
-	for _, change := range []string{"contract", "children"} {
-		t.Run(change+" after binding", func(t *testing.T) {
-			owned := &treeFixtureDefinition{descriptor: definition.descriptor}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: owned, Revision: "one"}))
-			if change == "contract" {
-				owned.descriptor = kernelDescriptor(t, "test.changed")
-			} else {
-				owned.children = []Program[Payload, Payload]{treeFixtureProgram(t, runtime, 0, false, false, Budget{}).Erase()}
-			}
-			if _, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}); !errors.Is(err, ErrInvalidProgram) {
-				t.Fatalf("mutable binding escaped its reference: %v", err)
-			}
-		})
-	}
+
 }
 
 func TestInitializationDefectsNeverPublishStarted(t *testing.T) {
@@ -90,8 +77,7 @@ type defectiveDefinition struct {
 	mode       initializationDefect
 }
 
-func (d *defectiveDefinition) Descriptor() Descriptor                   { return d.descriptor }
-func (*defectiveDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
+func (d *defectiveDefinition) Descriptor() Descriptor { return d.descriptor }
 
 func (d *defectiveDefinition) Start(Payload) (Execution, error) {
 	switch d.mode {

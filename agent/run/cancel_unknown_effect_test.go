@@ -18,8 +18,7 @@ type externalCallDefinition struct {
 	effect     run.Effect
 }
 
-func (e externalCallDefinition) Descriptor() run.Descriptor                           { return e.descriptor }
-func (externalCallDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (e externalCallDefinition) Descriptor() run.Descriptor { return e.descriptor }
 
 func (e externalCallDefinition) Start(run.Payload) (run.Execution, error) {
 	return externalCallExecution(e), nil

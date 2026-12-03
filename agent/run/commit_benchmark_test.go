@@ -155,8 +155,7 @@ type effectCommitDefinition struct {
 	marks      chan<- time.Time
 }
 
-func (e *effectCommitDefinition) Descriptor() Descriptor                   { return e.descriptor }
-func (*effectCommitDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
+func (e *effectCommitDefinition) Descriptor() Descriptor { return e.descriptor }
 
 func (e *effectCommitDefinition) Start(Payload) (Execution, error) {
 	return &effectCommitExecution{marks: e.marks}, nil

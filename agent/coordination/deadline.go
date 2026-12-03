@@ -28,8 +28,6 @@ func newDeadline(name, description string) (*deadlineDefinition, error) {
 	return &deadlineDefinition{descriptor: descriptor}, nil
 }
 
-func (*deadlineDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
-
 func (d *deadlineDefinition) Descriptor() run.Descriptor {
 	return d.descriptor
 }

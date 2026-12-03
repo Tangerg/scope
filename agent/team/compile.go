@@ -8,7 +8,7 @@ import (
 // Config grants the coordinator and workers their exact programs and resource
 // authority. Input and output schemas come from Compile's type parameters.
 // The coordinator and worker bindings enter the Program identity through
-// ChildPrograms; every other field enters its configuration digest.
+// the static child set. The configuration records each role and its grant.
 type Config struct {
 	Name        string
 	Description string
@@ -50,8 +50,10 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 		Capabilities run.CapabilitySet
 	}
 	binding := func(b run.ChildBinding) grant { return grant{b.Program.ProgramRef(), b.Budget, b.Capabilities} }
+	children := []run.Program[run.Payload, run.Payload]{def.coordinator.Program}
 	workers := make([]grant, 0, len(def.workers))
 	for _, b := range def.workers {
+		children = append(children, b.Program)
 		workers = append(workers, binding(b))
 	}
 	configuration := struct {
@@ -62,6 +64,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 	}{binding(def.coordinator), workers, def.maxTurns, def.maxTasks, def.maxConcurrentTasks, def.maxControlsPerTurn}
 	return run.Bind[I, O](compiler, run.BindingConfig{
 		Definition:    def,
+		Children:      children,
 		Configuration: configuration,
 	})
 }

@@ -18,8 +18,7 @@ func (r recoveryResolver) Resolve(reference ProgramRef) (Program[Payload, Payloa
 	return r(reference)
 }
 
-func (d *dynamicChildDefinition) Descriptor() Descriptor                   { return d.descriptor }
-func (*dynamicChildDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
+func (d *dynamicChildDefinition) Descriptor() Descriptor { return d.descriptor }
 
 func (d *dynamicChildDefinition) Start(Payload) (Execution, error) {
 	return &dynamicChildExecution{definition: d}, nil
@@ -113,9 +112,8 @@ type contextValueKey struct{}
 
 type contextDefinition struct{ descriptor Descriptor }
 
-func (c contextDefinition) Descriptor() Descriptor                   { return c.descriptor }
-func (contextDefinition) ChildPrograms() []Program[Payload, Payload] { return nil }
-func (contextDefinition) Start(Payload) (Execution, error)           { return contextExecution{}, nil }
+func (c contextDefinition) Descriptor() Descriptor         { return c.descriptor }
+func (contextDefinition) Start(Payload) (Execution, error) { return contextExecution{}, nil }
 
 func (contextDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
 	if ctx.Value(contextValueKey{}) != nil {

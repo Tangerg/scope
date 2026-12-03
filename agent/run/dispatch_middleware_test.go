@@ -47,8 +47,10 @@ func TestDispatchMiddlewareDecoratesChildDispatchesOutermostFirst(t *testing.T) 
 	journal := &dispatchJournal{}
 	runtime := kernelRuntime(t, Config{DispatchMiddlewares: []DispatchMiddleware{journal.middleware("outer"), nil, journal.middleware("inner")}})
 	child := lifecycleCallProgram(t, runtime, replayNever, succeedingDispatcher(journal))
+	children := []Program[Payload, Payload]{child.Erase()}
 	parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
-		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.dispatch_parent"), children: []Program[Payload, Payload]{child.Erase()}},
+		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.dispatch_parent"), children: children},
+		Children:   children,
 		Revision:   "parent",
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)

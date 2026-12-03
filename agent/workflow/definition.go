@@ -69,8 +69,7 @@ func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run
 	return &execution{definition: d, state: decoded}, nil
 }
 
-// ChildPrograms returns the exact child binding of every Stage.
-func (d *definition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
+func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
 	var children []run.Program[run.Payload, run.Payload]
 	for _, stage := range d.stages {
 		for _, binding := range stage.childBindings() {

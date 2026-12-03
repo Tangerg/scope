@@ -46,8 +46,7 @@ func newFirstSuccess(name, description string, policy FirstSuccess) (*firstSucce
 	return &firstSuccessDefinition{descriptor: descriptor, policy: policy}, nil
 }
 
-func (f *firstSuccessDefinition) Descriptor() run.Descriptor                           { return f.descriptor }
-func (*firstSuccessDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (f *firstSuccessDefinition) Descriptor() run.Descriptor { return f.descriptor }
 
 func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error) {
 	candidates, err := input.Decode[[]run.ChildSpec]()

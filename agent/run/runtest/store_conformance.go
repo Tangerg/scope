@@ -504,8 +504,7 @@ func newStoreDefinition(t *testing.T) *storeDefinition {
 	return &storeDefinition{descriptor: descriptor}
 }
 
-func (s *storeDefinition) Descriptor() run.Descriptor                             { return s.descriptor }
-func (s *storeDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (s *storeDefinition) Descriptor() run.Descriptor { return s.descriptor }
 
 func (s *storeDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &storeExecution{input: input}, nil

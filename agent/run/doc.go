@@ -15,7 +15,8 @@
 // A Runtime owns the host Build identity. Its Compiler capability lets strategy
 // packages freeze declarations into Program references without exposing the
 // Runtime's execution authority. Bind is the atomic construction API for custom
-// Definitions. Revision identifies the opaque callbacks Steps run; declarative
+// Definitions. BindingConfig.Children supplies static child programs; dynamic
+// references go through the configured resolver. Revision identifies the opaque callbacks Steps run; declarative
 // configuration is digested automatically, and Effect-side collaborators do not
 // affect replay. Changing Build, Revision, a declaration, or a child reference
 // changes the Program reference.

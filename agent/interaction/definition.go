@@ -140,14 +140,6 @@ func (d *definition) toolWindow(ctx context.Context, remaining []chat.ToolCall) 
 	return d.tools.concurrentBatchEnd(ctx, remaining)
 }
 
-func (d *definition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	var children []run.Program[run.Payload, run.Payload]
-	for _, delegate := range d.delegates {
-		children = append(children, delegate.child.Program)
-	}
-	return children
-}
-
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }

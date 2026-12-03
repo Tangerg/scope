@@ -14,12 +14,15 @@ import (
 
 var ErrInvalidProgram = errors.New("run: invalid program")
 
-// Bind hashes the declaration after freezing its canonical JSON, including
+// BindingConfig declares one Program. Bind freezes its canonical JSON, including
 // Configuration. Revision must identify the opaque callbacks the Definition's
 // Steps run, because replay depends on them; the Dispatcher and other
 // Effect-side collaborators do not affect replay.
 type BindingConfig struct {
-	Definition    Definition
+	Definition Definition
+	// Children are the static programs this binding can resolve without a resolver.
+	// Bind copies the set; its order and repeated references do not affect identity.
+	Children      []Program[Payload, Payload]
 	Dispatcher    Dispatcher
 	Revision      string
 	Configuration any
@@ -28,7 +31,11 @@ type BindingConfig struct {
 // Program is an immutable binding of one Definition, its optional external
 // Dispatcher, and an exact value reference used by Process logs.
 type Program[I, O any] struct {
-	_          [0]*func(I) O
+	_ [0]*func(I) O
+	binding
+}
+
+type binding struct {
 	reference  ProgramRef
 	descriptor Descriptor
 	definition Definition
@@ -58,14 +65,9 @@ func Bind[I, O any](compiler *Compiler, config BindingConfig) (Program[I, O], er
 	if operationErr := matchesPort[O](descriptor.OutputSchema()); operationErr != nil {
 		return Program[I, O]{}, fmt.Errorf("%w: output: %w", ErrInvalidProgram, operationErr)
 	}
-	children, bindings, err := definitionBindings(config.Definition)
+	children, bindings, err := bindChildren(compiler.build, config.Children)
 	if err != nil {
 		return Program[I, O]{}, err
-	}
-	for _, child := range children {
-		if child.ProgramRef().Build() != compiler.build {
-			return Program[I, O]{}, fmt.Errorf("%w: child build differs from compiler build", ErrInvalidProgram)
-		}
 	}
 	configuration, err := EncodePayload(config.Configuration)
 	if err != nil {
@@ -78,18 +80,18 @@ func Bind[I, O any](compiler *Compiler, config BindingConfig) (Program[I, O], er
 	if err != nil {
 		return Program[I, O]{}, fmt.Errorf("%w: %w", ErrInvalidProgram, err)
 	}
-	return Program[I, O]{
+	return Program[I, O]{binding: binding{
 		reference:  reference,
 		descriptor: descriptor,
 		definition: config.Definition,
 		dispatcher: config.Dispatcher,
 		children:   children,
-	}, nil
+	}}, nil
 }
 
 // Erase preserves the same frozen binding for heterogeneous child graphs.
 func (p Program[I, O]) Erase() Program[Payload, Payload] {
-	return Program[Payload, Payload]{reference: p.reference, descriptor: p.descriptor, definition: p.definition, dispatcher: p.dispatcher, children: p.children}
+	return Program[Payload, Payload]{binding: p.binding}
 }
 
 func matchesPort[T any](schema jsonschema.Schema) error {
@@ -120,45 +122,19 @@ func (p Program[I, O]) boundChild(reference ProgramRef) (Program[Payload, Payloa
 	return p.children[index], true
 }
 
-// Valid checks the frozen binding without invoking user code. The Runtime checks
-// the live Definition contract at startup and restoration boundaries.
+// Valid reports whether Bind admitted this program.
 func (p Program[I, O]) Valid() bool {
-	return p.reference.Valid() && p.descriptor.Valid() &&
-		!lo.IsNil(p.definition) && (p.dispatcher == nil || !lo.IsNil(p.dispatcher))
+	return p.reference.Valid()
 }
 
-func (p Program[I, O]) validateDefinition() error {
-	if !p.Valid() {
-		return ErrInvalidProgram
-	}
-	descriptor, err := definitionDescriptor(p.definition)
-	if err != nil {
-		return err
-	}
-	if descriptor.Digest() != p.descriptor.Digest() {
-		return fmt.Errorf("%w: definition Descriptor differs from its frozen contract", ErrInvalidProgram)
-	}
-	_, bindings, err := definitionBindings(p.definition)
-	if err != nil {
-		return err
-	}
-	if bindings != p.reference.children {
-		return fmt.Errorf("%w: definition child bindings differ from its frozen identity", ErrInvalidProgram)
-	}
-	return nil
-}
-
-func definitionBindings(definition Definition) ([]Program[Payload, Payload], Digest, error) {
-	reported, err := invokeCallback("Definition.ChildPrograms", func() ([]Program[Payload, Payload], error) {
-		return definition.ChildPrograms(), nil
-	})
-	if err != nil {
-		return nil, Digest{}, fmt.Errorf("%w: %w", ErrInvalidProgram, err)
-	}
-	children := slices.Clone(reported)
+func bindChildren(build string, declared []Program[Payload, Payload]) ([]Program[Payload, Payload], Digest, error) {
+	children := slices.Clone(declared)
 	for _, child := range children {
 		if !child.Valid() {
 			return nil, Digest{}, fmt.Errorf("%w: child binding is invalid", ErrInvalidProgram)
+		}
+		if child.ProgramRef().Build() != build {
+			return nil, Digest{}, fmt.Errorf("%w: child build differs from compiler build", ErrInvalidProgram)
 		}
 	}
 	slices.SortFunc(children, func(left, right Program[Payload, Payload]) int {

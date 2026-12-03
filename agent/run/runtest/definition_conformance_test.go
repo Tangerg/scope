@@ -45,10 +45,6 @@ func (d *definitionConformanceDefinition) Descriptor() run.Descriptor {
 	return d.descriptor
 }
 
-func (*definitionConformanceDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (d *definitionConformanceDefinition) Start(input run.Payload) (run.Execution, error) {
 	value, err := input.Decode[definitionConformanceInput]()
 	if err != nil {
@@ -291,10 +287,6 @@ func newRejectingDefinition(t *testing.T, err error) *rejectingDefinition {
 
 func (r *rejectingDefinition) Descriptor() run.Descriptor { return r.descriptor }
 
-func (*rejectingDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (r *rejectingDefinition) Start(run.Payload) (run.Execution, error) {
 	return &rejectingExecution{err: r.err}, nil
 }
@@ -357,9 +349,8 @@ func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
 // exactly as the Runtime treats a terminated Execution.
 type terminalDefinition struct{ descriptor run.Descriptor }
 
-func (t terminalDefinition) Descriptor() run.Descriptor                           { return t.descriptor }
-func (terminalDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
-func (terminalDefinition) Start(run.Payload) (run.Execution, error)               { return &terminalExecution{}, nil }
+func (t terminalDefinition) Descriptor() run.Descriptor             { return t.descriptor }
+func (terminalDefinition) Start(run.Payload) (run.Execution, error) { return &terminalExecution{}, nil }
 
 func (terminalDefinition) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
 	return &terminalExecution{}, nil

@@ -109,10 +109,11 @@ func TestCallAcceptsUnlimitedChildAllocation(t *testing.T) {
 	}
 }
 
-func mustProgram(t testing.TB, definition run.Definition, identity string) run.Program[run.Payload, run.Payload] {
+func mustProgram(t testing.TB, definition *definition, identity string) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{
 		Definition:    definition,
+		Children:      definition.boundPrograms(),
 		Revision:      identity + "-implementation",
 		Configuration: identity + "-configuration",
 	})
@@ -132,9 +133,6 @@ func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 			t.Fatal(err)
 		}
 		definition := mustDefinition(t, "test.binding_root", stage)
-		if bindings := definition.ChildPrograms(); len(bindings) != 1 || bindings[0].ProgramRef() != child.ProgramRef() {
-			t.Fatalf("ChildPrograms = %v, want the Call binding", bindings)
-		}
 		return mustProgram(t, definition, "binding-root")
 	}
 	first := mustProgram(t, mustDefinition(t, "test.first_child", mustTransform(t, "identity", identity)), "first-child")

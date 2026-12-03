@@ -132,9 +132,11 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						return NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0)))
 					}), Revision: "checkpoint",
 				}))
+				children := []Program[Payload, Payload]{slow.Erase(), fast.Erase()}
 				parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+					Children: children,
 					Definition: &checkpointParentDefinition{
-						fixture:     treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_parent"), children: []Program[Payload, Payload]{slow.Erase(), fast.Erase()}},
+						fixture:     treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_parent"), children: children},
 						fastEntered: fastEntered,
 					}, Revision: "checkpoint",
 				}))
@@ -225,10 +227,6 @@ type checkpointFailureDefinition struct {
 
 func (c *checkpointFailureDefinition) Descriptor() Descriptor { return c.descriptor }
 
-func (*checkpointFailureDefinition) ChildPrograms() []Program[Payload, Payload] {
-	return nil
-}
-
 func (c *checkpointFailureDefinition) Start(Payload) (Execution, error) {
 	return &checkpointFailureExecution{failure: c.failure}, nil
 }
@@ -264,10 +262,6 @@ type checkpointParentDefinition struct {
 }
 
 func (c *checkpointParentDefinition) Descriptor() Descriptor { return c.fixture.Descriptor() }
-
-func (c *checkpointParentDefinition) ChildPrograms() []Program[Payload, Payload] {
-	return c.fixture.ChildPrograms()
-}
 
 func (c *checkpointParentDefinition) Start(input Payload) (Execution, error) {
 	fixture, err := c.fixture.Start(input)
