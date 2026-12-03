@@ -18,7 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // Credentials binds SigV4 authentication to an explicit identity, such as a
@@ -112,7 +112,7 @@ func newServiceHTTPClient(ctx context.Context, nativeClient aws.HTTPClient, endp
 		return nil, fmt.Errorf("unsupported resolved HTTP client %T", nativeClient)
 	}
 	if endpoint != nil {
-		return httpclient.New(ctx, httpclient.Config{
+		return httpguard.New(ctx, httpguard.Config{
 			HTTPClient: httpClient, BaseURL: *endpoint, RejectRedirects: true,
 		})
 	}
@@ -138,7 +138,7 @@ func (r requestBodyClient) Do(request *http.Request) (*http.Response, error) {
 		clone.Body = struct{ io.ReadCloser }{request.Body}
 		request = clone
 	}
-	limit := httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
+	limit := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes)
 	streaming := strings.HasSuffix(request.URL.Path, converseStreamPathSuffix)
 	var response *http.Response
 	var err error

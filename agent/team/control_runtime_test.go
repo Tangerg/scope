@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {

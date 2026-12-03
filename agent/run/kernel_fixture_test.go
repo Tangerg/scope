@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const kernelTestBuild = "kernel-contracts"

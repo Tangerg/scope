@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // rejectEverySchema is the JSON Schema no value satisfies; a Definition that

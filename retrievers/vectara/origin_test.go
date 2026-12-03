@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type redirectTransport struct{ destinations []string }
@@ -31,7 +31,7 @@ func TestCorpusBindingCannotRedirectTheAPIKey(t *testing.T) {
 		BaseURL: "https://api.example", APIKey: "credential", CorpusKey: "corpus",
 		HTTPClient: &http.Client{Transport: transport},
 	})
-	if store != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || len(transport.destinations) != 1 {
+	if store != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || len(transport.destinations) != 1 {
 		t.Fatalf("credential destinations=%v store=%v error=%v", transport.destinations, store, err)
 	}
 }

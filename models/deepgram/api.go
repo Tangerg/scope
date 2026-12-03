@@ -14,7 +14,8 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 type apiConfig struct {
@@ -48,17 +49,12 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	maxResponseBytes := cmp.Or(config.MaxResponseBytes, int64(httpclient.DefaultMaxJSONResponseBytes))
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	maxResponseBytes := cmp.Or(config.MaxResponseBytes, int64(httpguard.DefaultMaxJSONResponseBytes))
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, MaxResponseBytes: maxResponseBytes})
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: HTTP client: %w", err)
 	}
-	client := resty.NewWithClient(boundClient)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetHeader(headerAuthorization, authorizationTokenPrefix+config.APIKey).
-		SetResponseBodyLimit(int(maxResponseBytes))
+	client.SetHeader(headerAuthorization, authorizationTokenPrefix+config.APIKey)
 
 	return &api{http: client, maxResponseBytes: maxResponseBytes}, nil
 }
@@ -181,7 +177,7 @@ func (a *api) listen(ctx context.Context, audio []byte, contentType string, para
 		return nil, fmt.Errorf("deepgram: request failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("deepgram: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("deepgram: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
 		return nil, fmt.Errorf("deepgram: preserve transcription response: %w", err)
@@ -289,7 +285,7 @@ func (a *api) speakStream(ctx context.Context, text string, params *speakParams)
 		if body := resp.RawBody(); body != nil {
 			_ = body.Close()
 		}
-		return nil, nil, fmt.Errorf("deepgram: stream: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, nil, fmt.Errorf("deepgram: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if resp.RawBody() == nil {
 		return nil, nil, errors.New("deepgram: speech response has no body")

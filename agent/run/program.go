@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/samber/lo"
 )

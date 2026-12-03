@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -41,7 +41,7 @@ type StoreConfig struct {
 
 func (s StoreConfig) Validate() error {
 	s.applyDefaults()
-	if _, err := httpclient.ParseBaseURL(s.BaseURL); err != nil {
+	if _, err := httpguard.ParseBaseURL(s.BaseURL); err != nil {
 		return errors.New("vespa: BaseURL must be an absolute HTTP URL without credentials, query, or fragment")
 	}
 	if s.RankingProfile == "" {

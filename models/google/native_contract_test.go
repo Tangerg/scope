@@ -15,10 +15,10 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
 )
@@ -141,7 +141,7 @@ func TestNativeSDKErrorClassificationPreservesCause(t *testing.T) {
 			defer server.Close()
 			assertError := func(t *testing.T, err error) {
 				t.Helper()
-				classified, ok := errors.AsType[*httpclient.ResponseError](err)
+				classified, ok := errors.AsType[*httpguard.ResponseError](err)
 				if !ok || classified.HTTPStatus() != http.StatusBadRequest {
 					t.Fatalf("HTTP classification = %v", err)
 				}

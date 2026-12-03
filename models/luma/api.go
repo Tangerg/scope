@@ -10,8 +10,8 @@ import (
 	lumaagents "github.com/lumalabs/luma-agents-go"
 	lumaoption "github.com/lumalabs/luma-agents-go/option"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type apiConfig struct {
@@ -51,7 +51,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.httpClient(), BaseURL: baseURL})
+	boundClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.httpClient(), BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("luma: HTTP client: %w", err)
 	}
@@ -59,7 +59,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		lumaoption.WithAuthToken(config.APIKey),
 		lumaoption.WithBaseURL(baseURL),
 		lumaoption.WithHTTPClient(boundClient),
-		lumaoption.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply),
+		lumaoption.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply),
 	}
 	return &api{client: lumaagents.NewClient(requestOptions...)}, nil
 }
@@ -73,7 +73,7 @@ func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagen
 	if generationID == "" {
 		return nil, errors.New("luma: generation ID is required")
 	}
-	generation, err := a.client.Generations.Get(ctx, httpclient.PathSegment(generationID))
+	generation, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID))
 	return admitGeneration(generation, generationID, err)
 }
 

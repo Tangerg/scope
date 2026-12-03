@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDescriptorOwnsContractAndValidatesValues(t *testing.T) {

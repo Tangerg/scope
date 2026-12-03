@@ -4,6 +4,8 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/httpguard v0.0.0
+	github.com/Tangerg/scope/jsonschema v0.0.0
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
 )
 

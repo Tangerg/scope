@@ -49,7 +49,7 @@ jobs:
       - name: Install check tools
         run: scripts/install-check-tools.sh
       - name: PostgreSQL transactions and process crashes
-        run: scripts/check-run-store.sh
+        run: agent/run/postgres/check-store.sh
 
   discover:
     runs-on: ubuntu-latest

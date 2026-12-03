@@ -18,8 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -55,7 +55,7 @@ func New(ctx context.Context, config Config) (*Retriever, error) {
 	if err != nil {
 		return nil, err
 	}
-	ownedHTTP, err := httpclient.New(ctx, httpclient.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
+	ownedHTTP, err := httpguard.New(ctx, httpguard.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	budget, err := httpclient.NewResponseBudget(r.maxResponseBytes)
+	budget, err := httpguard.NewResponseBudget(r.maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -250,13 +250,13 @@ type retrievalPage struct {
 	NextToken *string           `json:"nextToken"`
 }
 
-func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, budget *httpclient.ResponseBudget) (retrievalPage, error) {
+func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, budget *httpguard.ResponseBudget) (retrievalPage, error) {
 	var page retrievalPage
 	encoded, err := jsonv2.Marshal(body)
 	if err != nil {
 		return page, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint+"/knowledgebases/"+httpclient.PathSegment(r.knowledgeBaseID)+"/retrieve", bytes.NewReader(encoded))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.endpoint+"/knowledgebases/"+httpguard.PathSegment(r.knowledgeBaseID)+"/retrieve", bytes.NewReader(encoded))
 	if err != nil {
 		return page, err
 	}
@@ -273,7 +273,7 @@ func (r *Retriever) retrievePage(ctx context.Context, body retrievalRequest, bud
 			headers = headers.Clone()
 			headers.Set(canonicalRequestIDHeader, requestID)
 		}
-		return page, fmt.Errorf("bedrockkb: retrieve: %w", httpclient.NewResponseError(response.StatusCode, headers))
+		return page, fmt.Errorf("bedrockkb: retrieve: %w", httpguard.NewResponseError(response.StatusCode, headers))
 	}
 	if err := jsonv2.UnmarshalRead(response.Body, &page); err != nil {
 		return retrievalPage{}, fmt.Errorf("bedrockkb: decode native retrieval: %w", err)

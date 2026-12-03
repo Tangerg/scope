@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestHTTPClientContractAcceptsIndependentBoundClients(t *testing.T) {
@@ -18,7 +18,7 @@ func TestHTTPClientContractAcceptsIndependentBoundClients(t *testing.T) {
 			clients := make([]*http.Client, 2)
 			for index := range clients {
 				var err error
-				clients[index], err = httpclient.New(t.Context(), httpclient.Config{BaseURL: baseURL, HTTPClient: borrowed})
+				clients[index], err = httpguard.New(t.Context(), httpguard.Config{BaseURL: baseURL, HTTPClient: borrowed})
 				if err != nil {
 					t.Fatal(err)
 				}

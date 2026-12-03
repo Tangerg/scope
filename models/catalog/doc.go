@@ -60,7 +60,7 @@
 // documented GenerateContent model on the Vertex OpenMaaS surface. An OpenAPI
 // endpoint or publisher-qualified ID alone cannot establish that contract.
 // Regeneration is a repository change, which is why a lookup performs no I/O;
-// scripts/update-model-catalog.sh performs it. Providers without a matching
+// models/catalog/update-catalog.sh performs it. Providers without a matching
 // current upstream catalog are omitted. In particular, Perplexity Agent API
 // model IDs come from that binding's ListModels method; the retired Sonar
 // catalog is not a description of Agent API models. Metadata from another

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -40,7 +40,7 @@ func New(ctx context.Context, config Config) (*Corpus, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := httpclient.New(ctx, httpclient.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, BaseURL)})
+	client, err := httpguard.New(ctx, httpguard.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, BaseURL)})
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func New(ctx context.Context, config Config) (*Corpus, error) {
 }
 
 func (c *Corpus) path() string {
-	return "/" + apiVersion + "/corpora/" + httpclient.PathSegment(c.corpusKey)
+	return "/" + apiVersion + "/corpora/" + httpguard.PathSegment(c.corpusKey)
 }
 
 func (c *Corpus) documentsPath() string {
@@ -60,7 +60,7 @@ func (c *Corpus) documentsPath() string {
 }
 
 func (c *Corpus) documentPath(id string) string {
-	return c.documentsPath() + "/" + httpclient.PathSegment(id)
+	return c.documentsPath() + "/" + httpguard.PathSegment(id)
 }
 
 // ErrDocumentExists means the service rejected creation of an existing ID.
@@ -219,7 +219,7 @@ func (c *Corpus) sendJSON(ctx context.Context, method, path string, body any, ex
 		return nil, ErrDocumentExists
 	}
 	if !slices.Contains(expected, response.StatusCode) {
-		return nil, fmt.Errorf("vectara: %s: %w", method, httpclient.NewResponseError(response.StatusCode, response.Header))
+		return nil, fmt.Errorf("vectara: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
 	return raw, nil
 }

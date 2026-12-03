@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 
 	cohere "github.com/cohere-ai/cohere-go/v2"
 	coherecore "github.com/cohere-ai/cohere-go/v2/core"
@@ -45,7 +45,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, defaultBaseURL)
-	client, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}

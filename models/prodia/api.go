@@ -11,8 +11,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const defaultMaxOutputBytes = 32 << 20
@@ -39,15 +40,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, MaxResponseBytes: defaultMaxOutputBytes})
 	if err != nil {
 		return nil, fmt.Errorf("prodia: HTTP client: %w", err)
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(defaultMaxOutputBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetHeader(headerAuthorization, authorizationBearerPrefix+config.APIKey)
+	client.SetHeader(headerAuthorization, authorizationBearerPrefix+config.APIKey)
 	return &api{http: client}, nil
 }
 
@@ -120,7 +117,7 @@ func (a *api) job(ctx context.Context, req jobRequest, accept string) ([]byte, h
 		return nil, nil, fmt.Errorf("prodia: request failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, nil, fmt.Errorf("prodia: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, nil, fmt.Errorf("prodia: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return resp.Body(), resp.Header(), nil
 }

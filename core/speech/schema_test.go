@@ -4,9 +4,9 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDerivedSchemasMatchSpeechWireModels(t *testing.T) {

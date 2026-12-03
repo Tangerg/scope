@@ -14,7 +14,7 @@ git -C "$root" ls-files --cached --others --exclude-standard -z |
 rev=$(GIT_INDEX_FILE="$tmp/index" git -C "$root" write-tree)
 git -C "$root" archive "$rev" | tar -x -C "$tmp/tree"
 version="v0.0.0-candidate.h$rev"
-(cd "$tmp/tree/dev/repoarch" && GOWORK=off go build -o "$tmp/workspace" "$tmp/tree/scripts/workspace.go")
+(cd "$tmp/tree/dev/repoarch" && GOWORK=off go build -o "$tmp/workspace" ./cmd/workspace)
 "$tmp/workspace" stage "$tmp/tree" "$tmp/proxy" "$version" > "$tmp/modules"
 modules=()
 if (( $# == 0 )); then

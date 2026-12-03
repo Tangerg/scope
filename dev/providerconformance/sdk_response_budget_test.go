@@ -11,7 +11,6 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
@@ -19,6 +18,7 @@ import (
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/cohere"
 	"github.com/Tangerg/scope/models/google"
@@ -200,7 +200,7 @@ func boundedJSONCalls() []responseBudgetCall {
 }
 
 func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
-	const limit = httpclient.DefaultMaxJSONResponseBytes
+	const limit = httpguard.DefaultMaxJSONResponseBytes
 	for _, sample := range boundedJSONCalls() {
 		for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 			t.Run(sample.name+"/"+http.StatusText(status), func(t *testing.T) {
@@ -223,7 +223,7 @@ func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
 }
 
 func TestLumaPollMetadataUsesTheSameJSONBudget(t *testing.T) {
-	const limit = httpclient.DefaultMaxJSONResponseBytes
+	const limit = httpguard.DefaultMaxJSONResponseBytes
 	transport := &responseBudgetTransport{status: http.StatusOK, contentType: "application/json", reader: func(request *http.Request) io.Reader {
 		if request.Method == http.MethodPost {
 			return strings.NewReader(`{"id":"job","state":"queued"}`)
@@ -285,14 +285,14 @@ func TestSDKStreamingErrorEnvelopesAreBounded(t *testing.T) {
 	for _, sample := range sdkStreamingCalls() {
 		t.Run(sample.name, func(t *testing.T) {
 			transport := &responseBudgetTransport{status: http.StatusBadRequest, contentType: "application/json", reader: func(*http.Request) io.Reader {
-				return io.LimitReader(repeatedResponseByte(' '), httpclient.DefaultMaxJSONResponseBytes+2)
+				return io.LimitReader(repeatedResponseByte(' '), httpguard.DefaultMaxJSONResponseBytes+2)
 			}}
 			err := sample.call(t.Context(), &http.Client{Transport: transport})
 			if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(transport.bodies) != sample.attempts {
 				t.Fatalf("error=%v calls=%d", err, len(transport.bodies))
 			}
 			for _, body := range transport.bodies {
-				if body.read != httpclient.DefaultMaxJSONResponseBytes+1 || body.closed == 0 {
+				if body.read != httpguard.DefaultMaxJSONResponseBytes+1 || body.closed == 0 {
 					t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
 				}
 			}
@@ -301,7 +301,7 @@ func TestSDKStreamingErrorEnvelopesAreBounded(t *testing.T) {
 }
 
 func TestSDKStreamingBudgetBoundsTheWholeMultilineEvent(t *testing.T) {
-	const linePadding = httpclient.DefaultMaxJSONResponseBytes / 2
+	const linePadding = httpguard.DefaultMaxJSONResponseBytes / 2
 	for _, sample := range sdkStreamingCalls() {
 		if sample.name == "openai speech" {
 			continue
@@ -314,7 +314,7 @@ func TestSDKStreamingBudgetBoundsTheWholeMultilineEvent(t *testing.T) {
 			if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(transport.bodies) != 1 {
 				t.Fatalf("error=%v calls=%d", err, len(transport.bodies))
 			}
-			if body := transport.bodies[0]; body.read != httpclient.DefaultMaxJSONResponseBytes+1 || body.closed == 0 {
+			if body := transport.bodies[0]; body.read != httpguard.DefaultMaxJSONResponseBytes+1 || body.closed == 0 {
 				t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
 			}
 		})
@@ -322,7 +322,7 @@ func TestSDKStreamingBudgetBoundsTheWholeMultilineEvent(t *testing.T) {
 }
 
 func TestSSEBudgetResetsBetweenWireEvents(t *testing.T) {
-	const padding = httpclient.DefaultMaxJSONResponseBytes / 2
+	const padding = httpguard.DefaultMaxJSONResponseBytes / 2
 	transport := &responseBudgetTransport{status: http.StatusOK, contentType: "text/event-stream", reader: func(*http.Request) io.Reader {
 		return io.MultiReader(
 			strings.NewReader(":"), io.LimitReader(repeatedResponseByte(' '), padding), strings.NewReader("\n\n"),
@@ -338,14 +338,14 @@ func TestSSEBudgetResetsBetweenWireEvents(t *testing.T) {
 	if err != nil || response == nil || len(transport.bodies) != 1 {
 		t.Fatalf("response=%v error=%v calls=%d", response, err, len(transport.bodies))
 	}
-	if body := transport.bodies[0]; body.read <= httpclient.DefaultMaxJSONResponseBytes || body.closed == 0 {
+	if body := transport.bodies[0]; body.read <= httpguard.DefaultMaxJSONResponseBytes || body.closed == 0 {
 		t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
 	}
 }
 
 func TestHumeRejectsAnOversizedNDJSONEventBeforeBase64Decoding(t *testing.T) {
 	transport := &responseBudgetTransport{status: http.StatusOK, contentType: "application/x-ndjson", reader: func(*http.Request) io.Reader {
-		return io.MultiReader(strings.NewReader(`{"type":"audio","audio":"`), io.LimitReader(repeatedResponseByte('A'), httpclient.DefaultMaxJSONResponseBytes+4), strings.NewReader(`","audio_format":"mp3","generation_id":"g","request_id":"r","snippet_id":"s","chunk_index":0,"is_last_chunk":true}`))
+		return io.MultiReader(strings.NewReader(`{"type":"audio","audio":"`), io.LimitReader(repeatedResponseByte('A'), httpguard.DefaultMaxJSONResponseBytes+4), strings.NewReader(`","audio_format":"mp3","generation_id":"g","request_id":"r","snippet_id":"s","chunk_index":0,"is_last_chunk":true}`))
 	}}
 	model, err := hume.NewStreamingSpeechModel(t.Context(), hume.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: &http.Client{Transport: transport}, DefaultOptions: speech.Options{Model: hume.ModelOctave2, Voice: "voice"}})
 	if err != nil {
@@ -363,7 +363,7 @@ func TestHumeRejectsAnOversizedNDJSONEventBeforeBase64Decoding(t *testing.T) {
 	if chunks != 0 || failures != 1 || len(transport.bodies) != 1 {
 		t.Fatalf("chunks=%d failures=%d calls=%d", chunks, failures, len(transport.bodies))
 	}
-	if body := transport.bodies[0]; body.read > httpclient.DefaultMaxJSONResponseBytes+2 || body.closed != 1 {
+	if body := transport.bodies[0]; body.read > httpguard.DefaultMaxJSONResponseBytes+2 || body.closed != 1 {
 		t.Fatalf("bytes=%d closed=%d", body.read, body.closed)
 	}
 }

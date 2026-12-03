@@ -11,8 +11,8 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // ToolConcurrencyPolicy supplies a Host classifier for calls from one model
@@ -91,7 +91,7 @@ func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sd
 	if e.CardMaxBytes < 0 {
 		return nil, ErrInvalidCardMaxBytes
 	}
-	cardClient, err := httpclient.Restrict(e.HTTPClient, policy.cardOrigins)
+	cardClient, err := httpguard.Restrict(e.HTTPClient, policy.cardOrigins)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (e Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered
 	if len(admitted) == 0 {
 		return nil, selected, ErrInvalidRPCInterface
 	}
-	rpc, err := httpclient.Restrict(e.HTTPClient, policy.rpcOrigins)
+	rpc, err := httpguard.Restrict(e.HTTPClient, policy.rpcOrigins)
 	if err != nil {
 		return nil, selected, err
 	}

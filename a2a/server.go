@@ -12,7 +12,7 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type ServerConfig struct {
@@ -191,7 +191,7 @@ func serverRPCPath(card *sdka2a.AgentCard) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	endpoint, err := httpclient.ParseBaseURL(iface.URL)
+	endpoint, err := httpguard.ParseBaseURL(iface.URL)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidRPCInterface, err)
 	}

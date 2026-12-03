@@ -11,12 +11,12 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/assemblyai"
 	"github.com/Tangerg/scope/models/bedrock"
@@ -356,14 +356,14 @@ func TestModelAPIRequestsRemainWithinTheirCredentialOrigin(t *testing.T) {
 					t.Fatalf("credential header: got %s, want %s", transport.first[0].name, provider.header)
 				}
 				if destination.allowed && provider.rejectRedirects {
-					if err == nil || errors.Is(err, httpclient.ErrOriginNotAllowed) || transport.redirected != 0 {
+					if err == nil || errors.Is(err, httpguard.ErrOriginNotAllowed) || transport.redirected != 0 {
 						t.Fatalf("signed request followed a redirect: redirected=%d error=%v", transport.redirected, err)
 					}
 				} else if destination.allowed {
-					if errors.Is(err, httpclient.ErrOriginNotAllowed) || transport.redirected == 0 || !slices.Equal(transport.first, transport.last) {
+					if errors.Is(err, httpguard.ErrOriginNotAllowed) || transport.redirected == 0 || !slices.Equal(transport.first, transport.last) {
 						t.Fatalf("same-origin redirect changed credentials: before=%v after=%v redirected=%d error=%v", transport.first, transport.last, transport.redirected, err)
 					}
-				} else if transport.redirected != 0 || !errors.Is(err, httpclient.ErrOriginNotAllowed) {
+				} else if transport.redirected != 0 || !errors.Is(err, httpguard.ErrOriginNotAllowed) {
 					t.Fatalf("unauthorized destination: redirected=%d error=%v", transport.redirected, err)
 				}
 				if client.Transport != transport || client.CheckRedirect != nil {

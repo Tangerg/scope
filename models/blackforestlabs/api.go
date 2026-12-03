@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,7 +11,8 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const (
@@ -50,11 +50,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	parsedBaseURL, err := httpclient.ParseBaseURL(baseURL)
+	parsedBaseURL, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: invalid BaseURL: %w", err)
 	}
-	origin, err := httpclient.NewOrigin(parsedBaseURL)
+	origin, err := httpguard.NewOrigin(parsedBaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: invalid BaseURL: %w", err)
 	}
@@ -81,15 +81,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 // BFL returns a regional polling_url. That URL authorizes its own request
 // origin; redirects must not expand the credential's destination further.
 func (a *api) credentialedClient(ctx context.Context, endpoint string) (*resty.Client, error) {
-	client, err := httpclient.New(ctx, httpclient.Config{HTTPClient: &a.client, BaseURL: endpoint})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: &a.client, BaseURL: endpoint})
 	if err != nil {
 		return nil, err
 	}
-	return resty.NewWithClient(client).
-		SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).
-		SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) }).
-		SetBaseURL(endpoint).
+	return client.
 		SetHeader(headerAPIKey, a.apiKey).
 		SetHeader(headerContentType, mediaTypeJSON), nil
 }
@@ -175,12 +171,8 @@ type pollResult struct {
 // generate posts to /<model> (e.g. "flux-pro-1.1", "flux-kontext-pro").
 func (a *api) generate(ctx context.Context, model string, req generateRequest) (*asyncResponse, error) {
 	var out asyncResponse
-	resp, err := a.http.R().SetContext(ctx).SetBody(req).SetResult(&out).Post("/" + httpclient.PathSegment(model))
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model), &out); err != nil {
 		return nil, fmt.Errorf("blackforestlabs: request failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("blackforestlabs: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }
@@ -198,12 +190,8 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 		return nil, err
 	}
 	var out pollResult
-	resp, err := client.R().SetContext(ctx).SetResult(&out).Get(endpoint.String())
-	if err != nil {
+	if err := restapi.Exchange(client.R().SetContext(ctx), http.MethodGet, endpoint.String(), &out); err != nil {
 		return nil, fmt.Errorf("blackforestlabs: poll failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("blackforestlabs: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }
@@ -220,7 +208,7 @@ func (a *api) downloadOutput(ctx context.Context, outputURL string) ([]byte, str
 		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", err)
 	}
 	if !response.IsSuccess() {
-		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", httpclient.NewResponseError(response.StatusCode(), response.Header()))
+		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", httpguard.NewResponseError(response.StatusCode(), response.Header()))
 	}
 	if len(response.Body()) == 0 {
 		return nil, "", errors.New("blackforestlabs: download output returned an empty body")

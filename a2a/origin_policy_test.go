@@ -14,7 +14,7 @@ import (
 
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestDialBoundsAgentCardResolution(t *testing.T) {
@@ -128,8 +128,8 @@ func TestDialRejectsCrossOriginAgentCardRedirect(t *testing.T) {
 	t.Cleanup(source.Close)
 
 	_, _, err := dial(t.Context(), Endpoint{CardURL: source.URL})
-	if !errors.Is(err, httpclient.ErrOriginNotAllowed) {
-		t.Fatalf("dial error = %v, want httpclient.ErrOriginNotAllowed", err)
+	if !errors.Is(err, httpguard.ErrOriginNotAllowed) {
+		t.Fatalf("dial error = %v, want httpguard.ErrOriginNotAllowed", err)
 	}
 	if targetHit.Load() {
 		t.Fatal("cross-origin Agent Card redirect reached target")
@@ -143,8 +143,8 @@ func TestDialRequiresExplicitTrustForCrossOriginRPC(t *testing.T) {
 	cardServer := serveAgentCard(t, card)
 
 	_, _, err := dial(t.Context(), Endpoint{CardURL: cardServer.URL})
-	if !errors.Is(err, httpclient.ErrOriginNotAllowed) {
-		t.Fatalf("strict dial error = %v, want httpclient.ErrOriginNotAllowed", err)
+	if !errors.Is(err, httpguard.ErrOriginNotAllowed) {
+		t.Fatalf("strict dial error = %v, want httpguard.ErrOriginNotAllowed", err)
 	}
 
 	client, _, err := dial(t.Context(), Endpoint{CardURL: cardServer.URL, AllowedRPCOrigins: []string{rpc.URL}})
@@ -168,17 +168,17 @@ func TestRestrictedHTTPClientDoesNotMutateCallerClient(t *testing.T) {
 	}
 	restricted := mustRestrict(t, policy.cardOrigins, base)
 	if restricted == base {
-		t.Fatal("httpclient.Restrict returned caller-owned client")
+		t.Fatal("httpguard.Restrict returned caller-owned client")
 	}
 	if base.Transport != nil || base.CheckRedirect == nil {
-		t.Fatal("httpclient.Restrict mutated caller-owned client")
+		t.Fatal("httpguard.Restrict mutated caller-owned client")
 	}
 	req, err := http.NewRequest(http.MethodGet, "https://other.example/card", nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	if _, err := restricted.Do(req); !errors.Is(err, httpclient.ErrOriginNotAllowed) {
-		t.Fatalf("Do error = %v, want httpclient.ErrOriginNotAllowed", err)
+	if _, err := restricted.Do(req); !errors.Is(err, httpguard.ErrOriginNotAllowed) {
+		t.Fatalf("Do error = %v, want httpguard.ErrOriginNotAllowed", err)
 	}
 	if redirectCalls.Load() != 0 {
 		t.Fatalf("caller redirect policy invoked %d time(s) for blocked initial request", redirectCalls.Load())

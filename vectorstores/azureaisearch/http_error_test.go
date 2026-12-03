@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestHTTPFailureRetainsSafeEvidence(t *testing.T) {
@@ -24,7 +24,7 @@ func TestHTTPFailureRetainsSafeEvidence(t *testing.T) {
 			if store != nil {
 				t.Fatal("failed construction returned a store")
 			}
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if !ok || failure.HTTPStatus() != http.StatusTooManyRequests || failure.RequestID() != identity.want {
 				t.Fatalf("error=%v", err)
 			}

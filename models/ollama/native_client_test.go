@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/modeltest"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/ollama"
 )
 
@@ -141,7 +141,7 @@ func TestNativeChatReportsProviderStatusAndMessage(t *testing.T) {
 		t.Fatalf("NewRequest: %v", err)
 	}
 	_, err = model.Call(t.Context(), request)
-	evidence, ok := errors.AsType[*httpclient.ResponseError](err)
+	evidence, ok := errors.AsType[*httpguard.ResponseError](err)
 	if !ok || evidence.HTTPStatus() != http.StatusServiceUnavailable || !strings.Contains(err.Error(), "daemon warming") {
 		t.Fatalf("Call error = %v, want provider status and message", err)
 	}

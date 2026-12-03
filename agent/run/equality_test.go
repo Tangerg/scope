@@ -4,7 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Log validation proves an intent matches its committed declaration through

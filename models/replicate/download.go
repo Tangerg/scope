@@ -6,31 +6,31 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type outputPolicy struct {
-	apiOrigin httpclient.Origin
+	apiOrigin httpguard.Origin
 }
 
-func (o outputPolicy) originFor(endpoint *url.URL) (httpclient.Origin, error) {
-	origin, err := httpclient.NewOrigin(endpoint)
+func (o outputPolicy) originFor(endpoint *url.URL) (httpguard.Origin, error) {
+	origin, err := httpguard.NewOrigin(endpoint)
 	if err != nil {
-		return httpclient.Origin{}, fmt.Errorf("replicate: invalid output URL: %w: %w", httpclient.ErrOriginNotAllowed, err)
+		return httpguard.Origin{}, fmt.Errorf("replicate: invalid output URL: %w: %w", httpguard.ErrOriginNotAllowed, err)
 	}
 	if origin == o.apiOrigin {
 		return origin, nil
 	}
 	host := strings.ToLower(endpoint.Hostname())
 	if host != deliveryHost && !strings.HasSuffix(host, deliverySubdomainSuffix) {
-		return httpclient.Origin{}, fmt.Errorf("replicate: untrusted output host %q: %w", host, httpclient.ErrOriginNotAllowed)
+		return httpguard.Origin{}, fmt.Errorf("replicate: untrusted output host %q: %w", host, httpguard.ErrOriginNotAllowed)
 	}
-	delivery, err := httpclient.NewOrigin(&url.URL{Scheme: schemeHTTPS, Host: host})
+	delivery, err := httpguard.NewOrigin(&url.URL{Scheme: schemeHTTPS, Host: host})
 	if err != nil {
-		return httpclient.Origin{}, fmt.Errorf("replicate: invalid delivery origin: %w", err)
+		return httpguard.Origin{}, fmt.Errorf("replicate: invalid delivery origin: %w", err)
 	}
 	if origin != delivery {
-		return httpclient.Origin{}, fmt.Errorf("replicate: output URL must use HTTPS on the standard port: %w", httpclient.ErrOriginNotAllowed)
+		return httpguard.Origin{}, fmt.Errorf("replicate: output URL must use HTTPS on the standard port: %w", httpguard.ErrOriginNotAllowed)
 	}
 	return origin, nil
 }
@@ -39,7 +39,7 @@ func (o outputPolicy) originFor(endpoint *url.URL) (httpclient.Origin, error) {
 // origin, or an HTTPS Replicate delivery host.
 func (o outputPolicy) ValidateRequest(request *http.Request) error {
 	if request == nil {
-		return fmt.Errorf("replicate: nil output request: %w", httpclient.ErrOriginNotAllowed)
+		return fmt.Errorf("replicate: nil output request: %w", httpguard.ErrOriginNotAllowed)
 	}
 	origin, err := o.originFor(request.URL)
 	if err != nil {

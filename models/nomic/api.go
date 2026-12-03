@@ -11,8 +11,8 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 type apiConfig struct {
@@ -38,16 +38,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.
-		SetBaseURL(baseURL).
-		SetAuthToken(config.APIKey).
+	client.SetAuthToken(config.APIKey).
 		SetHeader("Content-Type", "application/json").
 		SetHeader("Accept", "application/json")
 
@@ -88,19 +83,11 @@ type embeddingResponse struct {
 func (a *api) embedding(ctx context.Context, req embeddingRequest) (*embeddingResponse, error) {
 
 	var out embeddingResponse
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetBody(req).
-		SetResult(&out).
-		Post("/embedding/text")
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/embedding/text", &out); err != nil {
 		if errors.Is(err, corevector.ErrInvalidCoordinates) {
 			return nil, fmt.Errorf("%w: nomic: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
 		}
 		return nil, fmt.Errorf("nomic: request failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("nomic: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }

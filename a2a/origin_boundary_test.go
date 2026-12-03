@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type originBoundaryTransport struct {
@@ -56,7 +56,7 @@ func TestOriginPolicyChecksRequestAuthorityAndClosesRejectedBodies(t *testing.T)
 				request.Host = test.host
 			}
 			_, err = client.Transport.RoundTrip(request)
-			if !errors.Is(err, httpclient.ErrOriginNotAllowed) || !errors.Is(err, closeErr) {
+			if !errors.Is(err, httpguard.ErrOriginNotAllowed) || !errors.Is(err, closeErr) {
 				t.Fatalf("RoundTrip error = %v; want origin rejection and close failure", err)
 			}
 			if transport.calls != 0 || !body.closed {
@@ -79,7 +79,7 @@ func TestOriginPolicyRechecksRedirectCallbackAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.CheckRedirect(request, nil); !errors.Is(err, httpclient.ErrOriginNotAllowed) {
+	if err := client.CheckRedirect(request, nil); !errors.Is(err, httpguard.ErrOriginNotAllowed) {
 		t.Fatalf("redirect error = %v; want origin rejection", err)
 	}
 }
@@ -119,9 +119,9 @@ func TestOriginPolicyPreservesTransportLifecycle(t *testing.T) {
 	}
 }
 
-func mustRestrict(t *testing.T, allowed httpclient.Origins, client *http.Client) *http.Client {
+func mustRestrict(t *testing.T, allowed httpguard.Origins, client *http.Client) *http.Client {
 	t.Helper()
-	restricted, err := httpclient.Restrict(client, allowed)
+	restricted, err := httpguard.Restrict(client, allowed)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,8 +9,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -153,7 +153,7 @@ func (b *BulkPlan) Publish(ctx context.Context, client *Client) error {
 
 func (b *BulkPlan) send(ctx context.Context, client *Client, publication bulkPublication) error {
 	raw, readErr := client.Read(ctx, http.MethodPost, bulkPath, nil, publication.body, 0)
-	_, invalidStatus := errors.AsType[*httpclient.ResponseError](readErr)
+	_, invalidStatus := errors.AsType[*httpguard.ResponseError](readErr)
 	if invalidStatus {
 		return readErr
 	}

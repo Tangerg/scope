@@ -13,10 +13,11 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
-	"github.com/Tangerg/scope/tools/web/internal/providerhttp"
+	"github.com/Tangerg/scope/tools/web/internal/providerio"
 )
 
 const (
@@ -61,11 +62,11 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("jina: API key is required")
 	}
-	searchHTTP, err := providerhttp.NewClient(ctx, providerhttp.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.SearchBaseURL, searchBaseURL)})
+	searchHTTP, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.SearchBaseURL, searchBaseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("jina: search endpoint: %w", err)
 	}
-	fetchHTTP, err := providerhttp.NewClient(ctx, providerhttp.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.FetchBaseURL, fetchBaseURL)})
+	fetchHTTP, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.FetchBaseURL, fetchBaseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("jina: fetch endpoint: %w", err)
 	}
@@ -94,7 +95,7 @@ func newSearchRequest(request *web.SearchRequest) *searchRequest {
 }
 
 func (s *searchRequest) path() string {
-	return "/" + httpclient.PathSegment(s.Query)
+	return "/" + httpguard.PathSegment(s.Query)
 }
 
 func (s *searchRequest) params() url.Values {
@@ -166,7 +167,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	search := newSearchRequest(prepared)
 	var raw searchResponse
 	httpRequest := c.searchHTTP.R().SetContext(ctx).SetQueryParamsFromValues(search.params())
-	if err := providerhttp.Execute(httpRequest, http.MethodGet, search.path(), &raw); err != nil {
+	if err := providerio.Exchange(httpRequest, http.MethodGet, search.path(), &raw); err != nil {
 		return nil, fmt.Errorf("jina: search request: %w", err)
 	}
 	return raw.results()
@@ -187,7 +188,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).
 		SetHeader(respondWithHeader, respondWith).
 		SetBody(&fetchRequest{URL: prepared.URL})
-	if err := providerhttp.Execute(httpRequest, http.MethodPost, fetchPath, &raw); err != nil {
+	if err := providerio.Exchange(httpRequest, http.MethodPost, fetchPath, &raw); err != nil {
 		return "", fmt.Errorf("jina: fetch request: %w", err)
 	}
 	return raw.content(prepared.Format)

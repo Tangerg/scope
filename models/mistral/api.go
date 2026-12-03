@@ -3,7 +3,6 @@ package mistral
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +11,9 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 type apiConfig struct {
@@ -35,15 +35,11 @@ type api struct {
 
 func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*embeddingResponse, error) {
 	var result embeddingResponse
-	response, err := a.http.R().SetContext(ctx).SetBody(request).SetResult(&result).Post("/embeddings")
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/embeddings", &result); err != nil {
 		if errors.Is(err, corevector.ErrInvalidCoordinates) {
 			return nil, fmt.Errorf("%w: mistral: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
 		}
 		return nil, fmt.Errorf("mistral: embedding request: %w", err)
-	}
-	if !response.IsSuccess() {
-		return nil, responseError("embeddings", response)
 	}
 	return &result, nil
 }
@@ -53,16 +49,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.JSONMarshal = func(value any) ([]byte, error) { return jsonv2.Marshal(value) }
-	client.JSONUnmarshal = func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) }
-	client.
-		SetBaseURL(baseURL).
-		SetAuthToken(config.APIKey).
+	client.SetAuthToken(config.APIKey).
 		SetHeader("Content-Type", "application/json")
 	return &api{http: client}, nil
 }
@@ -83,12 +74,8 @@ type moderationResponse struct {
 
 func (a *api) moderation(ctx context.Context, req moderationRequest) (*moderationResponse, error) {
 	var out moderationResponse
-	resp, err := a.http.R().SetContext(ctx).SetBody(req).SetResult(&out).Post("/moderations")
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/moderations", &out); err != nil {
 		return nil, fmt.Errorf("mistral: request failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("mistral: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }
@@ -113,5 +100,5 @@ func (a *api) chatCompletionStream(ctx context.Context, request *chatCompletionR
 }
 
 func responseError(operation string, response *resty.Response) error {
-	return fmt.Errorf("mistral: %s: %w", operation, httpclient.NewResponseError(response.StatusCode(), response.Header()))
+	return fmt.Errorf("mistral: %s: %w", operation, httpguard.NewResponseError(response.StatusCode(), response.Header()))
 }

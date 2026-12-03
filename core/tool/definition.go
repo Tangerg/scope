@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const inputSchemaType = "object"

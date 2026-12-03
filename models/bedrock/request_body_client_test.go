@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestRequestBodyClientLimitsJSONWithoutLimitingSuccessfulEventStreams(t *testing.T) {
-	const limit = httpclient.DefaultMaxJSONResponseBytes
+	const limit = httpguard.DefaultMaxJSONResponseBytes
 	for _, test := range []struct {
 		path   string
 		status int
@@ -46,7 +46,7 @@ func TestRequestBodyClientLimitsJSONWithoutLimitingSuccessfulEventStreams(t *tes
 type oversizedResponseClient struct{ status int }
 
 func (o oversizedResponseClient) Do(*http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: o.status, Body: io.NopCloser(strings.NewReader(strings.Repeat(" ", httpclient.DefaultMaxJSONResponseBytes+1)))}, nil
+	return &http.Response{StatusCode: o.status, Body: io.NopCloser(strings.NewReader(strings.Repeat(" ", httpguard.DefaultMaxJSONResponseBytes+1)))}, nil
 }
 
 func TestRequestBodyClientPreservesEmptyRequests(t *testing.T) {

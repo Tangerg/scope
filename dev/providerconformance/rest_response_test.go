@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/voyage"
 )
 
@@ -38,7 +38,7 @@ func TestRESTFailuresExposeHTTPFactsWithoutRemoteBody(t *testing.T) {
 		t.Run(provider.name, func(t *testing.T) {
 			transport := new(failureResponseTransport)
 			err := provider.call(t.Context(), "https://api.scope.test", &http.Client{Transport: transport})
-			responseError, found := errors.AsType[*httpclient.ResponseError](err)
+			responseError, found := errors.AsType[*httpguard.ResponseError](err)
 			if !found || responseError.HTTPStatus() != http.StatusUnprocessableEntity || transport.calls != 1 {
 				t.Fatalf("HTTP error=%v calls=%d", err, transport.calls)
 			}
@@ -86,13 +86,13 @@ func (o *oversizedResponseTransport) RoundTrip(request *http.Request) (*http.Res
 
 func TestRESTResponseBudgetStopsAnOversizedBodyBeforeDecoding(t *testing.T) {
 	const excessBytes = 1 << 20
-	body := &oversizedResponseBody{remaining: httpclient.DefaultMaxJSONResponseBytes + excessBytes}
+	body := &oversizedResponseBody{remaining: httpguard.DefaultMaxJSONResponseBytes + excessBytes}
 	model, err := voyage.NewEmbeddingModel(t.Context(), voyage.EmbeddingModelConfig{APIKey: "key", BaseURL: "https://api.scope.test", HTTPClient: &http.Client{Transport: &oversizedResponseTransport{body: body}}, DefaultOptions: embedding.Options{Model: "model"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := model.Call(t.Context(), &embedding.Request{Texts: []string{"text"}})
-	if err == nil || response != nil || !body.closed || body.remaining == 0 || body.read <= httpclient.DefaultMaxJSONResponseBytes {
+	if err == nil || response != nil || !body.closed || body.remaining == 0 || body.read <= httpguard.DefaultMaxJSONResponseBytes {
 		t.Fatalf("response=%v error=%v bytes=%d remaining=%d closed=%v", response, err, body.read, body.remaining, body.closed)
 	}
 	if invocation.ClassifyFailure(err) != invocation.FailureUnknown {

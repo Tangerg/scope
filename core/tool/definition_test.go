@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDefinitionRejectsInvalidSchemaAtEveryBoundary(t *testing.T) {

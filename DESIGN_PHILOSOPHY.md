@@ -46,16 +46,17 @@ Scope is reusable Go infrastructure for models, agents, retrieval-augmented gene
 | Boundary | Responsibility |
 |---|---|
 | Repository root | A Go workspace and release coordination point; never a root Go module or public facade |
+| `jsonschema`, `httpguard` | Foundation mechanisms below Core with no AI vocabulary: JSON Schema derivation and validation, and the origin, egress, response-limit, and failure-evidence policy around a borrowed HTTP client. Frameworks outside Scope depend on them without inheriting Core |
 | `core` | Provider-neutral protocols, minimal service provider interfaces, direct clients, shared values, and reference implementations |
-| `agent`, `rag`, `etl`, `eval`, `tools`, `skills` | Reusable capability modules built on lower contracts |
+| `agent`, `rag`, `etl`, `eval`, `tools`, `skills`, `safeguard` | Reusable capability modules built on lower contracts |
 | `models/catalog` | Reference model metadata and pricing over Core usage facts; no provider clients |
 | `a2a`, `mcp`, `otel` | Protocol and observability integrations that adapt contracts from the outside |
-| Provider modules | Independently versioned leaf adapters with provider-specific dependencies and release cadence |
+| Provider modules | Leaf adapters with provider-specific dependencies |
 | Flame | Product sessions, desktop workflows, deployment catalogs, dashboards, billing, marketplaces, and other application concerns |
 
-A module expresses an independent dependency set, release cadence, and version boundary. A package expresses one responsibility inside that boundary. Splitting modules for visual symmetry creates release overhead without isolation; merging unrelated provider dependencies couples versions that should move independently.
+A module expresses an independent dependency set: a consumer downloads and compiles only the modules it requires. A package expresses one responsibility inside that boundary. Releases are one train: `scripts/release.sh` tags every module with the same version, so a version names one workspace snapshot that passed the repository gates together rather than a per-module cadence. Splitting modules for visual symmetry creates module overhead without isolation; merging unrelated provider dependencies forces every consumer to inherit them.
 
-Within `agent`, the root is a documentation entry. `agent/interaction` compiles model and tool policies into a typed `run.Program[I,O]`. The `agent/run` package owns execution, resource accounting, atomic admission, recovery and the tree actor. Workflow, planning, coordination and team are sibling policy packages; none owns another scheduler. Heterogeneous child programs retain their exact binding when erased to the wire type. Cross-tree delivery belongs to `agent/messaging`; `agent/run/runtest` exercises the public execution and durability contracts. The PostgreSQL log adapter is the independently versioned `agent/run/postgres` module.
+Within `agent`, the root is a documentation entry. `agent/interaction` compiles model and tool policies into a typed `run.Program[I,O]`. The `agent/run` package owns execution, resource accounting, atomic admission, recovery and the tree actor. Workflow, planning, coordination and team are sibling policy packages; none owns another scheduler. Heterogeneous child programs retain their exact binding when erased to the wire type. Cross-tree delivery belongs to `agent/messaging`; `agent/run/runtest` exercises the public execution and durability contracts. The PostgreSQL log adapter is the separate `agent/run/postgres` module.
 
 Each tree's append-only log owns committed progress. `Store.Append` compares the current epoch and log position before accepting one atomic batch; `Store.Load` supplies the recovery segment, the newest checkpoint and the records after it, and `Store.Read` supplies history after a position, so neither read grows with the age of the tree. A checkpoint is written only by the fenced writer that folded its prefix and is the authority for that prefix; it never originates progress. The Step that declares an Effect, which is the only record of that Effect and of the replay policy it declares, must be acknowledged before dispatch, and the Effect's settlement must be acknowledged before it enters an inbox. Recovery replays Steps and rejects a transition that differs from the committed record. Reaped children leave the active tree and subsequent checkpoints after their parent consumes their exit.
 
@@ -65,7 +66,7 @@ The Host declares its build once in `run.Config.Build`. Its runtime compiler com
 
 Within `rag`, the root owns retrieval domain values, stage contracts, and deterministic composition. Adapters for chat, vector stores, rerank models, and tools live in their respective subpackages and compose through those contracts. All packages remain in the same RAG module.
 
-`models/<provider>`, `vectorstores/<provider>`, and `historystores/<provider>` are separate modules because their software development kits (SDKs) and release cadences differ. `tools/web/<provider>` remains a package family because those providers share one lightweight dependency set and lifecycle.
+`models/<provider>`, `vectorstores/<provider>`, `historystores/<provider>`, and `tools/web/<provider>` are separate modules because their software development kits (SDKs), HTTP stacks, and lifecycles differ; a host that uses only the filesystem or shell tools never inherits a search provider's dependencies. Adapters that address a REST API without a provider SDK construct their client and decode responses through `httpguard/restapi`, so origin binding, body limits, and strict JSON decoding have one implementation.
 
 The project identity is `Scope`, and Go module paths start with `github.com/Tangerg/scope`. External provider and protocol names appear only where integration facts require them; they do not become naming anchors for Scope concepts.
 

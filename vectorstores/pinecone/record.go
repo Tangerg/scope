@@ -11,11 +11,11 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/httpclient"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
-	"github.com/Tangerg/scope/core/vectorstore/filter/keyword"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
 // The server's exact metadata accounting is unpublished. Counting the SDK's
@@ -49,7 +49,7 @@ func validIndexHost(host string) bool {
 	if !strings.Contains(host, schemeSeparator) {
 		host = httpsScheme + schemeSeparator + host
 	}
-	_, err := httpclient.ParseOrigin(host)
+	_, err := httpguard.ParseOrigin(host)
 	return err == nil && !strings.HasSuffix(host, "/")
 }
 

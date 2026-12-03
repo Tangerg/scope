@@ -12,7 +12,7 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/tools/content"
 )
 
@@ -53,11 +53,11 @@ func NewClient(config ClientConfig) (*Client, error) {
 		if len(via) == 0 {
 			return nil
 		}
-		origin, err := httpclient.NewOrigin(via[0].URL)
+		origin, err := httpguard.NewOrigin(via[0].URL)
 		if err != nil {
 			return err
 		}
-		destination, err := httpclient.NewOrigin(req.URL)
+		destination, err := httpguard.NewOrigin(req.URL)
 		if err != nil {
 			return err
 		}

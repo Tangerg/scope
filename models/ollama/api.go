@@ -13,8 +13,8 @@ import (
 	"net/url"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -49,7 +49,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, errors.New("ollama: BaseURL must be a valid URL")
 	}
 
-	httpClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: u.String()})
+	httpClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: u.String()})
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func statusError(response *http.Response, body []byte) error {
 	if err := jsonv2.Unmarshal(body, &providerFailure); err != nil || providerFailure.Error == "" {
 		providerFailure.Error = string(body)
 	}
-	evidence := httpclient.NewResponseError(response.StatusCode, response.Header)
+	evidence := httpguard.NewResponseError(response.StatusCode, response.Header)
 	if providerFailure.Error == "" {
 		return evidence
 	}

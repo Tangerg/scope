@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -75,7 +75,7 @@ func (a apiConfig) admit() (*url.URL, http.Header, error) {
 	if a.MaxRetries != nil && *a.MaxRetries < 0 {
 		return nil, nil, errors.New("openai: MaxRetries must not be negative")
 	}
-	endpoint, err := httpclient.ParseBaseURL(cmp.Or(a.BaseURL, defaultAPIBaseURL))
+	endpoint, err := httpguard.ParseBaseURL(cmp.Or(a.BaseURL, defaultAPIBaseURL))
 	if err != nil {
 		return nil, nil, fmt.Errorf("openai: BaseURL: %w", err)
 	}
@@ -105,7 +105,7 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 		return nil, err
 	}
 	baseURL := endpoint.String()
-	client, err := httpclient.New(ctx, httpclient.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
+	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 	if maxModels <= 0 || maxResponseBytes <= 0 {
 		return nil, errors.New("openai: model count and response byte limits must be positive")
 	}
-	budget, err := httpclient.NewResponseBudget(maxResponseBytes)
+	budget, err := httpguard.NewResponseBudget(maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -201,15 +201,15 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 }
 
 func (a *api) chatCompletionStream(ctx context.Context, req openai.ChatCompletionNewParams) *ssestream.Stream[openai.ChatCompletionChunk] {
-	return a.chat.NewStreaming(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).ApplyEventStream))
+	return a.chat.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
 }
 
 func (a *api) responseNewStream(ctx context.Context, req responses.ResponseNewParams) *ssestream.Stream[responses.ResponseStreamEventUnion] {
-	return a.responses.NewStreaming(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).ApplyEventStream))
+	return a.responses.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
 }
 
 func (a *api) responseInputTokensCount(ctx context.Context, req responses.InputTokenCountParams) (int64, error) {
-	response, err := a.wrapResult(a.responses.InputTokens.Count(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	response, err := a.wrapResult(a.responses.InputTokens.Count(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 	if err != nil {
 		return 0, err
 	}
@@ -224,23 +224,23 @@ func (a *api) responseInputTokensCount(ctx context.Context, req responses.InputT
 }
 
 func (a *api) embedding(ctx context.Context, req openai.EmbeddingNewParams) (*openai.CreateEmbeddingResponse, error) {
-	return a.wrapResult(a.embeddings.New(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	return a.wrapResult(a.embeddings.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 }
 
 func (a *api) image(ctx context.Context, req openai.ImageGenerateParams) (*openai.ImagesResponse, error) {
-	return a.wrapResult(a.images.Generate(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	return a.wrapResult(a.images.Generate(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 }
 
 func (a *api) moderation(ctx context.Context, req openai.ModerationNewParams) (*openai.ModerationNewResponse, error) {
-	return a.wrapResult(a.moderations.New(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	return a.wrapResult(a.moderations.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 }
 
 func (a *api) speech(ctx context.Context, req openai.AudioSpeechNewParams) (*http.Response, error) {
-	return a.wrapResult(a.audio.Speech.New(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).ApplyErrors)))
+	return a.wrapResult(a.audio.Speech.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyErrors)))
 }
 
 func (a *api) transcription(ctx context.Context, req openai.AudioTranscriptionNewParams) (*openai.AudioTranscriptionNewResponseUnion, error) {
-	return a.wrapResult(a.audio.Transcriptions.New(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	return a.wrapResult(a.audio.Transcriptions.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 }
 
 func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewParams) (*openai.Translation, error) {
@@ -248,7 +248,7 @@ func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewPar
 	// Realtime translation has a different transport and request lifecycle.
 	client := openai.Client{Options: a.audio.Options}
 	var response *openai.Translation
-	err := client.Post(ctx, "audio/translations", req, &response, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply))
+	err := client.Post(ctx, "audio/translations", req, &response, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply))
 	return a.wrapResult(response, err)
 }
 
@@ -256,7 +256,7 @@ func (*api) wrapError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := errors.AsType[*httpclient.ResponseError](err); ok {
+	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
 		return err
 	}
 	apiErr, ok := errors.AsType[*openai.Error](err)
@@ -267,7 +267,7 @@ func (*api) wrapError(err error) error {
 	if apiErr.Response != nil {
 		header = apiErr.Response.Header
 	}
-	return fmt.Errorf("%w: %w", httpclient.NewResponseError(apiErr.StatusCode, header), err)
+	return fmt.Errorf("%w: %w", httpguard.NewResponseError(apiErr.StatusCode, header), err)
 }
 
 func (a *api) wrapResult[T any](value *T, err error) (*T, error) {

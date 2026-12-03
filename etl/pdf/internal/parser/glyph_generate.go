@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	glyphListPath     = "../../testdata/adobe-glyphlist.txt"
+	glyphListPath     = "data/adobe-glyphlist.txt"
 	glyphUnicodePath  = "glyph_unicode.go"
 	generatedFileMode = 0o644
 )

@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // MapConfig declares a bounded homogeneous item fan-out. The Stage input is

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/chat"
-	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
+	corejsonschema "github.com/Tangerg/scope/jsonschema"
 )
 
 // OutputCompletionError preserves a provider outcome that cannot become the

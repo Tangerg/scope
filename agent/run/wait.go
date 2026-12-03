@@ -3,7 +3,7 @@ package run
 import (
 	"fmt"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type Wait struct {

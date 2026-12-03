@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
 
 	"github.com/Tangerg/scope/models/prodia"
 )
@@ -48,7 +48,7 @@ func TestModelCallKeepsCredentialsAndBodyAtAPIOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = model.Call(t.Context(), request)
-	if !errors.Is(err, httpclient.ErrOriginNotAllowed) {
+	if !errors.Is(err, httpguard.ErrOriginNotAllowed) {
 		t.Fatalf("redirect error = %v", err)
 	}
 	if len(transport.origins) == 0 {

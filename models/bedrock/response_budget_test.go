@@ -10,8 +10,8 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/bedrock"
 )
 
@@ -25,7 +25,7 @@ func (r repeatedCompletionByte) Read(buffer []byte) (int, error) {
 }
 
 func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
-	const limit = httpclient.DefaultMaxJSONResponseBytes
+	const limit = httpguard.DefaultMaxJSONResponseBytes
 	for _, sample := range []struct {
 		name     string
 		statuses []int

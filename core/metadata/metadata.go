@@ -10,8 +10,6 @@ import (
 	"maps"
 	"unicode/utf8"
 
-	reflection "github.com/invopop/jsonschema"
-
 	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
@@ -188,13 +186,8 @@ func (m *Map) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// wireMap encodes Map without recursing into its MarshalJSON.
 type wireMap Map
 
-func (wireMap) JSONSchema() *reflection.Schema {
-	return &reflection.Schema{OneOf: []*reflection.Schema{
-		{Type: "null"},
-		{Type: "object", AdditionalProperties: reflection.TrueSchema},
-	}}
-}
-
-func (Map) JSONSchemaModel() any { return wireMap{} }
+// A nil Map encodes as null and any other Map as an object of JSON values.
+func (Map) JSONSchemaModel() any { return new(map[string]any) }

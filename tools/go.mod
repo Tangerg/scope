@@ -4,6 +4,8 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/httpguard v0.0.0
+	github.com/Tangerg/scope/jsonschema v0.0.0
 	github.com/bluekeyes/go-gitdiff v0.9.0
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/go-resty/resty/v2 v2.17.2

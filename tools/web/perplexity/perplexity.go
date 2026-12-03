@@ -11,8 +11,9 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard/restapi"
 	"github.com/Tangerg/scope/tools/web"
-	"github.com/Tangerg/scope/tools/web/internal/providerhttp"
+	"github.com/Tangerg/scope/tools/web/internal/providerio"
 )
 
 const (
@@ -46,7 +47,7 @@ func NewClient(ctx context.Context, config Config) (*Client, error) {
 	if config.APIKey == "" {
 		return nil, errors.New("perplexity: API key is required")
 	}
-	transport, err := providerhttp.NewClient(ctx, providerhttp.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
+	transport, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: cmp.Or(config.BaseURL, baseURL)})
 	if err != nil {
 		return nil, fmt.Errorf("perplexity: %w", err)
 	}
@@ -145,7 +146,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	}
 	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(native)
-	if err := providerhttp.Execute(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
+	if err := providerio.Exchange(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
 		return nil, fmt.Errorf("perplexity: search request: %w", err)
 	}
 	return raw.results()

@@ -12,7 +12,7 @@ import (
 
 	"github.com/Tangerg/scope/a2a/managed"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {

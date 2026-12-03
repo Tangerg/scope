@@ -23,6 +23,8 @@ module_budget=(
   "historystores/neo4j 33.1"
   "historystores/postgres 45.9"
   "historystores/redis 32.0"
+  "httpguard 90"
+  "jsonschema 89.4"
   "mcp 90"
   "mcp/managed 70"
   "models/alibaba 79.2"
@@ -68,11 +70,19 @@ module_budget=(
   "otel/eval 90"
   "otel/rag 90"
   "rag 90"
+  "safeguard 90"
   "agent/run/postgres 20"
   "skills 90"
   "tokenizers/tiktoken 90"
   "tools 90"
   "tools/skills 90"
+  "tools/web/brave 60"
+  "tools/web/exa 60"
+  "tools/web/firecrawl 60"
+  "tools/web/jina 60"
+  "tools/web/perplexity 60"
+  "tools/web/serper 60"
+  "tools/web/tavily 60"
   "vectorstores/azureaisearch 40.1"
   "vectorstores/azurecosmos 31.2"
   "retrievers/bedrockkb 55.7"
@@ -90,6 +100,7 @@ module_budget=(
   "vectorstores/pinecone 67.1"
   "vectorstores/postgres 37.4"
   "vectorstores/protocol/elastic 90"
+  "vectorstores/protocol/keyword 84.2"
   "vectorstores/qdrant 57.1"
   "vectorstores/redis 43.3"
   "vectorstores/s3vectors 23.4"
@@ -100,8 +111,8 @@ module_budget=(
   "vectorstores/weaviate 41.6"
 )
 
-# Core and Agent package ratchets are exhaustive; example commands keep their
-# own ratchets inside the examples module.
+# Core and Agent package ratchets are exhaustive; example commands and the
+# foundation and safeguard root packages keep their own ratchets.
 package_inventory_modules=(core agent)
 package_budget=(
   "agent/run 86.8"
@@ -126,7 +137,6 @@ package_budget=(
   "core/content 89.2"
   "core/chatclient 88.8"
   "core/chatclient/internal/arch none"
-  "core/safeguard 93.1"
   "core/document 91.3"
   "core/embedding 96.8"
   "core/embeddingclient 92.9"
@@ -134,7 +144,6 @@ package_budget=(
   "core/history 90.8"
   "core/history/inmemory 100.0"
   "core/history/storetest 86.2"
-  "core/httpclient 96.4"
   "core/image 97.3"
   "core/internal/absuri 100.0"
   "core/internal/arch none"
@@ -143,7 +152,6 @@ package_budget=(
   "core/internal/ptr 100.0"
   "core/internal/wirejson 100.0"
   "core/invocation 90"
-  "core/jsonschema 89.4"
   "core/media 92.9"
   "core/metadata 86.2"
   "core/modeltest 79.2"
@@ -159,9 +167,10 @@ package_budget=(
   "core/vector 96.5"
   "core/vectorstore 86.9"
   "core/vectorstore/filter 84.2"
-  "core/vectorstore/filter/keyword 84.2"
   "core/vectorstore/inmemory 89.4"
   "core/vectorstore/storetest 62.8"
+  "httpguard 96.4"
+  "safeguard 93.1"
   "examples/agent/autonomous 70.2"
   "examples/agent/composition 77.8"
   "examples/agent/direct_vs_managed 69.1"
@@ -197,7 +206,7 @@ minimum_provider_coverage=20
 for budget in "${module_budget[@]}"; do
   read -r module minimum <<< "$budget"
   case "$module" in
-    historystores/*|models/*|retrievers/*|agent/run/postgres|vectorstores/*)
+    historystores/*|models/*|retrievers/*|tools/web/*|agent/run/postgres|vectorstores/*)
       ratio=$(budget_ratio "$minimum")
       read -r numerator denominator <<< "$ratio"
       if ! awk -v numerator="$numerator" -v denominator="$denominator" -v floor="$minimum_provider_coverage" 'BEGIN {exit numerator*100 < floor*denominator}'; then

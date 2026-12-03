@@ -20,6 +20,8 @@ use (
 	./historystores/neo4j
 	./historystores/postgres
 	./historystores/redis
+	./httpguard
+	./jsonschema
 	./mcp
 	./mcp/managed
 	./models/alibaba
@@ -67,10 +69,18 @@ use (
 	./rag
 	./retrievers/bedrockkb
 	./retrievers/vectara
+	./safeguard
 	./skills
 	./tokenizers/tiktoken
 	./tools
 	./tools/skills
+	./tools/web/brave
+	./tools/web/exa
+	./tools/web/firecrawl
+	./tools/web/jina
+	./tools/web/perplexity
+	./tools/web/serper
+	./tools/web/tavily
 	./vectorstores/azureaisearch
 	./vectorstores/azurecosmos
 	./vectorstores/cassandra
@@ -87,6 +97,7 @@ use (
 	./vectorstores/pinecone
 	./vectorstores/postgres
 	./vectorstores/protocol/elastic
+	./vectorstores/protocol/keyword
 	./vectorstores/qdrant
 	./vectorstores/redis
 	./vectorstores/s3vectors

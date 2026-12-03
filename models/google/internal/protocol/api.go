@@ -9,9 +9,9 @@ import (
 
 	"google.golang.org/genai"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // geminiAPIVersion is the Gemini API version a binding uses unless
@@ -126,7 +126,7 @@ func newAPI(ctx context.Context, config ClientConfig) (*api, error) {
 	}
 	resolvedConfig := client.ClientConfig()
 	sdkClient := resolvedConfig.HTTPClient
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: sdkClient, BaseURL: resolvedConfig.HTTPOptions.BaseURL})
+	boundClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: sdkClient, BaseURL: resolvedConfig.HTTPOptions.BaseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (*api) wrapError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := errors.AsType[*httpclient.ResponseError](err); ok {
+	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
 		return err
 	}
 	apiErr, ok := errors.AsType[genai.APIError](err)

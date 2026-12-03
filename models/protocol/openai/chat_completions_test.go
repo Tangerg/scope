@@ -15,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestCompatibleChat_CoreConformance(t *testing.T) {
@@ -133,7 +134,7 @@ func assertCoreChatAggregated(t *testing.T, response *corechat.Response) {
 }
 
 func TestCompatibleChatRejectsMultipleProviderChoices(t *testing.T) {
-	server := modeltest.OpenAISSEServer([]string{`{ "id":"chatcmpl-multiple","model":"gpt-5.2","choices":[ {"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"first"}}, {"index":1,"finish_reason":"stop","delta":{"role":"assistant","content":"second"}} ] }`})
+	server := openaitest.ChatCompletionsServer([]string{`{ "id":"chatcmpl-multiple","model":"gpt-5.2","choices":[ {"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"first"}}, {"index":1,"finish_reason":"stop","delta":{"role":"assistant","content":"second"}} ] }`})
 	t.Cleanup(server.Close)
 	model, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "gpt-5.2"},

@@ -4,7 +4,7 @@ Scope is a modular Go foundation for building AI systems. It provides portable c
 
 ## Position
 
-Scope is a framework and library. Applications select the modules they need and compose them through explicit Go contracts. Provider and storage integrations remain optional, independently versioned leaves.
+Scope is a framework and library. Applications select the modules they need and compose them through explicit Go contracts. Provider and storage integrations remain optional leaf modules.
 
 ## Boundaries
 
@@ -126,7 +126,7 @@ and reachable vulnerabilities.
 
 The offline recovery example uses memory storage and a simulated remote ledger.
 For real PostgreSQL transactions and independent-process failure, run
-`scripts/check-run-store.sh` with Docker available. It provisions an isolated
+`agent/run/postgres/check-store.sh` with Docker available. It provisions an isolated
 container and verifies append-log conformance, writer fencing, and crash recovery
 with both workspace and candidate dependencies; no credentials or shared database
 are required.
@@ -152,7 +152,7 @@ step.
 
 ## Evolution
 
-Modules follow semantic versioning independently. Before version 1, a minor release may replace a wrong public design without retaining aliases or compatibility shims. Consumers should pin the module versions they adopt and review minor upgrades.
+Every release tags all modules with one shared semantic version, so a version names one workspace snapshot that passed the repository gates together. Before version 1, a minor release may replace a wrong public design without retaining aliases or compatibility shims. Consumers should pin the module versions they adopt and review minor upgrades.
 
 When replacing a storage or execution contract, stop admission on the old Host
 and drain active trees or retain their receipts for reconciliation. A tool may

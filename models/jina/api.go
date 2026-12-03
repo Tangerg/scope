@@ -12,8 +12,8 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const (
@@ -44,16 +44,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.
-		SetBaseURL(baseURL).
-		SetAuthToken(config.APIKey).
+	client.SetAuthToken(config.APIKey).
 		SetHeader("Content-Type", "application/json").
 		SetHeader("Accept", "application/json")
 
@@ -134,12 +129,8 @@ func (a *api) rerank(ctx context.Context, req rerankRequest) (*rerankResponse, e
 // other status is a response error that keeps the status and headers.
 func (a *api) postJSON[R any](ctx context.Context, path string, body any) (*R, error) {
 	var out R
-	resp, err := a.http.R().SetContext(ctx).SetBody(body).SetResult(&out).Post(path)
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(body), http.MethodPost, path, &out); err != nil {
 		return nil, fmt.Errorf("jina: request failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("jina: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }

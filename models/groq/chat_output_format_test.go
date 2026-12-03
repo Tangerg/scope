@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/groq"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestSchemaFormatIsRejectedBeforeStreaming(t *testing.T) {
@@ -32,7 +33,7 @@ func TestSchemaFormatIsRejectedBeforeStreaming(t *testing.T) {
 }
 
 func TestJSONObjectFormatRemainsAvailable(t *testing.T) {
-	server := modeltest.OpenAISSEServer([]string{`{"id":"response-1","model":"model","choices":[{"index":0,"delta":{"content":"{}"},"finish_reason":"stop"}]}`})
+	server := openaitest.ChatCompletionsServer([]string{`{"id":"response-1","model":"model","choices":[{"index":0,"delta":{"content":"{}"},"finish_reason":"stop"}]}`})
 	defer server.Close()
 	model, err := groq.NewChatCompletions(t.Context(), groq.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "openai/gpt-oss-20b"}})
 	if err != nil {

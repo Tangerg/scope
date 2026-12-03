@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestRecoveryRejectsCheckpointOutputOutsideProgramContractBeforeActivation(t *testing.T) {

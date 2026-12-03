@@ -18,9 +18,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/media"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	corejsonschema "github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 

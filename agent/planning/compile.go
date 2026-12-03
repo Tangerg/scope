@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Config binds a planner, its world sensor and executable actions. Compile's

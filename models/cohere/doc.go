@@ -38,6 +38,6 @@
 //
 // See https://docs.cohere.com/ for the full API reference.
 // Embedding and rerank response bodies, including error envelopes, are bounded
-// by Core's httpclient.DefaultMaxJSONResponseBytes before either native presence
+// by httpguard.DefaultMaxJSONResponseBytes before either native presence
 // validation or SDK decoding can buffer them.
 package cohere

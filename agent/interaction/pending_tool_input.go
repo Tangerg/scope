@@ -2,7 +2,7 @@ package interaction
 
 import (
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Continuation state remains private to the dispatcher; only the committed

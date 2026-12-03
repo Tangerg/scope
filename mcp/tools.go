@@ -7,8 +7,8 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type ToolSource struct {
@@ -59,9 +59,9 @@ func (t ToolDiscoveryConfig) publicName(sourceName, remoteName string) string {
 		return t.PublicName(sourceName, remoteName)
 	}
 	if sourceName == "" {
-		return httpclient.PathSegment(remoteName)
+		return httpguard.PathSegment(remoteName)
 	}
-	return httpclient.PathSegment(sourceName) + "/" + httpclient.PathSegment(remoteName)
+	return httpguard.PathSegment(sourceName) + "/" + httpguard.PathSegment(remoteName)
 }
 
 func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscoveryConfig) ([]toolcontract.Tool, error) {

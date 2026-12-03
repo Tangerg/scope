@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/modeltest"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/protocol/anthropic"
 )
 
@@ -153,7 +153,7 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			ids, err := model.ListModels(t.Context(), 10, 4096)
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if !ok || failure.HTTPStatus() != status || failure.HTTPHeader().Get("Retry-After") != "60" || ids != nil {
 				t.Fatalf("HTTP failure: IDs = %v, error = %v", ids, err)
 			}

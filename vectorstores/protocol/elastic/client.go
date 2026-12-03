@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -98,7 +98,7 @@ func (c *Client) Read(ctx context.Context, method, path string, query url.Values
 		}
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		err = errors.Join(err, httpclient.NewResponseError(response.StatusCode, response.Header))
+		err = errors.Join(err, httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
 	return raw, err
 }

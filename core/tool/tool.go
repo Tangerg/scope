@@ -8,7 +8,7 @@ import (
 
 	"github.com/samber/lo"
 
-	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
+	corejsonschema "github.com/Tangerg/scope/jsonschema"
 )
 
 var (

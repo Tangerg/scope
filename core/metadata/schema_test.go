@@ -4,8 +4,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestDerivedSchemaPreservesNullableMetadataWire(t *testing.T) {

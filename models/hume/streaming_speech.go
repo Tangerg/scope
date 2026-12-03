@@ -10,9 +10,9 @@ import (
 	"iter"
 	"sync"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 var _ speech.Streamer = (*StreamingSpeechModel)(nil)
@@ -47,7 +47,7 @@ func (s *StreamingSpeechModel) Stream(ctx context.Context, req *speech.Request) 
 		defer func() { _ = closeBody() }()
 
 		lines := bufio.NewScanner(body)
-		lines.Buffer(nil, httpclient.DefaultMaxJSONResponseBytes+len("\r\n"))
+		lines.Buffer(nil, httpguard.DefaultMaxJSONResponseBytes+len("\r\n"))
 		lifecycle := generationStream{snippets: make(map[string]snippetProgress)}
 		for lines.Scan() {
 			event, err := decodeStreamEvent(lines.Bytes())
@@ -93,7 +93,7 @@ func (s *StreamingSpeechModel) prepare(req *speech.Request) (*ttsRequest, error)
 
 // decodeStreamEvent returns nil for a blank line between events.
 func decodeStreamEvent(raw []byte) (*ttsStreamEvent, error) {
-	if len(raw) > httpclient.DefaultMaxJSONResponseBytes {
+	if len(raw) > httpguard.DefaultMaxJSONResponseBytes {
 		return nil, errors.New("hume: stream event exceeds JSON byte limit")
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {

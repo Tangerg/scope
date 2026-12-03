@@ -280,8 +280,8 @@ func TestResponsesChatMapsPortableToolChoice(t *testing.T) {
 	}
 }
 
-func responsesInterleavedEvents() []modeltest.AnthropicEvent {
-	return []modeltest.AnthropicEvent{
+func responsesInterleavedEvents() []modeltest.SSEEvent {
+	return []modeltest.SSEEvent{
 		{Event: "response.created", Data: `{"type":"response.created","sequence_number":1,"response":{"id":"resp_x","object":"response","model":"gpt-5","created_at":1700000000,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"metadata":null,"output":[],"parallel_tool_calls":false,"temperature":1,"tool_choice":"auto","tools":[],"top_p":1}}`},
 
 		{Event: "response.output_item.added", Data: `{"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[],"status":"in_progress"}}`},
@@ -355,13 +355,13 @@ func TestResponsesProjectsEveryCitationThroughStreamAndCall(t *testing.T) {
 	} {
 		t.Run(sample.value, func(t *testing.T) {
 			item := `{"type":"message","id":"msg","role":"assistant","status":"completed","content":[{"type":"output_text","text":"claim","annotations":[` + sample.annotation + `]}]}`
-			events := []modeltest.AnthropicEvent{
+			events := []modeltest.SSEEvent{
 				{Event: "response.created", Data: `{"type":"response.created","response":{"id":"resp","model":"model","status":"in_progress"}}`},
 				{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg","delta":"claim"}`},
 				{Event: "response.output_text.annotation.added", Data: `{"type":"response.output_text.annotation.added","item_id":"msg","output_index":0,"content_index":0,"annotation_index":0,"annotation":` + sample.annotation + `}`},
 				{Event: "response.completed", Data: `{"type":"response.completed","response":{"id":"resp","model":"model","status":"completed","output":[` + item + `]}}`},
 			}
-			server := modeltest.AnthropicSSEServer(events)
+			server := modeltest.SSEServer(events)
 			defer server.Close()
 			model := newResponsesModel(t, server.URL, "model")
 			request := newResponsesChatRequest(t)

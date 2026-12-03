@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type outputRequestBody struct {
@@ -59,7 +59,7 @@ func TestOutputTransportRejectsActualAuthorityAndClosesBody(t *testing.T) {
 			body := &outputRequestBody{Reader: strings.NewReader("private"), closeError: closeError}
 			request.Body = body
 			response, err := adapter.download.GetClient().Do(request)
-			if response != nil || len(next.requests) != 0 || body.closed != 1 || !errors.Is(err, httpclient.ErrOriginNotAllowed) || !errors.Is(err, closeError) {
+			if response != nil || len(next.requests) != 0 || body.closed != 1 || !errors.Is(err, httpguard.ErrOriginNotAllowed) || !errors.Is(err, closeError) {
 				t.Fatalf("response=%v requests=%d closes=%d error=%v", response, len(next.requests), body.closed, err)
 			}
 		})

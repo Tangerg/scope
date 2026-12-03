@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/httpguard v0.0.0
 	github.com/Tangerg/scope/models/anthropic v0.66.0
 	github.com/Tangerg/scope/models/assemblyai v0.66.0
 	github.com/Tangerg/scope/models/bedrock v0.66.0
@@ -28,6 +29,14 @@ require (
 	github.com/Tangerg/scope/models/stability v0.66.0
 	github.com/Tangerg/scope/models/voyage v0.66.0
 	github.com/Tangerg/scope/models/xiaomi v0.66.0
+	github.com/Tangerg/scope/tools v0.66.0
+	github.com/Tangerg/scope/tools/web/brave v0.0.0
+	github.com/Tangerg/scope/tools/web/exa v0.0.0
+	github.com/Tangerg/scope/tools/web/firecrawl v0.0.0
+	github.com/Tangerg/scope/tools/web/jina v0.0.0
+	github.com/Tangerg/scope/tools/web/perplexity v0.0.0
+	github.com/Tangerg/scope/tools/web/serper v0.0.0
+	github.com/Tangerg/scope/tools/web/tavily v0.0.0
 )
 
 require (

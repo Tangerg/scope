@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type Config struct {
@@ -54,7 +54,7 @@ func normalizeBaseURL(baseURL string) (string, error) {
 	if baseURL == "" {
 		return "", errors.New("azureopenai: BaseURL is required")
 	}
-	parsed, err := httpclient.ParseBaseURL(baseURL)
+	parsed, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
 		return "", fmt.Errorf("azureopenai: BaseURL: %w", err)
 	}

@@ -11,8 +11,8 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {

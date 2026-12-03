@@ -8,7 +8,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
 

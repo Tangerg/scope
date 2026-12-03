@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/luma"
 )
 
@@ -80,7 +80,7 @@ func TestOutputOriginAuthorityIsExplicitAndImmutable(t *testing.T) {
 						t.Errorf("output received %s=%q", header, got)
 					}
 				}
-			} else if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || len(transport.downloads) != 0 {
+			} else if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || len(transport.downloads) != 0 {
 				t.Fatalf("unauthorized output: response=%v error=%v downloads=%d", response, err, len(transport.downloads))
 			}
 			if client.Jar != jar || client.Transport != transport || client.CheckRedirect != nil {
@@ -124,7 +124,7 @@ func TestOutputRedirectCannotExpandAuthorityOrCarryCredentials(t *testing.T) {
 						t.Fatalf("output credentials=%v", request.Header)
 					}
 				}
-			} else if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || len(transport.downloads) != 1 {
+			} else if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || len(transport.downloads) != 1 {
 				t.Fatalf("redirect escaped output authority: response=%v error=%v downloads=%d", response, err, len(transport.downloads))
 			}
 		})

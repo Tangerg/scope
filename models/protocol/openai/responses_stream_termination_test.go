@@ -10,27 +10,27 @@ import (
 )
 
 func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
-	completed := modeltest.AnthropicEvent{Event: "response.completed", Data: `{"type":"response.completed","response":{"id":"resp_1","model":"model","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"answer","annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":2}}}`}
+	completed := modeltest.SSEEvent{Event: "response.completed", Data: `{"type":"response.completed","response":{"id":"resp_1","model":"model","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"answer","annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":2}}}`}
 	for _, tc := range []struct {
 		name            string
-		tail            []modeltest.AnthropicEvent
+		tail            []modeltest.SSEEvent
 		invalidResponse bool
 	}{
 		{name: "clean end"},
-		{name: "late text", tail: []modeltest.AnthropicEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"late"}`}}, invalidResponse: true},
-		{name: "duplicate completion", tail: []modeltest.AnthropicEvent{completed}, invalidResponse: true},
-		{name: "contradictory failure", tail: []modeltest.AnthropicEvent{{Event: "response.failed", Data: `{"type":"response.failed","response":{"id":"resp_1","model":"model","status":"failed","error":{"code":"server_error","message":"late failure"}}}`}}, invalidResponse: true},
-		{name: "native error", tail: []modeltest.AnthropicEvent{{Event: "error", Data: `{"type":"error","code":"tail_error","message":"late failure"}`}}},
-		{name: "malformed frame", tail: []modeltest.AnthropicEvent{{Event: "response.output_text.delta", Data: `{`}}},
+		{name: "late text", tail: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"late"}`}}, invalidResponse: true},
+		{name: "duplicate completion", tail: []modeltest.SSEEvent{completed}, invalidResponse: true},
+		{name: "contradictory failure", tail: []modeltest.SSEEvent{{Event: "response.failed", Data: `{"type":"response.failed","response":{"id":"resp_1","model":"model","status":"failed","error":{"code":"server_error","message":"late failure"}}}`}}, invalidResponse: true},
+		{name: "native error", tail: []modeltest.SSEEvent{{Event: "error", Data: `{"type":"error","code":"tail_error","message":"late failure"}`}}},
+		{name: "malformed frame", tail: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{`}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			events := []modeltest.AnthropicEvent{
+			events := []modeltest.SSEEvent{
 				{Event: "response.created", Data: `{"type":"response.created","response":{"id":"resp_1","model":"model","status":"in_progress"}}`},
 				{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"answer"}`},
 				completed,
 			}
 			events = append(events, tc.tail...)
-			server := modeltest.AnthropicSSEServer(events)
+			server := modeltest.SSEServer(events)
 			t.Cleanup(server.Close)
 			adapter := newResponsesModel(t, server.URL, "model")
 			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}

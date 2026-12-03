@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/modeltest"
 	scopeopenai "github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestStreamRejectsGenerationAfterFinish(t *testing.T) {
@@ -117,7 +117,7 @@ func newLifecycleStreamModel(t *testing.T, choices []string) *scopeopenai.ChatCo
 		chunks = append(chunks, fmt.Sprintf(`{"id":"lifecycle","model":"model","choices":[%s]}`, choice))
 	}
 	chunks = append(chunks, `{"id":"lifecycle","model":"model","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}`)
-	server := modeltest.OpenAISSEServer(chunks)
+	server := openaitest.ChatCompletionsServer(chunks)
 	t.Cleanup(server.Close)
 	adapter, err := scopeopenai.NewChatCompletions(t.Context(), scopeopenai.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "model"},

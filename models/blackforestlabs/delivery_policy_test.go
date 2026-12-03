@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/blackforestlabs"
 )
 
@@ -65,7 +65,7 @@ func TestOutputAuthorityIsIndependentFromAPIOrigin(t *testing.T) {
 				if err != nil || response == nil || downloads != 1 {
 					t.Fatalf("response=%v error=%v downloads=%d", response, err, downloads)
 				}
-			} else if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || downloads != 0 {
+			} else if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || downloads != 0 {
 				t.Fatalf("response=%v error=%v downloads=%d", response, err, downloads)
 			}
 		})
@@ -140,7 +140,7 @@ func TestDeliveryPermissionCannotGrantPollingCredentials(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response, err := model.Call(t.Context(), &image.Request{Prompt: "landscape"}); response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || attempts != 1 {
+			if response, err := model.Call(t.Context(), &image.Request{Prompt: "landscape"}); response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || attempts != 1 {
 				t.Fatalf("response=%v error=%v attempts=%d", response, err, attempts)
 			}
 		})
@@ -182,7 +182,7 @@ func TestOutputRedirectPolicyRemainsBoundedAfterHostCallback(t *testing.T) {
 				t.Fatalf("response=%v error=%v", response, err)
 			}
 			if downgrade {
-				if !errors.Is(err, httpclient.ErrOriginNotAllowed) || downloads != 1 {
+				if !errors.Is(err, httpguard.ErrOriginNotAllowed) || downloads != 1 {
 					t.Fatalf("error=%v downloads=%d", err, downloads)
 				}
 			} else if downloads != 10 {

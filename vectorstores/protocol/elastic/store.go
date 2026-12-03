@@ -17,10 +17,10 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -103,7 +103,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 	raw, err := s.client.Read(ctx, http.MethodGet, indexName(s.config.IndexName).path(mappingEndpoint), nil, nil, 0)
 	if err != nil {
-		if failure, ok := errors.AsType[*httpclient.ResponseError](err); ok && failure.HTTPStatus() == http.StatusNotFound {
+		if failure, ok := errors.AsType[*httpguard.ResponseError](err); ok && failure.HTTPStatus() == http.StatusNotFound {
 			return admittedIndex{}, fmt.Errorf("%w: %w", ErrIndexMissing, err)
 		}
 		return admittedIndex{}, err

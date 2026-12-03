@@ -8,7 +8,7 @@ import (
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestOptionalWaitFieldsProjectWithoutChangingTheirContract(t *testing.T) {

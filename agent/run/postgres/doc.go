@@ -16,6 +16,6 @@
 // cannot participate in PostgreSQL rollback.
 //
 // Store satisfies run.Store and is exercised by runtest.RunStoreConformance.
-// Run scripts/check-run-store.sh for the isolated database and process-crash
+// Run agent/run/postgres/check-store.sh for the isolated database and process-crash
 // checks; no credentials or shared database are used by the default tests.
 package postgres

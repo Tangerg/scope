@@ -12,8 +12,8 @@ import (
 	"weak"
 
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type addInput struct {

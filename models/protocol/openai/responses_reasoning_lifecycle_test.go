@@ -12,29 +12,29 @@ import (
 func TestResponsesReasoningRejectsContradictoryCompletion(t *testing.T) {
 	item := `{"type":"reasoning","id":"rs-1","summary":[{"type":"summary_text","text":"observed"}],"encrypted_content":"signed","status":"completed"}`
 	changed := `{"type":"reasoning","id":"rs-1","summary":[{"type":"summary_text","text":"changed"}],"encrypted_content":"signed","status":"completed"}`
-	delta := modeltest.AnthropicEvent{Event: "response.reasoning_summary_text.delta", Data: `{"type":"response.reasoning_summary_text.delta","output_index":0,"item_id":"rs-1","summary_index":0,"delta":"observed"}`}
-	done := func(value string) modeltest.AnthropicEvent {
-		return modeltest.AnthropicEvent{Event: "response.output_item.done", Data: `{"type":"response.output_item.done","output_index":0,"item":` + value + `}`}
+	delta := modeltest.SSEEvent{Event: "response.reasoning_summary_text.delta", Data: `{"type":"response.reasoning_summary_text.delta","output_index":0,"item_id":"rs-1","summary_index":0,"delta":"observed"}`}
+	done := func(value string) modeltest.SSEEvent {
+		return modeltest.SSEEvent{Event: "response.output_item.done", Data: `{"type":"response.output_item.done","output_index":0,"item":` + value + `}`}
 	}
 	for _, test := range []struct {
 		name   string
-		events []modeltest.AnthropicEvent
+		events []modeltest.SSEEvent
 		output string
 		valid  bool
 	}{
-		{name: "matching completion", events: []modeltest.AnthropicEvent{delta, done(item)}, output: item, valid: true},
-		{name: "item completion changes text", events: []modeltest.AnthropicEvent{delta, done(changed)}, output: changed},
-		{name: "terminal changes text", events: []modeltest.AnthropicEvent{delta, done(item)}, output: changed},
-		{name: "terminal omits reasoning", events: []modeltest.AnthropicEvent{delta, done(item)}},
-		{name: "missing item completion", events: []modeltest.AnthropicEvent{delta}, output: item},
-		{name: "duplicate item completion", events: []modeltest.AnthropicEvent{delta, done(item), done(item)}, output: item},
-		{name: "delta after item completion", events: []modeltest.AnthropicEvent{delta, done(item), delta}, output: item},
+		{name: "matching completion", events: []modeltest.SSEEvent{delta, done(item)}, output: item, valid: true},
+		{name: "item completion changes text", events: []modeltest.SSEEvent{delta, done(changed)}, output: changed},
+		{name: "terminal changes text", events: []modeltest.SSEEvent{delta, done(item)}, output: changed},
+		{name: "terminal omits reasoning", events: []modeltest.SSEEvent{delta, done(item)}},
+		{name: "missing item completion", events: []modeltest.SSEEvent{delta}, output: item},
+		{name: "duplicate item completion", events: []modeltest.SSEEvent{delta, done(item), done(item)}, output: item},
+		{name: "delta after item completion", events: []modeltest.SSEEvent{delta, done(item), delta}, output: item},
 		{name: "unseen terminal reasoning", output: item},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			events := append([]modeltest.AnthropicEvent(nil), test.events...)
-			events = append(events, modeltest.AnthropicEvent{Event: "response.completed", Data: fmt.Sprintf(`{"type":"response.completed","response":{"id":"response-1","model":"model","status":"completed","output":[%s]}}`, test.output)})
-			server := modeltest.AnthropicSSEServer(events)
+			events := append([]modeltest.SSEEvent(nil), test.events...)
+			events = append(events, modeltest.SSEEvent{Event: "response.completed", Data: fmt.Sprintf(`{"type":"response.completed","response":{"id":"response-1","model":"model","status":"completed","output":[%s]}}`, test.output)})
+			server := modeltest.SSEServer(events)
 			t.Cleanup(server.Close)
 			model := newResponsesModel(t, server.URL, "model")
 			request := newResponsesChatRequest(t)

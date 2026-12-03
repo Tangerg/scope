@@ -3,7 +3,7 @@ package deepgram
 import (
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestAPIResponseLimit(t *testing.T) {
@@ -12,7 +12,7 @@ func TestAPIResponseLimit(t *testing.T) {
 		configured int64
 		want       int64
 	}{
-		{name: "default", want: httpclient.DefaultMaxJSONResponseBytes},
+		{name: "default", want: httpguard.DefaultMaxJSONResponseBytes},
 		{name: "explicit", configured: 64, want: 64},
 		{name: "negative", configured: -1},
 	} {

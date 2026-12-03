@@ -23,7 +23,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -51,10 +51,10 @@ type ClientConfig struct {
 }
 
 func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
-	if _, err := httpclient.ParseOrigin(c.BaseURL); err != nil {
+	if _, err := httpguard.ParseOrigin(c.BaseURL); err != nil {
 		return nil, fmt.Errorf("weaviate: endpoint must be an HTTP(S) origin: %w", err)
 	}
-	u, err := httpclient.ParseBaseURL(c.BaseURL)
+	u, err := httpguard.ParseBaseURL(c.BaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func NewClient(ctx context.Context, c ClientConfig) (*Client, error) {
 	if portErr != nil || portNumber == 0 {
 		return nil, errors.New("weaviate: gRPC port must be in [1,65535]")
 	}
-	h, err := httpclient.New(ctx, httpclient.Config{HTTPClient: &http.Client{Timeout: defaultHTTPTimeout}, BaseURL: u.String(), RejectRedirects: true})
+	h, err := httpguard.New(ctx, httpguard.Config{HTTPClient: &http.Client{Timeout: defaultHTTPTimeout}, BaseURL: u.String(), RejectRedirects: true})
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (c *Client) readJSON(ctx context.Context, u *url.URL, target any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpclient.NewResponseError(resp.StatusCode, resp.Header))
+		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSchemaBytes+1))
 	if err != nil {
@@ -177,7 +177,7 @@ func (c *Client) delete(ctx context.Context, collection, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
-		return fmt.Errorf("weaviate: delete object: %w", httpclient.NewResponseError(resp.StatusCode, resp.Header))
+		return fmt.Errorf("weaviate: delete object: %w", httpguard.NewResponseError(resp.StatusCode, resp.Header))
 	}
 	return nil
 }

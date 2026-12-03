@@ -12,8 +12,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const (
@@ -56,15 +57,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("revai: HTTP client: %w", err)
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetAuthToken(config.APIKey)
+	client.SetAuthToken(config.APIKey)
 	return &api{http: client}, nil
 }
 
@@ -128,17 +125,8 @@ func (j *job) validateIdentity() error {
 
 func (a *api) submitURL(ctx context.Context, opts jobOptions) (*job, error) {
 	var out job
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetHeader(headerContentType, mediaTypeJSON).
-		SetBody(opts).
-		SetResult(&out).
-		Post(jobsPath)
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(opts), http.MethodPost, jobsPath, &out); err != nil {
 		return nil, fmt.Errorf("revai: submit failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if err := out.validateIdentity(); err != nil {
 		return nil, err
@@ -156,17 +144,8 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jo
 	}
 
 	var out job
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).
-		SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optsJSON)).
-		SetResult(&out).
-		Post(jobsPath)
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optsJSON)), http.MethodPost, jobsPath, &out); err != nil {
 		return nil, fmt.Errorf("revai: upload failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if err := out.validateIdentity(); err != nil {
 		return nil, err
@@ -176,12 +155,8 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jo
 
 func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	var out job
-	resp, err := a.http.R().SetContext(ctx).SetResult(&out).Get(jobsPath + "/" + httpclient.PathSegment(id))
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx), http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id), &out); err != nil {
 		return nil, fmt.Errorf("revai: get job failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID != id {
 		return nil, fmt.Errorf("%w: revai: polled job id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
@@ -194,12 +169,12 @@ func (a *api) getTranscriptText(ctx context.Context, id string) (string, error) 
 	resp, err := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerAccept, mediaTypeText).
-		Get(jobsPath + "/" + httpclient.PathSegment(id) + pathTranscriptSuffix)
+		Get(jobsPath + "/" + httpguard.PathSegment(id) + pathTranscriptSuffix)
 	if err != nil {
 		return "", fmt.Errorf("revai: transcript fetch failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return "", fmt.Errorf("revai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return "", fmt.Errorf("revai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return resp.String(), nil
 }

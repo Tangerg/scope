@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestRESTFailuresPreserveTransportEvidence(t *testing.T) {
@@ -47,7 +47,7 @@ func TestRESTFailuresPreserveTransportEvidence(t *testing.T) {
 						err = store.DeleteIDs(t.Context(), []string{"00000000-0000-4000-8000-000000000001"})
 					}
 				}
-				response, ok := errors.AsType[*httpclient.ResponseError](err)
+				response, ok := errors.AsType[*httpguard.ResponseError](err)
 				if !ok || response.HTTPStatus() != status || response.RequestID() != requestID {
 					t.Fatalf("REST error lost transport evidence: %T %v", err, err)
 				}

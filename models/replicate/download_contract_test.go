@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/replicate"
 )
 
@@ -71,7 +71,7 @@ func TestOutputDownloadRejectsHostRewrite(t *testing.T) {
 	}
 	model := outputModel(t, host)
 	response, err := model.Call(t.Context(), &image.Request{Prompt: "a tree"})
-	if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || len(transport.downloads) != 1 {
+	if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || len(transport.downloads) != 1 {
 		t.Fatalf("unauthorized authority received output credentials: response=%v error=%v downloads=%+v", response, err, transport.downloads)
 	}
 }

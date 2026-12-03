@@ -10,8 +10,8 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/tools/content"
 	"github.com/Tangerg/scope/tools/internal/toolresult"
 )

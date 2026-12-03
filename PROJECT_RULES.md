@@ -1,6 +1,6 @@
 # Repository instructions
 
-Scope is a Go workspace of independently versioned AI infrastructure modules. It is a framework and library, not an application platform. Flame owns product sessions, desktop workflows, dashboards, marketplaces, billing, and deployment catalogs. The repository root stays a workspace without a Go module, and every module path starts with `github.com/Tangerg/scope`.
+Scope is a Go workspace of AI infrastructure modules released together under one version. It is a framework and library, not an application platform. Flame owns product sessions, desktop workflows, dashboards, marketplaces, billing, and deployment catalogs. The repository root stays a workspace without a Go module, and every module path starts with `github.com/Tangerg/scope`.
 
 Package contracts live in GoDoc and checked examples. Read [`DESIGN_PHILOSOPHY.md`](DESIGN_PHILOSOPHY.md) before designing a capability and [`REFACTORING.md`](REFACTORING.md) before refactoring.
 

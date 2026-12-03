@@ -38,16 +38,16 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 				t.Fatal(err)
 			}
 			event := "response." + test.status
-			var events []modeltest.AnthropicEvent
+			var events []modeltest.SSEEvent
 			if test.name == "refusal and tool call" {
 				item := `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{}"}`
-				events = append(events, responsesToolAdded(0, item), responsesToolDone(item), modeltest.AnthropicEvent{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"refusal-1","output_index":1,"content_index":0,"delta":"declined"}`})
+				events = append(events, responsesToolAdded(0, item), responsesToolDone(item), modeltest.SSEEvent{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"refusal-1","output_index":1,"content_index":0,"delta":"declined"}`})
 			}
-			events = append(events, modeltest.AnthropicEvent{Event: event, Data: fmt.Sprintf(`{"type":%q,"response":%s}`, event, body)})
-			server := modeltest.AnthropicSSEServer(events)
+			events = append(events, modeltest.SSEEvent{Event: event, Data: fmt.Sprintf(`{"type":%q,"response":%s}`, event, body)})
+			server := modeltest.SSEServer(events)
 			t.Cleanup(server.Close)
 			response, callErr := newResponsesModel(t, server.URL, "gpt-5").Call(t.Context(), request)
-			streamServer := modeltest.AnthropicSSEServer(events)
+			streamServer := modeltest.SSEServer(events)
 			t.Cleanup(streamServer.Close)
 			var terminal *chat.ResponseDelta
 			var streamErr error
@@ -101,7 +101,7 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 func TestResponsesCallRejectsNonSuccessfulStates(t *testing.T) {
 	for _, status := range []string{"queued", "in_progress", "", "unknown", string(responses.ResponseStatusCancelled)} {
 		t.Run(status, func(t *testing.T) {
-			server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{{Event: "response.created", Data: fmt.Sprintf(`{"type":"response.created","response":{"status":%q,"output":[]}}`, status)}})
+			server := modeltest.SSEServer([]modeltest.SSEEvent{{Event: "response.created", Data: fmt.Sprintf(`{"type":"response.created","response":{"status":%q,"output":[]}}`, status)}})
 			t.Cleanup(server.Close)
 			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {
@@ -121,15 +121,15 @@ func TestResponsesCallRejectsNonSuccessfulStates(t *testing.T) {
 func TestResponsesStreamRejectsErrorAndPrematureEOF(t *testing.T) {
 	for _, test := range []struct {
 		name      string
-		events    []modeltest.AnthropicEvent
+		events    []modeltest.SSEEvent
 		wantError string
 	}{
 		{name: "empty EOF", wantError: "stream ended without a terminal response"},
-		{name: "partial EOF", events: []modeltest.AnthropicEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"message-1","output_index":0,"content_index":0,"delta":"partial"}`}}, wantError: "stream ended without a terminal response"},
-		{name: "error event", events: []modeltest.AnthropicEvent{{Event: "error", Data: `{"type":"error","code":"server_error","message":"generation failed"}`}}, wantError: "server_error: generation failed"},
+		{name: "partial EOF", events: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"message-1","output_index":0,"content_index":0,"delta":"partial"}`}}, wantError: "stream ended without a terminal response"},
+		{name: "error event", events: []modeltest.SSEEvent{{Event: "error", Data: `{"type":"error","code":"server_error","message":"generation failed"}`}}, wantError: "server_error: generation failed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server := modeltest.AnthropicSSEServer(test.events)
+			server := modeltest.SSEServer(test.events)
 			t.Cleanup(server.Close)
 			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {

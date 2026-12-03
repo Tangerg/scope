@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/rag"
 	"github.com/Tangerg/scope/retrievers/bedrockkb"
 )
@@ -37,7 +37,7 @@ func TestRetrieveHTTPFailurePreservesSafeEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			candidates, err := retriever.Retrieve(t.Context(), query)
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if candidates != nil || !ok || failure.HTTPStatus() != http.StatusTooManyRequests || failure.RequestID() != test.wantID {
 				t.Fatalf("candidates=%v error=%v", candidates, err)
 			}

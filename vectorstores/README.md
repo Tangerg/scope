@@ -24,7 +24,7 @@ integration-tag compilation do not prove a live backend. A PostgreSQL run
 store test does not exercise the pgvector extension. Record service versions
 and actual test reports separately for any production release.
 
-Regenerate with `go run scripts/vectorstore-matrix.go -write` from the workspace
+Regenerate with `go run ./dev/repoarch/cmd/vectorstorematrix -write` from the workspace
 root. Use `-check` to detect drift or omit flags to print the current matrix.
 
 <!-- vectorstore-catalog:begin -->

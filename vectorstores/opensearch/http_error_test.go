@@ -9,7 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type responseClient struct {
@@ -26,7 +26,7 @@ func TestHTTPFailureRetainsSafeEvidenceAndIndexClassification(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusNotFound} {
 		for _, identity := range []struct{ value, want string }{{"request-123", "request-123"}, {"private request identity", ""}} {
 			store, err := NewStore(t.Context(), StoreConfig{Client: responseClient{status: status, requestID: identity.value}, Space: "test"})
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if store != nil || !ok || failure.HTTPStatus() != status || failure.RequestID() != identity.want {
 				t.Fatalf("store=%v error=%v", store, err)
 			}
@@ -46,7 +46,7 @@ func TestNativeClientFailureRemainsTheCause(t *testing.T) {
 	if !errors.Is(err, cause) {
 		t.Fatalf("native failure lost: %v", err)
 	}
-	if _, ok := errors.AsType[*httpclient.ResponseError](err); ok {
+	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
 		t.Fatalf("transport failure replaced by response classification: %v", err)
 	}
 }

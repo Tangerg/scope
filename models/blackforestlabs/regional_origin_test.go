@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/blackforestlabs"
 )
 
@@ -89,7 +89,7 @@ func TestMediaDownloadsValidateFinalRequestAuthority(t *testing.T) {
 			}
 			response, err := model.Call(t.Context(), &image.Request{Prompt: "image"})
 			if forgedHost {
-				if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || transport.finalDownloads != 0 {
+				if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || transport.finalDownloads != 0 {
 					t.Fatalf("forged authority: response=%v error=%v final requests=%d", response, err, transport.finalDownloads)
 				}
 			} else if err != nil || response.First() == nil || transport.finalDownloads != 1 {
@@ -136,7 +136,7 @@ func TestRegionalPollingAuthorizesOnlyItsIssuedOrigin(t *testing.T) {
 			}
 			response, err := model.Call(t.Context(), &image.Request{Prompt: "image"})
 			if test.redirect {
-				if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || transport.downloads != 0 {
+				if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || transport.downloads != 0 {
 					t.Fatalf("redirect response=%v error=%v downloads=%d", response, err, transport.downloads)
 				}
 			} else if err != nil || response.First() == nil || transport.downloads != 1 {

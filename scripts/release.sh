@@ -85,7 +85,7 @@ release_published_modcache=$release_temporary_dir/published-modcache
 git ls-remote --tags "$release_remote" >"$release_remote_tags"
 
 env GOENV=off GOFLAGS= GOWORK=off \
-  go -C "$release_root/dev/repoarch" run "$release_root/scripts/workspace.go" release-plan "$release_root" >"$release_plan"
+  go -C "$release_root/dev/repoarch" run ./cmd/workspace release-plan "$release_root" >"$release_plan"
 
 version_greater_than() {
   local candidate=${1#v}

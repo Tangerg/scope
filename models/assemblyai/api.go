@@ -11,8 +11,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/transcription"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 type apiConfig struct {
@@ -38,15 +39,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: HTTP client: %w", err)
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetHeader(headerAuthorization, config.APIKey)
+	client.SetHeader(headerAuthorization, config.APIKey)
 
 	return &api{http: client}, nil
 }
@@ -151,17 +148,8 @@ func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error)
 	}
 
 	var out uploadResponse
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetHeader(headerContentType, mediaTypeBinary).
-		SetBody(audio).
-		SetResult(&out).
-		Post(pathUpload)
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeBinary).SetBody(audio), http.MethodPost, pathUpload, &out); err != nil {
 		return nil, fmt.Errorf("assemblyai: upload failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("assemblyai: upload %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.UploadURL == "" {
 		return nil, errors.New("assemblyai: upload response omitted upload_url")
@@ -182,7 +170,7 @@ func (a *api) createTranscript(ctx context.Context, req transcriptRequest) (*tra
 		return nil, fmt.Errorf("assemblyai: create transcript failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("assemblyai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("assemblyai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID == "" {
 		return nil, fmt.Errorf("%w: assemblyai: created transcript requires id", transcription.ErrInvalidResponse)
@@ -201,12 +189,12 @@ func (a *api) get(ctx context.Context, id string) (*transcriptResponse, error) {
 	resp, err := a.http.R().
 		SetContext(ctx).
 		SetResult(&out).
-		Get(pathTranscriptPrefix + httpclient.PathSegment(id))
+		Get(pathTranscriptPrefix + httpguard.PathSegment(id))
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: get transcript failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("assemblyai: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("assemblyai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID != id {
 		return nil, fmt.Errorf("%w: assemblyai: polled transcript id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)

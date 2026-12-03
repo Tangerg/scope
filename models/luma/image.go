@@ -13,11 +13,11 @@ import (
 
 	lumaagents "github.com/lumalabs/luma-agents-go"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // DefaultMaxOutputBytes bounds how much generated media is read into memory. A
@@ -92,7 +92,7 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 		return nil, err
 	}
 	// Outputs never receive credentials, even when they share the API host.
-	downloads, err := httpclient.NewDeliveryClient(httpclient.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: origins})
+	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: origins})
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +271,7 @@ func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte,
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, "", fmt.Errorf("download: %w", httpclient.NewResponseError(response.StatusCode, response.Header))
+		return nil, "", fmt.Errorf("download: %w", httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, i.maxOutputBytes+1))
 	if err != nil {

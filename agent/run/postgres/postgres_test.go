@@ -17,7 +17,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const storageTimeout = 5 * time.Second
@@ -33,7 +33,7 @@ func newPostgresFixture(t *testing.T) *postgresFixture {
 	t.Helper()
 	dsn := os.Getenv(databaseEnvironment)
 	if dsn == "" {
-		t.Fatal("SCOPE_RUN_POSTGRES_DSN is required; run scripts/check-run-store.sh")
+		t.Fatal("SCOPE_RUN_POSTGRES_DSN is required; run agent/run/postgres/check-store.sh")
 	}
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {

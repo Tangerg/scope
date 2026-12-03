@@ -7,4 +7,4 @@ if [[ $# -ne 2 ]]; then
 fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-exec env GOWORK=off go -C "$root/dev/repoarch" run "$root/scripts/workspace.go" affected "$root" "$@"
+exec env GOWORK=off go -C "$root/dev/repoarch" run ./cmd/workspace affected "$root" "$@"

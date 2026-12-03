@@ -13,7 +13,8 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
@@ -41,15 +42,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetHeader("X-Hume-API-Key", config.APIKey).
+	client.SetHeader("X-Hume-API-Key", config.APIKey).
 		SetHeader("Content-Type", "application/json")
 	return &api{http: client}, nil
 }
@@ -220,7 +217,7 @@ func (a *api) ttsStream(ctx context.Context, req ttsRequest) (io.ReadCloser, err
 		if body := resp.RawBody(); body != nil {
 			_ = body.Close()
 		}
-		return nil, fmt.Errorf("hume: stream: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("hume: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if resp.RawBody() == nil {
 		return nil, errors.New("hume: stream response has no body")
@@ -230,12 +227,8 @@ func (a *api) ttsStream(ctx context.Context, req ttsRequest) (io.ReadCloser, err
 
 func (a *api) tts(ctx context.Context, req ttsRequest) (*ttsResponse, error) {
 	var out ttsResponse
-	resp, err := a.http.R().SetContext(ctx).SetBody(req).SetResult(&out).Post("/tts")
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts", &out); err != nil {
 		return nil, fmt.Errorf("hume: request failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("hume: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/google/internal/protocol"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestChat_CoreConformance(t *testing.T) {
@@ -99,7 +100,7 @@ func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
 }
 
 func TestChatRejectsMultipleProviderCandidates(t *testing.T) {
-	server := modeltest.OpenAISSEServer([]string{`{ "responseId":"response-multiple","modelVersion":"gemini-3-pro-001","candidates":[ {"index":0,"content":{"role":"model","parts":[{"text":"first"}]}}, {"index":1,"content":{"role":"model","parts":[{"text":"second"}]}} ] }`})
+	server := openaitest.ChatCompletionsServer([]string{`{ "responseId":"response-multiple","modelVersion":"gemini-3-pro-001","candidates":[ {"index":0,"content":{"role":"model","parts":[{"text":"first"}]}}, {"index":1,"content":{"role":"model","parts":[{"text":"second"}]}} ] }`})
 	t.Cleanup(server.Close)
 	model, err := protocol.NewChat(t.Context(), protocol.ChatConfig{
 		Provider: "google", Client: protocol.ClientConfig{APIKey: "test-key", BaseURL: server.URL},

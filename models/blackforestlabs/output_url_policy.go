@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const defaultOutputOrigin = "https://bfldeliveryprod.blob.core.windows.net"
@@ -14,13 +14,13 @@ const defaultOutputOrigin = "https://bfldeliveryprod.blob.core.windows.net"
 // API authority does not grant delivery authority. Presigned assets use
 // credential-free requests to official delivery origins or host-authorized ones.
 type outputURLPolicy struct {
-	origins []httpclient.Origin
+	origins []httpguard.Origin
 }
 
 func newOutputURLPolicy(configured []string) (outputURLPolicy, error) {
-	policy := outputURLPolicy{origins: make([]httpclient.Origin, 0, len(configured)+1)}
+	policy := outputURLPolicy{origins: make([]httpguard.Origin, 0, len(configured)+1)}
 	for index, raw := range append([]string{defaultOutputOrigin}, configured...) {
-		origin, err := httpclient.ParseOrigin(raw)
+		origin, err := httpguard.ParseOrigin(raw)
 		if err != nil {
 			return outputURLPolicy{}, fmt.Errorf("blackforestlabs: output origin %d: %w", index, err)
 		}
@@ -31,15 +31,15 @@ func newOutputURLPolicy(configured []string) (outputURLPolicy, error) {
 	return policy, nil
 }
 
-func (o outputURLPolicy) origin(endpoint *url.URL) (httpclient.Origin, error) {
-	origin, err := httpclient.NewOrigin(endpoint)
+func (o outputURLPolicy) origin(endpoint *url.URL) (httpguard.Origin, error) {
+	origin, err := httpguard.NewOrigin(endpoint)
 	if err != nil {
-		return httpclient.Origin{}, err
+		return httpguard.Origin{}, err
 	}
 	if slices.Contains(o.origins, origin) || isRegionalProviderURL(endpoint) {
 		return origin, nil
 	}
-	return httpclient.Origin{}, fmt.Errorf("blackforestlabs: output origin is not authorized: %w", httpclient.ErrOriginNotAllowed)
+	return httpguard.Origin{}, fmt.Errorf("blackforestlabs: output origin is not authorized: %w", httpguard.ErrOriginNotAllowed)
 }
 
 func (o outputURLPolicy) parse(raw string) (*url.URL, error) {
@@ -57,7 +57,7 @@ func (o outputURLPolicy) parse(raw string) (*url.URL, error) {
 // official or host-authorized origin, or a regional provider URL.
 func (o outputURLPolicy) ValidateRequest(request *http.Request) error {
 	if request == nil {
-		return fmt.Errorf("blackforestlabs: nil output request: %w", httpclient.ErrOriginNotAllowed)
+		return fmt.Errorf("blackforestlabs: nil output request: %w", httpguard.ErrOriginNotAllowed)
 	}
 	origin, err := o.origin(request.URL)
 	if err != nil {
@@ -68,5 +68,5 @@ func (o outputURLPolicy) ValidateRequest(request *http.Request) error {
 
 // client never sends credentials, including the API key, to a delivery URL.
 func (o outputURLPolicy) client(source *http.Client) (*http.Client, error) {
-	return httpclient.NewDeliveryClient(httpclient.DeliveryConfig{HTTPClient: source, Destination: o, CredentialHeaders: []string{headerAPIKey}})
+	return httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: source, Destination: o, CredentialHeaders: []string{headerAPIKey}})
 }

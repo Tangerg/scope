@@ -46,7 +46,7 @@ func (r repositoryModule) inIntegrationFamily() bool {
 // inProviderFamily owns the provider and dev family list shared by the capability
 // and usage-example classifications.
 func (r repositoryModule) inProviderFamily() bool {
-	for _, family := range []string{"models/", "vectorstores/", "retrievers/", "historystores/", "tokenizers/", "dev/"} {
+	for _, family := range []string{"models/", "vectorstores/", "retrievers/", "historystores/", "tokenizers/", "tools/web/", "dev/"} {
 		if strings.HasPrefix(r.dir, family) {
 			return true
 		}
@@ -58,7 +58,7 @@ func (r repositoryModule) inProviderFamily() bool {
 // conformance-tested provider and dev families; every other published module is a
 // consumed capability that owns a runnable example.
 func (r repositoryModule) requiresUsageExample() bool {
-	if r.dir == "core" || r.dir == "examples" {
+	if r.dir == "core" || r.dir == "examples" || isFoundationModule(r.dir) {
 		return false
 	}
 	return !r.inProviderFamily()
@@ -213,7 +213,11 @@ func TestCoreModulePreservesDependencyDirection(t *testing.T) {
 		}
 		for _, imported := range file.Imports {
 			importPath := importPathOf(t, path, imported)
-			if isRepositoryImport(importPath) && importPath != core.path && !strings.HasPrefix(importPath, core.path+"/") {
+			if !isRepositoryImport(importPath) || importPath == core.path || strings.HasPrefix(importPath, core.path+"/") {
+				continue
+			}
+			target, owned := moduleForDirectory(modules, strings.TrimPrefix(importPath, repositoryModulePrefix+"/"))
+			if !owned || !isFoundationModule(target.dir) {
 				t.Errorf("%s imports higher module %s", filepath.ToSlash(path), importPath)
 			}
 		}
@@ -453,21 +457,11 @@ func TestProviderFamiliesUseLeafModules(t *testing.T) {
 	}
 }
 
-func TestWebProvidersShareToolsModule(t *testing.T) {
+// Web providers are leaf adapters like every other provider family: a host that
+// uses the filesystem or shell tools must not inherit a provider's HTTP stack.
+func TestWebProvidersAreLeafModules(t *testing.T) {
 	t.Parallel()
-	root := repositoryRoot(t)
-	err := filepath.WalkDir(filepath.Join(root, "tools", "web"), func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if !entry.IsDir() && entry.Name() == "go.mod" {
-			t.Errorf("web provider %s must share the tools module", filepath.ToSlash(path))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	assertImmediateProviderModules(t, repositoryRoot(t), "tools/web", map[string]struct{}{"internal": {}}, true)
 }
 
 func TestVectorAndHistoryStoreProvidersAreIndependentAndConformant(t *testing.T) {
@@ -606,23 +600,33 @@ func discoverModules(t *testing.T, root string) map[string]repositoryModule {
 	return modules
 }
 
+// isFoundationModule names the modules below Core. They own technical
+// mechanisms without AI vocabulary, so frameworks outside Scope depend on them
+// without inheriting Core.
+func isFoundationModule(dir string) bool {
+	return dir == "jsonschema" || dir == "httpguard"
+}
+
 func moduleLayer(dir string) int {
+	if isFoundationModule(dir) {
+		return 0
+	}
 	switch dir {
 	case "core", "skills":
-		return 0
-	case "agent", "etl", "eval", "otel", "rag", "tools", "models/catalog":
 		return 1
-	case "a2a", "mcp", "otel/agent", "agent/run/postgres":
+	case "agent", "etl", "eval", "otel", "rag", "tools", "safeguard", "models/catalog":
 		return 2
+	case "a2a", "mcp", "otel/agent", "agent/run/postgres":
+		return 3
 	case "a2a/managed", "mcp/managed", "otel/eval", "otel/rag":
-		return 3
-	case "examples":
-		return 3
-	case "dev/providerconformance", "dev/repoarch":
 		return 4
+	case "examples":
+		return 4
+	case "dev/providerconformance", "dev/repoarch":
+		return 5
 	}
 	if providerProtocolFamily(dir) != "" {
-		return 1
+		return 2
 	}
 	for _, prefix := range []string{
 		"eval/",
@@ -635,24 +639,29 @@ func moduleLayer(dir string) int {
 		"vectorstores/",
 	} {
 		if strings.HasPrefix(dir, prefix) {
-			return 2
+			return 3
 		}
 	}
 	return -1
 }
 
 func allowedRepositoryDependency(source, target repositoryModule) bool {
-	switch source.dir {
-	case "core", "skills", "dev/repoarch":
+	if isFoundationModule(source.dir) {
 		return false
+	}
+	switch source.dir {
+	case "skills", "dev/repoarch":
+		return false
+	case "core":
+		return isFoundationModule(target.dir)
 	case "models/catalog":
-		return target.dir == "core"
+		return target.dir == "core" || isFoundationModule(target.dir)
 	case "examples":
 		return target.layer < source.layer && !strings.HasPrefix(target.dir, "dev/")
 	case "dev/providerconformance":
 		return target.layer < source.layer && target.dir != "examples"
 	}
-	if target.dir == "core" {
+	if target.dir == "core" || isFoundationModule(target.dir) {
 		return true
 	}
 	if family, _, _ := strings.Cut(source.dir, "/"); family == "models" || family == "vectorstores" {
@@ -666,6 +675,9 @@ func allowedRepositoryDependency(source, target repositoryModule) bool {
 	}
 	if source.dir == "tools/skills" {
 		return target.dir == "skills"
+	}
+	if strings.HasPrefix(source.dir, "tools/web/") {
+		return target.dir == "tools"
 	}
 	if strings.HasPrefix(source.dir, "retrievers/") {
 		return target.dir == "rag"

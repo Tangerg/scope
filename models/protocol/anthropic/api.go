@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -47,7 +47,7 @@ func (a apiConfig) endpoint() (string, error) {
 		return "", errors.New("anthropic: APIKey is required")
 	}
 	baseURL := cmp.Or(a.BaseURL, defaultAPIBaseURL)
-	if _, err := httpclient.ParseBaseURL(baseURL); err != nil {
+	if _, err := httpguard.ParseBaseURL(baseURL); err != nil {
 		return "", fmt.Errorf("anthropic: BaseURL: %w", err)
 	}
 	return baseURL, nil
@@ -65,7 +65,7 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 	if err != nil {
 		return nil, err
 	}
-	client, err := httpclient.New(ctx, httpclient.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
+	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (a *api) listModels(ctx context.Context, maxModels int, maxResponseBytes in
 		return nil, errors.New("anthropic: model count and response byte limits must be positive")
 	}
 	const maximumPageSize = 1000
-	budget, err := httpclient.NewResponseBudget(maxResponseBytes)
+	budget, err := httpguard.NewResponseBudget(maxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +205,11 @@ func jsonBoolean(field respjson.Field) bool {
 }
 
 func (a *api) chatCompletionStream(ctx context.Context, req anthropicsdk.MessageNewParams) *ssestream.Stream[anthropicsdk.MessageStreamEventUnion] {
-	return a.client.Messages.NewStreaming(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).ApplyEventStream))
+	return a.client.Messages.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
 }
 
 func (a *api) countTokens(ctx context.Context, req anthropicsdk.MessageCountTokensParams) (int64, error) {
-	response, err := a.wrapResult(a.client.Messages.CountTokens(ctx, req, option.WithMiddleware(httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply)))
+	response, err := a.wrapResult(a.client.Messages.CountTokens(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 	if err != nil {
 		return 0, err
 	}
@@ -227,7 +227,7 @@ func (*api) wrapError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := errors.AsType[*httpclient.ResponseError](err); ok {
+	if _, ok := errors.AsType[*httpguard.ResponseError](err); ok {
 		return err
 	}
 	apiErr, ok := errors.AsType[*anthropicsdk.Error](err)
@@ -238,7 +238,7 @@ func (*api) wrapError(err error) error {
 	if apiErr.Response != nil {
 		header = apiErr.Response.Header
 	}
-	return fmt.Errorf("%w: %w", httpclient.NewResponseError(apiErr.StatusCode, header), err)
+	return fmt.Errorf("%w: %w", httpguard.NewResponseError(apiErr.StatusCode, header), err)
 }
 
 func (a *api) wrapResult[T any](value *T, err error) (*T, error) {

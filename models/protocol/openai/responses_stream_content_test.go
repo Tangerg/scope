@@ -10,12 +10,12 @@ import (
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
-func responsesTextEvent(outputIndex, contentIndex int, itemID, text string) modeltest.AnthropicEvent {
-	return modeltest.AnthropicEvent{Event: "response.output_text.delta", Data: fmt.Sprintf(`{"type":"response.output_text.delta","output_index":%d,"content_index":%d,"item_id":%q,"delta":%q}`, outputIndex, contentIndex, itemID, text)}
+func responsesTextEvent(outputIndex, contentIndex int, itemID, text string) modeltest.SSEEvent {
+	return modeltest.SSEEvent{Event: "response.output_text.delta", Data: fmt.Sprintf(`{"type":"response.output_text.delta","output_index":%d,"content_index":%d,"item_id":%q,"delta":%q}`, outputIndex, contentIndex, itemID, text)}
 }
 
-func responsesMessageDoneEvent(message string) modeltest.AnthropicEvent {
-	return modeltest.AnthropicEvent{Event: "response.output_item.done", Data: `{"type":"response.output_item.done","output_index":0,"item":` + message + `}`}
+func responsesMessageDoneEvent(message string) modeltest.SSEEvent {
+	return modeltest.SSEEvent{Event: "response.output_item.done", Data: `{"type":"response.output_item.done","output_index":0,"item":` + message + `}`}
 }
 
 func TestResponsesContentMustMatchTerminalProjection(t *testing.T) {
@@ -23,56 +23,56 @@ func TestResponsesContentMustMatchTerminalProjection(t *testing.T) {
 	completedAnswer := `{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"answer"}]}`
 	answerWithEmptyPart := `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answer"},{"type":"output_text","text":""}]}`
 	refusal := `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`
-	refusalDelta := modeltest.AnthropicEvent{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"declined"}`}
+	refusalDelta := modeltest.SSEEvent{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"declined"}`}
 	textDelta := responsesTextEvent(0, 0, "msg_1", "answer")
 	textDone := responsesMessageDoneEvent(answer)
 	for _, test := range []struct {
 		name   string
-		events []modeltest.AnthropicEvent
+		events []modeltest.SSEEvent
 		output string
 		valid  bool
 	}{
-		{name: "split text", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(0, 0, "msg_1", "swer")}, output: answer, valid: true},
-		{name: "completed message", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(completedAnswer)}, output: completedAnswer, valid: true},
-		{name: "completed refusal", events: []modeltest.AnthropicEvent{refusalDelta, responsesMessageDoneEvent(refusal)}, output: refusal, valid: true},
-		{name: "text after done", events: []modeltest.AnthropicEvent{textDelta, textDone, responsesTextEvent(0, 0, "msg_1", "more")}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answermore"}]}`},
-		{name: "empty text after done", events: []modeltest.AnthropicEvent{textDelta, textDone, responsesTextEvent(0, 0, "msg_1", "")}, output: answer},
-		{name: "refusal after done", events: []modeltest.AnthropicEvent{refusalDelta, responsesMessageDoneEvent(refusal), refusalDelta}, output: refusal},
-		{name: "duplicate done", events: []modeltest.AnthropicEvent{textDelta, textDone, textDone}, output: answer},
-		{name: "added after done", events: []modeltest.AnthropicEvent{textDelta, textDone, {Event: "response.output_item.added", Data: `{"type":"response.output_item.added","output_index":0,"item":` + answer + `}`}}, output: answer},
-		{name: "done omitted content", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","content":[]}`)}, output: answer},
-		{name: "done changed content", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"different"}]}`)}, output: answer},
-		{name: "terminal added empty content after done", events: []modeltest.AnthropicEvent{textDelta, textDone}, output: answerWithEmptyPart},
-		{name: "terminal removed empty content after done", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(answerWithEmptyPart)}, output: answer},
-		{name: "terminal changed empty content kind after done", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(answerWithEmptyPart)}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answer"},{"type":"refusal","refusal":""}]}`},
-		{name: "terminal changed completed message status", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(completedAnswer)}, output: `{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"answer"}]}`},
-		{name: "done message still in progress", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"answer"}]}`)}, output: answer},
-		{name: "done message unknown status", events: []modeltest.AnthropicEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","status":"new_status","content":[{"type":"output_text","text":"answer"}]}`)}, output: answer},
-		{name: "text done after message done", events: []modeltest.AnthropicEvent{textDelta, textDone, {Event: "response.output_text.done", Data: `{"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_1","text":"answer"}`}}, output: answer},
-		{name: "refusal done after message done", events: []modeltest.AnthropicEvent{refusalDelta, responsesMessageDoneEvent(refusal), {Event: "response.refusal.done", Data: `{"type":"response.refusal.done","output_index":0,"content_index":0,"item_id":"msg_1","refusal":"declined"}`}}, output: refusal},
-		{name: "content added after message done", events: []modeltest.AnthropicEvent{textDelta, textDone, {Event: "response.content_part.added", Data: `{"type":"response.content_part.added","output_index":0,"content_index":1,"item_id":"msg_1","part":{"type":"output_text","text":""}}`}}, output: answer},
-		{name: "content done after message done", events: []modeltest.AnthropicEvent{textDelta, textDone, {Event: "response.content_part.done", Data: `{"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":"answer"}}`}}, output: answer},
-		{name: "annotation after done", events: []modeltest.AnthropicEvent{textDelta, textDone, {Event: "response.output_text.annotation.added", Data: `{"type":"response.output_text.annotation.added","output_index":0,"content_index":0,"annotation_index":0,"item_id":"msg_1","annotation":{"type":"url_citation","start_index":0,"end_index":6,"title":"Source","url":"https://example.com"}}`}}, output: answer},
-		{name: "different text", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "wrong")}, output: answer},
-		{name: "missing message", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "answer")}},
-		{name: "changed item ID", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "other", "answer")}, output: answer},
-		{name: "changed position", events: []modeltest.AnthropicEvent{responsesTextEvent(1, 0, "msg_1", "answer")}, output: answer},
-		{name: "changed content position", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 1, "msg_1", "answer")}, output: answer},
-		{name: "changed identity between deltas", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(0, 0, "other", "swer")}, output: answer},
-		{name: "reused message ID", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(1, 0, "msg_1", "swer")}, output: answer},
+		{name: "split text", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(0, 0, "msg_1", "swer")}, output: answer, valid: true},
+		{name: "completed message", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(completedAnswer)}, output: completedAnswer, valid: true},
+		{name: "completed refusal", events: []modeltest.SSEEvent{refusalDelta, responsesMessageDoneEvent(refusal)}, output: refusal, valid: true},
+		{name: "text after done", events: []modeltest.SSEEvent{textDelta, textDone, responsesTextEvent(0, 0, "msg_1", "more")}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answermore"}]}`},
+		{name: "empty text after done", events: []modeltest.SSEEvent{textDelta, textDone, responsesTextEvent(0, 0, "msg_1", "")}, output: answer},
+		{name: "refusal after done", events: []modeltest.SSEEvent{refusalDelta, responsesMessageDoneEvent(refusal), refusalDelta}, output: refusal},
+		{name: "duplicate done", events: []modeltest.SSEEvent{textDelta, textDone, textDone}, output: answer},
+		{name: "added after done", events: []modeltest.SSEEvent{textDelta, textDone, {Event: "response.output_item.added", Data: `{"type":"response.output_item.added","output_index":0,"item":` + answer + `}`}}, output: answer},
+		{name: "done omitted content", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","content":[]}`)}, output: answer},
+		{name: "done changed content", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"different"}]}`)}, output: answer},
+		{name: "terminal added empty content after done", events: []modeltest.SSEEvent{textDelta, textDone}, output: answerWithEmptyPart},
+		{name: "terminal removed empty content after done", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(answerWithEmptyPart)}, output: answer},
+		{name: "terminal changed empty content kind after done", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(answerWithEmptyPart)}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"answer"},{"type":"refusal","refusal":""}]}`},
+		{name: "terminal changed completed message status", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(completedAnswer)}, output: `{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"answer"}]}`},
+		{name: "done message still in progress", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[{"type":"output_text","text":"answer"}]}`)}, output: answer},
+		{name: "done message unknown status", events: []modeltest.SSEEvent{textDelta, responsesMessageDoneEvent(`{"type":"message","id":"msg_1","role":"assistant","status":"new_status","content":[{"type":"output_text","text":"answer"}]}`)}, output: answer},
+		{name: "text done after message done", events: []modeltest.SSEEvent{textDelta, textDone, {Event: "response.output_text.done", Data: `{"type":"response.output_text.done","output_index":0,"content_index":0,"item_id":"msg_1","text":"answer"}`}}, output: answer},
+		{name: "refusal done after message done", events: []modeltest.SSEEvent{refusalDelta, responsesMessageDoneEvent(refusal), {Event: "response.refusal.done", Data: `{"type":"response.refusal.done","output_index":0,"content_index":0,"item_id":"msg_1","refusal":"declined"}`}}, output: refusal},
+		{name: "content added after message done", events: []modeltest.SSEEvent{textDelta, textDone, {Event: "response.content_part.added", Data: `{"type":"response.content_part.added","output_index":0,"content_index":1,"item_id":"msg_1","part":{"type":"output_text","text":""}}`}}, output: answer},
+		{name: "content done after message done", events: []modeltest.SSEEvent{textDelta, textDone, {Event: "response.content_part.done", Data: `{"type":"response.content_part.done","output_index":0,"content_index":0,"item_id":"msg_1","part":{"type":"output_text","text":"answer"}}`}}, output: answer},
+		{name: "annotation after done", events: []modeltest.SSEEvent{textDelta, textDone, {Event: "response.output_text.annotation.added", Data: `{"type":"response.output_text.annotation.added","output_index":0,"content_index":0,"annotation_index":0,"item_id":"msg_1","annotation":{"type":"url_citation","start_index":0,"end_index":6,"title":"Source","url":"https://example.com"}}`}}, output: answer},
+		{name: "different text", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "wrong")}, output: answer},
+		{name: "missing message", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "answer")}},
+		{name: "changed item ID", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "other", "answer")}, output: answer},
+		{name: "changed position", events: []modeltest.SSEEvent{responsesTextEvent(1, 0, "msg_1", "answer")}, output: answer},
+		{name: "changed content position", events: []modeltest.SSEEvent{responsesTextEvent(0, 1, "msg_1", "answer")}, output: answer},
+		{name: "changed identity between deltas", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(0, 0, "other", "swer")}, output: answer},
+		{name: "reused message ID", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "an"), responsesTextEvent(1, 0, "msg_1", "swer")}, output: answer},
 		{name: "unseen terminal text", output: answer},
-		{name: "missing item ID", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "", "answer")}, output: answer},
-		{name: "negative index", events: []modeltest.AnthropicEvent{responsesTextEvent(-1, 0, "msg_1", "answer")}, output: answer},
-		{name: "missing indices", events: []modeltest.AnthropicEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"msg_1","delta":"answer"}`}}, output: answer},
+		{name: "missing item ID", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "", "answer")}, output: answer},
+		{name: "negative index", events: []modeltest.SSEEvent{responsesTextEvent(-1, 0, "msg_1", "answer")}, output: answer},
+		{name: "missing indices", events: []modeltest.SSEEvent{{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","item_id":"msg_1","delta":"answer"}`}}, output: answer},
 		{name: "empty text", output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":""}]}`, valid: true},
-		{name: "native server tool", events: []modeltest.AnthropicEvent{responsesTextEvent(0, 0, "msg_1", "answer")}, output: answer + `,{"type":"web_search_call","id":"web_1","status":"completed"}`, valid: true},
-		{name: "refusal", events: []modeltest.AnthropicEvent{{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"declined"}`}}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`, valid: true},
-		{name: "changed refusal", events: []modeltest.AnthropicEvent{{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"different"}`}}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`},
+		{name: "native server tool", events: []modeltest.SSEEvent{responsesTextEvent(0, 0, "msg_1", "answer")}, output: answer + `,{"type":"web_search_call","id":"web_1","status":"completed"}`, valid: true},
+		{name: "refusal", events: []modeltest.SSEEvent{{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"declined"}`}}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`, valid: true},
+		{name: "changed refusal", events: []modeltest.SSEEvent{{Event: "response.refusal.delta", Data: `{"type":"response.refusal.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"different"}`}}, output: `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"refusal","refusal":"declined"}]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			events := append([]modeltest.AnthropicEvent(nil), test.events...)
-			events = append(events, modeltest.AnthropicEvent{Event: "response.completed", Data: `{"type":"response.completed","response":{"id":"resp_1","model":"model","status":"completed","output":[` + test.output + `]}}`})
-			server := modeltest.AnthropicSSEServer(events)
+			events := append([]modeltest.SSEEvent(nil), test.events...)
+			events = append(events, modeltest.SSEEvent{Event: "response.completed", Data: `{"type":"response.completed","response":{"id":"resp_1","model":"model","status":"completed","output":[` + test.output + `]}}`})
+			server := modeltest.SSEServer(events)
 			defer server.Close()
 			model := newResponsesModel(t, server.URL, "model")
 			request := newResponsesChatRequest(t)
@@ -117,7 +117,7 @@ func TestResponsesContentMustMatchTerminalProjection(t *testing.T) {
 
 func TestResponsesDoneMessageCanBeIncomplete(t *testing.T) {
 	message := `{"type":"message","id":"msg_1","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"partial"}]}`
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		responsesTextEvent(0, 0, "msg_1", "partial"),
 		responsesMessageDoneEvent(message),
 		{Event: "response.incomplete", Data: `{"type":"response.incomplete","response":{"id":"resp_1","model":"model","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[` + message + `]}}`},

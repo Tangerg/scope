@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Score is a normalized quality score in the closed interval [0, 1], where a

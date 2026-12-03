@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/mistral"
 )
 
@@ -293,9 +293,9 @@ func TestChatReturnsStructuredAPIError(t *testing.T) {
 	_, err = model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{
 		corechat.NewUserMessage(corechat.NewTextPart("hello")),
 	}})
-	var apiError *httpclient.ResponseError
+	var apiError *httpguard.ResponseError
 	if !errors.As(err, &apiError) {
-		t.Fatalf("error = %T %v; want *httpclient.ResponseError", err, err)
+		t.Fatalf("error = %T %v; want *httpguard.ResponseError", err, err)
 	}
 	if apiError.HTTPStatus() != http.StatusUnprocessableEntity || apiError.RequestID() != "req-123" || strings.Contains(err.Error(), "invalid reasoning_effort") {
 		t.Fatalf("API error = %#v", apiError)

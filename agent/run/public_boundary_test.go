@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {

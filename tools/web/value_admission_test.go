@@ -14,7 +14,7 @@ func TestWebRejectsUnencodableOwnedText(t *testing.T) {
 	if _, err := (&FetchRequest{URL: "https://example.test/\xff"}).Prepare(); !errors.Is(err, ErrInvalidURL) {
 		t.Fatalf("Prepare() = %v", err)
 	}
-	if _, validationErr := newFetchResponse(&FetchRequest{URL: "https://example.test", Format: FormatText}, "\xff"); !errors.Is(validationErr, ErrInvalidFetchResponse) {
+	if _, validationErr := NewFetchResponse(&FetchRequest{URL: "https://example.test", Format: FormatText}, "\xff"); !errors.Is(validationErr, ErrInvalidFetchResponse) {
 		t.Fatalf("fetch response = %v", validationErr)
 	}
 	for _, mutate := range []func(*SearchResult){
@@ -26,7 +26,7 @@ func TestWebRejectsUnencodableOwnedText(t *testing.T) {
 	} {
 		result := &SearchResult{URL: "https://example.test"}
 		mutate(result)
-		if _, validationErr := newSearchResponse(&SearchRequest{Query: "query"}, []*SearchResult{result}); !errors.Is(validationErr, ErrInvalidSearchResponse) {
+		if _, validationErr := NewSearchResponse(&SearchRequest{Query: "query"}, []*SearchResult{result}); !errors.Is(validationErr, ErrInvalidSearchResponse) {
 			t.Fatalf("result %+v = %v", result, validationErr)
 		}
 	}
@@ -52,7 +52,7 @@ func TestSearchRejectsLossyPublishedTimeBeforeToolCompletion(t *testing.T) {
 func TestSearchPreservesTextAndPublishedInstant(t *testing.T) {
 	value := "来源\x00é"
 	published := time.Date(2026, 1, 1, 0, 0, 0, 123456789, time.FixedZone("minutes", 8*60*60))
-	response, err := newSearchResponse(&SearchRequest{Query: value}, []*SearchResult{{URL: "https://example.test", Title: value, Snippet: value, Source: value, FaviconURL: value, PublishedTime: published}})
+	response, err := NewSearchResponse(&SearchRequest{Query: value}, []*SearchResult{{URL: "https://example.test", Title: value, Snippet: value, Source: value, FaviconURL: value, PublishedTime: published}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestSearchPreservesTextAndPublishedInstant(t *testing.T) {
 		t.Fatal("search facts changed during encoding")
 	}
 	for _, content := range []string{"", value} {
-		if _, validationErr := newFetchResponse(&FetchRequest{URL: "https://example.test", Format: FormatText}, content); validationErr != nil {
+		if _, validationErr := NewFetchResponse(&FetchRequest{URL: "https://example.test", Format: FormatText}, content); validationErr != nil {
 			t.Fatal(validationErr)
 		}
 	}

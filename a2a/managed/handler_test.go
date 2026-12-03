@@ -19,8 +19,8 @@ import (
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/a2a/managed"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type definition struct{ descriptor run.Descriptor }

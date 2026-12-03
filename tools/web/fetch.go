@@ -100,7 +100,10 @@ type FetchResponse struct {
 	Format  ContentFormat `json:"format"`
 }
 
-func newFetchResponse(prepared *FetchRequest, content string) (*FetchResponse, error) {
+// NewFetchResponse composes the response to a prepared request from the content
+// its Fetcher returned, admitting it once. A caller that drives a Fetcher
+// directly uses it to apply the same admission as the fetch tool.
+func NewFetchResponse(prepared *FetchRequest, content string) (*FetchResponse, error) {
 	if !utf8.ValidString(content) {
 		return nil, fmt.Errorf("%w: content must be valid UTF-8", ErrInvalidFetchResponse)
 	}

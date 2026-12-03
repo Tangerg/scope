@@ -47,11 +47,12 @@
 //
 // # Cross-protocol capabilities
 //
-// The jsonschema, tool, tokenizer, history, and vectorstore packages own the
-// capabilities that are not specific to one modality: schema derivation and
-// validation, the executable tool contract with its binding and authorization
-// boundary, token counting and encoding, conversation history, and semantic
-// indexing and search.
+// The tool, tokenizer, history, and vectorstore packages own the capabilities
+// that are not specific to one modality: the executable tool contract with its
+// binding and authorization boundary, token counting and encoding,
+// conversation history, and semantic indexing and search. Schema derivation and
+// validation belong to the jsonschema foundation module below Core, which tool
+// signatures and structured output build on.
 //
 // # Direct clients
 //
@@ -60,13 +61,9 @@
 // without changing the SPI. chat.Wrap and tool.Wrap are the ways to compose
 // model and tool middleware; the agent module overview maps how they combine
 // with the durable execution seams.
-// Option defaults stay with the provider that owns them. The safeguard package
-// screens input and output as fail-closed chat middleware.
-// The httpclient package binds a borrowed HTTP client to its configured API
-// origin so credentials cannot cross that boundary through redirects, and owns
-// the base-URL, origin, and path-segment rules adapters use to address an API.
-// The Host retains transport, retry, authentication, and resource-lifetime
-// ownership.
+// Option defaults stay with the provider that owns them. Core owns no transport:
+// adapters bind their borrowed HTTP clients through the httpguard foundation
+// module, and fail-closed screening is the separate safeguard module.
 //
 // # Streaming
 //

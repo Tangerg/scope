@@ -8,12 +8,12 @@ import (
 
 	sdka2a "github.com/a2aproject/a2a-go/v2/a2a"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 type endpointOriginPolicy struct {
-	cardOrigins httpclient.Origins
-	rpcOrigins  httpclient.Origins
+	cardOrigins httpguard.Origins
+	rpcOrigins  httpguard.Origins
 }
 
 func newEndpointOriginPolicy(cardURL string, allowedRPCOrigins []string) (endpointOriginPolicy, error) {
@@ -25,11 +25,11 @@ func newEndpointOriginPolicy(cardURL string, allowedRPCOrigins []string) (endpoi
 		return endpointOriginPolicy{}, fmt.Errorf("%w: %w", ErrInvalidCardURL, err)
 	}
 	policy := endpointOriginPolicy{
-		cardOrigins: httpclient.Origins{cardOrigin},
-		rpcOrigins:  httpclient.Origins{cardOrigin},
+		cardOrigins: httpguard.Origins{cardOrigin},
+		rpcOrigins:  httpguard.Origins{cardOrigin},
 	}
 	for _, rawOrigin := range allowedRPCOrigins {
-		origin, err := httpclient.ParseOrigin(rawOrigin)
+		origin, err := httpguard.ParseOrigin(rawOrigin)
 		if err != nil {
 			return endpointOriginPolicy{}, fmt.Errorf("%w: %w", ErrInvalidRPCOrigin, err)
 		}
@@ -56,12 +56,12 @@ func (e endpointOriginPolicy) route(iface *sdka2a.AgentInterface) (*url.URL, err
 	if strings.ContainsRune(iface.URL, '#') {
 		return nil, ErrInvalidCard
 	}
-	origin, err := httpclient.NewOrigin(u)
+	origin, err := httpguard.NewOrigin(u)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidCard, err)
 	}
 	if !slices.Contains(e.rpcOrigins, origin) {
-		return nil, httpclient.ErrOriginNotAllowed
+		return nil, httpguard.ErrOriginNotAllowed
 	}
 	if iface.ProtocolBinding == sdka2a.TransportProtocolHTTPJSON {
 		query, err := url.ParseQuery(u.RawQuery)
@@ -72,10 +72,10 @@ func (e endpointOriginPolicy) route(iface *sdka2a.AgentInterface) (*url.URL, err
 	return u, nil
 }
 
-func originFromURLString(rawURL string) (httpclient.Origin, error) {
+func originFromURLString(rawURL string) (httpguard.Origin, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return httpclient.Origin{}, fmt.Errorf("parse URL: %w", err)
+		return httpguard.Origin{}, fmt.Errorf("parse URL: %w", err)
 	}
-	return httpclient.NewOrigin(u)
+	return httpguard.NewOrigin(u)
 }

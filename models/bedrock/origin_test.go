@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/bedrock"
 )
 
@@ -42,7 +42,7 @@ func TestCustomHTTPClientKeepsSignedCredentialsAtConfiguredOrigin(t *testing.T) 
 		t.Fatal(err)
 	}
 	response, err := model.Call(t.Context(), &embedding.Request{Texts: []string{"private request text"}})
-	if response != nil || !errors.Is(err, httpclient.ErrOriginNotAllowed) || destinationCalls.Load() != 0 || sourceCalls.Load() == 0 {
+	if response != nil || !errors.Is(err, httpguard.ErrOriginNotAllowed) || destinationCalls.Load() != 0 || sourceCalls.Load() == 0 {
 		t.Fatalf("response=%v error=%v source calls=%d destination calls=%d", response, err, sourceCalls.Load(), destinationCalls.Load())
 	}
 	if client.Transport != transport || client.CheckRedirect != nil {

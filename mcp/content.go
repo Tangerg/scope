@@ -11,9 +11,9 @@ import (
 	"github.com/samber/lo"
 
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // MCP-only facts live here so Core remains the sole owner of payload and media fields.
@@ -389,7 +389,7 @@ func (c *contentEnvelope) infer(part corecontent.Block) error {
 			c.Kind = contentAudio
 		default:
 			c.Kind = contentResource
-			c.Resource = &resourceEnvelope{URI: inlineResourceURIPrefix + httpclient.PathSegment(value.Name)}
+			c.Resource = &resourceEnvelope{URI: inlineResourceURIPrefix + httpguard.PathSegment(value.Name)}
 		}
 	case media.SourceURI:
 		c.Kind = contentLink

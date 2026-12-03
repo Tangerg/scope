@@ -16,11 +16,11 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -62,7 +62,7 @@ func (s *StoreConfig) applyDefaults() {
 
 func (s StoreConfig) Validate() error {
 	s.applyDefaults()
-	if _, err := httpclient.ParseOrigin(s.BaseURL); err != nil {
+	if _, err := httpguard.ParseOrigin(s.BaseURL); err != nil {
 		return errors.New("azureaisearch: BaseURL must be an HTTP service origin")
 	}
 	if !validIndexName(s.IndexName) {
@@ -118,7 +118,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	ownedHTTP, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
+	ownedHTTP, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -475,7 +475,7 @@ const (
 // indexPath addresses suffix under the bound index, escaping its name as one
 // path segment.
 func (s *Store) indexPath(suffix string) string {
-	return indexesPath + httpclient.PathSegment(s.indexName) + suffix
+	return indexesPath + httpguard.PathSegment(s.indexName) + suffix
 }
 
 func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]byte, error) {
@@ -511,7 +511,7 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 		return nil, fmt.Errorf("azureaisearch: response exceeds %d-byte limit", limit)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpclient.NewResponseError(response.StatusCode, response.Header))
+		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
 	return raw, nil
 }

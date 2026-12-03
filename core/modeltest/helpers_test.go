@@ -386,21 +386,10 @@ func TestMuxServerReportsAnUnroutedRequest(t *testing.T) {
 	}
 }
 
-func TestOpenAISSEServerFramesChunksAndTerminates(t *testing.T) {
-	server := modeltest.OpenAISSEServer([]string{`{"id":"1"}`, `{"id":"2"}`})
-	t.Cleanup(server.Close)
-
-	body := get(t, server.URL)
-	want := "data: {\"id\":\"1\"}\n\ndata: {\"id\":\"2\"}\n\ndata: [DONE]\n\n"
-	if body != want {
-		t.Fatalf("SSE body = %q, want %q", body, want)
-	}
-}
-
-func TestAnthropicSSEServerNamesEachEvent(t *testing.T) {
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+func TestSSEServerFramesEachEvent(t *testing.T) {
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		{Event: "message_start", Data: `{"type":"message_start"}`},
-		{Event: "message_stop", Data: `{"type":"message_stop"}`},
+		{Data: "[DONE]"},
 	})
 	t.Cleanup(server.Close)
 
@@ -408,8 +397,8 @@ func TestAnthropicSSEServerNamesEachEvent(t *testing.T) {
 	if !strings.Contains(body, "event: message_start\ndata: {\"type\":\"message_start\"}\n\n") {
 		t.Fatalf("SSE body = %q", body)
 	}
-	if !strings.HasSuffix(body, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n") {
-		t.Fatalf("SSE body did not end with the stop event: %q", body)
+	if !strings.HasSuffix(body, "}\n\ndata: [DONE]\n\n") {
+		t.Fatalf("SSE body did not end with the data-only event: %q", body)
 	}
 }
 

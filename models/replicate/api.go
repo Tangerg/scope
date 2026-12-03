@@ -13,8 +13,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const defaultMaxOutputBytes = 32 << 20
@@ -105,27 +106,23 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, fmt.Errorf("replicate: HTTP client: %w", err)
 	}
-	parsedBaseURL, err := httpclient.ParseBaseURL(baseURL)
+	parsedBaseURL, err := httpguard.ParseBaseURL(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: BaseURL: %w", err)
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetAuthToken(config.APIKey).
+	client.SetAuthToken(config.APIKey).
 		SetHeader(headerContentType, mediaTypeJSON)
-	origin, err := httpclient.NewOrigin(parsedBaseURL)
+	origin, err := httpguard.NewOrigin(parsedBaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: output origin: %w", err)
 	}
 	adapter := &api{http: client, policy: outputPolicy{apiOrigin: origin}, apiKey: config.APIKey}
 	// Only the API origin, which serves its own files, keeps the credentials.
-	downloads, err := httpclient.NewDeliveryClient(httpclient.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: adapter.policy, CredentialOrigin: origin})
+	downloads, err := httpguard.NewDeliveryClient(httpguard.DeliveryConfig{HTTPClient: config.HTTPClient, Destination: adapter.policy, CredentialOrigin: origin})
 	if err != nil {
 		return nil, err
 	}
@@ -276,12 +273,8 @@ func (a *api) createPrediction(ctx context.Context, model modelReference, req *p
 	}
 
 	var out predictionResponse
-	resp, err := a.http.R().SetContext(ctx).SetBody(&body).SetResult(&out).Post(pathPredictions)
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(&body), http.MethodPost, pathPredictions, &out); err != nil {
 		return nil, fmt.Errorf("replicate: submit failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("replicate: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }
@@ -304,7 +297,7 @@ func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string
 		return nil, "", fmt.Errorf("replicate: download output: %w", err)
 	}
 	if !response.IsSuccess() {
-		return nil, "", fmt.Errorf("replicate: download output %w", httpclient.NewResponseError(response.StatusCode(), response.Header()))
+		return nil, "", fmt.Errorf("replicate: download output %w", httpguard.NewResponseError(response.StatusCode(), response.Header()))
 	}
 	if len(response.Body()) == 0 {
 		return nil, "", errors.New("replicate: downloaded output is empty")
@@ -317,12 +310,8 @@ func (a *api) getPrediction(ctx context.Context, id string) (*predictionResponse
 		return nil, errors.New("replicate: prediction id must not be empty")
 	}
 	var out predictionResponse
-	resp, err := a.http.R().SetContext(ctx).SetResult(&out).Get(pathPredictionPrefix + httpclient.PathSegment(id))
-	if err != nil {
+	if err := restapi.Exchange(a.http.R().SetContext(ctx), http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id), &out); err != nil {
 		return nil, fmt.Errorf("replicate: poll failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("replicate: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return &out, nil
 }

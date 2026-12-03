@@ -7,7 +7,7 @@ import (
 	"errors"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	skillsrc "github.com/Tangerg/scope/skills"
 )
 

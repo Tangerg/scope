@@ -110,7 +110,7 @@ run_in_module() {
     integration-compile) (cd "$mod" && go test -tags=integration -run '^$' ./...) ;;
     test)
       if [[ "$mod" == "dev/repoarch" ]]; then
-        go run scripts/vectorstore-matrix.go -check || return 1
+        go run ./dev/repoarch/cmd/vectorstorematrix -check || return 1
       fi
       (cd "$mod" && go test -count=1 "${MODULE_PACKAGES[@]}")
       ;;

@@ -15,7 +15,7 @@
 // Each stream binds its first nonempty native model; later omissions retain
 // that identity and changes fail with [corechat.ErrInvalidResponse]. A request alias
 // need not equal the resolved model name. Non-2xx HTTP responses fail before
-// chat or embedding decoding with an httpclient.ResponseError.
+// chat or embedding decoding with an httpguard.ResponseError.
 // Reasoning. Native chat's think field is configured exclusively through
 // RequestExtensionKey. It accepts booleans and thinking levels (low, medium,
 // high, max). Core ReasoningEffort is rejected by native chat so two request

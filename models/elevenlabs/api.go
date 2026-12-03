@@ -15,8 +15,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
 const (
@@ -83,15 +84,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpclient.New(ctx, httpclient.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
+	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
-	client := resty.NewWithClient(boundClient).SetResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes)
-	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
-		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
-	client.SetBaseURL(baseURL).
-		SetHeader("xi-api-key", config.APIKey).
+	client.SetHeader("xi-api-key", config.APIKey).
 		SetHeader("Accept", "audio/*")
 
 	return &api{http: client}, nil
@@ -149,7 +146,7 @@ type voiceSettings struct {
 // MUST be closed by the caller.
 func (a *api) textToSpeechStream(ctx context.Context, voiceID, outputFormat string, body *ttsRequest) (io.ReadCloser, http.Header, error) {
 	req := a.buildAudioRequest(ctx, outputFormat, body).SetDoNotParseResponse(true)
-	resp, err := req.Post("/text-to-speech/" + httpclient.PathSegment(voiceID) + "/stream")
+	resp, err := req.Post("/text-to-speech/" + httpguard.PathSegment(voiceID) + "/stream")
 	if err != nil {
 		return nil, nil, fmt.Errorf("elevenlabs: request failed: %w", err)
 	}
@@ -157,7 +154,7 @@ func (a *api) textToSpeechStream(ctx context.Context, voiceID, outputFormat stri
 		if body := resp.RawBody(); body != nil {
 			_ = body.Close()
 		}
-		return nil, nil, fmt.Errorf("elevenlabs: stream: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, nil, fmt.Errorf("elevenlabs: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	return resp.RawBody(), resp.Header(), nil
 }
@@ -348,7 +345,7 @@ func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, 
 		return nil, fmt.Errorf("elevenlabs: request failed: %w", err)
 	}
 	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("elevenlabs: %w", httpclient.NewResponseError(resp.StatusCode(), resp.Header()))
+		return nil, fmt.Errorf("elevenlabs: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
 		return nil, fmt.Errorf("elevenlabs: decode response facts: %w", err)

@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/rerank"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // The SDK's scalar response fields erase missing and null values. Validate
@@ -27,7 +27,7 @@ const (
 )
 
 func (a *apiHTTPClient) Do(request *http.Request) (*http.Response, error) {
-	response, err := httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply(request, a.client.Do)
+	response, err := httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, a.client.Do)
 	if err != nil || response == nil || response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return response, err
 	}

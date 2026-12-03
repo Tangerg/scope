@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // ForkReducer combines the Fork's input with its branch outputs in

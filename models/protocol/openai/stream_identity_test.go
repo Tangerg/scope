@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/protocol/openai"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestCompletionBindsItsUsageAndToolsToTheGeneratingResponse(t *testing.T) {
@@ -25,7 +26,7 @@ func TestCompletionBindsItsUsageAndToolsToTheGeneratingResponse(t *testing.T) {
 		{"no additional identity", `{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := modeltest.OpenAISSEServer([]string{start, finish, tc.tail})
+			server := openaitest.ChatCompletionsServer([]string{start, finish, tc.tail})
 			defer server.Close()
 			model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt"}}, testChatDialect())
 			if err != nil {
@@ -117,7 +118,7 @@ func TestDeprecatedFunctionCallCannotEscapeTypedToolAdmission(t *testing.T) {
 }
 
 func TestResponsesTerminalPreservesPreviouslyReportedIdentityWithoutContent(t *testing.T) {
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		{Event: "response.created", Data: `{"type":"response.created","response":{"id":"receipt","model":"reported","created_at":3,"status":"in_progress"}}`},
 		{Event: "response.completed", Data: `{"type":"response.completed","response":{"status":"completed","output":[]}}`},
 	})
@@ -130,24 +131,24 @@ func TestResponsesTerminalPreservesPreviouslyReportedIdentityWithoutContent(t *t
 }
 
 func TestResponsesRejectsCoercedPositionsAndNeverCitesAnotherItem(t *testing.T) {
-	first := modeltest.AnthropicEvent{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"a","delta":"first"}`}
-	second := modeltest.AnthropicEvent{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":1,"content_index":0,"item_id":"b","delta":"second"}`}
-	annotation := func(output, content, item string) modeltest.AnthropicEvent {
-		return modeltest.AnthropicEvent{Event: "response.output_text.annotation.added", Data: fmt.Sprintf(`{"type":"response.output_text.annotation.added","output_index":%s,"content_index":%s,"item_id":%q,"annotation_index":0,"annotation":{"type":"url_citation","url":"https://e.example","title":"Evidence","start_index":0,"end_index":1}}`, output, content, item)}
+	first := modeltest.SSEEvent{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"a","delta":"first"}`}
+	second := modeltest.SSEEvent{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":1,"content_index":0,"item_id":"b","delta":"second"}`}
+	annotation := func(output, content, item string) modeltest.SSEEvent {
+		return modeltest.SSEEvent{Event: "response.output_text.annotation.added", Data: fmt.Sprintf(`{"type":"response.output_text.annotation.added","output_index":%s,"content_index":%s,"item_id":%q,"annotation_index":0,"annotation":{"type":"url_citation","url":"https://e.example","title":"Evidence","start_index":0,"end_index":1}}`, output, content, item)}
 	}
 	for _, item := range []struct {
 		name string
-		tail modeltest.AnthropicEvent
+		tail modeltest.SSEEvent
 		want error
 	}{
 		{"wrong item", annotation("1", "0", "a"), chat.ErrInvalidResponse},
 		{"unknown segment", annotation("1", "1", "b"), chat.ErrInvalidResponse},
 		{"rounded output", annotation("1.5", "0", "b"), chat.ErrInvalidResponse},
 		{"quoted content", annotation("1", `"0"`, "b"), chat.ErrInvalidResponse},
-		{"tool index from boolean", modeltest.AnthropicEvent{Event: "response.output_item.added", Data: `{"type":"response.output_item.added","output_index":false,"item":{"type":"function_call","call_id":"tool","id":"fc","name":"lookup","arguments":""}}`}, chat.ErrInvalidResponse},
+		{"tool index from boolean", modeltest.SSEEvent{Event: "response.output_item.added", Data: `{"type":"response.output_item.added","output_index":false,"item":{"type":"function_call","call_id":"tool","id":"fc","name":"lookup","arguments":""}}`}, chat.ErrInvalidResponse},
 	} {
 		t.Run(item.name, func(t *testing.T) {
-			server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{first, second, item.tail})
+			server := modeltest.SSEServer([]modeltest.SSEEvent{first, second, item.tail})
 			defer server.Close()
 			model := newResponsesModel(t, server.URL, "model")
 			var got error
@@ -170,7 +171,7 @@ func TestResponsesRejectsCoercedPositionsAndNeverCitesAnotherItem(t *testing.T) 
 }
 
 func TestResponsesAttachesDelayedAnnotationToItsOwnText(t *testing.T) {
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"a","delta":"first"}`},
 		{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":1,"content_index":0,"item_id":"b","delta":"second"}`},
 		{Event: "response.output_text.annotation.added", Data: `{"type":"response.output_text.annotation.added","output_index":0,"content_index":0,"item_id":"a","annotation_index":0,"annotation":{"type":"url_citation","url":"https://e.example","title":"Evidence","start_index":0,"end_index":1}}`},

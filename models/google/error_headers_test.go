@@ -10,7 +10,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestNativeGenerationPreservesErrorHeaders(t *testing.T) {
@@ -40,7 +40,7 @@ func TestNativeGenerationPreservesErrorHeaders(t *testing.T) {
 				defer server.Close()
 				assertError := func(t *testing.T, err error) {
 					t.Helper()
-					classified, ok := errors.AsType[*httpclient.ResponseError](err)
+					classified, ok := errors.AsType[*httpguard.ResponseError](err)
 					if !ok || classified.HTTPStatus() != http.StatusTooManyRequests {
 						t.Fatalf("classification=%v", err)
 					}

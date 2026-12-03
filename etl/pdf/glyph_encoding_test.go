@@ -17,7 +17,7 @@ type adobeGlyph struct {
 
 func readAdobeGlyphs(t *testing.T) []adobeGlyph {
 	t.Helper()
-	source, err := os.ReadFile("testdata/adobe-glyphlist.txt")
+	source, err := os.ReadFile("internal/parser/data/adobe-glyphlist.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

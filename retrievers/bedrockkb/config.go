@@ -13,8 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -93,7 +93,7 @@ func (c Config) admit() (nativeConfiguration, error) {
 }
 
 func validateEndpoint(raw string) error {
-	if _, err := httpclient.ParseOrigin(raw); err != nil {
+	if _, err := httpguard.ParseOrigin(raw); err != nil {
 		return fmt.Errorf("bedrockkb: BaseURL must be an HTTP service origin: %w", err)
 	}
 	return nil

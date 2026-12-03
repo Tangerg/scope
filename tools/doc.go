@@ -2,8 +2,8 @@
 // declares no API of its own; every capability lives in a subpackage.
 //
 // This module implements executable capability only. The tool protocol, typed
-// functions, and the registry belong to core/tool; schemas are derived by
-// core/jsonschema. Model-facing capabilities implement core/tool.Tool, so a
+// functions, and the registry belong to core/tool; schemas are derived by the
+// jsonschema module. Model-facing capabilities implement core/tool.Tool, so a
 // chat client, an Agent, or an MCP server consumes them through one contract.
 // Shared backend guarantees also support consumers that do not expose a tool.
 //
@@ -17,7 +17,7 @@
 //   - textread: read text with line numbering and limits.
 //   - httpreq: issue an HTTP request against an explicit allowlist.
 //   - web: the neutral Searcher and Fetcher SPIs plus the search and fetch
-//     tools, with one provider package per vendor.
+//     tools; each vendor is a separate tools/web/<vendor> module.
 //
 // Agent Skills adapters live in the separate
 // [github.com/Tangerg/scope/tools/skills] module.

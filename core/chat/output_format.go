@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
-	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
+	corejsonschema "github.com/Tangerg/scope/jsonschema"
 )
 
 var (

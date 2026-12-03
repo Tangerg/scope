@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 // Regional polling may carry API credentials only within the provider's
 // namespace or the explicitly configured API origin.
 type pollingURLPolicy struct {
-	configuredOrigin httpclient.Origin
+	configuredOrigin httpguard.Origin
 }
 
 func (p pollingURLPolicy) parse(raw string) (*url.URL, error) {
@@ -31,16 +31,16 @@ func (p pollingURLPolicy) parse(raw string) (*url.URL, error) {
 	return endpoint, nil
 }
 
-func (p pollingURLPolicy) origin(endpoint *url.URL) (httpclient.Origin, error) {
-	origin, err := httpclient.NewOrigin(endpoint)
+func (p pollingURLPolicy) origin(endpoint *url.URL) (httpguard.Origin, error) {
+	origin, err := httpguard.NewOrigin(endpoint)
 	if err != nil {
-		return httpclient.Origin{}, err
+		return httpguard.Origin{}, err
 	}
 	if origin == p.configuredOrigin {
 		return origin, nil
 	}
 	if !isRegionalProviderURL(endpoint) {
-		return httpclient.Origin{}, fmt.Errorf("%w: blackforestlabs: URL is outside the configured origin or official provider namespace: %s", httpclient.ErrOriginNotAllowed, endpoint)
+		return httpguard.Origin{}, fmt.Errorf("%w: blackforestlabs: URL is outside the configured origin or official provider namespace: %s", httpguard.ErrOriginNotAllowed, endpoint)
 	}
 	return origin, nil
 }

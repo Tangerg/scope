@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func require[T any](value T, err error) T {

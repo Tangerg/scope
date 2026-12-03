@@ -27,7 +27,7 @@ func TestCandidateStageDoesNotRewriteOutsideTheSnapshot(t *testing.T) {
 	writeCandidateFile(t, parent, "outside/go.mod", manifest)
 
 	root := repositoryRoot(t)
-	command := exec.CommandContext(t.Context(), "go", "run", filepath.Join(root, "scripts/workspace.go"), "stage", tree, proxy, "v0.0.0-candidate")
+	command := exec.CommandContext(t.Context(), "go", "run", "./cmd/workspace", "stage", tree, proxy, "v0.0.0-candidate")
 	command.Dir = filepath.Join(root, "dev/repoarch")
 	command.Env = append(command.Environ(), "GOWORK=off", "GOPROXY=off")
 	output, err := command.CombinedOutput()
@@ -173,7 +173,7 @@ exec "$CANDIDATE_REAL_GO" "$@"
 func copyWorkspaceCommand(t *testing.T, to string) {
 	t.Helper()
 	root := repositoryRoot(t)
-	for _, name := range []string{"scripts/workspace.go", "dev/repoarch/go.mod", "dev/repoarch/go.sum"} {
+	for _, name := range []string{"dev/repoarch/cmd/workspace/main.go", "dev/repoarch/go.mod", "dev/repoarch/go.sum"} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			t.Fatal(err)

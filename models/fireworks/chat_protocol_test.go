@@ -7,6 +7,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/fireworks"
+	"github.com/Tangerg/scope/models/protocol/openai/openaitest"
 )
 
 func TestChatBindingPreservesReasoningAndFinalResponse(t *testing.T) {
@@ -24,7 +25,7 @@ func TestChatBindingPreservesReasoningAndFinalResponse(t *testing.T) {
 	}
 	modeltest.RunChatContract(t, modeltest.ChatContract{
 		New: func(t *testing.T) (chat.Model, chat.Streamer) {
-			server := modeltest.OpenAISSEServer([]string{
+			server := openaitest.ChatCompletionsServer([]string{
 				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"basis","content":"answer"}}]}`, fireworks.ModelKimiK3),
 				fmt.Sprintf(`{"id":"completion-1","object":"chat.completion.chunk","model":%q,"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`, fireworks.ModelKimiK3),
 			})

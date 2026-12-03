@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -64,7 +64,7 @@ func validCorpusKey(key string) bool {
 }
 
 func (c Config) validateConnection() error {
-	if _, err := httpclient.ParseBaseURL(cmp.Or(c.BaseURL, BaseURL)); err != nil {
+	if _, err := httpguard.ParseBaseURL(cmp.Or(c.BaseURL, BaseURL)); err != nil {
 		return errors.New("vectara: BaseURL must be an HTTP origin or base path without user info, query or fragment")
 	}
 	if strings.TrimSpace(c.APIKey) == "" {

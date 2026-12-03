@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestHTTPFailureRetainsSafeEvidence(t *testing.T) {
@@ -26,7 +26,7 @@ func TestHTTPFailureRetainsSafeEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: "test", Values: []float64{1, 0}}, fixtureBudget)
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if !ok || failure.HTTPStatus() != http.StatusTooManyRequests || failure.RequestID() != identity.want {
 				t.Fatalf("error=%v", err)
 			}

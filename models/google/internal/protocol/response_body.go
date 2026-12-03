@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/invocation"
 	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 // The SDK converts response JSON through scalar DTOs, losing field presence.
@@ -41,7 +41,7 @@ func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Respon
 	next := n.next.RoundTrip
 	if boundedJSON {
 		next = func(request *http.Request) (*http.Response, error) {
-			return httpclient.ResponseBodyLimit(httpclient.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
+			return httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
 		}
 	}
 	response, err := next(request)

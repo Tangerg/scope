@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/speech"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 func TestSpeechStreamClosesErrorResponseWithoutReadingBody(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSpeechStreamClosesErrorResponseWithoutReadingBody(t *testing.T) {
 	count := 0
 	for response, streamErr := range model.Stream(t.Context(), request) {
 		count++
-		responseErr, ok := errors.AsType[*httpclient.ResponseError](streamErr)
+		responseErr, ok := errors.AsType[*httpguard.ResponseError](streamErr)
 		if response != nil || !ok || responseErr.HTTPStatus() != http.StatusServiceUnavailable {
 			t.Fatalf("response = %v, error = %v", response, streamErr)
 		}

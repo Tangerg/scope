@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/net/idna"
 
-	"github.com/Tangerg/scope/core/jsonschema"
 	"github.com/Tangerg/scope/core/timestamp"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const (
@@ -250,7 +250,10 @@ type SearchResponse struct {
 	Results []*SearchResult `json:"results"`
 }
 
-func newSearchResponse(prepared *SearchRequest, results []*SearchResult) (*SearchResponse, error) {
+// NewSearchResponse composes the response to a prepared request from the
+// results its Searcher returned, admitting them once. A caller that drives a
+// Searcher directly uses it to apply the same admission as the search tool.
+func NewSearchResponse(prepared *SearchRequest, results []*SearchResult) (*SearchResponse, error) {
 	if prepared.MaxResults > 0 && len(results) > prepared.MaxResults {
 		return nil, fmt.Errorf("%w: returned %d results, maximum is %d", ErrInvalidSearchResponse, len(results), prepared.MaxResults)
 	}

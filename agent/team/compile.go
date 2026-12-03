@@ -2,7 +2,7 @@ package team
 
 import (
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Config grants the coordinator and workers their exact programs and resource
@@ -13,7 +13,7 @@ type Config struct {
 	Name        string
 	Description string
 	// Coordinator must accept Turn and return Decision with exactly their
-	// core/jsonschema.For contracts. It may itself be any Strategy.
+	// jsonschema.For contracts. It may itself be any Strategy.
 	Coordinator run.ChildBinding
 	Workers     []run.ChildBinding
 	// MaxTurns is unlimited by default; a finite zero cannot admit the first turn.

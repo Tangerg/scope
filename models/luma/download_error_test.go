@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/luma"
 )
 
@@ -47,7 +47,7 @@ func TestImageDownloadHTTPFailurePreservesSafeEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := model.Call(t.Context(), &image.Request{Prompt: "image"})
-			failure, ok := errors.AsType[*httpclient.ResponseError](err)
+			failure, ok := errors.AsType[*httpguard.ResponseError](err)
 			if response != nil || !ok || failure.HTTPStatus() != test.status || failure.RequestID() != test.wantID {
 				t.Fatalf("Call = %+v, %v; want status=%d request_id=%q", response, err, test.status, test.wantID)
 			}

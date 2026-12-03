@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 
-	"github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/mcp/internal/elicitation"
 )
 

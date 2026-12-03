@@ -9,6 +9,7 @@ require (
 	github.com/Tangerg/scope/etl v0.66.0
 	github.com/Tangerg/scope/eval v0.66.0
 	github.com/Tangerg/scope/eval/trajectory v0.66.0
+	github.com/Tangerg/scope/jsonschema v0.0.0
 	github.com/Tangerg/scope/mcp v0.66.0
 	github.com/Tangerg/scope/rag v0.66.0
 	github.com/Tangerg/scope/tools v0.66.0

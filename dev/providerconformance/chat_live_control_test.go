@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -26,7 +26,7 @@ var errLiveBudgetExhausted = errors.New("live chat: physical request budget exha
 // nor an SDK-selected alternate origin may spend a dedicated test credential.
 type liveTransport struct {
 	base      http.RoundTripper
-	origin    httpclient.Origin
+	origin    httpguard.Origin
 	remaining atomic.Int64
 }
 
@@ -61,7 +61,7 @@ func newLiveHTTPClient(t *testing.T, baseURL string, budget int64) *http.Client 
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin, err := httpclient.NewOrigin(endpoint)
+	origin, err := httpguard.NewOrigin(endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestLiveTransportClosesRejectedRequests(t *testing.T) {
 				t.Errorf("rejected request: response=%v error=%v closes=%d physical=%d", response, err, body.closed, physical.calls)
 			}
 			if test.mutate != nil {
-				if !errors.Is(err, httpclient.ErrOriginNotAllowed) || transport.remaining.Load() != test.budget {
+				if !errors.Is(err, httpguard.ErrOriginNotAllowed) || transport.remaining.Load() != test.budget {
 					t.Errorf("origin rejection: error=%v remaining=%d", err, transport.remaining.Load())
 				}
 			} else if !errors.Is(err, errLiveBudgetExhausted) {

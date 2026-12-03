@@ -6,6 +6,7 @@ require (
 	github.com/Tangerg/scope/a2a v0.66.0
 	github.com/Tangerg/scope/agent v0.66.0
 	github.com/Tangerg/scope/core v0.66.0
+	github.com/Tangerg/scope/jsonschema v0.0.0
 	github.com/a2aproject/a2a-go/v2 v2.9.0
 )
 

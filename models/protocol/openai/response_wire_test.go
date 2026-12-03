@@ -84,7 +84,7 @@ func TestResponsesStreamRejectsCoercedWireFields(t *testing.T) {
 					events[index].Data = strings.ReplaceAll(events[index].Data, change.old, change.new)
 				}
 			}
-			server := modeltest.AnthropicSSEServer(events)
+			server := modeltest.SSEServer(events)
 			t.Cleanup(server.Close)
 			response, err := newResponsesModel(t, server.URL, "gpt-5").Call(t.Context(), newResponsesChatRequest(t))
 			if len(test.replacements) == 0 {
@@ -101,7 +101,7 @@ func TestResponsesStreamRejectsCoercedWireFields(t *testing.T) {
 }
 
 func TestResponsesStreamAdmitsNullableFieldsAndProviderExtensions(t *testing.T) {
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		{Event: "response.created", Data: `{"type":"response.created","response":{"id":"resp","model":"model","created_at":1700000000.5,"status":"in_progress","error":null,"incomplete_details":null}}`},
 		{Event: "response.future.delta", Data: `{"type":"response.future.delta","delta":{"text":42},"output_index":"future"}`},
 		{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg","delta":"answer","vendor_state":{"text":42}}`},
@@ -119,7 +119,7 @@ func TestResponsesStreamAdmitsNullableFieldsAndProviderExtensions(t *testing.T) 
 
 func TestResponsesStreamAdmitsNativeShellOutputDelta(t *testing.T) {
 	output := `{"type":"shell_call_output","id":"shell-output","call_id":"shell-call","max_output_length":1024,"status":"completed","caller":null,"output":[{"stdout":"native output","stderr":"","outcome":{"type":"exit","exit_code":0}}]}`
-	server := modeltest.AnthropicSSEServer([]modeltest.AnthropicEvent{
+	server := modeltest.SSEServer([]modeltest.SSEEvent{
 		{Event: "response.created", Data: `{"type":"response.created","response":{"id":"resp","model":"model","status":"in_progress"}}`},
 		{Event: "response.output_item.added", Data: `{"type":"response.output_item.added","output_index":0,"item":{"type":"shell_call_output","id":"shell-output","call_id":"shell-call","max_output_length":1024,"status":"in_progress","caller":null,"output":[]}}`},
 		{Event: "response.shell_call_output_content.delta", Data: `{"type":"response.shell_call_output_content.delta","item_id":"shell-output","output_index":0,"command_index":0,"sequence_number":2,"delta":{"stdout":"native output","stderr":""}}`},

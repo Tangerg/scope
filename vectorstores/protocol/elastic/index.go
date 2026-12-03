@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -25,5 +25,5 @@ func (i indexName) validate() error {
 
 // path addresses endpoint on this index alone.
 func (i indexName) path(endpoint string) string {
-	return "/" + httpclient.PathSegment(string(i)) + "/" + endpoint
+	return "/" + httpguard.PathSegment(string(i)) + "/" + endpoint
 }

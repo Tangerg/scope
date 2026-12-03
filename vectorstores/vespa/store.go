@@ -14,10 +14,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
@@ -47,7 +47,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	ownedHTTP, err := httpclient.New(ctx, httpclient.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
+	ownedHTTP, err := httpguard.New(ctx, httpguard.Config{RejectRedirects: true, HTTPClient: config.HTTPClient, BaseURL: config.BaseURL})
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func (s *Store) wire(ctx context.Context, method, path string, body any, meter *
 		return nil, 0, fmt.Errorf("vespa: response exceeds %d-byte limit", maximum)
 	}
 	if response.StatusCode != http.StatusOK && (method != http.MethodDelete || response.StatusCode != http.StatusPreconditionFailed) {
-		return nil, 0, fmt.Errorf("vespa: %s: %w", method, httpclient.NewResponseError(response.StatusCode, response.Header))
+		return nil, 0, fmt.Errorf("vespa: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
 	return raw, response.StatusCode, nil
 }
@@ -409,7 +409,7 @@ func (s *Store) nativeID(id string) string {
 }
 
 func (s *Store) documentPath(id string) string {
-	return "/document/v1/" + httpclient.PathSegment(s.namespace) + "/" + httpclient.PathSegment(s.schemaName) + "/docid/" + httpclient.PathSegment(id)
+	return "/document/v1/" + httpguard.PathSegment(s.namespace) + "/" + httpguard.PathSegment(s.schemaName) + "/docid/" + httpguard.PathSegment(id)
 }
 
 func (s *Store) documentID(raw string) (string, error) {

@@ -98,12 +98,12 @@ func TestSearchResponseOwnsQueryAndResultLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := []*SearchResult{{URL: "https://example.com/a"}}
-	response, err := newSearchResponse(prepared, results)
+	response, err := NewSearchResponse(prepared, results)
 	if err != nil || response.Query != "scope" {
 		t.Fatalf("response=%+v error=%v", response, err)
 	}
 	results = append(results, &SearchResult{URL: "https://example.com/b"})
-	if _, err = newSearchResponse(prepared, results); !errors.Is(err, ErrInvalidSearchResponse) {
+	if _, err = NewSearchResponse(prepared, results); !errors.Is(err, ErrInvalidSearchResponse) {
 		t.Fatalf("excess results accepted: %v", err)
 	}
 	tool, err := NewSearchTool(&fakeSearcher{results: results})
@@ -114,7 +114,7 @@ func TestSearchResponseOwnsQueryAndResultLimit(t *testing.T) {
 		t.Fatalf("tool accepted excess results: %v", err)
 	}
 	prepared.MaxResults = 0
-	if _, err = newSearchResponse(prepared, results); err != nil {
+	if _, err = NewSearchResponse(prepared, results); err != nil {
 		t.Fatalf("provider default rejected: %v", err)
 	}
 }
