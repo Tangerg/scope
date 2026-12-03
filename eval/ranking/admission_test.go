@@ -23,3 +23,25 @@ func TestRankingRejectsUnencodableCorrelationIdentities(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEvaluateValidatesJudgmentsAndRankingBeyondCutoff(t *testing.T) {
+	evaluator, err := ranking.NewEvaluator(ranking.Config{Metric: ranking.MetricRecall, Cutoff: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample, err := ranking.NewSample([]string{"a", "b"}, []ranking.Judgment{
+		{Identity: "a", Relevance: 1}, {Identity: "b"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample.Judgments[1].Relevance = 1
+	report, err := evaluator.Evaluate(t.Context(), sample)
+	if err != nil || report.Score == nil || *report.Score != 0.5 {
+		t.Fatalf("recall with updated judgment = %v, %v", report.Score, err)
+	}
+	sample.Ranking[1] = "a"
+	if _, err := evaluator.Evaluate(t.Context(), sample); !errors.Is(err, ranking.ErrInvalidSample) {
+		t.Fatalf("duplicate below cutoff = %v", err)
+	}
+}

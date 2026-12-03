@@ -39,11 +39,6 @@ const (
 	MetricNDCG Metric = "ndcg"
 )
 
-const (
-	rankingField  = "ranking"
-	judgmentField = "judgments"
-)
-
 func (m Metric) Validate() error {
 	switch m {
 	case MetricPrecision, MetricRecall, MetricReciprocalRank, MetricAveragePrecision, MetricNDCG:
@@ -94,78 +89,63 @@ func (s Sample) Clone() Sample {
 }
 
 func (s Sample) Validate() error {
-	if err := validateIdentities(rankingField, s.Ranking); err != nil {
-		return err
-	}
-	seen := make(map[string]struct{}, len(s.Judgments))
-	hasRelevant := false
-	for index, judgment := range s.Judgments {
-		if err := validateIdentity(fmt.Sprintf("%s[%d].identity", judgmentField, index), judgment.Identity); err != nil {
-			return err
-		}
-		if _, exists := seen[judgment.Identity]; exists {
-			return fmt.Errorf("%w: %s contains duplicate identity %q", ErrInvalidSample, judgmentField, judgment.Identity)
-		}
-		seen[judgment.Identity] = struct{}{}
-		if math.IsNaN(judgment.Relevance) || math.IsInf(judgment.Relevance, 0) || judgment.Relevance < 0 {
-			return fmt.Errorf("%w: %s[%d].relevance must be finite and non-negative", ErrInvalidSample, judgmentField, index)
-		}
-		hasRelevant = hasRelevant || judgment.Relevance > 0
-	}
-	if !hasRelevant {
-		return fmt.Errorf("%w: at least one positive relevance judgment is required", ErrInvalidSample)
-	}
-	return nil
+	_, err := s.relevance()
+	return err
 }
 
-func validateIdentities(label string, identities []string) error {
-	seen := make(map[string]struct{}, len(identities))
-	for index, identity := range identities {
-		if err := validateIdentity(fmt.Sprintf("%s[%d]", label, index), identity); err != nil {
-			return err
+type relevanceSet struct {
+	grades   map[string]float64
+	positive int
+}
+
+func (s Sample) relevance() (relevanceSet, error) {
+	seen := make(map[string]struct{}, len(s.Ranking))
+	for index, identity := range s.Ranking {
+		if err := validateIdentity(identity); err != nil {
+			return relevanceSet{}, fmt.Errorf("%w: ranking[%d] %w", ErrInvalidSample, index, err)
 		}
 		if _, exists := seen[identity]; exists {
-			return fmt.Errorf("%w: %s contains duplicate identity %q", ErrInvalidSample, label, identity)
+			return relevanceSet{}, fmt.Errorf("%w: ranking contains duplicate identity %q", ErrInvalidSample, identity)
 		}
 		seen[identity] = struct{}{}
 	}
-	return nil
-}
 
-func validateIdentity(label, identity string) error {
-	if !utf8.ValidString(identity) {
-		return fmt.Errorf("%w: %s must be valid UTF-8", ErrInvalidSample, label)
-	}
-	if identity == "" || identity != strings.TrimSpace(identity) {
-		return fmt.Errorf("%w: %s must be non-empty without surrounding whitespace", ErrInvalidSample, label)
-	}
-	return nil
-}
-
-type relevanceSet map[string]float64
-
-func newRelevanceSet(judgments []Judgment) relevanceSet {
-	relevance := make(relevanceSet, len(judgments))
-	for _, judgment := range judgments {
-		relevance[judgment.Identity] = judgment.Relevance
-	}
-	return relevance
-}
-
-func (r relevanceSet) relevantCount() int {
-	count := 0
-	for _, grade := range r {
-		if grade > 0 {
-			count++
+	relevance := relevanceSet{grades: make(map[string]float64, len(s.Judgments))}
+	for index, judgment := range s.Judgments {
+		if err := validateIdentity(judgment.Identity); err != nil {
+			return relevanceSet{}, fmt.Errorf("%w: judgments[%d].identity %w", ErrInvalidSample, index, err)
+		}
+		if _, exists := relevance.grades[judgment.Identity]; exists {
+			return relevanceSet{}, fmt.Errorf("%w: judgments contains duplicate identity %q", ErrInvalidSample, judgment.Identity)
+		}
+		if math.IsNaN(judgment.Relevance) || math.IsInf(judgment.Relevance, 0) || judgment.Relevance < 0 {
+			return relevanceSet{}, fmt.Errorf("%w: judgments[%d].relevance must be finite and non-negative", ErrInvalidSample, index)
+		}
+		relevance.grades[judgment.Identity] = judgment.Relevance
+		if judgment.Relevance > 0 {
+			relevance.positive++
 		}
 	}
-	return count
+	if relevance.positive == 0 {
+		return relevanceSet{}, fmt.Errorf("%w: at least one positive relevance judgment is required", ErrInvalidSample)
+	}
+	return relevance, nil
+}
+
+func validateIdentity(identity string) error {
+	if !utf8.ValidString(identity) {
+		return errors.New("must be valid UTF-8")
+	}
+	if identity == "" || identity != strings.TrimSpace(identity) {
+		return errors.New("must be non-empty without surrounding whitespace")
+	}
+	return nil
 }
 
 func (r relevanceSet) count(ranking []string) int {
 	count := 0
 	for _, identity := range ranking {
-		if r[identity] > 0 {
+		if r.grades[identity] > 0 {
 			count++
 		}
 	}
@@ -177,12 +157,12 @@ func (r relevanceSet) precisionAt(ranking []string, cutoff int) float64 {
 }
 
 func (r relevanceSet) recallAt(ranking []string) float64 {
-	return float64(r.count(ranking)) / float64(r.relevantCount())
+	return float64(r.count(ranking)) / float64(r.positive)
 }
 
 func (r relevanceSet) reciprocalRank(ranking []string) float64 {
 	for index, identity := range ranking {
-		if r[identity] > 0 {
+		if r.grades[identity] > 0 {
 			return 1 / float64(index+1)
 		}
 	}
@@ -193,13 +173,13 @@ func (r relevanceSet) averagePrecisionAt(ranking []string, cutoff int) float64 {
 	hits := 0
 	total := 0.0
 	for index, identity := range ranking {
-		if r[identity] <= 0 {
+		if r.grades[identity] <= 0 {
 			continue
 		}
 		hits++
 		total += float64(hits) / float64(index+1)
 	}
-	return total / float64(min(r.relevantCount(), cutoff))
+	return total / float64(min(r.positive, cutoff))
 }
 
 func discountedGain(relevance float64, rank int) float64 {
@@ -207,8 +187,8 @@ func discountedGain(relevance float64, rank int) float64 {
 }
 
 func (r relevanceSet) ndcgAt(ranking []string, cutoff int) float64 {
-	ideal := make([]float64, 0, len(r))
-	for _, grade := range r {
+	ideal := make([]float64, 0, r.positive)
+	for _, grade := range r.grades {
 		if grade > 0 {
 			ideal = append(ideal, grade)
 		}
@@ -219,7 +199,7 @@ func (r relevanceSet) ndcgAt(ranking []string, cutoff int) float64 {
 	scale := ideal[0]
 	dcg := 0.0
 	for index, identity := range ranking {
-		dcg += discountedGain(r[identity]/scale, index+1)
+		dcg += discountedGain(r.grades[identity]/scale, index+1)
 	}
 	idcg := 0.0
 	for index, grade := range ideal[:min(cutoff, len(ideal))] {
@@ -305,11 +285,10 @@ func (e *Evaluator) Evaluate(ctx context.Context, sample Sample) (eval.Report, e
 	if err := ctx.Err(); err != nil {
 		return eval.Report{}, err
 	}
-	if err := sample.Validate(); err != nil {
+	relevance, err := sample.relevance()
+	if err != nil {
 		return eval.Report{}, err
 	}
-
-	relevance := newRelevanceSet(sample.Judgments)
 	ranking := sample.Ranking[:min(e.cutoff, len(sample.Ranking))]
 	value := e.metric.score(ranking, relevance, e.cutoff)
 	score, err := eval.NewScore(value)
