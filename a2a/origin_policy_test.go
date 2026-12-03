@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -67,50 +68,33 @@ func TestDialRejectsInvalidCardConfiguration(t *testing.T) {
 	}
 }
 
-func TestOriginPolicyPreservesConfigurationErrorCauses(t *testing.T) {
-	tests := []struct {
-		name string
-		run  func() error
-		want error
+func TestEndpointURLAdmissionPreservesCausesAndOmitsPrivateValues(t *testing.T) {
+	const marker = "private-query-value"
+	const invalid = "https://agent.example/%zz?token=" + marker
+	card := serveAgentCard(t, testAgentCard(invalid))
+	for _, test := range []struct {
+		name     string
+		endpoint Endpoint
+		want     error
 	}{
-		{
-			name: "card URL",
-			run: func() error {
-				_, err := newEndpointOriginPolicy("https://%zz", nil)
-				return err
-			},
-			want: ErrInvalidCardURL,
-		},
-		{
-			name: "RPC origin",
-			run: func() error {
-				_, err := newEndpointOriginPolicy("https://agent.example", []string{"https://%zz"})
-				return err
-			},
-			want: ErrInvalidRPCOrigin,
-		},
-		{
-			name: "supported interface",
-			run: func() error {
-				policy, err := newEndpointOriginPolicy("https://agent.example", nil)
-				if err != nil {
-					return err
-				}
-				_, err = policy.route(sdka2a.NewAgentInterface("https://%zz", sdka2a.TransportProtocolJSONRPC))
-				return err
-			},
-			want: ErrInvalidCard,
-		},
-	}
-	for _, test := range tests {
+		{"card URL", Endpoint{CardURL: invalid}, ErrInvalidCardURL},
+		{"RPC origin", Endpoint{CardURL: card.URL, AllowedRPCOrigins: []string{invalid}}, ErrInvalidRPCOrigin},
+		{"supported interface", Endpoint{CardURL: card.URL}, ErrInvalidCard},
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := test.run()
-			if !errors.Is(err, test.want) {
-				t.Fatalf("error = %v, want %v", err, test.want)
+			tools, err := OpenToolSet(t.Context(), test.endpoint)
+			if tools != nil {
+				if closeErr := tools.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+				t.Fatal("invalid endpoint opened a tool set")
 			}
 			var escape url.EscapeError
-			if !errors.As(err, &escape) {
-				t.Fatalf("error cause = %T, want url.EscapeError", err)
+			if !errors.Is(err, test.want) || !errors.As(err, &escape) {
+				t.Fatalf("error = %v, want %v and url.EscapeError", err, test.want)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Error("URL admission exposed the query in its diagnostic")
 			}
 		})
 	}
@@ -166,7 +150,7 @@ func TestRestrictedHTTPClientDoesNotMutateCallerClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newEndpointOriginPolicy: %v", err)
 	}
-	restricted := mustRestrict(t, policy.cardOrigins, base)
+	restricted := mustRestrict(t, httpguard.Origins{policy.card.Origin()}, base)
 	if restricted == base {
 		t.Fatal("httpguard.Restrict returned caller-owned client")
 	}

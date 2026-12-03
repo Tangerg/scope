@@ -91,7 +91,7 @@ func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sd
 	if e.CardMaxBytes < 0 {
 		return nil, ErrInvalidCardMaxBytes
 	}
-	cardClient, err := httpguard.Restrict(e.HTTPClient, policy.cardOrigins)
+	cardClient, err := httpguard.Restrict(e.HTTPClient, httpguard.Origins{policy.card.Origin()})
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (e Endpoint) resolve(ctx context.Context, policy endpointOriginPolicy) (*sd
 	resolveCtx, cancelResolve := context.WithTimeout(ctx, cardTimeout)
 	defer cancelResolve()
 	resolver := agentcard.NewResolver(cardClient)
-	card, err := resolver.Resolve(resolveCtx, e.CardURL)
+	card, err := resolver.Resolve(resolveCtx, policy.card.String())
 	if err != nil {
 		return nil, fmt.Errorf("a2a: resolve agent card: %w", err)
 	}
@@ -175,10 +175,10 @@ func (e Endpoint) open(ctx context.Context, policy endpointOriginPolicy, offered
 	var gateway gatewayQuery
 	factory := a2aclient.TransportFactoryFn(func(_ context.Context, _ *sdka2a.AgentCard, iface *sdka2a.AgentInterface) (a2aclient.Transport, error) {
 		selected = *iface
-		if iface.ProtocolBinding == sdka2a.TransportProtocolJSONRPC {
-			return a2aclient.NewJSONRPCTransport(iface.URL, rpc), nil
-		}
 		route := routes[iface]
+		if iface.ProtocolBinding == sdka2a.TransportProtocolJSONRPC {
+			return a2aclient.NewJSONRPCTransport(route.String(), rpc), nil
+		}
 		gateway.params = route.Query()
 		return a2aclient.NewRESTTransport(route, rpc), nil
 	})
