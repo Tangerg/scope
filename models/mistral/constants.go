@@ -12,23 +12,15 @@ const (
 
 // Current chat model ids. See https://docs.mistral.ai/models/.
 const (
-	// ModelMedium is the current frontier-class model with adjustable reasoning.
-	ModelMedium = "mistral-medium-latest"
 
 	// ModelSmall is the current hybrid instruct, reasoning, and coding model.
 	ModelSmall = "mistral-small-2603"
 
-	// ModelLarge is Mistral Large 3.
-	ModelLarge = "mistral-large-2512"
-
-	// ModelCodestral targets code generation and fill-in-the-middle.
-	ModelCodestral = "codestral-latest"
+	// ModelLarge is Mistral Large 4.
+	ModelLarge = "mistral-large-4"
 
 	ModelMinistral3B = "ministral-3b-latest"
 	ModelMinistral8B = "ministral-8b-latest"
-
-	// ModelPixtralLarge remains the supported Pixtral Large model.
-	ModelPixtralLarge = "pixtral-large-latest"
 )
 
 const (

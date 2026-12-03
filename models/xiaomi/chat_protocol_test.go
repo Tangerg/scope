@@ -35,7 +35,7 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 			return
 		}
 		writer.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(writer, "data: %s\n\ndata: [DONE]\n\n", `{"id":"chat-1","model":"mimo-v2.5-pro","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"answer","reasoning_content":"thinking"}}],"object":"chat.completion.chunk"}`)
+		fmt.Fprintf(writer, "data: %s\n\ndata: [DONE]\n\n", `{"id":"chat-1","model":"mimo-v2.6-pro","choices":[{"index":0,"finish_reason":"stop","delta":{"role":"assistant","content":"answer","reasoning_content":"thinking"}}],"object":"chat.completion.chunk"}`)
 	}))
 	t.Cleanup(server.Close)
 
@@ -44,7 +44,7 @@ func TestChatUsesMiMoThinkingAndToolReasoningContract(t *testing.T) {
 		APIKey:  "test-key",
 		BaseURL: server.URL,
 		DefaultOptions: corechat.Options{
-			Model:           xiaomi.ModelV25Pro,
+			Model:           xiaomi.ModelV26Pro,
 			MaxOutputTokens: &maxTokens,
 		},
 	})
@@ -101,7 +101,7 @@ func TestChatRejectsTemperatureAboveOfficialMaximum(t *testing.T) {
 	model, err := xiaomi.NewChatCompletions(t.Context(), xiaomi.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: xiaomi.ModelV25Pro},
+		DefaultOptions: corechat.Options{Model: xiaomi.ModelV26Pro},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)

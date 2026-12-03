@@ -9,7 +9,6 @@ const (
 // Current serverless model ids. See https://fireworks.ai/models for the live
 // catalog — Fireworks prefixes model ids with "accounts/fireworks/models/".
 const (
-	ModelGPTOSS120B = "accounts/fireworks/models/gpt-oss-120b"
-	ModelKimiK3     = "accounts/fireworks/models/kimi-k3"
-	ModelGLM53      = "accounts/fireworks/models/glm-5p3"
+	ModelKimiK3 = "accounts/fireworks/models/kimi-k3"
+	ModelGLM53  = "accounts/fireworks/models/glm-5p3"
 )

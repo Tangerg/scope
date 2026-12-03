@@ -31,7 +31,7 @@ func TestInteractionsRejectsAmbiguousJSON(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			request := &imageInteractionRequest{Model: ModelGemini31FlashImage, Input: "a lake"}
+			request := &imageInteractionRequest{Model: ModelGemini3ProImage, Input: "a lake"}
 			if direction == "request" {
 				request.Input = json.RawMessage(`{"text":"first","text":"second"}`)
 			}

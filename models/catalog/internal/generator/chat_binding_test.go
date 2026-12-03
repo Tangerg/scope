@@ -78,6 +78,9 @@ func TestGeneratePreservesQualifiedVertexMaaSAndHistoricalModels(t *testing.T) {
 		API: "https://${GOOGLE_VERTEX_ENDPOINT}/v1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}/endpoints/openapi",
 	}}
 	models["claude-opus-4@20250514"] = apiModel{ID: "claude-opus-4@20250514", Status: statusDeprecated, Provider: apiModelProvider{NPM: "@ai-sdk/google-vertex/anthropic"}}
+	for _, id := range want[1:] {
+		fixture.capabilities["google-vertex"].Models[id] = capabilityFixture(id, false)
+	}
 	if err := Generate(t.Context(), fixture.write(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +100,7 @@ func TestGenerateResolvesEachModelsNativeBindingFromItsSource(t *testing.T) {
 	source.NPM = "@ai-sdk/unknown"
 	source.Models["native"] = apiModel{ID: "native", Provider: apiModelProvider{NPM: googleVertexLibrary}}
 	fixture.api["google-vertex"] = source
+	fixture.capabilities["google-vertex"].Models["native"] = capabilityFixture("native", false)
 	if err := Generate(t.Context(), fixture.write(t)); err != nil {
 		t.Fatal(err)
 	}

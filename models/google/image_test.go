@@ -17,7 +17,7 @@ func TestImageModelCallUsesInteractionsAPI(t *testing.T) {
 	second := base64.StdEncoding.EncodeToString([]byte("SECOND"))
 	body := `{
 		"id":"int_123",
-		"model":"gemini-3.1-flash-image",
+		"model":"gemini-3-pro-image",
 		"status":"completed",
 		"object":"interaction",
 		"created":"2026-07-31T10:20:30Z",
@@ -33,7 +33,7 @@ func TestImageModelCallUsesInteractionsAPI(t *testing.T) {
 	srv := modeltest.JSONServer(http.StatusOK, body)
 	t.Cleanup(srv.Close)
 
-	opts := image.Options{Model: google.ModelGemini31FlashImage}
+	opts := image.Options{Model: google.ModelGemini3ProImage}
 	err := opts.Validate()
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestImageModelCallUsesInteractionsAPI(t *testing.T) {
 }
 
 func TestImageModelRejectsUnsupportedImagenOnlyOptions(t *testing.T) {
-	opts := image.Options{Model: google.ModelGemini31FlashImage}
+	opts := image.Options{Model: google.ModelGemini3ProImage}
 	model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{
 		APIKey: "test-key", BaseURL: "https://example.com",
 		DefaultOptions: opts,
@@ -100,7 +100,7 @@ func TestImageRequiresExplicitCompletedInteraction(t *testing.T) {
 			body := fmt.Sprintf(`{"status":%q,"steps":[{"type":"model_output","content":[{"type":"image","data":"UE5H","mime_type":"image/png"}]}]}`, status)
 			server := modeltest.JSONServer(http.StatusOK, body)
 			defer server.Close()
-			model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: google.ModelGemini31FlashImage}})
+			model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: google.ModelGemini3ProImage}})
 			if err != nil {
 				t.Fatal(err)
 			}

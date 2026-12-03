@@ -44,13 +44,14 @@
 //     adapter accepts effort controls. Native adapters own request admission.
 //   - modalities list what the model accepts and emits. Only chat models are
 //     included: an embedding, speech, or image model is filtered out.
-//   - deprecated marks a retired model, which stays in the catalog so cost
-//     still attributes for callers on the old id. A consumer hides or flags it.
+//   - deprecated marks a model the source still lists for historical attribution.
+//     Removing a model from the source removes its catalog row.
 //
-// Rows are generated from two community model databases with disjoint
-// responsibilities: models.dev supplies model identities, native API types,
-// protocol overrides and every field except the reasoning effort ladder;
-// catwalk supplies that ladder. The generator admits only model types and
+// models.dev owns the catalog. Its stable API supplies the listed model IDs,
+// protocol bindings, pricing and token limits. Its v2 capabilities supply
+// reasoning support, effort levels and explicit effort defaults for that exact
+// provider and model ID. A toggle or token budget is not an effort default.
+// The generator admits only model types and
 // protocols supported by the named chat binding. Text output alone does not
 // establish chat support. Gemini/OpenRouter image conversations and Alibaba
 // ASR conversations retain their documented native chat protocols; Google

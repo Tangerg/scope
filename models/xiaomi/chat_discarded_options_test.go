@@ -100,7 +100,7 @@ func newDiscardTestModel(t *testing.T) (*corechat.StreamModel, func() int) {
 	model, err := xiaomi.NewChatCompletions(t.Context(), xiaomi.ChatCompletionsConfig{
 		APIKey:         "test-key",
 		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: "mimo-v2.5-pro"},
+		DefaultOptions: corechat.Options{Model: "mimo-v2.6-pro"},
 	})
 	if err != nil {
 		t.Fatalf("NewChatCompletions: %v", err)

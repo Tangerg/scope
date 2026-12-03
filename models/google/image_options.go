@@ -87,7 +87,7 @@ func (i *ImageGenerationOptions) validateModel(modelName string) error {
 		if i.ThinkingLevel != "" && i.ThinkingLevel != ImageThinkingLevelMinimal && i.ThinkingLevel != ImageThinkingLevelHigh {
 			return fmt.Errorf("google: image: model %q only supports minimal or high thinking", modelName)
 		}
-	case ModelGemini25FlashImage:
+	case "gemini-2.5-flash-image":
 		if i.ImageSize != "" && i.ImageSize != ImageSize1K {
 			return fmt.Errorf("google: image: model %q only supports image size 1K", modelName)
 		}

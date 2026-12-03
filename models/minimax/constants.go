@@ -28,12 +28,6 @@ const (
 // Current Chat model ids. See
 // https://platform.minimaxi.com/docs/guides/models-intro.
 const (
-	ModelM31Flash     = "MiniMax-M3.1-Flash"
-	ModelM3           = "MiniMax-M3"
-	ModelM27          = "MiniMax-M2.7"
-	ModelM27HighSpeed = "MiniMax-M2.7-highspeed"
-	ModelM25          = "MiniMax-M2.5"
-	ModelM25HighSpeed = "MiniMax-M2.5-highspeed"
-	ModelM21          = "MiniMax-M2.1"
-	ModelM2           = "MiniMax-M2"
+	ModelM31Flash = "MiniMax-M3.1-Flash"
+	ModelM3       = "MiniMax-M3"
 )

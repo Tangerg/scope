@@ -71,11 +71,15 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 // The chat catalog excludes these models. Exemptions are explicit so a new
 // model constant cannot bypass the catalog through a naming convention.
 var nonChatModelConstants = map[string]bool{
-	"alibaba.ModelEmbeddingV4":    true,
-	"mistral.ModelEmbed":          true,
-	"mistral.ModelCodestralEmbed": true,
-	"mistral.ModelModeration":     true,
-	"zhipu.ModelEmbedding3":       true,
+	"google.ModelGemini25FlashPreviewTTS": true,
+	"google.ModelGemini25ProPreviewTTS":   true,
+	"google.ModelGemini31FlashTTSPreview": true,
+	"google.ModelGeminiEmbedding2":        true,
+	"alibaba.ModelEmbeddingV4":            true,
+	"mistral.ModelEmbed":                  true,
+	"mistral.ModelCodestralEmbed":         true,
+	"mistral.ModelModeration":             true,
+	"zhipu.ModelEmbedding3":               true,
 }
 
 type adapterPackage struct {
@@ -160,9 +164,6 @@ func collectAdapterPackages(t *testing.T, directory string, into *[]adapterPacka
 		if err != nil {
 			t.Fatalf("parse %s: %v", path, err)
 		}
-		if provider, found := importedProviderConstant(t, parsed); found {
-			adapter.provider = provider
-		}
 		for identifier, literal := range stringConstants(t, path, parsed) {
 			switch {
 			case identifier.Name == "Provider":
@@ -181,37 +182,6 @@ func collectAdapterPackages(t *testing.T, directory string, into *[]adapterPacka
 	if adapter.provider != "" {
 		*into = append(*into, adapter)
 	}
-}
-
-// importedProviderConstant resolves a Provider that re-exports the constant of
-// the protocol package owning that identity, such as
-// anthropicprotocol.Provider, by reading the imported package's source.
-func importedProviderConstant(t *testing.T, file *ast.File) (string, bool) {
-	t.Helper()
-	for _, declaration := range file.Decls {
-		generic, ok := declaration.(*ast.GenDecl)
-		if !ok || generic.Tok != token.CONST {
-			continue
-		}
-		for _, specification := range generic.Specs {
-			value := specification.(*ast.ValueSpec)
-			for index, identifier := range value.Names {
-				if identifier.Name != "Provider" || index >= len(value.Values) {
-					continue
-				}
-				selector, ok := value.Values[index].(*ast.SelectorExpr)
-				if !ok {
-					continue
-				}
-				alias, ok := selector.X.(*ast.Ident)
-				if !ok {
-					t.Fatalf("Provider selector %v has no package qualifier", selector)
-				}
-				return packageStringConstant(t, importPath(t, file, alias.Name), selector.Sel.Name), true
-			}
-		}
-	}
-	return "", false
 }
 
 func importPath(t *testing.T, file *ast.File, alias string) string {
@@ -273,13 +243,28 @@ func stringConstants(t *testing.T, path string, file *ast.File) func(func(*ast.I
 					if index >= len(value.Values) {
 						continue
 					}
-					literal, ok := value.Values[index].(*ast.BasicLit)
-					if !ok || literal.Kind != token.STRING {
+					var unquoted string
+					switch expr := value.Values[index].(type) {
+					case *ast.BasicLit:
+						if expr.Kind != token.STRING {
+							continue
+						}
+						var err error
+						unquoted, err = strconv.Unquote(expr.Value)
+						if err != nil {
+							t.Fatalf("%s: constant %s: %v", path, identifier.Name, err)
+						}
+					case *ast.SelectorExpr:
+						if identifier.Name != "Provider" && !strings.HasPrefix(identifier.Name, "Model") {
+							continue
+						}
+						alias, ok := expr.X.(*ast.Ident)
+						if !ok {
+							t.Fatalf("%s: constant %s has no package qualifier", path, identifier.Name)
+						}
+						unquoted = packageStringConstant(t, importPath(t, file, alias.Name), expr.Sel.Name)
+					default:
 						continue
-					}
-					unquoted, err := strconv.Unquote(literal.Value)
-					if err != nil {
-						t.Fatalf("%s: constant %s: %v", path, identifier.Name, err)
 					}
 					if !yield(identifier, unquoted) {
 						return

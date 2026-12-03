@@ -54,7 +54,7 @@ func TestNativeMediaRejectsIgnoredControlsBeforeIO(t *testing.T) {
 				case "image":
 					var model image.Model
 					if provider == "google" {
-						model, err = google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: google.ModelGemini31FlashImage}})
+						model, err = google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: google.ModelGemini3ProImage}})
 					} else {
 						model, err = vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{
 							Client:         vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: server.URL, HTTPClient: server.Client()},

@@ -16,7 +16,7 @@ const (
 	ImageRequestExtensionKey          = Provider + protocol.ImageRequestExtensionSuffix
 	ImageResponseExtensionKey         = Provider + protocol.ImageResponseExtensionSuffix
 
-	ModelGemini25FlashImage = "gemini-2.5-flash-image"
+	ModelGemini31FlashImage = "gemini-3.1-flash-image"
 	ModelGemini3ProImage    = "gemini-3-pro-image"
 )
 

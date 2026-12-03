@@ -23,10 +23,6 @@ const (
 	ModelQwen37Plus  = "qwen3.7-plus"
 	ModelQwen36Plus  = "qwen3.6-plus"
 	ModelQwen36Flash = "qwen3.6-flash"
-
-	// ModelQwen3CoderPlus (qwen3-coder-plus) targets code generation
-	// / completion / repair.
-	ModelQwen3CoderPlus = "qwen3-coder-plus"
 )
 
 const (

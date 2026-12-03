@@ -102,11 +102,11 @@ func (c ChatRequestOptions) ValidateFor(request *corechat.Request) error {
 func (c ChatRequestOptions) validateModel(options corechat.Options) error {
 	model := options.Model
 	switch model {
-	case ModelK3:
+	case ModelK3, ModelK31Pro, ModelK31ProHighSpeed:
 		if c.Thinking != nil {
 			return fmt.Errorf("model %q does not accept thinking; use reasoning_effort", model)
 		}
-	case ModelK27Code, ModelK27CodeHighSpeed:
+	case "kimi-k2.7-code", "kimi-k2.7-code-highspeed":
 		if options.ReasoningEffort != "" {
 			return fmt.Errorf("model %q does not accept reasoning_effort", model)
 		}
@@ -115,7 +115,7 @@ func (c ChatRequestOptions) validateModel(options corechat.Options) error {
 		if c.Thinking != nil && c.Thinking.Type != ThinkingEnabled {
 			return fmt.Errorf("model %q only accepts thinking type %q", model, ThinkingEnabled)
 		}
-	case ModelK26:
+	case "kimi-k2.6":
 		if options.ReasoningEffort != "" {
 			return fmt.Errorf("model %q does not accept reasoning_effort", model)
 		}

@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Refresh the embedded model catalog from its two upstream sources, report what
+# Refresh the embedded model catalog from models.dev, report what
 # moved, and run the module's checks.
 #
 # Usage:
 #   scripts/update-model-catalog.sh
-#   scripts/update-model-catalog.sh -source ./api.json -ladders ./catwalk.json
+#   scripts/update-model-catalog.sh -source ../models.dev/packages/web/dist
 #
-# The two sources own disjoint facts: models.dev decides which models exist and
-# carries every field but the reasoning effort ladder, catwalk carries the
-# ladder. models/catalog/internal/generator owns the split and its guards.
-#
+# A local source is the models.dev static build directory containing both API views.
 # The generator publishes one snapshot after mapping every provider. Review
 # the summary and the changed data together with any generator input changes.
 #
@@ -27,24 +24,17 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail 'jq is required'
 [[ -f "$catalog_dir/cmd/generate/main.go" ]] || fail "no generator command at $catalog_dir/cmd/generate/main.go"
 
-# Snapshot paths are resolved against the caller's directory, not the module the
-# generator has to run in.
+# Resolve a local build before entering the generator module.
 generator_args=()
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -source | -ladders)
-      [[ $# -ge 2 ]] || fail "$1 needs a value"
-      value=$2
-      case "$value" in
-        http://* | https://* | /*) ;;
-        *) value=$PWD/$value ;;
-      esac
-      generator_args+=("$1" "$value")
-      shift 2
-      ;;
-    *) fail "unknown argument: $1 (accepts -source and -ladders)" ;;
+if (( $# > 0 )); then
+  [[ $# == 2 && $1 == -source && -n "${2:-}" ]] || fail 'usage: update-model-catalog.sh [-source URL_OR_BUILD_DIRECTORY]'
+  source_location=$2
+  case "$source_location" in
+    http://* | https://* | /*) ;;
+    *) source_location=$PWD/$source_location ;;
   esac
-done
+  generator_args=(-source "$source_location")
+fi
 
 snapshot=$catalog_dir/catalog.json
 previous=$(mktemp)
@@ -83,7 +73,7 @@ printf '%-16s %-18s %-18s +%s / -%s\n' \
   TOTAL "$total_before -> $total_after" "$ladders_before -> $ladders_after" "$added_total" "$removed_total"
 
 missing=$(jq '[.[][] | select(.reasoning.supported and (.reasoning.levels | length == 0) and (.deprecated | not))] | length' "$snapshot")
-printf '\n%s reasoning models carry no effort ladder (neither source publishes one)\n' "$missing"
+printf '\n%s reasoning models carry no effort ladder in the models.dev native view\n' "$missing"
 
 printf '\n── checking models/catalog\n'
 (cd "$root" && MODULE=models/catalog scripts/check.sh)

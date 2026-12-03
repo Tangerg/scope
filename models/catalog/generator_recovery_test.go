@@ -34,7 +34,7 @@ func TestGeneratorStartsWithInvalidEmbeddedCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generator could not start with stale output: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), "-source") || !strings.Contains(string(output), "-ladders") {
+	if !strings.Contains(string(output), "-source") {
 		t.Fatalf("generator did not reach flag parsing:\n%s", output)
 	}
 }

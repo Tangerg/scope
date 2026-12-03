@@ -22,6 +22,6 @@ const (
 // Current Chat model ids. See
 // https://mimo.mi.com/static/docs/quick-start/summary/model.md.
 const (
-	ModelV25Pro = "mimo-v2.5-pro"
-	ModelV25    = "mimo-v2.5"
+	ModelV26Pro   = "mimo-v2.6-pro"
+	ModelV26Flash = "mimo-v2.6-flash"
 )

@@ -182,7 +182,7 @@ func modelOriginCalls() []modelOriginCall {
 			return err
 		}},
 		{name: "google interactions", safeHTTPError: true, header: "x-goog-api-key", call: func(ctx context.Context, endpoint string, client *http.Client) error {
-			model, err := google.NewImageModel(ctx, google.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: google.ModelGemini31FlashImage}})
+			model, err := google.NewImageModel(ctx, google.ImageModelConfig{APIKey: "sentinel", BaseURL: endpoint, HTTPClient: client, DefaultOptions: image.Options{Model: google.ModelGemini3ProImage}})
 			if err != nil {
 				return err
 			}

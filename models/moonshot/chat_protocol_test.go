@@ -117,10 +117,12 @@ func TestThinkingRulesFollowEachKimiModel(t *testing.T) {
 		effort   corechat.ReasoningEffort
 		valid    bool
 	}{
-		{name: "code preserves thinking without keep", model: moonshot.ModelK27Code, thinking: moonshot.Thinking{Type: moonshot.ThinkingEnabled}, valid: true},
-		{name: "code refuses disabled thinking", model: moonshot.ModelK27Code, thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}},
-		{name: "K2.6 may disable thinking", model: moonshot.ModelK26, thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}, valid: true},
-		{name: "K2.6 refuses reasoning effort", model: moonshot.ModelK26, thinking: moonshot.Thinking{Type: moonshot.ThinkingEnabled}, effort: "high"},
+		{name: "code preserves thinking without keep", model: "kimi-k2.7-code", thinking: moonshot.Thinking{Type: moonshot.ThinkingEnabled}, valid: true},
+		{name: "K3.1 Pro refuses a thinking toggle", model: moonshot.ModelK31Pro, thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}},
+		{name: "K3.1 Pro highspeed refuses a thinking toggle", model: moonshot.ModelK31ProHighSpeed, thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}},
+		{name: "code refuses disabled thinking", model: "kimi-k2.7-code", thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}},
+		{name: "K2.6 may disable thinking", model: "kimi-k2.6", thinking: moonshot.Thinking{Type: moonshot.ThinkingDisabled}, valid: true},
+		{name: "K2.6 refuses reasoning effort", model: "kimi-k2.6", thinking: moonshot.Thinking{Type: moonshot.ThinkingEnabled}, effort: "high"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := &corechat.Request{Messages: []corechat.Message{user}, Options: corechat.Options{Model: test.model, ReasoningEffort: test.effort}}

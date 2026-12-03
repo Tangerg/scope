@@ -26,8 +26,7 @@ const (
 
 // Current Chat model ids. See https://platform.kimi.com/docs/models.
 const (
-	ModelK3               = "kimi-k3"
-	ModelK27Code          = "kimi-k2.7-code"
-	ModelK27CodeHighSpeed = "kimi-k2.7-code-highspeed"
-	ModelK26              = "kimi-k2.6"
+	ModelK3              = "kimi-k3"
+	ModelK31Pro          = "kimi-k3.1-pro"
+	ModelK31ProHighSpeed = "kimi-k3.1-pro-highspeed"
 )

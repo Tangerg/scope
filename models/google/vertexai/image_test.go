@@ -33,7 +33,7 @@ func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{
 			"responseId":"response-1",
-			"modelVersion":"gemini-2.5-flash-image-001",
+			"modelVersion":"gemini-3.1-flash-image",
 			"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[
 				{"thought":true,"inlineData":{"mimeType":"image/png","data":"` + imageData + `"}},
 				{"text":"done"},
@@ -43,7 +43,7 @@ func TestImageModelUsesVertexGenerateContent(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	defaultOptions := image.Options{Model: vertexai.ModelGemini25FlashImage}
+	defaultOptions := image.Options{Model: vertexai.ModelGemini31FlashImage}
 	err := defaultOptions.Validate()
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestImageRequiresStopForEveryCandidate(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"candidates":[{"finishReason":%q,"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"UE5H"}}]}}]}`, reason)
 			}))
 			defer server.Close()
-			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini25FlashImage}})
+			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini31FlashImage}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestImagePeopleControlsAreAdmittedBeforeTransport(t *testing.T) {
 				fmt.Fprint(w, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"UE5H"}}]}}]}`)
 			}))
 			defer server.Close()
-			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini25FlashImage}})
+			model, err := vertexai.NewImageModel(t.Context(), vertexai.ImageModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: vertexai.LocationGlobal, BaseURL: server.URL, HTTPClient: server.Client()}, DefaultOptions: image.Options{Model: vertexai.ModelGemini31FlashImage}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,5 +1,4 @@
-// Package generator keeps upstream model facts and reasoning ladders separate
-// so a provider never inherits prices or defaults from another endpoint.
+// Package generator publishes endpoint-specific model facts from models.dev.
 package generator
 
 import (
@@ -21,8 +20,7 @@ import (
 )
 
 const (
-	DefaultSource                 = "https://models.dev/api.json"
-	DefaultLadderSource           = "https://catwalk.charm.sh/v2/providers"
+	DefaultSource                 = "https://models.dev"
 	maximumSourceBytes            = int64(32 * 1024 * 1024)
 	sourceTimeout                 = 30 * time.Second
 	statusDeprecated              = "deprecated"
@@ -48,48 +46,45 @@ const (
 	providerAzureOpenAI = "azureopenai"
 	providerGoogle      = "google"
 	providerOpenRouter  = "openrouter"
-	providerTogether    = "together"
 	providerVertexAI    = "vertexai"
 )
 
-// A catalog provider binds one models.dev endpoint and, when available, the
-// Catwalk ladder for that same endpoint. Regional and plan-specific twins can
-// publish different defaults for the same model ID.
-var providerSources = map[string]struct{ modelsDev, catwalk string }{
-	providerAlibaba:     {"alibaba", "alibaba-singapore"},
-	"anthropic":         {"anthropic", "anthropic"},
-	providerAzureOpenAI: {"azure", "azure"},
-	"bedrock":           {"amazon-bedrock", "bedrock"},
-	"deepseek":          {"deepseek", "deepseek"},
-	"fireworks":         {"fireworks-ai", "fireworks"},
-	providerGoogle:      {"google", "gemini"},
-	"groq":              {"groq", "groq"},
-	"huggingface":       {"huggingface", "huggingface"},
-	"minimax":           {"minimax", "minimax"},
-	"mistral":           {"mistral", ""},
-	"moonshot":          {"moonshotai", "moonshot"},
-	"ollama":            {"ollama-cloud", ""},
-	"openai":            {"openai", "openai"},
-	providerOpenRouter:  {"openrouter", "openrouter"},
-	providerTogether:    {"togetherai", ""},
-	providerVertexAI:    {"google-vertex", "vertexai"},
-	"xai":               {"xai", "xai"},
-	"xiaomi":            {"xiaomi", ""},
-	"zhipu":             {"zhipuai", "zhipu"},
+// Each Scope binding reads the matching models.dev endpoint in both views.
+var providerSources = map[string]string{
+	providerAlibaba:     "alibaba",
+	"anthropic":         "anthropic",
+	providerAzureOpenAI: "azure",
+	"bedrock":           "amazon-bedrock",
+	"deepseek":          "deepseek",
+	"fireworks":         "fireworks-ai",
+	providerGoogle:      "google",
+	"groq":              "groq",
+	"huggingface":       "huggingface",
+	"minimax":           "minimax",
+	"mistral":           "mistral",
+	"moonshot":          "moonshotai",
+	"ollama":            "ollama-cloud",
+	"openai":            "openai",
+	providerOpenRouter:  "openrouter",
+	"together":          "togetherai",
+	providerVertexAI:    "google-vertex",
+	"xai":               "xai",
+	"xiaomi":            "xiaomi",
+	"zhipu":             "zhipuai",
 }
 
 type apiModel struct {
-	ID               string           `json:"id"`
-	Type             string           `json:"type"`
-	Name             string           `json:"name"`
-	Provider         apiModelProvider `json:"provider"`
-	Reasoning        bool             `json:"reasoning"`
-	ToolCall         bool             `json:"tool_call"`
-	StructuredOutput bool             `json:"structured_output"`
-	Knowledge        string           `json:"knowledge"`
-	ReleaseDate      string           `json:"release_date"`
-	LastUpdated      string           `json:"last_updated"`
-	Status           string           `json:"status"`
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Name     string           `json:"name"`
+	Provider apiModelProvider `json:"provider"`
+
+	ToolCall         bool   `json:"tool_call"`
+	StructuredOutput bool   `json:"structured_output"`
+	Knowledge        string `json:"knowledge"`
+	ReleaseDate      string `json:"release_date"`
+	LastUpdated      string `json:"last_updated"`
+	Status           string `json:"status"`
 	Modalities       struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
@@ -164,7 +159,7 @@ func (a apiModelProvider) withDefaults(defaults apiModelProvider) apiModelProvid
 	return apiModelProvider{NPM: cmp.Or(a.NPM, defaults.NPM), API: cmp.Or(a.API, defaults.API)}
 }
 
-func (a apiModel) modelInfo(ladder modelcatalog.Reasoning) (modelcatalog.Model, error) {
+func (a apiModel) modelInfo(reasoning modelcatalog.Reasoning) (modelcatalog.Model, error) {
 	knowledge, err := parseDate(a.Knowledge)
 	if err != nil {
 		return modelcatalog.Model{}, fmt.Errorf("knowledge cutoff: %w", err)
@@ -191,6 +186,7 @@ func (a apiModel) modelInfo(ladder modelcatalog.Reasoning) (modelcatalog.Model, 
 		ToolCall:         a.ToolCall,
 		StructuredOutput: a.StructuredOutput,
 		Pricing:          pricing,
+		Reasoning:        reasoning,
 		Modalities: modelcatalog.Modalities{
 			Input:  toModalities(a.Modalities.Input),
 			Output: toModalities(a.Modalities.Output),
@@ -200,12 +196,6 @@ func (a apiModel) modelInfo(ladder modelcatalog.Reasoning) (modelcatalog.Model, 
 			MaxInputTokens:  a.Limit.Input,
 			MaxOutputTokens: a.Limit.Output,
 		},
-	}
-	// models.dev owns whether a model reasons at all; the ladder is only
-	// meaningful for one that does.
-	if a.Reasoning {
-		ladder.Supported = true
-		info.Reasoning = ladder
 	}
 	if err := info.Validate(); err != nil {
 		return modelcatalog.Model{}, err
@@ -272,123 +262,93 @@ type apiTier struct {
 
 type apiProvider struct {
 	apiModelProvider
+	ID     string              `json:"id"`
 	Models map[string]apiModel `json:"models"`
 }
 
-type augEntry struct {
-	Levels       []string `json:"levels"`
-	DefaultLevel string   `json:"default_level"`
+type capabilityProvider struct {
+	ID     string                     `json:"id"`
+	Models map[string]capabilityModel `json:"models"`
 }
 
-type catwalkProvider struct {
-	ID     string         `json:"id"`
-	Models []catwalkModel `json:"models"`
+type capabilityModel struct {
+	ID           string `json:"id"`
+	Capabilities struct {
+		Reasoning nativeReasoning `json:"reasoning"`
+	} `json:"capabilities"`
 }
 
-type catwalkModel struct {
-	ID              string   `json:"id"`
-	ReasoningLevels []string `json:"reasoning_levels"`
-	DefaultEffort   string   `json:"default_reasoning_effort"`
+type nativeReasoning struct {
+	Supported *bool    `json:"supported"`
+	Effort    []string `json:"effort,omitempty"`
+	Default   struct {
+		Type  string         `json:"type"`
+		Value jsontext.Value `json:"value,omitzero"`
+	} `json:"default,omitzero"`
 }
 
-// effortLadders owns the reasoning effort ladder, keyed by our provider name
-// then upstream model id.
-//
-// models.dev knows only whether a model reasons, so the ladder comes from
-// catwalk — the database behind Crush, and the source this catalog's ladders
-// were originally backfilled from.
-//
-// A ladder is read within one provider and never borrowed across providers.
-// The same model reached through two endpoints can take a different default:
-// claude-opus-4-6 defaults to high direct from Anthropic and to medium through
-// Vertex, so a cross-provider fallback would publish a number no endpoint
-// actually uses.
-type effortLadders map[string]map[string]modelcatalog.Reasoning
-
-func (e effortLadders) lookup(provider, id string) (modelcatalog.Reasoning, bool) {
-	reasoning, ok := e[provider][catwalkModelID(provider, id)]
-	return reasoning, ok
-}
-
-// catwalkModelID reconciles the one id spelling the two sources disagree on:
-// models.dev qualifies a Vertex model with the version it is pinned to
-// (claude-opus-4-6@default), catwalk names the model alone. The qualifier
-// selects a deployment, not a different ladder.
-func catwalkModelID(provider, id string) string {
-	if provider != providerVertexAI {
-		return id
+func (n nativeReasoning) reasoning() (modelcatalog.Reasoning, error) {
+	if n.Supported == nil {
+		return modelcatalog.Reasoning{}, errors.New("missing native reasoning support flag")
 	}
-	name, _, _ := strings.Cut(id, "@")
-	return name
-}
-
-// A correction belongs to one generation. Anything left after matching the
-// source models is stale or has been superseded by upstream.
-type overlay[T any] map[string]map[string]T
-
-func (o overlay[T]) take(provider, id string) T {
-	models := o[provider]
-	entry := models[id]
-	delete(models, id)
-	return entry
-}
-
-func (o overlay[T]) unused(label string) []string {
-	var unused []string
-	for provider, models := range o {
-		for id := range models {
-			unused = append(unused, label+" "+provider+"/"+id)
+	result := modelcatalog.Reasoning{Supported: *n.Supported, Levels: n.Effort}
+	if n.Default.Type == "effort" {
+		if err := jsonv2.Unmarshal(n.Default.Value, &result.DefaultLevel); err != nil {
+			return modelcatalog.Reasoning{}, fmt.Errorf("native default effort: %w", err)
+		}
+		if result.DefaultLevel == "" {
+			return modelcatalog.Reasoning{}, errors.New("native default effort is empty")
 		}
 	}
-	slices.Sort(unused)
-	return unused
+	return result, nil
 }
 
 type Config struct {
 	Source    string
-	Ladders   string
 	Directory string
 }
 
 func (c Config) validate() error {
-	if c.Source == "" || c.Ladders == "" || c.Directory == "" {
-		return errors.New("catalog generator: source, ladders, and directory are required")
+	if c.Source == "" || c.Directory == "" {
+		return errors.New("catalog generator: source and directory are required")
 	}
 	return nil
+}
+
+// models.dev serves two public routes from two files in its static build.
+func (c Config) views() (string, string) {
+	if remoteSource(c.Source) {
+		base := strings.TrimRight(c.Source, "/")
+		return base + "/api.json", base + "/experimental/v2.0/api.json"
+	}
+	return filepath.Join(c.Source, "_api.json"), filepath.Join(c.Source, "_experimental_v2.0_api.json")
 }
 
 func Generate(ctx context.Context, config Config) error {
 	if err := config.validate(); err != nil {
 		return err
 	}
-	api, err := loadAPI(ctx, config.Source)
+	stable, nativeView := config.views()
+	api, err := loadProviders[apiProvider](ctx, stable)
 	if err != nil {
-		return fmt.Errorf("load %s: %w", config.Source, err)
+		return fmt.Errorf("load %s: %w", stable, err)
 	}
-	ladders, err := loadEffortLadders(ctx, config.Ladders)
+	capabilities, err := loadProviders[capabilityProvider](ctx, nativeView)
 	if err != nil {
-		return fmt.Errorf("load %s: %w", config.Ladders, err)
+		return fmt.Errorf("load %s: %w", nativeView, err)
 	}
-	augmentationPath := filepath.Join(config.Directory, "augmentations.json")
-	augs, err := loadAugmentations(augmentationPath)
-	if err != nil {
-		return fmt.Errorf("load augmentations: %w", err)
-	}
-	// Together's API accepts the lower-case spelling of this upstream ID.
-	officialIDs := overlay[string]{
-		providerTogether: {"essentialai/Rnj-1-Instruct": "essentialai/rnj-1-instruct"},
-	}
-
-	// Validate every provider before writing, so bad upstream data cannot publish
-	// a partial catalog or silently replace an existing model with a duplicate.
+	// Validate every provider before publishing the snapshot.
 	generated := make(map[string][]modelcatalog.Model, len(providerSources))
 	for provider, source := range providerSources {
-		sourceProvider, found := api[source.modelsDev]
-		if !found {
-			return fmt.Errorf("provider %q not in source", source.modelsDev)
+		sourceProvider, found := api[source]
+		if !found || sourceProvider.ID != source {
+			return fmt.Errorf("provider %q missing or misidentified in the stable view", source)
+		}
+		native, found := capabilities[source]
+		if !found || native.ID != source {
+			return fmt.Errorf("provider %q missing or misidentified in the native view", source)
 		}
 		var models []modelcatalog.Model
-		seen := make(map[string]struct{}, len(sourceProvider.Models))
 		for id, sourceModel := range sourceProvider.Models {
 			sourceModel.Provider = sourceModel.Provider.withDefaults(sourceProvider.apiModelProvider)
 			if !sourceModel.supportsChat(provider) {
@@ -397,23 +357,15 @@ func Generate(ctx context.Context, config Config) error {
 			if sourceModel.ID != id {
 				return fmt.Errorf("provider %s: model key %q differs from id %q", provider, id, sourceModel.ID)
 			}
-			if officialID := officialIDs.take(provider, id); officialID != "" {
-				sourceModel.ID = officialID
+			nativeModel, found := native.Models[id]
+			if !found || nativeModel.ID != id {
+				return fmt.Errorf("provider %s model %q missing or misidentified in the native view", provider, id)
 			}
-			if _, duplicate := seen[sourceModel.ID]; duplicate {
-				return fmt.Errorf("provider %s: duplicate model %q", provider, sourceModel.ID)
+			reasoning, err := nativeModel.Capabilities.Reasoning.reasoning()
+			if err != nil {
+				return fmt.Errorf("provider %s model %s: %w", provider, id, err)
 			}
-			seen[sourceModel.ID] = struct{}{}
-			var ladder modelcatalog.Reasoning
-			if sourceModel.Reasoning {
-				var found bool
-				ladder, found = ladders.lookup(provider, id)
-				if !found {
-					aug := augs.take(provider, id)
-					ladder = modelcatalog.Reasoning{Levels: aug.Levels, DefaultLevel: aug.DefaultLevel}
-				}
-			}
-			model, err := sourceModel.modelInfo(ladder)
+			model, err := sourceModel.modelInfo(reasoning)
 			if err != nil {
 				return fmt.Errorf("provider %s model %s: %w", provider, id, err)
 			}
@@ -421,9 +373,6 @@ func Generate(ctx context.Context, config Config) error {
 		}
 		slices.SortFunc(models, func(a, b modelcatalog.Model) int { return cmp.Compare(a.ID, b.ID) })
 		generated[provider] = models
-	}
-	if dead := append(augs.unused(augmentationPath), officialIDs.unused("officialModelIDs")...); len(dead) > 0 {
-		return fmt.Errorf("overlay entries reached no generated model: %s", strings.Join(dead, ", "))
 	}
 	return writeCatalog(filepath.Join(config.Directory, "catalog.json"), generated)
 }
@@ -451,8 +400,12 @@ func toModalities(in []string) []modelcatalog.Modality {
 	return out
 }
 
+func remoteSource(source string) bool {
+	return strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://")
+}
+
 func fetchSource(ctx context.Context, source string) ([]byte, error) {
-	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
+	if remoteSource(source) {
 		deadline, cancel := context.WithTimeout(ctx, sourceTimeout)
 		defer cancel()
 		request, err := http.NewRequestWithContext(deadline, http.MethodGet, source, http.NoBody)
@@ -477,81 +430,16 @@ func fetchSource(ctx context.Context, source string) ([]byte, error) {
 	return readSource(file)
 }
 
-func loadAPI(ctx context.Context, source string) (map[string]apiProvider, error) {
+func loadProviders[P any](ctx context.Context, source string) (map[string]P, error) {
 	raw, err := fetchSource(ctx, source)
 	if err != nil {
 		return nil, err
 	}
-	var api map[string]apiProvider
+	var api map[string]P
 	if err := jsonv2.Unmarshal(raw, &api); err != nil {
 		return nil, err
 	}
 	return api, nil
-}
-
-func loadEffortLadders(ctx context.Context, source string) (effortLadders, error) {
-	raw, err := fetchSource(ctx, source)
-	if err != nil {
-		return nil, err
-	}
-	var providers []catwalkProvider
-	if err := jsonv2.Unmarshal(raw, &providers); err != nil {
-		return nil, err
-	}
-	byCatwalkID := make(map[string]catwalkProvider, len(providers))
-	for _, provider := range providers {
-		if _, exists := byCatwalkID[provider.ID]; exists {
-			return nil, fmt.Errorf("duplicate catwalk provider %q", provider.ID)
-		}
-		byCatwalkID[provider.ID] = provider
-	}
-
-	ladders := make(effortLadders, len(providerSources))
-	for provider, binding := range providerSources {
-		if binding.catwalk == "" {
-			continue
-		}
-		source, ok := byCatwalkID[binding.catwalk]
-		if !ok {
-			return nil, fmt.Errorf("catwalk provider %q not in source", binding.catwalk)
-		}
-		byModel := make(map[string]modelcatalog.Reasoning)
-		for _, model := range source.Models {
-			if len(model.ReasoningLevels) == 0 {
-				continue
-			}
-			if _, exists := byModel[model.ID]; exists {
-				return nil, fmt.Errorf("catwalk provider %s: duplicate model %q", binding.catwalk, model.ID)
-			}
-			byModel[model.ID] = modelcatalog.Reasoning{
-				Supported:    true,
-				Levels:       model.ReasoningLevels,
-				DefaultLevel: model.DefaultEffort,
-			}
-		}
-		ladders[provider] = byModel
-	}
-	return ladders, nil
-}
-
-func loadAugmentations(path string) (overlay[augEntry], error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	raw, err := readSource(file)
-	if err != nil {
-		return nil, err
-	}
-	var entries overlay[augEntry]
-	if err := jsonv2.Unmarshal(raw, &entries, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, err
-	}
-	if entries == nil {
-		return nil, errors.New("augmentations must be an object")
-	}
-	return entries, nil
 }
 
 func readSource(reader io.Reader) ([]byte, error) {

@@ -50,7 +50,7 @@ func TestImagePublicOptionsProjectOntoTheInteractionsRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defaults := image.Options{Model: google.ModelGemini31FlashImage, OutputFormat: "image/jpeg", Seed: new(int64(0))}
+	defaults := image.Options{Model: google.ModelGemini3ProImage, OutputFormat: "image/jpeg", Seed: new(int64(0))}
 	options := google.ImageGenerationOptions{
 		AspectRatio: google.ImageAspectRatio16x9, ImageSize: google.ImageSize2K, Delivery: google.ImageDeliveryURI,
 		PreviousInteractionID: "previous", Store: new(false), ThinkingLevel: google.ImageThinkingLevelHigh,
@@ -77,7 +77,7 @@ func TestImagePublicOptionsProjectOntoTheInteractionsRequest(t *testing.T) {
 		t.Fatalf("URI image result = %+v", result.Outputs)
 	}
 	want := jsontext.Value(`{
-		"model":"gemini-3.1-flash-image",
+		"model":"gemini-3-pro-image",
 		"input":[{"type":"text","text":"edit the images"},{"type":"image","data":"AQID","mime_type":"image/png"},{"type":"image","uri":"https://assets.example/input.jpg","mime_type":"image/jpeg"}],
 		"tools":[{"type":"google_search","search_types":["web_search","image_search"]}],
 		"response_format":{"type":"image","mime_type":"image/jpeg","aspect_ratio":"16:9","image_size":"2K","delivery":"uri"},
@@ -102,22 +102,22 @@ func TestImageOptionAdmissionPrecedesProviderIO(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, test := range []struct{ name, model, options string }{
-		{"aspect ratio", google.ModelGemini31FlashImage, `{"aspect_ratio":"arbitrary"}`},
-		{"image size", google.ModelGemini31FlashImage, `{"image_size":"8K"}`},
-		{"delivery", google.ModelGemini31FlashImage, `{"delivery":"download"}`},
-		{"thinking level", google.ModelGemini31FlashImage, `{"thinking_level":"unknown"}`},
-		{"thinking summary", google.ModelGemini31FlashImage, `{"thinking_summaries":"all"}`},
-		{"service tier", google.ModelGemini31FlashImage, `{"service_tier":"premium"}`},
-		{"search type", google.ModelGemini31FlashImage, `{"google_search":{"search_types":["unknown"]}}`},
-		{"safety category", google.ModelGemini31FlashImage, `{"safety_settings":[{"type":"unknown","threshold":"off"}]}`},
-		{"safety threshold", google.ModelGemini31FlashImage, `{"safety_settings":[{"type":"hate_speech","threshold":"unknown"}]}`},
-		{"safety method", google.ModelGemini31FlashImage, `{"safety_settings":[{"type":"hate_speech","threshold":"off","method":"unknown"}]}`},
+		{"aspect ratio", google.ModelGemini3ProImage, `{"aspect_ratio":"arbitrary"}`},
+		{"image size", google.ModelGemini3ProImage, `{"image_size":"8K"}`},
+		{"delivery", google.ModelGemini3ProImage, `{"delivery":"download"}`},
+		{"thinking level", google.ModelGemini3ProImage, `{"thinking_level":"unknown"}`},
+		{"thinking summary", google.ModelGemini3ProImage, `{"thinking_summaries":"all"}`},
+		{"service tier", google.ModelGemini3ProImage, `{"service_tier":"premium"}`},
+		{"search type", google.ModelGemini3ProImage, `{"google_search":{"search_types":["unknown"]}}`},
+		{"safety category", google.ModelGemini3ProImage, `{"safety_settings":[{"type":"unknown","threshold":"off"}]}`},
+		{"safety threshold", google.ModelGemini3ProImage, `{"safety_settings":[{"type":"hate_speech","threshold":"unknown"}]}`},
+		{"safety method", google.ModelGemini3ProImage, `{"safety_settings":[{"type":"hate_speech","threshold":"off","method":"unknown"}]}`},
 		{"lite size", google.ModelGemini31FlashLiteImage, `{"image_size":"2K"}`},
 		{"lite search", google.ModelGemini31FlashLiteImage, `{"google_search":{}}`},
 		{"lite thinking", google.ModelGemini31FlashLiteImage, `{"thinking_level":"low"}`},
-		{"flash size", google.ModelGemini25FlashImage, `{"image_size":"2K"}`},
+		{"flash size", "gemini-2.5-flash-image", `{"image_size":"2K"}`},
 		{"pro size", google.ModelGemini3ProImage, `{"image_size":"512"}`},
-		{"unknown input MIME", google.ModelGemini31FlashImage, `{"input_images":[{"source":{"kind":"uri","uri":"https://assets.example/image.png"}}]}`},
+		{"unknown input MIME", google.ModelGemini3ProImage, `{"input_images":[{"source":{"kind":"uri","uri":"https://assets.example/image.png"}}]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: image.Options{Model: test.model}})

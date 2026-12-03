@@ -34,8 +34,8 @@ const (
 	OpenAIRequestExtensionKey     = Provider + openaiprotocol.CompatibleRequestExtensionSuffix
 	OpenAIStreamChunkExtensionKey = Provider + openaiprotocol.CompatibleStreamExtensionSuffix
 
+	ModelGemini38Flash      = "gemini-3.8-flash"
 	ModelGemini36Flash      = protocol.ModelGemini36Flash
-	ModelGemini35Flash      = protocol.ModelGemini35Flash
 	ModelGemini35FlashLite  = protocol.ModelGemini35FlashLite
 	ModelGemini31ProPreview = protocol.ModelGemini31ProPreview
 
@@ -43,9 +43,7 @@ const (
 	ModelGemini25ProPreviewTTS   = protocol.ModelGemini25ProPreviewTTS
 	ModelGemini31FlashTTSPreview = protocol.ModelGemini31FlashTTSPreview
 
-	ModelGemini25FlashImage     = protocol.ModelGemini25FlashImage
 	ModelGemini3ProImage        = protocol.ModelGemini3ProImage
-	ModelGemini31FlashImage     = protocol.ModelGemini31FlashImage
 	ModelGemini31FlashLiteImage = protocol.ModelGemini31FlashLiteImage
 
 	ModelGeminiEmbedding2 = protocol.ModelGeminiEmbedding2

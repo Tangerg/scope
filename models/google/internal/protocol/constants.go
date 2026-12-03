@@ -41,7 +41,6 @@ const (
 
 const (
 	ModelGemini36Flash      = "gemini-3.6-flash"
-	ModelGemini35Flash      = "gemini-3.5-flash"
 	ModelGemini35FlashLite  = "gemini-3.5-flash-lite"
 	ModelGemini31ProPreview = "gemini-3.1-pro-preview"
 
@@ -49,9 +48,7 @@ const (
 	ModelGemini25ProPreviewTTS   = "gemini-2.5-pro-preview-tts"
 	ModelGemini31FlashTTSPreview = "gemini-3.1-flash-tts-preview"
 
-	ModelGemini25FlashImage     = "gemini-2.5-flash-image"
 	ModelGemini3ProImage        = "gemini-3-pro-image"
-	ModelGemini31FlashImage     = "gemini-3.1-flash-image"
 	ModelGemini31FlashLiteImage = "gemini-3.1-flash-lite-image"
 
 	ModelGeminiEmbedding2 = "gemini-embedding-2"

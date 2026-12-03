@@ -25,18 +25,3 @@ func TestPricingThresholdIsExclusive(t *testing.T) {
 		}
 	}
 }
-
-func TestGeminiPricingBoundary(t *testing.T) {
-	model, ok := catalog.LookupModel("google", "gemini-2.5-pro")
-	if !ok {
-		t.Fatal("model missing")
-	}
-	for _, test := range []struct {
-		tokens int64
-		want   float64
-	}{{199999, 0.24999875}, {200000, 0.25}, {200001, 0.5000025}} {
-		if got, err := model.Pricing.Cost(chat.Usage{InputTokens: test.tokens}); err != nil || !approximately(got, test.want) {
-			t.Errorf("tokens=%d cost=%g want=%g", test.tokens, got, test.want)
-		}
-	}
-}

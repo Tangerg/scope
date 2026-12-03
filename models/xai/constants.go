@@ -8,7 +8,6 @@ const (
 
 // See https://docs.x.ai/developers/models for the current catalog.
 const (
-	ModelGrok45      = "grok-4.5"
-	ModelGrok43      = "grok-4.3"
-	ModelGrokBuild01 = "grok-build-0.1"
+	ModelGrok45 = "grok-4.5"
+	ModelGrok43 = "grok-4.3"
 )
