@@ -16,6 +16,7 @@ func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 	t.Parallel()
 
 	root := coreRoot(t)
+	public := publicPackages(t)
 	fset := token.NewFileSet()
 	for _, filename := range productionGoFiles(t) {
 		packagePath, err := filepath.Rel(root, filepath.Dir(filename))
@@ -23,7 +24,7 @@ func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		packagePath = filepath.ToSlash(packagePath)
-		if _, public := targetPublicPackages[packagePath]; !public {
+		if !slices.Contains(public, packagePath) {
 			continue
 		}
 
@@ -52,6 +53,7 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	t.Parallel()
 
 	root := coreRoot(t)
+	public := publicPackages(t)
 	fset := token.NewFileSet()
 	for _, filename := range productionGoFiles(t) {
 		packagePath, err := filepath.Rel(root, filepath.Dir(filename))
@@ -59,7 +61,7 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 			t.Fatal(err)
 		}
 		packagePath = filepath.ToSlash(packagePath)
-		if _, public := targetPublicPackages[packagePath]; !public {
+		if !slices.Contains(public, packagePath) {
 			continue
 		}
 

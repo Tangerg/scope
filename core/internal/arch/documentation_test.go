@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -16,13 +15,7 @@ func TestPublicPackagesHaveDocsAndRunnableExamples(t *testing.T) {
 	t.Parallel()
 
 	root := coreRoot(t)
-	packages := make([]string, 0, len(targetPublicPackages))
-	for packagePath := range targetPublicPackages {
-		packages = append(packages, packagePath)
-	}
-	sort.Strings(packages)
-
-	for _, packagePath := range packages {
+	for _, packagePath := range publicPackages(t) {
 		t.Run(packagePath, func(t *testing.T) {
 			t.Parallel()
 			assertPackageDocumentation(t, filepath.Join(root, filepath.FromSlash(packagePath)))

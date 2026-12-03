@@ -3,50 +3,23 @@ package arch
 import (
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-var targetPublicPackages = map[string]struct{}{
-	"content":                    {},
-	"chat":                       {},
-	"chatclient":                 {},
-	"history":                    {},
-	"history/inmemory":           {},
-	"history/storetest":          {},
-	"httpclient":                 {},
-	"document":                   {},
-	"embedding":                  {},
-	"embeddingclient":            {},
-	"image":                      {},
-	"invocation":                 {},
-	"jsonschema":                 {},
-	"media":                      {},
-	"metadata":                   {},
-	"modeltest":                  {},
-	"moderation":                 {},
-	"rerank":                     {},
-	"safeguard":                  {},
-	"speech":                     {},
-	"timestamp":                  {},
-	"tokenizer":                  {},
-	"tool":                       {},
-	"transcription":              {},
-	"vector":                     {},
-	"vectorstore":                {},
-	"vectorstore/filter/keyword": {},
-	"vectorstore/filter":         {},
-	"vectorstore/inmemory":       {},
-	"vectorstore/storetest":      {},
-}
-
-func TestPublicPackagesMatchArchitectureAllowlist(t *testing.T) {
+// publicPackages discovers Core's importable packages from its production
+// files. The exhaustive coverage inventory in scripts/check-coverage.sh is the
+// one hand-maintained list of Core packages, so a new package is still an
+// explicit decision without a second list to keep in step.
+func publicPackages(t *testing.T) []string {
+	t.Helper()
 	root := coreRoot(t)
 	seen := make(map[string]struct{})
 	for _, path := range productionGoFiles(t) {
-		dir := filepath.Dir(path)
-		rel, err := filepath.Rel(root, dir)
+		rel, err := filepath.Rel(root, filepath.Dir(path))
 		if err != nil {
 			t.Fatalf("relative package path for %s: %v", path, err)
 		}
@@ -56,13 +29,7 @@ func TestPublicPackagesMatchArchitectureAllowlist(t *testing.T) {
 		}
 		seen[rel] = struct{}{}
 	}
-
-	for packagePath := range seen {
-		if _, ok := targetPublicPackages[packagePath]; ok {
-			continue
-		}
-		t.Errorf("public package %q is outside the target architecture", packagePath)
-	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func TestToolProtocolDoesNotDependOnChat(t *testing.T) {
