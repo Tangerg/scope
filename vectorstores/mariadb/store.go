@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"strconv"
@@ -532,10 +533,10 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return nil, err
 	}
 	var ranked []rankedResult
-	if request.Options.Filter == nil {
+	if budget == nil {
 		ranked, err = s.searchRows(ctx, nil, request, encoded, nil)
 	} else {
-		ranked, err = s.rankFiltered(ctx, request, encoded, budget)
+		ranked, err = s.rankFiltered(ctx, request, encoded, *budget)
 	}
 	if err != nil {
 		return nil, err
@@ -553,18 +554,16 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 
 // rankFiltered ranks the filter matches page by page inside one read-only
 // transaction, so every page ranks against the snapshot the filter scanned.
-func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget *vectorstore.ScanBudget) (ranked []rankedResult, err error) {
+func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) (ranked []rankedResult, err error) {
 	transaction, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("mariadb: begin filter transaction: %w", err)
 	}
 	defer rollbackTransaction(transaction, &err)
-	if err = s.prepareFilter(ctx, transaction, request.Options.Filter, budget); err != nil {
+	if err = s.checkFilterBudget(ctx, transaction, budget); err != nil {
 		return nil, err
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, request.Options.Filter, lastID)
+	for page, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
 		if pageErr != nil {
 			return nil, pageErr
 		}
@@ -575,10 +574,6 @@ func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, ve
 			}
 			ranked = nearest(append(ranked, candidates...), request.Options.ResultLimit())
 		}
-		if page.count < filterPageSize {
-			break
-		}
-		lastID = page.lastID
 	}
 	if err = transaction.Commit(); err != nil {
 		return nil, fmt.Errorf("mariadb: commit filter transaction: %w", err)
@@ -670,22 +665,24 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		return fmt.Errorf("mariadb: begin filter transaction: %w", err)
 	}
 	defer rollbackTransaction(transaction, &err)
-	if err = s.prepareFilter(ctx, transaction, predicate, &budget); err != nil {
+	// Validate all metadata before the first deletion. Each pass reads the same
+	// snapshot, so each can spend at most half the source-byte budget.
+	budget.MaxBytes /= 2
+	if err = s.checkFilterBudget(ctx, transaction, budget); err != nil {
 		return err
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, predicate, lastID)
+	for _, pageErr := range s.filterPages(ctx, transaction, predicate) {
+		if pageErr != nil {
+			return pageErr
+		}
+	}
+	for page, pageErr := range s.filterPages(ctx, transaction, predicate) {
 		if pageErr != nil {
 			return pageErr
 		}
 		if deleteErr := s.deleteInTransaction(ctx, transaction, page.ids); deleteErr != nil {
 			return deleteErr
 		}
-		if page.count < filterPageSize {
-			break
-		}
-		lastID = page.lastID
 	}
 	if err = transaction.Commit(); err != nil {
 		return fmt.Errorf("mariadb: commit filter transaction: %w", err)
@@ -776,32 +773,32 @@ func (s *Store) readFilterPage(ctx context.Context, transaction *sql.Tx, predica
 	return page, nil
 }
 
-// prepareFilter validates every row a filtered search or deletion will read.
-// Paging bounds wire arguments and retained IDs; a second pass projects
-// matches from the same transaction. Serializable reads prevent DELETE's
-// current reads from racing that snapshot.
-func (s *Store) prepareFilter(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate, budget *vectorstore.ScanBudget) error {
-	if budget == nil {
-		return vectorstore.ErrUnsupportedFilter
-	}
+func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
 	var allowed int
-	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=? AND 2*COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(%s)+COALESCE(OCTET_LENGTH(%s),0) AS n FROM %s LIMIT ?) AS bounded", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
+	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=? AND COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(%s)+COALESCE(OCTET_LENGTH(%s),0) AS n FROM %s LIMIT ?) AS bounded", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
 	if err := transaction.QueryRowContext(ctx, statement, budget.MaxRecords, budget.MaxBytes, budget.MaxRecords+1).Scan(&allowed); err != nil {
 		return err
 	}
 	if allowed != 1 {
 		return vectorstore.ErrScanBudget
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, predicate, lastID)
-		if pageErr != nil {
-			return pageErr
+	return nil
+}
+
+func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[filterPage, error] {
+	return func(yield func(filterPage, error) bool) {
+		var lastID []byte
+		for {
+			page, err := s.readFilterPage(ctx, transaction, predicate, lastID)
+			if err != nil {
+				yield(filterPage{}, err)
+				return
+			}
+			if !yield(page, nil) || page.count < filterPageSize {
+				return
+			}
+			lastID = page.lastID
 		}
-		if page.count < filterPageSize {
-			return nil
-		}
-		lastID = page.lastID
 	}
 }
 

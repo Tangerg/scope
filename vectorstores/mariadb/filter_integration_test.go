@@ -299,7 +299,7 @@ func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := f.store.prepareFilter(ctx, tx, predicate, &budget); err != nil {
+	if err := f.store.checkFilterBudget(ctx, tx, budget); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.ExecContext(ctx, "UPDATE "+f.table+" SET facts = ? WHERE id = ?", `{"value":"7"}`, docs[0].ID); err != nil {
@@ -435,7 +435,8 @@ func TestLiveDefaultDatabaseAndIdentifierCase(t *testing.T) {
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
-	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.vector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, `value > 3`)}})
+	query := &vectorstore.Query{Space: fixtureSpace, Values: f.vector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, `value > 3`)}}
+	response, err := store.QueryByScan(t.Context(), query, fixtureBudget())
 	if err != nil || response == nil || len(response.Results) != 1 || response.Results[0].Document.ID != docs[0].ID {
 		t.Fatalf("default database query = %#v, %v", response, err)
 	}
@@ -628,5 +629,20 @@ func TestLiveSpaceAndSourceBudget(t *testing.T) {
 	ids, err := f.ids(ctx)
 	if err != nil || len(ids) != len(docs) {
 		t.Fatalf("budgeted failure changed source: %v, %v", ids, err)
+	}
+
+	budget := fixtureBudget()
+	if err := f.db.QueryRowContext(ctx, "SELECT SUM(OCTET_LENGTH(id)+COALESCE(OCTET_LENGTH(facts),0)) FROM "+f.table).Scan(&budget.MaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.store.QueryByScan(ctx, q, budget); err != nil || res == nil || len(res.Results) != 1 {
+		t.Fatalf("ranking with exactly one pass of source bytes = %v, %v", res, err)
+	}
+	if err := f.store.DeleteMatching(ctx, q.Options.Filter, budget); !errors.Is(err, vectorstore.ErrScanBudget) {
+		t.Fatalf("one pass authorized a two-pass deletion: %v", err)
+	}
+	budget.MaxBytes *= 2
+	if err := f.store.DeleteMatching(ctx, q.Options.Filter, budget); err != nil {
+		t.Fatalf("deletion with exactly two passes of source bytes: %v", err)
 	}
 }

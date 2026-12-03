@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -556,10 +557,10 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return nil, fmt.Errorf("oracle: marshal query vector: %w", err)
 	}
 	var ranked []rankedResult
-	if request.Options.Filter == nil {
+	if budget == nil {
 		ranked, err = s.searchRows(ctx, nil, request, string(vectorJSON), nil)
 	} else {
-		ranked, err = s.rankFiltered(ctx, request, string(vectorJSON), budget)
+		ranked, err = s.rankFiltered(ctx, request, string(vectorJSON), *budget)
 	}
 	if err != nil {
 		return nil, err
@@ -577,18 +578,16 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 
 // rankFiltered ranks the filter matches page by page inside one transaction,
 // so every page ranks against the same snapshot the filter scanned.
-func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget *vectorstore.ScanBudget) (ranked []rankedResult, err error) {
+func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) (ranked []rankedResult, err error) {
 	transaction, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("oracle: begin filter transaction: %w", err)
 	}
 	defer rollbackTransaction(transaction, &err)
-	if err = s.prepareFilter(ctx, transaction, request.Options.Filter, false, budget); err != nil {
+	if err = s.prepareFilterQuery(ctx, transaction, budget); err != nil {
 		return nil, err
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, request.Options.Filter, lastID)
+	for page, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
 		if pageErr != nil {
 			return nil, pageErr
 		}
@@ -599,10 +598,6 @@ func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, ve
 			}
 			ranked = nearest(append(ranked, candidates...), request.Options.ResultLimit())
 		}
-		if page.count < filterPageSize {
-			break
-		}
-		lastID = page.lastID
 	}
 	if err = transaction.Commit(); err != nil {
 		return nil, fmt.Errorf("oracle: commit filter transaction: %w", err)
@@ -703,12 +698,24 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 		return fmt.Errorf("oracle: begin filter transaction: %w", err)
 	}
 	defer rollbackTransaction(transaction, &err)
-	if err = s.prepareFilter(ctx, transaction, predicate, true, &budget); err != nil {
+	if _, err = transaction.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"); err != nil {
+		return fmt.Errorf("oracle: set filter transaction isolation: %w", err)
+	}
+	if _, err = transaction.ExecContext(ctx, "LOCK TABLE "+s.tableSQL()+" IN EXCLUSIVE MODE NOWAIT"); err != nil {
+		return fmt.Errorf("oracle: lock documents for filtered deletion: %w", err)
+	}
+	// Validate all metadata before the first deletion. Each pass reads the same
+	// snapshot, so each can spend at most half the source-byte budget.
+	budget.MaxBytes /= 2
+	if err = s.checkFilterBudget(ctx, transaction, budget); err != nil {
 		return err
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, predicate, lastID)
+	for _, pageErr := range s.filterPages(ctx, transaction, predicate) {
+		if pageErr != nil {
+			return pageErr
+		}
+	}
+	for page, pageErr := range s.filterPages(ctx, transaction, predicate) {
 		if pageErr != nil {
 			return pageErr
 		}
@@ -731,10 +738,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 				return fmt.Errorf("oracle: matching documents changed during deletion: deleted %d of %d snapshot documents", count, len(page.ids))
 			}
 		}
-		if page.count < filterPageSize {
-			break
-		}
-		lastID = page.lastID
 	}
 	if err = transaction.Commit(); err != nil {
 		return fmt.Errorf("oracle: commit filter transaction: %w", err)
@@ -814,45 +817,42 @@ func (s *Store) readFilterPage(ctx context.Context, transaction *sql.Tx, predica
 	return page, nil
 }
 
-// go-ora v3 cannot set isolation through TxOptions. Search needs a native
-// snapshot. Deletion locks the table before evaluation because SERIALIZABLE
-// can reject unchanged rows through Oracle's block-level conflict detection.
-// NOWAIT leaves lock contention explicit without queuing a native operation
-// that the driver's in-band cancellation may fail to interrupt.
-func (s *Store) prepareFilter(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate, forDeletion bool, budget *vectorstore.ScanBudget) error {
-	isolation := "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
-	if forDeletion {
-		isolation = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
-	}
-	if _, err := transaction.ExecContext(ctx, isolation); err != nil {
+// go-ora cannot set isolation through TxOptions. A serializable query keeps
+// ranking on its snapshot. Deletion locks the table under READ COMMITTED to
+// avoid ORA-08177 conflicts on unchanged rows.
+func (s *Store) prepareFilterQuery(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
+	if _, err := transaction.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"); err != nil {
 		return fmt.Errorf("oracle: set filter transaction isolation: %w", err)
 	}
-	if forDeletion {
-		if _, err := transaction.ExecContext(ctx, "LOCK TABLE "+s.tableSQL()+" IN EXCLUSIVE MODE NOWAIT"); err != nil {
-			return fmt.Errorf("oracle: lock documents for filtered deletion: %w", err)
-		}
-	}
-	if budget == nil {
-		return vectorstore.ErrUnsupportedFilter
-	}
+	return s.checkFilterBudget(ctx, transaction, budget)
+}
+
+func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
 	var allowed int
-	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=:1 AND 2*COALESCE(SUM(n),0)<=:2 THEN 1 ELSE 0 END FROM (SELECT UTL_RAW.LENGTH(%s)+COALESCE(DBMS_LOB.GETLENGTH(%s),0) n FROM %s FETCH FIRST :3 ROWS ONLY)", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
+	statement := fmt.Sprintf("SELECT CASE WHEN COUNT(*)<=:1 AND COALESCE(SUM(n),0)<=:2 THEN 1 ELSE 0 END FROM (SELECT UTL_RAW.LENGTH(%s)+COALESCE(DBMS_LOB.GETLENGTH(%s),0) n FROM %s FETCH FIRST :3 ROWS ONLY)", s.idColumn.sql(), s.metadataColumn.sql(), s.tableSQL())
 	if err := transaction.QueryRowContext(ctx, statement, budget.MaxRecords, budget.MaxBytes, budget.MaxRecords+1).Scan(&allowed); err != nil {
 		return err
 	}
 	if allowed != 1 {
 		return vectorstore.ErrScanBudget
 	}
-	var lastID []byte
-	for {
-		page, pageErr := s.readFilterPage(ctx, transaction, predicate, lastID)
-		if pageErr != nil {
-			return pageErr
+	return nil
+}
+
+func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[filterPage, error] {
+	return func(yield func(filterPage, error) bool) {
+		var lastID []byte
+		for {
+			page, err := s.readFilterPage(ctx, transaction, predicate, lastID)
+			if err != nil {
+				yield(filterPage{}, err)
+				return
+			}
+			if !yield(page, nil) || page.count < filterPageSize {
+				return
+			}
+			lastID = page.lastID
 		}
-		if page.count < filterPageSize {
-			return nil
-		}
-		lastID = page.lastID
 	}
 }
 

@@ -355,7 +355,7 @@ func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := f.store.prepareFilter(ctx, tx, predicate, false, &budget); err != nil {
+	if err := f.store.prepareFilterQuery(ctx, tx, budget); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.db.ExecContext(ctx, "UPDATE "+f.table+" SET FACTS = :1 WHERE ID = :2", nativeBlob(t, []byte(`{"value":"7"}`)), []byte(docs[0].ID)); err != nil {
@@ -899,5 +899,20 @@ func TestLiveSpaceAndSourceBudget(t *testing.T) {
 	ids, err := f.ids(ctx)
 	if err != nil || len(ids) != len(docs) {
 		t.Fatalf("budgeted failure changed source: %v, %v", ids, err)
+	}
+
+	budget := fixtureBudget()
+	if err := f.db.QueryRowContext(ctx, "SELECT SUM(UTL_RAW.LENGTH(ID)+COALESCE(DBMS_LOB.GETLENGTH(FACTS),0)) FROM "+f.table).Scan(&budget.MaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.store.QueryByScan(ctx, q, budget); err != nil || res == nil || len(res.Results) != 1 {
+		t.Fatalf("ranking with exactly one pass of source bytes = %v, %v", res, err)
+	}
+	if err := f.store.DeleteMatching(ctx, q.Options.Filter, budget); !errors.Is(err, vectorstore.ErrScanBudget) {
+		t.Fatalf("one pass authorized a two-pass deletion: %v", err)
+	}
+	budget.MaxBytes *= 2
+	if err := f.store.DeleteMatching(ctx, q.Options.Filter, budget); err != nil {
+		t.Fatalf("deletion with exactly two passes of source bytes: %v", err)
 	}
 }

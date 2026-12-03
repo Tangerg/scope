@@ -141,7 +141,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 				upsertSQL         = "INSERT INTO `schema`.`table` (`primary`, `from`, `select`, `where`) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `from` = VALUES(`from`), `select` = VALUES(`select`), `where` = VALUES(`where`)"
 				searchSQL         = "SELECT /*+ READ_FROM_STORAGE(TIKV[source]) */ `primary`, `from`, `select`, VEC_COSINE_DISTANCE(`where`, VEC_FROM_TEXT(?)) AS distance FROM `schema`.`table` AS source FORCE INDEX(PRIMARY) WHERE 1=1 ORDER BY distance ASC, `primary` ASC LIMIT ?"
 				selectedSQL       = "SELECT /*+ READ_FROM_STORAGE(TIKV[source]) */ `primary`, `from`, `select`, VEC_COSINE_DISTANCE(`where`, VEC_FROM_TEXT(?)) AS distance FROM `schema`.`table` AS source FORCE INDEX(PRIMARY) WHERE 1=1 AND `primary` IN (?) ORDER BY distance ASC, `primary` ASC LIMIT ?"
-				budgetSQL         = "SELECT CASE WHEN COUNT(*)<=? AND 2*COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(`primary`)+COALESCE(OCTET_LENGTH(`select`),0) AS n FROM `schema`.`table` LIMIT ?) AS bounded"
+				budgetSQL         = "SELECT CASE WHEN COUNT(*)<=? AND COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(`primary`)+COALESCE(OCTET_LENGTH(`select`),0) AS n FROM `schema`.`table` LIMIT ?) AS bounded"
 				pageSQL           = "SELECT `primary`, `select` FROM `schema`.`table` FORCE INDEX(PRIMARY) ORDER BY `primary` ASC LIMIT ?"
 				deleteSQL         = "DELETE FROM `schema`.`table` WHERE `primary` IN (?)"
 				deleteMatchingSQL = "DELETE FROM `schema`.`table` WHERE (`primary` = ? AND `select` = ?)"
@@ -159,7 +159,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 			if _, err := store.QueryByScan(t.Context(), query, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}
-			i.assertStatements(budgetSQL, pageSQL, pageSQL, selectedSQL)
+			i.assertStatements(budgetSQL, pageSQL, selectedSQL)
 			if err := store.DeleteMatching(t.Context(), query.Options.Filter, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}

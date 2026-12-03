@@ -19,9 +19,10 @@
 // natively, so a filtered Query fails with vectorstore.ErrUnsupportedFilter.
 // A Host authorized for the whole table can explicitly QueryByScan or DeleteMatching
 // using a finite vectorstore.ScanBudget. In the scan transaction, the adapter
-// bounds source records and the ID/metadata bytes of its two passes before
-// reading their payload; native ranking, protocol overhead and server work are
-// not included in the payload bound. On exhaustion there is no partial result.
+// bounds source records and ID/metadata payload bytes. QueryByScan reads that
+// payload once. DeleteMatching reads it twice to validate every row before
+// the first deletion. Native ranking, protocol overhead and server work fall
+// outside the payload bound. On exhaustion there is no partial result.
 //
 // Upsert prepares every vector before issuing writes. One failed row reports
 // prior native acknowledgments, its unknown status and subsequent unattempted

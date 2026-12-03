@@ -160,7 +160,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 				upsertSQL         = "MERGE INTO \"SCHEMA\".\"TABLE\" tgt USING (SELECT :1 AS id, :2 AS content, :3 AS metadata, TO_VECTOR(:4, *, FLOAT32) AS embedding FROM dual) src ON (tgt.\"PRIMARY\" = src.id) WHEN MATCHED THEN UPDATE SET tgt.\"FROM\" = src.content, tgt.\"SELECT\" = src.metadata, tgt.\"WHERE\" = src.embedding WHEN NOT MATCHED THEN INSERT (tgt.\"PRIMARY\", tgt.\"FROM\", tgt.\"SELECT\", tgt.\"WHERE\") VALUES (src.id, src.content, src.metadata, src.embedding)"
 				searchSQL         = "SELECT \"PRIMARY\", \"FROM\", \"SELECT\", VECTOR_DISTANCE(\"WHERE\", TO_VECTOR(:1, *, FLOAT32), COSINE) AS distance FROM \"SCHEMA\".\"TABLE\" ORDER BY distance ASC, \"PRIMARY\" ASC FETCH FIRST :2 ROWS ONLY"
 				selectedSQL       = "SELECT \"PRIMARY\", \"FROM\", \"SELECT\", VECTOR_DISTANCE(\"WHERE\", TO_VECTOR(:1, *, FLOAT32), COSINE) AS distance FROM \"SCHEMA\".\"TABLE\" WHERE \"PRIMARY\" IN (:2) ORDER BY distance ASC, \"PRIMARY\" ASC FETCH FIRST :3 ROWS ONLY"
-				budgetSQL         = "SELECT CASE WHEN COUNT(*)<=:1 AND 2*COALESCE(SUM(n),0)<=:2 THEN 1 ELSE 0 END FROM (SELECT UTL_RAW.LENGTH(\"PRIMARY\")+COALESCE(DBMS_LOB.GETLENGTH(\"SELECT\"),0) n FROM \"SCHEMA\".\"TABLE\" FETCH FIRST :3 ROWS ONLY)"
+				budgetSQL         = "SELECT CASE WHEN COUNT(*)<=:1 AND COALESCE(SUM(n),0)<=:2 THEN 1 ELSE 0 END FROM (SELECT UTL_RAW.LENGTH(\"PRIMARY\")+COALESCE(DBMS_LOB.GETLENGTH(\"SELECT\"),0) n FROM \"SCHEMA\".\"TABLE\" FETCH FIRST :3 ROWS ONLY)"
 				pageSQL           = "SELECT \"PRIMARY\", \"SELECT\" FROM \"SCHEMA\".\"TABLE\" ORDER BY \"PRIMARY\" ASC FETCH FIRST :1 ROWS ONLY"
 				deleteSQL         = "DELETE FROM \"SCHEMA\".\"TABLE\" WHERE \"PRIMARY\" IN (:1)"
 				deleteMatchingSQL = "DELETE FROM \"SCHEMA\".\"TABLE\" WHERE \"PRIMARY\" IN (:1)"
@@ -178,7 +178,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 			if _, err := store.QueryByScan(t.Context(), query, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}
-			i.assertStatements("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", budgetSQL, pageSQL, pageSQL, selectedSQL)
+			i.assertStatements("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", budgetSQL, pageSQL, selectedSQL)
 			if err := store.DeleteMatching(t.Context(), query.Options.Filter, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}
