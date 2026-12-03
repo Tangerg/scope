@@ -63,7 +63,7 @@ type Source interface {
 
 func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 	if lo.IsNil(source) {
-		return nil, ErrNilSource
+		return nil, skillsrc.ErrNilSource
 	}
 	if config.MaxOutputBytes < 0 {
 		return nil, fmt.Errorf("%w: maximum output bytes must not be negative", skillsrc.ErrInvalidLimit)

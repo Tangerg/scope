@@ -85,7 +85,7 @@ func toolsForSource(t *testing.T, source Source, config Config) map[string]toolc
 func TestNewToolsRejectsNilSource(t *testing.T) {
 	var typedNil *panicSource
 	for _, source := range []Source{nil, typedNil} {
-		if _, err := NewTools(source, Config{}); !errors.Is(err, ErrNilSource) {
+		if _, err := NewTools(source, Config{}); !errors.Is(err, skillsrc.ErrNilSource) {
 			t.Errorf("err = %v, want ErrNilSource", err)
 		}
 	}
