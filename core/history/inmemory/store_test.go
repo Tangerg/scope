@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -129,6 +131,41 @@ func TestStoreCancellationBetweenAdmissionAndAccess(t *testing.T) {
 				t.Fatalf("cancellation changed history: %v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestReadDuringAppendReturnsDetachedBatchPrefixes(t *testing.T) {
+	var store inmemory.Store
+	var batches []history.Batch
+	for i := range 24 {
+		label := strconv.Itoa(i)
+		part := chat.NewTextPart(label)
+		batches = append(batches, testBatch(t, "room", history.AppendID(label), chat.NewUserMessage(part), chat.NewAssistantMessage(part)))
+	}
+	if _, err := store.Append(t.Context(), batches[0]); err != nil {
+		t.Fatal(err)
+	}
+	var group sync.WaitGroup
+	group.Go(func() {
+		for _, batch := range batches[1:] {
+			if _, err := store.Append(t.Context(), batch); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	defer group.Wait()
+	for range len(batches) {
+		messages, err := store.Read(t.Context(), "room")
+		if err != nil || len(messages) < 2 || len(messages)%2 != 0 {
+			t.Fatalf("incomplete batch prefix: %d messages, %v", len(messages), err)
+		}
+		for i, message := range messages {
+			if message.Text() != strconv.Itoa(i/2) {
+				t.Fatalf("message %d = %q", i, message.Text())
+			}
+			message.Parts[0].Text = "edited snapshot"
+		}
 	}
 }
 

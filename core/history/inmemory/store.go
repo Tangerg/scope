@@ -18,7 +18,7 @@ var (
 // Its zero value is usable. All records are lost when the process exits.
 type Store struct {
 	mu            sync.RWMutex
-	conversations map[history.ConversationID]*conversation
+	conversations map[history.ConversationID]conversation
 }
 
 type conversation struct {
@@ -40,25 +40,25 @@ func (s *Store) Append(ctx context.Context, batch history.Batch) (history.Receip
 		return history.Receipt{}, err
 	}
 	if s.conversations == nil {
-		s.conversations = make(map[history.ConversationID]*conversation)
+		s.conversations = make(map[history.ConversationID]conversation)
 	}
 	id := batch.ConversationID()
 	stored := s.conversations[id]
-	if stored == nil {
-		stored = &conversation{appends: make(map[history.AppendID]string)}
-		s.conversations[id] = stored
-	}
 	if stored.closed {
 		return history.Receipt{}, history.ErrConversationClosed
 	}
-	digest, found := stored.appends[batch.ID()]
-	if found && digest != batch.Digest() {
-		return history.Receipt{}, history.ErrAppendConflict
+	if digest, found := stored.appends[batch.ID()]; found {
+		if digest != batch.Digest() {
+			return history.Receipt{}, history.ErrAppendConflict
+		}
+		return batch.Receipt(), nil
 	}
-	if !found {
-		stored.messages = append(stored.messages, batch.Messages()...)
-		stored.appends[batch.ID()] = batch.Digest()
+	if stored.appends == nil {
+		stored.appends = make(map[history.AppendID]string)
 	}
+	stored.messages = append(stored.messages, batch.Messages()...)
+	stored.appends[batch.ID()] = batch.Digest()
+	s.conversations[id] = stored
 	return batch.Receipt(), nil
 }
 
@@ -70,17 +70,16 @@ func (s *Store) Read(ctx context.Context, conversationID history.ConversationID)
 		return nil, err
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	// Appends write past this prefix and Clear replaces the record. Its
+	// elements stay immutable while we clone them for the caller.
+	stored := s.conversations[conversationID].messages
+	s.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	stored := s.conversations[conversationID]
-	if stored == nil || stored.closed {
-		return []chat.Message{}, nil
-	}
-	messages := make([]chat.Message, len(stored.messages))
-	for index := range stored.messages {
-		messages[index] = stored.messages[index].Clone()
+	messages := make([]chat.Message, len(stored))
+	for index := range stored {
+		messages[index] = stored[index].Clone()
 	}
 	return messages, nil
 }
@@ -98,16 +97,9 @@ func (s *Store) Clear(ctx context.Context, conversationID history.ConversationID
 		return err
 	}
 	if s.conversations == nil {
-		s.conversations = make(map[history.ConversationID]*conversation)
+		s.conversations = make(map[history.ConversationID]conversation)
 	}
-	stored := s.conversations[conversationID]
-	if stored == nil {
-		stored = &conversation{}
-		s.conversations[conversationID] = stored
-	}
-	stored.messages = nil
-	stored.appends = nil
-	stored.closed = true
+	s.conversations[conversationID] = conversation{closed: true}
 	return nil
 }
 
@@ -116,8 +108,8 @@ func (s *Store) Conversations(ctx context.Context) ([]history.ConversationID, er
 		return nil, err
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
+		s.mu.RUnlock()
 		return nil, err
 	}
 	ids := make([]history.ConversationID, 0, len(s.conversations))
@@ -126,6 +118,7 @@ func (s *Store) Conversations(ctx context.Context) ([]history.ConversationID, er
 			ids = append(ids, id)
 		}
 	}
+	s.mu.RUnlock()
 	slices.Sort(ids)
 	return ids, nil
 }
