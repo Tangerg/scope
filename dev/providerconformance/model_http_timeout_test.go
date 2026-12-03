@@ -22,7 +22,7 @@ func TestProtocolHTTPDefaultsPreserveHeaderDeadline(t *testing.T) {
 		call func(context.Context, *http.Client) error
 	}{
 		{name: "openai", call: func(ctx context.Context, client *http.Client) error {
-			model, err := openai.NewChatCompletions(ctx, openai.ChatModelConfig{APIKey: "test-key", BaseURL: "http://scope.test", HTTPClient: client})
+			model, err := openai.NewChatCompletions(ctx, openai.ChatModelConfig{APIKey: "test-key", BaseURL: "https://scope.test", HTTPClient: client})
 			if err != nil {
 				return err
 			}
@@ -30,7 +30,7 @@ func TestProtocolHTTPDefaultsPreserveHeaderDeadline(t *testing.T) {
 			return err
 		}},
 		{name: "anthropic", call: func(ctx context.Context, client *http.Client) error {
-			model, err := anthropic.NewMessages(ctx, anthropic.MessagesConfig{APIKey: "test-key", BaseURL: "http://scope.test", HTTPClient: client})
+			model, err := anthropic.NewMessages(ctx, anthropic.MessagesConfig{APIKey: "test-key", BaseURL: "https://scope.test", HTTPClient: client})
 			if err != nil {
 				return err
 			}
@@ -52,7 +52,8 @@ func TestProtocolHTTPDefaultsPreserveHeaderDeadline(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 					defer cancel()
-					transport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+					// The in-memory exchange starts after connection setup; only header and body timing matter.
+					transport := &http.Transport{DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
 						client, server := net.Pipe()
 						go serveModelListResponse(ctx, t, server, scenario.delayBody)
 						return client, nil

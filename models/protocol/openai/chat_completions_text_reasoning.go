@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/packages/respjson"
+	openaisdk "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/packages/respjson"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"

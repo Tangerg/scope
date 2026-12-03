@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/shared/constant"
+	openaisdk "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/shared/constant"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
@@ -111,7 +111,7 @@ func (o *openAIStreamState) complete(delta *corechat.ResponseDelta) (*corechat.R
 	if delta == nil || o.stopReason == "" {
 		return nil, fmt.Errorf("openai: stream: %w: missing terminal response", corechat.ErrInvalidResponse)
 	}
-	if o.stopReason == string(constant.ValueOf[constant.ToolCalls]()) && len(o.tools) == 0 {
+	if o.stopReason == finishReasonToolCalls && len(o.tools) == 0 {
 		return nil, fmt.Errorf("%w: openai: tool_calls finish reason without a tool call", corechat.ErrInvalidResponse)
 	}
 	// A Core tool-call delta cannot carry arguments without an id and a name,

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	openaisdk "github.com/openai/openai-go/v4"
+
 	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/protocol/openai"
@@ -148,6 +150,9 @@ func TestListModelsPreservesHTTPFailuresWithoutRetry(t *testing.T) {
 			failure, ok := errors.AsType[*httpclient.ResponseError](err)
 			if !ok || failure.HTTPStatus() != status || failure.HTTPHeader().Get("Retry-After") != "60" || ids != nil {
 				t.Fatalf("HTTP failure: IDs = %v, error = %v", ids, err)
+			}
+			if provider, ok := errors.AsType[*openaisdk.Error](err); !ok || provider.Message != "unavailable" {
+				t.Fatalf("provider error = %v", err)
 			}
 			if calls.Load() != 1 {
 				t.Fatalf("HTTP calls = %d; want 1", calls.Load())

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v3"
+	openaisdk "github.com/openai/openai-go/v4"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"

@@ -4,7 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4/responses"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 )

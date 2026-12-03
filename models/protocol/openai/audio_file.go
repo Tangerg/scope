@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	openaisdk "github.com/openai/openai-go/v3"
+	openaisdk "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/media"
 )

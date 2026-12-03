@@ -5,7 +5,9 @@
 // the SDK production endpoint, and the process environment is never read.
 // Construction validates and freezes that effective URL. Official SDK service
 // constructors apply the binding's explicit credentials, endpoint, headers, and
-// HTTP client without inheriting SDK environment settings.
+// HTTP client without inheriting SDK environment settings. Authenticated remote
+// endpoints require HTTPS. An explicit loopback HTTP endpoint uses the SDK's
+// direct local transport. Use HTTPS when supplying a custom transport.
 //
 // Chat Completions accepts typed tools with identifiable calls. Deprecated
 // functions cannot be replayed as modern tool results. Native credential,

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -192,6 +193,7 @@ func TestGenerationRetainsCompleteSDKProjection(t *testing.T) {
 		{"vertex-cached-content", genai.BackendVertexAI, `{"cachedContent":"locations/europe-west4/cachedContents/audit"}`, `"cachedContent":"projects/test/locations/europe-west4/cachedContents/audit"`},
 		{"gemini-store", genai.BackendGeminiAPI, `{"store":false}`, `"store":false`},
 		{"vertex-output-config", genai.BackendVertexAI, `{"generationOutputConfig":{"outputUriPrefix":"gs://audit/prefix/"}}`, `"outputConfig":{"outputUriPrefix":"gs://audit/prefix/"}`},
+		{"toolConfig-serverInvocations", genai.BackendVertexAI, `{"toolConfig":{"includeServerSideToolInvocations":false}}`, `"includeServerSideToolInvocations":false`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, modality := range []string{"chat", "speech", "streaming_speech", "transcription"} {
@@ -199,6 +201,34 @@ func TestGenerationRetainsCompleteSDKProjection(t *testing.T) {
 					wire, err := invokeGenerationModel(t, test.backend, modality, test.raw)
 					if err == nil || len(wire) != 1 || !bytes.Contains(wire[0], []byte(test.want)) {
 						t.Fatalf("wire=%q error=%v; want %s", wire, err, test.want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestVertexSystemInstructionUsesTheModalityOwner(t *testing.T) {
+	for _, tc := range []struct{ name, raw, want string }{
+		{"system-toolCall", `{"systemInstruction":{"parts":[{"toolCall":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}}]}}`, `"toolCall":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}`},
+		{"system-toolResponse", `{"systemInstruction":{"parts":[{"toolResponse":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}}]}}`, `"toolResponse":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}`},
+		{"system-functionResponse-willContinue", `{"systemInstruction":{"parts":[{"functionResponse":{"name":"f","response":{"output":"audit"},"willContinue":false}}]}}`, `"willContinue":false`},
+		{"system-functionResponse-mediaProcessing", `{"systemInstruction":{"parts":[{"functionResponse":{"name":"f","response":{"output":"audit"},"parts":[{"fileData":{"fileUri":"gs://audit/x.mp4","mimeType":"video/mp4"},"mediaProcessing":"STATIC"}]}}]}}`, `"mediaProcessing":"STATIC"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire, _ := invokeGenerationSDK(t, genai.BackendVertexAI, tc.raw)
+			if len(wire) != 1 || !bytes.Contains(wire[0], []byte(tc.want)) {
+				t.Fatalf("SDK projection = %q, want %s", wire, tc.want)
+			}
+			wire, err := invokeGenerationModel(t, genai.BackendVertexAI, "chat", tc.raw)
+			if len(wire) != 0 || !errors.Is(err, metadata.ErrCoreOwnedField) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
+				t.Fatalf("chat accepted a system instruction outside messages: wire=%q error=%v", wire, err)
+			}
+			for _, modality := range []string{"speech", "streaming_speech", "transcription"} {
+				t.Run(modality, func(t *testing.T) {
+					wire, err := invokeGenerationModel(t, genai.BackendVertexAI, modality, tc.raw)
+					if err == nil || len(wire) != 1 || !bytes.Contains(wire[0], []byte(tc.want)) {
+						t.Fatalf("wire=%q error=%v; want %s", wire, err, tc.want)
 					}
 				})
 			}
@@ -232,12 +262,7 @@ func TestGenerationRejectsSDKUnsupportedFieldsBeforeHTTP(t *testing.T) {
 		{"tool-fileSearch", genai.BackendVertexAI, `{"tools":[{"fileSearch":{}}]}`},
 		{"tool-mcpServers-name", genai.BackendVertexAI, `{"tools":[{"mcpServers":[{"name":"audit"}]}]}`},
 		{"tool-mcpServers-transport", genai.BackendVertexAI, `{"tools":[{"mcpServers":[{"streamableHttpTransport":{"url":"https://tool.example.test"}}]}]}`},
-		{"toolConfig-serverInvocations", genai.BackendVertexAI, `{"toolConfig":{"includeServerSideToolInvocations":false}}`},
-		{"system-toolCall", genai.BackendVertexAI, `{"systemInstruction":{"parts":[{"toolCall":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}}]}}`},
-		{"system-toolResponse", genai.BackendVertexAI, `{"systemInstruction":{"parts":[{"toolResponse":{"id":"t","toolType":"GOOGLE_SEARCH_WEB"}}]}}`},
 		{"system-partMetadata", genai.BackendVertexAI, `{"systemInstruction":{"parts":[{"text":"audit","partMetadata":{"a":"b"}}]}}`},
-		{"system-functionResponse-willContinue", genai.BackendVertexAI, `{"systemInstruction":{"parts":[{"functionResponse":{"name":"f","response":{"output":"audit"},"willContinue":false}}]}}`},
-		{"system-functionResponse-mediaProcessing", genai.BackendVertexAI, `{"systemInstruction":{"parts":[{"functionResponse":{"name":"f","response":{"output":"audit"},"parts":[{"fileData":{"fileUri":"gs://audit/x.mp4","mimeType":"video/mp4"},"mediaProcessing":"STATIC"}]}}]}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire, sdkErr := invokeGenerationSDK(t, tc.backend, tc.raw)

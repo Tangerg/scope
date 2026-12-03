@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	openaisdk "github.com/openai/openai-go/v3"
+	openaisdk "github.com/openai/openai-go/v4"
 	"github.com/samber/lo"
 
 	corechat "github.com/Tangerg/scope/core/chat"

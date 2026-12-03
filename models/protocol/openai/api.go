@@ -7,16 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/core/metadata"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/ssestream"
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/ssestream"
+	"github.com/openai/openai-go/v4/responses"
 )
 
 const (
@@ -67,30 +68,19 @@ func validateBinding(provider string, config apiConfig) error {
 // admit is the one validation of the binding settings. Construction applies it
 // to build the SDK options from its results, so Validate and construction can
 // never disagree.
-func (a apiConfig) admit() (string, http.Header, error) {
+func (a apiConfig) admit() (*url.URL, http.Header, error) {
 	if a.APIKey == "" {
-		return "", nil, errors.New("openai: APIKey is required")
+		return nil, nil, errors.New("openai: APIKey is required")
 	}
 	if a.MaxRetries != nil && *a.MaxRetries < 0 {
-		return "", nil, errors.New("openai: MaxRetries must not be negative")
+		return nil, nil, errors.New("openai: MaxRetries must not be negative")
 	}
-	baseURL, err := a.endpoint()
+	endpoint, err := httpclient.ParseBaseURL(cmp.Or(a.BaseURL, defaultAPIBaseURL))
 	if err != nil {
-		return "", nil, err
+		return nil, nil, fmt.Errorf("openai: BaseURL: %w", err)
 	}
 	headers, err := a.headers()
-	if err != nil {
-		return "", nil, err
-	}
-	return baseURL, headers, nil
-}
-
-func (a apiConfig) endpoint() (string, error) {
-	baseURL := cmp.Or(a.BaseURL, defaultAPIBaseURL)
-	if _, err := httpclient.ParseBaseURL(baseURL); err != nil {
-		return "", fmt.Errorf("openai: BaseURL: %w", err)
-	}
-	return baseURL, nil
+	return endpoint, headers, err
 }
 
 func (a apiConfig) headers() (http.Header, error) {
@@ -110,16 +100,21 @@ func (a apiConfig) headers() (http.Header, error) {
 }
 
 func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, error) {
-	baseURL, headers, err := a.admit()
+	endpoint, headers, err := a.admit()
 	if err != nil {
 		return nil, err
 	}
+	baseURL := endpoint.String()
 	client, err := httpclient.New(ctx, httpclient.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
 	if err != nil {
 		return nil, err
 	}
 	options := []option.RequestOption{option.WithAPIKey(a.APIKey)}
 	options = append(options, option.WithBaseURL(baseURL), option.WithHTTPClient(client))
+	if endpoint.Scheme == "http" {
+		// The SDK admits only a direct loopback connection for an explicit HTTP endpoint.
+		options = append(options, option.WithUnsafeAllowHTTP())
+	}
 	if a.MaxRetries != nil {
 		options = append(options, option.WithMaxRetries(*a.MaxRetries))
 	}

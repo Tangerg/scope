@@ -4,8 +4,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 
-	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/shared/constant"
+	openaisdk "github.com/openai/openai-go/v4"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 )
@@ -21,6 +20,7 @@ const (
 	finishReasonStop          = "stop"
 	finishReasonLength        = "length"
 	finishReasonContentFilter = "content_filter"
+	finishReasonToolCalls     = "tool_calls"
 )
 
 func audioMIME(format string) string {
@@ -50,7 +50,7 @@ func normalizeFinishReason(reason string) corechat.FinishReason {
 		return corechat.FinishReasonStop
 	case finishReasonLength:
 		return corechat.FinishReasonLength
-	case string(constant.ValueOf[constant.ToolCalls]()):
+	case finishReasonToolCalls:
 		return corechat.FinishReasonToolCalls
 	case finishReasonContentFilter:
 		return corechat.FinishReasonContentFilter

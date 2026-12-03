@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v3"
-
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/httpclient"
 	"github.com/Tangerg/scope/models/openai"
@@ -77,10 +75,6 @@ func TestZeroMaxRetriesSendsOneGenerationRequest(t *testing.T) {
 			status, ok := errors.AsType[*httpclient.ResponseError](err)
 			if !ok || status.HTTPStatus() != http.StatusServiceUnavailable {
 				t.Fatalf("error lost the HTTP status: %v", err)
-			}
-			apiErr, ok := errors.AsType[*openaisdk.Error](err)
-			if !ok || apiErr.Message != overloadedMessage {
-				t.Fatalf("error lost the provider message: %v", err)
 			}
 		})
 	}

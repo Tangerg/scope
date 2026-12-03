@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v3"
+	openaisdk "github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/modeltest"

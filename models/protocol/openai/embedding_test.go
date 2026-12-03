@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v3"
-
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/models/protocol/openai"
@@ -35,22 +33,17 @@ func newEmbeddingModel(t *testing.T, baseURL, modelID string) *openai.EmbeddingM
 }
 
 func TestEmbeddingModel_Call_Mock(t *testing.T) {
-	resp := openaisdk.CreateEmbeddingResponse{
-		Object: "list",
-		Model:  "text-embedding-3-small",
-		Data: []openaisdk.Embedding{
-			{Object: "embedding", Index: 0, Embedding: []float64{0.1, 0.2, 0.3}},
-			{Object: "embedding", Index: 1, Embedding: []float64{0.4, 0.5, 0.6}},
-		},
-		Usage: openaisdk.CreateEmbeddingResponseUsage{
-			PromptTokens: 8,
-			TotalTokens:  8,
-		},
-	}
-	body, _ := jsonv2.Marshal(resp)
+	const body = `{
+		"object":"list", "model":"text-embedding-3-small",
+		"data":[
+			{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]},
+			{"object":"embedding","index":1,"embedding":[0.4,0.5,0.6]}
+		],
+		"usage":{"prompt_tokens":8,"total_tokens":8}
+	}`
 
 	var seenURL string
-	srv := modeltest.JSONServer(http.StatusOK, string(body), func(r *http.Request) {
+	srv := modeltest.JSONServer(http.StatusOK, body, func(r *http.Request) {
 		seenURL = r.URL.Path
 	})
 	t.Cleanup(srv.Close)

@@ -3,7 +3,7 @@ package openai
 import (
 	"strconv"
 
-	"github.com/openai/openai-go/v3/packages/respjson"
+	"github.com/openai/openai-go/v4/packages/respjson"
 )
 
 // The SDK's permissive decoder may coerce quoted or fractional numbers. An

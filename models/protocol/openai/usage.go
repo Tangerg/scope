@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strconv"
 
-	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/packages/respjson"
-	"github.com/openai/openai-go/v3/responses"
+	openaisdk "github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/packages/respjson"
+	"github.com/openai/openai-go/v4/responses"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 )
