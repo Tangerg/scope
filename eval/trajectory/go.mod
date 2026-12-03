@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/eval/trajectory
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/agent v0.66.1-0.20261203181500-1e1f614bd7bc
+	github.com/Tangerg/scope/agent v0.66.1-0.20261203192755-8325dd937dd4
 	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
 	github.com/Tangerg/scope/eval v0.66.1-0.20261203171325-a03ea7374254
 	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414
