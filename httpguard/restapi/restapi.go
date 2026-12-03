@@ -22,6 +22,7 @@ const mediaTypeJSON = "application/json"
 
 var errEmptyBody = errors.New("restapi: response body is empty")
 
+// Config describes the REST API a client from New addresses.
 type Config struct {
 	// HTTPClient is copied before the origin restriction is applied; the
 	// caller keeps ownership of its transport.
