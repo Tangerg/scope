@@ -103,6 +103,29 @@ func TestWindowReaderRejectsSplitNewestTurn(t *testing.T) {
 	}
 }
 
+func TestWindowReaderKeepsLeadingHistoryAsOneTurn(t *testing.T) {
+	store := new(inmemory.Store)
+	assistant := chat.NewAssistantMessage(chat.NewTextPart("answer"))
+	user := chat.NewUserMessage(chat.NewTextPart("question"))
+	window, err := history.NewWindowReader(store, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = appendMessages(t, store, "c", assistant, assistant, assistant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = window.Read(t.Context(), "c"); !errors.Is(err, history.ErrWindowTooSmall) {
+		t.Fatalf("three leading assistant messages in a two-message window: %v", err)
+	}
+	if _, err = appendMessages(t, store, "c", user); err != nil {
+		t.Fatal(err)
+	}
+	got, err := window.Read(t.Context(), "c")
+	if err != nil || len(got) != 1 || got[0].Text() != user.Text() {
+		t.Fatalf("window cutting into the leading turn = %v, %v", got, err)
+	}
+}
+
 func TestWindowReaderPreservesStandaloneNewestUserTurn(t *testing.T) {
 	base := new(inmemory.Store)
 	messages := []chat.Message{

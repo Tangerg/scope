@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -42,52 +43,23 @@ func (w WindowReader) Read(ctx context.Context, conversationID ConversationID) (
 	if err != nil {
 		return nil, err
 	}
-	return newConversationTurns(messages).suffix(w.limit)
-}
+	if len(messages) <= w.limit {
+		return messages, nil
+	}
 
-type conversationTurn []chat.Message
-
-type conversationTurns []conversationTurn
-
-func newConversationTurns(messages []chat.Message) conversationTurns {
-	var turns conversationTurns
-	for _, message := range messages {
-		if len(turns) == 0 || message.Role == chat.RoleUser {
-			turns = append(turns, conversationTurn{})
+	cut := len(messages) - w.limit
+	for i := cut; i < len(messages); i++ {
+		if messages[i].Role == chat.RoleUser {
+			// Release the discarded prefix of the reader's detached snapshot.
+			return slices.Clone(messages[i:]), nil
 		}
-		turns[len(turns)-1] = append(turns[len(turns)-1], message)
-	}
-	return turns
-}
-
-func (c conversationTurns) suffix(limit int) ([]chat.Message, error) {
-	if len(c) == 0 {
-		return []chat.Message{}, nil
-	}
-	newestTurnSize := len(c[len(c)-1])
-	if newestTurnSize > limit {
-		return nil, fmt.Errorf(
-			"%w: newest turn has %d messages, available limit is %d",
-			ErrWindowTooSmall,
-			newestTurnSize,
-			limit,
-		)
 	}
 
-	start := len(c) - 1
-	messageCount := newestTurnSize
-	for start > 0 {
-		previousSize := len(c[start-1])
-		if previousSize > limit-messageCount {
-			break
-		}
+	// The newest turn starts before the window. A leading assistant or tool
+	// sequence is one turn when no user message precedes it.
+	start := cut - 1
+	for start > 0 && messages[start].Role != chat.RoleUser {
 		start--
-		messageCount += previousSize
 	}
-
-	messages := make([]chat.Message, 0, messageCount)
-	for _, turn := range c[start:] {
-		messages = append(messages, turn...)
-	}
-	return messages, nil
+	return nil, fmt.Errorf("%w: newest turn has %d messages, available limit is %d", ErrWindowTooSmall, len(messages)-start, w.limit)
 }
