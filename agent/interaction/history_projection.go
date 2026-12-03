@@ -134,11 +134,9 @@ type historyProjector struct {
 	projection interactionProjection
 	// members marks the processes that run this Program; others are skipped.
 	members map[run.ProcessID]bool
-	intents map[run.EffectID]run.EffectIntent
 	// decoded is the previous read's cache; dispatches holds only this history's facts.
 	decoded    map[run.EffectID]decodedDispatch
 	dispatches map[run.EffectID]decodedDispatch
-	models     map[run.EffectID]uint64
 	rounds     map[run.ProcessID]*RoundResults
 	calls      map[run.EffectID]*projectedCall
 	delegates  map[run.ProcessID]*projectedCall
@@ -149,10 +147,8 @@ func newHistoryProjector(program run.ProgramRef, definition *definition, decoded
 		program:    program,
 		definition: definition,
 		members:    make(map[run.ProcessID]bool),
-		intents:    make(map[run.EffectID]run.EffectIntent),
 		decoded:    decoded,
 		dispatches: make(map[run.EffectID]decodedDispatch, len(decoded)),
-		models:     make(map[run.EffectID]uint64),
 		rounds:     make(map[run.ProcessID]*RoundResults),
 		calls:      make(map[run.EffectID]*projectedCall),
 		delegates:  make(map[run.ProcessID]*projectedCall),
@@ -184,15 +180,10 @@ func (h *historyProjector) intended(intent run.EffectIntent) error {
 	if !h.members[intent.ID.Process] {
 		return nil
 	}
-	h.intents[intent.ID] = intent
-	switch intent.Effect.Target() {
-	case run.EffectTargetDispatcher:
+	if intent.Effect.Target() == run.EffectTargetDispatcher {
 		return h.intendedDispatch(intent)
-	case run.EffectTargetFramework:
-		return h.intendedDelegate(intent)
-	default:
-		return nil
 	}
+	return h.intendedDelegate(intent)
 }
 
 func (h *historyProjector) intendedDispatch(intent run.EffectIntent) error {
@@ -205,15 +196,10 @@ func (h *historyProjector) intendedDispatch(intent run.EffectIntent) error {
 		}
 	}
 	h.dispatches[intent.ID] = dispatch
-	switch dispatch.operation {
-	case operationModelCall:
-		h.models[intent.ID] = dispatch.modelCallSequence
-		return nil
-	case operationToolCall:
+	if dispatch.operation == operationToolCall {
 		return h.intendedToolCall(intent.ID, dispatch.toolCall)
-	default:
-		return nil
 	}
+	return nil
 }
 
 func (h *historyProjector) intendedToolCall(effect run.EffectID, request toolDispatchRequest) error {
@@ -266,21 +252,20 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	if !h.members[settled.ID.Process] || settled.Failure != nil {
 		return nil
 	}
-	intent, found := h.intents[settled.ID]
+	dispatch, found := h.dispatches[settled.ID]
 	if !found {
-		return ErrInvalidResult
+		// The validated Log pairs each settlement with an earlier intent.
+		// Every admitted framework intent already claimed its delegate call.
+		return h.settledDelegateStart(settled, h.calls[settled.ID])
 	}
-	if sequence, modelCall := h.models[settled.ID]; modelCall {
-		return h.settledModel(settled, sequence)
-	}
-	call, found := h.calls[settled.ID]
-	if !found {
+	switch dispatch.operation {
+	case operationModelCall:
+		return h.settledModel(settled, dispatch.modelCallSequence)
+	case operationToolCall:
+		return h.settledToolCall(settled, h.calls[settled.ID])
+	default:
 		return nil
 	}
-	if intent.Effect.Target() == run.EffectTargetFramework {
-		return h.settledDelegateStart(settled, call)
-	}
-	return h.settledToolCall(settled, call)
 }
 
 func (h *historyProjector) settledModel(settled run.EffectSettled, sequence uint64) error {
