@@ -124,8 +124,7 @@ func narrowsProtocolCapabilities(t *testing.T, path string, file *ast.File, type
 		}
 		directory := filepath.Join(modelsRoot(t), strings.TrimPrefix(importPath, modelsImportPrefix))
 		available := exportedReceiverMethods(parseImmediateProductionFiles(t, directory), selector.Sel.Name)
-		// Receiver locality is separately enforced; this file owns every method.
-		exposed := exportedReceiverMethods([]*ast.File{file}, typeName)
+		exposed := exportedReceiverMethods(parseImmediateProductionFiles(t, filepath.Join(modelsRoot(t), filepath.Dir(path))), typeName)
 		if len(exposed) == 0 || len(exposed) >= len(available) {
 			return false
 		}
