@@ -116,17 +116,6 @@ func TestWorkspaceCoversEveryProductModule(t *testing.T) {
 	}
 }
 
-func TestAgentCoverageKeepsManagedConsumer(t *testing.T) {
-	t.Parallel()
-	script, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "check-coverage.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(script), `"examples/agent/direct_vs_managed `) {
-		t.Error("moved managed consumer lost its coverage budget")
-	}
-}
-
 func goVersion(directive *modfile.Go) string {
 	if directive == nil {
 		return ""

@@ -14,6 +14,11 @@
 // Run MODULE=examples scripts/check.sh isolate from the repository root for
 // module hygiene and every consumer's behavior against those dependencies.
 //
+// Commands agent/autonomous, agent/workflow, agent/workflow_patterns,
+// agent/evaluator_optimizer, agent/orchestrator_workers and agent/composition
+// demonstrate Interaction, Workflow, Planning and cross-Strategy composition
+// with deterministic local models; each package comment names its pattern.
+//
 // Command rag/citations takes a named source through ETL, indexes its stable
 // chunks and queries two in-memory indexes with one encoding. The prepared
 // model request excludes an oversized passage. Its surviving marker resolves

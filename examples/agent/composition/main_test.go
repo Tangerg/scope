@@ -6,11 +6,31 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	agentrun "github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 )
+
+const testBuild = "example-test"
+
+// newTestRuntime returns a memory-backed Runtime that closes when the test ends.
+func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
+	t.Helper()
+	if config.Store == nil {
+		config.Store = agentrun.NewMemoryStore()
+	}
+	config.Build = testBuild
+	runtime, err := agentrun.New(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	return runtime
+}
 
 func compositionValue[T any](value T, err error) T {
 	if err != nil {
@@ -47,7 +67,7 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 }
 
 func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testing.T) {
-	program := compositionValue(newUppercaseProgram(conformancetest.Compiler(t)))
+	program := compositionValue(newUppercaseProgram(newTestRuntime(t, agentrun.Config{}).Compiler()))
 	input := compositionValue(agentrun.EncodePayload(textInput{Text: "once"}))
 	execution := compositionValue(program.Definition().Start(input))
 	before := compositionValue(execution.Snapshot())
@@ -70,7 +90,7 @@ func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testin
 }
 
 func TestDefinitionsRejectInvalidBindingsAndBoundaryValues(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	compiler := newTestRuntime(t, agentrun.Config{}).Compiler()
 	model := compositionValue(newModelProgram(compiler))
 	local := compositionValue(newUppercaseProgram(compiler))
 	if _, err := newCompositionProgram(compiler, agentrun.Program[textInput, textOutput]{}, model); !errors.Is(err, agentrun.ErrInvalidProgram) {
@@ -95,7 +115,7 @@ func TestDefinitionsRejectInvalidBindingsAndBoundaryValues(t *testing.T) {
 }
 
 func TestCompositionRejectsUnaddressedInputAtAdmission(t *testing.T) {
-	runtime := conformancetest.Runtime(t, agentrun.Config{})
+	runtime := newTestRuntime(t, agentrun.Config{})
 	local := compositionValue(newUppercaseProgram(runtime.Compiler()))
 	model := compositionValue(newModelProgram(runtime.Compiler()))
 	program := compositionValue(newCompositionProgram(runtime.Compiler(), local, model))

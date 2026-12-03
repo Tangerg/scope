@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	agentrun "github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -53,7 +52,7 @@ func awaitUnknown(t *testing.T, handle *agentrun.Handle[compositionOutput]) agen
 
 func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	store := agentrun.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, agentrun.Config{Store: store, CheckpointInterval: 1})
+	runtime := newTestRuntime(t, agentrun.Config{Store: store, CheckpointInterval: 1})
 	var calls atomic.Int32
 	program, model := unknownComposition(t, runtime, &calls)
 	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "recover"}}))
@@ -64,7 +63,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	if err := runtime.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	recoveredRuntime := conformancetest.Runtime(t, agentrun.Config{Store: store})
+	recoveredRuntime := newTestRuntime(t, agentrun.Config{Store: store})
 	recovered := compositionValue(recoveredRuntime.Recover(t.Context(), program, handle.ID()))
 	restored := awaitUnknown(t, recovered)
 	if restored.Request.ID() != pending.Request.ID() || !bytes.Equal(restored.Request.Effect().Payload().JSON(), pending.Request.Effect().Payload().JSON()) || restored.Request.ProgramRef() != pending.Request.ProgramRef() {
@@ -88,7 +87,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 
 func TestCanceledCompositionExitsWithItsUnknownDescendantRecorded(t *testing.T) {
 	store := agentrun.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, agentrun.Config{Store: store})
+	runtime := newTestRuntime(t, agentrun.Config{Store: store})
 	var calls atomic.Int32
 	program, _ := unknownComposition(t, runtime, &calls)
 	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "cancel"}}))

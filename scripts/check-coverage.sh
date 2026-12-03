@@ -100,18 +100,12 @@ module_budget=(
   "vectorstores/weaviate 41.6"
 )
 
-# The existing Core and Agent package ratchets remain exhaustive; the managed
-# consumer keeps its budget after moving into the examples module.
+# Core and Agent package ratchets are exhaustive; example commands keep their
+# own ratchets inside the examples module.
 package_inventory_modules=(core agent)
 package_budget=(
   "agent/run 86.8"
   "agent/run/runtest 81.2"
-  "agent/examples/autonomous 70.2"
-  "agent/examples/composition 77.8"
-  "agent/examples/evaluator_optimizer 75.7"
-  "agent/examples/orchestrator_workers 70.2"
-  "agent/examples/workflow 70.3"
-  "agent/examples/workflow_patterns 72.2"
   "agent/internal/conformancetest 81.6"
   "agent/internal/enum 100.0"
   "agent/internal/jsonwire 100.0"
@@ -168,7 +162,13 @@ package_budget=(
   "core/vectorstore/filter/keyword 84.2"
   "core/vectorstore/inmemory 89.4"
   "core/vectorstore/storetest 62.8"
+  "examples/agent/autonomous 70.2"
+  "examples/agent/composition 77.8"
   "examples/agent/direct_vs_managed 69.1"
+  "examples/agent/evaluator_optimizer 75.7"
+  "examples/agent/orchestrator_workers 70.2"
+  "examples/agent/workflow 70.3"
+  "examples/agent/workflow_patterns 72.2"
 )
 
 configured_modules=$(printf '%s\n' "${module_budget[@]}" | awk '{print $1}' | sort)

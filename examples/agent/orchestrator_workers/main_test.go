@@ -11,13 +11,33 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
 	agentrun "github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 )
+
+const testBuild = "example-test"
+
+// newTestRuntime returns a memory-backed Runtime that closes when the test ends.
+func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
+	t.Helper()
+	if config.Store == nil {
+		config.Store = agentrun.NewMemoryStore()
+	}
+	config.Build = testBuild
+	runtime, err := agentrun.New(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	return runtime
+}
 
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
@@ -35,7 +55,7 @@ func TestRun(t *testing.T) {
 
 func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
 	store := agentrun.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, agentrun.Config{Store: store})
+	runtime := newTestRuntime(t, agentrun.Config{Store: store})
 	planningWorker, taskState := newPlanningWorker(t, runtime.Compiler())
 	model := &planningDelegateModel{}
 	root := newPlanningDelegateRoot(t, runtime.Compiler(), planningWorker, model)
@@ -359,7 +379,7 @@ func TestOrchestrationRefusesAnUnusablePlanAndPartialWorkerEvidence(t *testing.T
 }
 
 func TestMissingStageBindingsNeverPublishPartialOrchestration(t *testing.T) {
-	c, err := newOrchestratorChildren(conformancetest.Compiler(t))
+	c, err := newOrchestratorChildren(newTestRuntime(t, agentrun.Config{}).Compiler())
 	if err != nil {
 		t.Fatal(err)
 	}
