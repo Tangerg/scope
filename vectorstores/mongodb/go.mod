@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/scope/core v0.66.0
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.0.0
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.0.0-20261203154604-003fc1227a3f
 	github.com/samber/lo v1.53.0
 	go.mongodb.org/mongo-driver/v2 v2.10.1
 )
