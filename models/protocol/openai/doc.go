@@ -1,11 +1,11 @@
 // Package openai implements reusable OpenAI wire adapters for native and
 // compatible provider endpoints.
 //
-// A nonempty Config BaseURL overrides OPENAI_BASE_URL; an absent environment
-// value uses the SDK production endpoint. Construction validates and freezes
-// only that effective URL. Official SDK service constructors apply the binding's
-// explicit credentials, endpoint, headers, and HTTP client without inheriting
-// unrelated SDK environment settings.
+// Config is the binding's only configuration source: an empty BaseURL selects
+// the SDK production endpoint, and the process environment is never read.
+// Construction validates and freezes that effective URL. Official SDK service
+// constructors apply the binding's explicit credentials, endpoint, headers, and
+// HTTP client without inheriting SDK environment settings.
 //
 // Chat Completions accepts typed tools with identifiable calls. Deprecated
 // functions cannot be replayed as modern tool results. Native credential,

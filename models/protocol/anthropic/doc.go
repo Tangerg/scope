@@ -1,10 +1,11 @@
 // Package anthropic implements the Anthropic Messages wire protocol reused by
 // native and compatible provider endpoints inside the models module.
 //
-// A nonempty Config BaseURL overrides ANTHROPIC_BASE_URL; when both are absent,
-// the SDK production endpoint applies. Construction validates and freezes the
-// selected URL. The SDK does not reload environment credentials, endpoints, or
-// headers: APIKey, Headers, and HTTPClient belong to this binding. A nil HTTPClient
+// Config is the binding's only configuration source: an empty BaseURL selects
+// the SDK production endpoint, and the process environment is never read.
+// Construction validates and freezes the selected URL. The SDK does not reload
+// environment credentials, endpoints, or headers: APIKey, Headers, and
+// HTTPClient belong to this binding. A nil HTTPClient
 // retains the SDK's response-header deadline without limiting a streaming body.
 // The official binding uses the Anthropic v2 SDK's native API revision and
 // bearer authentication. Sampling controls are not accepted by that API.

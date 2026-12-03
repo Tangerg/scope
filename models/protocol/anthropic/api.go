@@ -1,12 +1,12 @@
 package anthropic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -21,7 +21,6 @@ import (
 
 const (
 	defaultAPIBaseURL            = "https://api.anthropic.com/"
-	baseURLEnvironment           = "ANTHROPIC_BASE_URL"
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )
 
@@ -47,19 +46,10 @@ func (a apiConfig) endpoint() (string, error) {
 	if a.APIKey == "" {
 		return "", errors.New("anthropic: APIKey is required")
 	}
-	baseURL, source := a.BaseURL, "BaseURL"
-	if baseURL == "" {
-		// The SDK treats an empty variable as unset, and this binding replaces
-		// the SDK's environment defaults, so it must agree.
-		baseURL, source = os.Getenv(baseURLEnvironment), baseURLEnvironment
-	}
-	if baseURL == "" {
-		baseURL = defaultAPIBaseURL
-	}
+	baseURL := cmp.Or(a.BaseURL, defaultAPIBaseURL)
 	if _, err := httpclient.ParseBaseURL(baseURL); err != nil {
-		return "", fmt.Errorf("anthropic: %s: %w", source, err)
+		return "", fmt.Errorf("anthropic: BaseURL: %w", err)
 	}
-
 	return baseURL, nil
 }
 

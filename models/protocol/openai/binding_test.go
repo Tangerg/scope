@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -97,62 +96,10 @@ func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 	}
 }
 
-func TestBindingValidatesEnvironmentURLBeforeIO(t *testing.T) {
-	for _, environmentURL := range []string{"%", "", "/relative", "ftp://example.test"} {
-		t.Run(environmentURL, func(t *testing.T) {
-			t.Setenv("OPENAI_BASE_URL", environmentURL)
-			transport := &bindingTransport{}
-			for _, explicitURL := range []string{"", "https://explicit.example.test"} {
-				model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: explicitURL, HTTPClient: &http.Client{Transport: transport}}, testChatDialect())
-				if explicitURL != "" {
-					if err != nil || model == nil {
-						t.Fatalf("explicit binding was affected by unused environment: model = %v, error = %v", model, err)
-					}
-					continue
-				}
-				if err == nil || model != nil || !strings.Contains(err.Error(), "OPENAI_BASE_URL") {
-					t.Fatalf("environment binding: model = %v, error = %v", model, err)
-				}
-			}
-			if transport.calls != 0 {
-				t.Fatal("invalid environment binding performed HTTP I/O")
-			}
-		})
-	}
-}
-
-func TestBindingFreezesEnvironmentURLAndPreservesExplicitPrecedence(t *testing.T) {
-	paths := make(chan string, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		paths <- request.URL.Path
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(writer, `{"data":[]}`)
-	}))
-	defer server.Close()
-	for _, test := range []struct{ explicitURL, wantPath string }{
-		{"", "/environment/models"},
-		{server.URL + "/explicit", "/explicit/models"},
-	} {
-		t.Setenv("OPENAI_BASE_URL", server.URL+"/environment")
-		model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", BaseURL: test.explicitURL, HTTPClient: server.Client()}, testChatDialect())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("OPENAI_BASE_URL", "%")
-		if _, listErr := model.ListModels(t.Context(), 1, 1024); listErr != nil {
-			t.Fatal(listErr)
-		}
-		if got := <-paths; got != test.wantPath {
-			t.Fatalf("path = %q; want %q", got, test.wantPath)
-		}
-	}
-}
-
-func TestBindingUsesSDKDefaultWhenEnvironmentIsAbsent(t *testing.T) {
-	t.Setenv("OPENAI_BASE_URL", "restored by cleanup")
-	if err := os.Unsetenv("OPENAI_BASE_URL"); err != nil {
-		t.Fatal(err)
-	}
+// The SDK's own client reads OPENAI_BASE_URL; the binding's Config is its only
+// configuration source.
+func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "https://environment.example.test/v1/")
 	transport := &bindingTransport{}
 	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testChatDialect())
 	if err != nil {

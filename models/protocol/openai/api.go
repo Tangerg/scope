@@ -1,12 +1,12 @@
 package openai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -21,7 +21,6 @@ import (
 
 const (
 	defaultAPIBaseURL            = "https://api.openai.com/v1/"
-	baseURLEnvironment           = "OPENAI_BASE_URL"
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )
 
@@ -87,16 +86,9 @@ func (a apiConfig) admit() (string, http.Header, error) {
 }
 
 func (a apiConfig) endpoint() (string, error) {
-	baseURL, source, present := a.BaseURL, "BaseURL", a.BaseURL != ""
-	if !present {
-		baseURL, present = os.LookupEnv(baseURLEnvironment)
-		source = baseURLEnvironment
-	}
-	if !present {
-		baseURL = defaultAPIBaseURL
-	}
+	baseURL := cmp.Or(a.BaseURL, defaultAPIBaseURL)
 	if _, err := httpclient.ParseBaseURL(baseURL); err != nil {
-		return "", fmt.Errorf("openai: %s: %w", source, err)
+		return "", fmt.Errorf("openai: BaseURL: %w", err)
 	}
 	return baseURL, nil
 }

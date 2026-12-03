@@ -265,6 +265,37 @@ func TestDomainCapabilityModulesDoNotOwnOpenTelemetry(t *testing.T) {
 	}
 }
 
+// A library is configured only by the values its caller passes. A read of the
+// process environment is a configuration source the Host cannot see in its
+// Config, so the same Config would behave differently between deployments.
+// Commands, examples and the modeltest helpers, whose API takes a *testing.T,
+// run as programs or tests rather than inside a Host.
+func TestLibrariesReadNoProcessEnvironment(t *testing.T) {
+	t.Parallel()
+	walkProductionGoFiles(t, repositoryRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
+		segments := strings.Split(path, "/")
+		if slices.Contains(segments, "examples") || slices.Contains(segments, "cmd") ||
+			slices.Contains([]string{"dev", "scripts"}, segments[0]) || strings.HasPrefix(path, "core/modeltest/") {
+			return
+		}
+		osNames := importNamesWhere(t, path, file, func(importPath string) bool { return importPath == "os" })
+		ast.Inspect(file, func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			qualifier, ok := selector.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if _, imported := osNames[qualifier.Name]; imported && (selector.Sel.Name == "Getenv" || selector.Sel.Name == "LookupEnv") {
+				t.Errorf("%s:%d reads the process environment with os.%s; take the value from Config", path, fset.Position(selector.Pos()).Line, selector.Sel.Name)
+			}
+			return true
+		})
+	})
+}
+
 func TestNewModulesDefaultToCapabilityClassification(t *testing.T) {
 	for _, test := range []struct {
 		dir        string

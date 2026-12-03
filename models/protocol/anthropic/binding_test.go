@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -61,28 +60,6 @@ func TestConstructorsValidateHTTPBindingWithoutIO(t *testing.T) {
 			}
 			if transport.calls != 0 {
 				t.Fatalf("construction made %d HTTP calls", transport.calls)
-			}
-		})
-	}
-}
-
-func TestBindingValidatesSelectedEnvironmentURLBeforeIO(t *testing.T) {
-	for _, environmentURL := range []string{"%", "/relative", "ftp://example.test"} {
-		t.Run(environmentURL, func(t *testing.T) {
-			t.Setenv("ANTHROPIC_BASE_URL", environmentURL)
-			transport := &bindingTransport{}
-			for _, explicitURL := range []string{"", "https://explicit.example.test"} {
-				model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: explicitURL, HTTPClient: &http.Client{Transport: transport}}, testMessagesDialect())
-				if explicitURL == "" {
-					if err == nil || model != nil || !strings.Contains(err.Error(), "ANTHROPIC_BASE_URL") {
-						t.Fatalf("environment binding: model = %v, error = %v", model, err)
-					}
-				} else if err != nil || model == nil {
-					t.Fatalf("explicit binding: model = %v, error = %v", model, err)
-				}
-			}
-			if transport.calls != 0 {
-				t.Fatal("invalid environment binding performed HTTP I/O")
 			}
 		})
 	}
@@ -174,49 +151,10 @@ func TestBindingPreservesHTTPClientRedirectPolicy(t *testing.T) {
 	}
 }
 
-func TestBindingFreezesEnvironmentURLAndPreservesExplicitPrecedence(t *testing.T) {
-	paths := make(chan string, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		paths <- request.URL.Path
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(writer, `{"data":[],"has_more":false}`)
-	}))
-	defer server.Close()
-	for _, test := range []struct{ explicitURL, wantPath string }{
-		{"", "/environment/v1/models"},
-		{server.URL + "/explicit", "/explicit/v1/models"},
-	} {
-		t.Setenv("ANTHROPIC_BASE_URL", server.URL+"/environment")
-		model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", BaseURL: test.explicitURL, HTTPClient: server.Client()}, testMessagesDialect())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("ANTHROPIC_BASE_URL", "%")
-		if _, listErr := model.ListModels(t.Context(), 1, 1024); listErr != nil {
-			t.Fatal(listErr)
-		}
-		if got := <-paths; got != test.wantPath {
-			t.Fatalf("path = %q; want %q", got, test.wantPath)
-		}
-	}
-}
-
-func TestBindingUsesSDKDefaultWhenEnvironmentIsAbsent(t *testing.T) {
-	t.Setenv("ANTHROPIC_BASE_URL", "restored by cleanup")
-	if err := os.Unsetenv("ANTHROPIC_BASE_URL"); err != nil {
-		t.Fatal(err)
-	}
-	assertDefaultEndpoint(t)
-}
-
-// The SDK treats an empty ANTHROPIC_BASE_URL as unset since v2.12.0.
-func TestBindingUsesSDKDefaultWhenEnvironmentIsEmpty(t *testing.T) {
-	t.Setenv("ANTHROPIC_BASE_URL", "")
-	assertDefaultEndpoint(t)
-}
-
-func assertDefaultEndpoint(t *testing.T) {
-	t.Helper()
+// The SDK's own client reads ANTHROPIC_BASE_URL; the binding's Config is its
+// only configuration source.
+func TestEmptyBaseURLSelectsTheDefaultEndpointWhateverTheEnvironment(t *testing.T) {
+	t.Setenv("ANTHROPIC_BASE_URL", "https://environment.example.test/")
 	transport := &bindingTransport{}
 	model, err := anthropic.NewMessages(t.Context(), anthropic.MessagesConfig{APIKey: "test-key", HTTPClient: &http.Client{Transport: transport}}, testMessagesDialect())
 	if err != nil {
