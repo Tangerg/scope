@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -66,25 +67,6 @@ type PreparedRequest struct {
 	citations  rag.Citations
 }
 
-func newPreparedRequest(request *corechat.Request) (PreparedRequest, error) {
-	if request == nil {
-		return PreparedRequest{}, fmt.Errorf("%w: nil request", corechat.ErrInvalidRequest)
-	}
-	clone := request.Clone()
-	if err := clone.Validate(); err != nil {
-		return PreparedRequest{}, err
-	}
-	return PreparedRequest{request: clone}, nil
-}
-
-func (p PreparedRequest) finalUserText() (string, error) {
-	last := len(p.request.Messages) - 1
-	if last < 0 || p.request.Messages[last].Role != corechat.RoleUser {
-		return "", ErrNoFinalUserMessage
-	}
-	return p.request.Messages[last].Text(), nil
-}
-
 // A text projection cannot locate replacements across several original Parts.
 func (p *PreparedRequest) replaceFinalUserText(text string) error {
 	original := &p.request.Messages[len(p.request.Messages)-1]
@@ -103,19 +85,6 @@ func (p *PreparedRequest) replaceFinalUserText(text string) error {
 	}
 	original.Parts[textIndex].Text = text
 	return nil
-}
-
-func (p PreparedRequest) retrievalQuery() (rag.Query, error) {
-	text, err := p.finalUserText()
-	if err != nil {
-		return rag.Query{}, err
-	}
-	query, err := rag.NewQuery(text)
-	if err != nil {
-		return rag.Query{}, fmt.Errorf("rag: build query from final user message: %w", err)
-	}
-
-	return query, nil
 }
 
 // Retrieval is what one prepared request retrieved and cited. It belongs to RAG
@@ -141,18 +110,23 @@ func NewPreparer(config PreparerConfig) (*Preparer, error) {
 // Prepare snapshots request and retrieves evidence for its final user message.
 // Retrieval and augmentation finish before any model or tool execution begins.
 func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (PreparedRequest, error) {
-	prepared, err := newPreparedRequest(request)
-	if err != nil {
+	if err := request.Validate(); err != nil {
 		return PreparedRequest{}, err
 	}
-	query, err := prepared.retrievalQuery()
+	prepared := PreparedRequest{request: request.Clone()}
+	messages := prepared.request.Messages
+	last := len(messages) - 1
+	if messages[last].Role != corechat.RoleUser {
+		return PreparedRequest{}, ErrNoFinalUserMessage
+	}
+	query, err := rag.NewQuery(messages[last].Text())
 	if err != nil {
-		return PreparedRequest{}, err
+		return PreparedRequest{}, fmt.Errorf("rag: build query from final user message: %w", err)
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return PreparedRequest{}, ctxErr
 	}
-	retrievalQuery, err := p.transformQuery(ctx, prepared, query)
+	retrievalQuery, err := p.transformQuery(ctx, query, messages[:last])
 	if err != nil {
 		return PreparedRequest{}, err
 	}
@@ -183,14 +157,13 @@ func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (Prep
 	return prepared, nil
 }
 
-func (p *Preparer) transformQuery(ctx context.Context, prepared PreparedRequest, query rag.Query) (rag.Query, error) {
+func (p *Preparer) transformQuery(ctx context.Context, query rag.Query, history []corechat.Message) (rag.Query, error) {
 	if lo.IsNil(p.queryTransformer) {
 		return query, nil
 	}
-	input, err := NewConversationQuery(query, prepared.request.Messages[:len(prepared.request.Messages)-1])
-	if err != nil {
-		return rag.Query{}, err
-	}
+	// The prepared request owns the admitted messages. A retained query can
+	// share their immutable parts without retaining the active user message.
+	input := ConversationQuery{query: query, history: slices.Clone(history)}
 	transformed, err := p.queryTransformer.Transform(ctx, input)
 	if err != nil {
 		return rag.Query{}, err
