@@ -54,9 +54,8 @@ func newObserverHarness(t testing.TB) observerHarness {
 
 type testDefinition struct{ descriptor run.Descriptor }
 
-func (t testDefinition) Descriptor() run.Descriptor                             { return t.descriptor }
-func (t testDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
-func (t testDefinition) Start(run.Payload) (run.Execution, error)               { return &testExecution{}, nil }
+func (t testDefinition) Descriptor() run.Descriptor               { return t.descriptor }
+func (t testDefinition) Start(run.Payload) (run.Execution, error) { return &testExecution{}, nil }
 
 func (t testDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
 	value, err := state.Decode[testExecution](t.descriptor.Name())

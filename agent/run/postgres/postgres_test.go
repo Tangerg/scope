@@ -263,8 +263,7 @@ func postgresInitialBatch(t *testing.T) run.Batch {
 
 type postgresDefinition struct{ descriptor run.Descriptor }
 
-func (p *postgresDefinition) Descriptor() run.Descriptor                             { return p.descriptor }
-func (p *postgresDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (p *postgresDefinition) Descriptor() run.Descriptor { return p.descriptor }
 
 func (p *postgresDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &postgresExecution{input: input}, nil

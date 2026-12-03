@@ -19,7 +19,9 @@ func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
 	if config.Store == nil {
 		config.Store = agentrun.NewMemoryStore()
 	}
-	config.Build = testBuild
+	if config.Build == "" {
+		config.Build = testBuild
+	}
 	runtime, err := agentrun.New(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +88,18 @@ func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testin
 	cancel()
 	if _, err := program.Definition().Restore(ctx, before); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
+	compiler := newTestRuntime(t, agentrun.Config{}).Compiler()
+	foreign := newTestRuntime(t, agentrun.Config{Build: "other-deployment"}).Compiler()
+	local, model := compositionValue(newUppercaseProgram(compiler)), compositionValue(newModelProgram(compiler))
+	if program, err := newCompositionProgram(compiler, compositionValue(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+		t.Fatalf("foreign local branch: program=%v error=%v", program.ProgramRef(), err)
+	}
+	if program, err := newCompositionProgram(compiler, local, compositionValue(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+		t.Fatalf("foreign model branch: program=%v error=%v", program.ProgramRef(), err)
 	}
 }
 

@@ -76,10 +76,6 @@ type pendingProjectionDefinition struct{ descriptor run.Descriptor }
 
 func (p pendingProjectionDefinition) Descriptor() run.Descriptor { return p.descriptor }
 
-func (p pendingProjectionDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (p pendingProjectionDefinition) Start(run.Payload) (run.Execution, error) {
 	return &pendingProjectionExecution{}, nil
 }

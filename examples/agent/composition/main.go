@@ -132,10 +132,6 @@ func newUppercaseProgram(compiler *agentrun.Compiler) (agentrun.Program[textInpu
 
 func (u *uppercaseDefinition) Descriptor() agentrun.Descriptor { return u.descriptor }
 
-func (*uppercaseDefinition) ChildPrograms() []agentrun.Program[agentrun.Payload, agentrun.Payload] {
-	return nil
-}
-
 func (*uppercaseDefinition) Start(input agentrun.Payload) (agentrun.Execution, error) {
 	decoded, err := input.Decode[textInput]()
 	if err != nil {

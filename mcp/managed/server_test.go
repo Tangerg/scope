@@ -41,8 +41,7 @@ type definition struct {
 	starts     *atomic.Int64
 }
 
-func (d definition) Descriptor() run.Descriptor                             { return d.descriptor }
-func (d definition) ChildPrograms() []run.Program[run.Payload, run.Payload] { return nil }
+func (d definition) Descriptor() run.Descriptor { return d.descriptor }
 
 func (d definition) Start(in run.Payload) (run.Execution, error) {
 	d.starts.Add(1)

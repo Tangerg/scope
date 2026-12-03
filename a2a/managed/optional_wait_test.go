@@ -25,10 +25,6 @@ type unconstrainedWaitDefinition struct {
 
 func (u unconstrainedWaitDefinition) Descriptor() run.Descriptor { return u.descriptor }
 
-func (u unconstrainedWaitDefinition) ChildPrograms() []run.Program[run.Payload, run.Payload] {
-	return nil
-}
-
 func (u unconstrainedWaitDefinition) Start(run.Payload) (run.Execution, error) {
 	return &unconstrainedWaitExecution{IncludeQuestion: u.includeQuestion}, nil
 }
