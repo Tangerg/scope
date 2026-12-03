@@ -76,39 +76,35 @@ func Fuse(config FusionConfig) (*PipelineRetriever, error) {
 }
 
 func fuseRankings(ctx context.Context, rankings []Candidates, rankConstant int) (Candidates, error) {
-	positions := make(map[documentKey]int)
+	type position struct {
+		candidate   int
+		lastRanking int
+	}
+	positions := make(map[documentKey]position)
 	var fused Candidates
 
-	for _, ranking := range rankings {
+	for source, ranking := range rankings {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		seen := make(map[documentKey]struct{}, len(ranking))
 		for index, candidate := range ranking {
 			identity, err := candidate.documentKey()
 			if err != nil {
 				return nil, err
 			}
-			if identity.id != "" {
-				if _, duplicate := seen[identity]; duplicate {
-					continue
-				}
-				seen[identity] = struct{}{}
-			}
-
 			contribution := Score(1 / (float64(rankConstant) + float64(index) + 1))
-			if identity.id == "" {
-				candidate.Score = contribution
-				fused = append(fused, candidate)
+			if previous, found := positions[identity]; found {
+				if previous.lastRanking != source {
+					fused[previous.candidate].Score += contribution
+					previous.lastRanking = source
+					positions[identity] = previous
+				}
 				continue
 			}
-			position, found := positions[identity]
-			if found {
-				fused[position].Score += contribution
-				continue
+			if identity.id != "" {
+				positions[identity] = position{candidate: len(fused), lastRanking: source}
 			}
 			candidate.Score = contribution
-			positions[identity] = len(fused)
 			fused = append(fused, candidate)
 		}
 	}

@@ -49,7 +49,7 @@ func TestFuseDoesNotRewardDuplicateIdentityWithinOneRanking(t *testing.T) {
 
 	fused, err := rag.Fuse(rag.FusionConfig{Fusion: rag.ReciprocalRankFusionConfig{RankConstant: 10}, Retrievers: []rag.Retriever{
 		&fakeRetriever{docs: []rag.Candidate{candidate(firstA), candidate(duplicateA), candidate(b)}},
-		&fakeRetriever{docs: []rag.Candidate{candidate(b)}},
+		&fakeRetriever{docs: []rag.Candidate{candidate(b), candidate(b)}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +65,10 @@ func TestFuseDoesNotRewardDuplicateIdentityWithinOneRanking(t *testing.T) {
 	wantA := 1.0 / 11.0
 	if math.Abs(got[1].Score.Float64()-wantA) > 1e-12 {
 		t.Fatalf("duplicate identity changed score: got %v, want %v", got[1].Score, wantA)
+	}
+	wantB := 1.0/13.0 + 1.0/11.0
+	if math.Abs(got[0].Score.Float64()-wantB) > 1e-12 {
+		t.Fatalf("duplicate in the second ranking changed score: got %v, want %v", got[0].Score, wantB)
 	}
 }
 
