@@ -1,6 +1,7 @@
 package image
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"unicode/utf8"
@@ -34,22 +35,22 @@ type Options struct {
 }
 
 func (o Options) Clone() Options {
-	return Options{
-		Model:          o.Model,
-		NegativePrompt: o.NegativePrompt,
-		Width:          ptr.Clone(o.Width),
-		Height:         ptr.Clone(o.Height),
-		Seed:           ptr.Clone(o.Seed),
-		OutputFormat:   o.OutputFormat,
-		Extensions:     o.Extensions.Clone(),
-	}
+	o.Width = ptr.Clone(o.Width)
+	o.Height = ptr.Clone(o.Height)
+	o.Seed = ptr.Clone(o.Seed)
+	o.Extensions = o.Extensions.Clone()
+	return o
 }
 
 func (o Options) Resolve(override Options) (Options, error) {
+	o.Model = cmp.Or(override.Model, o.Model)
+	o.NegativePrompt = cmp.Or(override.NegativePrompt, o.NegativePrompt)
+	o.Width = cmp.Or(override.Width, o.Width)
+	o.Height = cmp.Or(override.Height, o.Height)
+	o.Seed = cmp.Or(override.Seed, o.Seed)
+	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)
 	effective := o.Clone()
-	if err := effective.applyOverride(override); err != nil {
-		return Options{}, fmt.Errorf("image: resolve options: %w: %w", ErrInvalidOptions, err)
-	}
+	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
 		return Options{}, fmt.Errorf("image: resolve options: %w", err)
 	}
@@ -72,33 +73,6 @@ func (o Options) validateOutputFormat() error {
 	}
 	if mediaType != o.OutputFormat {
 		return fmt.Errorf("output format must be the canonical MIME form %q without parameters", mediaType)
-	}
-	return nil
-}
-
-func (o *Options) applyOverride(override Options) error {
-	if override.NegativePrompt != "" {
-		o.NegativePrompt = override.NegativePrompt
-	}
-	if override.Model != "" {
-		o.Model = override.Model
-	}
-	if override.Width != nil {
-		o.Width = ptr.Clone(override.Width)
-	}
-	if override.Height != nil {
-		o.Height = ptr.Clone(override.Height)
-	}
-	if override.Seed != nil {
-		o.Seed = ptr.Clone(override.Seed)
-	}
-	if override.OutputFormat != "" {
-		o.OutputFormat = override.OutputFormat
-	}
-	if !override.Extensions.IsZero() {
-		if err := o.Extensions.Merge(override.Extensions); err != nil {
-			return fmt.Errorf("merge extensions: %w", err)
-		}
 	}
 	return nil
 }

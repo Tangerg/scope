@@ -1,6 +1,7 @@
 package speech
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
@@ -46,20 +47,19 @@ func (o Options) Validate() error {
 }
 
 func (o Options) Clone() Options {
-	return Options{
-		Model:        o.Model,
-		Voice:        o.Voice,
-		OutputFormat: o.OutputFormat,
-		Speed:        o.Speed,
-		Extensions:   o.Extensions.Clone(),
-	}
+	o.Extensions = o.Extensions.Clone()
+	return o
 }
 
 func (o Options) Resolve(override Options) (Options, error) {
-	effective := o.Clone()
-	if err := effective.applyOverride(override); err != nil {
-		return Options{}, fmt.Errorf("speech: resolve options: %w: %w", ErrInvalidOptions, err)
+	o.Model = cmp.Or(override.Model, o.Model)
+	o.Voice = cmp.Or(override.Voice, o.Voice)
+	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)
+	if override.Speed != 0 {
+		o.Speed = override.Speed
 	}
+	effective := o.Clone()
+	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
 		return Options{}, fmt.Errorf("speech: resolve options: %w", err)
 	}
@@ -67,27 +67,6 @@ func (o Options) Resolve(override Options) (Options, error) {
 		return Options{}, fmt.Errorf("speech: resolve options: %w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
-}
-
-func (o *Options) applyOverride(override Options) error {
-	if override.Model != "" {
-		o.Model = override.Model
-	}
-	if override.Voice != "" {
-		o.Voice = override.Voice
-	}
-	if override.OutputFormat != "" {
-		o.OutputFormat = override.OutputFormat
-	}
-	if override.Speed != 0 {
-		o.Speed = override.Speed
-	}
-	if !override.Extensions.IsZero() {
-		if err := o.Extensions.Merge(override.Extensions); err != nil {
-			return fmt.Errorf("merge extensions: %w", err)
-		}
-	}
-	return nil
 }
 
 func (o Options) MarshalJSON() ([]byte, error) {

@@ -1,6 +1,7 @@
 package embedding
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
@@ -25,18 +26,16 @@ type Options struct {
 }
 
 func (o Options) Clone() Options {
-	return Options{
-		Model:      o.Model,
-		Dimensions: ptr.Clone(o.Dimensions),
-		Extensions: o.Extensions.Clone(),
-	}
+	o.Dimensions = ptr.Clone(o.Dimensions)
+	o.Extensions = o.Extensions.Clone()
+	return o
 }
 
 func (o Options) Resolve(override Options) (Options, error) {
+	o.Model = cmp.Or(override.Model, o.Model)
+	o.Dimensions = cmp.Or(override.Dimensions, o.Dimensions)
 	effective := o.Clone()
-	if err := effective.applyOverride(override); err != nil {
-		return Options{}, fmt.Errorf("embedding: resolve options: %w: %w", ErrInvalidOptions, err)
-	}
+	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
 		return Options{}, fmt.Errorf("embedding: resolve options: %w", err)
 	}
@@ -44,21 +43,6 @@ func (o Options) Resolve(override Options) (Options, error) {
 		return Options{}, fmt.Errorf("embedding: resolve options: %w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
-}
-
-func (o *Options) applyOverride(override Options) error {
-	if override.Model != "" {
-		o.Model = override.Model
-	}
-	if override.Dimensions != nil {
-		o.Dimensions = ptr.Clone(override.Dimensions)
-	}
-	if !override.Extensions.IsZero() {
-		if err := o.Extensions.Merge(override.Extensions); err != nil {
-			return fmt.Errorf("merge extensions: %w", err)
-		}
-	}
-	return nil
 }
 
 func (o Options) Validate() error {

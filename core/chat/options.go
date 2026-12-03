@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -42,29 +43,36 @@ type Options struct {
 }
 
 func (o Options) Clone() Options {
-	return Options{
-		Model:            o.Model,
-		OutputFormat:     o.OutputFormat.Clone(),
-		FrequencyPenalty: ptr.Clone(o.FrequencyPenalty),
-		MaxOutputTokens:  ptr.Clone(o.MaxOutputTokens),
-		PresencePenalty:  ptr.Clone(o.PresencePenalty),
-		ReasoningEffort:  o.ReasoningEffort,
-		Stop:             slices.Clone(o.Stop),
-		Temperature:      ptr.Clone(o.Temperature),
-		TopK:             ptr.Clone(o.TopK),
-		TopP:             ptr.Clone(o.TopP),
-		Extensions:       o.Extensions.Clone(),
-	}
+	o.OutputFormat = o.OutputFormat.Clone()
+	o.FrequencyPenalty = ptr.Clone(o.FrequencyPenalty)
+	o.MaxOutputTokens = ptr.Clone(o.MaxOutputTokens)
+	o.PresencePenalty = ptr.Clone(o.PresencePenalty)
+	o.Stop = slices.Clone(o.Stop)
+	o.Temperature = ptr.Clone(o.Temperature)
+	o.TopK = ptr.Clone(o.TopK)
+	o.TopP = ptr.Clone(o.TopP)
+	o.Extensions = o.Extensions.Clone()
+	return o
 }
 
 // Resolve overlays only explicitly populated override values and returns an
 // independently owned, validated result that names a model. Neither input is
 // mutated.
 func (o Options) Resolve(override Options) (Options, error) {
-	effective := o.Clone()
-	if err := effective.applyOverride(override); err != nil {
-		return Options{}, fmt.Errorf("chat: resolve options: %w: %w", ErrInvalidOptions, err)
+	o.Model = cmp.Or(override.Model, o.Model)
+	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)
+	o.FrequencyPenalty = cmp.Or(override.FrequencyPenalty, o.FrequencyPenalty)
+	o.MaxOutputTokens = cmp.Or(override.MaxOutputTokens, o.MaxOutputTokens)
+	o.PresencePenalty = cmp.Or(override.PresencePenalty, o.PresencePenalty)
+	o.ReasoningEffort = cmp.Or(override.ReasoningEffort, o.ReasoningEffort)
+	if override.Stop != nil {
+		o.Stop = override.Stop
 	}
+	o.Temperature = cmp.Or(override.Temperature, o.Temperature)
+	o.TopK = cmp.Or(override.TopK, o.TopK)
+	o.TopP = cmp.Or(override.TopP, o.TopP)
+	effective := o.Clone()
+	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
 		return Options{}, fmt.Errorf("chat: resolve options: %w", err)
 	}
@@ -72,45 +80,6 @@ func (o Options) Resolve(override Options) (Options, error) {
 		return Options{}, fmt.Errorf("chat: resolve options: %w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
-}
-
-func (o *Options) applyOverride(override Options) error {
-	if override.Model != "" {
-		o.Model = override.Model
-	}
-	if override.OutputFormat != nil {
-		o.OutputFormat = override.OutputFormat.Clone()
-	}
-	if override.FrequencyPenalty != nil {
-		o.FrequencyPenalty = ptr.Clone(override.FrequencyPenalty)
-	}
-	if override.MaxOutputTokens != nil {
-		o.MaxOutputTokens = ptr.Clone(override.MaxOutputTokens)
-	}
-	if override.PresencePenalty != nil {
-		o.PresencePenalty = ptr.Clone(override.PresencePenalty)
-	}
-	if override.ReasoningEffort != "" {
-		o.ReasoningEffort = override.ReasoningEffort
-	}
-	if override.Stop != nil {
-		o.Stop = slices.Clone(override.Stop)
-	}
-	if override.Temperature != nil {
-		o.Temperature = ptr.Clone(override.Temperature)
-	}
-	if override.TopK != nil {
-		o.TopK = ptr.Clone(override.TopK)
-	}
-	if override.TopP != nil {
-		o.TopP = ptr.Clone(override.TopP)
-	}
-	if !override.Extensions.IsZero() {
-		if err := o.Extensions.Merge(override.Extensions); err != nil {
-			return fmt.Errorf("merge extensions: %w", err)
-		}
-	}
-	return nil
 }
 
 func (o Options) Validate() error {

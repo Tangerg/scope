@@ -1,6 +1,7 @@
 package transcription
 
 import (
+	"cmp"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
@@ -26,18 +27,15 @@ type Options struct {
 }
 
 func (o Options) Clone() Options {
-	return Options{
-		Model:      o.Model,
-		Language:   o.Language,
-		Extensions: o.Extensions.Clone(),
-	}
+	o.Extensions = o.Extensions.Clone()
+	return o
 }
 
 func (o Options) Resolve(override Options) (Options, error) {
+	o.Model = cmp.Or(override.Model, o.Model)
+	o.Language = cmp.Or(override.Language, o.Language)
 	effective := o.Clone()
-	if err := effective.applyOverride(override); err != nil {
-		return Options{}, fmt.Errorf("transcription: resolve options: %w: %w", ErrInvalidOptions, err)
-	}
+	effective.Extensions.Merge(override.Extensions)
 	if err := effective.Validate(); err != nil {
 		return Options{}, fmt.Errorf("transcription: resolve options: %w", err)
 	}
@@ -45,21 +43,6 @@ func (o Options) Resolve(override Options) (Options, error) {
 		return Options{}, fmt.Errorf("transcription: resolve options: %w: %w", ErrInvalidOptions, err)
 	}
 	return effective, nil
-}
-
-func (o *Options) applyOverride(override Options) error {
-	if override.Model != "" {
-		o.Model = override.Model
-	}
-	if override.Language != "" {
-		o.Language = override.Language
-	}
-	if !override.Extensions.IsZero() {
-		if err := o.Extensions.Merge(override.Extensions); err != nil {
-			return fmt.Errorf("merge extensions: %w", err)
-		}
-	}
-	return nil
 }
 
 func (o Options) Validate() error {

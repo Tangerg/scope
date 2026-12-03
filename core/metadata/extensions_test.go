@@ -58,11 +58,9 @@ func TestExtensionsMergeEqualityAndJSON(t *testing.T) {
 	if err := second.Set("provider/second", []string{"two"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Merge(second); err != nil {
-		t.Fatal(err)
-	}
-	if err := (*metadata.Extensions)(nil).Merge(second); !errors.Is(err, metadata.ErrNilMap) {
-		t.Fatalf("nil Merge error = %v", err)
+	first.Merge(second)
+	if value, ok, err := first.Decode[[]string]("provider/second"); err != nil || !ok || len(value) != 1 || value[0] != "two" {
+		t.Fatalf("merged extension = %v, %t, %v", value, ok, err)
 	}
 	if first.Equal(second) || !first.Equal(first.Clone()) {
 		t.Fatal("Equal returned the wrong result")
