@@ -38,6 +38,7 @@
 //
 // Ordinary task output rejects structured, binary and URI parts. External waits
 // can carry JSON in text parts to avoid the SDK's numeric Data conversion.
+// Incoming parts select their encoding by MIME type and subtype.
 // Independently encoded JSON-RPC and HTTP+JSON peers check result semantics;
 // raw JSON-RPC callers exercise stored-task continuation and cancellation.
 // Raw peers must offer the interface's advertised protocol version using

@@ -250,7 +250,9 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	if e := rpc(t, replica, "bob", "GetTask", map[string]any{"id": initial.ID}); len(e.Error) == 0 {
 		t.Fatal("authority scope widened")
 	}
-	duplicate := send(t, replica, message("first", "ask"), false)
+	repeated := message("first", "ask")
+	repeated["parts"] = []any{map[string]string{"text": "ask", "mediaType": "TEXT/PLAIN; charset=utf-8"}}
+	duplicate := send(t, replica, repeated, false)
 	if duplicate.ID != initial.ID {
 		t.Fatal("duplicate submission created another task")
 	}

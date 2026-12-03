@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/a2a"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/core/media"
 )
 
 type contentPolicy struct {
@@ -81,10 +82,18 @@ func parseMessageContent(message *sdk.Message) (messageContent, error) {
 	if part.Filename != "" || len(part.Metadata) > 0 {
 		return messageContent{}, sdk.ErrUnsupportedContentType
 	}
+	var kind media.Type
+	if part.MediaType != "" {
+		var err error
+		kind, err = media.ParseType(part.MediaType)
+		if err != nil {
+			return messageContent{}, sdk.ErrUnsupportedContentType
+		}
+	}
 	var raw []byte
 	switch value := part.Content.(type) {
 	case sdk.Text:
-		switch part.MediaType {
+		switch kind {
 		case "", a2a.MediaTypePlainText:
 			payload, err := run.EncodePayload(string(value))
 			return messageContent{payload: payload, mediaType: a2a.MediaTypePlainText}, err
@@ -94,12 +103,12 @@ func parseMessageContent(message *sdk.Message) (messageContent, error) {
 			return messageContent{}, sdk.ErrUnsupportedContentType
 		}
 	case sdk.Raw:
-		if part.MediaType != a2a.MediaTypeJSON {
+		if kind != a2a.MediaTypeJSON {
 			return messageContent{}, sdk.ErrUnsupportedContentType
 		}
 		raw = []byte(value)
 	case sdk.Data:
-		if part.MediaType != "" && part.MediaType != a2a.MediaTypeJSON || !exactData(value.Value) {
+		if kind != "" && kind != a2a.MediaTypeJSON || !exactData(value.Value) {
 			return messageContent{}, sdk.ErrUnsupportedContentType
 		}
 		payload, err := run.EncodePayload(value.Value)

@@ -8,7 +8,8 @@
 // accepted identity; choosing a new message ID can start separate work.
 //
 // SendMessage accepts one plain text part or JSON carried losslessly as raw
-// bytes or text. SDK Data values with numbers cannot prove their original
+// bytes or text. Incoming parts select their encoding by MIME type and subtype.
+// SDK Data values with numbers cannot prove their original
 // precision and are rejected. Files and lossy multi-part conversions are
 // rejected before starting work. Card.DefaultOutputModes owns output encoding,
 // independently of the program's JSON Schemas. Its default is application/json,

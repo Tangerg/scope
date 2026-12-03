@@ -14,7 +14,7 @@ import (
 
 func TestJSONContentDoesNotRoundAnAgentAnswer(t *testing.T) {
 	raw := sdk.NewRawPart([]byte(`{"amount":9007199254740993}`))
-	raw.MediaType = "application/json"
+	raw.MediaType = "Application/JSON; charset=utf-8"
 	for _, part := range []*sdk.Part{raw, sdk.NewDataPart(map[string]any{"enabled": true}), sdk.NewDataPart(map[string]any{"risk": float64(9007199254740992)})} {
 		out, err := parseMessageContent(sdk.NewMessage(sdk.MessageRoleUser, part))
 		if v, ok := part.Content.(sdk.Data); ok {

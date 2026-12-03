@@ -35,6 +35,7 @@ func TestMalformedWaitExtensionNeverFallsBackToUnaddressedText(t *testing.T) {
 		{"invalid schema", fields(WaitAddress{Process: "root/child", Key: "price"}, "{"), sdk.NewTextPart("question"), nil},
 		{"binary is not a question", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), sdk.NewRawPart([]byte{255}), ErrUnsupportedContent},
 		{"incorrect MIME", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("html"), MediaType: "text/html"}, ErrUnsupportedContent},
+		{"malformed MIME parameter", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("question"), MediaType: "text/plain; charset"}, ErrUnsupportedContent},
 		{"malformed JSON question", fields(WaitAddress{Process: "root/child", Key: "price"}, schema), &sdk.Part{Content: sdk.Text("{"), MediaType: "application/json"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,7 +71,7 @@ func TestProtocolHandlerAndRemoteToolShareAnExactStructuredWait(t *testing.T) {
 					return
 				}
 				p := sdk.NewTextPart(question)
-				p.MediaType = "application/json"
+				p.MediaType = "Application/JSON; charset=utf-8"
 				m := sdk.NewMessageForTask(sdk.MessageRoleAgent, e, p)
 				address, err := (WaitAddress{Process: "root/child", Key: "price"}).Metadata()
 				if err != nil {

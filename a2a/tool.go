@@ -1,6 +1,7 @@
 package a2a
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,6 +19,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	corejsonschema "github.com/Tangerg/scope/core/jsonschema"
+	"github.com/Tangerg/scope/core/media"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
@@ -295,11 +297,15 @@ func parseBoundQuestion(declared, rawSchema any, parts sdka2a.ContentParts) (rem
 	if !ok || part.Filename != "" || len(part.Metadata) > 0 {
 		return remoteQuestion{}, ErrUnsupportedContent
 	}
+	kind, err := media.ParseType(cmp.Or(part.MediaType, MediaTypePlainText))
+	if err != nil {
+		return remoteQuestion{}, ErrUnsupportedContent
+	}
 	var prompt json.RawMessage
-	switch part.MediaType {
+	switch kind {
 	case MediaTypeJSON:
 		prompt = json.RawMessage(text)
-	case "", MediaTypePlainText:
+	case MediaTypePlainText:
 		if prompt, err = jsonv2.Marshal(string(text)); err != nil {
 			return remoteQuestion{}, err
 		}
