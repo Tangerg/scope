@@ -44,10 +44,16 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 	}](event.RawJSON()); err != nil {
 		return nil, fmt.Errorf("%w: openai responses: event: %w", corechat.ErrInvalidResponse, err)
 	}
-	if err := admitResponsesEvent(event); err != nil {
+	// AsAny decodes the raw SDK event. Use the same variant for wire
+	// admission and the stream transition.
+	variant := event.AsAny()
+	if err := admitResponsesEvent(event, variant); err != nil {
 		return nil, err
 	}
-	switch typed := event.AsAny().(type) {
+	var part *corechat.PartDelta
+	var key responsesStreamPart
+	var err error
+	switch typed := variant.(type) {
 	case responses.ResponseCreatedEvent:
 		return nil, r.bindResponseIdentity(typed.Response)
 	case responses.ResponseFunctionCallArgumentsDoneEvent:
@@ -64,24 +70,9 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 		return r.terminalDelta(typed.Response, responses.ResponseStatusFailed)
 	case responses.ResponseErrorEvent:
 		return nil, fmt.Errorf("openai responses: %s: %s", typed.Code, typed.Message)
-	}
-	part, key, err := r.partEvent(event)
-	if err != nil || part == nil {
-		return nil, err
-	}
-	return r.deltaResponse(key, *part)
-}
-
-// partEvent maps an event that opens or extends one Core part; any other
-// native event carries nothing the stream projects.
-func (r *responsesStreamState) partEvent(event responses.ResponseStreamEventUnion) (*corechat.PartDelta, responsesStreamPart, error) {
-	var part *corechat.PartDelta
-	var key responsesStreamPart
-	var err error
-	switch typed := event.AsAny().(type) {
 	case responses.ResponseOutputItemAddedEvent:
 		if typed.Item.Type == responsesItemTypeMessage {
-			return nil, key, r.content.startMessage(typed)
+			return nil, r.content.startMessage(typed)
 		}
 		part, err = r.tools.add(typed)
 		key = responsesStreamPart{output: typed.OutputIndex}
@@ -111,23 +102,26 @@ func (r *responsesStreamState) partEvent(event responses.ResponseStreamEventUnio
 		})
 	case responses.ResponseContentPartAddedEvent:
 		if stateErr := r.content.messages[typed.OutputIndex].requireOpen(); stateErr != nil {
-			return nil, key, stateErr
+			return nil, stateErr
 		}
 		if typed.Part.Type != responsesReasoningContentText {
-			return nil, key, nil
+			return nil, nil
 		}
 		part, key, err = r.reasoning.delta(typed.OutputIndex, typed.JSON.OutputIndex.Valid() && typed.JSON.ContentIndex.Valid(), typed.Part.Text, responsesReasoningSegment{
 			ItemID: typed.ItemID, Kind: responsesReasoningContent, Index: typed.ContentIndex,
 		})
 	}
-	return part, key, err
+	if err != nil || part == nil {
+		return nil, err
+	}
+	return r.deltaResponse(key, *part)
 }
 
 // admitResponsesEvent checks the wire shape of every event variant the stream
 // consumes. SDK union fields erase variant-specific types, so only a consumed
 // variant selects an admission shape; unrelated native events stay opaque.
-func admitResponsesEvent(event responses.ResponseStreamEventUnion) error {
-	switch event.AsAny().(type) {
+func admitResponsesEvent(event responses.ResponseStreamEventUnion, variant any) error {
+	switch variant.(type) {
 	case responses.ResponseCreatedEvent, responses.ResponseCompletedEvent, responses.ResponseIncompleteEvent, responses.ResponseFailedEvent:
 		return validateResponsesEvent[responsesSnapshotEventWire](event)
 	case responses.ResponseOutputItemAddedEvent, responses.ResponseOutputItemDoneEvent:
