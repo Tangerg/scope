@@ -9,54 +9,77 @@ import (
 )
 
 type firstSuccessState struct {
-	Candidates    []run.ChildSpec    `json:"candidates,omitempty"`
-	Calls         []child.Invocation `json:"calls,omitempty"`
-	Winner        *uint32            `json:"winner,omitzero"`
-	Cancellations []run.EffectID     `json:"cancellations,omitempty"`
+	Proposals     []run.ChildSpec `json:"proposals,omitempty"`
+	Calls         []candidateCall `json:"calls,omitempty"`
+	Winner        *uint32         `json:"winner,omitzero"`
+	Cancellations []run.EffectID  `json:"cancellations,omitempty"`
+}
+
+// Once starts have been declared, their effects own the full specs. Only
+// each key and its outstanding invocation take part in choosing and draining.
+type candidateCall struct {
+	Key        run.ChildKey     `json:"key"`
+	Invocation child.Invocation `json:"invocation"`
 }
 
 func (f firstSuccessState) validate(ctx context.Context, maximum uint32) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := f.validateCandidates(maximum); err != nil {
+	if len(f.Proposals) != 0 {
+		if len(f.Calls) != 0 || f.Winner != nil || len(f.Cancellations) != 0 {
+			return ErrInvalidExecutionState
+		}
+		if err := validateCandidateKeys(f.Proposals, maximum, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		return nil
+	}
+	if err := validateCandidateKeys(f.Calls, maximum, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	if len(f.Calls) != 0 && len(f.Calls) != len(f.Candidates) {
-		return ErrInvalidExecutionState
+	calls := make(child.Batch, len(f.Calls))
+	for i, candidate := range f.Calls {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !candidate.Invocation.Valid() {
+			return ErrInvalidExecutionState
+		}
+		calls[i] = candidate.Invocation
 	}
-	parent, err := f.validateCalls()
+	parent, err := calls.Parent(func(i int) (run.ChildKey, error) { return f.Calls[i].Key, nil })
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	if f.Winner != nil && (!f.admitted() || uint64(*f.Winner) >= uint64(len(f.Calls)) || f.Calls[*f.Winner].Termination == nil || f.Calls[*f.Winner].Termination.Status() != run.StatusCompleted) {
-		return ErrInvalidExecutionState
+	if f.Winner != nil {
+		if !f.admitted() || uint64(*f.Winner) >= uint64(len(f.Calls)) {
+			return ErrInvalidExecutionState
+		}
+		outcome := f.Calls[*f.Winner].Invocation.Termination
+		if outcome == nil || outcome.Status() != run.StatusCompleted {
+			return ErrInvalidExecutionState
+		}
 	}
 	return f.validateCancellations(parent)
 }
 
-// validateCandidates is the input rule: Start applies it before any child
-// exists, and Restore applies it again beneath the progress built on it.
-func (f firstSuccessState) validateCandidates(maximum uint32) error {
-	if len(f.Candidates) == 0 || uint64(len(f.Candidates)) > uint64(maximum) {
+func validateCandidateKeys[T any](candidates []T, maximum uint32, keyOf func(T) run.ChildKey) error {
+	if len(candidates) == 0 || uint64(len(candidates)) > uint64(maximum) {
 		return fmt.Errorf("competition requires between 1 and %d candidates", maximum)
 	}
-	keys := make(map[run.ChildKey]struct{}, len(f.Candidates))
-	for _, candidate := range f.Candidates {
-		if _, exists := keys[candidate.Key]; exists {
-			return fmt.Errorf("duplicate candidate key %q", candidate.Key)
+	keys := make(map[run.ChildKey]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		key := keyOf(candidate)
+		if !key.Valid() {
+			return fmt.Errorf("candidate key is required")
 		}
-		keys[candidate.Key] = struct{}{}
+		if _, exists := keys[key]; exists {
+			return fmt.Errorf("duplicate candidate key %q", key)
+		}
+		keys[key] = struct{}{}
 	}
 	return nil
-}
-
-func (f firstSuccessState) validateCalls() (run.ProcessID, error) {
-	parent, err := child.Batch(f.Calls).Parent(func(position int) (run.ChildKey, error) { return f.Candidates[position].Key, nil })
-	if err != nil {
-		return run.ProcessID{}, fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-	}
-	return parent, nil
 }
 
 func (f firstSuccessState) validateCancellations(parent run.ProcessID) error {
@@ -81,7 +104,7 @@ func (f firstSuccessState) drained() bool {
 		return false
 	}
 	for _, call := range f.Calls {
-		if !call.Done() {
+		if !call.Invocation.Done() {
 			return false
 		}
 	}
@@ -90,7 +113,7 @@ func (f firstSuccessState) drained() bool {
 
 func (f firstSuccessState) admitted() bool {
 	for _, call := range f.Calls {
-		if call.Request != nil {
+		if call.Invocation.Request != nil {
 			return false
 		}
 	}
@@ -100,7 +123,7 @@ func (f firstSuccessState) admitted() bool {
 func (f firstSuccessState) result() FirstSuccessResult {
 	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, len(f.Calls))}
 	for index, call := range f.Calls {
-		result.Candidates[index] = CandidateResult{Outcome: call.Termination, Rejection: call.Rejection}
+		result.Candidates[index] = CandidateResult{Outcome: call.Invocation.Termination, Rejection: call.Invocation.Rejection}
 	}
 	return result
 }

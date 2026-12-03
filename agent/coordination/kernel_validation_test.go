@@ -67,7 +67,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 		t.Fatal("completion changed the admitted answer")
 	}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	for _, raw := range []string{`{"phase":"unknown"}`, `{"phase":"waiting","request":42}`, `{"phase":"completed","request":"question"}`} {
+	for _, raw := range []string{`null`, `{"request":42}`, `{"phase":"unknown"}`, `{"phase":"waiting","request":42}`, `{"phase":"completed","request":"question"}`} {
 		state := require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(raw)))))
 		if _, err := definition.Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid gate state lost its owning classification: %s, %v", raw, err)
@@ -176,10 +176,11 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	initial := require(execution.Snapshot())
 	conformancetest.CheckRestoreCancellation(t, definition, initial)
 	for _, state := range []firstSuccessState{
-		{Candidates: []run.ChildSpec{a, a}},
-		{Candidates: []run.ChildSpec{a, b}, Calls: []child.Invocation{{Request: new(turn(1).EffectID(0))}}},
-		{Candidates: []run.ChildSpec{a, b}, Calls: []child.Invocation{{}, {}}},
-		{Candidates: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
+		{Proposals: []run.ChildSpec{a, a}},
+		{Proposals: []run.ChildSpec{a, b}, Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(0))}}}},
+		{Calls: []candidateCall{{Key: a.Key}, {Key: b.Key}}},
+		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(0))}}, {Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(1))}}}},
+		{Proposals: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
 	} {
 		encoded := require(run.EncodeExecutionState(firstSuccessStateKind, state))
 		if _, err := definition.Restore(t.Context(), encoded); !errors.Is(err, ErrInvalidExecutionState) {
@@ -247,25 +248,27 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 	otherRequest := turn(1).EffectID(1)
 	otherRequest.Process = otherParent
 	termination := ended("winner")
+	calls := func(left, right child.Invocation) []candidateCall {
+		return []candidateCall{{Key: a.Key, Invocation: left}, {Key: b.Key, Invocation: right}}
+	}
 	for _, sample := range []struct {
 		name  string
 		state firstSuccessState
 	}{
-		{"duplicate child start identity", firstSuccessState{Calls: []child.Invocation{{Request: new(turn(1).EffectID(0))}, {Request: new(turn(1).EffectID(0))}}}},
-		{"swapped child start identity", firstSuccessState{Calls: []child.Invocation{{Request: new(turn(1).EffectID(1))}, {Request: new(turn(1).EffectID(0))}}}},
-		{"different child start turn", firstSuccessState{Calls: []child.Invocation{{Request: new(turn(1).EffectID(0))}, {Request: new(turn(2).EffectID(1))}}}},
-		{"different child start parent", firstSuccessState{Calls: []child.Invocation{{Request: new(turn(1).EffectID(0))}, {Request: &otherRequest}}}},
-		{"duplicate child", firstSuccessState{Calls: []child.Invocation{{Process: &processA}, {Process: &processA}}}},
-		{"undeclared child", firstSuccessState{Calls: []child.Invocation{{Process: &processA}, {Process: &foreign}}}},
-		{"different child parent", firstSuccessState{Calls: []child.Invocation{{Process: &processA}, {Process: &otherChild}}}},
-		{"winner before admission", firstSuccessState{Calls: []child.Invocation{{Termination: &termination}, {Request: new(turn(1).EffectID(1))}}, Winner: new(uint32(0))}},
-		{"cancellation without winner", firstSuccessState{Calls: []child.Invocation{{Process: &processA}, {Process: &processB}}, Cancellations: []run.EffectID{turn(2).EffectID(0)}}},
-		{"cancellation for different parent", firstSuccessState{Calls: []child.Invocation{{Termination: &termination}, {Process: &processB}}, Winner: new(uint32(0)), Cancellations: []run.EffectID{otherRequest}}},
-		{"cancellation outside loser range", firstSuccessState{Calls: []child.Invocation{{Termination: &termination}, {Process: &processB}}, Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(1)}}},
-		{"duplicate cancellation", firstSuccessState{Calls: []child.Invocation{{Termination: &termination}, {Process: &processB}}, Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
+		{"duplicate child start identity", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: new(turn(1).EffectID(0))})}},
+		{"swapped child start identity", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(1))}, child.Invocation{Request: new(turn(1).EffectID(0))})}},
+		{"different child start turn", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: new(turn(2).EffectID(1))})}},
+		{"different child start parent", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: &otherRequest})}},
+		{"duplicate child", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &processA})}},
+		{"undeclared child", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &foreign})}},
+		{"different child parent", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &otherChild})}},
+		{"winner before admission", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Request: new(turn(1).EffectID(1))}), Winner: new(uint32(0))}},
+		{"cancellation without winner", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &processB}), Cancellations: []run.EffectID{turn(2).EffectID(0)}}},
+		{"cancellation for different parent", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{otherRequest}}},
+		{"cancellation outside loser range", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(1)}}},
+		{"duplicate cancellation", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			sample.state.Candidates = []run.ChildSpec{a, b}
 			state := require(run.EncodeExecutionState(firstSuccessStateKind, sample.state))
 			if _, err := program.Definition().Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored obligations were not bound to candidate declarations: %v", err)

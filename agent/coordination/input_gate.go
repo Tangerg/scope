@@ -37,40 +37,31 @@ func newInputGate(name, description string, policy InputGate) (*inputGateDefinit
 func (i *inputGateDefinition) Descriptor() run.Descriptor { return i.descriptor }
 
 func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &inputGateExecution{definition: i, state: inputGateState{Request: input, Phase: inputGateReady}}, nil
+	return &inputGateExecution{definition: i, state: inputGateState{Request: input}}, nil
 }
 
 func (i *inputGateDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := restore.Decode(ctx, state, inputGateStateKind, ErrInvalidExecutionState, func(ctx context.Context, value inputGateState) error { return value.validate(ctx, i) })
+	value, err := restore.Decode(ctx, state, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
+		if value == nil {
+			return ErrInvalidExecutionState
+		}
+		if value.Request.Valid() {
+			if err := i.descriptor.ValidateInput(value.Request); err != nil {
+				return fmt.Errorf("%w: request: %w", ErrInvalidExecutionState, err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return &inputGateExecution{definition: i, state: value}, nil
+	return &inputGateExecution{definition: i, state: *value}, nil
 }
 
-type inputGatePhase string
-
-const (
-	inputGateReady   inputGatePhase = "ready"
-	inputGateWaiting inputGatePhase = "waiting"
-)
-
+// After publication the committed Wait owns the question. An empty state
+// awaits its answer; an explicit JSON null is still a valid question.
 type inputGateState struct {
-	Request run.Payload    `json:"request,omitzero"`
-	Phase   inputGatePhase `json:"phase"`
-}
-
-func (i inputGateState) validate(ctx context.Context, definition *inputGateDefinition) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if i.Phase != inputGateReady && i.Phase != inputGateWaiting {
-		return ErrInvalidExecutionState
-	}
-	if err := definition.descriptor.ValidateInput(i.Request); err != nil {
-		return fmt.Errorf("%w: request: %w", ErrInvalidExecutionState, err)
-	}
-	return nil
+	Request run.Payload `json:"request,omitzero"`
 }
 
 type inputGateExecution struct {
@@ -86,13 +77,13 @@ func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if i.state.Phase == inputGateReady {
+	if i.state.Request.Valid() {
 		if len(turn.Messages) != 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
-		i.state.Phase = inputGateWaiting
 		wait := i.definition.wait
 		wait.Question = i.state.Request
+		i.state.Request = run.Payload{}
 		return run.Yield(0, nil, wait)
 	}
 	if len(turn.Messages) != 1 {

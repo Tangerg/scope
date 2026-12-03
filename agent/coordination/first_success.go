@@ -53,11 +53,10 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: decode candidates: %w", run.ErrInvalidPayload, err)
 	}
-	state := firstSuccessState{Candidates: candidates}
-	if err := state.validateCandidates(f.policy.MaxCandidates); err != nil {
+	if err := validateCandidateKeys(candidates, f.policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
 		return nil, fmt.Errorf("%w: %w", run.ErrInvalidPayload, err)
 	}
-	return &firstSuccessExecution{definition: f, state: state}, nil
+	return &firstSuccessExecution{definition: f, state: firstSuccessState{Proposals: candidates}}, nil
 }
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
@@ -83,7 +82,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if len(f.state.Calls) == 0 {
+	if len(f.state.Proposals) != 0 {
 		return f.start(turn)
 	}
 	for _, message := range turn.Messages {
@@ -93,11 +92,12 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	}
 	consumed := uint32(len(turn.Messages))
 	if f.state.Winner == nil && f.state.admitted() {
-		for index, call := range f.state.Calls {
+		for index, candidate := range f.state.Calls {
+			call := candidate.Invocation
 			if call.Termination == nil || call.Termination.Status() != run.StatusCompleted {
 				continue
 			}
-			accepted, err := f.definition.policy.Accept(f.state.Candidates[index].Key, *call.Termination)
+			accepted, err := f.definition.policy.Accept(candidate.Key, *call.Termination)
 			if err != nil {
 				return run.Transition{}, err
 			}
@@ -117,16 +117,17 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 	if len(turn.Messages) != 0 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
-	effects := make([]run.Effect, 0, len(f.state.Candidates))
-	calls := make([]child.Invocation, 0, len(f.state.Candidates))
-	for _, candidate := range f.state.Candidates {
+	effects := make([]run.Effect, 0, len(f.state.Proposals))
+	calls := make([]candidateCall, 0, len(f.state.Proposals))
+	for _, candidate := range f.state.Proposals {
 		invocation, effect, err := child.Start(turn.NextEffectID(effects), candidate)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		calls, effects = append(calls, invocation), append(effects, effect)
+		calls = append(calls, candidateCall{Key: candidate.Key, Invocation: invocation})
+		effects = append(effects, effect)
 	}
-	f.state.Calls = calls
+	f.state = firstSuccessState{Calls: calls}
 	return run.Yield(0, effects)
 }
 
@@ -141,10 +142,10 @@ func (f *firstSuccessExecution) accept(message run.Message) error {
 		}
 	}
 	for index := range f.state.Calls {
-		if f.state.Calls[index].Done() {
+		if f.state.Calls[index].Invocation.Done() {
 			continue
 		}
-		accepted, err := f.state.Calls[index].Accept(message)
+		accepted, err := f.state.Calls[index].Invocation.Accept(message)
 		if err != nil {
 			return err
 		}
@@ -158,10 +159,10 @@ func (f *firstSuccessExecution) accept(message run.Message) error {
 func (f *firstSuccessExecution) cancelRemaining(turn run.Turn, consumed uint32) (run.Transition, error) {
 	var effects []run.Effect
 	for _, call := range f.state.Calls {
-		if call.Process == nil {
+		if call.Invocation.Process == nil {
 			continue
 		}
-		effect, err := run.NewChildCancelEffect(*call.Process, competitionWonReason)
+		effect, err := run.NewChildCancelEffect(*call.Invocation.Process, competitionWonReason)
 		if err != nil {
 			return run.Transition{}, err
 		}
