@@ -15,11 +15,7 @@ func TestGeneratorStartsWithInvalidEmbeddedCatalog(t *testing.T) {
 	if err := os.WriteFile(invalid, []byte(`{"invalid":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	configs, err := filepath.Glob("configs/*.json")
-	if err != nil || len(configs) == 0 {
-		t.Fatalf("embedded configs: %v, %v", configs, err)
-	}
-	source, err := filepath.Abs(configs[0])
+	source, err := filepath.Abs("catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,86 +43,39 @@ const (
 	generatedFileMode             = 0o644
 )
 
-// Scope provider names, each the exact Provider constant of its adapter.
 const (
 	providerAlibaba     = "alibaba"
-	providerAnthropic   = "anthropic"
 	providerAzureOpenAI = "azureopenai"
-	providerBedrock     = "bedrock"
-	providerDeepSeek    = "deepseek"
-	providerFireworks   = "fireworks"
 	providerGoogle      = "google"
-	providerGroq        = "groq"
-	providerHuggingFace = "huggingface"
-	providerMiniMax     = "minimax"
-	providerMistral     = "mistral"
-	providerMoonshot    = "moonshot"
-	providerOllama      = "ollama"
-	providerOpenAI      = "openai"
 	providerOpenRouter  = "openrouter"
 	providerTogether    = "together"
 	providerVertexAI    = "vertexai"
-	providerXAI         = "xai"
-	providerXiaomi      = "xiaomi"
-	providerZhipu       = "zhipu"
 )
 
-// providerMap maps a models.dev provider id to our config/provider name
-// (the adapter's Provider constant, matched exactly).
-// OpenAI-compat and managed delegators keep their own name: vertexai is
-// sourced from google-vertex, zhipu from zhipuai. Perplexity's models.dev entry
-// describes the retired Sonar API, not the current Agent API; do not import its
-// identities or copy other providers' prices and capabilities into that binding.
-var providerMap = map[string]string{
-	"anthropic":      providerAnthropic,
-	"openai":         providerOpenAI,
-	"google":         providerGoogle,
-	"google-vertex":  providerVertexAI,
-	"deepseek":       providerDeepSeek,
-	"groq":           providerGroq,
-	"xai":            providerXAI,
-	"minimax":        providerMiniMax,
-	"zhipuai":        providerZhipu,
-	"alibaba":        providerAlibaba,
-	"azure":          providerAzureOpenAI,
-	"amazon-bedrock": providerBedrock,
-	"fireworks-ai":   providerFireworks,
-	"huggingface":    providerHuggingFace,
-	"mistral":        providerMistral,
-	"moonshotai":     providerMoonshot,
-	"ollama-cloud":   providerOllama,
-	"openrouter":     providerOpenRouter,
-	"togetherai":     providerTogether,
-	"xiaomi":         providerXiaomi,
-}
-
-// catwalkProviderMap maps our provider name to the catwalk provider serving
-// the same endpoint. A provider absent here has no catwalk counterpart, so its
-// models carry no effort ladder unless augmentations.json supplies one.
-//
-// The mapping is one-to-one on purpose. catwalk also publishes regional and
-// plan-specific twins (bedrock-europe, alibaba-us, zhipu-coding, minimax-china)
-// whose model ids overlap their primary, and merging them would need a rule for
-// which twin wins — a rule that only exists because two sources could advance
-// the same fact. The twins add a handful of models; the ambiguity is not worth
-// them.
-var catwalkProviderMap = map[string]string{
-	providerAnthropic:   "anthropic",
-	providerOpenAI:      "openai",
-	providerGoogle:      "gemini",
-	providerVertexAI:    "vertexai",
-	providerDeepSeek:    "deepseek",
-	providerGroq:        "groq",
-	providerXAI:         "xai",
-	providerZhipu:       "zhipu",
-	providerMiniMax:     "minimax",
-	providerMoonshot:    "moonshot",
-	providerAzureOpenAI: "azure",
-	providerBedrock:     "bedrock",
-	providerFireworks:   "fireworks",
-	providerHuggingFace: "huggingface",
-	providerOpenRouter:  "openrouter",
-	providerAlibaba:     "alibaba-singapore",
+// A catalog provider binds one models.dev endpoint and, when available, the
+// Catwalk ladder for that same endpoint. Regional and plan-specific twins can
+// publish different defaults for the same model ID.
+var providerSources = map[string]struct{ modelsDev, catwalk string }{
+	providerAlibaba:     {"alibaba", "alibaba-singapore"},
+	"anthropic":         {"anthropic", "anthropic"},
+	providerAzureOpenAI: {"azure", "azure"},
+	"bedrock":           {"amazon-bedrock", "bedrock"},
+	"deepseek":          {"deepseek", "deepseek"},
+	"fireworks":         {"fireworks-ai", "fireworks"},
+	providerGoogle:      {"google", "gemini"},
+	"groq":              {"groq", "groq"},
+	"huggingface":       {"huggingface", "huggingface"},
+	"minimax":           {"minimax", "minimax"},
+	"mistral":           {"mistral", ""},
+	"moonshot":          {"moonshotai", "moonshot"},
+	"ollama":            {"ollama-cloud", ""},
+	"openai":            {"openai", "openai"},
+	providerOpenRouter:  {"openrouter", "openrouter"},
+	providerTogether:    {"togetherai", ""},
+	providerVertexAI:    {"google-vertex", "vertexai"},
+	"xai":               {"xai", "xai"},
+	"xiaomi":            {"xiaomi", ""},
+	"zhipu":             {"zhipuai", "zhipu"},
 }
 
 type apiModel struct {
@@ -391,11 +344,6 @@ func (o overlay[T]) unused(label string) []string {
 	return unused
 }
 
-type providerConfig struct {
-	Provider string               `json:"provider"`
-	Models   []modelcatalog.Model `json:"models"`
-}
-
 type Config struct {
 	Source    string
 	Ladders   string
@@ -433,11 +381,11 @@ func Generate(ctx context.Context, config Config) error {
 
 	// Validate every provider before writing, so bad upstream data cannot publish
 	// a partial catalog or silently replace an existing model with a duplicate.
-	generated := make(map[string][]modelcatalog.Model, len(providerMap))
-	for apiID, provider := range providerMap {
-		sourceProvider, found := api[apiID]
+	generated := make(map[string][]modelcatalog.Model, len(providerSources))
+	for provider, source := range providerSources {
+		sourceProvider, found := api[source.modelsDev]
 		if !found {
-			return fmt.Errorf("provider %q not in source", apiID)
+			return fmt.Errorf("provider %q not in source", source.modelsDev)
 		}
 		var models []modelcatalog.Model
 		seen := make(map[string]struct{}, len(sourceProvider.Models))
@@ -477,13 +425,7 @@ func Generate(ctx context.Context, config Config) error {
 	if dead := append(augs.unused(augmentationPath), officialIDs.unused("officialModelIDs")...); len(dead) > 0 {
 		return fmt.Errorf("overlay entries reached no generated model: %s", strings.Join(dead, ", "))
 	}
-	for provider, models := range generated {
-		output := filepath.Join(config.Directory, "configs", provider+".json")
-		if err := writeProvider(output, providerConfig{Provider: provider, Models: models}); err != nil {
-			return fmt.Errorf("write %s: %w", output, err)
-		}
-	}
-	return nil
+	return writeCatalog(filepath.Join(config.Directory, "catalog.json"), generated)
 }
 
 func parseDate(value string) (time.Time, error) {
@@ -564,11 +506,14 @@ func loadEffortLadders(ctx context.Context, source string) (effortLadders, error
 		byCatwalkID[provider.ID] = provider
 	}
 
-	ladders := make(effortLadders, len(catwalkProviderMap))
-	for provider, catwalkID := range catwalkProviderMap {
-		source, ok := byCatwalkID[catwalkID]
+	ladders := make(effortLadders, len(providerSources))
+	for provider, binding := range providerSources {
+		if binding.catwalk == "" {
+			continue
+		}
+		source, ok := byCatwalkID[binding.catwalk]
 		if !ok {
-			return nil, fmt.Errorf("catwalk provider %q not in source", catwalkID)
+			return nil, fmt.Errorf("catwalk provider %q not in source", binding.catwalk)
 		}
 		byModel := make(map[string]modelcatalog.Reasoning)
 		for _, model := range source.Models {
@@ -576,7 +521,7 @@ func loadEffortLadders(ctx context.Context, source string) (effortLadders, error
 				continue
 			}
 			if _, exists := byModel[model.ID]; exists {
-				return nil, fmt.Errorf("catwalk provider %s: duplicate model %q", catwalkID, model.ID)
+				return nil, fmt.Errorf("catwalk provider %s: duplicate model %q", binding.catwalk, model.ID)
 			}
 			byModel[model.ID] = modelcatalog.Reasoning{
 				Supported:    true,
@@ -620,12 +565,12 @@ func readSource(reader io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-func writeProvider(path string, config providerConfig) error {
-	b, err := jsonv2.Marshal(config, jsonv2.Deterministic(true), jsontext.WithIndent("  "))
+func writeCatalog(path string, models map[string][]modelcatalog.Model) error {
+	b, err := jsonv2.Marshal(models, jsonv2.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
-	// A failed write must not truncate the previously published provider data.
+	// A failed write must not truncate the previous catalog.
 	file, err := os.CreateTemp(filepath.Dir(path), ".catalog-*.json")
 	if err != nil {
 		return err

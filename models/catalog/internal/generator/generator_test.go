@@ -28,7 +28,7 @@ func TestGeneratePreservesReasoningSupportWithoutInventingALadder(t *testing.T) 
 	if err := Generate(t.Context(), fixture.write(t)); err != nil {
 		t.Fatal(err)
 	}
-	models := fixture.provider(t, "minimax").Models
+	models := fixture.catalog(t)["minimax"]
 	if len(models) != 1 || !models[0].Reasoning.Supported || len(models[0].Reasoning.Levels) != 0 || models[0].Reasoning.DefaultLevel != "" {
 		t.Fatalf("missing ladder changed source reasoning support: %+v", models)
 	}
@@ -47,7 +47,7 @@ func newGeneratorFixture(t *testing.T) *generatorFixture {
 		directory: t.TempDir(), api: make(map[string]apiProvider),
 		augmentations: map[string]map[string]augEntry{"openai": {"model": {Levels: []string{"low", "high"}, DefaultLevel: "low"}}},
 	}
-	for upstream, provider := range providerMap {
+	for provider, sources := range providerSources {
 		var binding apiModelProvider
 		switch provider {
 		case providerAzureOpenAI:
@@ -55,24 +55,22 @@ func newGeneratorFixture(t *testing.T) *generatorFixture {
 		case providerVertexAI:
 			binding.NPM = googleVertexLibrary
 		}
-		fixture.api[upstream] = apiProvider{apiModelProvider: binding, Models: map[string]apiModel{"model": {
+		fixture.api[sources.modelsDev] = apiProvider{apiModelProvider: binding, Models: map[string]apiModel{"model": {
 			ID: "model", Name: "Model", Reasoning: true,
 			Cost: &apiCost{Input: new(1.0), Output: new(2.0)},
 		}}}
+		if sources.catwalk == "" {
+			continue
+		}
+		models := []catwalkModel{{ID: "model", ReasoningLevels: []string{"medium", "high"}, DefaultEffort: "high"}}
+		if sources.catwalk == "openai" {
+			models = []catwalkModel{{ID: "model"}}
+		}
+		fixture.ladders = append(fixture.ladders, catwalkProvider{ID: sources.catwalk, Models: models})
 	}
 	fixture.api["togetherai"] = apiProvider{Models: map[string]apiModel{
 		"essentialai/Rnj-1-Instruct": {ID: "essentialai/Rnj-1-Instruct"},
 	}}
-	for _, provider := range catwalkProviderMap {
-		models := []catwalkModel{{ID: "model", ReasoningLevels: []string{"medium", "high"}, DefaultEffort: "high"}}
-		if provider == "openai" {
-			models = []catwalkModel{{ID: "model"}}
-		}
-		fixture.ladders = append(fixture.ladders, catwalkProvider{ID: provider, Models: models})
-	}
-	if err := os.Mkdir(filepath.Join(fixture.directory, "configs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	return fixture
 }
 
@@ -93,17 +91,17 @@ func (g *generatorFixture) write(t *testing.T) Config {
 	return config
 }
 
-func (g *generatorFixture) provider(t *testing.T, name string) providerConfig {
+func (g *generatorFixture) catalog(t *testing.T) map[string][]modelcatalog.Model {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(g.directory, "configs", name+".json"))
+	raw, err := os.ReadFile(filepath.Join(g.directory, "catalog.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var provider providerConfig
-	if err := jsonv2.Unmarshal(raw, &provider); err != nil {
+	var snapshot map[string][]modelcatalog.Model
+	if err := jsonv2.Unmarshal(raw, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	return provider
+	return snapshot
 }
 
 func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T) {
@@ -124,14 +122,20 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 		}
 	}
 	config := fixture.write(t)
+	if err := os.WriteFile(filepath.Join(config.Directory, "catalog.json"), []byte(`{"retired":[{"id":"obsolete"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := Generate(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
-	providers, err := filepath.Glob(filepath.Join(fixture.directory, "configs", "*.json"))
-	if err != nil || len(providers) != len(providerMap) {
-		t.Fatalf("provider inventory=%v error=%v", providers, err)
+	providers := fixture.catalog(t)
+	if _, present := providers["retired"]; present {
+		t.Fatal("a successful refresh retained a retired provider")
 	}
-	path := filepath.Join(config.Directory, "configs", "together.json")
+	if len(providers) != len(providerSources) {
+		t.Fatalf("published %d providers, want %d", len(providers), len(providerSources))
+	}
+	path := filepath.Join(config.Directory, "catalog.json")
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -147,27 +151,27 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 	if err != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("published catalog permissions: %v, %v", info, err)
 	}
-	openai := fixture.provider(t, "openai")
-	if len(openai.Models) != 3 || openai.Models[0].ID != "free" || openai.Models[1].ID != "model" || openai.Models[2].ID != "unknown" {
-		t.Fatalf("filtered and ordered models: %+v", openai.Models)
+	openai := providers["openai"]
+	if len(openai) != 3 || openai[0].ID != "free" || openai[1].ID != "model" || openai[2].ID != "unknown" {
+		t.Fatalf("filtered and ordered models: %+v", openai)
 	}
-	free := openai.Models[0]
+	free := openai[0]
 	if cost, err := free.Pricing.Cost(chat.Usage{InputTokens: 10}); err != nil || cost != 0 || free.Pricing[0].CacheReadPer1M == nil || *free.Pricing[0].CacheReadPer1M != 0 || free.Pricing[0].CacheWritePer1M != nil {
 		t.Fatalf("free pricing presence changed: %+v, cost=%g error=%v", free.Pricing, cost, err)
 	}
-	if _, err := openai.Models[2].Pricing.Cost(chat.Usage{}); !errors.Is(err, modelcatalog.ErrUnknownPricing) {
+	if _, err := openai[2].Pricing.Cost(chat.Usage{}); !errors.Is(err, modelcatalog.ErrUnknownPricing) {
 		t.Fatalf("unknown pricing fabricated: %v", err)
 	}
-	if openai.Models[1].Reasoning.DefaultLevel != "low" {
+	if openai[1].Reasoning.DefaultLevel != "low" {
 		t.Fatal("local ladder was not used for its provider")
 	}
-	if got := fixture.provider(t, "vertexai").Models[0]; got.ID != "model@default" || got.Reasoning.DefaultLevel != "medium" || got.Pricing[0].InputPer1M != 3 {
+	if got := providers["vertexai"][0]; got.ID != "model@default" || got.Reasoning.DefaultLevel != "medium" || got.Pricing[0].InputPer1M != 3 {
 		t.Fatalf("Vertex borrowed another provider's facts: %+v", got)
 	}
-	if got := fixture.provider(t, "anthropic").Models[0]; got.Reasoning.DefaultLevel != "high" || got.Pricing[0].InputPer1M != 1 {
+	if got := providers["anthropic"][0]; got.Reasoning.DefaultLevel != "high" || got.Pricing[0].InputPer1M != 1 {
 		t.Fatalf("Anthropic provider facts changed: %+v", got)
 	}
-	if got := fixture.provider(t, "together").Models[0].ID; got != "essentialai/rnj-1-instruct" {
+	if got := providers["together"][0].ID; got != "essentialai/rnj-1-instruct" {
 		t.Fatalf("official model ID = %q", got)
 	}
 }
@@ -214,7 +218,7 @@ func TestGenerateRejectsConflictsBeforeAnyCatalogWrite(t *testing.T) {
 			fixture := newGeneratorFixture(t)
 			test.change(fixture)
 			config := fixture.write(t)
-			previous := filepath.Join(fixture.directory, "configs", "openai.json")
+			previous := filepath.Join(fixture.directory, "catalog.json")
 			if err := os.WriteFile(previous, []byte("previous catalog"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -224,10 +228,6 @@ func TestGenerateRejectsConflictsBeforeAnyCatalogWrite(t *testing.T) {
 			remaining, err := os.ReadFile(previous)
 			if err != nil || string(remaining) != "previous catalog" {
 				t.Fatalf("failed validation changed the catalog: %s, %v", remaining, err)
-			}
-			files, err := filepath.Glob(filepath.Join(fixture.directory, "configs", "*.json"))
-			if err != nil || len(files) != 1 {
-				t.Fatalf("failed validation wrote providers: %v, %v", files, err)
 			}
 		})
 	}
@@ -258,7 +258,7 @@ func TestGenerateRetainsSourceAndDestinationFailures(t *testing.T) {
 			case "unknown augmentation field":
 				mutationErr = os.WriteFile(augmentationPath, []byte(`{"openai":{"model":{"level":"high"}}}`), 0o644)
 			case "write failure":
-				mutationErr = os.Mkdir(filepath.Join(config.Directory, "configs", "openai.json"), 0o755)
+				mutationErr = os.Mkdir(filepath.Join(config.Directory, "catalog.json"), 0o755)
 			}
 			if mutationErr != nil {
 				t.Fatal(mutationErr)
@@ -267,7 +267,7 @@ func TestGenerateRetainsSourceAndDestinationFailures(t *testing.T) {
 				t.Fatal("failed boundary was hidden")
 			}
 			if name == "write failure" {
-				temporary, err := filepath.Glob(filepath.Join(config.Directory, "configs", ".catalog-*.json"))
+				temporary, err := filepath.Glob(filepath.Join(config.Directory, ".catalog-*.json"))
 				if err != nil || len(temporary) != 0 {
 					t.Fatalf("unpublished temporary files: %v, %v", temporary, err)
 				}

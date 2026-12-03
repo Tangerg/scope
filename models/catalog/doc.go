@@ -22,8 +22,8 @@
 //
 // # Data
 //
-// One JSON file per provider under configs/, embedded with go:embed. Adding a
-// provider is dropping a <provider>.json there; no code changes.
+// catalog.json is one embedded snapshot. Each provider key names its sorted
+// array of models. [Models] lists the entries and [LookupModel] reads one.
 //
 // The key rules a row has to satisfy:
 //
@@ -65,6 +65,5 @@
 // catalog is not a description of Agent API models. Metadata from another
 // provider is not evidence of the same model's pricing or capabilities here.
 // The command under cmd/generate delegates to the tested internal generator;
-// source validation completes before output files are replaced. Each file is
-// replaced atomically, but an I/O failure can interrupt a multi-provider update.
+// all providers are validated before one atomic rename publishes the snapshot.
 package catalog

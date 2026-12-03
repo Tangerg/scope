@@ -1,132 +1,73 @@
 package catalog
 
 import (
-	"embed"
+	_ "embed"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
-	"io/fs"
-	"path"
+	"slices"
 	"strings"
 	"sync"
 )
 
-type Provider struct {
-	ID     string  `json:"id"`
-	Models []Model `json:"models"`
-}
+//go:embed catalog.json
+var snapshot []byte
 
-func (p Provider) Clone() Provider {
-	models := make([]Model, len(p.Models))
-	for index, model := range p.Models {
-		models[index] = model.Clone()
-	}
-	p.Models = models
-	return p
-}
-
-type providerConfig struct {
-	Provider string  `json:"provider"`
-	Models   []Model `json:"models"`
-}
-
-//go:embed configs/*.json
-var configs embed.FS
-
-type catalogEntry struct {
-	provider Provider
-	models   map[string]Model
-}
-
-// The generator reuses catalog types while replacing stale embedded data.
-// Importing those types must not require the previous data to remain valid.
-var loadEntries = sync.OnceValue(mustLoad)
-
-func mustLoad() map[string]catalogEntry {
-	providers, err := loadCatalog(configs)
+// The generator imports Model while replacing stale output. Only a catalog
+// query needs the embedded snapshot to be valid.
+var loadEntries = sync.OnceValue(func() map[string][]Model {
+	entries, err := loadCatalog(snapshot)
 	if err != nil {
 		panic(err)
 	}
-	return providers
-}
+	return entries
+})
 
-// validProvider admits the lowercase spelling adapters use for Provider, so
-// one identity can never be cataloged under two spellings.
-func validProvider(name string) bool {
-	return name != "" && !strings.ContainsFunc(name, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
-}
-
-func loadCatalog(source fs.FS) (map[string]catalogEntry, error) {
-	files, err := fs.Glob(source, "configs/*.json")
-	if err != nil {
-		return nil, fmt.Errorf("catalog: glob configs: %w", err)
+func loadCatalog(data []byte) (map[string][]Model, error) {
+	var providers map[string][]Model
+	if err := jsonv2.Unmarshal(data, &providers, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("catalog: decode snapshot: %w", err)
 	}
-	providers := make(map[string]catalogEntry, len(files))
-	for _, name := range files {
-		raw, err := fs.ReadFile(source, name)
-		if err != nil {
-			return nil, fmt.Errorf("catalog: read %s: %w", name, err)
+	if len(providers) == 0 {
+		return nil, errors.New("catalog: snapshot has no providers")
+	}
+	for provider, models := range providers {
+		if provider == "" || strings.ContainsFunc(provider, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
+			return nil, fmt.Errorf("catalog: provider %q is not a lowercase adapter identity", provider)
 		}
-		var config providerConfig
-		if err := jsonv2.Unmarshal(raw, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return nil, fmt.Errorf("catalog: invalid config %s: %w", name, err)
+		if models == nil {
+			return nil, fmt.Errorf("catalog: %s needs a model array", provider)
 		}
-		providerID := strings.TrimSuffix(path.Base(name), path.Ext(name))
-		if config.Provider != providerID {
-			return nil, fmt.Errorf("catalog: provider %q differs from file identity %q", config.Provider, providerID)
-		}
-		if !validProvider(config.Provider) {
-			return nil, fmt.Errorf("catalog: provider %q is not a lowercase adapter identity", config.Provider)
-		}
-		models := make(map[string]Model, len(config.Models))
-		for _, model := range config.Models {
+		for i, model := range models {
 			if err := model.Validate(); err != nil {
-				return nil, fmt.Errorf("catalog: %s model %q: %w", name, model.ID, err)
+				return nil, fmt.Errorf("catalog: %s model %q: %w", provider, model.ID, err)
 			}
-			if _, exists := models[model.ID]; exists {
-				return nil, fmt.Errorf("catalog: duplicate model %q in %s", model.ID, name)
+			if i > 0 && models[i-1].ID >= model.ID {
+				return nil, fmt.Errorf("catalog: %s model IDs must be unique and sorted at %q", provider, model.ID)
 			}
-			models[model.ID] = model
-		}
-		if _, exists := providers[config.Provider]; exists {
-			return nil, fmt.Errorf("catalog: duplicate provider %q", config.Provider)
-		}
-		providers[config.Provider] = catalogEntry{
-			provider: Provider{ID: config.Provider, Models: config.Models},
-			models:   models,
 		}
 	}
 	return providers, nil
 }
 
-// LookupModel returns one model for a provider/model pair. Provider is an
-// adapter's Provider constant. The returned value owns its slices.
+// LookupModel returns the model named by a provider/model pair. The returned
+// value owns its slices.
 func LookupModel(provider, modelID string) (Model, bool) {
-	entry, ok := loadEntries()[provider]
+	models := loadEntries()[provider]
+	index, ok := slices.BinarySearchFunc(models, modelID, func(model Model, id string) int {
+		return strings.Compare(model.ID, id)
+	})
 	if !ok {
 		return Model{}, false
 	}
-	model, ok := entry.models[modelID]
-	if !ok {
-		return Model{}, false
-	}
-	return model.Clone(), true
+	return models[index].Clone(), true
 }
 
-// Models returns every cataloged model for provider, or nil when unknown.
-// Order is unspecified and returned values own their slices.
+// Models returns detached models in ID order, or nil for an unknown provider.
 func Models(provider string) []Model {
-	entry, ok := loadEntries()[provider]
-	if !ok {
-		return nil
+	models := slices.Clone(loadEntries()[provider])
+	for i := range models {
+		models[i] = models[i].Clone()
 	}
-	return entry.provider.Clone().Models
-}
-
-// LookupProvider returns one provider's complete catalog entry.
-func LookupProvider(provider string) (Provider, bool) {
-	entry, ok := loadEntries()[provider]
-	if !ok {
-		return Provider{}, false
-	}
-	return entry.provider.Clone(), true
+	return models
 }

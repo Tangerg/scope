@@ -1,11 +1,6 @@
 package catalog
 
-import (
-	"errors"
-	"io/fs"
-	"testing"
-	"testing/fstest"
-)
+import "testing"
 
 func TestModelOwnsCatalogFactValidation(t *testing.T) {
 	for _, model := range []Model{
@@ -40,38 +35,14 @@ func TestModelOwnsCatalogFactValidation(t *testing.T) {
 
 func TestCatalogRejectsAmbiguousOrMalformedEmbeddedFacts(t *testing.T) {
 	for _, body := range []string{
-		`null`, `{"provider":"a","models":[{"id":"model","extra":true}]}`,
-		`{"provider":"b","models":[{"id":"model"}]}`,
-		`{"provider":"a","models":[{"id":""}]}`,
-		`{"provider":"a","models":[{"id":"same"},{"id":"same"}]}`,
-		`{"provider":"a","models":[{"id":"model","pricing":[{}]}]}`,
+		`null`, `{}`, `{"a":null}`, `{"a":[{"id":"model","extra":true}]}`,
+		`{"a":[],"a":[]}`, `{"A":[{"id":"two"}]}`, `{"a":[{"id":""}]}`,
+		`{"a":[{"id":"same"},{"id":"same"}]}`, `{"a":[{"id":"z"},{"id":"a"}]}`,
+		`{"a":[{"id":"model","pricing":[{}]}]}`,
 	} {
-		result, err := loadCatalog(fstest.MapFS{"configs/a.json": {Data: []byte(body)}})
+		result, err := loadCatalog([]byte(body))
 		if err == nil || result != nil {
 			t.Errorf("invalid catalog admitted: %s: %v", body, err)
 		}
-	}
-	result, err := loadCatalog(fstest.MapFS{
-		"configs/a.json": {Data: []byte(`{"provider":"a","models":[{"id":"one"}]}`)},
-		"configs/A.json": {Data: []byte(`{"provider":"A","models":[{"id":"two"}]}`)},
-	})
-	if err == nil || result != nil {
-		t.Fatalf("non-canonical provider spelling admitted: %v", err)
-	}
-}
-
-type unreadableConfigFS struct{ source fs.FS }
-
-func (u unreadableConfigFS) Open(name string) (fs.File, error) {
-	if name == "configs/a.json" {
-		return nil, fs.ErrPermission
-	}
-	return u.source.Open(name)
-}
-
-func TestCatalogRetainsSourceReadFailure(t *testing.T) {
-	source := unreadableConfigFS{source: fstest.MapFS{"configs/a.json": {Data: []byte(`{}`)}}}
-	if _, err := loadCatalog(source); !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("source failure lost: %v", err)
 	}
 }

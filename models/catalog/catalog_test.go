@@ -11,6 +11,17 @@ func TestModels(t *testing.T) {
 	if len(models) == 0 {
 		t.Fatal("anthropic should have cataloged models")
 	}
+	id := models[0].ID
+	models[0].ID = "changed"
+	if len(models[0].Modalities.Input) == 0 {
+		t.Fatal("fixture needs an input modality")
+	}
+	modality := models[0].Modalities.Input[0]
+	models[0].Modalities.Input[0] = ""
+	again := catalog.Models("anthropic")[0]
+	if again.ID != id || again.Modalities.Input[0] != modality {
+		t.Fatal("editing a returned model changed the catalog")
+	}
 	if catalog.Models("Anthropic") != nil {
 		t.Fatal("provider identity matched another spelling")
 	}
@@ -32,16 +43,6 @@ func TestLookup(t *testing.T) {
 	}
 	if _, ok := catalog.LookupModel("does-not-exist", "claude-opus-5"); ok {
 		t.Fatal("unknown provider must report ok=false")
-	}
-}
-
-func TestProvider(t *testing.T) {
-	p, ok := catalog.LookupProvider("anthropic")
-	if !ok || p.ID != "anthropic" || len(p.Models) == 0 || p.Models[0].ID == "" {
-		t.Fatalf("Provider(anthropic) = %+v, %v", p, ok)
-	}
-	if _, ok := catalog.LookupProvider("does-not-exist"); ok {
-		t.Fatal("Provider of unknown provider must report ok=false")
 	}
 }
 

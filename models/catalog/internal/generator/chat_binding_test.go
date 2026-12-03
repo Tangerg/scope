@@ -62,9 +62,9 @@ func TestGenerateOmitsForeignProtocolBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, provider := range []string{providerAzureOpenAI, "groq", providerGoogle, providerVertexAI} {
-		published := fixture.provider(t, provider)
-		if len(published.Models) != 1 || published.Models[0].ID != "model" {
-			t.Fatalf("%s published incompatible binding: %#v", provider, published.Models)
+		published := fixture.catalog(t)[provider]
+		if len(published) != 1 || published[0].ID != "model" {
+			t.Fatalf("%s published incompatible binding: %#v", provider, published)
 		}
 	}
 }
@@ -82,7 +82,7 @@ func TestGeneratePreservesQualifiedVertexMaaSAndHistoricalModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, model := range fixture.provider(t, providerVertexAI).Models {
+	for _, model := range fixture.catalog(t)[providerVertexAI] {
 		got = append(got, model.ID)
 	}
 	slices.Sort(want)
@@ -100,7 +100,7 @@ func TestGenerateResolvesEachModelsNativeBindingFromItsSource(t *testing.T) {
 	if err := Generate(t.Context(), fixture.write(t)); err != nil {
 		t.Fatal(err)
 	}
-	models := fixture.provider(t, providerVertexAI).Models
+	models := fixture.catalog(t)[providerVertexAI]
 	if len(models) != 1 || models[0].ID != "native" {
 		t.Fatalf("models ignored their effective source binding: %+v", models)
 	}

@@ -10,10 +10,8 @@
 # carries every field but the reasoning effort ladder, catwalk carries the
 # ladder. models/catalog/internal/generator owns the split and its guards.
 #
-# The generator writes nothing until every provider has mapped, so a failed run
-# leaves the checked-in data untouched. This script never commits: read the
-# summary, review the diff, then commit the generator inputs and the regenerated
-# data as separate changes.
+# The generator publishes one snapshot after mapping every provider. Review
+# the summary and the changed data together with any generator input changes.
 #
 # Required tools: go, jq.
 set -euo pipefail
@@ -48,66 +46,43 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-previous_dir=$(mktemp -d /tmp/scope-catalog.XXXXXX)
-cleanup() {
-  [[ "$previous_dir" == /tmp/scope-catalog.* ]] && rm -rf "$previous_dir"
-}
-trap cleanup EXIT
-cp "$catalog_dir"/configs/*.json "$previous_dir/"
+snapshot=$catalog_dir/catalog.json
+previous=$(mktemp)
+trap 'rm -f "$previous"' EXIT
+cp "$snapshot" "$previous"
 
 printf '── regenerating models/catalog\n'
 (cd "$catalog_dir" && go run ./cmd/generate ${generator_args[@]+"${generator_args[@]}"}) >/dev/null ||
-  fail 'generation failed; review the working-tree diff before retrying'
+  fail 'generation failed'
 
-count_models() { jq '.models | length' "$1"; }
-count_ladders() { jq '[.models[] | select((.reasoning.levels // []) | length > 0)] | length' "$1"; }
-list_ids() { jq -r '.models[].id' "$1" | sort; }
+# Include providers retired by this generation in the same comparison as new ones.
+rows=$(jq -nr --slurpfile before "$previous" --slurpfile after "$snapshot" '
+  def ladders: map(select(.reasoning.levels | length > 0)) | length;
+  $before[0] as $old | $after[0] as $new |
+  ($old + $new | keys[]) as $id |
+  ($old[$id] // []) as $was | ($new[$id] // []) as $now |
+  ($was | map(.id)) as $oldIDs | ($now | map(.id)) as $newIDs |
+  [$id, ($was|length), ($now|length), ($was|ladders), ($now|ladders),
+   (($newIDs - $oldIDs)|length), (($oldIDs - $newIDs)|length)] | @tsv')
 
 total_before=0 total_after=0 ladders_before=0 ladders_after=0 added_total=0 removed_total=0
 printf '\n%-16s %-18s %-18s %s\n' provider models ladders 'added / retired'
-for current in "$catalog_dir"/configs/*.json; do
-  provider=$(basename "$current" .json)
-  previous=$previous_dir/$provider.json
-  [[ -f "$previous" ]] || previous=/dev/null
-
-  if [[ "$previous" == /dev/null ]]; then
-    models_was=0 ladders_was=0
-  else
-    models_was=$(count_models "$previous")
-    ladders_was=$(count_ladders "$previous")
-  fi
-  models_now=$(count_models "$current")
-  ladders_now=$(count_ladders "$current")
-
-  if [[ "$previous" == /dev/null ]]; then
-    added=$(list_ids "$current" | wc -l | tr -d ' ')
-    removed=0
-  else
-    added=$(comm -13 <(list_ids "$previous") <(list_ids "$current") | wc -l | tr -d ' ')
-    removed=$(comm -23 <(list_ids "$previous") <(list_ids "$current") | wc -l | tr -d ' ')
-  fi
-
+while IFS=$'\t' read -r provider models_was models_now ladders_was ladders_now added removed; do
   total_before=$((total_before + models_was))
   total_after=$((total_after + models_now))
   ladders_before=$((ladders_before + ladders_was))
   ladders_after=$((ladders_after + ladders_now))
   added_total=$((added_total + added))
   removed_total=$((removed_total + removed))
-
-  if [[ "$models_was" != "$models_now" || "$ladders_was" != "$ladders_now" ]]; then
+  if [[ "$added" != 0 || "$removed" != 0 || "$ladders_was" != "$ladders_now" ]]; then
     printf '%-16s %-18s %-18s +%s / -%s\n' \
       "$provider" "$models_was -> $models_now" "$ladders_was -> $ladders_now" "$added" "$removed"
   fi
-done
+done <<< "$rows"
 printf '%-16s %-18s %-18s +%s / -%s\n' \
   TOTAL "$total_before -> $total_after" "$ladders_before -> $ladders_after" "$added_total" "$removed_total"
 
-# A reasoning model without a ladder is expected — neither source publishes one
-# for every model — but a jump in the count is worth a look before committing.
-missing=0
-for current in "$catalog_dir"/configs/*.json; do
-  missing=$((missing + $(jq '[.models[] | select((.reasoning.supported // false) and ((.reasoning.levels // []) | length == 0) and ((.deprecated // false) | not))] | length' "$current")))
-done
+missing=$(jq '[.[][] | select(.reasoning.supported and (.reasoning.levels | length == 0) and (.deprecated | not))] | length' "$snapshot")
 printf '\n%s reasoning models carry no effort ladder (neither source publishes one)\n' "$missing"
 
 printf '\n── checking models/catalog\n'

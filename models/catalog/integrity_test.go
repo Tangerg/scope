@@ -7,13 +7,13 @@ func TestCatalogIntegrity(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("catalog is empty")
 	}
-	for provider, entry := range entries {
-		if len(entry.models) == 0 {
+	for provider, models := range entries {
+		if len(models) == 0 {
 			t.Errorf("provider %q has no models", provider)
 		}
-		for id, model := range entry.models {
-			if err := model.Validate(); err != nil {
-				t.Errorf("%s/%s: %v", provider, id, err)
+		for _, model := range Models(provider) {
+			if got, ok := LookupModel(provider, model.ID); !ok || got.ID != model.ID {
+				t.Errorf("%s/%s missing from lookup", provider, model.ID)
 			}
 		}
 	}

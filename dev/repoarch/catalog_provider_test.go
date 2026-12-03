@@ -22,9 +22,9 @@ func TestCatalogProviderKeysMatchTheirAdapterConstants(t *testing.T) {
 		providers[adapter.provider] = true
 	}
 
-	for provider, catalog := range catalogConfigs(t, root) {
+	for provider := range catalogModels(t, root) {
 		if !providers[provider] {
-			t.Errorf("catalog %s keys provider %q, which no adapter declares as its Provider constant", catalog.file, provider)
+			t.Errorf("catalog keys provider %q, which no adapter declares as its Provider constant", provider)
 		}
 	}
 }
@@ -35,7 +35,7 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 	t.Parallel()
 
 	root := repositoryRoot(t)
-	catalogs := catalogConfigs(t, root)
+	catalogs := catalogModels(t, root)
 
 	claimed := make(map[string]bool, len(nonChatModelConstants))
 	for _, adapter := range adapterPackages(t, root) {
@@ -49,7 +49,7 @@ func TestModelConstantsNameCatalogedModels(t *testing.T) {
 				claimed[constant.qualifiedName()] = true
 				continue
 			}
-			deprecated, found := catalog.models[constant.id]
+			deprecated, found := catalog[constant.id]
 			switch {
 			case !found:
 				t.Errorf("%s:%d: %s names %q, which the %s catalog does not carry",
@@ -78,11 +78,6 @@ var nonChatModelConstants = map[string]bool{
 	"zhipu.ModelEmbedding3":       true,
 }
 
-type catalogConfig struct {
-	file   string
-	models map[string]bool
-}
-
 type adapterPackage struct {
 	provider string
 	models   []modelConstant
@@ -100,52 +95,31 @@ func (m modelConstant) qualifiedName() string {
 	return m.pkg + "." + m.name
 }
 
-func catalogConfigs(t *testing.T, root string) map[string]catalogConfig {
+func catalogModels(t *testing.T, root string) map[string]map[string]bool {
 	t.Helper()
-
-	directory := filepath.Join(root, "models", "catalog", "configs")
-	entries, err := os.ReadDir(directory)
+	raw, err := os.ReadFile(filepath.Join(root, "models", "catalog", "catalog.json"))
 	if err != nil {
-		t.Fatalf("read catalog configs: %v", err)
+		t.Fatal(err)
 	}
-	catalogs := make(map[string]catalogConfig, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || filepath.Ext(name) != ".json" {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(directory, name))
-		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
-		}
-		var config struct {
-			Provider string `json:"provider"`
-			Models   []struct {
-				ID         string `json:"id"`
-				Deprecated bool   `json:"deprecated"`
-			} `json:"models"`
-		}
-		if err := jsonv2.Unmarshal(raw, &config); err != nil {
-			t.Fatalf("decode %s: %v", name, err)
-		}
-		if config.Provider == "" {
-			t.Errorf("catalog %s declares no provider key", name)
-			continue
-		}
-		if previous, duplicate := catalogs[config.Provider]; duplicate {
-			t.Errorf("catalogs %s and %s both key provider %q", previous.file, name, config.Provider)
-			continue
-		}
-		models := make(map[string]bool, len(config.Models))
-		for _, model := range config.Models {
-			models[model.ID] = model.Deprecated
-		}
-		catalogs[config.Provider] = catalogConfig{file: name, models: models}
+	var rows map[string][]struct {
+		ID         string `json:"id"`
+		Deprecated bool   `json:"deprecated"`
 	}
-	if len(catalogs) == 0 {
-		t.Fatal("read no provider keys from the catalog configs")
+	if err := jsonv2.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
 	}
-	return catalogs
+	if len(rows) == 0 {
+		t.Fatal("catalog contains no providers")
+	}
+	providers := make(map[string]map[string]bool, len(rows))
+	for provider, models := range rows {
+		byID := make(map[string]bool, len(models))
+		for _, model := range models {
+			byID[model.ID] = model.Deprecated
+		}
+		providers[provider] = byID
+	}
+	return providers
 }
 
 func adapterPackages(t *testing.T, root string) []adapterPackage {
