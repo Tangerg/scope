@@ -2,8 +2,11 @@ package filter
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
+
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestNumericComparisonPreservesDecimalMagnitude(t *testing.T) {
@@ -34,11 +37,11 @@ func TestNumericComparisonPreservesDecimalMagnitude(t *testing.T) {
 		{"0.10000000000000000001", "0.1", 1},
 	} {
 		t.Run(test.left+"_versus_"+test.right, func(t *testing.T) {
-			order, numeric, ordered := compareNumbers(json.Number(test.left), json.Number(test.right))
-			if !numeric || !ordered || order != test.order {
-				t.Fatalf("compare(%s, %s) = (%d, %t, %t), want (%d, true, true)", test.left, test.right, order, numeric, ordered, test.order)
+			order := compareDecimals(test.left, test.right)
+			if order != test.order {
+				t.Fatalf("compare(%s, %s) = %d, want %d", test.left, test.right, order, test.order)
 			}
-			reverse, _, _ := compareNumbers(json.Number(test.right), json.Number(test.left))
+			reverse := compareDecimals(test.right, test.left)
 			if reverse != -test.order {
 				t.Fatalf("reverse comparison = %d, want %d", reverse, -test.order)
 			}
@@ -46,37 +49,35 @@ func TestNumericComparisonPreservesDecimalMagnitude(t *testing.T) {
 	}
 }
 
-func TestNumericComparisonRetainsNumericClassification(t *testing.T) {
-	for _, value := range []any{math.NaN(), math.Inf(1), math.Inf(-1), json.Number("invalid"), json.Number("null"), json.Number("\"1\""), json.Number("1e+"), json.Number("01"), json.Number("1/2"), json.Number("0x1")} {
-		if _, numeric, ordered := compareNumbers(value, 1); !numeric || ordered {
-			t.Errorf("compare(%v, 1): numeric=%t ordered=%t", value, numeric, ordered)
+func TestMatchRejectsMalformedStoredNumbers(t *testing.T) {
+	predicate := mustParse(t, "n > 0")
+	for _, raw := range []string{"invalid", "1e+", "01", "1/2", "0x1"} {
+		facts := metadata.Map{"n": json.RawMessage(raw)}
+		if matched, err := Match(predicate, facts); matched || !errors.Is(err, metadata.ErrInvalidValue) {
+			t.Errorf("stored %s = %v, %v", raw, matched, err)
 		}
-	}
-	if _, numeric, _ := compareNumbers("1", 1); numeric {
-		t.Fatal("string was classified as a number")
 	}
 }
 
 func TestNumericComparisonPreservesJSONFloatWidths(t *testing.T) {
 	for _, test := range []struct {
-		name        string
-		left, right any
-		order       int
+		name      string
+		value     any
+		predicate string
 	}{
-		{"float32 decimal", float32(0.1), json.Number("0.1"), 0},
-		{"float64 decimal", float64(0.1), json.Number("0.1"), 0},
-		{"promoted float32", float64(float32(0.1)), float32(0.1), 1},
-		{"minimum float32", float32(math.SmallestNonzeroFloat32), json.Number("1e-45"), 0},
-		{"minimum float64", float64(math.SmallestNonzeroFloat64), json.Number("5e-324"), 0},
-		{"maximum float32", float32(math.MaxFloat32), json.Number("3.4028235e38"), 0},
-		{"maximum float64", float64(math.MaxFloat64), json.Number("1.7976931348623157e308"), 0},
-		{"negative zero", math.Copysign(0, -1), int64(0), 0},
-		{"integer precision", uint64(9007199254740993), float64(9007199254740992), 1},
+		{"float32 decimal", float32(0.1), "n == 0.1"},
+		{"float64 decimal", float64(0.1), "n == 0.1"},
+		{"promoted float32", float64(float32(0.1)), "n > 0.1"},
+		{"minimum float32", float32(math.SmallestNonzeroFloat32), "n == 1e-45"},
+		{"minimum float64", float64(math.SmallestNonzeroFloat64), "n == 5e-324"},
+		{"maximum float32", float32(math.MaxFloat32), "n == 3.4028235e38"},
+		{"maximum float64", float64(math.MaxFloat64), "n == 1.7976931348623157e308"},
+		{"negative zero", math.Copysign(0, -1), "n == 0"},
+		{"integer precision", uint64(9007199254740993), "n > 9007199254740992"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			order, numeric, ordered := compareNumbers(test.left, test.right)
-			if !numeric || !ordered || order != test.order {
-				t.Fatalf("compare(%v, %v) = (%d, %t, %t), want (%d, true, true)", test.left, test.right, order, numeric, ordered, test.order)
+			if !mustMatch(t, mustParse(t, test.predicate), map[string]any{"n": test.value}) {
+				t.Fatalf("%s with %v (%T) did not match", test.predicate, test.value, test.value)
 			}
 		})
 	}
@@ -98,10 +99,10 @@ func BenchmarkMatchLargeExponent(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	values := map[string]any{"n": json.Number("1e1000000")}
+	facts := metadata.Map{"n": json.RawMessage("1e1000000")}
 	b.ReportAllocs()
 	for b.Loop() {
-		matched, err := matchValues(predicate, values)
+		matched, err := Match(predicate, facts)
 		if err != nil || !matched {
 			b.Fatalf("Match = %t, %v", matched, err)
 		}

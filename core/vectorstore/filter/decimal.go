@@ -2,9 +2,6 @@ package filter
 
 import (
 	"cmp"
-	"encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"math/big"
 	"strings"
 )
@@ -18,14 +15,13 @@ type decimal struct {
 	exponent big.Int
 }
 
+// Both inputs come from an admitted JSON number or a validated filter literal.
+func compareDecimals(left, right string) int {
+	return parseDecimal(left).compare(parseDecimal(right))
+}
+
 func parseDecimal(text string) *decimal {
-	const numberKind jsontext.Kind = '0'
-	wire := jsontext.Value(text)
-	if wire.Kind() != numberKind || !wire.IsValid() {
-		return nil
-	}
 	d := &decimal{}
-	text = strings.TrimSpace(text)
 	text, d.negative = strings.CutPrefix(text, "-")
 	if index := strings.IndexAny(text, "eE"); index >= 0 {
 		d.exponent.SetString(text[index+1:], 10)
@@ -66,21 +62,4 @@ func (d *decimal) compare(other *decimal) int {
 		return -order
 	}
 	return order
-}
-
-// JSON is the shared numeric representation of stored and decoded metadata.
-// Values that cannot encode a JSON number remain numeric but unordered.
-func numberValue(value any) (*decimal, bool) {
-	switch number := value.(type) {
-	case json.Number:
-		return parseDecimal(number.String()), true
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
-		wire, err := jsonv2.Marshal(number)
-		if err != nil {
-			return nil, true
-		}
-		return parseDecimal(string(wire)), true
-	default:
-		return nil, false
-	}
 }

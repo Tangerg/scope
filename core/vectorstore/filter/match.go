@@ -1,31 +1,12 @@
 package filter
 
 import (
+	"encoding/json"
 	"fmt"
-	"reflect"
+	"strconv"
 
 	"github.com/Tangerg/scope/core/metadata"
 )
-
-type evaluator struct {
-	values map[string]any
-	match  bool
-}
-
-var _ Visitor = (*evaluator)(nil)
-
-func (e *evaluator) Visit(predicate Predicate) error {
-	value, err := e.eval(predicate)
-	if err != nil {
-		return err
-	}
-	match, ok := value.(bool)
-	if !ok {
-		return fmt.Errorf("filter: evaluate filter: predicate yielded %T, want bool", value)
-	}
-	e.match = match
-	return nil
-}
 
 // Match reports whether a document's metadata facts satisfy a predicate.
 // An absent predicate admits every document; whether a filter is required is
@@ -41,302 +22,138 @@ func Match(expr Predicate, facts metadata.Map) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("filter: decode metadata: %w", err)
 	}
-	return matchValues(expr, values)
-}
-
-func matchValues(expr Predicate, values map[string]any) (bool, error) {
-	visitor := evaluator{values: values}
-	if err := accept(expr, &visitor); err != nil {
+	if err := validatePredicate(expr); err != nil {
 		return false, err
 	}
-	return visitor.match, nil
+	return matchPredicate(expr, values)
 }
 
-func (e *evaluator) eval(expr Expr) (any, error) {
-	switch node := expr.(type) {
-	case *Ident:
-		return e.lookupField(node.Name()), nil
-	case *Literal:
-		return e.literalValue(node)
-	case *ListLiteral:
-		return e.listValue(node)
-	case *IndexExpr:
-		return e.evalIndex(node)
-	case *UnaryExpr:
-		return e.evalUnary(node)
-	case *BinaryExpr:
-		return e.evalBinary(node)
-	}
-	return nil, fmt.Errorf("filter: evaluate filter: unsupported node %T", expr)
-}
-
-func (e *evaluator) literalValue(lit *Literal) (any, error) {
-	value, err := lit.Value()
-	if err != nil {
-		return nil, fmt.Errorf("filter: evaluate filter: decode literal: %w", err)
-	}
-	return value, nil
-}
-
-func (e *evaluator) listValue(list *ListLiteral) (any, error) {
-	out := make([]any, 0, list.Len())
-	for _, item := range list.Literals() {
-		v, err := e.literalValue(item)
+// validatePredicate admits only NOT, logical pairs, and selector predicates.
+// The walk can therefore return a boolean directly at every predicate node.
+func matchPredicate(predicate Predicate, values map[string]any) (bool, error) {
+	if negation, ok := predicate.(*UnaryExpr); ok {
+		matched, err := matchPredicate(negation.right, values)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
-		out = append(out, v)
+		return !matched, nil
 	}
-	return out, nil
+	binary := predicate.(*BinaryExpr)
+	if binary.operator.IsLogicalOperator() {
+		left, err := matchPredicate(binary.left.(Predicate), values)
+		if err != nil {
+			return false, err
+		}
+		if (binary.operator == OpAnd && !left) || (binary.operator == OpOr && left) {
+			return left, nil
+		}
+		return matchPredicate(binary.right.(Predicate), values)
+	}
+	path, err := binary.Path()
+	if err != nil {
+		return false, err
+	}
+	return matchField(binary, lookupPath(values, path))
 }
 
-// Missing keys, out-of-range indices, and segments that do not fit the value
-// they step into — an index on an object, a key on an array, or any step into
-// a scalar — resolve to nil, matching SQL NULL semantics. Never coercing one
-// segment kind into the other is what lets provider compilers render each
-// kind natively.
-func (e *evaluator) evalIndex(idx *IndexExpr) (any, error) {
-	path, err := idx.Path()
-	if err != nil {
-		return nil, fmt.Errorf("filter: evaluate index: %w", err)
-	}
-	var cur any = e.values
+// A missing key, an out-of-bounds index, or a segment applied to the wrong
+// kind of container resolves to null, as it does in provider translations.
+func lookupPath(values map[string]any, path []PathSegment) any {
+	var current any = values
 	for _, segment := range path {
-		switch typed := cur.(type) {
+		switch container := current.(type) {
 		case map[string]any:
 			key, ok := segment.Key()
 			if !ok {
-				return nil, nil
+				return nil
 			}
-			cur = typed[key]
+			current = container[key]
 		case []any:
 			index, ok := segment.Index()
-			if !ok || index >= uint64(len(typed)) {
-				return nil, nil
+			if !ok || index >= uint64(len(container)) {
+				return nil
 			}
-			cur = typed[index]
+			current = container[index]
 		default:
-			return nil, nil
+			return nil
 		}
 	}
-	return cur, nil
+	return current
 }
 
-func (e *evaluator) evalUnary(u *UnaryExpr) (any, error) {
-	if u.Operator() != OpNot {
-		return nil, fmt.Errorf("filter: evaluate unary expression: unsupported unary operator %s", u.Operator())
-	}
-	v, err := e.eval(u.Right())
-	if err != nil {
-		return nil, err
-	}
-	b, ok := v.(bool)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate unary expression: NOT operand must be bool, got %T", v)
-	}
-	return !b, nil
-}
-
-func (e *evaluator) evalBinary(b *BinaryExpr) (any, error) {
-	switch b.Operator() {
-	case OpAnd, OpOr:
-		return e.evalLogical(b)
-	case OpEqual, OpNotEqual:
-		return e.evalEquality(b)
-	case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
-		return e.evalOrdering(b)
-	case OpIn:
-		return e.evalIn(b)
-	case OpHas:
-		return e.evalHas(b)
-	case OpLike:
-		return e.evalLike(b)
+func matchField(binary *BinaryExpr, value any) (bool, error) {
+	switch binary.operator {
 	case OpIs:
-		return e.evalNullTest(b)
-	}
-	return nil, fmt.Errorf("filter: evaluate binary expression: unsupported binary operator %s", b.Operator())
-}
-
-func (e *evaluator) evalHas(b *BinaryExpr) (any, error) {
-	collection, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	wanted, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	if collection == nil {
+		return value == nil, nil
+	case OpEqual, OpNotEqual:
+		equal := matchesLiteral(value, binary.right.(*Literal))
+		if binary.operator == OpNotEqual {
+			return !equal, nil
+		}
+		return equal, nil
+	case OpIn:
+		for _, literal := range binary.right.(*ListLiteral).values {
+			if matchesLiteral(value, literal) {
+				return true, nil
+			}
+		}
 		return false, nil
-	}
-
-	value := reflect.ValueOf(collection)
-	if value.Kind() != reflect.Array && value.Kind() != reflect.Slice {
+	case OpHas:
+		elements, _ := value.([]any)
+		wanted := binary.right.(*Literal)
+		for _, element := range elements {
+			if matchesLiteral(element, wanted) {
+				return true, nil
+			}
+		}
 		return false, nil
-	}
-	for index := range value.Len() {
-		if equalValues(value.Index(index).Interface(), wanted) {
-			return true, nil
+	case OpLike:
+		if value == nil {
+			return false, nil
+		}
+		text, ok := value.(string)
+		if !ok {
+			return false, fmt.Errorf("filter: evaluate pattern: LIKE left operand must be string, got %T", value)
+		}
+		return likeMatch(text, binary.right.(*Literal).text), nil
+	case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
+		if value == nil {
+			return false, nil
+		}
+		number, ok := value.(json.Number)
+		if !ok {
+			return false, fmt.Errorf("filter: evaluate ordering expression: %s left operand must be numeric, got %T", binary.operator, value)
+		}
+		order := compareDecimals(number.String(), binary.right.(*Literal).text)
+		switch binary.operator {
+		case OpLess:
+			return order < 0, nil
+		case OpLessEqual:
+			return order <= 0, nil
+		case OpGreater:
+			return order > 0, nil
+		case OpGreaterEqual:
+			return order >= 0, nil
 		}
 	}
-	return false, nil
+	return false, fmt.Errorf("filter: unsupported field operator %s", binary.operator)
 }
 
-// Missing metadata and explicit nil intentionally share filter semantics so
-// in-memory evaluation agrees with provider-side IS NULL translations.
-func (e *evaluator) evalNullTest(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
+func matchesLiteral(value any, literal *Literal) bool {
+	switch typed := value.(type) {
+	case json.Number:
+		return literal.IsNumber() && compareDecimals(typed.String(), literal.text) == 0
+	case string:
+		return literal.IsString() && typed == literal.text
+	case bool:
+		return literal.IsBool() && strconv.FormatBool(typed) == literal.text
+	default:
+		return false
 	}
-	return left == nil, nil
 }
 
-func (e *evaluator) evalLogical(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	lb, ok := left.(bool)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate logical expression: %s left operand must be bool, got %T", b.Operator(), left)
-	}
-	if b.Operator() == OpAnd && !lb {
-		return false, nil
-	}
-	if b.Operator() == OpOr && lb {
-		return true, nil
-	}
-	right, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	rb, ok := right.(bool)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate logical expression: %s right operand must be bool, got %T", b.Operator(), right)
-	}
-	return rb, nil
-}
-
-func (e *evaluator) evalEquality(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	right, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	eq := equalValues(left, right)
-	if b.Operator() == OpNotEqual {
-		return !eq, nil
-	}
-	return eq, nil
-}
-
-func equalValues(a, b any) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	if order, numeric, ordered := compareNumbers(a, b); numeric {
-		return ordered && order == 0
-	}
-	return a == b
-}
-
-func (e *evaluator) evalOrdering(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	if left == nil {
-		return false, nil
-	}
-	right, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	order, numeric, ordered := compareNumbers(left, right)
-	if !numeric {
-		return nil, fmt.Errorf("filter: evaluate ordering expression: %s left operand must be numeric, got %T", b.Operator(), left)
-	}
-	if !ordered {
-		return false, nil
-	}
-	switch b.Operator() {
-	case OpLess:
-		return order < 0, nil
-	case OpLessEqual:
-		return order <= 0, nil
-	case OpGreater:
-		return order > 0, nil
-	case OpGreaterEqual:
-		return order >= 0, nil
-	}
-	return nil, fmt.Errorf("filter: evaluate ordering expression: unreachable op %s", b.Operator())
-}
-
-func compareNumbers(left, right any) (order int, numeric, ordered bool) {
-	leftNumber, leftIsNumber := numberValue(left)
-	rightNumber, rightIsNumber := numberValue(right)
-	if !leftIsNumber || !rightIsNumber {
-		return 0, false, false
-	}
-	if leftNumber == nil || rightNumber == nil {
-		return 0, true, false
-	}
-	return leftNumber.compare(rightNumber), true, true
-}
-
-func (e *evaluator) evalIn(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	right, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	list, ok := right.([]any)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate membership: right operand must be list, got %T", right)
-	}
-	for _, item := range list {
-		if equalValues(left, item) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (e *evaluator) evalLike(b *BinaryExpr) (any, error) {
-	left, err := e.eval(b.Left())
-	if err != nil {
-		return nil, err
-	}
-	if left == nil {
-		return false, nil
-	}
-	right, err := e.eval(b.Right())
-	if err != nil {
-		return nil, err
-	}
-	s, ok := left.(string)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate pattern: LIKE left operand must be string, got %T", left)
-	}
-	pattern, ok := right.(string)
-	if !ok {
-		return nil, fmt.Errorf("filter: evaluate pattern: LIKE right operand must be string, got %T", right)
-	}
-	return likeMatch(s, pattern), nil
-}
-
-func likeMatch(s, pattern string) bool {
-	return likeMatchRunes([]rune(s), []rune(pattern))
-}
-
-func likeMatchRunes(s, p []rune) bool {
+func likeMatch(value, pattern string) bool {
+	s, p := []rune(value), []rune(pattern)
 	si, pi := 0, 0
 	starS, starP := -1, -1
 	for si < len(s) {
@@ -360,11 +177,4 @@ func likeMatchRunes(s, p []rune) bool {
 		pi++
 	}
 	return pi == len(p)
-}
-
-func (e *evaluator) lookupField(name string) any {
-	if e.values == nil {
-		return nil
-	}
-	return e.values[name]
 }

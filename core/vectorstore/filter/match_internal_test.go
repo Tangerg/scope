@@ -4,6 +4,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	coremetadata "github.com/Tangerg/scope/core/metadata"
 )
 
 func mustParse(t *testing.T, source string) Predicate {
@@ -15,9 +17,17 @@ func mustParse(t *testing.T, source string) Predicate {
 	return predicate
 }
 
+func matchFacts(predicate Predicate, values map[string]any) (bool, error) {
+	facts, err := coremetadata.FromValues(values)
+	if err != nil {
+		return false, err
+	}
+	return Match(predicate, facts)
+}
+
 func mustMatch(t *testing.T, predicate Predicate, metadata map[string]any) bool {
 	t.Helper()
-	matched, err := matchValues(predicate, metadata)
+	matched, err := matchFacts(predicate, metadata)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +129,7 @@ func TestEvaluatorReportsMalformedPredicates(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := matchValues(testCase.predicate, metadata)
+			_, err := matchFacts(testCase.predicate, metadata)
 			if err == nil {
 				t.Fatal("malformed predicate evaluated without error")
 			}
@@ -185,17 +195,17 @@ func TestEvaluatorAcceptsEveryGoNumericWidth(t *testing.T) {
 	}
 }
 
-func TestEvaluatorTreatsNaNAsUnordered(t *testing.T) {
-	metadata := map[string]any{"n": math.NaN()}
-	for _, source := range []string{`n < 1`, `n > 1`, `n <= 1`, `n >= 1`, `n == 1`} {
-		if mustMatch(t, mustParse(t, source), metadata) {
-			t.Errorf("%s matched a NaN value", source)
+func TestNonFiniteFactsFailAtAdmission(t *testing.T) {
+	predicate := mustParse(t, "n < 1")
+	for _, value := range []float64{math.NaN(), math.Inf(-1), math.Inf(1)} {
+		if matched, err := matchFacts(predicate, map[string]any{"n": value}); matched || err == nil {
+			t.Fatalf("non-finite fact %v = %v, %v", value, matched, err)
 		}
 	}
 }
 
 func TestEvaluatorRejectsNumericStringCoercion(t *testing.T) {
-	if _, err := matchValues(mustParse(t, `n < 9`), map[string]any{"n": "12"}); err == nil {
+	if _, err := matchFacts(mustParse(t, `n < 9`), map[string]any{"n": "12"}); err == nil {
 		t.Fatal("numeric string was silently coerced")
 	}
 }
@@ -214,7 +224,7 @@ func TestEvaluatorArrayIndexBounds(t *testing.T) {
 		"too large":  1 << 63,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := matchValues(EQ(Index("list", index), 2), metadata); err == nil {
+			if _, err := matchFacts(EQ(Index("list", index), 2), metadata); err == nil {
 				t.Fatalf("index %v was accepted", index)
 			}
 		})
