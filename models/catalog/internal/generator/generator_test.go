@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -18,13 +17,6 @@ import (
 
 	modelcatalog "github.com/Tangerg/scope/models/catalog"
 )
-
-func TestGeneratorPreservesKnownFreePricing(t *testing.T) {
-	pricing, err := (&apiCost{Input: new(0.0), Output: new(0.0)}).pricing()
-	if err != nil || len(pricing) != 1 {
-		t.Fatalf("explicitly free input and output prices became unknown: %#v", pricing)
-	}
-}
 
 func TestGeneratePreservesReasoningSupportWithoutInventingALadder(t *testing.T) {
 	fixture := newGeneratorFixture(t)
@@ -90,7 +82,11 @@ func (g *generatorFixture) write(t *testing.T) Config {
 	for path, data := range map[string]any{
 		config.Source: g.api, config.Ladders: g.ladders, filepath.Join(g.directory, "augmentations.json"): g.augmentations,
 	} {
-		if err := writeJSON(path, data); err != nil {
+		raw, err := jsonv2.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -134,6 +130,22 @@ func TestGenerateOwnsEachProvidersFactsAndPreservesPricingPresence(t *testing.T)
 	providers, err := filepath.Glob(filepath.Join(fixture.directory, "configs", "*.json"))
 	if err != nil || len(providers) != len(providerMap) {
 		t.Fatalf("provider inventory=%v error=%v", providers, err)
+	}
+	path := filepath.Join(config.Directory, "configs", "together.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Generate(t.Context(), config); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, before) || !bytes.HasSuffix(after, []byte("\n")) {
+		t.Fatalf("repeated generation changed the published catalog: %s, %v", after, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("published catalog permissions: %v, %v", info, err)
 	}
 	openai := fixture.provider(t, "openai")
 	if len(openai.Models) != 3 || openai.Models[0].ID != "free" || openai.Models[1].ID != "model" || openai.Models[2].ID != "unknown" {
@@ -246,13 +258,19 @@ func TestGenerateRetainsSourceAndDestinationFailures(t *testing.T) {
 			case "unknown augmentation field":
 				mutationErr = os.WriteFile(augmentationPath, []byte(`{"openai":{"model":{"level":"high"}}}`), 0o644)
 			case "write failure":
-				mutationErr = os.Remove(filepath.Join(fixture.directory, "configs"))
+				mutationErr = os.Mkdir(filepath.Join(config.Directory, "configs", "openai.json"), 0o755)
 			}
 			if mutationErr != nil {
 				t.Fatal(mutationErr)
 			}
 			if err := Generate(t.Context(), config); err == nil {
 				t.Fatal("failed boundary was hidden")
+			}
+			if name == "write failure" {
+				temporary, err := filepath.Glob(filepath.Join(config.Directory, "configs", ".catalog-*.json"))
+				if err != nil || len(temporary) != 0 {
+					t.Fatalf("unpublished temporary files: %v, %v", temporary, err)
+				}
 			}
 		})
 	}
@@ -341,44 +359,5 @@ func TestSourceReadsAreBoundedAndRetainFailures(t *testing.T) {
 	}
 	if _, err := fetchSource(t.Context(), filepath.Join(t.TempDir(), "missing")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing source lost: %v", err)
-	}
-}
-
-func TestWriteJSONRejectsUnencodableData(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "invalid.json")
-	if err := writeJSON(path, make(chan int)); err == nil {
-		t.Fatal("unsupported data admitted")
-	}
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("encoding error created output: %v", err)
-	}
-	if err := writeJSON(path, map[string]string{"b": "two", "a": "one"}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || !strings.HasSuffix(string(data), "\n") || strings.Index(string(data), `"a"`) > strings.Index(string(data), `"b"`) {
-		t.Fatalf("unstable JSON output: %s, %v", data, err)
-	}
-	if writeErr := writeJSON(path, make(chan int)); writeErr == nil {
-		t.Fatal("invalid replacement admitted")
-	}
-	retained, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(retained, data) {
-		t.Fatalf("failed replacement changed prior data: %s, %v", retained, err)
-	}
-	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o644 {
-		t.Fatalf("published file permissions: %v, %v", info, err)
-	}
-	blocked := filepath.Join(filepath.Dir(path), "directory.json")
-	if mkdirErr := os.Mkdir(blocked, 0o755); mkdirErr != nil {
-		t.Fatal(mkdirErr)
-	}
-	if writeErr := writeJSON(blocked, "value"); writeErr == nil {
-		t.Fatal("failed atomic publication was hidden")
-	}
-	temporary, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".catalog-*.json"))
-	if err != nil || len(temporary) != 0 {
-		t.Fatalf("unpublished temporary files leaked: %v, %v", temporary, err)
 	}
 }

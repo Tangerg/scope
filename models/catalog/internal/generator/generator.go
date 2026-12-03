@@ -125,14 +125,6 @@ var catwalkProviderMap = map[string]string{
 	providerAlibaba:     "alibaba-singapore",
 }
 
-// officialModelIDs corrects an upstream id that does not match the one the
-// provider's own API accepts.
-var officialModelIDs = map[string]map[string]string{
-	providerTogether: {
-		"essentialai/Rnj-1-Instruct": "essentialai/rnj-1-instruct",
-	},
-}
-
 type apiModel struct {
 	ID               string           `json:"id"`
 	Type             string           `json:"type"`
@@ -358,12 +350,10 @@ type catwalkModel struct {
 // claude-opus-4-6 defaults to high direct from Anthropic and to medium through
 // Vertex, so a cross-provider fallback would publish a number no endpoint
 // actually uses.
-type effortLadders struct {
-	byProvider map[string]map[string]modelcatalog.Reasoning
-}
+type effortLadders map[string]map[string]modelcatalog.Reasoning
 
-func (e *effortLadders) lookup(provider, id string) (modelcatalog.Reasoning, bool) {
-	reasoning, ok := e.byProvider[provider][catwalkModelID(provider, id)]
+func (e effortLadders) lookup(provider, id string) (modelcatalog.Reasoning, bool) {
+	reasoning, ok := e[provider][catwalkModelID(provider, id)]
 	return reasoning, ok
 }
 
@@ -379,60 +369,26 @@ func catwalkModelID(provider, id string) string {
 	return name
 }
 
-// overlay is a hand-maintained correction to the source, keyed by our provider
-// name then upstream model id.
-//
-// Every entry has to reach a generated model. An entry goes unused when
-// upstream retires or renames its model, and an effort ladder also goes unused
-// once catwalk starts publishing one for that model — keeping the local copy
-// then leaves two sources able to advance the same fact. Either way the entry
-// has become indistinguishable from a typo, and invisible unless the generator
-// fails on it.
-type overlay[T any] struct {
-	label   string
-	entries map[string]map[string]T
-	used    map[string]bool
-}
+// A correction belongs to one generation. Anything left after matching the
+// source models is stale or has been superseded by upstream.
+type overlay[T any] map[string]map[string]T
 
-func newOverlay[T any](label string, entries map[string]map[string]T) *overlay[T] {
-	return &overlay[T]{label: label, entries: entries, used: make(map[string]bool)}
-}
-
-func (o *overlay[T]) take(provider, id string) T {
-	entry, ok := o.entries[provider][id]
-	if !ok {
-		var zero T
-		return zero
-	}
-	o.used[provider+"/"+id] = true
+func (o overlay[T]) take(provider, id string) T {
+	models := o[provider]
+	entry := models[id]
+	delete(models, id)
 	return entry
 }
 
-func (o *overlay[T]) deadEntries() []string {
-	var dead []string
-	for provider, byModel := range o.entries {
-		for id := range byModel {
-			// Reporting only: model ids contain slashes, so this key is
-			// never parsed back apart.
-			if key := provider + "/" + id; !o.used[key] {
-				dead = append(dead, o.label+" "+key)
-			}
+func (o overlay[T]) unused(label string) []string {
+	var unused []string
+	for provider, models := range o {
+		for id := range models {
+			unused = append(unused, label+" "+provider+"/"+id)
 		}
 	}
-	slices.Sort(dead)
-	return dead
-}
-
-type overlaySource interface {
-	deadEntries() []string
-}
-
-func deadOverlayEntries(sources ...overlaySource) []string {
-	var dead []string
-	for _, source := range sources {
-		dead = append(dead, source.deadEntries()...)
-	}
-	return dead
+	slices.Sort(unused)
+	return unused
 }
 
 type providerConfig struct {
@@ -465,11 +421,15 @@ func Generate(ctx context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("load %s: %w", config.Ladders, err)
 	}
-	augs, err := loadAugmentations(filepath.Join(config.Directory, "augmentations.json"))
+	augmentationPath := filepath.Join(config.Directory, "augmentations.json")
+	augs, err := loadAugmentations(augmentationPath)
 	if err != nil {
 		return fmt.Errorf("load augmentations: %w", err)
 	}
-	officialIDs := newOverlay("officialModelIDs", officialModelIDs)
+	// Together's API accepts the lower-case spelling of this upstream ID.
+	officialIDs := overlay[string]{
+		providerTogether: {"essentialai/Rnj-1-Instruct": "essentialai/rnj-1-instruct"},
+	}
 
 	// Validate every provider before writing, so bad upstream data cannot publish
 	// a partial catalog or silently replace an existing model with a duplicate.
@@ -514,12 +474,12 @@ func Generate(ctx context.Context, config Config) error {
 		slices.SortFunc(models, func(a, b modelcatalog.Model) int { return cmp.Compare(a.ID, b.ID) })
 		generated[provider] = models
 	}
-	if dead := deadOverlayEntries(augs, officialIDs); len(dead) > 0 {
+	if dead := append(augs.unused(augmentationPath), officialIDs.unused("officialModelIDs")...); len(dead) > 0 {
 		return fmt.Errorf("overlay entries reached no generated model: %s", strings.Join(dead, ", "))
 	}
 	for provider, models := range generated {
 		output := filepath.Join(config.Directory, "configs", provider+".json")
-		if err := writeJSON(output, providerConfig{Provider: provider, Models: models}); err != nil {
+		if err := writeProvider(output, providerConfig{Provider: provider, Models: models}); err != nil {
 			return fmt.Errorf("write %s: %w", output, err)
 		}
 	}
@@ -587,7 +547,7 @@ func loadAPI(ctx context.Context, source string) (map[string]apiProvider, error)
 	return api, nil
 }
 
-func loadEffortLadders(ctx context.Context, source string) (*effortLadders, error) {
+func loadEffortLadders(ctx context.Context, source string) (effortLadders, error) {
 	raw, err := fetchSource(ctx, source)
 	if err != nil {
 		return nil, err
@@ -604,7 +564,7 @@ func loadEffortLadders(ctx context.Context, source string) (*effortLadders, erro
 		byCatwalkID[provider.ID] = provider
 	}
 
-	ladders := &effortLadders{byProvider: make(map[string]map[string]modelcatalog.Reasoning, len(catwalkProviderMap))}
+	ladders := make(effortLadders, len(catwalkProviderMap))
 	for provider, catwalkID := range catwalkProviderMap {
 		source, ok := byCatwalkID[catwalkID]
 		if !ok {
@@ -624,12 +584,12 @@ func loadEffortLadders(ctx context.Context, source string) (*effortLadders, erro
 				DefaultLevel: model.DefaultEffort,
 			}
 		}
-		ladders.byProvider[provider] = byModel
+		ladders[provider] = byModel
 	}
 	return ladders, nil
 }
 
-func loadAugmentations(path string) (*overlay[augEntry], error) {
+func loadAugmentations(path string) (overlay[augEntry], error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -639,14 +599,14 @@ func loadAugmentations(path string) (*overlay[augEntry], error) {
 	if err != nil {
 		return nil, err
 	}
-	var entries map[string]map[string]augEntry
+	var entries overlay[augEntry]
 	if err := jsonv2.Unmarshal(raw, &entries, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}
 	if entries == nil {
 		return nil, errors.New("augmentations must be an object")
 	}
-	return newOverlay(path, entries), nil
+	return entries, nil
 }
 
 func readSource(reader io.Reader) ([]byte, error) {
@@ -660,8 +620,8 @@ func readSource(reader io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-func writeJSON(path string, v any) error {
-	b, err := jsonv2.Marshal(v, jsonv2.Deterministic(true), jsontext.WithIndent("  "))
+func writeProvider(path string, config providerConfig) error {
+	b, err := jsonv2.Marshal(config, jsonv2.Deterministic(true), jsontext.WithIndent("  "))
 	if err != nil {
 		return err
 	}
