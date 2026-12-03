@@ -51,15 +51,16 @@ var (
 )
 
 // Store is a concurrency-safe, in-process vector store. Upsert snapshots documents and coordinates
-// and Query returns detached results in deterministic score order. Query scans
+// and Query scores one snapshot and returns detached results in deterministic
+// score order. Concurrent updates can proceed during scoring. Query scans
 // the full index; all records are lost when the process exits.
 type Store struct {
 	space      vectorstore.SpaceID
 	similarity Similarity
-
-	mu         sync.RWMutex
-	records    map[string]record
 	dimensions int
+
+	mu      sync.RWMutex
+	records map[string]record
 }
 
 func NewStore(_ context.Context, config StoreConfig) (*Store, error) {
@@ -170,17 +171,28 @@ type scoredDocument struct {
 	score vectorstore.Score
 }
 
-func (s *Store) searchCandidates(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]scoredDocument, error) {
+// Upsert replaces entire records. Borrowing their immutable contents fixes
+// query membership and values while leaving the index unlocked during scoring.
+func (s *Store) snapshot() []record {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	records := make([]record, 0, len(s.records))
+	for _, rec := range s.records {
+		records = append(records, rec)
+	}
+	return records
+}
+
+func (s *Store) searchCandidates(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]scoredDocument, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := vectorstore.RequireWidth(query, s.dimensions); err != nil {
 		return nil, err
 	}
-	candidates := make([]scoredDocument, 0, len(s.records))
-	for _, rec := range s.records {
+	records := s.snapshot()
+	candidates := make([]scoredDocument, 0, len(records))
+	for _, rec := range records {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

@@ -2,10 +2,13 @@ package inmemory_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 )
 
 func TestIndexSnapshot(t *testing.T) {
@@ -63,5 +66,55 @@ func TestStableTies(t *testing.T) {
 		if id := r.Results[0].Document.ID; id != "doc-00" {
 			t.Fatalf("TopK ID=%q, want doc-00", id)
 		}
+	}
+}
+
+func TestQueryScoresSnapshotWhileIndexIsUpdated(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	wait := sync.OnceFunc(func() { close(entered); <-release })
+	store, createErr := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
+		Space: testSpace, Dimensions: 4,
+		Similarity: func(_, _ []float64) vectorstore.Score { wait(); return 1 },
+	})
+	if createErr != nil {
+		t.Fatal(createErr)
+	}
+	upsert := func(text string) error {
+		return store.Upsert(t.Context(), batch([]*document.Document{{ID: "one", Text: text}}))
+	}
+	if err := upsert("original"); err != nil {
+		t.Fatal(err)
+	}
+	queried := make(chan string, 1)
+	go func() {
+		response, err := store.Query(t.Context(), queryFor("original"))
+		if err != nil || len(response.Results) != 1 {
+			t.Errorf("concurrent query = %v, %v", response, err)
+			queried <- ""
+			return
+		}
+		queried <- response.Results[0].Document.Text
+	}()
+	<-entered
+	updated := make(chan error, 1)
+	go func() { updated <- upsert("replacement") }()
+	select {
+	case err := <-updated:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(3 * time.Second):
+		close(release)
+		<-updated
+		<-queried
+		t.Fatal("upsert blocked behind the similarity callback")
+	}
+	close(release)
+	if got := <-queried; got != "original" {
+		t.Fatalf("active query returned %q", got)
+	}
+	response, err := store.Query(t.Context(), queryFor("replacement"))
+	if err != nil || len(response.Results) != 1 || response.Results[0].Document.Text != "replacement" {
+		t.Fatalf("following query = %v, %v", response, err)
 	}
 }
