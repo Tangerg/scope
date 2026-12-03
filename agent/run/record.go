@@ -153,7 +153,7 @@ type EffectSettled struct {
 func (EffectSettled) recordKind() RecordKind { return RecordKindEffectSettled }
 
 func (e EffectSettled) valid() bool {
-	return e.ID.Valid() && !e.At.IsZero() && e.Outcome.settles(e.Failure)
+	return e.ID.Valid() && !e.At.IsZero() && e.Outcome.ValidWithRuntimeFailure(e.Failure)
 }
 
 type Exited struct {

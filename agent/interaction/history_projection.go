@@ -272,12 +272,9 @@ func (h *historyProjector) settledModel(settled run.EffectSettled, sequence uint
 	if settled.Outcome.Status() != run.SettlementStatusSucceeded {
 		return nil
 	}
-	envelope, err := decodeResult(settled.Outcome.Payload())
+	envelope, err := operationModelCall.decodeResult(settled.Outcome.Payload())
 	if err != nil {
 		return err
-	}
-	if envelope.ModelResult == nil {
-		return ErrInvalidResult
 	}
 	round := &RoundResults{model: settled.ID, sequence: sequence, calls: proposedCalls(envelope.ModelResult.Response), references: make(map[uint32]run.EffectID)}
 	h.rounds[settled.ID.Process] = round
@@ -302,12 +299,9 @@ func (h *historyProjector) settledToolCall(settled run.EffectSettled, call *proj
 	if settled.Outcome.Status() != run.SettlementStatusSucceeded {
 		return nil
 	}
-	envelope, err := decodeResult(settled.Outcome.Payload())
+	envelope, err := operationToolCall.decodeResult(settled.Outcome.Payload())
 	if err != nil {
 		return err
-	}
-	if envelope.ToolResult == nil {
-		return ErrInvalidResult
 	}
 	if request := envelope.ToolResult.InputRequest; request != nil {
 		call.input = &inputWait{Effect: settled.ID, Request: *request}

@@ -28,11 +28,11 @@ type effectEnvelope struct {
 
 func (e effectEnvelope) operation() operation {
 	switch {
-	case e.Preparation != nil:
+	case e.Preparation != nil && e.ModelCall == nil && e.ToolCall == nil:
 		return operationPrepare
-	case e.ModelCall != nil:
+	case e.Preparation == nil && e.ModelCall != nil && e.ToolCall == nil:
 		return operationModelCall
-	case e.ToolCall != nil:
+	case e.Preparation == nil && e.ModelCall == nil && e.ToolCall != nil:
 		return operationToolCall
 	default:
 		return ""
@@ -188,12 +188,12 @@ type toolDispatchResult struct {
 }
 
 func (e effectEnvelope) validate() error {
-	switch {
-	case e.Preparation != nil && e.ModelCall == nil && e.ToolCall == nil:
+	switch e.operation() {
+	case operationPrepare:
 		return e.Preparation.validate()
-	case e.ModelCall != nil && e.Preparation == nil && e.ToolCall == nil:
+	case operationModelCall:
 		return e.ModelCall.validate()
-	case e.ToolCall != nil && e.Preparation == nil && e.ModelCall == nil:
+	case operationToolCall:
 		return e.ToolCall.validate()
 	default:
 		return fmt.Errorf("%w: effect requires exactly one operation request", ErrInvalidProtocol)
@@ -219,11 +219,11 @@ func (e effectEnvelope) effect(policy run.EffectPolicy) (run.Effect, error) {
 
 func (r resultEnvelope) operation() operation {
 	switch {
-	case r.Prepared != nil:
+	case r.Prepared != nil && r.ModelResult == nil && r.ToolResult == nil:
 		return operationPrepare
-	case r.ModelResult != nil:
+	case r.Prepared == nil && r.ModelResult != nil && r.ToolResult == nil:
 		return operationModelCall
-	case r.ToolResult != nil:
+	case r.Prepared == nil && r.ModelResult == nil && r.ToolResult != nil:
 		return operationToolCall
 	default:
 		return ""
@@ -231,12 +231,12 @@ func (r resultEnvelope) operation() operation {
 }
 
 func (r resultEnvelope) validate() error {
-	switch {
-	case r.Prepared != nil && r.ModelResult == nil && r.ToolResult == nil:
+	switch r.operation() {
+	case operationPrepare:
 		return r.Prepared.validate()
-	case r.ModelResult != nil && r.Prepared == nil && r.ToolResult == nil:
+	case operationModelCall:
 		return r.ModelResult.validate()
-	case r.ToolResult != nil && r.Prepared == nil && r.ModelResult == nil:
+	case operationToolCall:
 		return r.ToolResult.validate()
 	default:
 		return fmt.Errorf("%w: result requires exactly one operation outcome", ErrInvalidProtocol)
@@ -297,10 +297,7 @@ func decodeSettlement(settlement run.Settlement, expected operation) (resultEnve
 		_, err := expected.failedResponse(settlement)
 		return resultEnvelope{}, failure, err
 	}
-	envelope, err := decodeResult(settlement.Payload())
-	if err == nil && envelope.operation() != expected {
-		err = ErrInvalidProtocol
-	}
+	envelope, err := expected.decodeResult(settlement.Payload())
 	return envelope, run.Failure{}, err
 }
 
@@ -332,6 +329,14 @@ func (o operation) failedResponse(outcome run.Settlement) (*chat.Response, error
 	return details.Response, nil
 }
 
-func decodeResult(payload run.Payload) (resultEnvelope, error) {
-	return decodeEnvelope[resultEnvelope](payload, "result")
+// decodeResult admits a successful result only for the operation that issued it.
+func (o operation) decodeResult(payload run.Payload) (resultEnvelope, error) {
+	result, err := decodeEnvelope[resultEnvelope](payload, "result")
+	if err != nil {
+		return resultEnvelope{}, err
+	}
+	if actual := result.operation(); actual != o {
+		return resultEnvelope{}, fmt.Errorf("%w: %w: got %q for %q", ErrInvalidProtocol, ErrInvalidResult, actual, o)
+	}
+	return result, nil
 }

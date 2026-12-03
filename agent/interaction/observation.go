@@ -174,12 +174,9 @@ func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error
 		}
 		return result, nil
 	default:
-		envelope, err := decodeResult(outcome.Payload())
+		envelope, err := operationModelCall.decodeResult(outcome.Payload())
 		if err != nil {
 			return ModelSettlement{}, err
-		}
-		if envelope.ModelResult == nil {
-			return ModelSettlement{}, ErrInvalidProtocol
 		}
 		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult.Response}, nil
 	}
@@ -209,12 +206,9 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 		return evidence.toolSettlement()
 	}
 
-	envelope, err := decodeResult(outcome.Payload())
+	envelope, err := operationToolCall.decodeResult(outcome.Payload())
 	if err != nil {
 		return ToolSettlement{}, err
-	}
-	if envelope.ToolResult == nil {
-		return ToolSettlement{}, ErrInvalidProtocol
 	}
 	if envelope.ToolResult.InputRequest != nil {
 		return ToolSettlement{Outcome: ToolOutcomeInputRequired}, nil
@@ -230,14 +224,11 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 // recorded as Unknown: Dispatch returned an error, so the record carries a
 // runtime Failure and a null outcome payload instead of dispatcher evidence.
 func runtimeUncertainty(record run.EffectSettled) (string, bool, error) {
-	if !record.Outcome.Valid() {
+	if !record.Outcome.ValidWithRuntimeFailure(record.Failure) {
 		return "", false, ErrInvalidProtocol
 	}
 	if record.Failure == nil {
 		return "", false, nil
-	}
-	if record.Outcome.Status() != run.SettlementStatusUnknown || !record.Failure.Valid() {
-		return "", false, ErrInvalidProtocol
 	}
 	return record.Failure.Message(), true, nil
 }

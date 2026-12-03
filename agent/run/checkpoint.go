@@ -302,7 +302,7 @@ func (p PendingCheckpoint) valid() bool {
 	if p.Outcome == nil {
 		return p.Failure == nil
 	}
-	return p.Intent.Effect.Target() == EffectTargetDispatcher && p.Outcome.Status() == SettlementStatusUnknown && p.Outcome.settles(p.Failure)
+	return p.Intent.Effect.Target() == EffectTargetDispatcher && p.Outcome.Status() == SettlementStatusUnknown && p.Outcome.ValidWithRuntimeFailure(p.Failure)
 }
 
 func (p PendingCheckpoint) inspect(epoch Epoch, program ProgramRef) PendingEffect {

@@ -98,7 +98,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		if _, err := decodeResult(encoded); err != nil {
+		if _, err := result.operation().decodeResult(encoded); err != nil {
 			f.Fatalf("invalid result seed: %v", err)
 		}
 		f.Add([]byte(encoded.JSON()))
@@ -111,7 +111,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			return
 		}
-		result, err := decodeResult(payload)
+		result, err := decodeEnvelope[resultEnvelope](payload, "result")
 		if err != nil {
 			return
 		}
@@ -119,7 +119,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		restored, err := decodeResult(encoded)
+		restored, err := result.operation().decodeResult(encoded)
 		if err != nil {
 			t.Fatalf("accepted result did not round trip: %v", err)
 		}

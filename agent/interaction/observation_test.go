@@ -58,6 +58,16 @@ func TestSettlementProjectionsReadRuntimeRecordedUncertainty(t *testing.T) {
 	if tool.Outcome != ToolOutcomeUnknown || tool.Failure != "connection reset" {
 		t.Fatalf("tool settlement = %+v", tool)
 	}
+	ambiguous := run.EffectSettled{
+		Outcome: mustValue(run.NewSettlement(run.SettlementStatusUnknown, mustValue(run.ParsePayload([]byte(`{"tool":{"diagnostic":"provider evidence"}}`))))),
+		Failure: &failure,
+	}
+	if _, err := ModelSettlementFromRecord(ambiguous); !errors.Is(err, ErrInvalidProtocol) {
+		t.Errorf("model projection accepted two sources of uncertainty: %v", err)
+	}
+	if _, err := ToolSettlementFromRecord(requested("tool", "call"), ambiguous); !errors.Is(err, ErrInvalidProtocol) {
+		t.Errorf("tool projection accepted two sources of uncertainty: %v", err)
+	}
 	succeeded := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))
 	if _, err := ModelSettlementFromRecord(run.EffectSettled{Outcome: succeeded, Failure: &failure}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("runtime failure beside a definite outcome: %v", err)
