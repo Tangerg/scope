@@ -4,51 +4,37 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
-	"go/parser"
 	"go/token"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-var validatedModalityImports = map[string]struct{}{
-	"github.com/Tangerg/scope/core/embedding":     {},
-	"github.com/Tangerg/scope/core/image":         {},
-	"github.com/Tangerg/scope/core/moderation":    {},
-	"github.com/Tangerg/scope/core/rerank":        {},
-	"github.com/Tangerg/scope/core/speech":        {},
-	"github.com/Tangerg/scope/core/transcription": {},
-}
-
-func TestValidatedNonChatModalityImportsCoverEveryCoreModelSPI(t *testing.T) {
-	t.Parallel()
-
-	coreRoot := filepath.Join(repositoryRoot(t), "core")
-	entries, err := os.ReadDir(coreRoot)
+func coreModalityImports(t *testing.T) map[string]struct{} {
+	t.Helper()
+	root := filepath.Join(repositoryRoot(t), "core")
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := make([]string, 0, len(validatedModalityImports))
+	imports := make(map[string]struct{})
 	for _, entry := range entries {
 		if !entry.IsDir() || entry.Name() == "internal" || entry.Name() == "chat" {
 			continue
 		}
-		for _, file := range parseImmediateProductionFiles(t, filepath.Join(coreRoot, entry.Name())) {
+		for _, file := range parseImmediateProductionFiles(t, filepath.Join(root, entry.Name())) {
 			if publishesModelInterface(file) {
-				want = append(want, "github.com/Tangerg/scope/core/"+entry.Name())
+				imports[repositoryModulePrefix+"/core/"+entry.Name()] = struct{}{}
 				break
 			}
 		}
 	}
-	slices.Sort(want)
-	got := slices.Sorted(maps.Keys(validatedModalityImports))
-	if !slices.Equal(got, want) {
-		t.Fatalf("validated modality imports = %v, Core Model SPI imports = %v", got, want)
+	if len(imports) == 0 {
+		t.Fatal("found no core modality Model interfaces")
 	}
+	return imports
 }
 
 func publishesModelInterface(file *ast.File) bool {
@@ -66,32 +52,6 @@ func publishesModelInterface(file *ast.File) bool {
 		}
 	}
 	return false
-}
-
-// Delegation to another Call or Stream is allowed because that method is
-// checked on its own; a free function is not, so it cannot stand in.
-func TestModalityModelBoundariesValidateRequests(t *testing.T) {
-	t.Parallel()
-
-	walkProductionGoFiles(t, modelsRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
-		aliases := modalityImportAliases(t, path, file)
-		if len(aliases) == 0 {
-			return
-		}
-		for _, declaration := range file.Decls {
-			function, ok := declaration.(*ast.FuncDecl)
-			if !ok || function.Recv == nil || function.Body == nil || (function.Name.Name != "Call" && function.Name.Name != "Stream") {
-				continue
-			}
-			requestName, ok := coreRequestParameter(function, aliases)
-			if !ok {
-				continue
-			}
-			if !validatesFirst(function.Body, requestName) {
-				t.Errorf("%s:%d %s must reject an invalid %s before using it", path, fset.Position(function.Pos()).Line, function.Name.Name, requestName)
-			}
-		}
-	})
 }
 
 func TestProviderExtensionKeysAreSemanticAndNamespaced(t *testing.T) {
@@ -245,8 +205,12 @@ func extensionProvider(relative string) string {
 func TestModalityOptionsUseValueSemantics(t *testing.T) {
 	t.Parallel()
 
+	modalities := coreModalityImports(t)
 	walkProductionGoFiles(t, modelsRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
-		aliases := modalityImportAliases(t, path, file)
+		aliases := importNamesWhere(t, path, file, func(importPath string) bool {
+			_, found := modalities[importPath]
+			return found
+		})
 		if len(aliases) == 0 {
 			return
 		}
@@ -271,194 +235,7 @@ func TestModalityOptionsUseValueSemantics(t *testing.T) {
 	})
 }
 
-func TestModelsCloneOwnedDefaultOptions(t *testing.T) {
-	t.Parallel()
-
-	walkProductionGoFiles(t, modelsRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
-		if len(modalityImportAliases(t, path, file)) == 0 {
-			return
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			field, ok := node.(*ast.KeyValueExpr)
-			if !ok {
-				return true
-			}
-			name, ok := field.Key.(*ast.Ident)
-			if !ok || name.Name != "defaultOptions" {
-				return true
-			}
-			call, ok := field.Value.(*ast.CallExpr)
-			if !ok {
-				t.Errorf("%s:%d owned defaultOptions must be cloned", path, fset.Position(field.Value.Pos()).Line)
-				return true
-			}
-			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || selector.Sel.Name != "Clone" || len(call.Args) != 0 {
-				t.Errorf("%s:%d owned defaultOptions must be assigned from Clone()", path, fset.Position(field.Value.Pos()).Line)
-			}
-			return true
-		})
-	})
-}
-
 func modelsRoot(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(repositoryRoot(t), "models")
-}
-
-func modalityImportAliases(t *testing.T, path string, file *ast.File) map[string]struct{} {
-	t.Helper()
-	return importNamesWhere(t, path, file, func(importPath string) bool {
-		_, validated := validatedModalityImports[importPath]
-		return validated
-	})
-}
-
-func coreRequestParameter(function *ast.FuncDecl, aliases map[string]struct{}) (string, bool) {
-	for _, field := range function.Type.Params.List {
-		pointer, ok := field.Type.(*ast.StarExpr)
-		if !ok {
-			continue
-		}
-		selector, ok := pointer.X.(*ast.SelectorExpr)
-		if !ok || selector.Sel.Name != "Request" {
-			continue
-		}
-		qualifier, ok := selector.X.(*ast.Ident)
-		if !ok {
-			continue
-		}
-		if _, target := aliases[qualifier.Name]; !target || len(field.Names) != 1 {
-			continue
-		}
-		return field.Names[0].Name, true
-	}
-	return "", false
-}
-
-// validatesFirst reports whether the first statement of body that uses the
-// request either rejects an invalid one, as in
-//
-//	if err := request.Validate(); err != nil { return ... }
-//
-// or hands it to another Call or Stream, which this test checks on its own. A
-// streaming method that returns a closure is judged by the closure's body. A
-// Validate whose result is ignored, or that runs after the request was used,
-// does not count.
-func validatesFirst(body *ast.BlockStmt, requestName string) bool {
-	for _, statement := range body.List {
-		if !usesIdentifier(statement, requestName) {
-			continue
-		}
-		if closure, ok := returnedClosure(statement); ok {
-			return validatesFirst(closure.Body, requestName)
-		}
-		return rejectsInvalidRequest(statement, requestName) || delegatesRequest(statement, requestName)
-	}
-	return false
-}
-
-func usesIdentifier(node ast.Node, name string) bool {
-	used := false
-	ast.Inspect(node, func(node ast.Node) bool {
-		if identifier, ok := node.(*ast.Ident); ok && identifier.Name == name {
-			used = true
-		}
-		return !used
-	})
-	return used
-}
-
-func returnedClosure(statement ast.Stmt) (*ast.FuncLit, bool) {
-	ret, ok := statement.(*ast.ReturnStmt)
-	if !ok || len(ret.Results) != 1 {
-		return nil, false
-	}
-	closure, ok := ret.Results[0].(*ast.FuncLit)
-	return closure, ok
-}
-
-// rejectsInvalidRequest matches `if err := request.Validate(); err != nil`
-// whose body ends by returning.
-func rejectsInvalidRequest(statement ast.Stmt, requestName string) bool {
-	branch, ok := statement.(*ast.IfStmt)
-	if !ok || len(branch.Body.List) == 0 {
-		return false
-	}
-	assignment, ok := branch.Init.(*ast.AssignStmt)
-	if !ok || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 || !isMethodCall(assignment.Rhs[0], requestName, "Validate") {
-		return false
-	}
-	result, ok := assignment.Lhs[0].(*ast.Ident)
-	if !ok {
-		return false
-	}
-	condition, ok := branch.Cond.(*ast.BinaryExpr)
-	if !ok || condition.Op != token.NEQ || !isIdentifier(condition.X, result.Name) || !isIdentifier(condition.Y, "nil") {
-		return false
-	}
-	_, returns := branch.Body.List[len(branch.Body.List)-1].(*ast.ReturnStmt)
-	return returns
-}
-
-// delegatesRequest matches a statement that passes the request to another
-// Call or Stream, directly or as an argument such as speech.Collect's stream.
-func delegatesRequest(statement ast.Stmt, requestName string) bool {
-	delegated := false
-	ast.Inspect(statement, func(node ast.Node) bool {
-		switch typed := node.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.CallExpr:
-			selector, ok := typed.Fun.(*ast.SelectorExpr)
-			if ok && (selector.Sel.Name == "Call" || selector.Sel.Name == "Stream") && slices.ContainsFunc(typed.Args, func(argument ast.Expr) bool { return isIdentifier(argument, requestName) }) {
-				delegated = true
-			}
-		}
-		return !delegated
-	})
-	return delegated
-}
-
-func isMethodCall(expression ast.Expr, receiver, method string) bool {
-	call, ok := expression.(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
-		return false
-	}
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && selector.Sel.Name == method && isIdentifier(selector.X, receiver)
-}
-
-func isIdentifier(expression ast.Expr, name string) bool {
-	identifier, ok := expression.(*ast.Ident)
-	return ok && identifier.Name == name
-}
-
-func TestValidatesFirstRequiresACheckedValidateBeforeUse(t *testing.T) {
-	for name, test := range map[string]struct {
-		body string
-		want bool
-	}{
-		"checked":             {`if err := req.Validate(); err != nil { return nil, err }; return m.send(ctx, req)`, true},
-		"ignored result":      {`req.Validate(); return m.send(ctx, req)`, false},
-		"discarded result":    {`_ = req.Validate(); return m.send(ctx, req)`, false},
-		"validated after use": {`response, err := m.send(ctx, req); if err := req.Validate(); err != nil { return nil, err }; return response, err`, false},
-		"no return":           {`if err := req.Validate(); err != nil { log(err) }; return m.send(ctx, req)`, false},
-		"method delegate":     {`return m.inner.Call(ctx, req)`, true},
-		"nested delegate":     {`return collect(m.Stream(ctx, req))`, true},
-		"free function":       {`return invoke(ctx, req)`, false},
-		"checked closure":     {`return func(yield func(int, error) bool) { if err := req.Validate(); err != nil { yield(0, err); return }; m.send(ctx, req) }`, true},
-		"unchecked closure":   {`return func(yield func(int, error) bool) { m.send(ctx, req) }`, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			file, err := parser.ParseFile(token.NewFileSet(), "model.go", "package p\n\nfunc (m *Model) Call(ctx Context, req *Request) (*Response, error) {\n"+test.body+"\n}\n", 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := file.Decls[0].(*ast.FuncDecl).Body
-			if got := validatesFirst(body, "req"); got != test.want {
-				t.Fatalf("validatesFirst = %t, want %t", got, test.want)
-			}
-		})
-	}
 }

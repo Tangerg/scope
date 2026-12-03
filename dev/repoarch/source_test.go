@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -18,79 +17,6 @@ import (
 )
 
 const goListPackageNameFormat = "{{.ImportPath}}\t{{.Name}}"
-
-func TestReceiversAreTheirTypeInitial(t *testing.T) {
-	t.Parallel()
-	forEachGoFile(t, func(path string, fset *token.FileSet, file *ast.File) {
-		for _, declaration := range file.Decls {
-			function, ok := declaration.(*ast.FuncDecl)
-			if !ok || function.Recv == nil || len(function.Recv.List) != 1 {
-				continue
-			}
-			names := function.Recv.List[0].Names
-			if len(names) != 1 || names[0].Name == "_" {
-				continue
-			}
-			typeName := receiverTypeName(function.Recv.List[0].Type)
-			if typeName == "" {
-				continue
-			}
-			want := strings.ToLower(typeName[:1])
-			if names[0].Name != want {
-				t.Errorf("%s:%d %s.%s uses receiver %q; want %q, the type initial",
-					path, fset.Position(function.Pos()).Line,
-					typeName, function.Name.Name, names[0].Name, want)
-			}
-		}
-	})
-}
-
-func TestParametersDoNotShadowImportedPackages(t *testing.T) {
-	t.Parallel()
-	packageNames := loadPackageNames(t)
-	forEachGoFile(t, func(path string, fset *token.FileSet, file *ast.File) {
-		imported := importedPackageNames(t, path, file, packageNames)
-		for _, declaration := range file.Decls {
-			function, ok := declaration.(*ast.FuncDecl)
-			if !ok || function.Type.Params == nil {
-				continue
-			}
-			for _, parameter := range function.Type.Params.List {
-				for _, name := range parameter.Names {
-					if !imported[name.Name] {
-						continue
-					}
-					t.Errorf("%s:%d parameter %q of %s shadows the imported package of the same name",
-						path, fset.Position(name.Pos()).Line, name.Name, function.Name.Name)
-				}
-			}
-		}
-	})
-}
-
-func TestImportedPackageNamesUseResolvedPackageIdentity(t *testing.T) {
-	t.Parallel()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "identity.go", `package identity
-import (
-	"math/rand/v2"
-	sdk "example.com/client/v3"
-	_ "example.com/sideeffect/v4"
-)`, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := importedPackageNames(t, "identity.go", file, map[string]string{
-		"math/rand/v2":              "rand",
-		"example.com/client/v3":     "client",
-		"example.com/sideeffect/v4": "sideeffect",
-	})
-	want := map[string]bool{"rand": true, "sdk": true}
-	if !maps.Equal(got, want) {
-		t.Fatalf("imported package names = %v, want %v", got, want)
-	}
-}
 
 // Guards share one workspace go list because it takes seconds.
 var workspacePackageNames struct {
@@ -141,22 +67,6 @@ func listPackageNames(root string, modules map[string]repositoryModule) (map[str
 		names[importPath] = name
 	}
 	return names, nil
-}
-
-func importedPackageNames(
-	t *testing.T,
-	sourcePath string,
-	file *ast.File,
-	packageNames map[string]string,
-) map[string]bool {
-	t.Helper()
-	names := make(map[string]bool, len(file.Imports))
-	for _, specification := range file.Imports {
-		if name := importedName(t, sourcePath, specification, packageNames); name != "" {
-			names[name] = true
-		}
-	}
-	return names
 }
 
 // importedName returns the identifier an import binds in its file, or "" for

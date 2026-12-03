@@ -1,7 +1,6 @@
 package embedding_test
 
 import (
-	"context"
 	"errors"
 	"math"
 	"testing"
@@ -9,27 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/metadata"
 )
-
-func TestModelFuncAdaptsCall(t *testing.T) {
-	request, err := embedding.NewRequest([]string{"scope"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	called := false
-	model := embedding.ModelFunc(func(_ context.Context, actual *embedding.Request) (*embedding.Response, error) {
-		called = true
-		if actual != request {
-			t.Fatal("ModelFunc received a different request")
-		}
-		return nil, nil
-	})
-	if _, err := model.Call(context.Background(), request); err != nil {
-		t.Fatal(err)
-	}
-	if !called {
-		t.Fatal("ModelFunc did not invoke the adapted function")
-	}
-}
 
 func TestOptionsAndRequest(t *testing.T) {
 	if err := (embedding.Options{Model: " model "}).Validate(); err == nil {

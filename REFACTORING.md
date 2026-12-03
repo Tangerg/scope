@@ -249,17 +249,9 @@ reasons:
 
 An ordinary constructor, `Validate`, or `MarshalJSON` does not need template prose that repeats its name. If a lint rule demands noise, adjust the rule or use a package-level exemption rather than manufacturing a comment that will rot.
 
-## Test contracts, not implementation trivia
+## Verify the affected contract
 
-A test that copies an implementation table or computes its expected value with the production helper proves only that the code agrees with itself.
-
-Use exact expectations for discrete mappings, state transitions, wire values, error classifications, and lifecycle outcomes. Non-empty, unique, monotonic, or count-only proxies are insufficient when the contract specifies exact values.
-
-For an important regression guard, break the protected behavior locally and confirm that the test fails for the intended reason. Restore the behavior before committing.
-
-Add caller-visible coverage for an exported contract. Put reusable conformance suites beside the contract and run every implementation through the same suite.
-
-Use deterministic synchronization instead of sleeps and scheduling assumptions. Prefer `testing/synctest`, explicit barriers, controlled clocks, or owner-visible state. Run race tests for concurrency behavior.
+Choose the caller-visible failure the change addresses and exercise it at its owning boundary. The [testing standard](TESTING.md) covers test selection, exact expectations, and regression verification.
 
 ## Keep documentation executable and current
 

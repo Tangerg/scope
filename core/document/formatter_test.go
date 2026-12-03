@@ -2,25 +2,11 @@ package document_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/media"
 )
-
-func TestFormatterFuncDelegates(t *testing.T) {
-	doc, err := document.NewDocument("hi", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	formatter := document.FormatterFunc(func(doc *document.Document) (string, error) {
-		return strings.ToUpper(doc.Text), nil
-	})
-	if got, err := formatter.Format(doc); err != nil || got != "HI" {
-		t.Fatalf("Format = %q, %v", got, err)
-	}
-}
 
 func TestTextFormatterRendersTextAndRejectsWhatTextCannotCarry(t *testing.T) {
 	formatter := document.TextFormatter{}

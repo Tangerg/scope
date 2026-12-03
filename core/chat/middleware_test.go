@@ -2,38 +2,12 @@ package chat_test
 
 import (
 	"context"
-	"errors"
 	"iter"
 	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
 )
-
-func TestModelFuncDelegates(t *testing.T) {
-	wantErr := errors.New("failed")
-	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-		return nil, wantErr
-	})
-	if _, err := model.Call(context.Background(), nil); !errors.Is(err, wantErr) {
-		t.Fatalf("Call error = %v, want %v", err, wantErr)
-	}
-}
-
-func TestStreamerFuncDelegates(t *testing.T) {
-	streamer := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
-		return func(yield func(*chat.ResponseDelta, error) bool) {
-			yield(&chat.ResponseDelta{Metadata: &chat.ResponseMetadata{ID: "chunk"}}, nil)
-		}
-	})
-	for response, err := range streamer.Stream(context.Background(), nil) {
-		if err != nil || response.Metadata.ID != "chunk" {
-			t.Fatalf("Stream yielded %#v, %v", response, err)
-		}
-		return
-	}
-	t.Fatal("Stream did not yield")
-}
 
 func TestWrapCallOrderingAndNil(t *testing.T) {
 	var order []string

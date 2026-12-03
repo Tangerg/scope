@@ -51,12 +51,6 @@ linters:
       - linters:
           - errcheck
         path: _test\.go
-      # These explicit function types are compile-time constructor contracts;
-      # inferring them would erase the assertion the test exists to make.
-      - linters:
-          - staticcheck
-        path: models/([^/]+/)?internal/arch/.*_test\.go
-        text: QF1011
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

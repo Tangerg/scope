@@ -33,13 +33,8 @@ func TestEmbeddingModel_Call_Mock(t *testing.T) {
 	})
 	t.Cleanup(srv.Close)
 
-	opts := embedding.Options{Model: "nomic-embed-text"}
-	err := opts.Validate()
-	if err != nil {
-		t.Fatal(err)
-	}
 	m, err := ollama.NewEmbeddingModel(t.Context(), ollama.EmbeddingModelConfig{
-		DefaultOptions: opts,
+		DefaultOptions: embedding.Options{Model: "nomic-embed-text"},
 		BaseURL:        srv.URL,
 	})
 	if err != nil {
@@ -59,10 +54,12 @@ func TestEmbeddingModel_Call_Mock(t *testing.T) {
 func TestEmbeddingValidatesDefaultDimensions(t *testing.T) {
 	server := modeltest.JSONServer(http.StatusOK, `{"model":"nomic-embed-text","embeddings":[[1,2]]}`)
 	defer server.Close()
-	model, err := ollama.NewEmbeddingModel(t.Context(), ollama.EmbeddingModelConfig{BaseURL: server.URL, DefaultOptions: embedding.Options{Model: "nomic-embed-text", Dimensions: new(int64(3))}})
+	dimensions := int64(3)
+	model, err := ollama.NewEmbeddingModel(t.Context(), ollama.EmbeddingModelConfig{BaseURL: server.URL, DefaultOptions: embedding.Options{Model: "nomic-embed-text", Dimensions: &dimensions}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	dimensions = 2
 	request, _ := embedding.NewRequest([]string{"text"})
 	if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, embedding.ErrInvalidResponse) {
 		t.Fatalf("default dimensions ignored: %v", err)

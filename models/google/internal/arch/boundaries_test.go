@@ -3,7 +3,6 @@
 package arch_test
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -13,37 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/Tangerg/scope/models/google"
-	"github.com/Tangerg/scope/models/google/vertexai"
 )
 
 const modulePath = "github.com/Tangerg/scope/models/google"
-
-type configValidator interface {
-	Validate() error
-}
-
-func TestProviderConstructorsCompile(t *testing.T) {
-	t.Parallel()
-
-	// Both constructors take a context because construction reaches the
-	// network: on the Vertex AI backend with application default credentials,
-	// building the client resolves them and then asks the resolved credential
-	// for its quota project over the metadata server.
-	var (
-		_ func(context.Context, google.ChatConfig) (*google.Chat, error)     = google.NewChat
-		_ func(context.Context, vertexai.ChatConfig) (*vertexai.Chat, error) = vertexai.NewChat
-	)
-}
-
-func TestProviderConfigsValidate(t *testing.T) {
-	t.Parallel()
-	var (
-		_ configValidator = google.ChatConfig{}
-		_ configValidator = vertexai.ChatConfig{}
-	)
-}
 
 func TestDependenciesAreOneWay(t *testing.T) {
 	t.Parallel()

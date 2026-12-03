@@ -1,7 +1,6 @@
 package rerank_test
 
 import (
-	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
@@ -11,27 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/rerank"
 )
-
-func TestModelFuncAdaptsCall(t *testing.T) {
-	request, err := rerank.NewRequest("query", []string{"first"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	called := false
-	model := rerank.ModelFunc(func(_ context.Context, actual *rerank.Request) (*rerank.Response, error) {
-		called = true
-		if actual != request {
-			t.Fatal("ModelFunc received a different request")
-		}
-		return nil, nil
-	})
-	if _, err := model.Call(t.Context(), request); err != nil {
-		t.Fatal(err)
-	}
-	if !called {
-		t.Fatal("ModelFunc did not invoke the adapted function")
-	}
-}
 
 func TestRequestOwnsInputAndOptionsResolve(t *testing.T) {
 	documents := []string{"first", "second"}

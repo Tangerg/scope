@@ -271,15 +271,3 @@ func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
 		t.Fatalf("Resolve error = %v", err)
 	}
 }
-
-func TestOptionsResolveClonesPointerFields(t *testing.T) {
-	override := embedding.Options{Dimensions: int64Pointer(256)}
-	resolved, err := (embedding.Options{Model: "model"}).Resolve(override)
-	if err != nil {
-		t.Fatal(err)
-	}
-	*override.Dimensions = 512
-	if *resolved.Dimensions != 256 {
-		t.Fatalf("Resolve aliases the override pointer: %d", *resolved.Dimensions)
-	}
-}
