@@ -519,13 +519,13 @@ func nativePredicate(t *testing.T, source string) filter.Predicate {
 
 func TestLiveSchemaRejectsCompetingStorage(t *testing.T) {
 	for _, test := range []struct{ name, columns, want string }{
-		{"text_ID", "ID VARCHAR2(64) NOT NULL PRIMARY KEY, CONTENT CLOB, FACTS BLOB NOT NULL", "RAW(2000)"},
-		{"short_ID", "ID RAW(64) NOT NULL PRIMARY KEY, CONTENT CLOB, FACTS BLOB NOT NULL", "RAW(2000)"},
-		{"other_unique_fact", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT VARCHAR2(64) UNIQUE, FACTS BLOB NOT NULL", "solely by its full ID"},
-		{"composite_primary_key", "ID RAW(2000) NOT NULL, CONTENT VARCHAR2(64) NOT NULL, FACTS BLOB NOT NULL, PRIMARY KEY(ID, CONTENT)", "solely by its full ID"},
-		{"missing_primary_key", "ID RAW(2000) NOT NULL UNIQUE, CONTENT CLOB, FACTS BLOB NOT NULL", "sole primary key"},
-		{"native_JSON_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB, FACTS JSON NOT NULL", "BLOB NOT NULL"},
-		{"nullable_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB, FACTS BLOB", "BLOB NOT NULL"},
+		{"text_ID", "ID VARCHAR2(64) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "RAW(2000)"},
+		{"short_ID", "ID RAW(64) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "RAW(2000)"},
+		{"other_unique_fact", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) UNIQUE, FACTS BLOB NOT NULL", "solely by its full ID"},
+		{"composite_primary_key", "ID RAW(2000) NOT NULL, CONTENT CLOB NOT NULL, OTHER_KEY VARCHAR2(64) NOT NULL, FACTS BLOB NOT NULL, PRIMARY KEY(ID, OTHER_KEY)", "solely by its full ID"},
+		{"missing_primary_key", "ID RAW(2000) NOT NULL UNIQUE, CONTENT CLOB NOT NULL, FACTS BLOB NOT NULL", "sole primary key"},
+		{"native_JSON_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS JSON NOT NULL", "BLOB NOT NULL"},
+		{"nullable_metadata", "ID RAW(2000) NOT NULL PRIMARY KEY, CONTENT CLOB NOT NULL, FACTS BLOB", "BLOB NOT NULL"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newNativeFixture(t)
@@ -700,13 +700,9 @@ func TestLiveFilteredDeletionLocksConcurrentWriters(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	var schema string
-	if err := f.db.QueryRowContext(ctx, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
 	connector := go_ora.NewConnector(os.Getenv("SCOPE_ORACLE_DSN")).(*go_ora.OracleConnector)
 	blocked, changed := false, false
-	connector.Dialer(deletionBarrierDialer{statement: []byte("DELETE FROM " + schema + "." + f.table + " WHERE "), beforeDelete: func() (err error) {
+	connector.Dialer(deletionBarrierDialer{statement: []byte("DELETE FROM " + f.store.tableSQL() + " WHERE "), beforeDelete: func() (err error) {
 		writer, err := f.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err

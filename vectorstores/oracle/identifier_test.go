@@ -78,7 +78,7 @@ func (i *identifierConnection) QueryContext(_ context.Context, statement string,
 		i.requireCatalogArguments(args, "SCHEMA", "TABLE", "WHERE")
 		return rows([]string{"VECTOR_INFO"}, "VECTOR(2,FLOAT32)"), nil
 	case strings.Contains(statement, "SELECT COUNT(*) FROM ALL_CONSTRAINTS"):
-		i.requireCatalogArguments(args, "SCHEMA", "TABLE", strings.ToUpper(fixtureSpace.StorageKey()), "SV_")
+		i.requireCatalogArguments(args, "SCHEMA", "TABLE", "SV_", strings.ToUpper(fixtureSpace.StorageKey()))
 		return rows([]string{"COUNT"}, int64(1)), nil
 	}
 	i.statements = append(i.statements, statement)

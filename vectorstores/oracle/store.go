@@ -358,7 +358,11 @@ func (s *Store) readBinding(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var found int
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM ALL_CONSTRAINTS WHERE OWNER=:1 AND TABLE_NAME=:2 AND CONSTRAINT_TYPE='C' AND SUBSTR(CONSTRAINT_NAME,1,LENGTH(:4))=:4 HAVING MIN(CONSTRAINT_NAME)=:3 AND MAX(CONSTRAINT_NAME)=:3`, s.schemaName.name(), s.tableName.name(), identifier(s.space.StorageKey()).name(), identifier(vectorstore.SpaceStorageKeyPrefix).name()).Scan(&found)
+	const markerQuery = `SELECT COUNT(*) FROM ALL_CONSTRAINTS
+ WHERE OWNER=:1 AND TABLE_NAME=:2 AND CONSTRAINT_TYPE='C' AND INSTR(CONSTRAINT_NAME,:3)=1
+ HAVING MIN(CONSTRAINT_NAME)=:4`
+	err = s.db.QueryRowContext(ctx, markerQuery, s.schemaName.name(), s.tableName.name(),
+		identifier(vectorstore.SpaceStorageKeyPrefix).name(), identifier(s.space.StorageKey()).name()).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && found != 1 {
 		return 0, vectorstore.ErrIncompatibleSpace
 	}

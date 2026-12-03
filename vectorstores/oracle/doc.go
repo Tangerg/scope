@@ -10,6 +10,9 @@
 // the character set before optional schema creation because driver conversion
 // can silently replace unsupported Unicode characters. Metadata retains exact
 // encoded bytes in BLOB.
+// With go-ora v3.0.1 and Oracle Database Free 23, cached fast login can
+// return EOF on the second connection. The Host can select standard login
+// with FAST LOGIN=false in its DSN.
 //
 // Query performs native nearest-neighbor ranking without enumerating metadata.
 // The stored metadata representation cannot implement exact Core predicates
