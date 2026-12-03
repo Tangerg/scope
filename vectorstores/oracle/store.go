@@ -127,16 +127,23 @@ func (s StoreConfig) validateIdentifiers() error {
 	if err := identifier(s.TableName).validate("TableName"); err != nil {
 		return err
 	}
-	if err := identifier(s.IDColumn).validate("IDColumn"); err != nil {
-		return err
+	columns := [...]struct{ role, name string }{
+		{"IDColumn", s.IDColumn}, {"ContentColumn", s.ContentColumn},
+		{"MetadataColumn", s.MetadataColumn}, {"EmbeddingColumn", s.EmbeddingColumn},
 	}
-	if err := identifier(s.ContentColumn).validate("ContentColumn"); err != nil {
-		return err
+	owners := make(map[string]string, len(columns))
+	for _, column := range columns {
+		id := identifier(column.name)
+		if err := id.validate(column.role); err != nil {
+			return err
+		}
+		key := id.name()
+		if previous, exists := owners[key]; exists {
+			return fmt.Errorf("oracle: %s and %s must name distinct columns", previous, column.role)
+		}
+		owners[key] = column.role
 	}
-	if err := identifier(s.MetadataColumn).validate("MetadataColumn"); err != nil {
-		return err
-	}
-	return identifier(s.EmbeddingColumn).validate("EmbeddingColumn")
+	return nil
 }
 
 func (s *StoreConfig) applyDefaults() {

@@ -119,6 +119,23 @@ func (i *identifierConnection) assertStatements(want ...string) {
 	i.statements = nil
 }
 
+func TestNewStoreRejectsOverlappingColumnRolesBeforeConnecting(t *testing.T) {
+	db := sql.OpenDB(identifierConnector{connection: &identifierConnection{t: t}})
+	t.Cleanup(func() { _ = db.Close() })
+	for _, config := range []StoreConfig{
+		{IDColumn: "Content"}, {IDColumn: "Metadata"}, {IDColumn: "Embedding"},
+		{ContentColumn: "Metadata"}, {ContentColumn: "Embedding"}, {MetadataColumn: "Embedding"},
+	} {
+		config.DB, config.Space = db, fixtureSpace
+		if err := config.Validate(); err == nil {
+			t.Fatalf("column role overlaps a default: %+v", config)
+		}
+		if store, err := NewStore(t.Context(), config); err == nil || store != nil || db.Stats().OpenConnections != 0 {
+			t.Fatalf("conflicting column roles reached storage: store=%v error=%v connections=%d", store, err, db.Stats().OpenConnections)
+		}
+	}
+}
+
 func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 	for _, initialize := range []bool{false, true} {
 		t.Run(fmt.Sprintf("initialize=%v", initialize), func(t *testing.T) {

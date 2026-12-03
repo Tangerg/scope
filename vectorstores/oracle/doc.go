@@ -5,6 +5,7 @@
 // table must already declare that width; no model, tokenization or embedding call occurs inside the adapter.
 // Configured schema, table and column names use Oracle's uppercase identity;
 // SQL quotes that canonical name so reserved words remain valid identifiers.
+// Each document field must map to a distinct native column.
 // Content requires a non-null CLOB in an AL32UTF8 database. Construction checks
 // the character set before optional schema creation because driver conversion
 // can silently replace unsupported Unicode characters. Metadata retains exact

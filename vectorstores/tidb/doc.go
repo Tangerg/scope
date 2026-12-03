@@ -5,6 +5,7 @@
 // table must already declare that width; no model, tokenization or embedding call occurs inside the adapter.
 // Configured schema, table and column names are native names, not SQL fragments;
 // SQL quotes each name so reserved words retain the same catalog identity.
+// Each document field must map to a distinct native column.
 // Content requires a utf8mb4 TEXT-family column. CheckDocuments and Upsert derive
 // its byte capacity from the actual native column type and reject the complete
 // batch before writes; the default TEXT schema permits at most 65,535 UTF-8 bytes

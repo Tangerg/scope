@@ -3,6 +3,7 @@ package tidb
 import (
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -15,6 +16,9 @@ func (i identifier) validate(field string) error {
 	}
 	return nil
 }
+
+// Column identity is case insensitive even for quoted names.
+func (i identifier) columnKey() string { return strings.ToLower(string(i)) }
 
 func (i identifier) sql() string {
 	return "`" + string(i) + "`"
