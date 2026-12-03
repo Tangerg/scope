@@ -314,8 +314,12 @@ for budget in "${module_budget[@]}"; do
   : > "$profile"
   test_flags=(-count=1 -coverpkg=./... -coverprofile="$profile")
   if [[ "$minimum" == "none" ]]; then
-    # The instrumented profile counts statements even with no selected tests.
-    test_flags+=('-run=^$')
+    # Such a module holds tests and the repository commands they run as
+    # subprocesses, which in-process coverage cannot observe. Every other
+    # package must stay free of statements; the instrumented profile counts
+    # them even with no selected tests.
+    libraries=$(cd "$module" && go list -f '{{if ne .Name "main"}}{{.ImportPath}}{{end}}' ./... | paste -sd, -)
+    test_flags=(-count=1 -coverpkg="$libraries" -coverprofile="$profile" '-run=^$')
   fi
   if ! output=$(cd "$module" && go test "${test_flags[@]}" ./... 2>&1); then
     echo "$output" >&2
