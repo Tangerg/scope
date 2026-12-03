@@ -49,8 +49,8 @@ func (f *fakeChatModel) lastPrompt() string {
 	return f.request.Messages[len(f.request.Messages)-1].Text()
 }
 
-func TestRewriteTransformerAcceptsRootFieldTemplate(t *testing.T) {
-	prompt, err := chatclient.ParseTemplate(`{{with .Target}}Search {{.}} for {{$.Query}}{{end}}`)
+func TestRewriteTransformerRendersRequiredInputs(t *testing.T) {
+	prompt, err := chatclient.ParseTemplate(`Search {{.Target}} for {{.Query}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

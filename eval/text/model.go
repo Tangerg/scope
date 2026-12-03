@@ -26,7 +26,9 @@ type ModelEvaluatorConfig struct {
 	Model chat.Model
 	// ModelID identifies the selected judge model and revision. Prompt identity
 	// is derived from the complete template source, including custom rubrics.
-	ModelID        string
+	ModelID string
+	// A custom rubric must print each required sample field in a top-level
+	// {{.Field}} action, so every evaluation includes that evidence.
 	PromptTemplate *chatclient.Template
 	// Threshold is optional. Without one, evaluation produces a score without
 	// inventing a pass/fail decision.

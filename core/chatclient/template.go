@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"text/template/parse"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
@@ -58,27 +59,33 @@ func (t *Template) Render(data any) (string, error) {
 	return rendered.String(), nil
 }
 
-// Require counts reachable static field references that retain the Render input's
-// identity across scopes and called templates. It follows break and continue;
-// conditional references count without promising that each Render evaluates them.
-// Computed lookups and function-returned aliases are not inferred.
+// Require checks that each named input is printed by a top-level {{.Field}}
+// action. This makes the field part of every successful render. Other actions
+// can use the full text/template language for optional material.
 func (t *Template) Require(names ...string) error {
 	if t == nil || t.compiled == nil {
 		return fmt.Errorf("%w: nil template", ErrInvalidTemplate)
 	}
-	fields := templateFields{
-		compiled: t.compiled,
-		names:    make(map[string]struct{}),
-		visited:  make(map[templateFieldCall]struct{}),
+	fields := make(map[string]struct{})
+	for _, node := range t.compiled.Root.Nodes {
+		action, ok := node.(*parse.ActionNode)
+		if !ok || len(action.Pipe.Decl) != 0 || len(action.Pipe.Cmds) != 1 {
+			continue
+		}
+		args := action.Pipe.Cmds[0].Args
+		if len(args) == 1 {
+			if field, ok := args[0].(*parse.FieldNode); ok && len(field.Ident) == 1 {
+				fields[field.Ident[0]] = struct{}{}
+			}
+		}
 	}
-	fields.inspect(templateFieldCall{name: t.compiled.Name(), root: true})
 
 	var missing []string
 	for _, name := range names {
 		if strings.TrimSpace(name) == "" {
 			return fmt.Errorf("%w: required field name is empty", ErrInvalidTemplate)
 		}
-		if _, ok := fields.names[name]; !ok {
+		if _, ok := fields[name]; !ok {
 			missing = append(missing, name)
 		}
 	}

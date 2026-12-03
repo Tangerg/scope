@@ -25,7 +25,7 @@ Standalone query:`
 type CompressionTransformerConfig struct {
 	Model corechat.Model
 
-	// PromptTemplate replaces the built-in prompt and must declare
+	// PromptTemplate replaces the built-in prompt. Its top level must print
 	// {{.History}} and {{.Query}}.
 	PromptTemplate *chatclient.Template
 }

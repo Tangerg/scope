@@ -48,12 +48,12 @@ func TestTemplateRenderIsImmutableAndMissingKeysFail(t *testing.T) {
 	}
 }
 
-func TestTemplateRequireUsesParsedTopLevelFields(t *testing.T) {
-	template, err := ParseTemplate(`{{if .Enabled}}{{ .User.Name }}{{end}}{{range .Items}}{{.}}{{end}}`)
+func TestTemplateRequireNamesDirectOutputs(t *testing.T) {
+	template, err := ParseTemplate(`{{.User}} {{ .Items }} {{if .Enabled}}enabled{{end}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requireErr := template.Require("User", "Enabled", "Items", "User"); requireErr != nil {
+	if requireErr := template.Require("User", "Items", "User"); requireErr != nil {
 		t.Fatalf("Require present fields: %v", requireErr)
 	}
 	err = template.Require("Zed", "Name", "Name")
@@ -65,35 +65,24 @@ func TestTemplateRequireUsesParsedTopLevelFields(t *testing.T) {
 	}
 }
 
-func TestTemplateRequireRecognizesRootFields(t *testing.T) {
+func TestTemplateRequireRejectsReferencesThatDoNotDirectlyOutputTheField(t *testing.T) {
 	for _, source := range []string{
-		`{{$.Query}}`,
-		`{{with .Target}}{{$.Query}}{{end}}`,
-		`{{printf "%s" $.Query}}`,
+		`{{if .Query}}classified{{end}}`,
+		`{{if .Enabled}}{{.Query}}{{end}}`,
+		`{{$q := .Query}}`,
+		`{{.Query | len}}`,
+		`{{.Nested.Query}}`,
+		`{{define "unused"}}{{.Query}}{{end}}`,
 	} {
 		t.Run(source, func(t *testing.T) {
-			template, err := ParseTemplate(source)
+			prompt, err := ParseTemplate(source)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if requireErr := template.Require("Query"); requireErr != nil {
-				t.Fatal(requireErr)
-			}
-			rendered, err := template.Render(map[string]string{"Query": "question", "Target": "index"})
-			if err != nil || rendered != "question" {
-				t.Fatalf("Render = %q, %v", rendered, err)
+			if err := prompt.Require("Query"); !errors.Is(err, ErrInvalidTemplate) {
+				t.Fatalf("Require accepted %q: %v", source, err)
 			}
 		})
-	}
-	template, err := ParseTemplate(`{{$.User.Name}}{{$item := .User}}{{$item.Name}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if requireErr := template.Require("User"); requireErr != nil {
-		t.Fatal(requireErr)
-	}
-	if requireErr := template.Require("Name"); !errors.Is(requireErr, ErrInvalidTemplate) {
-		t.Fatalf("Require nested field = %v, want ErrInvalidTemplate", requireErr)
 	}
 }
 

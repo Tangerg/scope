@@ -36,7 +36,7 @@ type MultiQueryExpanderConfig struct {
 	// uses [DefaultMultiQueryCount]; negative values are invalid.
 	NumberOfQueries int
 
-	// PromptTemplate replaces the built-in prompt and must declare
+	// PromptTemplate replaces the built-in prompt. Its top level must print
 	// {{.Number}} and {{.Query}}.
 	PromptTemplate *chatclient.Template
 }

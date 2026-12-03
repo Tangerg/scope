@@ -28,8 +28,8 @@ const rerankOutputName = "rag_reranking"
 
 type RerankModelConfig struct {
 	Model corechat.Model
-	// Templates must use Query and Documents so the original index remains the
-	// only identity a generated ranking can return.
+	// The prompt must print {{.Query}} and {{.Documents}} at its top level.
+	// Documents carries the original indexes used in the ranking.
 	PromptTemplate *chatclient.Template
 }
 

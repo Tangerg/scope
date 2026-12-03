@@ -23,7 +23,7 @@ type RewriteTransformerConfig struct {
 	// store", "web search engine", "database", etc. Required.
 	TargetSearchSystem string
 
-	// PromptTemplate replaces the built-in prompt and must declare
+	// PromptTemplate replaces the built-in prompt. Its top level must print
 	// {{.Target}} and {{.Query}}.
 	PromptTemplate *chatclient.Template
 }
