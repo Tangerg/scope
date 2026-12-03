@@ -15,18 +15,11 @@ func TestDocumentStagesHonorCancellationWithoutDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	splitter := documentSplitter(t, splitterPolicy)
-	batcher, err := etl.NewTokenCountBatcher(etl.TokenCountBatcherConfig{Counter: textLengthCounter{}, MaxTokens: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, docs := range [][]*document.Document{nil, {}} {
 		if _, err := splitter.Split(ctx, docs); !errors.Is(err, context.Canceled) {
 			t.Errorf("Split error = %v, want context.Canceled", err)
-		}
-		if _, err := batcher.Batch(ctx, docs); !errors.Is(err, context.Canceled) {
-			t.Errorf("Batch error = %v, want context.Canceled", err)
 		}
 	}
 }

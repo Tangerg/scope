@@ -80,7 +80,7 @@ func TestPreparationAndEncoderPurpose(t *testing.T) {
 	c := &counter{}
 	out := &sink{space: space}
 	calls := 0
-	writer, err := index.NewWriter(index.WriterConfig{Destination: out, Encoder: e, Batching: tokenizer.BatchConfig{Tokens: tokenLimit(t, 6, c)},
+	writer, err := index.NewWriter(index.WriterConfig{Destination: out, Encoder: e, Batching: index.BatchConfig{Tokens: tokenLimit(t, 6, c)},
 		Formatter: document.FormatterFunc(func(d *document.Document) (string, error) {
 			calls++
 			d.ID = "temporary"
@@ -145,7 +145,7 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := &sink{space: space}
-	for _, cfg := range []index.WriterConfig{{Encoder: encoder}, {Destination: target}, {Encoder: encoder, Destination: target, Batching: tokenizer.BatchConfig{MaxItems: -1}}} {
+	for _, cfg := range []index.WriterConfig{{Encoder: encoder}, {Destination: target}, {Encoder: encoder, Destination: target, Batching: index.BatchConfig{MaxItems: -1}}} {
 		if w, configErr := index.NewWriter(cfg); configErr == nil || w != nil {
 			t.Fatalf("accepted invalid sizing configuration: %v", cfg)
 		}
@@ -162,7 +162,7 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 			})
 		},
 		"oversize": func(c *index.WriterConfig) {
-			c.Batching = tokenizer.BatchConfig{Tokens: tokenLimit(t, 1, new(counter))}
+			c.Batching = index.BatchConfig{Tokens: tokenLimit(t, 1, new(counter))}
 		},
 		"empty later model input": func(c *index.WriterConfig) {
 			c.Batching.MaxItems = 1

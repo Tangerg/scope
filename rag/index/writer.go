@@ -11,7 +11,6 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/tokenizer"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/vector"
 )
@@ -27,7 +26,7 @@ type WriterConfig struct {
 	Destination Destination
 	Encoder     *vector.Encoder
 	Formatter   document.Formatter
-	Batching    tokenizer.BatchConfig
+	Batching    BatchConfig
 }
 
 type Writer struct{ config WriterConfig }
@@ -42,7 +41,7 @@ func NewWriter(config WriterConfig) (*Writer, error) {
 	if config.Formatter != nil && lo.IsNil(config.Formatter) {
 		return nil, errors.New("rag/index: nil formatter")
 	}
-	if err := config.Batching.Validate(); err != nil {
+	if err := config.Batching.validate(); err != nil {
 		return nil, err
 	}
 	return &Writer{config: config}, nil
@@ -89,7 +88,7 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 	if inputErr := (&embedding.Request{Texts: texts}).Validate(); inputErr != nil {
 		return fmt.Errorf("rag/index: formatted embedding input: %w", inputErr)
 	}
-	groups, err := w.config.Batching.Batches(ctx, texts)
+	groups, err := w.config.Batching.batches(ctx, texts)
 	if err != nil {
 		return err
 	}
