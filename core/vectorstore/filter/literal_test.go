@@ -8,16 +8,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-func TestDispatchRejectsUnsupportedOperators(t *testing.T) {
-	nullTest := mustParseBinary(t, `field is null`)
-	if err := nullTest.Dispatch(filter.BinaryHandlers{}); err == nil {
-		t.Fatal("Dispatch accepted a null operator")
-	}
-	if err := (*filter.UnaryExpr)(nil).Dispatch(nil); err == nil {
-		t.Fatal("Dispatch accepted a nil unary expression")
-	}
-}
-
 func TestLiteralValue(t *testing.T) {
 	tests := []struct {
 		name    string

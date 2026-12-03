@@ -1,23 +1,6 @@
 package filter
 
-import (
-	"errors"
-	"testing"
-)
-
-type recordingVisitor struct {
-	visited Predicate
-	err     error
-	visits  int
-}
-
-func (r *recordingVisitor) Visit(predicate Predicate) error {
-	r.visits++
-	r.visited = predicate
-	return r.err
-}
-
-var _ Visitor = (*recordingVisitor)(nil)
+import "testing"
 
 func TestOperatorVocabulary(t *testing.T) {
 	tests := []struct {
@@ -67,52 +50,6 @@ func TestOperatorVocabulary(t *testing.T) {
 		OpNot.IsComparisonOperator() || OpEqual.IsLogicalOperator() ||
 		OpAnd.IsMembershipOperator() || OpAnd.IsMatchingOperator() || OpEqual.IsNullOperator() {
 		t.Fatal("operator category helper accepted a non-member")
-	}
-}
-
-func TestVisitorProcessesCompletePredicate(t *testing.T) {
-	predicate := EQ("status", "active")
-	visitor := &recordingVisitor{}
-	if err := predicate.Accept(visitor); err != nil {
-		t.Fatal(err)
-	}
-	if visitor.visited != predicate {
-		t.Fatalf("visited = %T, want original predicate", visitor.visited)
-	}
-}
-
-func TestAcceptPropagatesVisitorError(t *testing.T) {
-	predicate := EQ("status", "active")
-	wantErr := errors.New("stop")
-	visitor := &recordingVisitor{err: wantErr}
-
-	if err := predicate.Accept(visitor); !errors.Is(err, wantErr) {
-		t.Fatalf("Accept() error = %v, want %v", err, wantErr)
-	}
-	if visitor.visits != 1 || visitor.visited != predicate {
-		t.Fatal("Accept did not pass the original predicate to the visitor")
-	}
-}
-
-func TestVisitRejectsInvalidInputsBeforeDispatch(t *testing.T) {
-	visitor := &recordingVisitor{}
-	if err := (&BinaryExpr{}).Accept(visitor); err == nil {
-		t.Fatal("Visit accepted an invalid predicate")
-	}
-	if visitor.visits != 0 {
-		t.Fatal("Visit dispatched an invalid predicate")
-	}
-
-	predicate := EQ("status", "active")
-	if err := predicate.Accept(nil); err == nil {
-		t.Fatal("Visit accepted a nil visitor")
-	}
-	var nilVisitor *recordingVisitor
-	if err := predicate.Accept(nilVisitor); err == nil {
-		t.Fatal("Visit accepted a typed nil visitor")
-	}
-	if visitor.visits != 0 {
-		t.Fatal("Visit dispatched before rejecting a nil visitor")
 	}
 }
 

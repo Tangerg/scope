@@ -1,7 +1,7 @@
 package filter
 
 // Only trees returned by Parse are normalized; programmatically constructed
-// predicates reach visitors unchanged.
+// predicates reach compilers unchanged.
 type optimizer struct{}
 
 func optimize(predicate Predicate) Predicate {

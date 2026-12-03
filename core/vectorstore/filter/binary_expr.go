@@ -7,17 +7,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// BinaryHandlers names the operator-specific branches of a filter compiler.
-// A nil handler means that the backend does not support that operator.
-type BinaryHandlers struct {
-	Logical    func(*BinaryExpr) error
-	Comparison func(*BinaryExpr) error
-	In         func(*BinaryExpr) error
-	Has        func(*BinaryExpr) error
-	Like       func(*BinaryExpr) error
-	NullTest   func(*BinaryExpr) error
-}
-
 type BinaryExpr struct {
 	left     Expr
 	operator Operator
@@ -232,8 +221,7 @@ func (b *BinaryExpr) validateNode() error {
 	}
 }
 
-func (b *BinaryExpr) Accept(visitor Visitor) error { return accept(b, visitor) }
-func (b *BinaryExpr) String() string               { return formatPredicate(b) }
+func (b *BinaryExpr) String() string { return formatPredicate(b) }
 
 // Inverse negates a comparison, including missing and null metadata values.
 // The receiver is not mutated.
@@ -251,33 +239,6 @@ func (b *BinaryExpr) Inverse() (*BinaryExpr, error) {
 		return Or(nullTest, inverse), nil
 	}
 	return inverse, nil
-}
-
-func (b *BinaryExpr) Dispatch(handlers BinaryHandlers) error {
-	if b == nil {
-		return errors.New("filter: dispatch binary expression: expression is nil")
-	}
-	var handler func(*BinaryExpr) error
-	switch {
-	case b.operator.IsLogicalOperator():
-		handler = handlers.Logical
-	case b.operator.IsComparisonOperator():
-		handler = handlers.Comparison
-	case b.operator == OpIn:
-		handler = handlers.In
-	case b.operator == OpHas:
-		handler = handlers.Has
-	case b.operator == OpLike:
-		handler = handlers.Like
-	case b.operator.IsNullOperator():
-		handler = handlers.NullTest
-	default:
-		return fmt.Errorf("filter: unsupported binary operator %q at %s", b.operator, b.Start())
-	}
-	if handler == nil {
-		return fmt.Errorf("filter: binary operator %s is not supported at %s", b.operator.Name(), b.Start())
-	}
-	return handler(b)
 }
 
 func (b *BinaryExpr) validateLogical() error {

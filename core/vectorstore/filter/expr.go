@@ -35,11 +35,8 @@ type Predicate interface {
 	Expr
 	fmt.Stringer
 	// Validate proves the complete subtree is structurally legal before a
-	// visitor, formatter, or backend compiler observes it.
+	// formatter, matcher, or backend compiler observes it.
 	Validate() error
-	// Accept dispatches the complete validated predicate to visitor. Traversal
-	// order belongs to the visitor; nil visitors and invalid trees are rejected.
-	Accept(Visitor) error
 	predicate()
 }
 

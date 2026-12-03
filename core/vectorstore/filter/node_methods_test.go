@@ -1,7 +1,6 @@
 package filter_test
 
 import (
-	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -20,86 +19,6 @@ func mustParseBinary(t *testing.T, src string) *filter.BinaryExpr {
 		t.Fatalf("expected *filter.BinaryExpr, got %T", expr)
 	}
 	return be
-}
-
-func TestBinaryExprDispatchRoutes(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{"and is logical", `a == 1 and b == 2`, "logical"},
-		{"or is logical", `a == 1 or b == 2`, "logical"},
-		{"eq is comparison", `a == 1`, "comparison"},
-		{"ne is comparison", `a != 1`, "comparison"},
-		{"lt is comparison", `a < 1`, "comparison"},
-		{"gte is comparison", `a >= 1`, "comparison"},
-		{"in is membership", `a in (1, 2)`, "in"},
-		{"has is collection membership", `a has 1`, "has"},
-		{"like is pattern", `a like '%foo%'`, "like"},
-		{"is is null test", `a is null`, "null"},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			e := mustParseBinary(t, tc.src)
-			var got string
-			err := e.Dispatch(filter.BinaryHandlers{
-				Logical:    func(*filter.BinaryExpr) error { got = "logical"; return nil },
-				Comparison: func(*filter.BinaryExpr) error { got = "comparison"; return nil },
-				In:         func(*filter.BinaryExpr) error { got = "in"; return nil },
-				Has:        func(*filter.BinaryExpr) error { got = "has"; return nil },
-				Like:       func(*filter.BinaryExpr) error { got = "like"; return nil },
-				NullTest:   func(*filter.BinaryExpr) error { got = "null"; return nil },
-			})
-			if err != nil {
-				t.Fatalf("BinaryExpr.Dispatch: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("routed to %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestBinaryExprDispatchMissingHandlerIsExplicitlyUnsupported(t *testing.T) {
-	expr := mustParseBinary(t, `tags has 'rag'`)
-	err := expr.Dispatch(filter.BinaryHandlers{})
-	if err == nil || !strings.Contains(err.Error(), "HAS is not supported") {
-		t.Fatalf("error = %v, want explicit HAS unsupported error", err)
-	}
-}
-
-func TestBinaryExprDispatchHandlerErrorPropagates(t *testing.T) {
-	want := errors.New("boom")
-	e := mustParseBinary(t, `a == 1`)
-	err := e.Dispatch(filter.BinaryHandlers{
-		Comparison: func(*filter.BinaryExpr) error { return want },
-	})
-	if !errors.Is(err, want) {
-		t.Fatalf("err = %v, want chain to %v", err, want)
-	}
-}
-
-func TestUnaryExprDispatchNot(t *testing.T) {
-	expr, err := filter.Parse(`not (a == 1)`)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	u, ok := expr.(*filter.UnaryExpr)
-	if !ok {
-		t.Fatalf("expected *filter.UnaryExpr, got %T", expr)
-	}
-	var got string
-	err = u.Dispatch(
-		func(*filter.UnaryExpr) error { got = "not"; return nil },
-	)
-	if err != nil {
-		t.Fatalf("UnaryExpr.Dispatch: %v", err)
-	}
-	if got != "not" {
-		t.Fatalf("got %q, want not", got)
-	}
 }
 
 func TestOperatorLogicalString(t *testing.T) {

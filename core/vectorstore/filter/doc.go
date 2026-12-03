@@ -25,10 +25,10 @@
 // values, so a compiler renders each kind natively or rejects it rather than
 // treating an index as a key.
 //
-// [Parse] validates and normalizes the tree before a provider translates it.
-// Provider compilers and interpreters can share the complete-tree [Visitor]
-// contract through [Predicate.Accept]. Selectors, literals, lists, and operator
-// nodes own their validation, conversion, dispatch, and formatting behavior.
+// [Parse] validates and normalizes the tree before a provider translates it. A
+// provider compiler validates a programmatic [Predicate] and walks its nodes
+// itself. Selectors, literals, lists, and operator nodes own their
+// validation, conversion, and formatting behavior.
 //
 // [Match] is the one client-side evaluation of a predicate. A store whose
 // provider cannot express a filter — or cannot enumerate matches exhaustively —
