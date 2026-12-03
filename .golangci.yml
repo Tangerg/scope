@@ -26,12 +26,12 @@ linters:
       locale: US
     staticcheck:
       # Naming an explicit list replaces the default, so it repeats golangci-lint's
-      # own opt-out set before adding this project's single exception.
+      # own opt-out set before adding this project's single exception. ST1016
+      # stays on: every method of a type uses one receiver name.
       checks:
         - all
         - -ST1000
         - -ST1003
-        - -ST1016
         - -ST1020
         - -ST1021
         - -ST1022
