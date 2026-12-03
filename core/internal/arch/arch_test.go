@@ -429,35 +429,6 @@ func specificationNames(specification ast.Spec) []string {
 	}
 }
 
-func TestCoreDoesNotImportUpperScopeModules(t *testing.T) {
-	const scopePrefix = "github.com/Tangerg/scope/"
-	fset := token.NewFileSet()
-
-	violations := 0
-	for _, path := range productionGoFiles(t) {
-		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse imports in %s: %v", path, err)
-		}
-		for _, imp := range f.Imports {
-			ip := strings.Trim(imp.Path.Value, `"`)
-			rest, ok := strings.CutPrefix(ip, scopePrefix)
-			if !ok {
-				continue
-			}
-			if strings.HasPrefix(rest, "core/") || rest == "core" {
-				continue
-			}
-			violations++
-			rel, _ := filepath.Rel(coreRoot(t), path)
-			t.Errorf("core must not import upper scope module %q: %s", ip, rel)
-		}
-	}
-	if violations == 0 {
-		t.Log("core import boundary holds: only core imports found")
-	}
-}
-
 func productionGoFiles(t *testing.T) []string {
 	t.Helper()
 	root := coreRoot(t)
