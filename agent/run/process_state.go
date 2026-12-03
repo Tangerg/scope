@@ -21,7 +21,7 @@ type processState struct {
 	waits            map[WaitKey]WaitCheckpoint
 	pending          map[EffectID]PendingCheckpoint
 	usage            Usage
-	allocated        resourceAmounts
+	allocated        Allocation
 	activeChildren   uint32
 	retainedChildren uint32
 	paused           bool
@@ -247,23 +247,23 @@ func (p *processState) adopted(key ChildKey) bool {
 // childDebit is the static half of child admission: what p grants a child with
 // these terms. Live admission and checkpoint restoration both apply it, so a
 // restored tree can never hold a grant admission would have refused.
-func (p *processState) childDebit(spec ChildSpec) (resourceAmounts, error) {
+func (p *processState) childDebit(spec ChildSpec) (Allocation, error) {
 	if spec.ProgramRef.Build() != p.started.Program.Build() {
-		return resourceAmounts{}, ErrInvalidProgram
+		return Allocation{}, ErrInvalidProgram
 	}
 	if !p.started.Capabilities.Allows(spec.Capabilities) {
-		return resourceAmounts{}, ErrResourceLimitExceeded
+		return Allocation{}, ErrResourceLimitExceeded
 	}
 	debit, allowed := p.started.Budget.allocation(spec.Budget)
 	if !allowed {
-		return resourceAmounts{}, ErrResourceLimitExceeded
+		return Allocation{}, ErrResourceLimitExceeded
 	}
 	return debit, nil
 }
 
 // adopt debits the child's grant and claims its key for this parent's
 // lifetime; a key never names a second child, even after the first is reaped.
-func (p *processState) adopt(key ChildKey, debit resourceAmounts, started LSN) error {
+func (p *processState) adopt(key ChildKey, debit Allocation, started LSN) error {
 	allocated, ok := p.allocated.add(debit)
 	if !ok {
 		return ErrCounterExhausted
@@ -277,7 +277,7 @@ func (p *processState) adopt(key ChildKey, debit resourceAmounts, started LSN) e
 
 // restoredConsistently reports whether checkpointed accounting covers what p
 // has granted its children and still fits the tree's limits.
-func (p *processState) restoredConsistently(limits TreeLimits, granted resourceAmounts) bool {
+func (p *processState) restoredConsistently(limits TreeLimits, granted Allocation) bool {
 	if !p.allocated.covers(granted) || !limits.admitsChildren(p.startedChildren(), uint64(p.activeChildren)) || p.admitMessages(limits, 0, nil, 0) != nil {
 		return false
 	}

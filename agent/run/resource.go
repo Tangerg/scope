@@ -94,14 +94,14 @@ func (b *Budget) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (b Budget) allocation(requested Budget) (resourceAmounts, bool) {
+func (b Budget) allocation(requested Budget) (Allocation, bool) {
 	steps, stepsOK := b.Steps.allocation(requested.Steps)
 	effects, effectsOK := b.Effects.allocation(requested.Effects)
 	messages, messagesOK := b.Messages.allocation(requested.Messages)
-	return resourceAmounts{Steps: steps, Effects: effects, Messages: messages}, stepsOK && effectsOK && messagesOK
+	return Allocation{Steps: steps, Effects: effects, Messages: messages}, stepsOK && effectsOK && messagesOK
 }
 
-func (b Budget) canAllocate(usage Usage, reserved resourceAmounts, requested Budget) bool {
+func (b Budget) canAllocate(usage Usage, reserved Allocation, requested Budget) bool {
 	debit, ok := b.allocation(requested)
 	if !ok {
 		return false
@@ -111,25 +111,27 @@ func (b Budget) canAllocate(usage Usage, reserved resourceAmounts, requested Bud
 		b.Messages.Allows(usage.AcceptedMessages, reserved.Messages, debit.Messages)
 }
 
-// Only finite parent dimensions carry debits. This makes rollback exact even
-// when several children hold unlimited grants in other dimensions.
-type resourceAmounts struct {
+// Allocation is the part of a parent's Budget held by its live children, as
+// checkpointed in ProcessCheckpoint.Allocated. Only finite parent dimensions
+// carry debits, so rollback stays exact even when several children hold
+// unlimited grants in other dimensions.
+type Allocation struct {
 	Steps    uint64 `json:"steps"`
 	Effects  uint64 `json:"effects"`
 	Messages uint64 `json:"messages"`
 }
 
-func (r resourceAmounts) add(other resourceAmounts) (resourceAmounts, bool) {
-	if !resourceQuantitiesFit(math.MaxUint64, r.Steps, other.Steps) ||
-		!resourceQuantitiesFit(math.MaxUint64, r.Effects, other.Effects) ||
-		!resourceQuantitiesFit(math.MaxUint64, r.Messages, other.Messages) {
-		return resourceAmounts{}, false
+func (a Allocation) add(other Allocation) (Allocation, bool) {
+	if !resourceQuantitiesFit(math.MaxUint64, a.Steps, other.Steps) ||
+		!resourceQuantitiesFit(math.MaxUint64, a.Effects, other.Effects) ||
+		!resourceQuantitiesFit(math.MaxUint64, a.Messages, other.Messages) {
+		return Allocation{}, false
 	}
-	return resourceAmounts{Steps: r.Steps + other.Steps, Effects: r.Effects + other.Effects, Messages: r.Messages + other.Messages}, true
+	return Allocation{Steps: a.Steps + other.Steps, Effects: a.Effects + other.Effects, Messages: a.Messages + other.Messages}, true
 }
 
-func (r resourceAmounts) covers(other resourceAmounts) bool {
-	return r.Steps >= other.Steps && r.Effects >= other.Effects && r.Messages >= other.Messages
+func (a Allocation) covers(other Allocation) bool {
+	return a.Steps >= other.Steps && a.Effects >= other.Effects && a.Messages >= other.Messages
 }
 
 func resourceQuantitiesFit(limit uint64, quantities ...uint64) bool {

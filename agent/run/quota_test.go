@@ -79,15 +79,15 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		parent, child Budget
-		debit         resourceAmounts
+		debit         Allocation
 		allowed       bool
 	}{
-		{"finite finite", finite, child, resourceAmounts{Steps: 3, Effects: 4, Messages: 5}, true},
-		{"unlimited finite", Budget{}, child, resourceAmounts{}, true},
-		{"unlimited unlimited", Budget{}, Budget{}, resourceAmounts{}, true},
-		{"finite unlimited", finite, Budget{}, resourceAmounts{}, false},
-		{"mixed", Budget{Effects: NewQuota(10)}, Budget{Effects: NewQuota(4)}, resourceAmounts{Effects: 4}, true},
-		{"mixed escalation", Budget{Effects: NewQuota(10)}, Budget{}, resourceAmounts{}, false},
+		{"finite finite", finite, child, Allocation{Steps: 3, Effects: 4, Messages: 5}, true},
+		{"unlimited finite", Budget{}, child, Allocation{}, true},
+		{"unlimited unlimited", Budget{}, Budget{}, Allocation{}, true},
+		{"finite unlimited", finite, Budget{}, Allocation{}, false},
+		{"mixed", Budget{Effects: NewQuota(10)}, Budget{Effects: NewQuota(4)}, Allocation{Effects: 4}, true},
+		{"mixed escalation", Budget{Effects: NewQuota(10)}, Budget{}, Allocation{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			debit, ok := test.parent.allocation(test.child)
@@ -96,7 +96,7 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 			}
 		})
 	}
-	if !finite.canAllocate(Usage{CommittedSteps: 6}, resourceAmounts{Steps: 1}, child) || finite.canAllocate(Usage{CommittedSteps: 7}, resourceAmounts{Steps: 1}, child) {
+	if !finite.canAllocate(Usage{CommittedSteps: 6}, Allocation{Steps: 1}, child) || finite.canAllocate(Usage{CommittedSteps: 7}, Allocation{Steps: 1}, child) {
 		t.Fatal("prepared parent work was not reserved at the exact boundary")
 	}
 }

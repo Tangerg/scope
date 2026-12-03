@@ -81,7 +81,7 @@ type ProcessCheckpoint struct {
 	Waits     []WaitCheckpoint    `json:"waits"`
 	Pending   []PendingCheckpoint `json:"pending"`
 	Usage     Usage               `json:"usage"`
-	Allocated resourceAmounts     `json:"allocated"`
+	Allocated Allocation          `json:"allocated"`
 	Paused    bool                `json:"paused"`
 	Yielded   bool                `json:"yielded"`
 	Terminal  *Termination        `json:"terminal,omitzero"`

@@ -399,10 +399,10 @@ func (t *treeState) restoreFromCheckpoint(cut LSN) error {
 }
 
 // restoreChildren returns what each parent has granted its retained children.
-func (t *treeState) restoreChildren(cut LSN) (map[ProcessID]resourceAmounts, error) {
+func (t *treeState) restoreChildren(cut LSN) (map[ProcessID]Allocation, error) {
 	claimedStarts := make(map[LSN]struct{})
 	knownProcesses := uint64(1)
-	granted := make(map[ProcessID]resourceAmounts)
+	granted := make(map[ProcessID]Allocation)
 	for id, process := range t.processes {
 		if !t.limits.admitsDepth(id.Depth()) || !resourceQuantitiesFit(t.startedProcesses, knownProcesses, process.startedChildren()) {
 			return nil, ErrInvalidLog
@@ -537,32 +537,32 @@ func (t *treeState) inspect() TreeInspection {
 
 // admitChild applies the live half of child admission on top of the grant the
 // parent can make, and returns that grant for the parent to debit.
-func (t *treeState) admitChild(parent *processState, spec ChildSpec) (resourceAmounts, error) {
+func (t *treeState) admitChild(parent *processState, spec ChildSpec) (Allocation, error) {
 	if parent.exited != nil || parent.terminal.Valid() {
-		return resourceAmounts{}, ErrInvalidChildStart
+		return Allocation{}, ErrInvalidChildStart
 	}
 	if parent.activeChildren == math.MaxUint32 || parent.retainedChildren == math.MaxUint32 {
-		return resourceAmounts{}, ErrCounterExhausted
+		return Allocation{}, ErrCounterExhausted
 	}
 	debit, err := parent.childDebit(spec)
 	if err != nil {
-		return resourceAmounts{}, err
+		return Allocation{}, err
 	}
 	child, err := parent.started.Process.Child(spec.Key)
 	if err != nil {
-		return resourceAmounts{}, err
+		return Allocation{}, err
 	}
 	if parent.adopted(spec.Key) {
-		return resourceAmounts{}, ErrInvalidChildStart
+		return Allocation{}, ErrInvalidChildStart
 	}
 	if t.startedProcesses == math.MaxUint64 {
-		return resourceAmounts{}, ErrCounterExhausted
+		return Allocation{}, ErrCounterExhausted
 	}
 	if !t.limits.admitsDepth(child.Depth()) || !t.limits.admitsChildren(parent.startedChildren()+1, uint64(parent.activeChildren)+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
-		return resourceAmounts{}, ErrResourceLimitExceeded
+		return Allocation{}, ErrResourceLimitExceeded
 	}
 	if !parent.started.Budget.canAllocate(parent.usage, parent.allocated, spec.Budget) || !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, parent.allocated.Messages, debit.Messages, parent.reservedMessages(nil)) {
-		return resourceAmounts{}, ErrResourceLimitExceeded
+		return Allocation{}, ErrResourceLimitExceeded
 	}
 	return debit, nil
 }
