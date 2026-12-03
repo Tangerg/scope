@@ -29,7 +29,7 @@ require (
 	github.com/Tangerg/scope/models/stability v0.66.1-0.20261203160557-7f51f96af414
 	github.com/Tangerg/scope/models/voyage v0.66.1-0.20261203160557-7f51f96af414
 	github.com/Tangerg/scope/models/xiaomi v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/tools v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/tools v0.66.1-0.20261203170517-6b60784274ef
 	github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203160557-7f51f96af414
 	github.com/Tangerg/scope/tools/web/exa v0.0.0-20261203160557-7f51f96af414
 	github.com/Tangerg/scope/tools/web/firecrawl v0.0.0-20261203160557-7f51f96af414

@@ -66,8 +66,8 @@ github.com/Tangerg/scope/models/voyage v0.66.1-0.20261203160557-7f51f96af414 h1:
 github.com/Tangerg/scope/models/voyage v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:ZDHudF46b3xq1mEwOGFDwXZHIfND+l8HY4k/fLVYQdI=
 github.com/Tangerg/scope/models/xiaomi v0.66.1-0.20261203160557-7f51f96af414 h1:dq1M5T1GmSa9AMOdFsX0lsHDNOzOdMSMPrt5loBKyYo=
 github.com/Tangerg/scope/models/xiaomi v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:d4LCMXFcmAsop0BLAaLX/eDr3lmXrm7ii2hGtj7OHa0=
-github.com/Tangerg/scope/tools v0.66.1-0.20261203160557-7f51f96af414 h1:+xXdhIdr5xHU6VBReOhR8uYgFbAWrf4+9NiDr0XGBNY=
-github.com/Tangerg/scope/tools v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:sjBa9wyy1KGKJitiODZIRuUfGNoChO0CxKdLZFVtrjE=
+github.com/Tangerg/scope/tools v0.66.1-0.20261203170517-6b60784274ef h1:dQIIIktBZv7cd4/5ga20aS8JREub4MfK55tJ3IhQRpg=
+github.com/Tangerg/scope/tools v0.66.1-0.20261203170517-6b60784274ef/go.mod h1:MdPZfs7krTEl6zrUxnfQYhMZbMnVUU6vIWHo6Y1Tesc=
 github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203160557-7f51f96af414 h1:avfCN55De6wNBtuDq00Rb7fpGZQiKlkKx2US/jiOWOc=
 github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203160557-7f51f96af414/go.mod h1:VCQ9FvL4IloyR5M/Y2MnqP9u0YZQ/WC0kZyMEdutZqk=
 github.com/Tangerg/scope/tools/web/exa v0.0.0-20261203160557-7f51f96af414 h1:HqLDUcttHTA2M9+rLUw4dHYOH5CpPqgUz4LiIpk+j+M=
