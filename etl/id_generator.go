@@ -11,8 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 // IDGenerator produces an identifier for a document. Implementations may
@@ -25,9 +23,8 @@ type IDGenerator interface {
 	Generate(document *document.Document) (string, error)
 }
 
-// SHA256IDGenerator builds a content-addressable identifier from a document's
-// text, media, metadata and known provenance. The existing ID is deliberately excluded so the
-// digest remains stable before and after assignment.
+// SHA256IDGenerator hashes every document field except its assigned ID, so
+// assigning the digest preserves the document's identity.
 type SHA256IDGenerator struct {
 	salt []byte
 }
@@ -54,16 +51,11 @@ func (s SHA256IDGenerator) Generate(doc *document.Document) (string, error) {
 		_, _ = hasher.Write(s.salt)
 		_, _ = hasher.Write([]byte{0})
 	}
-	projection := struct {
-		Text       string               `json:"text,omitempty"`
-		Media      *media.Media         `json:"media,omitzero"`
-		Metadata   metadata.Map         `json:"metadata,omitzero"`
-		Provenance *document.Provenance `json:"provenance,omitzero"`
-	}{
-		Text:     doc.Text,
-		Media:    doc.Media,
-		Metadata: doc.Metadata, Provenance: doc.Provenance,
-	}
+	// The original document has passed admission, including its current ID.
+	// Hash its declared fields so adding content never needs a second schema.
+	type documentFields document.Document
+	projection := documentFields(*doc)
+	projection.ID = ""
 	encoded, err := jsonv2.Marshal(projection)
 	if err != nil {
 		return "", fmt.Errorf("etl: encode document identity: %w", err)

@@ -25,16 +25,13 @@ func TestSHA256GeneratorDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := generator.Generate(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := generator.Generate(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != second {
-		t.Fatalf("same document produced different digests:\n  %s\n  %s", first, second)
+	// Stored IDs must remain stable across releases as well as repeated calls.
+	const want = "2ff160c1bca12fc941b74961f71dffa4519dc43e2efc7da89386073c3be8e88e"
+	for range 2 {
+		got, err := generator.Generate(doc)
+		if err != nil || got != want {
+			t.Fatalf("document digest = %q, %v, want %q", got, err, want)
+		}
 	}
 }
 
