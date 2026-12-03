@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-
-	"golang.org/x/sync/errgroup"
 )
 
 // DefaultSuiteConcurrency keeps nested experiment fan-out sequential unless
@@ -54,7 +52,7 @@ func NewSuite[T any](config SuiteConfig[T]) (*Suite[T], error) {
 	}
 	return &Suite[T]{
 		assessments:    slices.Clone(config.Assessments),
-		maxConcurrency: min(concurrency, len(config.Assessments)), errorPolicy: policy,
+		maxConcurrency: concurrency, errorPolicy: policy,
 	}, nil
 }
 
@@ -66,25 +64,15 @@ func (s *Suite[T]) Run(ctx context.Context, subject T) (SuiteResult, error) {
 		return SuiteResult{}, fmt.Errorf("%w: uninitialized suite", ErrInvalidEvaluatorConfig)
 	}
 	result := SuiteResult{Results: make([]AssessmentResult, len(s.assessments))}
-	group := new(errgroup.Group)
-	groupContext := ctx
-	if s.errorPolicy == ErrorFailFast {
-		group, groupContext = errgroup.WithContext(ctx)
-	}
-	group.SetLimit(s.maxConcurrency)
-	for index, assessment := range s.assessments {
-		if groupContext.Err() != nil {
-			break
+	runErr := runBounded(ctx, len(s.assessments), s.maxConcurrency, func(ctx context.Context, index int) error {
+		assessment := s.assessments[index]
+		observed := assessment.run(ctx, subject)
+		result.Results[index] = observed
+		if s.errorPolicy == ErrorFailFast && observed.Err != nil {
+			return fmt.Errorf("eval: assessment %q: %w", assessment.ID(), observed.Err)
 		}
-		group.Go(func() error {
-			result.Results[index] = assessment.run(groupContext, subject)
-			if s.errorPolicy == ErrorFailFast && result.Results[index].Err != nil {
-				return fmt.Errorf("eval: assessment %q: %w", assessment.ID(), result.Results[index].Err)
-			}
-			return nil
-		})
-	}
-	runErr := group.Wait()
+		return nil
+	})
 	cause := ctx.Err()
 	for index, assessment := range s.assessments {
 		observed := result.Results[index]

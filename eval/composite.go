@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -125,7 +124,7 @@ func NewCompositeEvaluator[T any](config CompositeEvaluatorConfig[T]) (*Composit
 	}
 	return &CompositeEvaluator[T]{
 		components: components, passPolicy: config.PassPolicy, minimumPassed: minimumPassed,
-		maxConcurrency: min(concurrency, len(components)),
+		maxConcurrency: concurrency,
 	}, nil
 }
 
@@ -149,28 +148,18 @@ func (c *CompositeEvaluator[T]) Evaluate(ctx context.Context, subject T) (Report
 // limit; the first failure cancels the components still running.
 func (c *CompositeEvaluator[T]) evaluateComponents(ctx context.Context, subject T) ([]Report, error) {
 	reports := make([]Report, len(c.components))
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(c.maxConcurrency)
-	for index, component := range c.components {
-		if groupContext.Err() != nil {
-			break
+	err := runBounded(ctx, len(reports), c.maxConcurrency, func(ctx context.Context, index int) error {
+		report, err := c.components[index].Evaluator.Evaluate(ctx, subject)
+		if err == nil {
+			err = report.Validate()
 		}
-		group.Go(func() error {
-			if err := groupContext.Err(); err != nil {
-				return err
-			}
-			report, err := component.Evaluator.Evaluate(groupContext, subject)
-			if err == nil {
-				err = report.Validate()
-			}
-			if err != nil {
-				return fmt.Errorf("eval: component %d: %w", index, err)
-			}
-			reports[index] = report
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
+		if err != nil {
+			return fmt.Errorf("eval: component %d: %w", index, err)
+		}
+		reports[index] = report
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {

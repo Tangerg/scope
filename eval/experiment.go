@@ -1,24 +1,11 @@
 package eval
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
-
-	"golang.org/x/sync/errgroup"
 )
 
 const DefaultMaxConcurrency = 4
-
-// maxConcurrency is the one concurrency rule of composites, Suites and
-// Experiments: zero selects the owner's default and a negative limit is invalid.
-func maxConcurrency(configured, fallback int) (int, error) {
-	if configured < 0 {
-		return 0, errors.New("maximum concurrency must not be negative")
-	}
-	return cmp.Or(configured, fallback), nil
-}
 
 // ErrorPolicy controls whether independent failures are collected or stop new
 // scheduling at the Suite or Experiment boundary that owns the policy.
@@ -108,28 +95,19 @@ func (e Experiment[T]) Run(ctx context.Context) (ExperimentReport, error) {
 }
 
 func (e Experiment[T]) execute(ctx context.Context, results []CaseResult) error {
-	group, groupContext := errgroup.WithContext(ctx)
-	group.SetLimit(min(e.maxConcurrency, len(results)))
-	for index, caseValue := range e.dataset.cases {
-		if groupContext.Err() != nil {
-			break
-		}
-		group.Go(func() error {
-			if groupContext.Err() != nil {
-				return nil
-			}
-			result, err := e.suite.Run(groupContext, caseValue.Subject)
-			results[index].Result = result
-			if e.errorPolicy == ErrorFailFast {
-				if err == nil {
-					err = result.Err()
-				}
-				if err != nil {
-					return fmt.Errorf("eval: case %q: %w", caseValue.ID, err)
-				}
-			}
+	return runBounded(ctx, len(results), e.maxConcurrency, func(ctx context.Context, index int) error {
+		caseValue := e.dataset.cases[index]
+		result, err := e.suite.Run(ctx, caseValue.Subject)
+		results[index].Result = result
+		if e.errorPolicy == ErrorCollect {
 			return nil
-		})
-	}
-	return group.Wait()
+		}
+		if err == nil {
+			err = result.Err()
+		}
+		if err != nil {
+			return fmt.Errorf("eval: case %q: %w", caseValue.ID, err)
+		}
+		return nil
+	})
 }
