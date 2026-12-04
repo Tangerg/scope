@@ -1,7 +1,7 @@
 github.com/Tangerg/go-sdk v1.9.1-scope.1 h1:d+pQQ7ms0BwmzaETbujxStb1//gZq9xAjG0fLbbQ0B0=
 github.com/Tangerg/go-sdk v1.9.1-scope.1/go.mod h1:8dvAh5iCPSvVDWTdhDpbJlPYTjx/nz0/cuNKgAmbuS8=
-github.com/Tangerg/scope/agent v0.66.1-0.20261204033015-3231d3f7e663 h1:8AwRU9xu3X+3LpSwlZsIPf6rnMoofwDaW+2ocD3PCZ4=
-github.com/Tangerg/scope/agent v0.66.1-0.20261204033015-3231d3f7e663/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
+github.com/Tangerg/scope/agent v0.66.1-0.20261204042750-77284f0c4dd1 h1:Ldal6f1rDi3pvYZPrI994mCxPh/au3wXxQOCEMHNKsw=
+github.com/Tangerg/scope/agent v0.66.1-0.20261204042750-77284f0c4dd1/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
 github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414 h1:EJVyPpoom34akiR7Wp6fygAK2coJTEb3KJm4nReUS6Y=
 github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:v5Xd09cqh60mgJ/seano+UqBUtvGAVxmldZVP9LN9dw=
 github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c h1:yg/JV7/y1+aUfi12doI3CmsLBw6JylG36o7oLWlWZcg=
