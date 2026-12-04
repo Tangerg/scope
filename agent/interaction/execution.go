@@ -136,7 +136,7 @@ func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, appl
 }
 
 func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
-	arrival, err := collectEffectResult(turn.Messages, operationPrepare, e.state.PendingEffect)
+	arrival, err := e.collectEffectResult(turn.Messages, operationPrepare)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -163,7 +163,7 @@ func (e *execution) awaitPendingEffect(arrival effectArrival) (run.Transition, e
 }
 
 func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	arrival, err := collectEffectResult(turn.Messages, operationModelCall, e.state.PendingEffect)
+	arrival, err := e.collectEffectResult(turn.Messages, operationModelCall)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -355,7 +355,7 @@ type effectArrival struct {
 	consumed uint32
 }
 
-func collectEffectResult(messages []run.Message, expected operation, id run.EffectID) (effectArrival, error) {
+func (e *execution) collectEffectResult(messages []run.Message, expected operation) (effectArrival, error) {
 	arrival := effectArrival{consumed: uint32(len(messages))}
 	for _, message := range messages {
 		switch value := message.(type) {
@@ -364,10 +364,10 @@ func collectEffectResult(messages []run.Message, expected operation, id run.Effe
 				return effectArrival{}, err
 			}
 		case run.Completion:
-			if arrival.settled || value.Effect != id {
+			if arrival.settled || value.Effect != e.state.PendingEffect {
 				return effectArrival{}, ErrInvalidProtocol
 			}
-			envelope, failure, err := decodeSettlement(value.Outcome, expected)
+			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)
 			if err != nil {
 				return effectArrival{}, err
 			}

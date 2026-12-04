@@ -288,19 +288,6 @@ func failedSettlement(cause error) (run.Settlement, error) {
 	return stepfail.Settlement(FailureDispatchRejected.Kind(), FailureDispatchRejected.Code(), cause.Error())
 }
 
-// decodeSettlement reads the settlement a delivered Completion carries for an
-// Effect of the expected operation; a delivered Completion is always definite.
-// A failure keeps the classification its dispatcher recorded, so the Step that
-// ends on it terminates with that same Failure.
-func decodeSettlement(settlement run.Settlement, expected operation) (resultEnvelope, run.Failure, error) {
-	if failure, failed := settlement.Failure(); failed {
-		_, err := expected.failedResponse(settlement)
-		return resultEnvelope{}, failure, err
-	}
-	envelope, err := expected.decodeResult(settlement.Payload())
-	return envelope, run.Failure{}, err
-}
-
 // failedResponse admits a failed settlement of an Effect of this operation and
 // returns the generation a failed model call completed, if any. Only a model
 // call carries model classifications or failure details; Step decoding and the

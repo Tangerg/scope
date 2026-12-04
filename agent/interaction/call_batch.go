@@ -125,7 +125,7 @@ func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run
 	if c.Pending == nil || completion.Effect != *c.Pending {
 		return false, nil, nil
 	}
-	envelope, failure, err := decodeSettlement(completion.Outcome, operationToolCall)
+	envelope, failure, err := definition.decodeSettlement(operationToolCall, completion.Outcome)
 	if err != nil {
 		return true, nil, err
 	}

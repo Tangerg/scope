@@ -29,9 +29,10 @@ func (t *toolCallRound) batchCalls() []chat.ToolCall {
 
 // validateProposal admits a restored round's response: present, finishing as
 // a round, and proposing a bounded nonempty set of calls.
-func (t *toolCallRound) validateProposal() error {
-	if t.Response == nil {
-		return errors.New("a tool round requires its model response")
+func (t *toolCallRound) validateProposal(definition *definition) error {
+	// A checkpoint retains the response inside the round, without its settlement envelope.
+	if _, err := definition.settleModelResponse(t.Response, nil); err != nil {
+		return err
 	}
 	calls := t.calls()
 	if len(calls) == 0 || uint64(len(calls)) > math.MaxUint32 {

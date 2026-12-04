@@ -118,7 +118,7 @@ func (e executionState) validateRound(ctx context.Context, definition *definitio
 	if e.ModelCallCount == 0 {
 		return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 	}
-	if err := e.ToolRound.validateProposal(); err != nil {
+	if err := e.ToolRound.validateProposal(definition); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
 	calls := e.ToolRound.calls()

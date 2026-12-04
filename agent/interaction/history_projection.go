@@ -256,27 +256,27 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		// Every admitted framework intent already claimed its delegate call.
 		return h.settledDelegateStart(settled, h.calls[settled.ID])
 	}
-	switch dispatch.operation {
-	case operationModelCall:
-		return h.settledModel(settled, dispatch.modelCallSequence)
-	case operationToolCall:
-		return h.settledToolCall(settled, h.calls[settled.ID])
-	default:
-		return nil
+	if settled.Outcome.Status() == run.SettlementStatusUnknown {
+		return h.definition.validateSettlementSize(dispatch.operation, settled.Outcome)
 	}
-}
-
-func (h *historyProjector) settledModel(settled run.EffectSettled, sequence uint64) error {
-	if settled.Outcome.Status() != run.SettlementStatusSucceeded {
-		return nil
-	}
-	envelope, err := operationModelCall.decodeResult(settled.Outcome.Payload())
-	if err != nil {
+	envelope, failure, err := h.definition.decodeSettlement(dispatch.operation, settled.Outcome)
+	if err != nil || failure.Valid() {
 		return err
 	}
-	round := &RoundResults{model: settled.ID, sequence: sequence, calls: proposedCalls(envelope.ModelResult.Response), references: make(map[uint32]run.EffectID)}
-	h.rounds[settled.ID.Process] = round
-	h.projection.rounds = append(h.projection.rounds, round)
+	switch dispatch.operation {
+	case operationModelCall:
+		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: proposedCalls(envelope.ModelResult.Response), references: make(map[uint32]run.EffectID)}
+		h.rounds[settled.ID.Process] = round
+		h.projection.rounds = append(h.projection.rounds, round)
+	case operationToolCall:
+		call := h.calls[settled.ID]
+		result := envelope.ToolResult
+		if result.InputRequest != nil {
+			call.input = &inputWait{Effect: settled.ID, Request: *result.InputRequest}
+			return nil
+		}
+		return call.round.result(h.definition, call.index, *result.Completion, result.AdvertisementFailure)
+	}
 	return nil
 }
 
@@ -291,22 +291,6 @@ func (h *historyProjector) settledDelegateStart(settled run.EffectSettled, call 
 	h.delegates[child] = call
 	h.projection.delegates = append(h.projection.delegates, DelegateAttribution{reference: settled.ID, modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(), processID: child})
 	return nil
-}
-
-func (h *historyProjector) settledToolCall(settled run.EffectSettled, call *projectedCall) error {
-	if settled.Outcome.Status() != run.SettlementStatusSucceeded {
-		return nil
-	}
-	envelope, err := operationToolCall.decodeResult(settled.Outcome.Payload())
-	if err != nil {
-		return err
-	}
-	if request := envelope.ToolResult.InputRequest; request != nil {
-		call.input = &inputWait{Effect: settled.ID, Request: *request}
-		return nil
-	}
-	result := envelope.ToolResult
-	return call.round.result(h.definition, call.index, *result.Completion, result.AdvertisementFailure)
 }
 
 func (h *historyProjector) exited(exited run.Exited) error {

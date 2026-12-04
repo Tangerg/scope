@@ -225,17 +225,33 @@ func (d *definition) settleModelResponse(response *chat.Response, cause error) (
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if err := d.validateResponsePayload(outcome.Payload()); err != nil {
+	if err := d.validateSettlementSize(operationModelCall, outcome); err != nil {
 		return run.Settlement{}, errors.Join(err, cause)
 	}
 	return outcome, nil
 }
 
-func (d *definition) validateResponsePayload(payload run.Payload) error {
-	if payload.Size() > d.maxResponseBytes {
+func (d *definition) validateSettlementSize(op operation, outcome run.Settlement) error {
+	if (op == operationModelCall || op == operationPrepare) && outcome.Payload().Size() > d.maxResponseBytes {
 		return ErrModelResponseTooLarge
 	}
 	return nil
+}
+
+// decodeSettlement reads the settlement a delivered Completion carries for an
+// Effect of the expected operation; a delivered Completion is always definite.
+// A failure keeps the classification its dispatcher recorded, so the Step that
+// ends on it terminates with that same Failure.
+func (d *definition) decodeSettlement(expected operation, settlement run.Settlement) (resultEnvelope, run.Failure, error) {
+	if err := d.validateSettlementSize(expected, settlement); err != nil {
+		return resultEnvelope{}, run.Failure{}, err
+	}
+	if failure, failed := settlement.Failure(); failed {
+		_, err := expected.failedResponse(settlement)
+		return resultEnvelope{}, failure, err
+	}
+	envelope, err := expected.decodeResult(settlement.Payload())
+	return envelope, run.Failure{}, err
 }
 
 // settlePreparedContext admits replacement messages as the model call the
@@ -251,7 +267,7 @@ func (d *definition) settlePreparedContext(preparation *modelCall, messages []ch
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if err := d.validateResponsePayload(outcome.Payload()); err != nil {
+	if err := d.validateSettlementSize(operationPrepare, outcome); err != nil {
 		return run.Settlement{}, err
 	}
 	return outcome, nil

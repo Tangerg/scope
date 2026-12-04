@@ -173,3 +173,75 @@ func TestModelStreamWithinBudgetMatchesAggregateResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
+	const limit = 512
+	for _, op := range []operation{operationModelCall, operationPrepare} {
+		t.Run(string(op), func(t *testing.T) {
+			store := run.NewMemoryStore()
+			runtime := conformancetest.Runtime(t, run.Config{Store: store})
+			var calls atomic.Int32
+			config := Config{MaxResponseBytes: limit, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+				calls.Add(1)
+				if op == operationModelCall {
+					return nil, errors.New("model receipt lost")
+				}
+				return finalResponse("finished"), nil
+			}))}
+			large := strings.Repeat("x", limit)
+			outcome := mustValue((modelCallResult{Response: finalResponse(large)}).settlement())
+			if op == operationPrepare {
+				config.Revision = "lost-preparation"
+				config.ContextPreparer = contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
+					return nil, errors.New("preparation receipt lost")
+				})
+				outcome = mustValue((resultEnvelope{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}).settlement())
+			}
+			program := compileTest(t, runtime, config)
+			handle := startInteraction(t, runtime, program)
+			var id run.EffectID
+			awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+				process, _ := mustValue(log.Inspect()).Process(handle.ID())
+				if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+					return false
+				}
+				id = process.PendingEffects[0].Request.ID()
+				return true
+			})
+			before := calls.Load()
+			if err := handle.ResolveUnknownEffect(t.Context(), id, outcome); err != nil {
+				t.Fatal(err)
+			}
+			result := mustValue(handle.Await(t.Context()))
+			failure, failed := result.Termination().Failure()
+			if !failed || !strings.Contains(failure.Message(), ErrModelResponseTooLarge.Error()) || calls.Load() != before {
+				t.Errorf("oversized %s advanced the interaction: failure=%v model calls=%d, want %d", op, failure, calls.Load(), before)
+			}
+			history := mustValue(runtime.History(t.Context(), handle.ID()))
+			projection := mustValue(NewHistoryProjection(program))
+			if _, err := projection.SettledResults(history); !errors.Is(err, ErrModelResponseTooLarge) {
+				t.Errorf("history admitted oversized %s: %v", op, err)
+			}
+		})
+	}
+}
+
+func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
+	tools := toolSetTest(t, scriptTool{name: "echo"})
+	response := callResponse(requested("echo", "call"))
+	response.Output.Message.Parts = append(response.Output.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
+	size := mustValue((modelCallResult{Response: response}).settlement()).Payload().Size()
+	state := executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}
+	snapshot := mustValue(state.snapshot())
+	for _, limit := range []int{size - 1, size} {
+		def := mustValue(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
+		_, err := def.Restore(t.Context(), snapshot)
+		if limit < size {
+			if !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, ErrInvalidExecutionState) {
+				t.Errorf("restored %d-byte model envelope with limit %d: %v", size, limit, err)
+			}
+		} else if err != nil {
+			t.Fatalf("exact-size restored response rejected: %v", err)
+		}
+	}
+}
