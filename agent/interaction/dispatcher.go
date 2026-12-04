@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// dispatcher executes model calls emitted by an Interaction Execution. It is
+// dispatcher executes the effects emitted by an Interaction Execution. It is
 // immutable after construction and may serve Processes concurrently when the
 // supplied model capability supports concurrent use.
 type dispatcher struct {
@@ -65,7 +65,11 @@ func (d *dispatcher) Dispatch(
 		if !d.tools.Valid() {
 			return failedSettlement(ErrInvalidToolSet)
 		}
-		return d.tools.dispatcher.Dispatch(ctx, request, emit)
+		invocation, err := newToolInvocation(request, *envelope.ToolCall)
+		if err != nil {
+			return failedSettlement(err)
+		}
+		return d.tools.execute(ctx, invocation, emit)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
 	}

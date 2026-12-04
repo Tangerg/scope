@@ -168,8 +168,8 @@ func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := set.manifest().entries["echo"]
-			if !entry.direct || (entry.concurrent != nil) != test.concurrent || set.dispatcher.tools["echo"].advertiser == nil {
-				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.direct, entry.concurrent != nil, set.dispatcher.tools["echo"].advertiser != nil)
+			if !entry.direct || (entry.concurrent != nil) != test.concurrent || !entry.advertises {
+				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.direct, entry.concurrent != nil, entry.advertises)
 			}
 		})
 	}
@@ -210,13 +210,26 @@ func TestMalformedDispatcherProtocolsFailAtTheCommittedBoundary(t *testing.T) {
 		effect := mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(payload))), unrepeatable))
 		conformancetest.CheckDispatcherRejection(t, dispatcher, effect)
 	}
-	for _, payload := range []string{`{}`, `{"model_call":{}}`} {
-		conformancetest.CheckDispatcherRejection(t, rejectingToolDispatcher{dispatcher: newToolDispatcher(run.CapabilitySet{})}, mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(payload))), unrepeatable)))
-	}
 }
 
-type rejectingToolDispatcher struct{ dispatcher *toolDispatcher }
-
-func (r rejectingToolDispatcher) Dispatch(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (run.Settlement, error) {
-	return r.dispatcher.Dispatch(ctx, request, emit)
+func TestDispatcherRejectsToolContinuationFromAnotherProcess(t *testing.T) {
+	tools := toolSetTest(t, scriptTool{name: "bound", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		t.Error("foreign continuation executed a tool")
+		return tool.Result{}, errors.New("must not run")
+	}})
+	config := Config{
+		Name:        "test.continuation",
+		Description: "Reject a continuation belonging to a foreign process.",
+		Tools:       tools,
+		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			return nil, errors.New("unexpected model call")
+		})),
+	}
+	bound := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	call := toolDispatchRequest{
+		Call:   requested("bound", "call"),
+		Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`true`)},
+	}
+	conformancetest.CheckDispatcherRejection(t, bound, mustValue(call.effect(tools.manifest())))
 }

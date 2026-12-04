@@ -227,9 +227,10 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 				t.Fatal("validator defect became a scheduling decision", err)
 			}
 			runtime := conformancetest.Runtime(t, run.Config{})
-			program := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			config := Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				return callResponse(requested("checked", "call")), nil
-			}))})
+			}))}
+			program := compileTest(t, runtime, config)
 			result, err := startInteraction(t, runtime, program).Await(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -238,12 +239,14 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			if !ok || called.Load() || strings.Contains(failure.Message(), "private-validator-detail") {
 				t.Fatalf("validator defect lost its boundary: %+v called=%v", failure, called.Load())
 			}
-			if _, rejection, err := tools.dispatcher.prepareToolCall(requested("checked", "call"), tool.Admission{}); err == nil || rejection != nil {
-				t.Fatal("dispatch validator defect became model-correctable feedback")
+			bound := mustValue(newDispatcher(mustValue(definitionOf(program)), config))
+			call := toolDispatchRequest{Call: requested("checked", "call")}
+			conformancetest.CheckDispatcherRejection(t, bound, mustValue(call.effect(manifest)))
+			if called.Load() {
+				t.Fatal("dispatch executed a tool after its validator failed")
 			}
 		})
 	}
-
 }
 
 func TestToolDefiniteFailuresRemainModelFeedbackAndNeverAdvertise(t *testing.T) {

@@ -70,7 +70,9 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 // advertisements are admitted when the settlement arrives, not when the round
 // later closes.
 func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
-	manifest := toolManifest{entries: map[string]toolManifestEntry{"write": {advertises: true}, "hidden": {deferred: true}}}
+	manifest := mustValue(NewToolSet(ToolSetConfig{
+		Tools: []tool.Tool{scriptTool{name: "write"}}, DeferredTools: []tool.Tool{scriptTool{name: "hidden"}},
+	})).manifest()
 	call := chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}
 	for _, row := range []struct {
 		name       string

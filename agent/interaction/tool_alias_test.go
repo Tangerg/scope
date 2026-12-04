@@ -5,51 +5,49 @@ import (
 	"errors"
 	"testing"
 
-	agentrun "github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
 
 func TestModelAliasBindsOneExactToolIdentity(t *testing.T) {
 	calls := 0
-	makeTool := func(name string) tool.Tool {
-		value, err := tool.NewFunc(tool.FuncConfig{Name: name}, func(context.Context, struct{}) (string, error) { calls++; return "ok", nil })
-		if err != nil {
-			t.Fatal(err)
+	write := scriptTool{name: "report.write", direct: true, invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
+		calls++
+		return tool.Result{Output: tool.NewTextOutput(input.Definition().Name)}, nil
+	}}
+	conflict := ToolSetConfig{Tools: []tool.Tool{write}, DeferredTools: []tool.Tool{scriptTool{name: "report/write"}}}
+	if set, err := NewToolSet(conflict); !errors.Is(err, ErrInvalidToolSet) || set.Valid() {
+		t.Fatal("visible and deferred tools acquired the same model alias", err)
+	}
+
+	runtime := conformancetest.Runtime(t, run.Config{})
+	names := []string{"report.write", "unseen", "report_write"}
+	proposals := 0
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if len(request.Tools) != 2 || request.Tools[0].Name != "other" || request.Tools[1].Name != "report_write" {
+			return nil, errors.New("model did not receive the configured aliases in order")
 		}
-		return value
-	}
-	dispatcher := newToolDispatcher(agentrun.CapabilitySet{})
-	if err := dispatcher.bindTool(makeTool("report.write"), false); err != nil {
-		t.Fatal(err)
-	}
-	definitions := dispatcher.manifest.initialDefinitions()
-	if len(definitions) != 1 || definitions[0].Name != "report_write" {
-		t.Fatalf("advertised tools: %v", definitions)
-	}
-	if err := dispatcher.bindTool(makeTool("report/write"), false); err == nil {
-		t.Fatal("ambiguous alias admitted")
-	}
-	for _, name := range []string{"report.write", "unseen"} {
-		if _, rejection, err := dispatcher.prepareToolCall(chat.ToolCall{ID: "correlation", Name: name}, tool.Admission{}); rejection == nil || err != nil {
-			t.Fatalf("unadvertised name %q accepted: %v", name, err)
+		if proposals > 0 {
+			parts := request.Messages[len(request.Messages)-1].Parts
+			if len(parts) != 1 || parts[0].ToolResult == nil || !parts[0].ToolResult.IsError || parts[0].ToolResult.Name != names[proposals-1] || calls != 0 {
+				return nil, errors.New("unadvertised name did not receive a rejection before execution")
+			}
 		}
+		if proposals == len(names) {
+			return nil, errors.New("bound alias did not complete directly")
+		}
+		call := requested(names[proposals], names[proposals])
+		proposals++
+		return callResponse(call), nil
+	})
+	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, scriptTool{name: "other"}, write), Model: CallModel(model)})
+	output := awaitOutput(t, startInteraction(t, runtime, program))
+	if proposals != len(names) || calls != 1 || len(output.DirectToolResults) != 1 || output.DirectToolResults[0].Name != "report_write" {
+		t.Fatalf("proposals=%d calls=%d output=%+v", proposals, calls, output)
 	}
-	prepared, rejection, err := dispatcher.prepareToolCall(chat.ToolCall{ID: "correlation", Name: "report_write", Arguments: "{}"}, tool.Admission{})
-	if rejection != nil || err != nil {
-		t.Fatalf("alias rejected: %+v, %v", rejection, err)
-	}
-	if _, callErr := prepared.binding.Call(t.Context(), prepared.invocation); callErr != nil {
-		t.Fatal(callErr)
-	}
-	other, err := tool.Bind(makeTool("report.write"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = other.Call(t.Context(), prepared.invocation); !errors.Is(err, tool.ErrInvalidInvocation) {
-		t.Fatalf("foreign binding accepted: %v", err)
-	}
-	if calls != 1 {
-		t.Fatalf("calls: %d", calls)
+	if identity, _ := output.DirectToolResults[0].Output.Text(); identity != "report.write" {
+		t.Fatalf("dispatched to %q", identity)
 	}
 }

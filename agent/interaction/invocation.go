@@ -27,7 +27,11 @@ func ToolInvocationFromRequest(request run.EffectRequest) (ToolInvocation, error
 	if envelope.ToolCall == nil {
 		return ToolInvocation{}, fmt.Errorf("%w: tool attribution requires a tool effect", ErrInvalidProtocol)
 	}
-	invocation := ToolInvocation{request: request, call: *envelope.ToolCall}
+	return newToolInvocation(request, *envelope.ToolCall)
+}
+
+func newToolInvocation(request run.EffectRequest, call toolDispatchRequest) (ToolInvocation, error) {
+	invocation := ToolInvocation{request: request, call: call}
 	if !invocation.Valid() {
 		return ToolInvocation{}, ErrInvalidProtocol
 	}

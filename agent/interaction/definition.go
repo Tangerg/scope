@@ -50,7 +50,8 @@ func newDefinition(config Config) (*definition, error) {
 		return nil, err
 	}
 	delegates := slices.Clone(config.Delegates)
-	names, err := indexDelegates(delegates, config.Tools.manifest())
+	tools := config.Tools.manifest()
+	names, err := indexDelegates(delegates, tools)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +61,7 @@ func newDefinition(config Config) (*definition, error) {
 		delegates:              delegates,
 		delegatesByName:        names,
 		completionValidator:    config.CompletionValidator,
-		tools:                  config.Tools.manifest(),
+		tools:                  tools,
 		maxConcurrentToolCalls: config.Tools.concurrencyLimit(),
 	}, nil
 }
@@ -274,7 +275,7 @@ func (d *definition) admitProposals(ctx context.Context, calls []chat.ToolCall, 
 			}
 		} else {
 			entry, found := d.tools.entries[call.Name]
-			if !found || (entry.deferred && !slices.Contains(advertised, call.Name)) {
+			if !found || (d.tools.deferred(entry) && !slices.Contains(advertised, call.Name)) {
 				return rejectedBatchPrefix + unavailableTool(call.Name), nil
 			}
 			if _, err := entry.prepare(call, tool.Admission{}); err != nil {

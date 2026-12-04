@@ -12,7 +12,7 @@ func TestStrategyDoesNotRetainProcessAuthority(t *testing.T) {
 		reflect.TypeFor[definition](),
 		reflect.TypeFor[execution](),
 		reflect.TypeFor[dispatcher](),
-		reflect.TypeFor[toolDispatcher](),
+		reflect.TypeFor[ToolSet](),
 	} {
 		t.Run(value.Name(), func(t *testing.T) { conformancetest.AssertNoProcessAuthority(t, value) })
 	}
