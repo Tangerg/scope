@@ -1,7 +1,7 @@
-github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c h1:yg/JV7/y1+aUfi12doI3CmsLBw6JylG36o7oLWlWZcg=
-github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
-github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 h1:buM3adC2N/5EPYqh8ajFPICuwbEs2Hi9J54fx8DqL24=
-github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
+github.com/Tangerg/scope/httpguard v0.67.0 h1:IcmU703DiGIe6uiJvgUeu4LLdRghvgPQMWQX+rZZ6MM=
+github.com/Tangerg/scope/httpguard v0.67.0/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
+github.com/Tangerg/scope/jsonschema v0.67.0 h1:OZQLd716ACydOGivQgxvxhG3T3toE2i5AswGIv6snd4=
+github.com/Tangerg/scope/jsonschema v0.67.0/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
