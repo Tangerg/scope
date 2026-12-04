@@ -101,6 +101,7 @@ module_budget=(
   "vectorstores/postgres 37.4"
   "vectorstores/protocol/elastic 90"
   "vectorstores/protocol/keyword 84.2"
+  "vectorstores/protocol/sqlstore 90"
   "vectorstores/qdrant 57.1"
   "vectorstores/redis 43.3"
   "vectorstores/s3vectors 23.4"
