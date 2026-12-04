@@ -2,10 +2,10 @@ module github.com/Tangerg/scope/models/catalog
 
 go 1.27.4
 
-require github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
+require github.com/Tangerg/scope/core v0.67.0
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
+	github.com/Tangerg/scope/jsonschema v0.67.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect

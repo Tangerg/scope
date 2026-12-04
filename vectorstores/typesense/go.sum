@@ -1,8 +1,8 @@
 github.com/RaveNoX/go-jsoncommentstrip v1.0.0/go.mod h1:78ihd09MekBnJnxpICcwzCMzGrKSKYe4AqU6PDYYpjk=
-github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414 h1:EJVyPpoom34akiR7Wp6fygAK2coJTEb3KJm4nReUS6Y=
-github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:v5Xd09cqh60mgJ/seano+UqBUtvGAVxmldZVP9LN9dw=
-github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 h1:buM3adC2N/5EPYqh8ajFPICuwbEs2Hi9J54fx8DqL24=
-github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
+github.com/Tangerg/scope/core v0.67.0 h1:SALsfDABGqml1CpuzB/10VTjRGX60Z5llMMEN4PWlFw=
+github.com/Tangerg/scope/core v0.67.0/go.mod h1:3hnAdscLINg5RS4BMJVU8GCys6n5rsLIYQXIeVVMu+A=
+github.com/Tangerg/scope/jsonschema v0.67.0 h1:OZQLd716ACydOGivQgxvxhG3T3toE2i5AswGIv6snd4=
+github.com/Tangerg/scope/jsonschema v0.67.0/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0 h1:axGnT1gRIfimI7gJifB699GoE/oq+F2MU7Dml6nw9rQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP2+08jFMw88y4klk=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
