@@ -142,10 +142,9 @@ func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32) (run.Transi
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.TurnNumber = number
-	e.state.Coordinator = &invocation
-	e.state.WaitForTask = false
-	e.state.OutcomeArrived = false
+	// The committed coordinator input now owns this turn's state and receipts.
+	// Task history still feeds later turns and can advance during this one.
+	e.state = executionState{TurnNumber: number, Coordinator: &invocation, Tasks: e.state.Tasks}
 	return run.Yield(consumed, []run.Effect{effect})
 }
 

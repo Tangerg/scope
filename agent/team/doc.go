@@ -13,8 +13,9 @@
 // Decisions transfer their next working state and work declarations into the
 // execution; a retained Decision never competes with those facts. Each task
 // advances from its child-start Completion to child Exit. Only Exit proves
-// subtree drain. Coordinator inputs are projections of current working state,
-// tasks, controls, and configured workers, never an independently writable copy.
+// subtree drain. Once a turn starts, its coordinator input owns the working
+// state and control receipts until the next Decision supplies fresh state.
+// The team retains task history for subsequent turns.
 //
 // Controls compile to child-signal or child-cancel Effects. A cancellation
 // receipt establishes intent; the task's Exit establishes release. Signals

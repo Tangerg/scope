@@ -2,6 +2,8 @@ package team
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
@@ -47,7 +49,8 @@ func TestTeamControlsTaskThatExitedDuringCoordinatorTurn(t *testing.T) {
 				control.CancelReason = new("no longer needed")
 				expected = require(run.NewChildCancelEffect(taskID, *control.CancelReason))
 			}
-			decision := Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{control}}
+			handoff := input(strings.Repeat("w", 16<<10))
+			decision := Decision{Mode: ModeContinue, State: handoff, Controls: []Control{control}}
 			fourth := testTurn(4,
 				run.Completion{Effect: third.EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(nextCoordinator)))},
 				run.Exit{Child: taskID, Termination: completed("finished")},
@@ -70,6 +73,30 @@ func TestTeamControlsTaskThatExitedDuringCoordinatorTurn(t *testing.T) {
 			observed := require(childStart(t, resumed.Effects()[0]).Input.Decode[Turn]())
 			if len(observed.Controls) != 1 || observed.Controls[0].Result == nil || observed.Controls[0].Result.Status() != run.SettlementStatusFailed || observed.Tasks[0].Outcome == nil || observed.Tasks[0].Process != nil {
 				t.Fatalf("next coordinator turn lost the exited task or the control rejection: %+v", observed)
+			}
+			handed := require(restored.Snapshot())
+			saved := require(handed.Decode[executionState](stateKind))
+			t.Logf("coordinating checkpoint: %d bytes", handed.Payload().Size())
+			if !observed.State.Equal(handoff) || saved.WorkingState.Valid() || len(saved.Controls) != 0 {
+				t.Fatal("the coordinator did not take sole ownership of its working state and receipts")
+			}
+			coordinating := require(definition.Restore(t.Context(), handed))
+			id := require(testTurn(5).Process.Child(childStart(t, resumed.Effects()[0]).Key))
+			finished := require(coordinating.Step(t.Context(), testTurn(6,
+				run.Completion{Effect: testTurn(5).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(id)))},
+				run.Exit{Child: id, Termination: completed(Decision{State: input("fresh"), Output: input("done")})},
+			)))
+			if output, ok := finished.Output(); !ok || !output.Equal(input("done")) {
+				t.Fatal("restored coordinator lost its decision")
+			}
+			saved.WorkingState = handoff
+			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("restored a second owner of the coordinator state", err)
+			}
+			saved.WorkingState = run.Payload{}
+			saved.Controls = []controlState{{Control: control, Result: &receipt}}
+			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("restored a second copy of a delivered receipt", err)
 			}
 			runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{
 				Definition: definition, Input: input("initial"), InitialTurn: testTurn(1),

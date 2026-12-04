@@ -124,8 +124,10 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := definition.descriptor.ValidateInput(e.WorkingState); err != nil {
-		return err
+	if e.Coordinator == nil {
+		if err := definition.descriptor.ValidateInput(e.WorkingState); err != nil {
+			return err
+		}
 	}
 	if !e.withinBounds(definition) || !e.coordinatorValid() {
 		return ErrInvalidExecutionState
@@ -199,6 +201,9 @@ func (e executionState) withinBounds(definition *definition) bool {
 func (e executionState) coordinatorValid() bool {
 	if e.Coordinator == nil {
 		return true
+	}
+	if e.WorkingState.Valid() || len(e.Controls) != 0 {
+		return false
 	}
 	if e.Coordinator.Done() || e.TurnNumber == 0 || e.WaitForTask || e.unapplied() {
 		return false

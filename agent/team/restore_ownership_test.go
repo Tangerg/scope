@@ -38,6 +38,7 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 			state.Tasks[index].Invocation = child.Invocation{Process: new(require(root.Child(state.Tasks[index].Request.Key)))}
 		}
 		state.Controls = nil
+		state.WorkingState = run.Payload{}
 		state.WaitForTask = false
 		state.TurnNumber = 3
 		state.Coordinator = &child.Invocation{Request: new(testTurn(3).EffectID(0))}
