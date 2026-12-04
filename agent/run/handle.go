@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const observationPollInterval = 10 * time.Millisecond
-
 type Handle[O any] struct {
 	runtime *Runtime
 	tree    *treeRuntime
@@ -282,27 +280,16 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 // polled, with each read starting after the last delivered position.
 func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, error] {
 	return func(yield func(Entry, error) bool) {
-		root := h.id.Root()
 		through, err := h.terminalHead(ctx, after)
 		if err != nil {
 			yield(Entry{}, err)
 			return
 		}
-		if through != 0 && after == through {
-			return
-		}
-		cursor := after
-		for {
-			commit := h.nextCommit()
-			entries, err := h.runtime.readEntries(ctx, root, cursor, through)
-			if err == nil && through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
-				err = ErrInvalidLog
-			}
+		for entries, err := range h.runtime.follow(ctx, h.id.Root(), after, through) {
 			if err != nil {
 				yield(Entry{}, err)
 				return
 			}
-			exited := false
 			for _, entry := range entries {
 				if err := ctx.Err(); err != nil {
 					yield(Entry{}, err)
@@ -311,17 +298,6 @@ func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, err
 				if !yield(entry, nil) {
 					return
 				}
-				cursor = entry.LSN
-				if record, ok := entry.Record.(Exited); ok && record.Process == root {
-					exited = true
-				}
-			}
-			if through != 0 || exited {
-				return
-			}
-			if err := h.waitForCommit(ctx, commit); err != nil {
-				yield(Entry{}, err)
-				return
 			}
 		}
 	}
@@ -343,28 +319,6 @@ func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error)
 
 func (h *Handle[O]) committedState(ctx context.Context) (*treeState, error) {
 	return h.runtime.committed(ctx, h.id.Root())
-}
-
-// nextCommit is taken before a read so a commit landing between the read and
-// the wait still wakes the reader.
-func (h *Handle[O]) nextCommit() <-chan struct{} {
-	if h.tree == nil {
-		return nil
-	}
-	return h.tree.nextCommit()
-}
-
-func (h *Handle[O]) waitForCommit(ctx context.Context, commit <-chan struct{}) error {
-	timer := time.NewTimer(observationPollInterval)
-	defer timer.Stop()
-	select {
-	case <-commit:
-		return nil
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation command) (commandResponse, error) {

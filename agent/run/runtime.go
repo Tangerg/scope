@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"slices"
 	"sync"
 	"time"
@@ -240,9 +241,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	}
 	defer release()
 	ctx = claimed
-	r.mu.RLock()
-	previous := r.roots[root]
-	r.mu.RUnlock()
+	previous := r.localTree(root)
 	if previous != nil {
 		select {
 		case <-previous.done:
@@ -278,6 +277,12 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	return handle, nil
 }
 
+func (r *Runtime) localTree(root ProcessID) *treeRuntime {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.roots[root]
+}
+
 // Process returns a Handle for an unreaped process of a tree this Runtime
 // holds: one it started or recovered, until ReleaseTree or the end of Run
 // releases it. It reports false for any other tree; read such a tree through
@@ -286,9 +291,7 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 	if r == nil {
 		return nil, false
 	}
-	r.mu.RLock()
-	tree := r.roots[id.Root()]
-	r.mu.RUnlock()
+	tree := r.localTree(id.Root())
 	if tree == nil {
 		return nil, false
 	}
@@ -303,21 +306,47 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 
 // Inspect projects the tree's recovery cut from the Store, so it reports the
 // newest state any writer acknowledged, including trees another Runtime writes.
+// A missing root returns ErrTreeNotFound.
 func (r *Runtime) Inspect(ctx context.Context, root ProcessID) (TreeInspection, error) {
-	if r == nil {
-		return TreeInspection{}, ErrInvalidConfig
-	}
-	if err := ctx.Err(); err != nil {
-		return TreeInspection{}, err
-	}
-	log, found, err := r.load(ctx, root)
+	state, err := r.committed(ctx, root)
 	if err != nil {
 		return TreeInspection{}, err
 	}
-	if !found {
-		return TreeInspection{}, ErrProcessNotFound
+	return state.inspect(), nil
+}
+
+// Watch yields the current committed inspection, then one inspection per new
+// Store.Read snapshot until the root exits. A slow reader may skip intermediate
+// heads. Reads start at the previous head and require no writer ownership.
+func (r *Runtime) Watch(ctx context.Context, root ProcessID) iter.Seq2[TreeInspection, error] {
+	return func(yield func(TreeInspection, error) bool) {
+		state, err := r.committed(ctx, root)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			yield(TreeInspection{}, err)
+			return
+		}
+		if !yield(state.inspect(), nil) || state.rootProcess.exited() {
+			return
+		}
+		for entries, err := range r.follow(ctx, root, state.head, 0) {
+			if err == nil {
+				err = state.advanceSnapshot(entries)
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			if err != nil {
+				yield(TreeInspection{}, err)
+				return
+			}
+			if !yield(state.inspect(), nil) {
+				return
+			}
+		}
 	}
-	return log.Inspect()
 }
 
 func (r *Runtime) Close(ctx context.Context) error {
@@ -367,9 +396,7 @@ func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r.mu.RLock()
-	tree := r.roots[root]
-	r.mu.RUnlock()
+	tree := r.localTree(root)
 	if tree == nil {
 		return ErrTreeNotFound
 	}
@@ -476,6 +503,44 @@ func (r *Runtime) load(ctx context.Context, root ProcessID) (Log, bool, error) {
 		return Log{}, false, ErrInvalidLog
 	}
 	return value.log, value.found, err
+}
+
+const observationPollInterval = 10 * time.Millisecond
+
+// follow hands each reader a whole snapshot after the Store has released it.
+// Capture the local wakeup before reading. A different writer can commit
+// without waking this Runtime, even while the old writer is still attached.
+func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
+	return func(yield func([]Entry, error) bool) {
+		for through == 0 || after < through {
+			commit := r.localTree(root).nextCommit()
+			entries, err := r.readEntries(ctx, root, after, through)
+			if err == nil && through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
+				err = ErrInvalidLog
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if len(entries) != 0 {
+				after = entries[len(entries)-1].LSN
+				terminal := through != 0 || slices.ContainsFunc(entries, func(entry Entry) bool {
+					exit, ok := entry.Record.(Exited)
+					return ok && exit.Process == root
+				})
+				if !yield(entries, nil) || terminal {
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				yield(nil, ctx.Err())
+				return
+			case <-commit:
+			case <-time.After(observationPollInterval):
+			}
+		}
+	}
 }
 
 // A zero through reads to the store snapshot's head.
@@ -594,6 +659,12 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 
 // committed folds the recovery cut, the newest state any writer acknowledged.
 func (r *Runtime) committed(ctx context.Context, root ProcessID) (*treeState, error) {
+	if r == nil {
+		return nil, ErrInvalidConfig
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	log, found, err := r.load(ctx, root)
 	if err != nil {
 		return nil, err

@@ -581,7 +581,7 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 		inspectErr error
 	}{
 		{"source failure", func(context.Context, ProcessID) (Log, bool, error) { return Log{}, false, sourceFailure }, failing, 0, sourceFailure, sourceFailure},
-		{"missing tree", func(context.Context, ProcessID) (Log, bool, error) { return Log{}, false, nil }, empty, 0, ErrTreeNotFound, ErrProcessNotFound},
+		{"missing tree", func(context.Context, ProcessID) (Log, bool, error) { return Log{}, false, nil }, empty, 0, ErrTreeNotFound, ErrTreeNotFound},
 		{"foreign tree", nil, serve(misplaced), 0, ErrInvalidLog, nil},
 		{"corrupt history", func(context.Context, ProcessID) (Log, bool, error) { return corrupt, true, nil }, serve(corrupt), 0, ErrInvalidLog, ErrInvalidLog},
 		{"future cursor", nil, nil, log.Head() + 1, ErrCommitConflict, nil},

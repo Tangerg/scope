@@ -69,6 +69,7 @@
 //
 // Store.Load serves recovery and Store.Read serves history, so the cost of
 // each is bounded by what it returns rather than by the age of the tree.
+// Runtime.Watch follows committed tree inspections from a single recovery cut.
 // Observe reads history after an LSN and remains valid across recovery; a tree
 // this Runtime writes wakes its observers on commit. Runtime.History reads the
 // complete log for projections that need facts a Checkpoint no longer carries.

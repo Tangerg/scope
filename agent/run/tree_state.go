@@ -435,6 +435,20 @@ func (t *treeState) validateBoundary() error {
 	return nil
 }
 
+// advanceSnapshot folds a complete Store.Read tail. A view must never
+// publish the middle of an atomic batch, even if an invalid tail ends there.
+func (t *treeState) advanceSnapshot(entries []Entry) error {
+	for _, entry := range entries {
+		if err := entry.admitAfter(t.epoch, t.limits); err != nil {
+			return err
+		}
+		if _, err := t.apply(entry); err != nil {
+			return err
+		}
+	}
+	return t.validateBoundary()
+}
+
 func (t *treeState) inspect() TreeInspection {
 	view := TreeInspection{Root: t.root, Head: t.head, Epoch: t.epoch}
 	for _, p := range orderedProcesses(t.rootProcess.subtree) {

@@ -107,10 +107,10 @@ func (l Log) validateEnvelope() error {
 		if err := entry.ValidateFor(l.Root); err != nil {
 			return err
 		}
-		if entry.LSN != first.LSN+LSN(index) || !entry.followsEpoch(epoch) {
+		if entry.LSN != first.LSN+LSN(index) {
 			return ErrInvalidLog
 		}
-		if err := started.Limits.admitRecord(entry.Record); err != nil {
+		if err := entry.admitAfter(epoch, started.Limits); err != nil {
 			return err
 		}
 		epoch = entry.Epoch

@@ -483,3 +483,98 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
+	store := NewMemoryStore()
+	writer := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
+	program := lifecycleEchoProgram(t, writer, "test.watch")
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	root := controlValue(writer.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	waitForKernelStep(t, ctx, root, 1)
+	loads := 0
+	source := &publicObservationStore{store: store, load: func(ctx context.Context, id ProcessID) (Log, bool, error) {
+		loads++
+		return store.Load(ctx, id)
+	}}
+	reader := kernelRuntime(t, Config{Store: source})
+	next, stop := iter.Pull2(reader.Watch(ctx, root.ID()))
+	defer stop()
+	pull := func() TreeInspection {
+		t.Helper()
+		head, err, ok := next()
+		if err != nil || !ok {
+			t.Fatalf("watch ended before the expected snapshot: ok=%t error=%v", ok, err)
+		}
+		return head
+	}
+	first := pull()
+	wait := first.Processes[0].Waits[0].Key
+	first.Processes[0].Waits[0] = Wait{}
+	if err := writer.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	replacement := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
+	recovered := controlValue(replacement.Recover(ctx, program, root.ID()))
+	for range 10 {
+		if err := recovered.Pause(ctx, "accumulate committed records"); err != nil {
+			t.Fatal(err)
+		}
+		if err := recovered.Resume(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	second := pull()
+	if second.Epoch != recovered.Epoch() || second.Head < first.Head+21 || len(second.Processes[0].Waits) != 1 || second.Processes[0].Waits[0].Key != wait {
+		t.Fatalf("watch published a partial or aliased snapshot: %+v", second)
+	}
+	if err := recovered.Answer(ctx, wait, 42); err != nil {
+		t.Fatal(err)
+	}
+	_, err := recovered.Await(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := pull()
+	output, ok := last.Processes[0].Termination.Output()
+	if !ok || controlValue(output.Decode[int]()) != 42 || last.Head <= second.Head {
+		t.Fatalf("lost terminal result: %+v", last)
+	}
+	if _, err, ok := next(); ok || err != nil || loads != 1 {
+		t.Fatalf("terminal stream: next=%t error=%v recovery loads=%d", ok, err, loads)
+	}
+}
+
+func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
+	base := publicBoundaryLog(t, false)
+	pause := ControlRequested{Process: base.Root, Origin: ControlOriginHost, Kind: ControlPause, At: recordedNow()}
+	extended := integrityAppend(base, pause, Activated{Epoch: base.Epoch() + 1})
+	bad := extended.Entries[len(extended.Entries)-1]
+	bad.Epoch++
+	bad.Record = Activated{Epoch: bad.Epoch}
+	if err := bad.ValidateFor(base.Root); err != nil {
+		t.Fatalf("fixture must be a valid entry in the wrong epoch: %v", err)
+	}
+	store := &publicObservationStore{
+		load: func(context.Context, ProcessID) (Log, bool, error) { return base, true, nil },
+		read: func(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
+			return func(yield func(Entry, error) bool) {
+				if yield(extended.Entries[len(base.Entries)], nil) {
+					yield(bad, nil)
+				}
+			}
+		},
+	}
+	reader := kernelRuntime(t, Config{Store: store})
+	next, stop := iter.Pull2(reader.Watch(t.Context(), base.Root))
+	defer stop()
+	if head, err, ok := next(); !ok || err != nil || head.Head != base.Head() {
+		t.Fatalf("first snapshot: head=%d error=%v ok=%t", head.Head, err, ok)
+	}
+	if head, err, ok := next(); !ok || !errors.Is(err, ErrInvalidLog) || head.Head != 0 {
+		t.Fatalf("invalid snapshot published: head=%d error=%v ok=%t", head.Head, err, ok)
+	}
+	if _, _, ok := next(); ok {
+		t.Fatal("watch continued after the invalid snapshot")
+	}
+}

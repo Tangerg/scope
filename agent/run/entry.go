@@ -68,6 +68,14 @@ func (e Entry) followsEpoch(previous Epoch) bool {
 	return e.Epoch == previous
 }
 
+// admitAfter checks the writer and byte budgets of an already validated entry.
+func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
+	if !e.followsEpoch(previous) {
+		return ErrInvalidLog
+	}
+	return limits.admitRecord(e.Record)
+}
+
 func validateRecordForRoot(record Record, root ProcessID) error {
 	if err := validateRecord(record); err != nil {
 		return err

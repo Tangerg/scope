@@ -154,6 +154,9 @@ func (t *treeRuntime) applyCommitted(batch Batch) error {
 }
 
 func (t *treeRuntime) nextCommit() <-chan struct{} {
+	if t == nil {
+		return nil
+	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.commit
