@@ -9,23 +9,13 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// phase names the next protocol step. It is derived from the recorded
-// progress, never persisted, so no stored phase can contradict that progress.
-type phase uint8
-
-const (
-	phaseReady phase = iota
-	phaseChild
-	phaseFanout
-)
-
 // executionState runs at most one kind of child progress for its current
 // Stage. Each variant carries only its own facts, so no single-child
 // coordinate can survive into fan-out progress or outlive its child.
 type executionState struct {
 	StageIndex uint32 `json:"stage_index" jsonwire:"required"`
-	// CurrentValue feeds the current Stage.
-	CurrentValue run.Payload     `json:"current_value" jsonwire:"required"`
+	// CurrentValue belongs to a ready or fan-out Stage. A single child owns its input.
+	CurrentValue run.Payload     `json:"current_value,omitzero"`
 	Child        *singleChild    `json:"child,omitzero"`
 	Fanout       *fanoutProgress `json:"fanout,omitzero"`
 }
@@ -46,17 +36,6 @@ type fanoutProgress struct {
 	Completed []run.Payload      `json:"completed,omitempty"`
 }
 
-func (e executionState) phase() phase {
-	switch {
-	case e.Child != nil:
-		return phaseChild
-	case e.Fanout != nil:
-		return phaseFanout
-	default:
-		return phaseReady
-	}
-}
-
 func (e executionState) validate(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -66,23 +45,20 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	if uint64(e.StageIndex) >= uint64(len(definition.stages)) {
 		return fmt.Errorf("%w: stage index %d is not a pending Stage", ErrInvalidExecutionState, e.StageIndex)
 	}
-	if !e.CurrentValue.Valid() {
-		return fmt.Errorf("%w: current value is required", ErrInvalidExecutionState)
-	}
 	stage := definition.stages[e.StageIndex]
+	if e.Child != nil {
+		if e.CurrentValue.Valid() || e.Fanout != nil {
+			return fmt.Errorf("%w: pending child retains other stage progress", ErrInvalidExecutionState)
+		}
+		return e.Child.validate(stage)
+	}
 	if err := stage.inputSchema.Validate(e.CurrentValue.JSON()); err != nil {
 		return fmt.Errorf("%w: current value does not satisfy current Stage: %w", ErrInvalidExecutionState, err)
 	}
-	switch {
-	case e.Child != nil && e.Fanout != nil:
-		return fmt.Errorf("%w: single-child and fan-out progress at once", ErrInvalidExecutionState)
-	case e.Child != nil:
-		return e.Child.validate(stage)
-	case e.Fanout != nil:
+	if e.Fanout != nil {
 		return e.validateFanout(ctx, stage)
-	default:
-		return nil
 	}
+	return nil
 }
 
 func (s singleChild) validate(stage Stage) error {
@@ -175,11 +151,6 @@ func (e executionState) validateFanoutBoundary(ctx context.Context, stage Stage)
 		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
 	}
 	return nil
-}
-
-func (e *executionState) finishStage() {
-	e.Child, e.Fanout = nil, nil
-	e.StageIndex++
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {

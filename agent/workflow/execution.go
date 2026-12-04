@@ -26,15 +26,13 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	switch e.state.phase() {
-	case phaseReady:
-		return e.advance(ctx, turn)
-	case phaseChild:
+	switch {
+	case e.state.Child != nil:
 		return e.advanceChild(turn)
-	case phaseFanout:
+	case e.state.Fanout != nil:
 		return e.advanceFanout(ctx, turn)
 	default:
-		return run.Transition{}, ErrInvalidExecutionState
+		return e.advance(ctx, turn)
 	}
 }
 
@@ -53,10 +51,9 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		if err != nil {
 			return run.Transition{}, err
 		}
-		e.state.CurrentValue = value
-		return e.finishStage(0)
+		return e.finishStage(0, value)
 	case StageKindCall:
-		return e.startSingleChild(turn, 0, stage.children[0].binding, "", 0)
+		return e.startSingleChild(turn, 0, e.state.CurrentValue, stage.children[0].binding, "", 0)
 	case StageKindSwitch:
 		selected, err := stage.selectCase(e.state.CurrentValue)
 		if err != nil {
@@ -69,11 +66,11 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 				"Switch Stage "+stage.id+" selected an undeclared case",
 			)
 		}
-		return e.startSingleChild(turn, 0, binding, selected, 0)
+		return e.startSingleChild(turn, 0, e.state.CurrentValue, binding, selected, 0)
 	case StageKindFork, StageKindMap:
 		return e.startFanoutWindow(ctx, turn, 0)
 	case StageKindLoop:
-		return e.startSingleChild(turn, 0, stage.children[0].binding, "", 1)
+		return e.startSingleChild(turn, 0, e.state.CurrentValue, stage.children[0].binding, "", 1)
 	default:
 		return run.Transition{}, fmt.Errorf("%w: Stage %q has an unknown kind %q", ErrInvalidExecutionState, stage.id, stage.kind)
 	}
@@ -81,12 +78,12 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 
 // startSingleChild runs the child a Call, the selected Switch case, or one
 // Loop iteration names.
-func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, binding run.ChildBinding, caseID string, iteration uint64) (run.Transition, error) {
+func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, input run.Payload, binding run.ChildBinding, caseID string, iteration uint64) (run.Transition, error) {
 	key, err := singleChildKey(e.stage(), caseID, iteration)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	spec, err := binding.Spec(key, e.state.CurrentValue)
+	spec, err := binding.Spec(key, input)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -94,6 +91,7 @@ func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, bin
 	if err != nil {
 		return run.Transition{}, err
 	}
+	e.state.CurrentValue = run.Payload{}
 	e.state.Child = &singleChild{Case: caseID, Iteration: iteration, Invocation: invocation}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -142,16 +140,15 @@ func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 	if e.stage().kind == StageKindLoop {
 		return e.finishLoopIteration(turn, consumed, output)
 	}
-	e.state.CurrentValue = output
-	return e.finishStage(consumed)
+	return e.finishStage(consumed, output)
 }
 
-func (e *execution) finishStage(consumedMessages uint32) (run.Transition, error) {
+func (e *execution) finishStage(consumedMessages uint32, output run.Payload) (run.Transition, error) {
 	e.fanoutInput = nil
 	if uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)) {
-		return run.Complete(consumedMessages, e.state.CurrentValue)
+		return run.Complete(consumedMessages, output)
 	}
-	e.state.finishStage()
+	e.state = executionState{StageIndex: e.state.StageIndex + 1, CurrentValue: output}
 	return run.Continue(consumedMessages)
 }
 
@@ -170,19 +167,17 @@ func (e *execution) finishLoopIteration(
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.CurrentValue = output
 	if satisfied || !stage.loop.maxIterations.Allows(iteration, 1) {
-		value, err := stage.loop.result(e.state.CurrentValue, iteration, satisfied)
+		value, err := stage.loop.result(output, iteration, satisfied)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		e.state.CurrentValue = value
-		return e.finishStage(consumedMessages)
+		return e.finishStage(consumedMessages, value)
 	}
 	if iteration == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	return e.startSingleChild(turn, consumedMessages, stage.children[0].binding, "", iteration+1)
+	return e.startSingleChild(turn, consumedMessages, output, stage.children[0].binding, "", iteration+1)
 }
 
 func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
@@ -213,8 +208,7 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		if err != nil {
 			return run.Transition{}, err
 		}
-		e.state.CurrentValue = value
-		return e.finishStage(consumedMessages)
+		return e.finishStage(consumedMessages, value)
 	}
 	end := start + uint32(len(inputs))
 	window := make([]child.Invocation, end-start)

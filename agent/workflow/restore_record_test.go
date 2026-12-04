@@ -3,11 +3,13 @@ package workflow
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func singleChildRecord(t testing.TB) (*definition, executionState) {
@@ -17,7 +19,7 @@ func singleChildRecord(t testing.TB) (*definition, executionState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{CurrentValue: mustPayload(t, 1), Child: &singleChild{Invocation: child.Invocation{Request: new(testTurn(1).EffectID(0))}}}
+	state := executionState{Child: &singleChild{Invocation: child.Invocation{Request: new(testTurn(1).EffectID(0))}}}
 	return mustDefinition(t, "test.call", stage), state
 }
 
@@ -62,4 +64,60 @@ func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
 		f.Fatal(err)
 	}
 	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, encoded, withoutChildInvocation(f, encoded))
+}
+
+func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
+	input := strings.Repeat("x", 16<<10)
+	leaf := mustProgram(t, mustDefinition(t, "test.read", mustTransform(t, "size", func(value string) (int, error) {
+		return len(value), nil
+	})), "size")
+	call, err := Call(CallConfig{ID: "read", Child: run.ChildBinding{Program: leaf}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := mustProgram(t, mustDefinition(t, "test.handoff", call), "call")
+	result, err := runtest.Observe(t.Context(), runtime, program, mustPayload(t, input))
+	if err != nil || decodeCompleted[int](t, result) != len(input) {
+		t.Fatal("child did not receive its full input", err)
+	}
+	log, err := runtime.History(t.Context(), result.ProcessID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range log.Entries {
+		checkpoint, ok := entry.Record.(run.Checkpoint)
+		if !ok {
+			continue
+		}
+		for _, process := range checkpoint.Processes {
+			if process.Started.Process != result.ProcessID() || !process.State.Valid() {
+				continue
+			}
+			saved, decodeErr := process.State.Decode[executionState](executionStateKind)
+			if decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+			if saved.Child == nil {
+				continue
+			}
+			t.Logf("waiting workflow checkpoint: %d bytes", process.State.Payload().Size())
+			if saved.CurrentValue.Valid() {
+				t.Fatal("waiting workflow retained the input already handed to its child")
+			}
+			if _, restoreErr := program.Definition().Restore(t.Context(), process.State); restoreErr != nil {
+				t.Fatal("cannot restore the pending call", restoreErr)
+			}
+			saved.CurrentValue = mustPayload(t, input)
+			duplicate, snapshotErr := saved.snapshot()
+			if snapshotErr != nil {
+				t.Fatal(snapshotErr)
+			}
+			if _, restoreErr := program.Definition().Restore(t.Context(), duplicate); !errors.Is(restoreErr, ErrInvalidExecutionState) {
+				t.Fatal("restored a second copy of the handed-off input", restoreErr)
+			}
+			return
+		}
+	}
+	t.Fatal("no checkpoint captured the pending call")
 }

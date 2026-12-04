@@ -10,7 +10,8 @@
 // successful child start admits work; only Exit establishes that its subtree
 // has drained. The Runtime owns cancellation, mailbox delivery, persistence,
 // and reaping. Workflow owns only its stage cursor, business values, and
-// outstanding invocations.
+// outstanding invocations. A Call, Switch, or Loop transfers its current value
+// to the child start. Only the child outcome feeds the next stage or iteration.
 //
 // Fork and Map preserve declaration order in their output while admitting
 // bounded windows of child work. A failed admission or child execution preserves
