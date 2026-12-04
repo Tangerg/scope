@@ -51,7 +51,7 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		if !found {
 			t.Fatal("recovery lost the candidate")
 		}
-		wait := waitFor(t, gateHandle)
+		wait := waitFor(t, reopened, gateHandle.ID())
 		if !wait.Question.Equal(spec.Input) {
 			t.Fatal("recovery changed the published question")
 		}

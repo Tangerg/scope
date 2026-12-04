@@ -163,29 +163,29 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	recipient := require(runtime.Start(t.Context(), gate, run.StartRequest[string]{ID: run.StartID{Scope: "recipient", Key: t.Name()}, Input: "question"}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
 	var key run.WaitKey
-	for !key.Valid() {
-		view := require(recipient.Inspect(ctx))
+	for view, err := range runtime.Watch(ctx, recipient.ID()) {
+		if err != nil {
+			t.Fatal(err)
+		}
 		process, _ := view.Process(recipient.ID())
 		if len(process.Waits) == 1 {
 			key = process.Waits[0].Key
 			break
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
+	}
+	if !key.Valid() {
+		t.Fatal("tree exited before publishing the expected wait")
 	}
 	port := &recipientPort{runtime: runtime, store: store, loseFirst: true}
 	sender := senderProgram(t, runtime, port)
 	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: require(run.EncodePayload("answer"))}
 	handle := require(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))
 	var unknown run.EffectID
-	for !unknown.Valid() {
-		view := require(handle.Inspect(ctx))
+	for view, err := range runtime.Watch(ctx, handle.ID()) {
+		if err != nil {
+			t.Fatal(err)
+		}
 		process, _ := view.Process(handle.ID())
 		for _, pending := range process.PendingEffects {
 			if pending.Outcome.Status() == run.SettlementStatusUnknown {
@@ -198,11 +198,9 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 		if unknown.Valid() {
 			break
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
+	}
+	if !unknown.Valid() {
+		t.Fatal("tree exited before publishing the unknown delivery")
 	}
 	recipientResult := require(recipient.Await(ctx))
 	answer := require(recipientResult.Output())

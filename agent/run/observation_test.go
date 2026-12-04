@@ -6,6 +6,7 @@ import (
 	"iter"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestObservationFollowsTakeoverWhileOldWriterIsIdle(t *testing.T) {
@@ -577,4 +578,32 @@ func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
 	if _, _, ok := next(); ok {
 		t.Fatal("watch continued after the invalid snapshot")
 	}
+}
+
+func TestIdleRemoteWatchBoundsStoreReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base := publicBoundaryLog(t, false)
+		reads := 0
+		reader := kernelRuntime(t, Config{Store: &publicObservationStore{
+			load: func(context.Context, ProcessID) (Log, bool, error) { return base, true, nil },
+			read: func(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
+				reads++
+				return func(func(Entry, error) bool) {}
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		var updates int
+		var stopped error
+		for _, err := range reader.Watch(ctx, base.Root) {
+			if err != nil {
+				stopped = err
+				break
+			}
+			updates++
+		}
+		if updates != 1 || !errors.Is(stopped, context.DeadlineExceeded) || reads < 1 || reads > 5 {
+			t.Fatalf("idle remote observer: updates=%d one-second reads=%d error=%v", updates, reads, stopped)
+		}
+	})
 }

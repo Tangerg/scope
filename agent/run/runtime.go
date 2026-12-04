@@ -505,7 +505,10 @@ func (r *Runtime) load(ctx context.Context, root ProcessID) (Log, bool, error) {
 	return value.log, value.found, err
 }
 
-const observationPollInterval = 10 * time.Millisecond
+const (
+	localObservationPollInterval  = 10 * time.Millisecond
+	remoteObservationPollInterval = 250 * time.Millisecond
+)
 
 // follow hands each reader a whole snapshot after the Store has released it.
 // Capture the local wakeup before reading. A different writer can commit
@@ -532,12 +535,16 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 					return
 				}
 			}
+			interval := localObservationPollInterval
+			if commit == nil {
+				interval = remoteObservationPollInterval
+			}
 			select {
 			case <-ctx.Done():
 				yield(nil, ctx.Err())
 				return
 			case <-commit:
-			case <-time.After(observationPollInterval):
+			case <-time.After(interval):
 			}
 		}
 	}

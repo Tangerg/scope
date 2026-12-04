@@ -40,28 +40,21 @@ func ended(value any) run.Termination {
 	return result
 }
 
-func waitFor[O any](t *testing.T, handle *run.Handle[O]) run.Wait {
+func waitFor(t *testing.T, runtime *run.Runtime, id run.ProcessID) run.Wait {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	for {
-		view, err := handle.Inspect(ctx)
+	for view, err := range runtime.Watch(ctx, id.Root()) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		process, _ := view.Process(handle.ID())
+		process, _ := view.Process(id)
 		if len(process.Waits) == 1 {
 			return process.Waits[0]
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-			return run.Wait{}
-		case <-ticker.C:
-		}
 	}
+	t.Fatal("tree exited before publishing the expected wait")
+	return run.Wait{}
 }
 
 func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
@@ -88,7 +81,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	config := Config{Name: "test.input", Description: "Ask one question.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema, MaxAnswerBytes: 16}}
 	program := require(Compile[string, string](runtime.Compiler(), config))
 	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
-	wait := waitFor(t, handle)
+	wait := waitFor(t, runtime, handle.ID())
 	if err := handle.Answer(t.Context(), wait.Key, 42); !errors.Is(err, run.ErrSignalRejected) {
 		t.Fatalf("wrong answer admitted: %v", err)
 	}
@@ -98,7 +91,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	recoveredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
 	recoveredProgram := require(Compile[string, string](recoveredRuntime.Compiler(), config))
 	recovered := require(recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID()))
-	if restored := waitFor(t, recovered); restored.Key != wait.Key {
+	if restored := waitFor(t, recoveredRuntime, recovered.ID()); restored.Key != wait.Key {
 		t.Fatal("recovery changed question identity")
 	}
 	if err := recovered.Answer(t.Context(), wait.Key, "yes"); err != nil {

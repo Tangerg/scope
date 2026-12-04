@@ -40,7 +40,7 @@ func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	handle := require(runtime.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
-	wait := waitFor(t, handle)
+	wait := waitFor(t, runtime, handle.ID())
 	answer := strings.Repeat("a", inputGateTestAnswerBytes-2)
 	payload := require(run.EncodePayload(answer))
 	signal := run.Signal{ID: require(run.ParseSignalID("delivery-specific-identity")), Wait: wait.Key, Payload: payload}

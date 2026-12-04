@@ -124,11 +124,11 @@ func TestPlanningActionUncertaintyIsNotReexecuted(t *testing.T) {
 	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "work"}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
 	var effect run.EffectID
-	for !effect.Valid() {
-		view := require(handle.Inspect(ctx))
+	for view, err := range runtime.Watch(ctx, handle.ID()) {
+		if err != nil {
+			t.Fatal(err)
+		}
 		process, _ := view.Process(handle.ID())
 		for _, pending := range process.PendingEffects {
 			if pending.Outcome.Status() == run.SettlementStatusUnknown {
@@ -141,11 +141,9 @@ func TestPlanningActionUncertaintyIsNotReexecuted(t *testing.T) {
 		if effect.Valid() {
 			break
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-ticker.C:
-		}
+	}
+	if !effect.Valid() {
+		t.Fatal("tree exited before publishing the expected unknown effect")
 	}
 	if err := handle.ResolveUnknownEffect(ctx, effect, require(planning.NewActionSettlement(planning.ActionSucceeded()))); err != nil {
 		t.Fatal(err)
