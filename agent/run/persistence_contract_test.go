@@ -35,6 +35,62 @@ func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
 	}
 }
 
+func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
+	log := integrityInitialLog(t)
+	start := log.Entries[0].Record.(Started)
+	start.Budget.Steps = NewQuota(7)
+	state := controlValue(NewExecutionState("fixture", start.Input))
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{
+		Started: start,
+		State:   state,
+		Usage:   Usage{CommittedSteps: 3},
+		Paused:  true,
+		Waits:   []WaitCheckpoint{{Wait: kernelWait(), Pending: true}},
+	}}}
+	kind, encoded, err := EncodeRecord(cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range []struct {
+		container string
+		fields    []string
+	}{
+		{"started", []string{"budget", "capabilities"}},
+		{"process", []string{"inbox", "receipts", "children", "waits", "pending", "usage", "paused", "yielded"}},
+		{"wait", []string{"pending"}},
+	} {
+		for _, field := range group.fields {
+			t.Run(group.container+"/"+field, func(t *testing.T) {
+				var object map[string]any
+				if err := jsonv2.Unmarshal(encoded, &object); err != nil {
+					t.Fatal(err)
+				}
+				process := object["processes"].([]any)[0].(map[string]any)
+				members := process
+				switch group.container {
+				case "started":
+					members = process["started"].(map[string]any)
+				case "wait":
+					members = process["waits"].([]any)[0].(map[string]any)
+				}
+				delete(members, field)
+				if group.container == "started" {
+					if _, err := DecodeRecord(RecordKindStarted, controlValue(jsonv2.Marshal(members))); !errors.Is(err, ErrInvalidLog) {
+						t.Fatalf("standalone start admitted missing %s: %v", field, err)
+					}
+				}
+				if _, err := DecodeRecord(kind, controlValue(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
+					t.Fatalf("missing %s admitted: %v", field, err)
+				}
+				members[field] = nil
+				if _, err := DecodeRecord(kind, controlValue(jsonv2.Marshal(object))); !errors.Is(err, ErrInvalidLog) {
+					t.Fatalf("null %s admitted: %v", field, err)
+				}
+			})
+		}
+	}
+}
+
 func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 	for _, scenario := range []string{"child reaped", "answered wait", "execution rejected"} {
 		t.Run(scenario, func(t *testing.T) {

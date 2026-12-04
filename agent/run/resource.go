@@ -32,12 +32,7 @@ type Usage struct {
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
 	type wire Usage
-	value, err := jsonwire.Decode[wire](data)
-	if err != nil {
-		return err
-	}
-	*u = Usage(value)
-	return nil
+	return jsonwire.DecodeInto(data, (*wire)(u))
 }
 
 func (u Usage) add(other Usage) (Usage, error) {
@@ -92,12 +87,7 @@ type Budget struct {
 
 func (b *Budget) UnmarshalJSON(data []byte) error {
 	type wire Budget
-	value, err := jsonwire.Decode[wire](data)
-	if err != nil {
-		return err
-	}
-	*b = Budget(value)
-	return nil
+	return jsonwire.DecodeInto(data, (*wire)(b))
 }
 
 func (b Budget) allocation(requested Budget) (allocation, bool) {
@@ -161,12 +151,7 @@ type TreeLimits struct {
 
 func (t *TreeLimits) UnmarshalJSON(data []byte) error {
 	type wire TreeLimits
-	value, err := jsonwire.Decode[wire](data)
-	if err != nil {
-		return err
-	}
-	*t = TreeLimits(value)
-	return nil
+	return jsonwire.DecodeInto(data, (*wire)(t))
 }
 
 // DefaultTreeLimits returns conservative structured-concurrency and mailbox

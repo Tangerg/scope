@@ -96,11 +96,7 @@ type ReapedChild struct {
 
 func (c *ReapedChild) UnmarshalJSON(data []byte) error {
 	type wire ReapedChild
-	value, err := jsonwire.Decode[wire](data)
-	if err == nil {
-		*c = ReapedChild(value)
-	}
-	return err
+	return jsonwire.DecodeInto(data, (*wire)(c))
 }
 
 func (c StartedChild) clone() StartedChild {
@@ -113,18 +109,23 @@ func (c StartedChild) clone() StartedChild {
 type ProcessCheckpoint struct {
 	Started  Started             `json:"started"`
 	State    ExecutionState      `json:"state,omitzero"`
-	Inbox    Inbox               `json:"inbox"`
-	Receipts []SignalReceipt     `json:"receipts"`
-	Children []StartedChild      `json:"children"`
-	Waits    []WaitCheckpoint    `json:"waits"`
-	Pending  []PendingCheckpoint `json:"pending"`
-	Usage    Usage               `json:"usage"`
-	Paused   bool                `json:"paused"`
-	Yielded  bool                `json:"yielded"`
+	Inbox    Inbox               `json:"inbox" jsonwire:"required"`
+	Receipts []SignalReceipt     `json:"receipts" jsonwire:"required"`
+	Children []StartedChild      `json:"children" jsonwire:"required"`
+	Waits    []WaitCheckpoint    `json:"waits" jsonwire:"required"`
+	Pending  []PendingCheckpoint `json:"pending" jsonwire:"required"`
+	Usage    Usage               `json:"usage" jsonwire:"required"`
+	Paused   bool                `json:"paused" jsonwire:"required"`
+	Yielded  bool                `json:"yielded" jsonwire:"required"`
 	Terminal *Termination        `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
 	ExitedAt *time.Time `json:"exited_at,omitzero"`
+}
+
+func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
+	type wire ProcessCheckpoint
+	return jsonwire.DecodeInto(data, (*wire)(p))
 }
 
 // A live process is exactly one that still owns ExecutionState; only a
@@ -312,7 +313,12 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 // when recovery starts after its original declaration.
 type WaitCheckpoint struct {
 	Wait    Wait `json:"wait"`
-	Pending bool `json:"pending"`
+	Pending bool `json:"pending" jsonwire:"required"`
+}
+
+func (w *WaitCheckpoint) UnmarshalJSON(data []byte) error {
+	type wire WaitCheckpoint
+	return jsonwire.DecodeInto(data, (*wire)(w))
 }
 
 type PendingCheckpoint struct {

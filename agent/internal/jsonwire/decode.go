@@ -1,8 +1,7 @@
 package jsonwire
 
 import (
-	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +15,15 @@ import (
 // supply it. The declaration owns the rule; callers never restate the names.
 const requiredTag = "required"
 
+// memberPresent records presence without copying the value, which can contain
+// an entire execution snapshot.
+type memberPresent bool
+
+func (p *memberPresent) UnmarshalJSONFrom(d *jsontext.Decoder) error {
+	*p = d.PeekKind() != 'n'
+	return d.SkipValue()
+}
+
 // Decode strictly decodes data into T: unknown and duplicate members are
 // rejected, and every member of T tagged `jsonwire:"required"` must be present
 // and non-null. Tags of a nested struct bind only when that struct's own
@@ -26,13 +34,12 @@ func Decode[T any](data []byte) (T, error) {
 		return value, errors.New("JSON value is empty")
 	}
 	if required := requiredMembers(reflect.TypeFor[T]()); len(required) != 0 {
-		var fields map[string]json.RawMessage
+		var fields map[string]memberPresent
 		if err := jsonv2.Unmarshal(data, &fields); err != nil {
 			return value, err
 		}
 		for _, name := range required {
-			field, present := fields[name]
-			if !present || bytes.Equal(bytes.TrimSpace(field), []byte("null")) {
+			if !fields[name] {
 				return value, fmt.Errorf("required JSON member %q is missing or null", name)
 			}
 		}
@@ -41,6 +48,15 @@ func Decode[T any](data []byte) (T, error) {
 		return value, err
 	}
 	return value, nil
+}
+
+// DecodeInto replaces dst only after the complete wire value is admitted.
+func DecodeInto[T any](data []byte, dst *T) error {
+	value, err := Decode[T](data)
+	if err == nil {
+		*dst = value
+	}
+	return err
 }
 
 var requiredByType sync.Map

@@ -48,6 +48,11 @@ type Started struct {
 	At           time.Time     `json:"at"`
 }
 
+func (s *Started) UnmarshalJSON(data []byte) error {
+	type wire Started
+	return jsonwire.DecodeInto(data, (*wire)(s))
+}
+
 func (Started) recordKind() RecordKind { return RecordKindStarted }
 
 func (s Started) valid() bool {
@@ -307,7 +312,9 @@ func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
 	var err error
 	switch kind {
 	case RecordKindStarted:
-		value, err = jsonwire.Decode[Started](data)
+		var start Started
+		err = start.UnmarshalJSON(data)
+		value = start
 	case RecordKindActivated:
 		value, err = jsonwire.Decode[Activated](data)
 	case RecordKindSignalAdmitted:
