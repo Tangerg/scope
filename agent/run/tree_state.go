@@ -224,7 +224,7 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 		if err != nil {
 			return err
 		}
-		receipt, exists := child.receipts[signal.Signal.ID]
+		receipt, exists := child.receipts.byID[signal.Signal.ID]
 		if !exists || receipt.Digest != signal.Signal.digest() {
 			return ErrInvalidChildControl
 		}

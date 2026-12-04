@@ -14,26 +14,29 @@ type processState struct {
 	queued   bool
 	started  Started
 	inbox    Inbox
-	receipts map[SignalID]SignalReceipt
+	receipts signalReceipts
 	// childStarts keeps every key this process has started, even after reaping, so
 	// a key never names a second child. The LSN of each child's Started record
 	// bounds the history read that answers for the subtree once it is reaped.
 	childStarts map[ChildKey]LSN
 	children    map[ChildKey]*processState
-	waits       map[WaitKey]WaitCheckpoint
-	pending     map[EffectID]PendingCheckpoint
-	usage       Usage
-	allocated   Allocation
-	paused      bool
-	yielded     bool
-	terminal    Termination
-	exitedAt    time.Time
-	execution   Execution
-	program     Program[Payload, Payload]
+	// A declaration keeps its first contract. Only the latest live Step offers
+	// waits; an admitted answer closes its key through the receipt alone.
+	waits     map[WaitKey]Wait
+	offered   map[WaitKey]bool
+	pending   map[EffectID]PendingCheckpoint
+	usage     Usage
+	allocated Allocation
+	paused    bool
+	yielded   bool
+	terminal  Termination
+	exitedAt  time.Time
+	execution Execution
+	program   Program[Payload, Payload]
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, receipts: make(map[SignalID]SignalReceipt), childStarts: make(map[ChildKey]LSN), waits: make(map[WaitKey]WaitCheckpoint), pending: make(map[EffectID]PendingCheckpoint)}
+	return &processState{done: make(chan struct{}), started: started, childStarts: make(map[ChildKey]LSN), waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -104,11 +107,10 @@ func (p *processState) admissible(signal Signal) error {
 		return ErrProcessFinished
 	}
 	if signal.Wait.Valid() {
-		wait, ok := p.waits[signal.Wait]
-		if !ok || !wait.Pending {
+		if !p.waitPending(signal.Wait) {
 			return ErrSignalRejected
 		}
-		return wait.Wait.Admits(signal.Payload)
+		return p.waits[signal.Wait].Admits(signal.Payload)
 	}
 	// Replay folds records before recovery binds the Program, which then
 	// validates every retained unaddressed Signal itself.
@@ -125,9 +127,9 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 	if !signal.Valid() {
 		return ErrSignalRejected
 	}
-	digest := signal.digest()
-	if receipt, ok := p.receipts[signal.ID]; ok {
-		if receipt.Digest == digest {
+	receipt := signal.receipt()
+	if existing, ok := p.receipts.byID[signal.ID]; ok {
+		if existing == receipt {
 			return ErrInvalidLog
 		}
 		return ErrSignalConflict
@@ -135,12 +137,7 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 	if err := p.admissible(signal); err != nil {
 		return err
 	}
-	if signal.Wait.Valid() {
-		wait := p.waits[signal.Wait]
-		wait.Pending = false
-		p.waits[signal.Wait] = wait
-	}
-	p.receipts[signal.ID] = SignalReceipt{ID: signal.ID, Wait: signal.Wait, Digest: digest}
+	p.receipts.add(receipt)
 	p.inbox = append(p.inbox, signal)
 	p.yielded = false
 	return nil
@@ -157,14 +154,12 @@ func (p *processState) advance(stepped Stepped, limits TreeLimits) (Inbox, error
 	p.yielded = transition.kind == TransitionKindYield && int(stepped.Delivered) == len(p.inbox)
 	consumed := p.inbox[:transition.consumed:transition.consumed]
 	p.inbox = slices.Clone(p.inbox[transition.consumed:])
-	p.withdrawWaits()
+	clear(p.offered)
 	for _, wait := range transition.waits {
-		captured, exists := p.waits[wait.Key]
-		if !exists {
-			captured.Wait = wait
+		if _, exists := p.waits[wait.Key]; !exists {
+			p.waits[wait.Key] = wait
 		}
-		captured.Pending = !p.answered(wait.Key)
-		p.waits[wait.Key] = captured
+		p.offered[wait.Key] = true
 	}
 	for _, intent := range stepped.Intents() {
 		p.pending[intent.ID] = PendingCheckpoint{Intent: intent}
@@ -191,15 +186,8 @@ func (p *processState) failExecution(failure Failure) error {
 
 func (p *processState) terminate(termination Termination) {
 	p.terminal = termination
-	p.withdrawWaits()
+	clear(p.offered)
 	p.paused, p.yielded = false, false
-}
-
-func (p *processState) withdrawWaits() {
-	for key, wait := range p.waits {
-		wait.Pending = false
-		p.waits[key] = wait
-	}
 }
 
 // settleable is the one rule deciding whether a settlement of id may be
@@ -358,7 +346,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	if p.exited() {
 		value.ExitedAt = new(p.exitedAt)
 	}
-	value.Receipts = slices.SortedFunc(maps.Values(p.receipts), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	value.Receipts = slices.SortedFunc(maps.Values(p.receipts.byID), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	for _, key := range slices.SortedFunc(maps.Keys(p.childStarts), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
 		value.Children = append(value.Children, StartedChild{Key: key, Started: p.childStarts[key]})
 	}
@@ -370,15 +358,25 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 // The orderings below are the one canonical order of each set, shared by
 // checkpoints, inspection and recovery so their output never depends on map
 // iteration.
+func (p *processState) waitPending(key WaitKey) bool {
+	return p.offered[key] && !p.receipts.byWait[key].Valid()
+}
+
+func compareWaitKeys(a, b WaitKey) int { return strings.Compare(a.String(), b.String()) }
+
 func (p *processState) orderedWaits() []WaitCheckpoint {
-	return slices.SortedFunc(maps.Values(p.waits), func(a, b WaitCheckpoint) int { return strings.Compare(a.Wait.Key.String(), b.Wait.Key.String()) })
+	var waits []WaitCheckpoint
+	for _, key := range slices.SortedFunc(maps.Keys(p.waits), compareWaitKeys) {
+		waits = append(waits, WaitCheckpoint{Wait: p.waits[key], Pending: p.waitPending(key)})
+	}
+	return waits
 }
 
 func (p *processState) pendingWaits() []Wait {
 	var waits []Wait
-	for _, wait := range p.orderedWaits() {
-		if wait.Pending {
-			waits = append(waits, wait.Wait)
+	for _, key := range slices.SortedFunc(maps.Keys(p.offered), compareWaitKeys) {
+		if p.waitPending(key) {
+			waits = append(waits, p.waits[key])
 		}
 	}
 	return waits
@@ -453,10 +451,10 @@ func (p *processState) admitStepResources(effects int) error {
 // admitWaits keeps each wait key bound to one contract and one answer.
 func (p *processState) admitWaits(waits []Wait, delivered uint32) error {
 	for _, wait := range waits {
-		if captured, exists := p.waits[wait.Key]; exists && !captured.Wait.equal(wait) {
+		if captured, exists := p.waits[wait.Key]; exists && !captured.equal(wait) {
 			return fmt.Errorf("%w: wait key cannot change its contract", ErrInvalidTransition)
 		}
-		if p.answered(wait.Key) && !p.answerAfter(wait.Key, delivered) {
+		if p.receipts.byWait[wait.Key].Valid() && !p.answerAfter(wait.Key, delivered) {
 			return fmt.Errorf("%w: answered wait key cannot be reused", ErrInvalidTransition)
 		}
 	}
@@ -503,15 +501,6 @@ func (p *processState) admitMessages(limits TreeLimits, consumed uint64, effects
 		return err
 	}
 	return check(p.activeChildren())
-}
-
-func (p *processState) answered(wait WaitKey) bool {
-	for _, receipt := range p.receipts {
-		if receipt.Wait == wait {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *processState) answerAfter(wait WaitKey, delivered uint32) bool {

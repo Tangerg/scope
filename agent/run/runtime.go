@@ -537,40 +537,38 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 	if err != nil {
 		return false, err
 	}
-	for _, receipt := range receipts {
-		if receipt.Wait != wait {
-			continue
-		}
-		if (Signal{ID: receipt.ID, Wait: wait, Payload: answer}).receipt() != receipt {
-			return false, ErrSignalConflict
-		}
-		return true, nil
+	id, answered := receipts.byWait[wait]
+	if !answered {
+		return false, nil
 	}
-	return false, nil
+	if (Signal{ID: id, Wait: wait, Payload: answer}).receipt() != receipts.byID[id] {
+		return false, ErrSignalConflict
+	}
+	return true, nil
 }
 
 // receipts reads a process's admitted Signals from the recovery cut, or from
 // history once reaping has removed the process from the cut, so an
 // acknowledged delivery stays acknowledged for the life of the log.
-func (r *Runtime) receipts(ctx context.Context, process ProcessID) (map[SignalID]SignalReceipt, bool, error) {
+func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceipts, bool, error) {
 	state, err := r.committed(ctx, process.Root())
 	if err != nil {
-		return nil, false, err
+		return signalReceipts{}, false, err
 	}
 	if live := state.lookup(process); live != nil {
 		return live.receipts, live.exited(), nil
 	}
 	subtree, started, found := state.reapedSubtree(process)
 	if !found {
-		return nil, false, ErrProcessNotFound
+		return signalReceipts{}, false, ErrProcessNotFound
 	}
 	return r.reapedReceipts(ctx, process, subtree, started)
 }
 
 // reapedReceipts reads history only across the lifetime of the reaped subtree
 // that contains process: from its Started record to its Reaped record.
-func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (map[SignalID]SignalReceipt, bool, error) {
-	receipts := make(map[SignalID]SignalReceipt)
+func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, bool, error) {
+	var receipts signalReceipts
 	found := false
 	err := r.scan(ctx, process.Root(), started-1, func(entry Entry) bool {
 		switch record := entry.Record.(type) {
@@ -578,7 +576,7 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 			found = found || record.Process == process
 		case SignalAdmitted:
 			if record.Process == process {
-				receipts[record.Signal.ID] = record.Signal.receipt()
+				receipts.add(record.Signal.receipt())
 			}
 		case Reaped:
 			return record.Process != process && record.Process != subtree
@@ -586,10 +584,10 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 		return true
 	})
 	if err != nil {
-		return nil, false, err
+		return signalReceipts{}, false, err
 	}
 	if !found {
-		return nil, false, ErrProcessNotFound
+		return signalReceipts{}, false, ErrProcessNotFound
 	}
 	return receipts, true, nil
 }

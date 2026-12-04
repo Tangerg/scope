@@ -38,6 +38,32 @@ func (s Signal) equal(other Signal) bool {
 	return s.ID == other.ID && s.Wait == other.Wait && s.Payload.Equal(other.Payload)
 }
 
+// SignalReceipt identifies an admitted signal after its payload leaves the
+// inbox. An addressed receipt also closes its WaitKey for the life of the log.
+type SignalReceipt struct {
+	ID     SignalID `json:"id"`
+	Wait   WaitKey  `json:"wait,omitzero"`
+	Digest Digest   `json:"digest"`
+}
+
+type signalReceipts struct {
+	byID   map[SignalID]SignalReceipt
+	byWait map[WaitKey]SignalID
+}
+
+func (s *signalReceipts) add(receipt SignalReceipt) {
+	if s.byID == nil {
+		s.byID = make(map[SignalID]SignalReceipt)
+	}
+	s.byID[receipt.ID] = receipt
+	if receipt.Wait.Valid() {
+		if s.byWait == nil {
+			s.byWait = make(map[WaitKey]SignalID)
+		}
+		s.byWait[receipt.Wait] = receipt.ID
+	}
+}
+
 type Completion struct {
 	Effect  EffectID   `json:"effect"`
 	Outcome Settlement `json:"outcome"`
@@ -158,13 +184,13 @@ func (s signalBatch) validate() error {
 	return nil
 }
 
-func (s signalBatch) unadmitted(receipts map[SignalID]SignalReceipt) ([]Signal, error) {
+func (s signalBatch) unadmitted(receipts signalReceipts) ([]Signal, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
 	var fresh []Signal
 	for _, signal := range s {
-		if receipt, exists := receipts[signal.ID]; exists {
+		if receipt, exists := receipts.byID[signal.ID]; exists {
 			if receipt.Digest != signal.digest() {
 				return nil, ErrSignalConflict
 			}

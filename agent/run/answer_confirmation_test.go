@@ -36,7 +36,7 @@ func TestAnsweredRejectsInvalidQueryBeforeReadingStore(t *testing.T) {
 }
 
 func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
-	for _, delivery := range []string{"none", "ordinary signal", "answer"} {
+	for _, delivery := range []string{"none", "ordinary signal", "answer", "caller-supplied answer ID"} {
 		t.Run(delivery, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{})
 			program := lifecycleEchoProgram(t, runtime, "test.answer_confirmation")
@@ -53,6 +53,11 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 				if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("ordinary")), Payload: payload}); err != nil {
 					t.Fatal(err)
 				}
+			case "caller-supplied answer ID":
+				_, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("custom")), Wait: wait, Payload: payload})
+				if err != nil {
+					t.Fatal(err)
+				}
 			case "answer":
 				if err := handle.Answer(ctx, wait, 42); err != nil {
 					t.Fatal(err)
@@ -66,10 +71,11 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 			if answered, err := runtime.Answered(ctx, handle.ID(), WaitKey{}, payload); answered || !errors.Is(err, ErrSignalRejected) {
 				t.Fatalf("absent wait matched a receipt: answered=%v error=%v", answered, err)
 			}
-			if answered, err := runtime.Answered(ctx, handle.ID(), wait, payload); answered != (delivery == "answer") || err != nil {
+			expectAnswer := delivery == "answer" || delivery == "caller-supplied answer ID"
+			if answered, err := runtime.Answered(ctx, handle.ID(), wait, payload); answered != expectAnswer || err != nil {
 				t.Fatalf("receipt confirmation: answered=%v error=%v", answered, err)
 			}
-			if delivery == "answer" {
+			if expectAnswer {
 				if answered, err := runtime.Answered(ctx, handle.ID(), wait, controlValue(EncodePayload(43))); answered || !errors.Is(err, ErrSignalConflict) {
 					t.Fatalf("different answer: answered=%v error=%v", answered, err)
 				}

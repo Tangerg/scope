@@ -233,13 +233,16 @@ func (p ProcessCheckpoint) process() *processState {
 	process.inbox, process.usage, process.allocated = slices.Clone(p.Inbox), p.Usage, p.Allocated
 	process.paused, process.yielded = p.Paused, p.Yielded
 	for _, receipt := range p.Receipts {
-		process.receipts[receipt.ID] = receipt
+		process.receipts.add(receipt)
 	}
 	for _, child := range p.Children {
 		process.childStarts[child.Key] = child.Started
 	}
 	for _, wait := range p.Waits {
-		process.waits[wait.Wait.Key] = wait
+		process.waits[wait.Wait.Key] = wait.Wait
+		if wait.Pending {
+			process.offered[wait.Wait.Key] = true
+		}
 	}
 	for _, pending := range p.Pending {
 		process.pending[pending.Intent.ID] = pending.clone()
@@ -270,12 +273,6 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 		p.ExitedAt = new(*p.ExitedAt)
 	}
 	return p
-}
-
-type SignalReceipt struct {
-	ID     SignalID `json:"id"`
-	Wait   WaitKey  `json:"wait,omitzero"`
-	Digest Digest   `json:"digest"`
 }
 
 // Retaining the first contract after withdrawal keeps a WaitKey immutable even
