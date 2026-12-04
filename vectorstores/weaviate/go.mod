@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/vectorstores/weaviate
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.0.0-20261203160557-7f51f96af414
+	github.com/Tangerg/scope/core v0.67.0
+	github.com/Tangerg/scope/httpguard v0.67.0
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.67.0
 	github.com/google/uuid v1.6.0
 	github.com/samber/lo v1.53.0
 	github.com/weaviate/weaviate-go-client/v6 v6.0.1
@@ -15,7 +15,7 @@ require (
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
+	github.com/dlclark/regexp2 v1.12.0 // indirect
 	github.com/getkin/kin-openapi v0.153.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.3 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect

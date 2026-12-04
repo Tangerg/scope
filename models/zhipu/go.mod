@@ -3,15 +3,15 @@ module github.com/Tangerg/scope/models/zhipu
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/models/protocol/anthropic v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/models/protocol/openai v0.66.1-0.20261203160557-7f51f96af414
+	github.com/Tangerg/scope/core v0.67.0
+	github.com/Tangerg/scope/models/protocol/anthropic v0.67.0
+	github.com/Tangerg/scope/models/protocol/openai v0.67.0
 )
 
 require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c // indirect
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414 // indirect
+	github.com/Tangerg/scope/httpguard v0.67.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.67.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.14.3 // indirect
