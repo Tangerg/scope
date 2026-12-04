@@ -51,7 +51,7 @@ func (e executionState) phase() phase {
 	case e.ToolRound == nil:
 		return phaseAwaitingModel
 	case e.ToolRound.Batch != nil:
-		return e.ToolRound.Batch.phase()
+		return phaseAwaitingCalls
 	case e.ToolRound.answered():
 		return phaseRoundComplete
 	default:
@@ -198,12 +198,7 @@ func (e executionState) validateActiveCallState(ctx context.Context, definition 
 	if err := round.validateBatchCursor(); err != nil {
 		return err
 	}
-	active := round.batchCalls()
-	kind := definition.callKind(active[0])
-	if err := round.Batch.validate(ctx, kind, active); err != nil {
-		return err
-	}
-	return round.Batch.validateBindings(ctx, definition, kind, active, round.calls()[round.nextCallIndex():], e.ModelCallCount)
+	return round.Batch.validate(ctx, definition, round.calls()[round.nextCallIndex():], e.ModelCallCount)
 }
 
 // replaceModelContext takes ownership of a prepared context and admits it as a

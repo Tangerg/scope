@@ -203,6 +203,9 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 		name   string
 		change func(*executionState)
 	}{
+		{"missing sibling from the declared launch", func(state *executionState) {
+			state.ToolRound.Batch.Invocations = state.ToolRound.Batch.Invocations[:1]
+		}},
 		{"undeclared child key", func(state *executionState) {
 			process := mustValue(firstRef.Process.Child(mustValue(run.ParseChildKey("unrelated"))))
 			state.ToolRound.Batch.Invocations[0].Child = &child.Invocation{Process: &process}
@@ -292,6 +295,12 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			}
 			state := mustValue(snapshot.Payload().Decode[executionState]())
 			calls := state.ToolRound.Batch.Invocations
+			last := calls[2]
+			calls[2] = nil
+			if _, err := definition.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("unstarted call left an available concurrency slot", err)
+			}
+			calls[2] = last
 			calls[0].Reference, calls[2].Reference = calls[2].Reference, calls[0].Reference
 			for _, call := range calls {
 				if call.Pending != nil {

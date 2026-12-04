@@ -131,14 +131,31 @@ func indexDelegates(delegates []Delegate, tools toolManifest) (map[string]int, e
 	return names, nil
 }
 
-// toolWindow sizes the Tool batch that starts at the first remaining call:
-// the longest concurrent run the ToolSet admits, or one call when Tool calls
-// never overlap. Step sizes a batch with it and Restore requires it.
-func (d *definition) toolWindow(ctx context.Context, remaining []chat.ToolCall) (int, error) {
+// callWindow is the entire batch declared by the next scheduling Step.
+// Adjacent Delegates launch together. Tools overlap only as their policies allow.
+func (d *definition) callWindow(ctx context.Context, remaining []chat.ToolCall) (int, error) {
+	if d.callKind(remaining[0]) == callDelegate {
+		for index := 1; index < len(remaining); index++ {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			if d.callKind(remaining[index]) != callDelegate {
+				return index, nil
+			}
+		}
+		return len(remaining), nil
+	}
 	if d.maxConcurrentToolCalls == 1 {
 		return 1, nil
 	}
 	return d.tools.concurrentBatchEnd(ctx, remaining)
+}
+
+func (d *definition) concurrencyLimit(kind callKind, count int) int {
+	if kind == callDelegate {
+		return count
+	}
+	return min(count, d.maxConcurrentToolCalls)
 }
 
 func (d *definition) Descriptor() run.Descriptor {

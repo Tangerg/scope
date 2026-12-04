@@ -79,10 +79,6 @@ func (t *toolCallRound) validateBatchCursor() error {
 	return nil
 }
 
-func (t *toolCallRound) beginCalls(batch *callBatch) {
-	t.Batch = batch
-}
-
 func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) {
 	results := make([]toolCallResult, 0, len(t.Batch.Invocations))
 	for _, invocation := range t.Batch.Invocations {

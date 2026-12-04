@@ -224,8 +224,6 @@ type callBatch struct {
 	Invocations []*callInvocation `json:"invocations"`
 }
 
-func (c callBatch) phase() phase { return phaseAwaitingCalls }
-
 func (c callBatch) active() int {
 	count := 0
 	for _, invocation := range c.Invocations {
@@ -236,14 +234,26 @@ func (c callBatch) active() int {
 	return count
 }
 
-// validate checks the batch's own invariants: started invocations form a prefix
-// in declaration order, and no Effect is owned by two invocations.
-func (c callBatch) validate(ctx context.Context, kind callKind, calls []chat.ToolCall) error {
-	if len(c.Invocations) == 0 || len(c.Invocations) != len(calls) {
+// A restored batch must cover the same window the scheduling Step would
+// declare. Only its started prefix owns Effects, each under one reference.
+func (c callBatch) validate(ctx context.Context, definition *definition, remaining []chat.ToolCall, sequence uint64) error {
+	count, err := definition.callWindow(ctx, remaining)
+	if err != nil {
+		return err
+	}
+	if len(c.Invocations) != count {
 		return ErrInvalidExecutionState
 	}
-	owners := make(map[run.EffectID]int, 2*len(c.Invocations))
-	started := c.started()
+	kind := definition.callKind(remaining[0])
+	limit := definition.concurrencyLimit(kind, count)
+	active, started := c.active(), c.started()
+	if active == 0 || active > limit || started < count && active < limit {
+		return ErrInvalidExecutionState
+	}
+	if slices.ContainsFunc(c.Invocations[started:], func(invocation *callInvocation) bool { return invocation != nil }) {
+		return ErrInvalidExecutionState
+	}
+	owners := make(map[run.EffectID]int, 2*started)
 	for index, invocation := range c.Invocations[:started] {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -257,11 +267,20 @@ func (c callBatch) validate(ctx context.Context, kind callKind, calls []chat.Too
 		if !claimEffect(owners, invocation.Reference, index) || !claimEffect(owners, invocation.obligation(), index) {
 			return ErrInvalidExecutionState
 		}
-	}
-	unstarted := len(c.Invocations) - started
-	if slices.ContainsFunc(c.Invocations[started:], func(invocation *callInvocation) bool { return invocation != nil }) ||
-		kind == callDelegate && unstarted > 0 || c.active() == 0 {
-		return ErrInvalidExecutionState
+		call := remaining[index]
+		if invocation.Result != nil {
+			if err := definition.validateCallResult(call.Name, *invocation.Result, ""); err != nil {
+				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
+			}
+		}
+		if kind == callDelegate {
+			if invocation.Reference.Step != c.Invocations[0].Reference.Step {
+				return ErrInvalidExecutionState
+			}
+			if err := invocation.validateDelegate(call, sequence, uint32(index)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -287,47 +306,6 @@ func claimEffect(owners map[run.EffectID]int, effect run.EffectID, owner int) bo
 	}
 	owners[effect] = owner
 	return true
-}
-
-func (c callBatch) validateBindings(ctx context.Context, definition *definition, kind callKind, calls, remaining []chat.ToolCall, sequence uint64) error {
-	for index, call := range calls {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		_, delegated := definition.delegate(call.Name)
-		if delegated != (kind == callDelegate) {
-			return ErrInvalidExecutionState
-		}
-		invocation := c.Invocations[index]
-		if invocation != nil && invocation.Result != nil {
-			if err := definition.validateCallResult(call.Name, *invocation.Result, ""); err != nil {
-				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
-			}
-		}
-		if delegated {
-			if invocation.Reference.Step != c.Invocations[0].Reference.Step {
-				return ErrInvalidExecutionState
-			}
-			if err := invocation.validateDelegate(call, sequence, uint32(index)); err != nil {
-				return err
-			}
-			continue
-		}
-		if _, found := definition.tools.entries[call.Name]; !found {
-			return ErrInvalidExecutionState
-		}
-	}
-	if kind == callDelegate {
-		return nil
-	}
-	count, err := definition.toolWindow(ctx, remaining)
-	if err != nil {
-		return err
-	}
-	if count != len(c.Invocations) || c.active() > definition.maxConcurrentToolCalls {
-		return ErrInvalidExecutionState
-	}
-	return nil
 }
 
 func (c callBatch) waits() ([]run.Wait, error) {

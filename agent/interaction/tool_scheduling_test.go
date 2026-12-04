@@ -67,6 +67,47 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 	}
 }
 
+func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
+	store := run.NewMemoryStore()
+	runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
+	delegate := compiledDelegate(t, runtime.Compiler(), "worker", func(input delegateValue) (delegateValue, error) { return input, nil })
+	echo := scriptTool{name: "echo", invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput(requestedCall(input))}, nil
+	}}
+	calls := []chat.ToolCall{
+		{ID: "first", Name: "worker", Arguments: `{"value":1}`},
+		{ID: "second", Name: "worker", Arguments: `{"value":2}`},
+		requested("echo", "ordinary"),
+		{ID: "last", Name: "worker", Arguments: `{"value":3}`},
+	}
+	modelCalls := 0
+	program := compileTest(t, runtime, Config{Delegates: []Delegate{delegate}, Tools: toolSetTest(t, echo), Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		modelCalls++
+		if modelCalls == 1 {
+			return callResponse(calls...), nil
+		}
+		return finalResponse("done"), nil
+	}))})
+	handle := startInteraction(t, runtime, program)
+	if output := awaitOutput(t, handle); output.ModelCalls != 2 {
+		t.Fatalf("model calls = %d", output.ModelCalls)
+	}
+	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(completedLog(t, store, handle.ID())))
+	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].CallCount() != uint32(len(calls)) {
+		t.Fatal("mixed round did not complete all four calls")
+	}
+	entries := rounds[0].Entries()
+	for i, entry := range entries {
+		if entry.Call != calls[i] || entry.ToolCallIndex != uint32(i) || entry.Disposition != ResultSucceeded {
+			t.Fatalf("entry %d lost its call or result: %+v", i, entry)
+		}
+	}
+	a, b, toolRef, last := entries[0].Reference, entries[1].Reference, entries[2].Reference, entries[3].Reference
+	if a.Step != b.Step || a.Index != 0 || b.Index != 1 || b.Step >= toolRef.Step || toolRef.Step >= last.Step {
+		t.Fatalf("unexpected launch groups: %v %v %v %v", a, b, toolRef, last)
+	}
+}
+
 func TestConcurrentToolCompletionRetainsTheProviderOrder(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})

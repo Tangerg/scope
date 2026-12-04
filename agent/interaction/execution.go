@@ -32,7 +32,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	case phaseAwaitingModel:
 		return e.acceptModel(ctx, turn)
 	case phaseAwaitingCalls:
-		return e.advanceCalls(turn)
+		return e.advanceCalls(ctx, turn)
 	default:
 		return run.Transition{}, ErrInvalidExecutionState
 	}
@@ -291,16 +291,13 @@ func (e *execution) finishOrRetry(
 }
 
 func (e *execution) advanceToolCallBatch(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
-	calls := e.state.ToolRound.calls()
-	call := calls[e.state.ToolRound.nextCallIndex()]
-	if _, delegated := e.definition.delegate(call.Name); delegated {
-		effects, prepareErr := e.prepareDelegateCalls(ctx, turn, calls)
-		if prepareErr != nil {
-			return run.Transition{}, prepareErr
-		}
-		return run.Yield(consumedMessages, effects)
+	round := e.state.ToolRound
+	count, err := e.definition.callWindow(ctx, round.calls()[round.nextCallIndex():])
+	if err != nil {
+		return run.Transition{}, err
 	}
-	return e.startToolCalls(ctx, turn, consumedMessages, calls)
+	round.Batch = &callBatch{Invocations: make([]*callInvocation, count)}
+	return e.scheduleCalls(ctx, turn, consumedMessages, nil)
 }
 
 func (e *execution) finishToolCallBatch(
@@ -379,60 +376,21 @@ func (e *execution) collectEffectResult(messages []run.Message, expected operati
 	return arrival, nil
 }
 
-// prepareDelegateCalls starts the run of delegated calls that begins at the
-// next call, which advanceToolCallBatch found delegated.
-func (e *execution) prepareDelegateCalls(ctx context.Context, turn run.Turn, calls []chat.ToolCall) ([]run.Effect, error) {
-	start := e.state.ToolRound.nextCallIndex()
-	batch := &callBatch{}
-	var effects []run.Effect
-	for index := start; index < uint32(len(calls)); index++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		call := calls[index]
-		delegate, ok := e.definition.delegate(call.Name)
-		if !ok {
-			break
-		}
-		spec, err := delegate.childSpec(e.state.ModelCallCount, call)
-		if err != nil {
-			return nil, fmt.Errorf("%w: admitted delegation: %w", ErrInvalidExecutionState, err)
-		}
-		id := turn.NextEffectID(effects)
-		invocation, effect, err := child.Start(id, spec)
-		if err != nil {
-			return nil, err
-		}
-		batch.Invocations = append(batch.Invocations, &callInvocation{Reference: id, Child: &invocation})
-		effects = append(effects, effect)
-	}
-	e.state.ToolRound.beginCalls(batch)
-	return effects, nil
-}
-
-func (e *execution) startToolCalls(ctx context.Context, turn run.Turn, consumed uint32, calls []chat.ToolCall) (run.Transition, error) {
-	count, err := e.definition.toolWindow(ctx, calls[e.state.ToolRound.nextCallIndex():])
-	if err != nil {
-		return run.Transition{}, err
-	}
-	e.state.ToolRound.beginCalls(&callBatch{Invocations: make([]*callInvocation, count)})
-	return e.scheduleTools(turn, consumed, nil)
-}
-
-func (e *execution) scheduleTools(turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
+func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
 	calls := e.state.ToolRound.batchCalls()
 	batch := e.state.ToolRound.Batch
 	active := batch.active()
-	for index, invocation := range batch.Invocations {
-		if invocation != nil || active >= e.definition.maxConcurrentToolCalls {
-			continue
-		}
-		effect, effectErr := toolDispatchRequest{Call: calls[index]}.effect(e.definition.tools)
-		if effectErr != nil {
-			return run.Transition{}, effectErr
+	limit := e.definition.concurrencyLimit(e.definition.callKind(calls[0]), len(calls))
+	for index := batch.started(); index < len(calls) && active < limit; index++ {
+		if err := ctx.Err(); err != nil {
+			return run.Transition{}, err
 		}
 		id := turn.NextEffectID(effects)
-		batch.Invocations[index] = &callInvocation{Reference: id, Pending: &id}
+		invocation, effect, err := e.declareCall(id, calls[index])
+		if err != nil {
+			return run.Transition{}, err
+		}
+		batch.Invocations[index] = invocation
 		effects = append(effects, effect)
 		active++
 	}
@@ -451,7 +409,26 @@ func (e *execution) scheduleTools(turn run.Turn, consumed uint32, effects []run.
 	return run.Yield(consumed, effects, waits...)
 }
 
-func (e *execution) advanceCalls(turn run.Turn) (run.Transition, error) {
+func (e *execution) declareCall(id run.EffectID, call chat.ToolCall) (*callInvocation, run.Effect, error) {
+	if delegate, ok := e.definition.delegate(call.Name); ok {
+		spec, err := delegate.childSpec(e.state.ModelCallCount, call)
+		if err != nil {
+			return nil, run.Effect{}, fmt.Errorf("%w: admitted delegation: %w", ErrInvalidExecutionState, err)
+		}
+		invocation, effect, err := child.Start(id, spec)
+		if err != nil {
+			return nil, run.Effect{}, err
+		}
+		return &callInvocation{Reference: id, Child: &invocation}, effect, nil
+	}
+	effect, err := (toolDispatchRequest{Call: call}).effect(e.definition.tools)
+	if err != nil {
+		return nil, run.Effect{}, err
+	}
+	return &callInvocation{Reference: id, Pending: &id}, effect, nil
+}
+
+func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	calls := e.state.ToolRound.batchCalls()
 	var effects []run.Effect
 	var steer steerBatch
@@ -483,19 +460,7 @@ func (e *execution) advanceCalls(turn run.Turn) (run.Transition, error) {
 		}
 	}
 	e.state.addSteer(steer)
-	consumed := uint32(len(turn.Messages))
-	if e.definition.callKind(calls[0]) == callTool {
-		return e.scheduleTools(turn, consumed, effects)
-	}
-	if e.state.ToolRound.Batch.active() != 0 {
-		return run.Yield(consumed, nil)
-	}
-	names, err := e.state.ToolRound.finishCalls(e.state.AdvertisedToolNames)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	e.state.AdvertisedToolNames = names
-	return run.Continue(consumed)
+	return e.scheduleCalls(ctx, turn, uint32(len(turn.Messages)), effects)
 }
 
 func (e *execution) acceptCall(turn run.Turn, message run.Message, call chat.ToolCall, invocation *callInvocation, effects *[]run.Effect) (bool, *run.Failure, error) {
