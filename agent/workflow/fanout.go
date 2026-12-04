@@ -8,17 +8,28 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// fanoutInput is an execution-local view of the current stage input. It cannot
-// advance progress, and is discarded when the owning stage finishes.
-type fanoutInput interface {
-	count() uint32
-	windowInputs(ctx context.Context, start, windowSize uint32) ([]run.Payload, error)
+// fanoutInput reads members from the immutable stage input. Its map offsets
+// are local to this execution and never enter a checkpoint.
+type fanoutInput struct {
+	count uint32
+	item  func(uint32) (run.Payload, error)
 }
 
-// fanoutWindowLen is how many of count members the window at start covers:
-// windows tile the members in windowSize steps, and only the last is short.
-func fanoutWindowLen(start, count, windowSize uint32) uint32 {
-	return min(windowSize, count-start)
+func (f *fanoutInput) windowLen(start int, limit uint32) (int, error) {
+	if uint64(start) > uint64(f.count) || (uint32(start) != f.count && uint32(start)%limit != 0) {
+		return 0, fmt.Errorf("%w: fan-out window at %d does not tile %d members", ErrInvalidExecutionState, start, f.count)
+	}
+	return int(min(limit, f.count-uint32(start))), nil
+}
+
+func (f *fanoutInput) itemAt(ctx context.Context, index uint32) (run.Payload, error) {
+	if err := ctx.Err(); err != nil {
+		return run.Payload{}, err
+	}
+	if index >= f.count {
+		return run.Payload{}, ErrInvalidExecutionState
+	}
+	return f.item(index)
 }
 
 type fanoutStage struct {

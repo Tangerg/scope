@@ -77,7 +77,7 @@ func TestFanoutRestoreAdmitsSuccessAndFailureVariants(t *testing.T) {
 	}
 }
 
-func TestFanoutRecoveryRejectsInvalidOutputsBeforeActivation(t *testing.T) {
+func TestFanoutRecoveryRejectsInvalidProgressBeforeActivation(t *testing.T) {
 	for _, kind := range []StageKind{StageKindMap, StageKindFork} {
 		t.Run(string(kind), func(t *testing.T) {
 			stage, input := fanoutRestoreFixture(t, kind)
@@ -87,9 +87,13 @@ func TestFanoutRecoveryRejectsInvalidOutputsBeforeActivation(t *testing.T) {
 				name  string
 				state executionState
 			}{
+				{"already drained", executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{
+					{Termination: new(fanoutTermination(t, `{"output":1}`))},
+					{Termination: new(fanoutTermination(t, `{"output":2}`))},
+				}}}},
 				{"active", executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{
 					{Termination: new(fanoutTermination(t, `{"output":"wrong schema"}`))},
-					{Termination: new(fanoutTermination(t, `{"output":2}`))},
+					{Request: new(testTurn(2).EffectID(1))},
 				}}}},
 				{"archived", executionState{CurrentValue: input, Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, "wrong schema"), mustPayload(t, 2)},
 					Window: []child.Invocation{{Request: new(testTurn(2).EffectID(0))}}}}},
@@ -100,7 +104,7 @@ func TestFanoutRecoveryRejectsInvalidOutputsBeforeActivation(t *testing.T) {
 						t.Fatal(err)
 					}
 					if _, restoreErr := definition.Restore(t.Context(), snapshot); !errors.Is(restoreErr, ErrInvalidExecutionState) {
-						t.Fatalf("invalid fan-out output admitted: %v", restoreErr)
+						t.Fatalf("invalid fan-out progress admitted: %v", restoreErr)
 					}
 					root := testTurn(2).Process
 					started := run.Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Now()}

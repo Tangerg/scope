@@ -24,38 +24,41 @@ func TestMapInputWindowsDecodeOnlyTheirItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	input, err := source.prepareInput(t.Context(), payload)
-	if err != nil || input.count() != 4 || len(decoded) != 0 {
+	if err != nil || input.count != 4 || len(decoded) != 0 {
 		t.Fatalf("input validation decoded items: decoded=%v error=%v", decoded, err)
 	}
 	for _, sample := range []struct {
-		start uint32
-		size  uint32
-		want  []string
+		index uint32
+		want  string
 	}{
-		{1, 2, []string{`"逗号,\""`, `true`}},
-		{3, 2, []string{`null`}},
-		{0, 1, []string{`{"value":[1,2]}`}},
-		{4, 1, nil},
+		{1, `"逗号,\""`},
+		{2, `true`},
+		{3, `null`},
+		{0, `{"value":[1,2]}`},
 	} {
 		decoded = nil
-		values, err := input.windowInputs(t.Context(), sample.start, sample.size)
-		if err != nil || len(values) != len(sample.want) || !slices.Equal(decoded, sample.want) {
-			t.Fatalf("window at %d: decoded=%v error=%v", sample.start, decoded, err)
-		}
-		for index, value := range values {
-			expected, err := run.ParsePayload([]byte(sample.want[index]))
-			if err != nil || !value.Equal(expected) {
-				t.Fatalf("window changed item %d: %v", sample.start+uint32(index), err)
-			}
+		value, err := input.itemAt(t.Context(), sample.index)
+		if err != nil || !slices.Equal(decoded, []string{sample.want}) || string(value.JSON()) != sample.want {
+			t.Fatalf("item %d: decoded=%v value=%s error=%v", sample.index, decoded, value.JSON(), err)
 		}
 	}
-	if _, err := input.windowInputs(t.Context(), 5, 1); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatalf("window beyond input was accepted: %v", err)
+	for start, want := range map[int]int{0: 3, 3: 1, 4: 0, 1: -1, 5: -1} {
+		width, err := input.windowLen(start, 3)
+		if want == -1 {
+			if !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatalf("invalid window %d accepted: %v", start, err)
+			}
+		} else if err != nil || width != want {
+			t.Fatalf("window %d: width=%d want=%d error=%v", start, width, want, err)
+		}
+	}
+	if _, err := input.itemAt(t.Context(), input.count); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatalf("out-of-bounds item accepted: %v", err)
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := input.windowInputs(canceled, 0, 1); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled window decoded an item: %v", err)
+	if _, err := input.itemAt(canceled, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled read decoded an item: %v", err)
 	}
 }
 
@@ -126,12 +129,16 @@ func BenchmarkMapAllWindows(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				input, err := source.prepareInput(b.Context(), raw)
-				if err != nil || input.count() != count {
+				if err != nil || input.count != count {
 					b.Fatalf("invalid input: %v", err)
 				}
 				for start := uint32(0); start < count; start++ {
-					values, err := input.windowInputs(b.Context(), start, 1)
-					if err != nil || len(values) != 1 {
+					width, err := input.windowLen(int(start), 1)
+					if err != nil || width != 1 {
+						b.Fatalf("invalid width: %v", err)
+					}
+					value, err := input.itemAt(b.Context(), start)
+					if err != nil || !value.Valid() {
 						b.Fatalf("invalid window: %v", err)
 					}
 				}

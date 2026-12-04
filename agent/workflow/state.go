@@ -34,6 +34,7 @@ type singleChild struct {
 type fanoutProgress struct {
 	Window    []child.Invocation `json:"window"`
 	Completed []run.Payload      `json:"completed,omitempty"`
+	source    *fanoutInput
 }
 
 func (e executionState) validate(ctx context.Context, definition *definition) error {
@@ -56,7 +57,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		return fmt.Errorf("%w: current value does not satisfy current Stage: %w", ErrInvalidExecutionState, err)
 	}
 	if e.Fanout != nil {
-		return e.validateFanout(ctx, stage)
+		return e.restoreFanout(ctx, stage)
 	}
 	return nil
 }
@@ -89,21 +90,33 @@ func singleChildKey(stage Stage, caseID string, iteration uint64) (run.ChildKey,
 	return workflowChildKey(singleBindingIdentityKind, stage.id, caseID, strconv.FormatUint(iteration, 10))
 }
 
-func (e executionState) validateFanout(ctx context.Context, stage Stage) error {
-	if err := e.validateFanoutBoundary(ctx, stage); err != nil {
-		return err
+func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
+	if stage.kind != StageKindFork && stage.kind != StageKindMap {
+		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
 	}
-	windowStart := e.fanoutWindowStart()
+	source, err := stage.prepareFanoutInput(ctx, e.CurrentValue)
+	if err != nil {
+		return fmt.Errorf("%w: fan-out input: %w", ErrInvalidExecutionState, err)
+	}
+	start := len(e.Fanout.Completed)
+	width, err := source.windowLen(start, stage.fanout.windowSize)
+	if err != nil || width == 0 || width != len(e.Fanout.Window) {
+		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
+	}
 	if _, err := child.Batch(e.Fanout.Window).Parent(func(position int) (run.ChildKey, error) {
-		_, key, err := stage.fanoutChild(windowStart + uint32(position))
+		_, key, err := stage.fanoutChild(uint32(start + position))
 		return key, err
 	}); err != nil {
 		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
 	}
 	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
+	waiting := false
 	for index, invocation := range e.Fanout.Window {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if !invocation.Done() {
+			waiting = true
 		}
 		if invocation.Termination == nil {
 			continue
@@ -114,6 +127,9 @@ func (e executionState) validateFanout(ctx context.Context, stage Stage) error {
 			}
 		}
 	}
+	if !waiting {
+		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
+	}
 	for index, output := range e.Fanout.Completed {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -122,35 +138,8 @@ func (e executionState) validateFanout(ctx context.Context, stage Stage) error {
 			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, err)
 		}
 	}
+	e.Fanout.source = source
 	return ctx.Err()
-}
-
-// fanoutWindowStart is the source index of the window's first member: every
-// earlier member has completed.
-func (e executionState) fanoutWindowStart() uint32 {
-	if e.Fanout == nil {
-		return 0
-	}
-	return uint32(len(e.Fanout.Completed))
-}
-
-func (e executionState) validateFanoutBoundary(ctx context.Context, stage Stage) error {
-	if stage.kind != StageKindFork && stage.kind != StageKindMap {
-		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
-	}
-	input, err := stage.prepareFanoutInput(ctx, e.CurrentValue)
-	if err != nil {
-		return fmt.Errorf("%w: fan-out count: %w", ErrInvalidExecutionState, err)
-	}
-	count := input.count()
-	if uint64(len(e.Fanout.Completed)) >= uint64(count) {
-		return fmt.Errorf("%w: completed fan-out outputs leave no active window", ErrInvalidExecutionState)
-	}
-	start, windowSize := e.fanoutWindowStart(), stage.fanout.windowSize
-	if start%windowSize != 0 || uint64(len(e.Fanout.Window)) != uint64(fanoutWindowLen(start, count, windowSize)) {
-		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
-	}
-	return nil
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {

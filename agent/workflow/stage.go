@@ -176,14 +176,14 @@ func (s Stage) caseBinding(id string) (run.ChildBinding, bool) {
 	return run.ChildBinding{}, false
 }
 
-func (s Stage) prepareFanoutInput(ctx context.Context, input run.Payload) (fanoutInput, error) {
+func (s Stage) prepareFanoutInput(ctx context.Context, input run.Payload) (*fanoutInput, error) {
 	if s.kind == StageKindMap {
 		return s.fanout.mapping.prepareInput(ctx, input)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return forkInputValue{payload: input, branchCount: uint32(len(s.children))}, nil
+	return &fanoutInput{count: uint32(len(s.children)), item: func(uint32) (run.Payload, error) { return input, nil }}, nil
 }
 
 // A Map names each invocation by input position; a Fork uses the declared branch ID.

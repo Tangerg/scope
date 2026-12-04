@@ -36,33 +36,6 @@ type ForkConfig[I, B, O any] struct {
 	Reduce ForkReducer[I, B, O]
 }
 
-type forkInputValue struct {
-	payload     run.Payload
-	branchCount uint32
-}
-
-func (f forkInputValue) count() uint32 { return f.branchCount }
-
-func (f forkInputValue) windowInputs(ctx context.Context, start, windowSize uint32) ([]run.Payload, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if start > f.branchCount {
-		return nil, ErrInvalidExecutionState
-	}
-	var inputs []run.Payload
-	if size := fanoutWindowLen(start, f.branchCount, windowSize); size > 0 {
-		inputs = make([]run.Payload, size)
-	}
-	for index := range inputs {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		inputs[index] = f.payload
-	}
-	return inputs, nil
-}
-
 // Fork constructs one windowed managed fan-out Stage. Branch inputs and
 // outputs are homogeneous; heterogeneous work can be wrapped by child
 // Workflows that expose a shared contract.

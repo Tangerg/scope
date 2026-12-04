@@ -36,51 +36,20 @@ type mapSource struct {
 	decodeItem func(jsontext.Value) (run.Payload, error)
 }
 
-func (m mapSource) prepareInput(ctx context.Context, input run.Payload) (fanoutInput, error) {
+func (m mapSource) prepareInput(ctx context.Context, input run.Payload) (*fanoutInput, error) {
 	raw := input.JSON()
 	spans, err := m.codec.index(ctx, raw)
 	if err != nil {
 		return nil, errors.Join(ErrInvalidExecutionState, err)
 	}
-	return mapInputIndex{raw: raw, spans: spans, decodeItem: m.decodeItem, stageID: m.codec.id}, nil
-}
-
-// The immutable stage input owns item bytes. Offsets are a disposable index;
-// only the requested window is decoded into typed child inputs.
-type mapInputIndex struct {
-	raw        json.RawMessage
-	spans      []mapItemSpan
-	decodeItem func(jsontext.Value) (run.Payload, error)
-	stageID    string
-}
-
-func (m mapInputIndex) count() uint32 { return uint32(len(m.spans)) }
-
-func (m mapInputIndex) windowInputs(ctx context.Context, start, windowSize uint32) ([]run.Payload, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	count := m.count()
-	if start > count {
-		return nil, fmt.Errorf("%w: window start %d exceeds item count %d", ErrInvalidExecutionState, start, count)
-	}
-	end := start + fanoutWindowLen(start, count, windowSize)
-	var inputs []run.Payload
-	if end > start {
-		inputs = make([]run.Payload, 0, end-start)
-	}
-	for index := start; index < end; index++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		span := m.spans[index]
-		input, err := m.decodeItem(jsontext.Value(m.raw[span.start:span.end]))
+	return &fanoutInput{count: uint32(len(spans)), item: func(index uint32) (run.Payload, error) {
+		span := spans[index]
+		value, err := m.decodeItem(jsontext.Value(raw[span.start:span.end]))
 		if err != nil {
-			return nil, fmt.Errorf("%w: Map %q item %d: %w", ErrInvalidExecutionState, m.stageID, index, err)
+			return run.Payload{}, fmt.Errorf("%w: Map %q item %d: %w", ErrInvalidExecutionState, m.codec.id, index, err)
 		}
-		inputs = append(inputs, input)
-	}
-	return inputs, nil
+		return value, nil
+	}}, nil
 }
 
 type mapItemSpan struct{ start, end int }

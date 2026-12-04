@@ -17,9 +17,8 @@ const (
 )
 
 type execution struct {
-	definition  *definition
-	state       executionState
-	fanoutInput fanoutInput
+	definition *definition
+	state      executionState
 }
 
 func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -144,7 +143,6 @@ func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 }
 
 func (e *execution) finishStage(consumedMessages uint32, output run.Payload) (run.Transition, error) {
-	e.fanoutInput = nil
 	if uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)) {
 		return run.Complete(consumedMessages, output)
 	}
@@ -182,8 +180,8 @@ func (e *execution) finishLoopIteration(
 
 func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
 	stage := e.stage()
-	start := e.state.fanoutWindowStart()
-	if e.fanoutInput == nil {
+	progress := e.state.Fanout
+	if progress == nil {
 		input, err := stage.prepareFanoutInput(ctx, e.state.CurrentValue)
 		if err != nil {
 			if _, exceeded := errors.AsType[mapMaxItemsExceededError](err); exceeded {
@@ -192,36 +190,33 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 			}
 			return run.Transition{}, err
 		}
-		e.fanoutInput = input
+		progress = &fanoutProgress{source: input}
 	}
-	inputs, err := e.fanoutInput.windowInputs(ctx, start, stage.fanout.windowSize)
+	start := len(progress.Completed)
+	width, err := progress.source.windowLen(start, stage.fanout.windowSize)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	var completed []run.Payload
-	if e.state.Fanout != nil {
-		completed = e.state.Fanout.Completed
-	}
-	count := e.fanoutInput.count()
-	if start == count {
-		value, err := stage.fanout.complete(ctx, e.state.CurrentValue, completed)
+	if width == 0 {
+		value, err := stage.fanout.complete(ctx, e.state.CurrentValue, progress.Completed)
 		if err != nil {
 			return run.Transition{}, err
 		}
 		return e.finishStage(consumedMessages, value)
 	}
-	end := start + uint32(len(inputs))
-	window := make([]child.Invocation, end-start)
-	effects := make([]run.Effect, 0, end-start)
-	for index := start; index < end; index++ {
-		if err := ctx.Err(); err != nil {
+	window := make([]child.Invocation, width)
+	effects := make([]run.Effect, 0, width)
+	for position := range window {
+		index := uint32(start + position)
+		input, err := progress.source.itemAt(ctx, index)
+		if err != nil {
 			return run.Transition{}, err
 		}
 		member, key, err := stage.fanoutChild(index)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		spec, err := member.binding.Spec(key, inputs[index-start])
+		spec, err := member.binding.Spec(key, input)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -229,10 +224,11 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		if err != nil {
 			return run.Transition{}, err
 		}
-		window[index-start] = invocation
+		window[position] = invocation
 		effects = append(effects, effect)
 	}
-	e.state.Fanout = &fanoutProgress{Window: window, Completed: completed}
+	progress.Window = window
+	e.state.Fanout = progress
 	return run.Yield(consumedMessages, effects)
 }
 
@@ -264,23 +260,20 @@ func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Trans
 			return run.Yield(consumed, nil)
 		}
 	}
-	outputs := make([]run.Payload, len(window))
+	start := uint32(len(e.state.Fanout.Completed))
 	for index, invocation := range window {
 		if invocation.Rejection != nil {
 			return run.Fail(consumed, *invocation.Rejection)
 		}
-		failure, output, err := e.stage().fanoutOutcome(e.state.fanoutWindowStart()+uint32(index), *invocation.Termination)
+		failure, output, err := e.stage().fanoutOutcome(start+uint32(index), *invocation.Termination)
 		if err != nil {
 			return run.Transition{}, err
 		}
 		if failure != nil {
 			return run.Fail(consumed, *failure)
 		}
-		outputs[index] = output
+		e.state.Fanout.Completed = append(e.state.Fanout.Completed, output)
 	}
-	// The finished window leaves only its outputs until the next one starts in
-	// this same Step, so no snapshot sees the state between them.
-	e.state.Fanout = &fanoutProgress{Completed: append(e.state.Fanout.Completed, outputs...)}
 	return e.startFanoutWindow(ctx, turn, consumed)
 }
 
