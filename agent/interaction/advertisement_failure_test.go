@@ -70,7 +70,7 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 // advertisements are admitted when the settlement arrives, not when the round
 // later closes.
 func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
-	manifest := toolManifest{entries: map[string]toolManifestEntry{"write": {}, "hidden": {deferred: true}}}
+	manifest := toolManifest{entries: map[string]toolManifestEntry{"write": {advertises: true}, "hidden": {deferred: true}}}
 	call := chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}
 	for _, row := range []struct {
 		name       string
@@ -95,6 +95,91 @@ func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 			}
 			if !errors.Is(err, ErrInvalidProtocol) || invocation.Result != nil {
 				t.Fatalf("admitted %v: err=%v", row.advertised, err)
+			}
+		})
+	}
+}
+
+func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
+	store := run.NewMemoryStore()
+	runtime := conformancetest.Runtime(t, run.Config{Store: store})
+	ordinary := struct{ tool.Tool }{scriptTool{name: "ordinary", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{}, errors.New("receipt lost")
+	}}}
+	tools := mustValue(NewToolSet(ToolSetConfig{Tools: []tool.Tool{ordinary}, DeferredTools: []tool.Tool{scriptTool{name: "hidden"}}}))
+	modelCalls := 0
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		modelCalls++
+		if modelCalls == 1 {
+			return callResponse(requested("ordinary", "call")), nil
+		}
+		for _, definition := range request.Tools {
+			if definition.Name == "hidden" {
+				t.Error("ordinary tool changed model visibility")
+			}
+		}
+		return finalResponse("done"), nil
+	})
+	program := compileTest(t, runtime, Config{Model: CallModel(model), Tools: tools})
+	handle := startInteraction(t, runtime, program)
+	var request run.EffectRequest
+	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+		view := mustValue(log.Inspect())
+		process, _ := view.Process(handle.ID())
+		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+			return false
+		}
+		request = process.PendingEffects[0].Request
+		return true
+	})
+	result := tool.Result{Output: tool.NewTextOutput("recovered")}
+	if settlement, err := SettleToolResult(program, request, result, ResultSucceeded, []string{"hidden"}); settlement.Valid() || !errors.Is(err, ErrInvalidProtocol) {
+		t.Error("reconciliation accepted an advertisement from an ordinary tool")
+	}
+	forged := mustValue(toolDispatchResult{Completion: &toolCallResult{
+		Disposition: ResultSucceeded, Output: result.Output, AdvertisedToolNames: []string{"hidden"},
+	}}.settlement())
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); err != nil {
+		t.Fatal(err)
+	}
+	terminal := mustValue(handle.Await(t.Context())).Termination()
+	if _, failed := terminal.Failure(); !failed || modelCalls != 1 {
+		t.Errorf("forged settlement reached another model call: status=%s calls=%d", terminal.Status(), modelCalls)
+	}
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	projector := mustValue(NewHistoryProjection(program))
+	if _, err := projector.SettledResults(log); !errors.Is(err, ErrInvalidProtocol) {
+		t.Errorf("history admitted the forged settlement: %v", err)
+	}
+}
+
+func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
+	plain := struct{ tool.Tool }{scriptTool{name: "ordinary"}}
+	advertiser := scriptTool{name: "discovery"}
+	for _, test := range []struct {
+		name    string
+		visible tool.Tool
+		count   uint64
+		admit   bool
+	}{
+		{"before any call", advertiser, 0, false},
+		{"only a deferred tool can advertise", plain, 2, false},
+		{"visible advertiser after a round", advertiser, 2, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tools := mustValue(NewToolSet(ToolSetConfig{Tools: []tool.Tool{test.visible}, DeferredTools: []tool.Tool{scriptTool{name: "hidden"}}}))
+			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
+			state := executionState{WorkingContext: testInput(), ModelCallCount: test.count}
+			if test.count > 0 {
+				state.PendingEffect = testTurn(5).EffectID(0)
+			}
+			if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); err != nil {
+				t.Fatalf("base checkpoint: %v", err)
+			}
+			state.AdvertisedToolNames = []string{"hidden"}
+			_, err := def.Restore(t.Context(), mustValue(state.snapshot()))
+			if (err == nil) != test.admit || err != nil && !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatalf("restore: %v", err)
 			}
 		})
 	}

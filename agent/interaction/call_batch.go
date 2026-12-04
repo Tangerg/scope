@@ -132,7 +132,7 @@ func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run
 	if callErr := outcome.Completion.validateCall(call); callErr != nil {
 		return true, nil, callErr
 	}
-	if advertisementErr := tools.validateAdvertisements(outcome.Completion.AdvertisedToolNames); advertisementErr != nil {
+	if advertisementErr := tools.validateDeclaration(call.Name, outcome.Completion.AdvertisedToolNames, outcome.AdvertisementFailure); advertisementErr != nil {
 		return true, nil, fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, advertisementErr)
 	}
 	c.Result = outcome.Completion
@@ -302,8 +302,13 @@ func (c callBatch) validateBindings(ctx context.Context, definition *definition,
 		if delegated != (kind == callDelegate) {
 			return ErrInvalidExecutionState
 		}
+		invocation := c.Invocations[index]
+		if invocation != nil && invocation.Result != nil {
+			if err := definition.tools.validateDeclaration(call.Name, invocation.Result.AdvertisedToolNames, ""); err != nil {
+				return fmt.Errorf("%w: call advertisements: %w", ErrInvalidExecutionState, err)
+			}
+		}
 		if delegated {
-			invocation := c.Invocations[index]
 			if invocation.Reference.Step != c.Invocations[0].Reference.Step {
 				return ErrInvalidExecutionState
 			}
@@ -325,13 +330,6 @@ func (c callBatch) validateBindings(ctx context.Context, definition *definition,
 	}
 	if count != len(c.Invocations) || c.active() > definition.maxConcurrentToolCalls {
 		return ErrInvalidExecutionState
-	}
-	for _, invocation := range c.Invocations {
-		if invocation != nil && invocation.Result != nil {
-			if err := definition.tools.validateAdvertisements(invocation.Result.AdvertisedToolNames); err != nil {
-				return fmt.Errorf("%w: call advertisements: %w", ErrInvalidExecutionState, err)
-			}
-		}
 	}
 	return nil
 }

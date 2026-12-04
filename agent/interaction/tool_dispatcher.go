@@ -100,7 +100,7 @@ func (t *toolDispatcher) bindTool(executable tool.Tool, deferred bool) error {
 		return err
 	}
 	t.tools[publicName] = executableTool{binding: binding, advertiser: advertiser}
-	entry.direct, entry.concurrent = direct, concurrent
+	entry.direct, entry.concurrent, entry.advertises = direct, concurrent, advertiser != nil
 	t.manifest.entries[publicName] = entry
 	if !deferred {
 		t.manifest.initialNames = append(t.manifest.initialNames, publicName)
@@ -122,42 +122,30 @@ func (t *toolDispatcher) callTool(ctx context.Context, prepared preparedToolCall
 	if err != nil || outcome.Completion == nil || outcome.Completion.Disposition != ResultSucceeded {
 		return outcome, err
 	}
-	names, err := t.advertisedNames(prepared.call.Name, prepared.invocation, result)
-	if err != nil {
+	if err := t.advertise(prepared, result, &outcome); err != nil {
 		outcome.AdvertisementFailure = run.NormalizeDiagnostic(err.Error())
-		return outcome, nil
 	}
-	outcome.Completion.AdvertisedToolNames = names
 	return outcome, nil
 }
 
-// advertisedNames collects the deferred Tool names a successful call reveals.
-// Because it runs only after a successful result, a rejected, failed, or
-// input-pending call can never commit a declaration. The returned names must be
-// bound deferred Tools; a declaration of anything else is a Tool defect.
-func (t *toolDispatcher) advertisedNames(name string, invocation tool.Invocation, output tool.Result) (names []string, err error) {
-	advertiser := t.tools[name].advertiser
+func (t *toolDispatcher) advertise(prepared preparedToolCall, result tool.Result, outcome *toolDispatchResult) (err error) {
+	advertiser := t.tools[prepared.call.Name].advertiser
 	if advertiser == nil {
-		return nil, nil
+		return nil
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			names = nil
 			err = &run.CallbackPanicError{Operation: "AdvertisingTool.AdvertiseDeferred", Value: recovered}
 		}
 	}()
-	declared, err := advertiser.AdvertiseDeferred(invocation, output)
+	declared, err := advertiser.AdvertiseDeferred(prepared.invocation, result)
+	if err == nil {
+		err = t.manifest.declareAdvertisements(prepared.call.Name, outcome, declared)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidToolAdvertisement, err)
+		return fmt.Errorf("%w: %w", ErrInvalidToolAdvertisement, err)
 	}
-	if len(declared) == 0 {
-		return nil, nil
-	}
-	canonical, err := t.manifest.advertisedAliases(declared)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidToolAdvertisement, err)
-	}
-	return canonical, nil
+	return nil
 }
 
 // prepareToolCall admits call for its bound Tool. A rejection is the

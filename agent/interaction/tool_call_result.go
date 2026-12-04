@@ -48,22 +48,32 @@ func settleToolCall(outcome tool.Result, cause error) (toolDispatchResult, error
 		if err := outcome.Validate(); err != nil {
 			return toolDispatchResult{}, fmt.Errorf("tool returned invalid output: %w", err)
 		}
-		if outcome.InputRequest != nil {
-			return toolDispatchResult{InputRequest: new(*outcome.InputRequest)}, nil
-		}
-		// An AdvertisingTool still receives the Tool's own result after this, so
-		// the settlement must not share its output.
-		return toolDispatchResult{Completion: new(succeededCallResult(outcome.Output.Clone()))}, nil
+		return definiteToolResult(outcome, ResultSucceeded)
 	}
 	failure, definite := tool.ClassifyFailure(cause)
 	if !definite {
 		return toolDispatchResult{}, cause
 	}
-	result := failedCallResult(failure.Output())
+	disposition := ResultFailed
 	if failure.Kind() == tool.FailureKindRejected {
-		result.Disposition = ResultRejected
+		disposition = ResultRejected
 	}
-	return toolDispatchResult{Completion: &result}, nil
+	return definiteToolResult(tool.Result{Output: failure.Output()}, disposition)
+}
+
+// The bound Tool or investigator admitted the output contract. Freeze the
+// receipt before an advertising callback can touch the original result.
+func definiteToolResult(result tool.Result, disposition ResultDisposition) (toolDispatchResult, error) {
+	if !disposition.Valid() {
+		return toolDispatchResult{}, fmt.Errorf("%w: invalid Tool disposition", ErrInvalidProtocol)
+	}
+	if result.InputRequest != nil {
+		if disposition != ResultSucceeded {
+			return toolDispatchResult{}, fmt.Errorf("%w: unsuccessful Tool requested input", ErrInvalidProtocol)
+		}
+		return toolDispatchResult{InputRequest: new(*result.InputRequest)}, nil
+	}
+	return toolDispatchResult{Completion: &toolCallResult{Disposition: disposition, Output: result.Output.Clone()}}, nil
 }
 
 // toolResult renders the result the model sees for call.

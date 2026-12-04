@@ -307,7 +307,11 @@ func (h *historyProjector) settledToolCall(settled run.EffectSettled, call *proj
 		call.input = &inputWait{Effect: settled.ID, Request: *request}
 		return nil
 	}
-	return call.round.result(call.index, *envelope.ToolResult.Completion)
+	result := envelope.ToolResult
+	if err := h.definition.tools.validateDeclaration(call.toolCall().Name, result.Completion.AdvertisedToolNames, result.AdvertisementFailure); err != nil {
+		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
+	}
+	return call.round.result(call.index, *result.Completion)
 }
 
 func (h *historyProjector) exited(exited run.Exited) error {

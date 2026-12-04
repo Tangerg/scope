@@ -90,7 +90,10 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
 		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
 	}
-	if err := definition.tools.validateAdvertisements(e.AdvertisedToolNames); err != nil {
+	if e.ModelCallCount == 0 && len(e.AdvertisedToolNames) != 0 {
+		return fmt.Errorf("%w: deferred Tools are visible before the first model call", ErrInvalidExecutionState)
+	}
+	if err := definition.tools.validateVisibility(e.AdvertisedToolNames); err != nil {
 		return fmt.Errorf("%w: advertised Tools: %w", ErrInvalidExecutionState, err)
 	}
 	// The phase is derived from the round, so the round is admitted first.

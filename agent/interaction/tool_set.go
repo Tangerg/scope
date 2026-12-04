@@ -78,7 +78,7 @@ func (t ToolSet) configuration() toolConfiguration {
 		configuration.Entries = append(configuration.Entries, toolConfigurationEntry{
 			Name: name, Contract: entry.contract.Definition(), Deferred: entry.deferred,
 			Direct: entry.direct, Concurrent: entry.concurrent != nil,
-			Advertises: t.dispatcher.tools[name].advertiser != nil,
+			Advertises: entry.advertises,
 		})
 	}
 	slices.SortFunc(configuration.Entries, func(a, b toolConfigurationEntry) int { return strings.Compare(a.Name, b.Name) })
@@ -151,32 +151,58 @@ func mergeAdvertisements(current, additions []string) []string {
 	return slices.Compact(merged)
 }
 
-// advertisedAliases reads the Tool identities an AdvertisingTool declares as
-// the canonical set of model aliases bound to deferred Tools. Live dispatch and
-// recovery both read declarations here, so a Host settles an advertisement in
-// the identities the Tool itself returns.
-func (t toolManifest) advertisedAliases(identities []string) ([]string, error) {
+// declareAdvertisements freezes names reported by the live Tool or its
+// investigated receipt onto the successful call that disclosed them.
+func (t toolManifest) declareAdvertisements(source string, outcome *toolDispatchResult, identities []string) error {
+	if len(identities) == 0 {
+		return nil
+	}
+	if outcome.Completion == nil || outcome.Completion.Disposition != ResultSucceeded {
+		return fmt.Errorf("only a successful Tool call can advertise")
+	}
 	aliases := make([]string, len(identities))
 	for index, identity := range identities {
 		alias := chat.SanitizeToolName(identity)
 		entry, exists := t.entries[alias]
 		if !exists || entry.contract.Name() != identity {
-			return nil, fmt.Errorf("unbound tool identity %q", identity)
+			return fmt.Errorf("unbound tool identity %q", identity)
 		}
 		aliases[index] = alias
 	}
-	return t.normalizeAdvertisements(aliases)
+	slices.Sort(aliases)
+	aliases = slices.Compact(aliases)
+	if err := t.validateDeclaration(source, aliases, ""); err != nil {
+		return err
+	}
+	outcome.Completion.AdvertisedToolNames = aliases
+	return nil
 }
 
-// Live declarations describe a set; persisted state must already be canonical.
-func (t toolManifest) normalizeAdvertisements(names []string) ([]string, error) {
-	canonical := slices.Clone(names)
-	slices.Sort(canonical)
-	canonical = slices.Compact(canonical)
-	if err := t.validateAdvertisements(canonical); err != nil {
-		return nil, err
+// Both a disclosure and a diagnostic about a failed disclosure require an
+// advertising source. Deferred membership alone only identifies the target.
+func (t toolManifest) validateDeclaration(source string, names []string, failure string) error {
+	if len(names) == 0 && failure == "" {
+		return nil
 	}
-	return canonical, nil
+	if !t.entries[source].advertises {
+		return fmt.Errorf("tool %q cannot advertise deferred Tools", source)
+	}
+	return t.validateAdvertisements(names)
+}
+
+// A compact checkpoint retains the visible set after finished rounds have
+// discarded individual disclosures. At least one initially visible Tool must
+// be able to produce the first disclosure.
+func (t toolManifest) validateVisibility(names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	for _, name := range t.initialNames {
+		if t.entries[name].advertises {
+			return t.validateAdvertisements(names)
+		}
+	}
+	return fmt.Errorf("deferred Tools are visible without an initially visible advertising Tool")
 }
 
 func (t toolManifest) validateAdvertisements(names []string) error {
@@ -224,8 +250,9 @@ func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []chat.ToolC
 }
 
 type toolManifestEntry struct {
-	contract tool.Contract
-	deferred bool
+	contract   tool.Contract
+	deferred   bool
+	advertises bool
 	// direct marks a Tool whose successful result completes the Interaction
 	// without another model call.
 	direct     bool

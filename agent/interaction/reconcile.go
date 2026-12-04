@@ -53,8 +53,8 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 	return definition.settlePreparedContext(envelope.Preparation, messages)
 }
 
-// SettleToolResult takes advertised as the Tool identities its
-// AdvertisingTool returned for this result, exactly as live dispatch reads them.
+// SettleToolResult admits investigated output for the exact Tool in request.
+// Only a successful AdvertisingTool can report its observed deferred Tool identities.
 func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition, advertised []string) (run.Settlement, error) {
 	definition, err := recoveryDefinition(program, request)
 	if err != nil {
@@ -64,9 +64,6 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 		return run.Settlement{}, fmt.Errorf("%w: Tool recovery requires its interaction Program request", ErrInvalidProtocol)
 	}
 	manifest := definition.tools
-	if !disposition.Valid() {
-		return run.Settlement{}, fmt.Errorf("%w: Tool recovery disposition is invalid", ErrInvalidProtocol)
-	}
 	invocation, err := ToolInvocationFromRequest(request)
 	if err != nil {
 		return run.Settlement{}, err
@@ -87,19 +84,12 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	if err != nil {
 		return run.Settlement{}, fmt.Errorf("%w: Tool recovery result: %w", ErrInvalidProtocol, err)
 	}
-	if result.InputRequest != nil {
-		if disposition != ResultSucceeded || len(advertised) != 0 {
-			return run.Settlement{}, fmt.Errorf("%w: an input request cannot fail or advertise Tools", ErrInvalidProtocol)
-		}
-		return (toolDispatchResult{InputRequest: result.InputRequest}).settlement()
-	}
-	canonical, err := manifest.advertisedAliases(advertised)
+	outcome, err := definiteToolResult(result, disposition)
 	if err != nil {
+		return run.Settlement{}, err
+	}
+	if err := manifest.declareAdvertisements(call.Name, &outcome, advertised); err != nil {
 		return run.Settlement{}, fmt.Errorf("%w: Tool recovery advertisements: %w", ErrInvalidProtocol, err)
 	}
-	completion := &toolCallResult{Disposition: disposition, Output: result.Output, AdvertisedToolNames: canonical}
-	if completionErr := completion.validateCall(call); completionErr != nil {
-		return run.Settlement{}, completionErr
-	}
-	return (toolDispatchResult{Completion: completion}).settlement()
+	return outcome.settlement()
 }
