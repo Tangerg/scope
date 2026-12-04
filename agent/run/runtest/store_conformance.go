@@ -414,7 +414,7 @@ func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.Checkpoint{StartedProcesses: 1, Processes: []run.ProcessCheckpoint{{Started: batch.Records[0].(run.Started), State: state}}}
+	return run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: batch.Records[0].(run.Started), State: state}}}
 }
 
 func storeSignalBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN, id, value string) run.Batch {

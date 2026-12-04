@@ -18,7 +18,7 @@ type processState struct {
 	// childStarts keeps every key this process has started, even after reaping, so
 	// a key never names a second child. The LSN of each child's Started record
 	// bounds the history read that answers for the subtree once it is reaped.
-	childStarts map[ChildKey]LSN
+	childStarts map[ChildKey]StartedChild
 	children    map[ChildKey]*processState
 	// A declaration keeps its first contract. Only the latest live Step offers
 	// waits; an admitted answer closes its key through the receipt alone.
@@ -26,7 +26,7 @@ type processState struct {
 	offered   map[WaitKey]bool
 	pending   map[EffectID]PendingCheckpoint
 	usage     Usage
-	allocated Allocation
+	allocated allocation
 	paused    bool
 	yielded   bool
 	terminal  Termination
@@ -36,7 +36,7 @@ type processState struct {
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, childStarts: make(map[ChildKey]LSN), waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
+	return &processState{done: make(chan struct{}), started: started, childStarts: make(map[ChildKey]StartedChild), waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -238,30 +238,30 @@ func (p *processState) adopted(key ChildKey) bool {
 // childDebit is the static half of child admission: what p grants a child with
 // these terms. Live admission and checkpoint restoration both apply it, so a
 // restored tree can never hold a grant admission would have refused.
-func (p *processState) childDebit(spec ChildSpec) (Allocation, error) {
+func (p *processState) childDebit(spec ChildSpec) (allocation, error) {
 	if spec.ProgramRef.Build() != p.started.Program.Build() {
-		return Allocation{}, ErrInvalidProgram
+		return allocation{}, ErrInvalidProgram
 	}
 	if !p.started.Capabilities.Allows(spec.Capabilities) {
-		return Allocation{}, ErrResourceLimitExceeded
+		return allocation{}, ErrResourceLimitExceeded
 	}
 	debit, allowed := p.started.Budget.allocation(spec.Budget)
 	if !allowed {
-		return Allocation{}, ErrResourceLimitExceeded
+		return allocation{}, ErrResourceLimitExceeded
 	}
 	return debit, nil
 }
 
 // adopt debits the child's grant and claims its key for this parent's
 // lifetime; a key never names a second child, even after the first is reaped.
-func (p *processState) adopt(child *processState, debit Allocation, started LSN) error {
+func (p *processState) adopt(child *processState, debit allocation, started LSN) error {
 	allocated, ok := p.allocated.add(debit)
 	if !ok {
 		return ErrCounterExhausted
 	}
 	p.allocated = allocated
 	key, _ := child.started.Process.Key()
-	p.childStarts[key] = started
+	p.childStarts[key] = StartedChild{Key: key, Started: started}
 	p.retain(key, child)
 	return nil
 }
@@ -302,27 +302,28 @@ func (p *processState) subtree(yield func(*processState) bool) {
 	}
 }
 
-// restoredConsistently reports whether checkpointed accounting covers what p
-// has granted its children and still fits the tree's limits.
-func (p *processState) restoredConsistently(limits TreeLimits) bool {
-	var granted Allocation
-	for key, child := range p.children {
-		if !p.adopted(key) {
-			return false
-		}
-		debit, err := p.childDebit(child.started.childSpec())
-		if err != nil {
-			return false
-		}
-		var fits bool
-		if granted, fits = granted.add(debit); !fits {
-			return false
-		}
+func (p *processState) reapChild(key ChildKey, child *processState) {
+	// An exited child has already reaped every child of its own.
+	descendants := child.startedChildren()
+	for _, start := range child.childStarts {
+		descendants += start.Reaped.Descendants
 	}
-	if !p.allocated.covers(granted) || !limits.admitsChildren(p.startedChildren(), p.activeChildren()) || p.admitMessages(limits, 0, nil, 0) != nil {
-		return false
+	start := p.childStarts[key]
+	start.Reaped = &ReapedChild{Budget: child.started.Budget, Descendants: descendants}
+	p.childStarts[key] = start
+	delete(p.children, key)
+}
+
+func (p *processState) checkpointGrant(start StartedChild) (allocation, bool) {
+	if start.Reaped != nil {
+		return p.started.Budget.allocation(start.Reaped.Budget)
 	}
-	return !p.exited() || p.drained()
+	child := p.children[start.Key]
+	if child == nil {
+		return allocation{}, false
+	}
+	debit, err := p.childDebit(child.started.childSpec())
+	return debit, err == nil
 }
 
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
@@ -338,7 +339,7 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 }
 
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
-	value := ProcessCheckpoint{Started: p.started, State: state, Inbox: slices.Clone(p.inbox), Usage: p.usage, Allocated: p.allocated, Paused: p.paused, Yielded: p.yielded}
+	value := ProcessCheckpoint{Started: p.started, State: state, Inbox: slices.Clone(p.inbox), Usage: p.usage, Paused: p.paused, Yielded: p.yielded}
 	if p.terminal.Valid() {
 		terminal := p.terminal
 		value.Terminal = &terminal
@@ -348,7 +349,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	}
 	value.Receipts = slices.SortedFunc(maps.Values(p.receipts.byID), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	for _, key := range slices.SortedFunc(maps.Keys(p.childStarts), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
-		value.Children = append(value.Children, StartedChild{Key: key, Started: p.childStarts[key]})
+		value.Children = append(value.Children, p.childStarts[key].clone())
 	}
 	value.Waits = p.orderedWaits()
 	value.Pending = p.orderedPending()

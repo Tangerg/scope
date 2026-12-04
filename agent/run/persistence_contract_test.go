@@ -9,6 +9,32 @@ import (
 	"testing"
 )
 
+func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
+	log := integrityInitialLog(t)
+	parent := log.Entries[0].Record.(Started)
+	child := StartedChild{Key: controlValue(ParseChildKey("past")), Started: 5, Reaped: &ReapedChild{}}
+	state := controlValue(NewExecutionState("fixture", parent.Input))
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}, Children: []StartedChild{child}}}}
+	kind, encoded, err := EncodeRecord(cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []struct{ from, to string }{
+		{`"processes":`, `"started_processes":9,"processes":`},
+		{`"started":{`, `"allocated":{"steps":9},"started":{`},
+		{`"reaped":{"budget":`, `"reaped":{"missing_budget":`},
+		{`,"descendants":0`, ``},
+	} {
+		changed := bytes.Replace(encoded, []byte(edit.from), []byte(edit.to), 1)
+		if bytes.Equal(encoded, changed) {
+			t.Fatalf("missing encoded field %s", edit.from)
+		}
+		if _, err := DecodeRecord(kind, changed); !errors.Is(err, ErrInvalidLog) {
+			t.Fatalf("invalid child accounting admitted after changing %s: %v", edit.from, err)
+		}
+	}
+}
+
 func TestDurableRecordCodecsPreserveRuntimeHistories(t *testing.T) {
 	for _, scenario := range []string{"child reaped", "answered wait", "execution rejected"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -229,7 +255,7 @@ func TestRecoveredLogCannotExceedItsAcceptedByteLimits(t *testing.T) {
 		}
 		log.Entries[0].Record = started
 		state := controlValue(NewExecutionState("typed_fixture", started.Input))
-		log = integrityAppend(log, Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started, State: state}}})
+		log = integrityAppend(log, Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: state}}})
 		if err := log.Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 			t.Fatalf("accepted limits did not bound recovered history: %v", err)
 		}
@@ -289,8 +315,8 @@ func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
 	started := integrityInitialLog(t).Entries[0].Record.(Started)
 	for _, checkpoint := range []Checkpoint{
 		{},
-		{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started}}},
-		{StartedProcesses: 1, Processes: []ProcessCheckpoint{{State: controlValue(EncodeExecutionState("fixture", 0))}}},
+		{Processes: []ProcessCheckpoint{{Started: started}}},
+		{Processes: []ProcessCheckpoint{{State: controlValue(EncodeExecutionState("fixture", 0))}}},
 	} {
 		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("unrecoverable checkpoint encoded as committed state: %v", err)

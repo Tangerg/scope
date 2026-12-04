@@ -66,6 +66,8 @@
 // process and its Checkpoints; reintroduction must repeat it exactly. An
 // answered key cannot reopen, so a new question requires a new key.
 // Retained contracts grow with the process's distinct WaitKeys until reaping.
+// Checkpoints derive lifetime process counts and child grants from child starts.
+// When a subtree is reaped its parent retains its grant and descendant count.
 //
 // Store.Load serves recovery and Store.Read serves history, so the cost of
 // each is bounded by what it returns rather than by the age of the tree.

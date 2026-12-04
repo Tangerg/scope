@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
 // Checkpoint materializes every acknowledged record before it. Recovery starts
@@ -12,14 +14,13 @@ import (
 // written by the fenced writer that folded the prefix. Only this record carries
 // opaque ExecutionState.
 type Checkpoint struct {
-	Processes        []ProcessCheckpoint `json:"processes"`
-	StartedProcesses uint64              `json:"started_processes"`
+	Processes []ProcessCheckpoint `json:"processes"`
 }
 
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
 func (c Checkpoint) valid() bool {
-	if len(c.Processes) == 0 || c.StartedProcesses < uint64(len(c.Processes)) {
+	if len(c.Processes) == 0 {
 		return false
 	}
 	root := c.root()
@@ -44,7 +45,7 @@ func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
 		return nil, ErrInvalidLog
 	}
 	state := newTreeState(root)
-	state.head, state.epoch, state.startedProcesses = entry.LSN, entry.Epoch, c.StartedProcesses
+	state.head, state.epoch = entry.LSN, entry.Epoch
 	state.rootProcess = c.Processes[0].process()
 	state.limits = state.rootProcess.started.Limits
 	for _, captured := range c.Processes[1:] {
@@ -55,9 +56,18 @@ func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
 			return nil, ErrInvalidLog
 		}
 		key, _ := id.Key()
+		start, ok := parent.childStarts[key]
+		if !ok || start.Reaped != nil {
+			return nil, ErrInvalidLog
+		}
+		for _, grandchild := range captured.Children {
+			if grandchild.Started <= start.Started {
+				return nil, ErrInvalidLog
+			}
+		}
 		parent.retain(key, captured.process())
 	}
-	if err := state.validateCheckpoint(entry.LSN); err != nil {
+	if err := state.restoreAccounting(entry.LSN); err != nil {
 		return nil, err
 	}
 	return state, nil
@@ -72,23 +82,46 @@ func (c Checkpoint) clone() Checkpoint {
 }
 
 type StartedChild struct {
-	Key     ChildKey `json:"key"`
-	Started LSN      `json:"started"`
+	Key     ChildKey     `json:"key"`
+	Started LSN          `json:"started"`
+	Reaped  *ReapedChild `json:"reaped,omitzero"`
+}
+
+// ReapedChild retains the facts lost with the child's process. Its grant remains charged
+// to its parent and its descendants still count against the lifetime tree limit.
+type ReapedChild struct {
+	Budget      Budget `json:"budget" jsonwire:"required"`
+	Descendants uint64 `json:"descendants" jsonwire:"required"`
+}
+
+func (c *ReapedChild) UnmarshalJSON(data []byte) error {
+	type wire ReapedChild
+	value, err := jsonwire.Decode[wire](data)
+	if err == nil {
+		*c = ReapedChild(value)
+	}
+	return err
+}
+
+func (c StartedChild) clone() StartedChild {
+	if c.Reaped != nil {
+		c.Reaped = new(*c.Reaped)
+	}
+	return c
 }
 
 type ProcessCheckpoint struct {
-	Started   Started             `json:"started"`
-	State     ExecutionState      `json:"state,omitzero"`
-	Inbox     Inbox               `json:"inbox"`
-	Receipts  []SignalReceipt     `json:"receipts"`
-	Children  []StartedChild      `json:"children"`
-	Waits     []WaitCheckpoint    `json:"waits"`
-	Pending   []PendingCheckpoint `json:"pending"`
-	Usage     Usage               `json:"usage"`
-	Allocated Allocation          `json:"allocated"`
-	Paused    bool                `json:"paused"`
-	Yielded   bool                `json:"yielded"`
-	Terminal  *Termination        `json:"terminal,omitzero"`
+	Started  Started             `json:"started"`
+	State    ExecutionState      `json:"state,omitzero"`
+	Inbox    Inbox               `json:"inbox"`
+	Receipts []SignalReceipt     `json:"receipts"`
+	Children []StartedChild      `json:"children"`
+	Waits    []WaitCheckpoint    `json:"waits"`
+	Pending  []PendingCheckpoint `json:"pending"`
+	Usage    Usage               `json:"usage"`
+	Paused   bool                `json:"paused"`
+	Yielded  bool                `json:"yielded"`
+	Terminal *Termination        `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
 	ExitedAt *time.Time `json:"exited_at,omitzero"`
@@ -209,12 +242,9 @@ func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
 }
 
 func (p ProcessCheckpoint) resourcesValid() bool {
-	budget, usage, allocated := p.Started.Budget, p.Usage, p.Allocated
-	if !budget.Steps.limited && allocated.Steps != 0 || !budget.Effects.limited && allocated.Effects != 0 || !budget.Messages.limited && allocated.Messages != 0 {
-		return false
-	}
+	budget, usage := p.Started.Budget, p.Usage
 	children := uint64(len(p.Children))
-	return budget.Steps.Allows(usage.CommittedSteps, allocated.Steps) && budget.Effects.Allows(usage.PreparedEffects, allocated.Effects) && budget.Messages.Allows(usage.AcceptedMessages, allocated.Messages) && (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && usage.PreparedEffects >= children && usage.AcceptedMessages >= children
+	return budget.covers(usage, allocation{}) && (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && usage.PreparedEffects >= children && usage.AcceptedMessages >= children
 }
 
 // childrenValid requires the canonical key order the materialization writes,
@@ -230,13 +260,13 @@ func (p ProcessCheckpoint) childrenValid() bool {
 
 func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
-	process.inbox, process.usage, process.allocated = slices.Clone(p.Inbox), p.Usage, p.Allocated
+	process.inbox, process.usage = slices.Clone(p.Inbox), p.Usage
 	process.paused, process.yielded = p.Paused, p.Yielded
 	for _, receipt := range p.Receipts {
 		process.receipts.add(receipt)
 	}
 	for _, child := range p.Children {
-		process.childStarts[child.Key] = child.Started
+		process.childStarts[child.Key] = child.clone()
 	}
 	for _, wait := range p.Waits {
 		process.waits[wait.Wait.Key] = wait.Wait
@@ -261,6 +291,9 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	p.Inbox = slices.Clone(p.Inbox)
 	p.Receipts = slices.Clone(p.Receipts)
 	p.Children = slices.Clone(p.Children)
+	for index := range p.Children {
+		p.Children[index] = p.Children[index].clone()
+	}
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
 	for index := range p.Pending {

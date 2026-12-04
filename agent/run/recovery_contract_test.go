@@ -43,7 +43,7 @@ func (d *dynamicChildExecution) Snapshot() (ExecutionState, error) {
 
 func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	if turn.Step == 1 {
-		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), ProgramRef: d.definition.child, Input: controlValue(EncodePayload(0))}))
+		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), ProgramRef: d.definition.child, Input: controlValue(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
 		return Yield(0, []Effect{childStart})
 	}
 	for _, message := range turn.Messages {
@@ -63,13 +63,13 @@ func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, 
 func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing.T) {
 	store := NewMemoryStore()
 	var child Program[int, int]
-	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1, ProgramResolver: recoveryResolver(func(reference ProgramRef) (Program[Payload, Payload], error) {
+	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1, Budget: Budget{Steps: NewQuota(20)}, TreeLimits: TreeLimits{MaxTreeProcesses: NewQuota(3)}, ProgramResolver: recoveryResolver(func(reference ProgramRef) (Program[Payload, Payload], error) {
 		if reference != child.ProgramRef() {
 			return Program[Payload, Payload]{}, ErrInvalidProgram
 		}
 		return child.Erase(), nil
 	})})
-	child = treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+	child = treeFixtureProgram(t, runtime, 1, false, false, Budget{Steps: NewQuota(2)})
 	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.ProgramRef()}
 	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -80,10 +80,25 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if checkpoint, ok := entry.Record.(Checkpoint); ok && checkpoint.StartedProcesses == 2 && len(checkpoint.Processes) == 1 && len(checkpoint.Processes[0].Waits) == 1 {
-			cut = entry.LSN
-			break
+		checkpoint, ok := entry.Record.(Checkpoint)
+		if !ok || len(checkpoint.Processes) != 1 || len(checkpoint.Processes[0].Waits) == 0 {
+			continue
 		}
+		children := checkpoint.Processes[0].Children
+		if len(children) != 1 || children[0].Reaped == nil || children[0].Reaped.Descendants != 1 {
+			t.Fatalf("missing reaped grandchild: %+v", children)
+		}
+		kind, encoded, err := EncodeRecord(checkpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.Record = controlValue(DecodeRecord(kind, encoded))
+		restored := controlValue((Log{Root: handle.ID(), Entries: []Entry{entry}}).fold(nil))
+		if restored.startedProcesses != 3 || restored.rootProcess.allocated.Steps != 8 {
+			t.Fatalf("restored processes=%d allocation=%+v", restored.startedProcesses, restored.rootProcess.allocated)
+		}
+		cut = entry.LSN
+		break
 	}
 	if cut == 0 {
 		t.Fatal("the reaped child never left the checkpoint")

@@ -15,8 +15,8 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 		name   string
 		change func(*Checkpoint)
 	}{
-		{"fewer started processes than members", func(c *Checkpoint) { c.StartedProcesses = 0 }},
-		{"duplicate process", func(c *Checkpoint) { c.Processes = append(c.Processes, c.Processes[0]); c.StartedProcesses++ }},
+		{"empty process tree", func(c *Checkpoint) { c.Processes = nil }},
+		{"duplicate process", func(c *Checkpoint) { c.Processes = append(c.Processes, c.Processes[0]) }},
 		{"foreign process", func(c *Checkpoint) { c.Processes[0].Started.Process = controlValue(ParseProcessID("another-root")) }},
 		{"live process without state", func(c *Checkpoint) { c.Processes[0].State = ExecutionState{} }},
 		{"terminal process with state", func(c *Checkpoint) {
@@ -28,13 +28,12 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 			child.Started.Process = controlValue(c.Processes[0].Started.Process.Child(controlValue(ParseChildKey("orphan"))))
 			child.Started.Limits = TreeLimits{}
 			c.Processes = append(c.Processes, child)
-			c.StartedProcesses++
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: checkpoint}}}
 			if err := cut.Validate(); err != nil {
 				t.Fatalf("valid recovery baseline: %v", err)
@@ -290,7 +289,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 				log = integrityAppend(log, exit)
 				process.ExitedAt = &exit.At
 			}
-			checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{process}}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process}}
 			if err := integrityAppend(log, checkpoint).Validate(); err != nil {
 				t.Fatal(err)
 			}

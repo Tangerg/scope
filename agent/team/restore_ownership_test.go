@@ -139,7 +139,7 @@ func TestTeamRecoveryRejectsAliasedObligationsBeforeActivation(t *testing.T) {
 	failure := require(run.NewFailure(run.FailureKindContract, "test.start.rejected", "one start was rejected"))
 	completion := run.Completion{Effect: shared, Outcome: require(run.NewFailedSettlement(failure, run.Payload{}))}
 	started := run.Started{Process: root, Program: program.ProgramRef(), Input: input("working"), Limits: run.DefaultTreeLimits(), At: time.Now()}
-	checkpoint := run.Checkpoint{StartedProcesses: 1, Processes: []run.ProcessCheckpoint{{
+	checkpoint := run.Checkpoint{Processes: []run.ProcessCheckpoint{{
 		Started: started, State: require(run.EncodeExecutionState(stateKind, state)), Inbox: run.Inbox{completion},
 		Usage: run.Usage{CommittedSteps: 2, PreparedEffects: 1, AcceptedMessages: 1},
 	}}}

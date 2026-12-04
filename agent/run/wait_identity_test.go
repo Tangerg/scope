@@ -28,7 +28,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 				}
 				if checkpointed {
 					state := controlValue(log.fold(nil))
-					checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{
+					checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 						state.rootProcess.materialize(controlValue(NewExecutionState("fixture", started.Input))),
 					}}
 					kind, encoded, err := EncodeRecord(checkpoint)

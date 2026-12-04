@@ -116,7 +116,11 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Started.Budget.Steps = NewQuota(1)
 			p.Usage.CommittedSteps = 2
 		}},
-		{"unlimited grant carries finite debit", func(p *ProcessCheckpoint) { p.Allocated.Steps = 1 }},
+		{"unlimited reaped grant below a finite parent", func(p *ProcessCheckpoint) {
+			p.Started.Budget.Steps = NewQuota(5)
+			p.Usage = Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}
+			p.Children = []StartedChild{{Key: controlValue(ParseChildKey("past")), Started: 5, Reaped: &ReapedChild{}}}
+		}},
 		{"inbox exceeds admission capacity", func(p *ProcessCheckpoint) {
 			p.Started.Limits.MaxPendingMessages = 1
 			for _, id := range []string{"first", "second"} {
@@ -134,7 +138,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{Started: started, State: controlValue(NewExecutionState("fixture", started.Input))}}}
 			test.change(&checkpoint.Processes[0])
 			assertCheckpointRejected(t, log.Root, checkpoint)
 		})
@@ -152,7 +156,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 	child.Process, child.Limits = controlValue(parent.Process.Child(key)), TreeLimits{}
 	terminal := Termination{output: child.Input}
 	exit := Exit{Child: child.Process, Termination: terminal}
-	checkpoint := Checkpoint{StartedProcesses: 2, Processes: []ProcessCheckpoint{
+	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 		{Started: parent, State: controlValue(NewExecutionState("fixture", parent.Input)), Children: []StartedChild{{Key: key, Started: 5}},
 			Inbox: Inbox{exit}, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}},
 		{Started: child, Terminal: &terminal, ExitedAt: &child.At},
@@ -214,15 +218,25 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 		{"unordered members", func(c *Checkpoint) { c.Processes[0], c.Processes[1] = c.Processes[1], c.Processes[0] }},
 		{"too many started processes", func(c *Checkpoint) { c.Processes[0].Started.Limits.MaxTreeProcesses = NewQuota(1) }},
 		{"claimed start beyond checkpoint", func(c *Checkpoint) { c.Processes[0].Children[0].Started = 20 }},
-		{"claimed starts exceed count", func(c *Checkpoint) {
+		{"unaccounted child start", func(c *Checkpoint) {
 			c.Processes[0].Children = append(c.Processes[0].Children, StartedChild{Key: controlValue(ParseChildKey("reaped")), Started: 7})
 		}},
 		{"child capability exceeds parent", func(c *Checkpoint) {
 			c.Processes[1].Started.Capabilities = controlValue(NewCapabilitySet(controlValue(ParseCapability("test.external"))))
 		}},
 		{"unlimited child below finite grant", func(c *Checkpoint) { c.Processes[0].Started.Budget.Steps = NewQuota(5) }},
-		{"missing retained allocation", func(c *Checkpoint) {
-			c.Processes[0].Started.Budget.Steps, c.Processes[1].Started.Budget.Steps = NewQuota(5), NewQuota(2)
+		{"retained grant and usage exceed parent", func(c *Checkpoint) {
+			c.Processes[0].Started.Budget.Steps, c.Processes[1].Started.Budget.Steps = NewQuota(2), NewQuota(2)
+		}},
+		{"retained child also reaped", func(c *Checkpoint) { c.Processes[0].Children[0].Reaped = &ReapedChild{} }},
+		{"reaped descendants exceed record positions", func(c *Checkpoint) {
+			c.Processes = c.Processes[:1]
+			c.Processes[0].Children[0].Reaped = &ReapedChild{Descendants: ^uint64(0)}
+		}},
+		{"reaped descendants exceed depth", func(c *Checkpoint) {
+			c.Processes = c.Processes[:1]
+			c.Processes[0].Started.Limits.MaxDepth = 1
+			c.Processes[0].Children[0].Reaped = &ReapedChild{Descendants: 1}
 		}},
 		{"exit for a live child", func(c *Checkpoint) {
 			c.Processes[0].Inbox = Inbox{Exit{Child: c.Processes[1].Started.Process, Termination: Termination{output: c.Processes[1].Started.Input}}}
@@ -240,7 +254,7 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 			key := controlValue(ParseChildKey("child"))
 			child := parent
 			child.Process, child.Limits = controlValue(parent.Process.Child(key)), TreeLimits{}
-			checkpoint := Checkpoint{StartedProcesses: 2, Processes: []ProcessCheckpoint{
+			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 				{Started: parent, State: controlValue(NewExecutionState("fixture", parent.Input)), Children: []StartedChild{{Key: key, Started: 5}}, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}},
 				{Started: child, State: controlValue(NewExecutionState("fixture", child.Input))},
 			}}
@@ -256,7 +270,7 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 func TestCheckpointUsageOwnsTheNextStepIdentity(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{{
+	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started: started, State: controlValue(NewExecutionState("fixture", started.Input)), Usage: Usage{CommittedSteps: 7},
 	}}}
 	state := controlValue(checkpoint.tree(log.Root, Entry{LSN: 20, Epoch: 1, Record: checkpoint}))
