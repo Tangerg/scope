@@ -17,6 +17,17 @@ const actionChildKeyNamespace = "planning.action"
 type execution struct {
 	definition *definition
 	state      executionState
+	excluded   excludedActions
+}
+
+// excludedActions indexes the attempt history for this execution. Recovery
+// rebuilds it in attempt order, so only the history crosses a checkpoint.
+type excludedActions map[string]bool
+
+func (e excludedActions) record(attempt Attempt) {
+	if attempt.Status != AttemptSucceeded {
+		e[string(attempt.ActionName)] = true
+	}
 }
 
 func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -65,17 +76,44 @@ func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transit
 	if confirms := e.state.Sense.Confirms; confirms != "" {
 		// Restore and requestSense only record a bound Action here.
 		binding, _ := e.definition.binding(confirms)
-		e.state.confirmAction(confirms, binding.action)
+		e.confirmAction(binding.action)
 	}
 	e.state.Sense = nil
 	return e.decide(ctx, turn, 1)
+}
+
+func (e *execution) confirmAction(action Action) {
+	status := AttemptSucceeded
+	if !e.state.WorldState.Satisfies(action.effects...) {
+		status = AttemptUnconfirmed
+	}
+	e.recordAttempt(Attempt{ActionName: run.QualifiedName(action.name), Status: status})
+}
+
+func (e *execution) recordFailedAction(name, reason string) {
+	e.recordAttempt(Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(reason)})
+}
+
+func (e *execution) recordAttempt(attempt Attempt) {
+	e.state.Attempts = append(e.state.Attempts, attempt)
+	e.excluded.record(attempt)
+}
+
+func (e *execution) problem() Problem {
+	actions := make([]Action, 0, len(e.definition.bindings)-len(e.excluded))
+	for _, binding := range e.definition.bindings {
+		if !e.excluded[binding.action.name] {
+			actions = append(actions, binding.action)
+		}
+	}
+	return Problem{initial: e.state.WorldState, goal: e.definition.goal, actions: actions}
 }
 
 func (e *execution) decide(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
 	if !e.state.needsPlan(e.definition) {
 		return e.complete(consumedMessages)
 	}
-	problem := e.definition.problem(e.state)
+	problem := e.problem()
 	plan, found, err := e.definition.planner.Plan(ctx, problem)
 	if cancelErr := ctx.Err(); cancelErr != nil {
 		return run.Transition{}, cancelErr
@@ -155,7 +193,7 @@ func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	if failure.Kind() == run.FailureKindContract {
 		return run.Fail(1, *failure)
 	}
-	e.state.recordFailedAction(name, failure.String())
+	e.recordFailedAction(name, failure.String())
 	return e.requestSense(turn, 1, "")
 }
 
@@ -182,7 +220,7 @@ func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 	if !failed {
 		return e.requestSense(turn, consumed, name)
 	}
-	e.state.recordFailedAction(name, diagnostic)
+	e.recordFailedAction(name, diagnostic)
 	return e.requestSense(turn, consumed, "")
 }
 

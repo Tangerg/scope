@@ -42,12 +42,17 @@ func BenchmarkActionHistory(b *testing.B) {
 				b.Fatal(err)
 			}
 			definition := binding.Definition.(*definition)
+			captured := executionState{
+				Input: planningValue(run.EncodePayload("work")), Attempts: attempts,
+				Sense: &awaitedSense{Effect: validationTurn(1).EffectID(0)},
+			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := definition.validateActionHistory(context.Background(), attempts); err != nil {
+				recovered := execution{definition: definition, state: captured, excluded: make(excludedActions)}
+				if err := captured.restore(b.Context(), definition, recovered.excluded); err != nil {
 					b.Fatal(err)
 				}
-				problem := definition.problem(executionState{Attempts: attempts})
+				problem := recovered.problem()
 				if len(problem.Actions()) != 0 {
 					b.Fatalf("problem = %+v", problem)
 				}

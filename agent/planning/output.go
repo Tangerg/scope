@@ -74,8 +74,6 @@ type Attempt struct {
 	Diagnostic string            `json:"diagnostic,omitempty"`
 }
 
-func (a Attempt) excluded() bool { return a.Status != AttemptSucceeded }
-
 func (a Attempt) Validate() error {
 	if !a.ActionName.Valid() || !a.Status.Valid() {
 		return fmt.Errorf("%w: invalid Action attempt identity or status", ErrInvalidResult)

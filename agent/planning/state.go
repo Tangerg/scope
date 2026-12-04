@@ -48,20 +48,36 @@ func (e executionState) currentAction() string {
 	}
 }
 
-func (e executionState) validate(ctx context.Context, definition *definition) error {
+func (e executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := definition.descriptor.ValidateInput(e.Input); err != nil {
 		return fmt.Errorf("%w: input schema: %w", ErrInvalidExecutionState, err)
 	}
-	if err := e.validateAttemptHistory(ctx, definition); err != nil {
-		return err
+	if !definition.maxActionAttempts.Allows(e.attemptCount()) {
+		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
+	}
+	for index, attempt := range e.Attempts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := attempt.Validate(); err != nil {
+			return fmt.Errorf("%w: attempt %d: %w", ErrInvalidExecutionState, index, err)
+		}
+		name := string(attempt.ActionName)
+		if _, found := definition.binding(name); !found {
+			return fmt.Errorf("%w: attempt references unknown Action %q", ErrInvalidExecutionState, name)
+		}
+		if excluded[name] {
+			return fmt.Errorf("%w: Action %q was attempted after exclusion", ErrInvalidExecutionState, name)
+		}
+		excluded.record(attempt)
 	}
 	if err := e.validateAwaited(definition); err != nil {
 		return err
 	}
-	return e.validateCurrentAction(definition)
+	return e.validateCurrentAction(definition, excluded)
 }
 
 func (e executionState) validateAwaited(definition *definition) error {
@@ -100,19 +116,6 @@ func (a awaitedAction) validate(definition *definition, attempt uint64) error {
 	return nil
 }
 
-func (e executionState) validateAttemptHistory(ctx context.Context, definition *definition) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := definition.validateActionHistory(ctx, e.Attempts); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-	}
-	if !definition.maxActionAttempts.Allows(e.attemptCount()) {
-		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
-	}
-	return ctx.Err()
-}
-
 // needsPlan reports whether the goal is unmet and another Action attempt is
 // still admitted, so the Planner must be asked for one.
 func (e executionState) needsPlan(definition *definition) bool {
@@ -127,7 +130,7 @@ func (e executionState) attemptCount() uint64 {
 	return count
 }
 
-func (e executionState) validateCurrentAction(definition *definition) error {
+func (e executionState) validateCurrentAction(definition *definition, excluded excludedActions) error {
 	name := e.currentAction()
 	if name == "" {
 		return nil
@@ -136,29 +139,13 @@ func (e executionState) validateCurrentAction(definition *definition) error {
 	if !found {
 		return fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, name)
 	}
-	if e.actionExcluded(name) {
+	if excluded[name] {
 		return fmt.Errorf("%w: current Action is excluded", ErrInvalidExecutionState)
 	}
 	if !binding.action.Applicable(e.WorldState) {
 		return fmt.Errorf("%w: current Action was not applicable to its observed WorldState", ErrInvalidExecutionState)
 	}
 	return nil
-}
-
-// confirmAction records a completed Action as succeeded only when the observed
-// WorldState satisfies its declared effects.
-func (e *executionState) confirmAction(name string, action Action) {
-	attempt := Attempt{ActionName: run.QualifiedName(name), Status: AttemptSucceeded}
-	if !e.WorldState.Satisfies(action.effects...) {
-		attempt.Status = AttemptUnconfirmed
-	}
-	e.Attempts = append(e.Attempts, attempt)
-}
-
-func (e *executionState) recordFailedAction(name, reason string) {
-	e.Attempts = append(e.Attempts, Attempt{
-		ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(reason),
-	})
 }
 
 // output classifies completion: a completion that still needed a plan
@@ -179,13 +166,4 @@ func (e executionState) output(definition *definition) Output {
 
 func (e executionState) snapshot() (run.ExecutionState, error) {
 	return run.EncodeExecutionState(executionStateKind, e)
-}
-
-func (e executionState) actionExcluded(name string) bool {
-	for _, attempt := range e.Attempts {
-		if string(attempt.ActionName) == name && attempt.excluded() {
-			return true
-		}
-	}
-	return false
 }
