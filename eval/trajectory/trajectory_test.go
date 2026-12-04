@@ -220,7 +220,11 @@ func runTrajectoryInput(t *testing.T, value fixtureInput) trajectory.Trajectory 
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	recorded, err := trajectory.Capture(t.Context(), handle, &trajectory.Coverage{})
+	history, err := runtime.History(t.Context(), handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,13 +266,9 @@ func interactionCoverage(t *testing.T, log run.Log) *trajectory.Coverage {
 	return coverage
 }
 
-func captureInteraction(t *testing.T, handle *run.Handle[interaction.Output]) trajectory.Trajectory {
+func captureInteraction(t *testing.T, runtime *run.Runtime, root run.ProcessID) trajectory.Trajectory {
 	t.Helper()
-	raw, err := trajectory.Capture(t.Context(), handle, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	log, err := raw.Log()
+	log, err := runtime.History(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,11 +282,11 @@ func captureInteraction(t *testing.T, handle *run.Handle[interaction.Output]) tr
 func coveredInteraction(t *testing.T) trajectory.Trajectory {
 	t.Helper()
 	client := &fixtureInteractionClient{usage: &chat.Usage{InputTokens: 3, OutputTokens: 2}}
-	handle, _, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	return captureInteraction(t, handle)
+	return captureInteraction(t, runtime, handle.ID())
 }
 
 func trajectoryConfig(t *testing.T, recorded trajectory.Trajectory) trajectory.Config {
@@ -391,11 +391,11 @@ func TestPortableLogOwnsEveryOutcomeAndDetachedProjection(t *testing.T) {
 func TestBehaviorIgnoresProviderIDsAndTokenAccountingButRetainsArguments(t *testing.T) {
 	collect := func(id, city string, tokens int64) trajectory.Trajectory {
 		client := &fixtureInteractionClient{callID: id, city: city, usage: &chat.Usage{InputTokens: tokens}}
-		handle, _, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
+		handle, runtime, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
 		if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 			t.Fatal(awaitErr)
 		}
-		return captureInteraction(t, handle)
+		return captureInteraction(t, runtime, handle.ID())
 	}
 	baseline := collect("provider-a", "Paris", 5)
 	same := collect("provider-b", "Paris", 100)

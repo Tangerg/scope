@@ -54,8 +54,8 @@ func run(ctx context.Context, output io.Writer) error {
 		if !found {
 			return errors.New("example: root absent from committed log")
 		}
-		unknown := unknownCount(inspection)
-		message, err := result.message()
+		unknown := len(unknownRequests(inspection))
+		message, err := receiptMessage(root)
 		if err != nil {
 			return err
 		}
@@ -77,15 +77,7 @@ type scenarioResult struct {
 	Reason     string
 }
 
-func (s scenarioResult) message() (string, error) {
-	inspection, err := s.Head.Inspect()
-	if err != nil {
-		return "", err
-	}
-	root, found := inspection.Process(inspection.Root)
-	if !found {
-		return "", errors.New("example: missing root process")
-	}
+func receiptMessage(root agentrun.ProcessInspection) (string, error) {
 	payload, completed := root.Termination.Output()
 	if !completed {
 		return "", nil
@@ -103,7 +95,8 @@ func (s scenarioResult) message() (string, error) {
 func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResult, runErr error) {
 	model := &receiptModel{}
 	store := agentrun.NewMemoryStore()
-	runtime, err := agentrun.New(ctx, agentrun.Config{Store: store, Build: exampleBuild})
+	config := agentrun.Config{Store: store, Build: exampleBuild, CheckpointInterval: 1}
+	runtime, err := agentrun.New(ctx, config)
 	if err != nil {
 		return result, err
 	}
@@ -119,22 +112,19 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	if err != nil {
 		return result, err
 	}
-	if observeErr := awaitUnknown(ctx, root); observeErr != nil {
-		return result, observeErr
+	request, err := awaitUnknown(ctx, runtime, root.ID())
+	if err != nil {
+		return result, err
 	}
 	// Closing stops the local owner while retaining the unresolved external fact.
 	if closeErr := closeRuntime(ctx, runtime); closeErr != nil {
 		return result, closeErr
 	}
-	before, found, err := store.Load(ctx, root.ID())
-	if err != nil || !found {
-		return result, errors.Join(errors.New("example: no authoritative log"), err)
-	}
-	request, err := unknownRequest(before)
+	before, err := runtime.History(ctx, root.ID())
 	if err != nil {
 		return result, err
 	}
-	replacement, err := agentrun.New(ctx, agentrun.Config{Store: store, Build: exampleBuild})
+	replacement, err := agentrun.New(ctx, config)
 	if err != nil {
 		return result, err
 	}
@@ -159,58 +149,41 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 	if _, awaitErr := restored.Await(ctx); awaitErr != nil {
 		return result, awaitErr
 	}
-	head, found, err := store.Load(ctx, root.ID())
-	if err != nil || !found {
-		return result, errors.Join(errors.New("example: missing final log"), err)
+	head, err := replacement.History(ctx, root.ID())
+	if err != nil {
+		return result, err
 	}
 	return scenarioResult{Before: before, Head: head, Request: request, Remote: remote.report(), ModelCalls: model.calls.Load(), Reason: reason}, nil
 }
 
-func awaitUnknown(ctx context.Context, root *agentrun.Handle[interaction.Output]) error {
-	for entry, err := range root.Observe(ctx, 0) {
+func awaitUnknown(ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID) (agentrun.EffectRequest, error) {
+	for inspection, err := range runtime.Watch(ctx, root) {
 		if err != nil {
-			return err
+			return agentrun.EffectRequest{}, err
 		}
-		if outcome, ok := entry.Record.(agentrun.EffectSettled); ok && outcome.Outcome.Status() == agentrun.SettlementStatusUnknown {
-			return nil
+		requests := unknownRequests(inspection)
+		switch len(requests) {
+		case 0:
+			continue
+		case 1:
+			return requests[0], nil
+		default:
+			return agentrun.EffectRequest{}, errors.New("example: expected exactly one Unknown")
 		}
 	}
-	return errors.New("example: interaction exited without its uncertain receipt")
+	return agentrun.EffectRequest{}, errors.New("example: interaction exited without its uncertain receipt")
 }
 
-func unknownCount(inspection agentrun.TreeInspection) int {
-	count := 0
+func unknownRequests(inspection agentrun.TreeInspection) []agentrun.EffectRequest {
+	var requests []agentrun.EffectRequest
 	for _, process := range inspection.Processes {
 		for _, effect := range process.PendingEffects {
 			if effect.Outcome.Status() == agentrun.SettlementStatusUnknown {
-				count++
+				requests = append(requests, effect.Request)
 			}
 		}
 	}
-	return count
-}
-
-func unknownRequest(log agentrun.Log) (agentrun.EffectRequest, error) {
-	inspection, err := log.Inspect()
-	if err != nil {
-		return agentrun.EffectRequest{}, err
-	}
-	var result agentrun.EffectRequest
-	for _, process := range inspection.Processes {
-		for _, effect := range process.PendingEffects {
-			if effect.Outcome.Status() != agentrun.SettlementStatusUnknown {
-				continue
-			}
-			if result.Valid() {
-				return agentrun.EffectRequest{}, errors.New("example: expected exactly one Unknown")
-			}
-			result = effect.Request
-		}
-	}
-	if !result.Valid() {
-		return result, errors.New("example: no Unknown to investigate")
-	}
-	return result, nil
+	return requests
 }
 
 func reconcile(ctx context.Context, lookup func(context.Context, toolcontract.IdempotencyKey) (receipt, bool, error), program agentrun.Program[interaction.Input, interaction.Output], request agentrun.EffectRequest, owner *agentrun.Handle[interaction.Output]) (bool, string, error) {

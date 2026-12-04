@@ -40,7 +40,11 @@ func TestTreeUsageIncludesReapedChildren(t *testing.T) {
 	if len(inspection.Processes) != 1 {
 		t.Fatalf("child was not reaped: %d", len(inspection.Processes))
 	}
-	actual, err := trajectory.Capture(t.Context(), handle, &trajectory.Coverage{})
+	history, err := runtime.History(t.Context(), handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{}})
 	if err != nil {
 		t.Fatal(err)
 	}

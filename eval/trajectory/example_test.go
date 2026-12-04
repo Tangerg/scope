@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/eval/trajectory"
 )
 
-func ExampleCapture() {
+func ExampleNew() {
 	ctx := context.Background()
 	runtime, err := run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: "example"})
 	if err != nil {
@@ -32,7 +32,11 @@ func ExampleCapture() {
 	if _, awaitErr := handle.Await(ctx); awaitErr != nil {
 		panic(awaitErr)
 	}
-	actual, err := trajectory.Capture(ctx, handle, &trajectory.Coverage{})
+	history, err := runtime.History(ctx, handle.ID())
+	if err != nil {
+		panic(err)
+	}
+	actual, err := trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{}})
 	if err != nil {
 		panic(err)
 	}

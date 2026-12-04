@@ -9,10 +9,9 @@
 // New requires history from the tree's Start: recovery checkpoints omit earlier
 // calls and reaped children, so they cannot support trajectory evaluation.
 //
-// Capture reads through the head observed at entry. It is repeatable and can
-// export an unresolved tree; callers Await before Capture when their
-// evaluation requires terminal evidence. Stable log positions retain history
-// through recovery, without callback queues or a second recording lifecycle.
+// Read a committed history snapshot with run.Runtime.History and pass it to
+// New. An active tree can be exported repeatedly. Await the root first when
+// evaluation requires terminal evidence.
 //
 // BehaviorDigest requires a host output projection. It excludes timestamps,
 // provider identifiers, writer epochs, sibling publication order, and token use.

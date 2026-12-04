@@ -37,29 +37,27 @@ type Trajectory struct {
 }
 
 func New(config Config) (Trajectory, error) {
-	owned, err := config.Log.Clone()
+	owned := run.Log{Root: config.Log.Root, Entries: make([]run.Entry, 0, len(config.Log.Entries))}
+	var usage run.Usage
+	root, err := config.Log.Walk(func(entry run.Entry, _ run.Inbox) error {
+		cloned, err := entry.Clone()
+		if err != nil {
+			return err
+		}
+		owned.Entries = append(owned.Entries, cloned)
+		usage, err = usage.AddRecord(entry.Record)
+		return err
+	})
 	if err != nil {
 		return Trajectory{}, fmt.Errorf("%w: log: %w", ErrInvalidTrajectory, err)
 	}
 	if !owned.Complete() {
 		return Trajectory{}, fmt.Errorf("%w: %w: log does not begin at the tree start", ErrInvalidTrajectory, ErrIncompleteRecording)
 	}
-	inspection, err := owned.Inspect()
-	if err != nil {
-		return Trajectory{}, fmt.Errorf("%w: log: %w", ErrInvalidTrajectory, err)
-	}
-	root, found := inspection.Process(owned.Root)
-	if !found {
-		return Trajectory{}, fmt.Errorf("%w: log has no root Process", ErrInvalidTrajectory)
-	}
 	coverage := config.Coverage.clone()
 	calls, err := projectCalls(owned, coverage)
 	if err != nil {
 		return Trajectory{}, err
-	}
-	usage, err := owned.Usage()
-	if err != nil {
-		return Trajectory{}, fmt.Errorf("%w: usage: %w", ErrInvalidTrajectory, err)
 	}
 	return Trajectory{log: owned, coverage: coverage, root: root, calls: calls, treeUsage: usage}, nil
 }

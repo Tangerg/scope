@@ -223,12 +223,16 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	if _, err := root.Await(ctx); err != nil {
 		return recorded, err
 	}
-	return captureContext(ctx, root)
+	return captureContext(ctx, runtime, root)
 }
 
 // captureContext records a tree whose only Program is the interaction root.
-func captureContext(ctx context.Context, root *agentrun.Handle[interaction.Output]) (trajectory.Trajectory, error) {
-	return trajectory.Capture(ctx, root, &trajectory.Coverage{Interactions: []agentrun.ProgramRef{root.ProgramRef()}})
+func captureContext(ctx context.Context, runtime *agentrun.Runtime, root *agentrun.Handle[interaction.Output]) (trajectory.Trajectory, error) {
+	history, err := runtime.History(ctx, root.ID())
+	if err != nil {
+		return trajectory.Trajectory{}, err
+	}
+	return trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{Interactions: []agentrun.ProgramRef{root.ProgramRef()}}})
 }
 
 func contextInput() interaction.Input {

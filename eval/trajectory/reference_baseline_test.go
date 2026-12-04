@@ -100,11 +100,11 @@ func TestMalformedModelArgumentsRemainDurableRejectionEvidence(t *testing.T) {
 		}
 		return completedResponse("repair arguments", &chat.Usage{}), nil
 	})
-	handle, _, _ := startInteraction(t, model, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, model, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	if observed := actual.ToolCalls(); len(observed) != 0 {
 		t.Fatalf("rejected model arguments invented a dispatched tool: %+v", observed)
 	}
@@ -157,7 +157,11 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 	if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	actual, err := trajectory.Capture(t.Context(), handle, &trajectory.Coverage{})
+	history, err := runtime.History(t.Context(), handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := trajectory.New(trajectory.Config{Log: history, Coverage: &trajectory.Coverage{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +183,11 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 	if _, awaitErr := failed.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	recorded, err := trajectory.Capture(t.Context(), failed, &trajectory.Coverage{})
+	failedHistory, err := runtime.History(t.Context(), failed.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := trajectory.New(trajectory.Config{Log: failedHistory, Coverage: &trajectory.Coverage{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +250,7 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 		if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
 			t.Fatal(awaitErr)
 		}
-		actual := captureInteraction(t, handle)
+		actual := captureInteraction(t, runtime, handle.ID())
 		if len(actual.ModelCalls()) != 3 || len(actual.ToolCalls()) != 0 {
 			t.Fatal("delegate gained a separate ordinary-tool lifecycle")
 		}

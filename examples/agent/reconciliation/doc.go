@@ -8,7 +8,8 @@
 //
 // The deterministic model, remote ledger and MemoryStore keep the example
 // offline. The ledger owns the business outcome; the Store owns execution facts.
-// Handle.Observe reads the committed Unknown before the original runtime closes.
+// Runtime.Watch sees the committed Unknown before the original runtime closes.
+// Runtime.History retains the full audit record across checkpoints.
 // Recover loads the same root and activates a new writer epoch. The exact compiled
 // program keeps the ordinary tool call within its interaction process.
 //

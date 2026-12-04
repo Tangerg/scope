@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/otel/agent
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/agent v0.66.1-0.20261204074515-4c1b059286fa
+	github.com/Tangerg/scope/agent v0.66.1-0.20261204080513-ec14612b65e0
 	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
 	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414
 	github.com/Tangerg/scope/otel v0.66.1-0.20261203160557-7f51f96af414

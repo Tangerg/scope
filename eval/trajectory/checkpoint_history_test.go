@@ -48,7 +48,7 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full := captureInteraction(t, handle)
+	full := captureInteraction(t, runtime, handle.ID())
 	if !full.HistoryComplete() || full.RootUsage() != result.Usage() {
 		t.Fatalf("captured root accounting differs from the committed result: %+v, %+v", full.RootUsage(), result.Usage())
 	}
@@ -78,13 +78,6 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 	unchanged := full
 	if decodeErr := jsonv2.Unmarshal(encoded, &unchanged); !errors.Is(decodeErr, trajectory.ErrIncompleteRecording) || unchanged.RootUsage() != full.RootUsage() {
 		t.Fatalf("recovery cut replaced valid trajectory evidence: %v", decodeErr)
-	}
-	head, err := cut.Inspect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, captureErr := trajectory.Capture(t.Context(), capturedSource{head: head, entries: cut.Entries}, &trajectory.Coverage{}); !errors.Is(captureErr, trajectory.ErrIncompleteRecording) {
-		t.Fatalf("capture accepted a source missing its history prefix: %v", captureErr)
 	}
 	expected := trajectory.Expectation{
 		Status: run.StatusCompleted,

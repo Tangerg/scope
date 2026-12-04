@@ -68,7 +68,7 @@ func TestInputRequiredContinuationUsesTheOriginalEffectIdentity(t *testing.T) {
 	if !wait.Valid() {
 		t.Fatal("tree exited before publishing the expected wait")
 	}
-	waiting := captureInteraction(t, handle)
+	waiting := captureInteraction(t, runtime, handle.ID())
 	calls := waiting.ToolCalls()
 	if len(calls) != 1 || calls[0].Outcome() != interaction.ToolOutcomeInputRequired || calls[0].ContinuationOf.Valid() {
 		t.Fatalf("input request=%+v", calls)
@@ -82,7 +82,7 @@ func TestInputRequiredContinuationUsesTheOriginalEffectIdentity(t *testing.T) {
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	completed := captureInteraction(t, handle)
+	completed := captureInteraction(t, runtime, handle.ID())
 	calls = completed.ToolCalls()
 	if len(calls) != 2 || calls[0].Outcome() != interaction.ToolOutcomeInputRequired || calls[1].Outcome() != interaction.ToolOutcomeSucceeded || calls[1].ContinuationOf != calls[0].EffectID {
 		t.Fatalf("logical continuation identity changed: %+v", calls)
@@ -107,7 +107,7 @@ func (uncertainWeatherTool) Call(context.Context, tool.Invocation) (tool.Result,
 func TestUnknownToolRetainsEvidenceWithoutClaimingAFinalResult(t *testing.T) {
 	handle, runtime, _ := startInteraction(t, &fixtureInteractionClient{}, []tool.Tool{uncertainWeatherTool{}}, run.NewMemoryStore())
 	awaitUnknown(t, runtime, handle.ID())
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ToolCalls()
 	if len(calls) != 1 || calls[0].Outcome() != interaction.ToolOutcomeUnknown || calls[0].Settlement.Result != nil || calls[0].Settlement.Evidence == nil || calls[0].Settlement.Failure == "" {
 		t.Fatalf("unknown evidence became a result: %+v", calls)
@@ -119,11 +119,11 @@ func TestUnknownToolRetainsEvidenceWithoutClaimingAFinalResult(t *testing.T) {
 
 func TestToolSequenceUsesEffectCoordinatesInsteadOfProviderIDs(t *testing.T) {
 	model := &fixtureInteractionClient{callID: "zzz", secondCallID: "aaa"}
-	handle, _, _ := startInteraction(t, model, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, model, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	paris, berlin := trajectory.ToolArguments(`{"city":"Paris"}`), trajectory.ToolArguments(`{"city":"Berlin"}`)
 	expected := trajectory.Expectation{Status: run.StatusCompleted, Tools: &trajectory.ToolSequence{Calls: []trajectory.ToolExpectation{{Name: "weather", Arguments: &paris}, {Name: "weather", Arguments: &berlin}}}}
 	report, err := (trajectory.Evaluator{}).Evaluate(t.Context(), trajectory.Sample{Actual: actual, Expected: expected})

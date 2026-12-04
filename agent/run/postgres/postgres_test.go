@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
@@ -105,6 +106,75 @@ func (p *postgresFixture) businessRows(t *testing.T) int {
 
 func TestPostgresStoreConformance(t *testing.T) {
 	runtest.RunStoreConformance(t, func(t *testing.T) run.Store { return newPostgresFixture(t).store(t, nil) })
+}
+
+func TestReadOnlyRuntimeFollowsAPostgresTreeThroughCompletion(t *testing.T) {
+	fixture := newPostgresFixture(t)
+	openRuntime := func() *run.Runtime {
+		t.Helper()
+		runtime, err := run.New(t.Context(), run.Config{Store: fixture.store(t, nil), Build: "postgres-test", CheckpointInterval: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Error(err)
+			}
+		})
+		return runtime
+	}
+	writer, reader := openRuntime(), openRuntime()
+	schema, err := jsonschema.For[string]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := coordination.Compile[string, string](writer.Compiler(), coordination.Config{
+		Name: "test.postgres_gate", Description: "Wait for a committed answer.", Policy: coordination.InputGate{RequestSchema: schema, AnswerSchema: schema},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := writer.Start(t.Context(), gate, run.StartRequest[string]{ID: run.StartID{Scope: "postgres", Key: t.Name()}, Input: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), storageTimeout)
+	defer cancel()
+	var waiting, complete run.LSN
+	var output string
+	for view, err := range reader.Watch(ctx, handle.ID()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, ok := view.Process(handle.ID())
+		if !ok {
+			t.Fatal("committed root missing")
+		}
+		if value, ok := root.Termination.Output(); ok {
+			output, err = value.Decode[string]()
+			if err != nil {
+				t.Fatal(err)
+			}
+			complete = view.Head
+		}
+		if len(root.Waits) == 1 && waiting == 0 {
+			prefix, err := reader.History(ctx, handle.ID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			waiting = prefix.Head()
+			if err := handle.Answer(ctx, root.Waits[0].Key, "accepted"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	history, err := reader.History(ctx, handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if waiting == 0 || complete <= waiting || complete != history.Head() || !history.Complete() || output != "accepted" {
+		t.Fatalf("waiting=%d terminal=%d history=%d output=%q", waiting, complete, history.Head(), output)
+	}
 }
 
 func TestHostMutationCommitsExactlyOnceWithItsAppend(t *testing.T) {

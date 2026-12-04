@@ -2,7 +2,6 @@ package trajectory_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"iter"
 	"testing"
@@ -14,98 +13,14 @@ import (
 	"github.com/Tangerg/scope/eval/trajectory"
 )
 
-type capturedSource struct {
-	head    run.TreeInspection
-	entries []run.Entry
-}
-
-func (c capturedSource) ID() run.ProcessID                                   { return c.head.Root }
-func (c capturedSource) Inspect(context.Context) (run.TreeInspection, error) { return c.head, nil }
-
-func (c capturedSource) Observe(ctx context.Context, after run.LSN) iter.Seq2[run.Entry, error] {
-	return func(yield func(run.Entry, error) bool) {
-		for _, entry := range c.entries {
-			if err := ctx.Err(); err != nil {
-				yield(run.Entry{}, err)
-				return
-			}
-			if entry.LSN > after && !yield(entry, nil) {
-				return
-			}
-		}
-	}
-}
-
-func TestCaptureFencesAtTheObservedHeadAndIsRepeatable(t *testing.T) {
-	complete := coveredInteraction(t)
-	config := trajectoryConfig(t, complete)
-	prefix := config.Log
-	for index, entry := range prefix.Entries {
-		if step, ok := entry.Record.(run.Stepped); ok && len(step.Intents()) != 0 {
-			prefix.Entries = prefix.Entries[:index+1]
-			break
-		}
-	}
-	head, err := prefix.Inspect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := capturedSource{head: head, entries: config.Log.Entries}
-	coverage := interactionCoverage(t, prefix)
-	var first []byte
-	for range 2 {
-		actual, err := trajectory.Capture(t.Context(), source, coverage)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if actual.HistoryComplete() || len(actual.ModelCalls()) != 1 || actual.ModelCalls()[0].Settlement != nil {
-			t.Fatal("capture read beyond its committed fence")
-		}
-		encoded, err := jsonv2.Marshal(actual)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if first == nil {
-			first = encoded
-		} else if string(first) != string(encoded) {
-			t.Fatal("capture consumed or changed retained history")
-		}
-	}
-	source.entries = source.entries[:len(prefix.Entries)-1]
-	if _, err := trajectory.Capture(t.Context(), source, coverage); !errors.Is(err, trajectory.ErrIncompleteRecording) {
-		t.Fatal("short source fabricated retained head", err)
-	}
-}
-
-func TestCaptureRejectsNilSourceAndCancellation(t *testing.T) {
-	var missing *capturedSource
-	if _, err := trajectory.Capture(t.Context(), missing, nil); !errors.Is(err, trajectory.ErrIncompleteRecording) {
-		t.Fatal(err)
-	}
-	actual := runTrajectory(t)
-	log, err := actual.Log()
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, err := log.Inspect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := trajectory.Capture(ctx, capturedSource{head: head, entries: log.Entries}, nil); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-}
-
-func TestCaptureRetainsTerminalRecoveryActivations(t *testing.T) {
+func TestHistoryRetainsTerminalRecoveryActivations(t *testing.T) {
 	store := run.NewMemoryStore()
 	model := &fixtureInteractionClient{usage: &chat.Usage{InputTokens: 3, OutputTokens: 2}}
 	handle, original, program := startInteraction(t, model, []tool.Tool{fixtureWeatherTool{}}, store)
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	before := captureInteraction(t, handle)
+	before := captureInteraction(t, original, handle.ID())
 	if err := original.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +29,7 @@ func TestCaptureRetainsTerminalRecoveryActivations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	after := captureInteraction(t, recovered)
+	after := captureInteraction(t, replacement, recovered.ID())
 	log, err := after.Log()
 	if err != nil {
 		t.Fatal(err)
@@ -185,5 +100,76 @@ func TestInvalidSemanticSettlementIsRejectedWithoutAlternativeDecoding(t *testin
 	}
 	if _, err := trajectory.New(config); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
 		t.Fatal("malformed interaction result admitted", err)
+	}
+}
+
+type snapshotReadStore struct {
+	*run.MemoryStore
+	duringRead func()
+}
+
+func (s *snapshotReadStore) Read(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
+	return func(yield func(run.Entry, error) bool) {
+		for entry, err := range s.MemoryStore.Read(ctx, root, after) {
+			if s.duringRead != nil {
+				next := s.duringRead
+				s.duringRead = nil
+				next()
+			}
+			if !yield(entry, err) {
+				return
+			}
+		}
+	}
+}
+
+func TestHistoryExportsOneSnapshotWhileTheRootCompletes(t *testing.T) {
+	store := &snapshotReadStore{MemoryStore: run.NewMemoryStore()}
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	model := chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+		close(entered)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+		}
+		return completedResponse("answer", &chat.Usage{InputTokens: 2}), nil
+	})
+	handle, runtime, _ := startInteraction(t, model, nil, store)
+	<-entered
+	first := captureInteraction(t, runtime, handle.ID())
+	store.duringRead = func() {
+		close(release)
+		if _, err := handle.Await(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	during := captureInteraction(t, runtime, handle.ID())
+	firstLog, err := first.Log()
+	if err != nil {
+		t.Fatal(err)
+	}
+	duringLog, err := during.Log()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if during.HistoryComplete() || duringLog.Head() != firstLog.Head() || len(during.ModelCalls()) != 1 || during.ModelCalls()[0].Settlement != nil {
+		t.Fatal("a commit during export changed its snapshot")
+	}
+	after := captureInteraction(t, runtime, handle.ID())
+	if !after.HistoryComplete() || len(after.ModelCalls()) != 1 || after.ModelCalls()[0].Settlement == nil {
+		t.Fatal("the following export lost the committed result")
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if log, err := runtime.History(canceled, handle.ID()); !errors.Is(err, context.Canceled) || log.Head() != 0 {
+		t.Fatalf("canceled export returned head %d and error %v", log.Head(), err)
 	}
 }

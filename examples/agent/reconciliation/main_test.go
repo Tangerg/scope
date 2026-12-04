@@ -56,13 +56,12 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				message, err := result.message()
-				if err != nil || message != scenario.message || result.ModelCalls != scenario.modelCalls {
-					t.Fatalf("message=%q model calls=%d error=%v", message, result.ModelCalls, err)
-				}
 				wantRemote := ledgerReport{Attempts: 1, Queries: 1, Writes: scenario.writes}
 				if current := remote.report(); current != wantRemote || result.Remote != wantRemote {
 					t.Fatalf("remote evidence=%+v after cleanup=%+v", result.Remote, current)
+				}
+				if !result.Before.Complete() || !result.Head.Complete() {
+					t.Fatal("audit history omitted the prefix covered by a checkpoint")
 				}
 				if result.Before.Root != result.Head.Root || result.Before.Epoch()+1 != result.Head.Epoch() {
 					t.Fatal("replacement did not preserve the tree and advance its writer epoch")
@@ -78,12 +77,18 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 				if len(before.Processes) != 1 || len(head.Processes) != 1 {
 					t.Fatal("ordinary tool call introduced another process lifecycle")
 				}
-				original, err := unknownRequest(result.Before)
-				if err != nil || original.ID() != result.Request.ID() || before.Processes[0].Program != head.Processes[0].Program {
-					t.Fatalf("original Unknown=%s error=%v", original.ID(), err)
+				message, err := receiptMessage(head.Processes[0])
+				if err != nil || message != scenario.message || result.ModelCalls != scenario.modelCalls {
+					t.Fatalf("message=%q model calls=%d error=%v", message, result.ModelCalls, err)
 				}
-				if unknown := unknownCount(head); unknown != scenario.unknown {
-					t.Fatalf("retained Unknowns=%d, want %d", unknown, scenario.unknown)
+				originals := unknownRequests(before)
+				if len(originals) != 1 || originals[0].ID() != result.Request.ID() || before.Processes[0].Program != head.Processes[0].Program {
+					t.Fatalf("original Unknown or Program changed: %+v", originals)
+				}
+				original := originals[0]
+				retained := unknownRequests(head)
+				if len(retained) != scenario.unknown {
+					t.Fatalf("unresolved requests=%d want=%d", len(retained), scenario.unknown)
 				}
 				if scenario.unknown == 0 {
 					if head.Processes[0].Status != agentrun.StatusCompleted {
@@ -91,9 +96,8 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 					}
 					return
 				}
-				retained, err := unknownRequest(result.Head)
-				if err != nil || retained.ID() != original.ID() || !strings.Contains(result.Reason, "remote") {
-					t.Fatalf("unresolved identity or diagnostic lost: request=%+v reason=%q error=%v", retained, result.Reason, err)
+				if retained[0].ID() != original.ID() || !strings.Contains(result.Reason, "remote") {
+					t.Fatalf("unresolved identity or diagnostic lost: request=%+v reason=%q", retained[0], result.Reason)
 				}
 				var canceledAt, exitedAt agentrun.LSN
 				for _, entry := range result.Head.Entries {

@@ -26,12 +26,12 @@ func TestModelFailureRetainsPartialResponseAndAccounting(t *testing.T) {
 	response := completedResponse("generated before postprocessing failed", &chat.Usage{InputTokens: 17, OutputTokens: 11})
 	cause := &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("history commit rejected")}
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response, cause })
-	handle, _, _ := startInteraction(t, model, nil, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
 	result, err := handle.Await(t.Context())
 	if err != nil || result.Termination().Status() != run.StatusFailed {
 		t.Fatal(result, err)
 	}
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
 	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeFailed || calls[0].Settlement.Response.Text() != response.Text() || calls[0].Settlement.Failure == "" {
 		t.Fatalf("partial response lost: %+v", calls)
@@ -66,11 +66,11 @@ func TestModelNonexecutionAndMissingAccountingRemainDistinct(t *testing.T) {
 			model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				return nil, &invocation.Failure{Kind: test.kind, Cause: errors.New("classified model failure")}
 			})
-			handle, _, _ := startInteraction(t, model, nil, run.NewMemoryStore())
+			handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
 			if _, err := handle.Await(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			actual := captureInteraction(t, handle)
+			actual := captureInteraction(t, runtime, handle.ID())
 			if calls := actual.ModelCalls(); len(calls) != 1 || calls[0].Settlement.Outcome != test.outcome {
 				t.Fatal(calls)
 			}
@@ -87,22 +87,22 @@ func TestModelNonexecutionAndMissingAccountingRemainDistinct(t *testing.T) {
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return completedResponse("done", nil), nil
 	})
-	handle, _, _ := startInteraction(t, model, nil, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureInteraction(t, handle).TotalTokens(); !errors.Is(err, trajectory.ErrIncompleteRecording) {
+	if _, err := captureInteraction(t, runtime, handle.ID()).TotalTokens(); !errors.Is(err, trajectory.ErrIncompleteRecording) {
 		t.Fatalf("success fabricated token accounting: %v", err)
 	}
 }
 
 func TestTotalTokensRejectsCrossCallOverflow(t *testing.T) {
 	client := &fixtureInteractionClient{usage: &chat.Usage{InputTokens: math.MaxInt64}}
-	handle, _, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, client, []tool.Tool{fixtureWeatherTool{}}, run.NewMemoryStore())
 	if _, err := handle.Await(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureInteraction(t, handle).TotalTokens(); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
+	if _, err := captureInteraction(t, runtime, handle.ID()).TotalTokens(); !errors.Is(err, trajectory.ErrInvalidTrajectory) {
 		t.Fatalf("token overflow accepted: %v", err)
 	}
 }
@@ -138,7 +138,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 	store := run.NewMemoryStore()
 	handle, runtime, program := startInteraction(t, model, nil, store)
 	pending := awaitUnknown(t, runtime, handle.ID())
-	before := captureInteraction(t, handle)
+	before := captureInteraction(t, runtime, handle.ID())
 	if before.HistoryComplete() || before.Termination().Valid() {
 		t.Fatal("unknown external work invented a root exit")
 	}
@@ -174,7 +174,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 	if _, awaitErr := recovered.Await(t.Context()); awaitErr != nil {
 		t.Fatal(awaitErr)
 	}
-	after := captureInteraction(t, recovered)
+	after := captureInteraction(t, recoveredRuntime, recovered.ID())
 	if !after.HistoryComplete() || dispatched.Load() != 1 || len(after.ModelCalls()) != 1 {
 		t.Fatal("recovery duplicated logical call or lost history", dispatched.Load())
 	}
@@ -220,7 +220,7 @@ func TestModelPanicRetainsInteractionOwnedUnknownEvidence(t *testing.T) {
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { panic("private provider panic") })
 	handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
 	pending := awaitUnknown(t, runtime, handle.ID())
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
 	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {
 		t.Fatalf("runtime uncertainty lost: %+v", calls)
@@ -269,7 +269,7 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := awaitUnknown(t, runtime, handle.ID())
-	actual := captureInteraction(t, handle)
+	actual := captureInteraction(t, runtime, handle.ID())
 	calls := actual.ModelCalls()
 	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {
 		t.Fatalf("runtime uncertainty lost: %+v", calls)
