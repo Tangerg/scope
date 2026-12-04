@@ -15,11 +15,9 @@ type processState struct {
 	started  Started
 	inbox    Inbox
 	receipts signalReceipts
-	// childStarts keeps every key this process has started, even after reaping, so
-	// a key never names a second child. The LSN of each child's Started record
-	// bounds the history read that answers for the subtree once it is reaped.
-	childStarts map[ChildKey]StartedChild
-	children    map[ChildKey]*processState
+	spawnLSN LSN
+	children map[ChildKey]*processState
+	reaped   map[ChildKey]ReapedChild
 	// A declaration keeps its first contract. Only the latest live Step offers
 	// waits; an admitted answer closes its key through the receipt alone.
 	waits     map[WaitKey]Wait
@@ -36,7 +34,7 @@ type processState struct {
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, childStarts: make(map[ChildKey]StartedChild), waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
+	return &processState{done: make(chan struct{}), started: started, waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -228,11 +226,13 @@ func (p *processState) authorizesChild(spec ChildSpec) bool {
 
 // startedChildren counts every child this process has started, reaped or not,
 // because each one permanently claimed a key.
-func (p *processState) startedChildren() uint64 { return uint64(len(p.childStarts)) }
+func (p *processState) startedChildren() uint64 {
+	return uint64(len(p.children)) + uint64(len(p.reaped))
+}
 
 func (p *processState) adopted(key ChildKey) bool {
-	_, adopted := p.childStarts[key]
-	return adopted
+	_, reaped := p.reaped[key]
+	return reaped || p.children[key] != nil
 }
 
 // childDebit is the static half of child admission: what p grants a child with
@@ -260,8 +260,8 @@ func (p *processState) adopt(child *processState, debit allocation, started LSN)
 		return ErrCounterExhausted
 	}
 	p.allocated = allocated
+	child.spawnLSN = started
 	key, _ := child.started.Process.Key()
-	p.childStarts[key] = StartedChild{Key: key, Started: started}
 	p.retain(key, child)
 	return nil
 }
@@ -304,26 +304,15 @@ func (p *processState) subtree(yield func(*processState) bool) {
 
 func (p *processState) reapChild(key ChildKey, child *processState) {
 	// An exited child has already reaped every child of its own.
-	descendants := child.startedChildren()
-	for _, start := range child.childStarts {
-		descendants += start.Reaped.Descendants
+	descendants := uint64(len(child.reaped))
+	for _, reaped := range child.reaped {
+		descendants += reaped.Descendants
 	}
-	start := p.childStarts[key]
-	start.Reaped = &ReapedChild{Budget: child.started.Budget, Descendants: descendants}
-	p.childStarts[key] = start
+	if p.reaped == nil {
+		p.reaped = make(map[ChildKey]ReapedChild)
+	}
+	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: descendants}
 	delete(p.children, key)
-}
-
-func (p *processState) checkpointGrant(start StartedChild) (allocation, bool) {
-	if start.Reaped != nil {
-		return p.started.Budget.allocation(start.Reaped.Budget)
-	}
-	child := p.children[start.Key]
-	if child == nil {
-		return allocation{}, false
-	}
-	debit, err := p.childDebit(child.started.childSpec())
-	return debit, err == nil
 }
 
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
@@ -339,7 +328,7 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 }
 
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
-	value := ProcessCheckpoint{Started: p.started, State: state, Inbox: slices.Clone(p.inbox), Usage: p.usage, Paused: p.paused, Yielded: p.yielded}
+	value := ProcessCheckpoint{Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: slices.Clone(p.inbox), Usage: p.usage, Paused: p.paused, Yielded: p.yielded}
 	if p.terminal.Valid() {
 		terminal := p.terminal
 		value.Terminal = &terminal
@@ -348,9 +337,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 		value.ExitedAt = new(p.exitedAt)
 	}
 	value.Receipts = slices.SortedFunc(maps.Values(p.receipts.byID), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
-	for _, key := range slices.SortedFunc(maps.Keys(p.childStarts), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
-		value.Children = append(value.Children, p.childStarts[key].clone())
-	}
+	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), func(a, b ReapedChild) int { return strings.Compare(a.Key.String(), b.Key.String()) })
 	value.Waits = p.orderedWaits()
 	value.Pending = p.orderedPending()
 	return value

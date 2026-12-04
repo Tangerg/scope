@@ -361,34 +361,36 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 	t.startedProcesses = 1
 	for process := range t.rootProcess.subtree {
 		depth := process.started.Process.Depth()
-		if !t.limits.admitsDepth(depth) || len(process.childStarts) > 0 && depth == t.limits.MaxDepth {
+		children := process.startedChildren()
+		if !t.limits.admitsDepth(depth) || children > 0 && depth == t.limits.MaxDepth {
 			return ErrInvalidLog
 		}
-		for _, start := range process.childStarts {
+		charge := func(start LSN, descendants uint64, debit allocation) bool {
 			// The root Start, activation, and spawning Step precede every child Start.
-			if !claim(claimedStarts, start.Started) || start.Started < 4 || start.Started >= cut {
-				return ErrInvalidLog
+			if start < 4 || start <= process.spawnLSN || start >= cut || !claim(claimedStarts, start) {
+				return false
 			}
-			debit, ok := process.checkpointGrant(start)
-			if !ok {
-				return ErrInvalidLog
-			}
-			if process.allocated, ok = process.allocated.add(debit); !ok {
-				return ErrInvalidLog
-			}
-			var descendants uint64
-			if start.Reaped != nil {
-				descendants = start.Reaped.Descendants
-				if descendants >= uint64(cut-start.Started) || descendants > 0 && depth+1 == t.limits.MaxDepth {
-					return ErrInvalidLog
-				}
-			}
-			if !resourceQuantitiesFit(uint64(cut)-1, t.startedProcesses, 1, descendants) {
-				return ErrInvalidLog
+			if descendants >= uint64(cut-start) || descendants > 0 && depth+1 == t.limits.MaxDepth || !resourceQuantitiesFit(uint64(cut)-1, t.startedProcesses, 1, descendants) {
+				return false
 			}
 			t.startedProcesses += 1 + descendants
+			var ok bool
+			process.allocated, ok = process.allocated.add(debit)
+			return ok
 		}
-		if !process.started.Budget.covers(process.usage, process.allocated) || !t.limits.admitsChildren(process.startedChildren(), process.activeChildren()) || process.admitMessages(t.limits, 0, nil, 0) != nil {
+		for _, child := range process.children {
+			debit, err := process.childDebit(child.started.childSpec())
+			if err != nil || !charge(child.spawnLSN, 0, debit) {
+				return ErrInvalidLog
+			}
+		}
+		for _, child := range process.reaped {
+			debit, ok := process.started.Budget.allocation(child.Budget)
+			if !ok || !charge(child.SpawnLSN, child.Descendants, debit) {
+				return ErrInvalidLog
+			}
+		}
+		if !process.started.Budget.covers(process.usage, process.allocated) || !t.limits.admitsChildren(children, process.activeChildren()) || process.admitMessages(t.limits, 0, nil, 0) != nil {
 			return ErrInvalidLog
 		}
 		if process.exited() && !process.drained() || !t.checkpointExitsValid(process) {
@@ -441,8 +443,8 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 		}
 		if parent := t.lookup(parentID); parent != nil {
 			key, _ := subtree.Key()
-			started, adopted := parent.childStarts[key]
-			return subtree, started.Started, adopted
+			reaped, ok := parent.reaped[key]
+			return subtree, reaped.SpawnLSN, ok
 		}
 		subtree = parentID
 	}

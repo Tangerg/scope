@@ -76,16 +76,30 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	var cut LSN
+	starts := make(map[ProcessID]LSN)
+	var observedChildren int
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if start, ok := entry.Record.(Started); ok {
+			starts[start.Process] = entry.LSN
+		}
 		checkpoint, ok := entry.Record.(Checkpoint)
-		if !ok || len(checkpoint.Processes) != 1 || len(checkpoint.Processes[0].Waits) == 0 {
+		if !ok {
 			continue
 		}
-		children := checkpoint.Processes[0].Children
-		if len(children) != 1 || children[0].Reaped == nil || children[0].Reaped.Descendants != 1 {
+		for _, member := range checkpoint.Processes[1:] {
+			if member.SpawnLSN == 0 || member.SpawnLSN != starts[member.Started.Process] {
+				t.Fatalf("child %s owns spawn %d, recorded at %d", member.Started.Process, member.SpawnLSN, starts[member.Started.Process])
+			}
+		}
+		observedChildren = max(observedChildren, len(checkpoint.Processes)-1)
+		if len(checkpoint.Processes) != 1 || len(checkpoint.Processes[0].Waits) == 0 {
+			continue
+		}
+		children := checkpoint.Processes[0].ReapedChildren
+		if len(children) != 1 || children[0].Descendants != 1 || children[0].SpawnLSN != starts[controlValue(handle.ID().Child(children[0].Key))] {
 			t.Fatalf("missing reaped grandchild: %+v", children)
 		}
 		kind, encoded, err := EncodeRecord(checkpoint)
@@ -100,8 +114,8 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		cut = entry.LSN
 		break
 	}
-	if cut == 0 {
-		t.Fatal("the reaped child never left the checkpoint")
+	if cut == 0 || observedChildren != 2 {
+		t.Fatalf("observed %d retained descendants and final checkpoint %d", observedChildren, cut)
 	}
 	if err := runtime.Close(ctx); err != nil {
 		t.Fatal(err)

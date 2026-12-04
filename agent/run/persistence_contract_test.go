@@ -12,9 +12,9 @@ import (
 func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
-	child := StartedChild{Key: controlValue(ParseChildKey("past")), Started: 5, Reaped: &ReapedChild{}}
+	child := ReapedChild{Key: controlValue(ParseChildKey("past")), SpawnLSN: 5}
 	state := controlValue(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}, Children: []StartedChild{child}}}}
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}, ReapedChildren: []ReapedChild{child}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
@@ -22,8 +22,9 @@ func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
 	for _, edit := range []struct{ from, to string }{
 		{`"processes":`, `"started_processes":9,"processes":`},
 		{`"started":{`, `"allocated":{"steps":9},"started":{`},
-		{`"reaped":{"budget":`, `"reaped":{"missing_budget":`},
+		{`"spawn_lsn":5,"budget":`, `"spawn_lsn":5,"missing_budget":`},
 		{`,"descendants":0`, ``},
+		{`"reaped_children":`, `"children":`},
 	} {
 		changed := bytes.Replace(encoded, []byte(edit.from), []byte(edit.to), 1)
 		if bytes.Equal(encoded, changed) {
@@ -56,7 +57,7 @@ func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
 		fields    []string
 	}{
 		{"started", []string{"budget", "capabilities"}},
-		{"process", []string{"inbox", "receipts", "children", "waits", "pending", "usage", "paused", "yielded"}},
+		{"process", []string{"inbox", "receipts", "reaped_children", "waits", "pending", "usage", "paused", "yielded"}},
 		{"wait", []string{"pending"}},
 	} {
 		for _, field := range group.fields {

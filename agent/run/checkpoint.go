@@ -20,16 +20,25 @@ type Checkpoint struct {
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
 func (c Checkpoint) valid() bool {
-	if len(c.Processes) == 0 {
+	if len(c.Processes) == 0 || c.Processes[0].Started.Process.Depth() != 0 {
 		return false
 	}
-	root := c.root()
-	for index, process := range c.Processes {
-		if !process.valid() || process.Started.Process.Root() != root || index > 0 && c.Processes[index-1].Started.Process.compare(process.Started.Process) >= 0 {
+	// Children precede their parent in reverse canonical order. Count each
+	// resident child from its own identity when checking the parent's usage.
+	retained := make(map[ProcessID]uint64)
+	for index, process := range slices.Backward(c.Processes) {
+		id := process.Started.Process
+		if !process.valid(retained[id]) || index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
+			return false
+		}
+		delete(retained, id)
+		if parent, child := id.Parent(); child {
+			retained[parent]++
+		} else if index != 0 {
 			return false
 		}
 	}
-	return true
+	return len(retained) == 0
 }
 
 func (c Checkpoint) root() ProcessID {
@@ -52,18 +61,9 @@ func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
 		id := captured.Started.Process
 		parentID, _ := id.Parent()
 		parent := state.lookup(parentID)
-		if parent == nil {
-			return nil, ErrInvalidLog
-		}
 		key, _ := id.Key()
-		start, ok := parent.childStarts[key]
-		if !ok || start.Reaped != nil {
+		if parent == nil || parent.adopted(key) {
 			return nil, ErrInvalidLog
-		}
-		for _, grandchild := range captured.Children {
-			if grandchild.Started <= start.Started {
-				return nil, ErrInvalidLog
-			}
 		}
 		parent.retain(key, captured.process())
 	}
@@ -81,17 +81,13 @@ func (c Checkpoint) clone() Checkpoint {
 	return c
 }
 
-type StartedChild struct {
-	Key     ChildKey     `json:"key"`
-	Started LSN          `json:"started"`
-	Reaped  *ReapedChild `json:"reaped,omitzero"`
-}
-
-// ReapedChild retains the facts lost with the child's process. Its grant remains charged
-// to its parent and its descendants still count against the lifetime tree limit.
+// ReapedChild retains the history position for answer retries, the grant still
+// charged to its parent, and the descendants still counted against the tree limit.
 type ReapedChild struct {
-	Budget      Budget `json:"budget" jsonwire:"required"`
-	Descendants uint64 `json:"descendants" jsonwire:"required"`
+	Key         ChildKey `json:"key"`
+	SpawnLSN    LSN      `json:"spawn_lsn"`
+	Budget      Budget   `json:"budget" jsonwire:"required"`
+	Descendants uint64   `json:"descendants" jsonwire:"required"`
 }
 
 func (c *ReapedChild) UnmarshalJSON(data []byte) error {
@@ -99,25 +95,20 @@ func (c *ReapedChild) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(c))
 }
 
-func (c StartedChild) clone() StartedChild {
-	if c.Reaped != nil {
-		c.Reaped = new(*c.Reaped)
-	}
-	return c
-}
-
 type ProcessCheckpoint struct {
-	Started  Started             `json:"started"`
-	State    ExecutionState      `json:"state,omitzero"`
-	Inbox    Inbox               `json:"inbox" jsonwire:"required"`
-	Receipts []SignalReceipt     `json:"receipts" jsonwire:"required"`
-	Children []StartedChild      `json:"children" jsonwire:"required"`
-	Waits    []WaitCheckpoint    `json:"waits" jsonwire:"required"`
-	Pending  []PendingCheckpoint `json:"pending" jsonwire:"required"`
-	Usage    Usage               `json:"usage" jsonwire:"required"`
-	Paused   bool                `json:"paused" jsonwire:"required"`
-	Yielded  bool                `json:"yielded" jsonwire:"required"`
-	Terminal *Termination        `json:"terminal,omitzero"`
+	Started Started `json:"started"`
+	// SpawnLSN belongs to the child until reaping. The root has no parent spawn.
+	SpawnLSN       LSN                 `json:"spawn_lsn,omitzero"`
+	State          ExecutionState      `json:"state,omitzero"`
+	Inbox          Inbox               `json:"inbox" jsonwire:"required"`
+	Receipts       []SignalReceipt     `json:"receipts" jsonwire:"required"`
+	ReapedChildren []ReapedChild       `json:"reaped_children" jsonwire:"required"`
+	Waits          []WaitCheckpoint    `json:"waits" jsonwire:"required"`
+	Pending        []PendingCheckpoint `json:"pending" jsonwire:"required"`
+	Usage          Usage               `json:"usage" jsonwire:"required"`
+	Paused         bool                `json:"paused" jsonwire:"required"`
+	Yielded        bool                `json:"yielded" jsonwire:"required"`
+	Terminal       *Termination        `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
 	ExitedAt *time.Time `json:"exited_at,omitzero"`
@@ -130,8 +121,11 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 
 // A live process is exactly one that still owns ExecutionState; only a
 // terminal process can have exited.
-func (p ProcessCheckpoint) valid() bool {
-	if !p.Started.valid() || p.State.Valid() != (p.Terminal == nil) || !p.childrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid() {
+func (p ProcessCheckpoint) valid(retained uint64) bool {
+	if !p.Started.valid() || (p.SpawnLSN == 0) != (p.Started.Process.Depth() == 0) {
+		return false
+	}
+	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {
 		return false
 	}
 	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded) {
@@ -242,17 +236,15 @@ func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
 	return !pending
 }
 
-func (p ProcessCheckpoint) resourcesValid() bool {
+func (p ProcessCheckpoint) resourcesValid(retained uint64) bool {
 	budget, usage := p.Started.Budget, p.Usage
-	children := uint64(len(p.Children))
+	children := retained + uint64(len(p.ReapedChildren))
 	return budget.covers(usage, allocation{}) && (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && usage.PreparedEffects >= children && usage.AcceptedMessages >= children
 }
 
-// childrenValid requires the canonical key order the materialization writes,
-// which also rules out a key naming two children.
-func (p ProcessCheckpoint) childrenValid() bool {
-	for index, child := range p.Children {
-		if !child.Key.Valid() || child.Started == 0 || index > 0 && p.Children[index-1].Key.String() >= child.Key.String() {
+func (p ProcessCheckpoint) reapedChildrenValid() bool {
+	for index, child := range p.ReapedChildren {
+		if !child.Key.Valid() || child.SpawnLSN == 0 || index > 0 && p.ReapedChildren[index-1].Key.String() >= child.Key.String() {
 			return false
 		}
 	}
@@ -261,13 +253,17 @@ func (p ProcessCheckpoint) childrenValid() bool {
 
 func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
+	process.spawnLSN = p.SpawnLSN
 	process.inbox, process.usage = slices.Clone(p.Inbox), p.Usage
 	process.paused, process.yielded = p.Paused, p.Yielded
 	for _, receipt := range p.Receipts {
 		process.receipts.add(receipt)
 	}
-	for _, child := range p.Children {
-		process.childStarts[child.Key] = child.clone()
+	if len(p.ReapedChildren) > 0 {
+		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))
+		for _, child := range p.ReapedChildren {
+			process.reaped[child.Key] = child
+		}
 	}
 	for _, wait := range p.Waits {
 		process.waits[wait.Wait.Key] = wait.Wait
@@ -291,10 +287,7 @@ func (p ProcessCheckpoint) process() *processState {
 func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	p.Inbox = slices.Clone(p.Inbox)
 	p.Receipts = slices.Clone(p.Receipts)
-	p.Children = slices.Clone(p.Children)
-	for index := range p.Children {
-		p.Children[index] = p.Children[index].clone()
-	}
+	p.ReapedChildren = slices.Clone(p.ReapedChildren)
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
 	for index := range p.Pending {
