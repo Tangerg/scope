@@ -2,8 +2,6 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:generate go run glyph_generate.go
-
 package parser
 
 import (
@@ -177,6 +175,7 @@ func (b *byteDecoder) applyDifferences(differences Value) {
 	if differences.Kind() != Array {
 		panic("invalid font Differences")
 	}
+	glyphs := adobeGlyphs()
 	code := -1
 	for index := range differences.Len() {
 		differences.r.budget.step(1)
@@ -191,7 +190,7 @@ func (b *byteDecoder) applyDifferences(differences Value) {
 			if code < 0 || code >= len(b.table) {
 				panic("font Differences glyph has no byte code")
 			}
-			sequence, known := glyphUnicode[value.Name()]
+			sequence, known := glyphs[value.Name()]
 			if !known {
 				panic(fmt.Errorf("%w: Differences glyph %q", ErrUnsupportedFontEncoding, value.Name()))
 			}

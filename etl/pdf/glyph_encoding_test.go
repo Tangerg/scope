@@ -1,6 +1,7 @@
 package pdf_test
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"slices"
@@ -20,6 +21,10 @@ func readAdobeGlyphs(t *testing.T) []adobeGlyph {
 	source, err := os.ReadFile("internal/parser/data/adobe-glyphlist.txt")
 	if err != nil {
 		t.Fatal(err)
+	}
+	const adobeDigest = "a3b2f61ced9f3644cc0d4ecde5c59df34ca286c689d9484a43a710a81c466789"
+	if got := fmt.Sprintf("%x", sha256.Sum256(source)); got != adobeDigest {
+		t.Fatalf("Adobe Glyph List SHA-256 = %s, want %s", got, adobeDigest)
 	}
 	var glyphs []adobeGlyph
 	for line := range strings.Lines(string(source)) {
