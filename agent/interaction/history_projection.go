@@ -1,7 +1,9 @@
 package interaction
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -38,8 +40,9 @@ func NewHistoryProjection[I, O any](program run.Program[I, O]) (*HistoryProjecti
 }
 
 // SettledResults returns the rounds with at least one settled call. Only
-// committed intents establish references. Locally rejected proposals that never
-// emitted an effect are not presented as externally executed operations.
+// committed intents establish references. A claimed call requires an executable
+// proposal whose siblings satisfy their bound contracts and were offered in
+// the same model request.
 func (h *HistoryProjection) SettledResults(log run.Log) ([]RoundResults, error) {
 	projection, err := h.project(log)
 	if err != nil {
@@ -97,6 +100,7 @@ type decodedDispatch struct {
 	payload           run.Payload
 	operation         operation
 	modelCallSequence uint64
+	offeredToolNames  []string
 	toolCall          toolDispatchRequest
 }
 
@@ -109,6 +113,9 @@ func decodeDispatch(payload run.Payload) (decodedDispatch, error) {
 	switch dispatch.operation {
 	case operationModelCall:
 		dispatch.modelCallSequence = envelope.ModelCall.ModelCallSequence
+		for _, offered := range envelope.ModelCall.Tools {
+			dispatch.offeredToolNames = append(dispatch.offeredToolNames, offered.Name)
+		}
 	case operationToolCall:
 		dispatch.toolCall = *envelope.ToolCall
 	}
@@ -191,7 +198,10 @@ func (h *historyProjector) intendedDispatch(intent run.EffectIntent, consumed ru
 		}
 	}
 	h.dispatches[intent.ID] = dispatch
-	if dispatch.operation == operationToolCall {
+	switch dispatch.operation {
+	case operationModelCall:
+		delete(h.rounds, intent.ID.Process)
+	case operationToolCall:
 		return h.intendedToolCall(intent, dispatch.toolCall, consumed)
 	}
 	return nil
@@ -203,7 +213,7 @@ func (h *historyProjector) intendedToolCall(intent run.EffectIntent, request too
 	}
 	if request.Resume != nil {
 		previous, found := h.calls[request.Resume.Reference]
-		if !found || !request.Resume.precedes(intent.ID) {
+		if !found || previous.round != h.rounds[intent.ID.Process] || !request.Resume.precedes(intent.ID) {
 			return ErrInvalidResult
 		}
 		if err := previous.resume(intent.Effect, consumed, h.definition.tools); err != nil {
@@ -237,6 +247,23 @@ func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
 }
 
 func (h *historyProjector) claim(round *RoundResults, index uint32, effect run.EffectID) error {
+	// A refused proposal may legitimately appear in history. Its first external
+	// Effect is what requires admission of every sibling against the actual request.
+	if len(round.references) == 0 {
+		offered := h.dispatches[round.model].offeredToolNames
+		for _, call := range round.calls {
+			if !slices.Contains(offered, call.Name) {
+				return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
+			}
+		}
+		rejection, err := h.definition.admitProposals(context.Background(), round.calls, offered)
+		if err != nil {
+			return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
+		}
+		if rejection != "" {
+			return fmt.Errorf("%w: %s", ErrInvalidResult, rejection)
+		}
+	}
 	if err := round.claim(index, effect); err != nil {
 		return err
 	}
@@ -265,7 +292,12 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	}
 	switch dispatch.operation {
 	case operationModelCall:
-		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: proposedCalls(envelope.ModelResult.Response), references: make(map[uint32]run.EffectID)}
+		response := envelope.ModelResult.Response
+		calls := proposedCalls(response)
+		if len(calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
+			return nil
+		}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls, references: make(map[uint32]run.EffectID)}
 		h.rounds[settled.ID.Process] = round
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:

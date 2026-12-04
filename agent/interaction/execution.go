@@ -190,7 +190,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		return e.acceptFinalModelResponse(turn, consumedMessages, response)
 	}
 	round := &toolCallRound{Response: response}
-	if round.truncated() {
+	if !executesToolCalls(round.Response.Output.FinishReason) {
 		for range calls {
 			round.reject("tool call was not executed because model output reached its token limit; emit the complete call again")
 		}

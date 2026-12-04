@@ -62,17 +62,15 @@ func (t *toolCallRound) rejected() bool {
 // round for them: a tool_calls finish executes them, while a length finish
 // truncated them, so the round only rejects them.
 func opensToolRound(finish chat.FinishReason) bool {
-	return finish == chat.FinishReasonToolCalls || finish == chat.FinishReasonLength
+	return executesToolCalls(finish) || finish == chat.FinishReasonLength
 }
 
-func (t *toolCallRound) truncated() bool {
-	return t.Response.Output.FinishReason == chat.FinishReasonLength
-}
+func executesToolCalls(finish chat.FinishReason) bool { return finish == chat.FinishReasonToolCalls }
 
 // validateBatchCursor admits a restored batch's position: only an executed
 // round opens batches, and the batch covers calls the results have not.
 func (t *toolCallRound) validateBatchCursor() error {
-	if t.truncated() {
+	if !executesToolCalls(t.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: a truncated round only rejects its calls", ErrInvalidExecutionState)
 	}
 	if len(t.Batch.Invocations) == 0 || uint64(len(t.Results))+uint64(len(t.Batch.Invocations)) > uint64(len(t.calls())) {
@@ -116,7 +114,7 @@ func (t *toolCallRound) validateResults(ctx context.Context, definition *definit
 		if len(result.AdvertisedToolNames) != 0 {
 			return fmt.Errorf("%w: result %d retains advertisements the Interaction already applied", ErrInvalidExecutionState, index)
 		}
-		if t.truncated() && result.Disposition != ResultRejected {
+		if !executesToolCalls(t.Response.Output.FinishReason) && result.Disposition != ResultRejected {
 			return fmt.Errorf("%w: truncated calls can only have rejected results", ErrInvalidExecutionState)
 		}
 	}

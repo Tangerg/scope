@@ -132,7 +132,7 @@ func (e executionState) validateAdmission(ctx context.Context, definition *defin
 	if e.ToolRound.rejected() {
 		return nil
 	}
-	if e.ToolRound.truncated() {
+	if !executesToolCalls(e.ToolRound.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
 	}
 	rejection, err := definition.admitProposals(ctx, calls, e.AdvertisedToolNames)

@@ -358,3 +358,51 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	duplicate := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload(forged))))
 	assertProjectionRejection(t, program, replaceLoggedOutcome(t, log, model.ID, duplicate))
 }
+
+func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
+	program, history := toolRoundHistory(t, 1)
+	var model, toolCall run.EffectIntent
+	for _, intent := range loggedIntents(history) {
+		dispatch := mustValue(decodeEffect(intent.Effect.Payload()))
+		if model.ID.Valid() && dispatch.ToolCall != nil {
+			toolCall = intent
+			break
+		}
+		if dispatch.ModelCall != nil {
+			model = intent
+		}
+	}
+	call := mustValue(decodeEffect(toolCall.Effect.Payload())).ToolCall.Call
+	for _, scenario := range []string{"truncated", "invalid sibling arguments", "absent from model request"} {
+		t.Run(scenario, func(t *testing.T) {
+			log := history
+			switch scenario {
+			case "absent from model request":
+				source := mustValue(decodeEffect(model.Effect.Payload()))
+				source.ModelCall.Tools = nil
+				effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(source)), model.Effect.Policy()))
+				log = replaceLoggedEffect(t, log, model.ID, effect)
+			default:
+				response := callResponse(call)
+				if scenario == "truncated" {
+					response.Output.FinishReason = chat.FinishReasonLength
+				} else {
+					response = callResponse(call, chat.ToolCall{ID: "invalid-sibling", Name: call.Name, Arguments: `{"unexpected":true}`})
+				}
+				log = replaceLoggedOutcome(t, log, model.ID, mustValue((modelCallResult{Response: response}).settlement()))
+			}
+			for index, entry := range log.Entries {
+				step, ok := entry.Record.(run.Stepped)
+				if ok && step.Process == toolCall.ID.Process && step.Step == toolCall.ID.Step {
+					prefix := run.Log{Root: log.Root, Entries: log.Entries[:index]}
+					rounds, err := mustValue(NewHistoryProjection(program)).SettledResults(prefix)
+					if err != nil || len(rounds) != 0 {
+						t.Fatalf("a proposal without an external call corrupted the history: %v %v", rounds, err)
+					}
+					break
+				}
+			}
+			assertProjectionRejection(t, program, log)
+		})
+	}
+}
