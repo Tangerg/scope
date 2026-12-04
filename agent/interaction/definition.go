@@ -131,26 +131,6 @@ func indexDelegates(delegates []Delegate, tools toolManifest) (map[string]int, e
 	return names, nil
 }
 
-// callWindow is the entire batch declared by the next scheduling Step.
-// Adjacent Delegates launch together. Tools overlap only as their policies allow.
-func (d *definition) callWindow(ctx context.Context, remaining []chat.ToolCall) (int, error) {
-	if d.callKind(remaining[0]) == callDelegate {
-		for index := 1; index < len(remaining); index++ {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-			if d.callKind(remaining[index]) != callDelegate {
-				return index, nil
-			}
-		}
-		return len(remaining), nil
-	}
-	if d.maxConcurrentToolCalls == 1 {
-		return 1, nil
-	}
-	return d.tools.concurrentBatchEnd(ctx, remaining)
-}
-
 func (d *definition) concurrencyLimit(kind callKind, count int) int {
 	if kind == callDelegate {
 		return count

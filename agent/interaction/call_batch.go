@@ -3,7 +3,6 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
@@ -221,40 +220,33 @@ func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64, in
 }
 
 type callBatch struct {
-	Invocations []*callInvocation `json:"invocations"`
+	// Only calls that have acquired an Effect own recovery state. The window
+	// is a view of the immutable proposal, rebuilt once when opening or restoring.
+	Invocations []callInvocation `json:"invocations"`
+	window      []chat.ToolCall
 }
 
 func (c callBatch) active() int {
 	count := 0
 	for _, invocation := range c.Invocations {
-		if invocation != nil && invocation.Result == nil {
+		if invocation.Result == nil {
 			count++
 		}
 	}
 	return count
 }
 
-// A restored batch must cover the same window the scheduling Step would
-// declare. Only its started prefix owns Effects, each under one reference.
-func (c callBatch) validate(ctx context.Context, definition *definition, remaining []chat.ToolCall, sequence uint64) error {
-	count, err := definition.callWindow(ctx, remaining)
-	if err != nil {
-		return err
-	}
-	if len(c.Invocations) != count {
-		return ErrInvalidExecutionState
-	}
-	kind := definition.callKind(remaining[0])
+// An open batch must fill the concurrency limit while calls remain unstarted.
+func (c callBatch) validate(ctx context.Context, definition *definition, sequence uint64) error {
+	count, started := len(c.window), len(c.Invocations)
+	kind := definition.callKind(c.window[0])
 	limit := definition.concurrencyLimit(kind, count)
-	active, started := c.active(), c.started()
-	if active == 0 || active > limit || started < count && active < limit {
-		return ErrInvalidExecutionState
-	}
-	if slices.ContainsFunc(c.Invocations[started:], func(invocation *callInvocation) bool { return invocation != nil }) {
+	active := c.active()
+	if started > count || active == 0 || active > limit || started < count && active < limit {
 		return ErrInvalidExecutionState
 	}
 	owners := make(map[run.EffectID]int, 2*started)
-	for index, invocation := range c.Invocations[:started] {
+	for index, invocation := range c.Invocations {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -267,7 +259,7 @@ func (c callBatch) validate(ctx context.Context, definition *definition, remaini
 		if !claimEffect(owners, invocation.Reference, index) || !claimEffect(owners, invocation.obligation(), index) {
 			return ErrInvalidExecutionState
 		}
-		call := remaining[index]
+		call := c.window[index]
 		if invocation.Result != nil {
 			if err := definition.validateCallResult(call.Name, *invocation.Result, ""); err != nil {
 				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
@@ -283,16 +275,6 @@ func (c callBatch) validate(ctx context.Context, definition *definition, remaini
 		}
 	}
 	return nil
-}
-
-// started is the length of the prefix of invocations that have started.
-func (c callBatch) started() int {
-	for index, invocation := range c.Invocations {
-		if invocation == nil {
-			return index
-		}
-	}
-	return len(c.Invocations)
 }
 
 // claimEffect records owner for effect. An invocation may name the same Effect
@@ -311,7 +293,7 @@ func claimEffect(owners map[run.EffectID]int, effect run.EffectID, owner int) bo
 func (c callBatch) waits() ([]run.Wait, error) {
 	var waits []run.Wait
 	for _, invocation := range c.Invocations {
-		if invocation == nil || invocation.Input == nil {
+		if invocation.Input == nil {
 			continue
 		}
 		wait, err := invocation.Input.wait()

@@ -124,10 +124,12 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		}
 	case phaseAwaitingCalls:
 		round := e.ToolRound
-		if err := round.validateBatchCursor(); err != nil {
+		window, err := round.batchWindow(ctx, definition)
+		if err != nil {
 			return err
 		}
-		return round.Batch.validate(ctx, definition, round.remainingCalls(), e.ModelCallCount)
+		round.Batch.window = window
+		return round.Batch.validate(ctx, definition, e.ModelCallCount)
 	}
 	return nil
 }

@@ -125,7 +125,7 @@ func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
 				round := &toolCallRound{Response: callResponse(requested("checked", "first"), requested("checked", "second"))}
 				if batch.active {
 					first, second := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
-					round.Batch = &callBatch{Invocations: []*callInvocation{{Reference: first, Result: &completed}, {Reference: second, Pending: &second}}}
+					round.Batch = &callBatch{Invocations: []callInvocation{{Reference: first, Result: &completed}, {Reference: second, Pending: &second}}}
 				} else {
 					round.Results = []toolCallResult{completed}
 				}

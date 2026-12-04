@@ -292,11 +292,11 @@ func (e *execution) finishOrRetry(
 
 func (e *execution) advanceToolCallBatch(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
 	round := e.state.ToolRound
-	count, err := e.definition.callWindow(ctx, round.remainingCalls())
+	window, err := round.batchWindow(ctx, e.definition)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	round.Batch = &callBatch{Invocations: make([]*callInvocation, count)}
+	round.Batch = &callBatch{window: window}
 	return e.scheduleCalls(ctx, turn, consumedMessages, nil)
 }
 
@@ -374,11 +374,11 @@ func (e *execution) collectEffectResult(messages []run.Message, expected operati
 }
 
 func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
-	calls := e.state.ToolRound.batchCalls()
 	batch := e.state.ToolRound.Batch
+	calls := batch.window
 	active := batch.active()
 	limit := e.definition.concurrencyLimit(e.definition.callKind(calls[0]), len(calls))
-	for index := batch.started(); index < len(calls) && active < limit; index++ {
+	for index := len(batch.Invocations); index < len(calls) && active < limit; index++ {
 		if err := ctx.Err(); err != nil {
 			return run.Transition{}, err
 		}
@@ -387,16 +387,12 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 		if err != nil {
 			return run.Transition{}, err
 		}
-		batch.Invocations[index] = invocation
+		batch.Invocations = append(batch.Invocations, invocation)
 		effects = append(effects, effect)
 		active++
 	}
 	if active == 0 {
-		names, finishErr := e.state.ToolRound.finishCalls(e.state.AdvertisedToolNames)
-		if finishErr != nil {
-			return run.Transition{}, finishErr
-		}
-		e.state.AdvertisedToolNames = names
+		e.state.AdvertisedToolNames = e.state.ToolRound.finishCalls(e.state.AdvertisedToolNames)
 		return run.Continue(consumed)
 	}
 	waits, err := batch.waits()
@@ -406,27 +402,27 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 	return run.Yield(consumed, effects, waits...)
 }
 
-func (e *execution) declareCall(id run.EffectID, call chat.ToolCall) (*callInvocation, run.Effect, error) {
+func (e *execution) declareCall(id run.EffectID, call chat.ToolCall) (callInvocation, run.Effect, error) {
 	if delegate, ok := e.definition.delegate(call.Name); ok {
 		spec, err := delegate.childSpec(e.state.ModelCallCount, call)
 		if err != nil {
-			return nil, run.Effect{}, fmt.Errorf("%w: admitted delegation: %w", ErrInvalidExecutionState, err)
+			return callInvocation{}, run.Effect{}, fmt.Errorf("%w: admitted delegation: %w", ErrInvalidExecutionState, err)
 		}
 		invocation, effect, err := child.Start(id, spec)
 		if err != nil {
-			return nil, run.Effect{}, err
+			return callInvocation{}, run.Effect{}, err
 		}
-		return &callInvocation{Reference: id, Child: &invocation}, effect, nil
+		return callInvocation{Reference: id, Child: &invocation}, effect, nil
 	}
 	effect, err := (toolDispatchRequest{Call: call}).effect(e.definition.tools)
 	if err != nil {
-		return nil, run.Effect{}, err
+		return callInvocation{}, run.Effect{}, err
 	}
-	return &callInvocation{Reference: id, Pending: &id}, effect, nil
+	return callInvocation{Reference: id, Pending: &id}, effect, nil
 }
 
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	calls := e.state.ToolRound.batchCalls()
+	batch := e.state.ToolRound.Batch
 	var effects []run.Effect
 	var steer steerBatch
 	for offset, message := range turn.Messages {
@@ -436,11 +432,12 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			continue
 		}
 		accepted := false
-		for index, invocation := range e.state.ToolRound.Batch.Invocations {
-			if invocation == nil || invocation.Result != nil {
+		for index := range batch.Invocations {
+			invocation := &batch.Invocations[index]
+			if invocation.Result != nil {
 				continue
 			}
-			matched, failure, acceptErr := e.acceptCall(turn, message, calls[index], invocation, &effects)
+			matched, failure, acceptErr := e.acceptCall(turn, message, batch.window[index], invocation, &effects)
 			if acceptErr != nil {
 				return run.Transition{}, acceptErr
 			}

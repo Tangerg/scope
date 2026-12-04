@@ -18,9 +18,32 @@ type toolCallRound struct {
 
 func (t *toolCallRound) remainingCalls() []chat.ToolCall { return t.calls[len(t.Results):] }
 
-// batchCalls are the calls the open batch executes, in proposal order.
-func (t *toolCallRound) batchCalls() []chat.ToolCall {
-	return t.remainingCalls()[:len(t.Batch.Invocations)]
+// batchWindow derives the next group from the proposal and bound scheduling
+// policies. It is fixed for the life of the batch, including after recovery.
+func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition) ([]chat.ToolCall, error) {
+	remaining := t.remainingCalls()
+	if !executesToolCalls(t.Response.Output.FinishReason) || len(remaining) == 0 {
+		return nil, fmt.Errorf("%w: no executable calls remain for a batch", ErrInvalidExecutionState)
+	}
+	if definition.callKind(remaining[0]) == callDelegate {
+		for index := 1; index < len(remaining); index++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if definition.callKind(remaining[index]) != callDelegate {
+				return remaining[:index], nil
+			}
+		}
+		return remaining, nil
+	}
+	if definition.maxConcurrentToolCalls == 1 {
+		return remaining[:1], nil
+	}
+	count, err := definition.tools.concurrentBatchEnd(ctx, remaining)
+	if err != nil {
+		return nil, err
+	}
+	return remaining[:count], nil
 }
 
 // restore admits the response before deriving the cursor any scheduling Step uses.
@@ -80,23 +103,8 @@ func opensToolRound(finish chat.FinishReason) bool {
 
 func executesToolCalls(finish chat.FinishReason) bool { return finish == chat.FinishReasonToolCalls }
 
-// validateBatchCursor admits a restored batch's position: only an executed
-// round opens batches, and the batch covers calls the results have not.
-func (t *toolCallRound) validateBatchCursor() error {
-	if !executesToolCalls(t.Response.Output.FinishReason) {
-		return fmt.Errorf("%w: a truncated round only rejects its calls", ErrInvalidExecutionState)
-	}
-	if len(t.Batch.Invocations) == 0 || uint64(len(t.Results))+uint64(len(t.Batch.Invocations)) > uint64(len(t.calls)) {
-		return fmt.Errorf("%w: ToolCall cursor is inconsistent", ErrInvalidExecutionState)
-	}
-	return nil
-}
-
-func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) {
+func (t *toolCallRound) finishCalls(advertisedNames []string) []string {
 	for _, invocation := range t.Batch.Invocations {
-		if invocation == nil || invocation.Result == nil {
-			return nil, ErrInvalidExecutionState
-		}
 		advertisedNames = mergeAdvertisements(advertisedNames, invocation.Result.AdvertisedToolNames)
 		// The Interaction's advertised set now owns these names.
 		result := *invocation.Result
@@ -104,7 +112,7 @@ func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) 
 		t.Results = append(t.Results, result)
 	}
 	t.Batch = nil
-	return advertisedNames, nil
+	return advertisedNames
 }
 
 func (t *toolCallRound) validateResults(ctx context.Context, definition *definition) error {
