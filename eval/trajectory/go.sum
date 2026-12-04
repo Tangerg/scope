@@ -1,5 +1,5 @@
-github.com/Tangerg/scope/agent v0.66.1-0.20261203192755-8325dd937dd4 h1:TVqp8MQhKbx4Vl+4Wwzg6ap3ButLac2ENRCfmYHuFFw=
-github.com/Tangerg/scope/agent v0.66.1-0.20261203192755-8325dd937dd4/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
+github.com/Tangerg/scope/agent v0.66.1-0.20261204022922-08b93742c2da h1:dV52rruBBLURnPS4UheyrNYlovuLLPqhN1r6OwsIlI0=
+github.com/Tangerg/scope/agent v0.66.1-0.20261204022922-08b93742c2da/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
 github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414 h1:EJVyPpoom34akiR7Wp6fygAK2coJTEb3KJm4nReUS6Y=
 github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414/go.mod h1:v5Xd09cqh60mgJ/seano+UqBUtvGAVxmldZVP9LN9dw=
 github.com/Tangerg/scope/eval v0.66.1-0.20261203171325-a03ea7374254 h1:ZSYhfh91B8k+ZvxwV6JqUKrRDdMtz2BeIz/VfkklTsc=
