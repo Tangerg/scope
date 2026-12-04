@@ -3,6 +3,7 @@ package coordination
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -272,6 +273,78 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 			state := require(run.EncodeExecutionState(firstSuccessStateKind, sample.state))
 			if _, err := program.Definition().Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored obligations were not bound to candidate declarations: %v", err)
+			}
+		})
+	}
+}
+
+func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
+	compiler := conformancetest.Compiler(t)
+	candidate := require(Compile[time.Time, time.Time](compiler, Config{Name: "test.candidate", Description: "Wait.", Policy: Deadline{}}))
+	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Choose a positive result.", Policy: FirstSuccess{
+		MaxCandidates: 3, Revision: "positive", Accept: func(_ run.ChildKey, outcome run.Termination) (bool, error) {
+			payload, _ := outcome.Output()
+			value, err := payload.Decode[int]()
+			return value > 0, err
+		},
+	}}))
+	definition := program.Definition()
+	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))}
+	b := a
+	b.Key = require(run.ParseChildKey("b"))
+	c := a
+	c.Key = require(run.ParseChildKey("c"))
+	processA := require(turn(1).Process.Child(a.Key))
+	processB := require(turn(1).Process.Child(b.Key))
+	processC := require(turn(1).Process.Child(c.Key))
+	execution := require(definition.Start(require(run.EncodePayload([]run.ChildSpec{a, b, c}))))
+	require(execution.Step(t.Context(), turn(1)))
+	require(execution.Step(t.Context(), turn(2,
+		run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(processA)},
+		run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(processB)},
+		run.Completion{Effect: turn(1).EffectID(2), Outcome: settled(processC)},
+		run.Exit{Child: processB, Termination: ended(1)},
+	)))
+	won := require(execution.Snapshot())
+	drain := func(value int) firstSuccessState {
+		restored := require(definition.Restore(t.Context(), won))
+		waiting := require(restored.Step(t.Context(), turn(3,
+			run.Completion{Effect: turn(2).EffectID(0), Outcome: settled(struct{}{})},
+			run.Completion{Effect: turn(2).EffectID(1), Outcome: settled(struct{}{})},
+			run.Exit{Child: processA, Termination: ended(value)},
+		)))
+		if waiting.Kind() != run.TransitionKindYield {
+			t.Fatal("competition finished before the last exit")
+		}
+		snapshot := require(restored.Snapshot())
+		resumed := require(definition.Restore(t.Context(), snapshot))
+		transition := require(resumed.Step(t.Context(), turn(4, run.Exit{Child: processC, Termination: ended(-1)})))
+		output, ok := transition.Output()
+		if !ok {
+			t.Fatal("drained competition did not complete")
+		}
+		result := require(output.Decode[FirstSuccessResult]())
+		if result.Winner == nil || *result.Winner != 1 {
+			t.Fatalf("later exit displaced the original winner: %+v", result)
+		}
+		return require(snapshot.Payload().Decode[firstSuccessState]())
+	}
+	drain(2)
+	state := drain(-1)
+	for _, test := range []struct {
+		name   string
+		mutate func(*firstSuccessState)
+	}{
+		{"declined winner", func(s *firstSuccessState) { s.Winner = new(uint32(0)) }},
+		{"missing winner", func(s *firstSuccessState) { s.Winner = nil }},
+		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1].Invocation.Termination = new(ended("invalid")) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := state
+			s.Calls = slices.Clone(s.Calls)
+			test.mutate(&s)
+			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(firstSuccessStateKind, s))); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatalf("competition accepted a state inconsistent with its predicate: %v", err)
 			}
 		})
 	}

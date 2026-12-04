@@ -22,7 +22,7 @@ type candidateCall struct {
 	Invocation child.Invocation `json:"invocation"`
 }
 
-func (f firstSuccessState) validate(ctx context.Context, maximum uint32) error {
+func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -30,12 +30,12 @@ func (f firstSuccessState) validate(ctx context.Context, maximum uint32) error {
 		if len(f.Calls) != 0 || f.Winner != nil || len(f.Cancellations) != 0 {
 			return ErrInvalidExecutionState
 		}
-		if err := validateCandidateKeys(f.Proposals, maximum, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
+		if err := validateCandidateKeys(f.Proposals, policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}
 		return nil
 	}
-	if err := validateCandidateKeys(f.Calls, maximum, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
+	if err := validateCandidateKeys(f.Calls, policy.MaxCandidates, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
 	calls := make(child.Batch, len(f.Calls))
@@ -52,16 +52,35 @@ func (f firstSuccessState) validate(ctx context.Context, maximum uint32) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	if f.Winner != nil {
-		if !f.admitted() || uint64(*f.Winner) >= uint64(len(f.Calls)) {
-			return ErrInvalidExecutionState
-		}
-		outcome := f.Calls[*f.Winner].Invocation.Termination
-		if outcome == nil || outcome.Status() != run.StatusCompleted {
-			return ErrInvalidExecutionState
-		}
+	if err = f.validateCancellations(parent); err != nil {
+		return err
 	}
-	return f.validateCancellations(parent)
+	if !f.admitted() {
+		if f.Winner != nil {
+			return ErrInvalidExecutionState
+		}
+		return nil
+	}
+	candidates := f.Calls
+	if f.Winner != nil {
+		if uint64(*f.Winner) >= uint64(len(candidates)) {
+			return ErrInvalidExecutionState
+		}
+		// Another accepted candidate may have finished while cancellation drained.
+		i := int(*f.Winner)
+		candidates = candidates[i : i+1]
+	}
+	selected, err := policy.firstAccepted(ctx, candidates)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("%w: candidate acceptance: %w", ErrInvalidExecutionState, err)
+	}
+	if (selected != nil) != (f.Winner != nil) {
+		return ErrInvalidExecutionState
+	}
+	return nil
 }
 
 func validateCandidateKeys[T any](candidates []T, maximum uint32, keyOf func(T) run.ChildKey) error {

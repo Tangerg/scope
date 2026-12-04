@@ -16,11 +16,42 @@ const (
 	competitionWonReason  = "another candidate satisfied the competition"
 )
 
+// FirstSuccess races candidate children and keeps the first completed one
+// Accept admits, canceling the rest. Revision identifies Accept.
+type FirstSuccess struct {
+	MaxCandidates uint32
+	Accept        SuccessPredicate
+	Revision      string
+}
+
+func (FirstSuccess) coordinationPolicy() {}
+
 // SuccessPredicate decides whether a completed candidate wins the
-// competition. It runs inside the Step and is replayed on recovery, so it must
+// competition. It runs during selection and checkpoint validation, so it must
 // be deterministic and bounded, perform no I/O, and neither mutate nor retain
-// its arguments. An error fails the Step. FirstSuccess.Revision covers it.
+// its arguments. An error fails the Step or rejects the checkpoint.
+// FirstSuccess.Revision covers it.
 type SuccessPredicate func(key run.ChildKey, termination run.Termination) (bool, error)
+
+func (f FirstSuccess) firstAccepted(ctx context.Context, candidates []candidateCall) (*uint32, error) {
+	for index, candidate := range candidates {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		outcome := candidate.Invocation.Termination
+		if outcome == nil || outcome.Status() != run.StatusCompleted {
+			continue
+		}
+		accepted, err := f.Accept(candidate.Key, *outcome)
+		if err != nil {
+			return nil, err
+		}
+		if accepted {
+			return new(uint32(index)), nil
+		}
+	}
+	return nil, nil
+}
 
 type firstSuccessDefinition struct {
 	descriptor run.Descriptor
@@ -61,7 +92,7 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
 	value, err := restore.Decode(ctx, state, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value firstSuccessState) error {
-		return value.validate(ctx, f.policy.MaxCandidates)
+		return value.validate(ctx, f.policy)
 	})
 	if err != nil {
 		return nil, err
@@ -92,19 +123,13 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	}
 	consumed := uint32(len(turn.Messages))
 	if f.state.Winner == nil && f.state.admitted() {
-		for index, candidate := range f.state.Calls {
-			call := candidate.Invocation
-			if call.Termination == nil || call.Termination.Status() != run.StatusCompleted {
-				continue
-			}
-			accepted, err := f.definition.policy.Accept(candidate.Key, *call.Termination)
-			if err != nil {
-				return run.Transition{}, err
-			}
-			if accepted {
-				f.state.Winner = new(uint32(index))
-				return f.cancelRemaining(turn, consumed)
-			}
+		winner, err := f.definition.policy.firstAccepted(ctx, f.state.Calls)
+		if err != nil {
+			return run.Transition{}, err
+		}
+		if winner != nil {
+			f.state.Winner = winner
+			return f.cancelRemaining(turn, consumed)
 		}
 	}
 	if !f.state.drained() {
