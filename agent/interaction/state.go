@@ -283,12 +283,14 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 	return ctx.Err()
 }
 
-// recordRoundArtifacts outlives the round its successful Delegate results
-// belong to. Until the round ends those results are the Artifacts, so a
-// record is created only as the round's results leave for the model context.
-// The Runtime held each output to its Delegate's Program and Restore admitted
-// the round, so the record only changes representation.
+// Only a CompletionValidator consumes Delegate evidence beyond the current
+// round. An Interaction without one can release it with the round even when
+// its restored state had retained earlier results.
 func (e *executionState) recordRoundArtifacts(definition *definition) error {
+	if definition.completionValidator == nil {
+		e.ArtifactRecords = nil
+		return nil
+	}
 	calls := e.ToolRound.calls()
 	for index, result := range e.ToolRound.Results {
 		if _, delegated := definition.delegate(calls[index].Name); !delegated || result.Disposition != ResultSucceeded {

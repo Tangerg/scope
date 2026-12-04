@@ -614,3 +614,71 @@ func childStart(t testing.TB, effect run.Effect) run.ChildSpec {
 	}
 	return spec
 }
+func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
+	report := strings.Repeat("z", 16<<10)
+	for _, withValidator := range []bool{false, true} {
+		name := "without validator"
+		if withValidator {
+			name = "with validator"
+		}
+		t.Run(name, func(t *testing.T) {
+			store := run.NewMemoryStore()
+			rt := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
+			stage := mustValue(workflow.Transform("report", func(delegateValue) (string, error) { return report, nil }))
+			child := mustValue(workflow.Compile[delegateValue, string](rt.Compiler(), workflow.Config{Name: "test.report", Description: "Produce a report.", Revision: "report", Stages: []workflow.Stage{stage}}))
+			delegate := mustValue(NewDelegate(DelegateConfig{Name: "report", Description: "Produce a report.", Child: run.ChildBinding{Program: child.Erase()}}))
+			calls := 0
+			cfg := Config{
+				Delegates: []Delegate{delegate},
+				Revision:  "compact",
+				ContextPolicy: func(*chat.Request) ([]chat.Message, error) {
+					return []chat.Message{chat.NewUserMessage(chat.NewTextPart("proceed"))}, nil
+				},
+				Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+					calls++
+					if calls == 1 {
+						return callResponse(chat.ToolCall{ID: "report-1", Name: "report", Arguments: `{"value":1}`}), nil
+					}
+					return finalResponse("done"), nil
+				})),
+			}
+			if withValidator {
+				cfg.CompletionValidator = func(candidate CompletionCandidate) (CompletionDecision, error) {
+					proof := candidate.Artifacts()
+					if len(proof) != 1 || mustValue(proof[0].Output().Decode[string]()) != report {
+						return CompletionDecision{}, errors.New("lost delegated report")
+					}
+					return AcceptCompletion(), nil
+				}
+			}
+			program := compileTest(t, rt, cfg)
+			handle := startInteraction(t, rt, program)
+			if got := awaitOutput(t, handle); got.ModelCalls != 2 || got.ModelResponse.Text() != "done" {
+				t.Fatal("unexpected completion", got)
+			}
+			log := mustValue(rt.History(t.Context(), handle.ID()))
+			for _, entry := range log.Entries {
+				checkpoint, ok := entry.Record.(run.Checkpoint)
+				if !ok {
+					continue
+				}
+				for _, process := range checkpoint.Processes {
+					if process.Started.Process != handle.ID() || !process.State.Valid() {
+						continue
+					}
+					state := mustValue(process.State.Decode[executionState](executionStateKind))
+					if state.ModelCallCount != 2 || state.ToolRound != nil {
+						continue
+					}
+					t.Logf("retained strategy state: %d bytes", process.State.Payload().Size())
+					hasReport := strings.Contains(string(process.State.Payload().JSON()), report)
+					if hasReport != withValidator {
+						t.Fatalf("delegate evidence retained=%t with validator=%t", hasReport, withValidator)
+					}
+					return
+				}
+			}
+			t.Fatal("no checkpoint for the compacted second model request")
+		})
+	}
+}

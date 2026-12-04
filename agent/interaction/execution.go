@@ -261,7 +261,7 @@ func (e *execution) finishOrRetry(
 		candidate := CompletionCandidate{
 			workingContext: e.state.WorkingContext.request(),
 			output:         output.clone(),
-			artifacts:      newArtifacts(e.state.ArtifactRecords),
+			artifacts:      e.state.ArtifactRecords,
 		}
 		var err error
 		decision, err = e.definition.completionValidator(candidate)

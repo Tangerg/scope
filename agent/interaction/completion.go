@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -10,35 +9,17 @@ import (
 
 // Artifact is one successful, schema-validated Delegate output, identified by
 // its exact Delegate binding rather than a Go type.
-type Artifact struct {
-	modelCallSequence uint64
-	toolCallID        string
-	delegateName      string
-	output            run.Payload
-}
+type Artifact struct{ record artifactRecord }
 
-// ModelCallSequence identifies the model call within this Interaction Process.
-// Together with ToolCallID it identifies an Artifact across snapshot restoration.
-func (a Artifact) ModelCallSequence() uint64 { return a.modelCallSequence }
+// ModelCallSequence and ToolCallID together identify the output across recovery.
+func (a Artifact) ModelCallSequence() uint64 { return a.record.ModelCallSequence }
 
-func (a Artifact) ToolCallID() string { return a.toolCallID }
+func (a Artifact) ToolCallID() string { return a.record.ToolCallID }
 
-func (a Artifact) DelegateName() string { return a.delegateName }
+func (a Artifact) DelegateName() string { return a.record.DelegateName }
 
-// Output is already validated against the exact Delegate Descriptor. Its
-// Payload owns typed decoding, without a separate Artifact conversion rule.
-func (a Artifact) Output() run.Payload { return a.output }
-
-func newArtifacts(records []artifactRecord) []Artifact {
-	values := make([]Artifact, len(records))
-	for index, record := range records {
-		values[index] = Artifact{
-			modelCallSequence: record.ModelCallSequence, toolCallID: record.ToolCallID,
-			delegateName: record.DelegateName, output: record.Output,
-		}
-	}
-	return values
-}
+// Output has already satisfied the exact Delegate's output schema.
+func (a Artifact) Output() run.Payload { return a.record.Output }
 
 // CompletionCandidate is the immutable model context and semantic output
 // proposed by an Interaction together with all successful Delegate Artifacts
@@ -46,7 +27,7 @@ func newArtifacts(records []artifactRecord) []Artifact {
 type CompletionCandidate struct {
 	workingContext *chat.Request
 	output         Output
-	artifacts      []Artifact
+	artifacts      []artifactRecord
 }
 
 // WorkingContext returns an independently owned copy of the model context
@@ -61,7 +42,13 @@ func (c CompletionCandidate) Output() Output { return c.output.clone() }
 
 // Artifacts returns an independently owned slice of successful Delegate outputs
 // in original model ToolCall order across model calls. Each Artifact is immutable.
-func (c CompletionCandidate) Artifacts() []Artifact { return slices.Clone(c.artifacts) }
+func (c CompletionCandidate) Artifacts() []Artifact {
+	values := make([]Artifact, len(c.artifacts))
+	for index, record := range c.artifacts {
+		values[index] = Artifact{record: record}
+	}
+	return values
+}
 
 // CompletionDecision is the explicit result of a CompletionValidator. Its zero
 // value is invalid.
