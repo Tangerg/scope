@@ -16,7 +16,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log := integrityInitialLog(t)
-				state := controlValue(projectLog(log))
+				state := controlValue(log.fold(nil))
 				tree := newTreeRuntime(t.Context(), nil, state)
 				defer tree.cancel()
 				process := state.rootProcess
@@ -47,7 +47,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				tree.mu.Lock()
 				var commitErr error
 				for _, entry := range finished.Entries[len(log.Entries):] {
-					if commitErr = state.apply(entry); commitErr != nil {
+					if _, commitErr = state.apply(entry); commitErr != nil {
 						break
 					}
 				}

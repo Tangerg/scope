@@ -17,7 +17,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("input")), Payload: parent.Input}, At: parent.At}
 	log = integrityAppend(log, signal,
 		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: controlValue(Yield(1, []Effect{childStart, external})), At: recordedNow()})
-	state := controlValue(projectLog(log))
+	state := controlValue(log.fold(nil))
 	checkpoint := Checkpoint{StartedProcesses: 1, Processes: []ProcessCheckpoint{state.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
 	log = integrityAppend(log, checkpoint, child,
@@ -53,9 +53,9 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	if got, err := integrityAppend(log, settled).Usage(); !errors.Is(err, ErrInvalidLog) || got != (Usage{}) {
 		t.Fatalf("duplicate settlement certified usage: %+v, %v", got, err)
 	}
-	state = controlValue(projectLog(log))
+	state = controlValue(log.fold(nil))
 	before := state.rootProcess.usage
-	if err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage != before {
+	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage != before {
 		t.Fatalf("rejected settlement advanced committed usage: %+v, %v", state.rootProcess.usage, err)
 	}
 }

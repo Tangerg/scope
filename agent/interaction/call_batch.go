@@ -47,6 +47,22 @@ func (i inputWait) wait() (run.Wait, error) {
 	return run.Wait{Key: key, Question: question, AnswerSchema: i.Request.ResponseSchema(), MaxAnswerBytes: tool.MaxInputBytes}, nil
 }
 
+// Only the answer to this wait can declare the continuation of its original call.
+func (i *inputWait) resume(call chat.ToolCall, reference run.EffectID, signal run.Signal, tools toolManifest) (run.Effect, bool, error) {
+	if i == nil {
+		return run.Effect{}, false, nil
+	}
+	key, err := i.key()
+	if err != nil || signal.Wait != key {
+		return run.Effect{}, false, err
+	}
+	effect, err := toolDispatchRequest{Call: call, Resume: &toolResume{Reference: reference, InputRequest: i.Request, InputResponse: signal.Payload.JSON()}}.effect(tools)
+	if err != nil {
+		return run.Effect{}, false, err
+	}
+	return effect, true, nil
+}
+
 type callInvocation struct {
 	Reference run.EffectID      `json:"reference"`
 	Pending   *run.EffectID     `json:"pending,omitzero"`
@@ -92,15 +108,8 @@ func (c *callInvocation) acceptDelegate(message run.Message) (bool, error) {
 // acceptAnswer turns the answer to this call's open question into the Effect
 // that resumes the tool under the call's original reference.
 func (c *callInvocation) acceptAnswer(call chat.ToolCall, signal run.Signal, next run.EffectID, tools toolManifest) (run.Effect, bool, error) {
-	if c.Input == nil {
-		return run.Effect{}, false, nil
-	}
-	key, err := c.Input.key()
-	if err != nil || signal.Wait != key {
-		return run.Effect{}, false, err
-	}
-	effect, err := toolDispatchRequest{Call: call, Resume: &toolResume{Reference: c.Reference, InputRequest: c.Input.Request, InputResponse: signal.Payload.JSON()}}.effect(tools)
-	if err != nil {
+	effect, matched, err := c.Input.resume(call, c.Reference, signal, tools)
+	if err != nil || !matched {
 		return run.Effect{}, false, err
 	}
 	c.Pending = new(next)

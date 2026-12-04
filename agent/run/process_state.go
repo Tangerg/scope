@@ -146,15 +146,16 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 	return nil
 }
 
-func (p *processState) advance(stepped Stepped, limits TreeLimits) error {
+func (p *processState) advance(stepped Stepped, limits TreeLimits) (Inbox, error) {
 	if stepped.Step != p.usage.CommittedSteps+1 || p.terminal.Valid() {
-		return ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
 	transition := stepped.Transition
 	if err := p.admitTransition(transition, limits, stepped.Delivered); err != nil {
-		return err
+		return nil, err
 	}
 	p.yielded = transition.kind == TransitionKindYield && int(stepped.Delivered) == len(p.inbox)
+	consumed := p.inbox[:transition.consumed:transition.consumed]
 	p.inbox = slices.Clone(p.inbox[transition.consumed:])
 	p.withdrawWaits()
 	for _, wait := range transition.waits {
@@ -174,7 +175,7 @@ func (p *processState) advance(stepped Stepped, limits TreeLimits) error {
 	case TransitionKindFail:
 		p.terminate(Termination{failure: transition.failure})
 	}
-	return nil
+	return consumed, nil
 }
 
 // failExecution records a Step the runtime rejected; the process then drains

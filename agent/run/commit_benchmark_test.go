@@ -228,7 +228,7 @@ func BenchmarkRecoveryCutIsBoundedByTheCheckpointInterval(b *testing.B) {
 				if err != nil || !found {
 					b.Fatal(found, err)
 				}
-				if _, err := projectLog(cut); err != nil {
+				if _, err := cut.fold(nil); err != nil {
 					b.Fatal(err)
 				}
 			}

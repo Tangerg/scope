@@ -139,6 +139,33 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	if !intent.ID.Valid() {
 		t.Fatal("fixture did not emit a continuation")
 	}
+	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+	if len(rounds) != 1 || !rounds[0].Complete() {
+		t.Fatal("the admitted answer did not complete the call")
+	}
+	t.Run("different schema-valid answer", func(t *testing.T) {
+		envelope := mustValue(decodeEffect(intent.Effect.Payload()))
+		envelope.ToolCall.Resume.InputResponse = []byte(`false`)
+		effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(envelope)), intent.Effect.Policy()))
+		assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, effect))
+	})
+	t.Run("delivered but unconsumed answer", func(t *testing.T) {
+		prefix := mustValue(log.Clone())
+		for index, entry := range prefix.Entries {
+			step, ok := entry.Record.(run.Stepped)
+			if !ok || step.Process != intent.ID.Process || step.Step != intent.ID.Step {
+				continue
+			}
+			step.Transition = mustValue(run.Yield(0, step.Transition.Effects(), step.Transition.Waits()...))
+			prefix.Entries[index].Record = step
+			prefix.Entries = prefix.Entries[:index+1]
+			break
+		}
+		if err := prefix.Validate(); err != nil {
+			t.Fatal("fixture changed the kernel log contract", err)
+		}
+		assertProjectionRejection(t, program, prefix)
+	})
 	for _, change := range []func(*toolDispatchRequest){
 		func(request *toolDispatchRequest) { request.Call.ID = "another-provider-call" },
 		func(request *toolDispatchRequest) {

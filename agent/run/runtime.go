@@ -603,7 +603,7 @@ func (r *Runtime) committed(ctx context.Context, root ProcessID) (*treeState, er
 	if !found {
 		return nil, ErrTreeNotFound
 	}
-	return projectLog(log)
+	return log.fold(nil)
 }
 
 // History reads the complete log of root's tree, for projections that need
@@ -690,7 +690,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 			return err
 		}
 	}
-	if err := state.apply(entry); err != nil {
+	if _, err := state.apply(entry); err != nil {
 		return err
 	}
 	started, ok := entry.Record.(Started)

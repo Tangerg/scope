@@ -75,17 +75,12 @@ func (h *HistoryProjection) project(log run.Log) (interactionProjection, error) 
 	if !log.Complete() {
 		return interactionProjection{}, fmt.Errorf("%w: projection requires the complete history", ErrInvalidResult)
 	}
-	if err := log.Validate(); err != nil {
-		return interactionProjection{}, err
-	}
 	h.mu.Lock()
 	decoded := h.dispatches
 	h.mu.Unlock()
 	projector := newHistoryProjector(h.program, h.definition, decoded)
-	for _, entry := range log.Entries {
-		if err := projector.apply(entry.Record); err != nil {
-			return interactionProjection{}, err
-		}
+	if err := log.Walk(projector.apply); err != nil {
+		return interactionProjection{}, err
 	}
 	// Published maps are never mutated, so a concurrent read may still use the
 	// previous one; either is a correct cache of the same pure decoding.
@@ -155,14 +150,14 @@ func newHistoryProjector(program run.ProgramRef, definition *definition, decoded
 	}
 }
 
-func (h *historyProjector) apply(record run.Record) error {
-	switch record := record.(type) {
+func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
+	switch record := entry.Record.(type) {
 	case run.Started:
 		h.members[record.Process] = record.Program == h.program
 		return nil
 	case run.Stepped:
 		for _, intent := range record.Intents() {
-			if err := h.intended(intent); err != nil {
+			if err := h.intended(intent, consumed); err != nil {
 				return err
 			}
 		}
@@ -176,17 +171,17 @@ func (h *historyProjector) apply(record run.Record) error {
 	}
 }
 
-func (h *historyProjector) intended(intent run.EffectIntent) error {
+func (h *historyProjector) intended(intent run.EffectIntent, consumed run.Inbox) error {
 	if !h.members[intent.ID.Process] {
 		return nil
 	}
 	if intent.Effect.Target() == run.EffectTargetDispatcher {
-		return h.intendedDispatch(intent)
+		return h.intendedDispatch(intent, consumed)
 	}
 	return h.intendedDelegate(intent)
 }
 
-func (h *historyProjector) intendedDispatch(intent run.EffectIntent) error {
+func (h *historyProjector) intendedDispatch(intent run.EffectIntent, consumed run.Inbox) error {
 	payload := intent.Effect.Payload()
 	dispatch, known := h.decoded[intent.ID]
 	if !known || !dispatch.payload.Equal(payload) {
@@ -197,32 +192,32 @@ func (h *historyProjector) intendedDispatch(intent run.EffectIntent) error {
 	}
 	h.dispatches[intent.ID] = dispatch
 	if dispatch.operation == operationToolCall {
-		return h.intendedToolCall(intent.ID, dispatch.toolCall)
+		return h.intendedToolCall(intent, dispatch.toolCall, consumed)
 	}
 	return nil
 }
 
-func (h *historyProjector) intendedToolCall(effect run.EffectID, request toolDispatchRequest) error {
+func (h *historyProjector) intendedToolCall(intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
 	if _, bound := h.definition.tools.entries[request.Call.Name]; !bound {
 		return fmt.Errorf("%w: dispatcher intent for unbound Tool %q", ErrInvalidResult, request.Call.Name)
 	}
 	if request.Resume != nil {
 		previous, found := h.calls[request.Resume.Reference]
-		if !found {
+		if !found || !request.Resume.precedes(intent.ID) {
 			return ErrInvalidResult
 		}
-		if err := previous.resume(request, effect); err != nil {
+		if err := previous.resume(intent.Effect, consumed, h.definition.tools); err != nil {
 			return err
 		}
-		h.calls[effect] = previous
+		h.calls[intent.ID] = previous
 		return nil
 	}
-	round := h.rounds[effect.Process]
+	round := h.rounds[intent.ID.Process]
 	index, found := round.callIndex(request.Call)
 	if !found {
 		return ErrInvalidResult
 	}
-	return h.claim(round, index, effect)
+	return h.claim(round, index, intent.ID)
 }
 
 func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
@@ -336,14 +331,20 @@ type projectedCall struct {
 
 func (p *projectedCall) toolCall() chat.ToolCall { return p.round.calls[p.index] }
 
-func (p *projectedCall) resume(request toolDispatchRequest, effect run.EffectID) error {
-	resume := request.Resume
-	if resume == nil || !resume.precedes(effect) || p.input == nil || p.round.references[p.index] != resume.Reference || p.toolCall() != request.Call {
-		return ErrInvalidResult
+func (p *projectedCall) resume(effect run.Effect, consumed run.Inbox, tools toolManifest) error {
+	for _, message := range consumed {
+		signal, ok := message.(run.Signal)
+		if !ok {
+			continue
+		}
+		expected, matched, err := p.input.resume(p.toolCall(), p.round.references[p.index], signal, tools)
+		if err != nil {
+			return err
+		}
+		if matched && expected.Equal(effect) {
+			p.input = nil
+			return nil
+		}
 	}
-	if !p.input.Request.Equal(resume.InputRequest) {
-		return ErrInvalidResult
-	}
-	p.input = nil
-	return nil
+	return ErrInvalidResult
 }

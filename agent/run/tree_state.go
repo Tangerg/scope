@@ -25,24 +25,25 @@ func newTreeState(root ProcessID) *treeState {
 	return &treeState{root: root}
 }
 
-func (t *treeState) apply(entry Entry) error {
+func (t *treeState) apply(entry Entry) (Inbox, error) {
 	if entry.LSN != t.head+1 {
-		return ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
 	// Usage is the one counting rule: a record whose contribution would exhaust
 	// its owner's counter is rejected before any of its transition applies.
 	counted, usage, err := t.countUsage(entry.Record)
 	if err != nil {
-		return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
-	if err := t.applyRecord(entry); err != nil {
-		return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+	consumed, err := t.applyRecord(entry)
+	if err != nil {
+		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
 	if counted != nil {
 		counted.usage = usage
 	}
 	t.head, t.epoch = entry.LSN, entry.Epoch
-	return nil
+	return consumed, nil
 }
 
 // countUsage returns the owner a record charges and its usage after the charge.
@@ -63,33 +64,33 @@ func (t *treeState) countUsage(record Record) (*processState, Usage, error) {
 	return process, usage, nil
 }
 
-func (t *treeState) applyRecord(entry Entry) error {
+func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	record := entry.Record
 	if err := t.admitDuringChildStart(record); err != nil {
-		return err
+		return nil, err
 	}
 	switch value := record.(type) {
 	case Started:
-		return t.start(value, entry.LSN)
+		return nil, t.start(value, entry.LSN)
 	case Activated:
 		// The admitted entry already carries the writer epoch.
-		return nil
+		return nil, nil
 	case EffectSettled:
-		return t.settle(value)
+		return nil, t.settle(value)
 	case Exited:
-		return t.exit(value)
+		return nil, t.exit(value)
 	case Reaped:
-		return t.reap(value)
+		return nil, t.reap(value)
 	case ControlRequested:
-		return t.control(value)
+		return nil, t.control(value)
 	case Checkpoint:
 		// A checkpoint materializes its own prefix; folding the prefix already
 		// produced that state, so the record adds nothing to replay.
-		return nil
+		return nil, nil
 	case SignalAdmitted, Stepped, ExecutionFailed:
 		return t.applyToProcess(value)
 	default:
-		return ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
 }
 
@@ -106,20 +107,20 @@ func (t *treeState) admitDuringChildStart(record Record) error {
 }
 
 // applyToProcess applies a record that changes only the process it names.
-func (t *treeState) applyToProcess(record Record) error {
+func (t *treeState) applyToProcess(record Record) (Inbox, error) {
 	p, err := t.process(recordProcess(record))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	switch value := record.(type) {
 	case SignalAdmitted:
-		return p.admit(value.Signal, t.limits)
+		return nil, p.admit(value.Signal, t.limits)
 	case Stepped:
 		return p.advance(value, t.limits)
 	case ExecutionFailed:
-		return p.failExecution(value.Failure)
+		return nil, p.failExecution(value.Failure)
 	default:
-		return ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
 }
 
@@ -423,22 +424,6 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 		}
 		subtree = parentID
 	}
-}
-
-func projectLog(log Log) (*treeState, error) {
-	state, rest, err := log.base()
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range rest {
-		if err := state.apply(entry); err != nil {
-			return nil, err
-		}
-	}
-	if err := state.validateBoundary(); err != nil {
-		return nil, err
-	}
-	return state, nil
 }
 
 // validateBoundary rejects a cut inside one batch: a child start without its

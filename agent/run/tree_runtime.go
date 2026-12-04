@@ -144,7 +144,7 @@ func (t *treeRuntime) applyCommitted(batch Batch) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range batch.Entries() {
-		if err := t.state.apply(entry); err != nil {
+		if _, err := t.state.apply(entry); err != nil {
 			return err
 		}
 	}

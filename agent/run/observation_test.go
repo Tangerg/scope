@@ -420,3 +420,66 @@ func TestAnotherRuntimeAwaitsTheCommittedExit(t *testing.T) {
 		}
 	})
 }
+
+func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
+	runtime := kernelRuntime(t, Config{Store: NewMemoryStore(), CheckpointInterval: 1})
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	program := lifecycleEchoProgram(t, runtime, "test.walk_answers")
+	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	var cut LSN
+	for entry, err := range handle.Observe(ctx, 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := entry.Record.(Checkpoint); ok {
+			cut = entry.LSN
+			break
+		}
+	}
+	answer := controlValue(EncodePayload(42))
+	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	if cut == 0 {
+		t.Fatal("waiting process produced no checkpoint")
+	}
+	for _, log := range []Log{history, {Root: history.Root, Entries: history.Entries[cut-1:]}} {
+		next := log.Entries[0].LSN
+		answers := 0
+		err := log.Walk(func(entry Entry, consumed Inbox) error {
+			if entry.LSN != next {
+				t.Fatalf("visited position %d, want %d", entry.LSN, next)
+			}
+			next++
+			if step, ok := entry.Record.(Stepped); ok {
+				if int(step.Transition.Consumed()) != len(consumed) {
+					t.Fatal("walk lost the consumed prefix")
+				}
+			} else if len(consumed) != 0 {
+				t.Fatal("a non-Step claimed an input")
+			}
+			for _, message := range consumed {
+				signal, ok := message.(Signal)
+				if !ok || signal.Wait != kernelWait().Key || !signal.Payload.Equal(answer) {
+					t.Fatalf("unexpected consumed message: %#v", message)
+				}
+				answers++
+			}
+			return nil
+		})
+		if err != nil || next != history.Head()+1 || answers != 1 {
+			t.Fatalf("walk ended at %d with %d answers: %v", next-1, answers, err)
+		}
+		stop := errors.New("stop after first record")
+		visits := 0
+		err = log.Walk(func(Entry, Inbox) error { visits++; return stop })
+		if !errors.Is(err, stop) || visits != 1 {
+			t.Fatalf("walk continued after visitor error: visits=%d error=%v", visits, err)
+		}
+	}
+}

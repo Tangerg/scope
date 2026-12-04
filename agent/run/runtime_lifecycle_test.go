@@ -103,7 +103,7 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	if err := late.Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("a settlement after Exit was admitted: %v", err)
 	}
-	checkpoint := controlValue(controlValue(projectLog(log)).checkpoint())
+	checkpoint := controlValue(controlValue(log.fold(nil)).checkpoint())
 	segment := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Entries[len(log.Entries)-1].Epoch, Record: checkpoint}}}
 	restored, found := controlValue(segment.Inspect()).Process(handle.ID())
 	if !found || restored.Status != StatusKilled || len(restored.PendingEffects) != 1 || restored.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
