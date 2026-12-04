@@ -83,7 +83,7 @@ func (h *HistoryProjection) project(log run.Log) (interactionProjection, error) 
 	decoded := h.dispatches
 	h.mu.Unlock()
 	projector := newHistoryProjector(h.program, h.definition, decoded)
-	if err := log.Walk(projector.apply); err != nil {
+	if _, err := log.Walk(projector.apply); err != nil {
 		return interactionProjection{}, err
 	}
 	// Published maps are never mutated, so a concurrent read may still use the

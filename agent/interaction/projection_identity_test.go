@@ -82,7 +82,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	var intents []run.EffectIntent
 	for _, intent := range loggedIntents(log) {
 		if _, recognized, _ := ToolCallFromEffect(intent.Effect); recognized {
@@ -137,8 +137,8 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var pending PendingToolInput
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
 		if len(inputs) == 1 {
 			pending = inputs[0]
 			return true
@@ -149,7 +149,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	var intent run.EffectIntent
 	for _, candidate := range loggedIntents(log) {
 		if candidate.Effect.Target() == run.EffectTargetDispatcher {
@@ -223,7 +223,7 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var intent run.EffectIntent
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, runtime, handle.ID(), func(log run.Log) bool {
 		for _, candidate := range loggedIntents(log) {
 			if candidate.Effect.Target() == run.EffectTargetFramework {
 				intent = candidate
@@ -273,7 +273,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	if rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log)); len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("valid delegated output was not projected")
 	}
@@ -312,7 +312,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	var model, invocation run.EffectIntent
 	for _, intent := range loggedIntents(log) {
 		if _, isTool, _ := ToolCallFromEffect(intent.Effect); isTool {

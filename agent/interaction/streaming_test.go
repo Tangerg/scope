@@ -93,8 +93,7 @@ func TestStreamingUnknownOutcomesRetainCompletedGeneration(t *testing.T) {
 			program := compileTest(t, runtime, Config{Model: StreamModel(StreamModelConfig{Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] { calls++; return row.stream })})})
 			handle := startInteraction(t, runtime, program)
 			var pending run.PendingEffect
-			awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-				inspection := mustValue(log.Inspect())
+			awaitInspection(t, runtime, handle.ID(), func(inspection run.TreeInspection) bool {
 				process, _ := inspection.Process(handle.ID())
 				if len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown {
 					pending = process.PendingEffects[0]

@@ -175,8 +175,8 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 	}))})
 	handle := startInteraction(t, original, program)
 	var pending PendingToolInput
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+	awaitInspection(t, original, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
 		if len(inputs) == 1 {
 			pending = inputs[0]
 			return true
@@ -186,7 +186,7 @@ func TestSteeringDuringToolInputWaitSurvivesRecoveryAndRevisesDirectOutput(t *te
 	if _, err := handle.DeliverSignals(t.Context(), steer(t, "revise")); err != nil {
 		t.Fatal(err)
 	}
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	awaitLog(t, original, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
 			if checkpoint, ok := entry.Record.(run.Checkpoint); ok {
 				for _, process := range checkpoint.Processes {

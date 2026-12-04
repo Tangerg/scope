@@ -452,16 +452,7 @@ func (t *treeState) advanceSnapshot(entries []Entry) error {
 func (t *treeState) inspect() TreeInspection {
 	view := TreeInspection{Root: t.root, Head: t.head, Epoch: t.epoch}
 	for _, p := range orderedProcesses(t.rootProcess.subtree) {
-		inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
-		if p.exited() {
-			inspected.Termination = p.terminal
-			inspected.FinishedAt = p.exitedAt
-		}
-		inspected.Waits = p.pendingWaits()
-		for _, pending := range p.orderedPending() {
-			inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(t.epoch, p.started.Program))
-		}
-		view.Processes = append(view.Processes, inspected)
+		view.Processes = append(view.Processes, p.inspect(t.epoch))
 	}
 	return view
 }

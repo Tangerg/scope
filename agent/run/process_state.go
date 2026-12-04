@@ -355,6 +355,19 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	return value
 }
 
+func (p *processState) inspect(epoch Epoch) ProcessInspection {
+	inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
+	if p.exited() {
+		inspected.Termination = p.terminal
+		inspected.FinishedAt = p.exitedAt
+	}
+	inspected.Waits = p.pendingWaits()
+	for _, pending := range p.orderedPending() {
+		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Program))
+	}
+	return inspected
+}
+
 // The orderings below are the one canonical order of each set, shared by
 // checkpoints, inspection and recovery so their output never depends on map
 // iteration.

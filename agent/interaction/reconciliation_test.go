@@ -29,8 +29,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	program := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(model)})
 	handle := startInteraction(t, runtime, program)
 	var request run.EffectRequest
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		view := mustValue(log.Inspect())
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 		process, _ := view.Process(handle.ID())
 		if len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown {
 			request = process.PendingEffects[0].Request
@@ -123,8 +122,7 @@ func TestPortableModelRecoveryRejectsForeignOrUndeliverableEvidence(t *testing.T
 	program := compileTest(t, runtime, Config{Model: CallModel(model), MaxResponseBytes: 512})
 	handle := startInteraction(t, runtime, program)
 	var request run.EffectRequest
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		view := mustValue(log.Inspect())
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 		process, _ := view.Process(handle.ID())
 		if len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown {
 			request = process.PendingEffects[0].Request
@@ -189,8 +187,8 @@ func TestUnknownCallResolvesToHostClassifiedFailure(t *testing.T) {
 			program := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(row.model)})
 			handle := startInteraction(t, runtime, program)
 			var request run.EffectRequest
-			awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-				process, _ := mustValue(log.Inspect()).Process(handle.ID())
+			awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+				process, _ := view.Process(handle.ID())
 				if len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown {
 					request = process.PendingEffects[0].Request
 					return true

@@ -35,8 +35,7 @@ func TestRecoveryEnforcesTheBoundSuccessSchema(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var request run.EffectRequest
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		view := mustValue(log.Inspect())
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 		process, _ := view.Process(handle.ID())
 		if len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown {
 			request = process.PendingEffects[0].Request
@@ -82,8 +81,8 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var effect run.EffectID
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		process, _ := mustValue(log.Inspect()).Process(handle.ID())
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+		process, _ := view.Process(handle.ID())
 		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 			return false
 		}

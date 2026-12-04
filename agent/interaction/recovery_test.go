@@ -120,7 +120,7 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 				recoveredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
 				recovered := mustValue(recoveredRuntime.Recover(ctx, program, handle.ID()))
 				if !committed && !idempotent {
-					log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+					log := awaitLog(t, recoveredRuntime, handle.ID(), func(log run.Log) bool {
 						for _, entry := range log.Entries {
 							if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == intended && settled.Outcome.Status() == run.SettlementStatusUnknown {
 								return true
@@ -186,8 +186,8 @@ func TestToolInputWaitRecoversWithoutRepeatingItsEffect(t *testing.T) {
 	}))})
 	handle := startInteraction(t, original, program)
 	var wait PendingToolInput
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+	awaitInspection(t, original, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
 		if len(inputs) == 1 {
 			wait = inputs[0]
 			return true
@@ -259,7 +259,7 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})
 	recovered := mustValue(replacement.Recover(ctx, program, handle.ID()))
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, replacement, handle.ID(), func(log run.Log) bool {
 		view := mustValue(log.Inspect())
 		process, _ := view.Process(handle.ID())
 		return len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == run.SettlementStatusUnknown
@@ -275,8 +275,8 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	var firstWait, secondWait PendingToolInput
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+	awaitInspection(t, replacement, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
 		if len(inputs) == 1 {
 			firstWait = inputs[0]
 			return true
@@ -289,8 +289,8 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 	if err := recovered.Answer(ctx, firstWait.WaitKey(), true); err != nil {
 		t.Fatal(err)
 	}
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+	awaitInspection(t, replacement, handle.ID(), func(view run.TreeInspection) bool {
+		inputs := PendingToolInputs(program, view)
 		if len(inputs) == 1 && inputs[0].WaitKey() != firstWait.WaitKey() {
 			secondWait = inputs[0]
 			return true
@@ -318,7 +318,7 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 			t.Fatalf("continuation key %s changed the logical call %s", key, intended)
 		}
 	}
-	completed := completedLog(t, store, handle.ID())
+	completed := mustValue(replacement.History(t.Context(), handle.ID()))
 	if inputs := PendingToolInputs(program, mustValue(completed.Inspect())); len(inputs) != 0 {
 		t.Fatal("completed call retained an answerable question")
 	}
@@ -359,7 +359,7 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 	if _, err := handle.DeliverSignals(t.Context(), signal); err != nil {
 		t.Fatal(err)
 	}
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	awaitLog(t, original, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
 			if step, ok := entry.Record.(run.Stepped); ok && step.Process == handle.ID() && step.Transition.Consumed() == 1 {
 				return true
@@ -372,7 +372,7 @@ func TestSteeringWhileModelIsPendingSurvivesRecovery(t *testing.T) {
 	}
 	restoredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
 	restored := mustValue(restoredRuntime.Recover(t.Context(), program, handle.ID()))
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, restoredRuntime, handle.ID(), func(log run.Log) bool {
 		view, err := log.Inspect()
 		if err != nil {
 			t.Fatal(err)

@@ -53,6 +53,12 @@ func (u Usage) add(other Usage) (Usage, error) {
 	}, nil
 }
 
+// AddRecord counts one committed record toward a historical total.
+func (u Usage) AddRecord(record Record) (Usage, error) {
+	_, increment := UsageFromRecord(record)
+	return u.add(increment)
+}
+
 // UsageFromRecord projects the contribution owned by one committed record.
 // Live folding, historical totals, and observers use this same rule, including
 // child exits that contribute to their parent after the child is reaped.

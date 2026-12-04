@@ -129,13 +129,17 @@ func (l Log) Clone() (Log, error) {
 	return Log{Root: l.Root, Entries: entries}, nil
 }
 
-// Walk visits each committed entry with the messages its Step consumed, in
-// inbox order. Other records, including a leading Checkpoint, consume none.
-// A visitor may stop the walk by returning an error. Use its accumulated
-// results only after Walk succeeds: a later record can invalidate the segment.
-func (l Log) Walk(visit func(Entry, Inbox) error) error {
-	_, err := l.fold(visit)
-	return err
+// Walk visits each committed entry and returns the final root inspection.
+// A Step's visitor receives the messages it consumed in inbox order. Other
+// records consume none. A visitor may stop the walk by returning an error.
+// Use accumulated results only after Walk succeeds: a later entry can
+// invalidate the segment.
+func (l Log) Walk(visit func(Entry, Inbox) error) (ProcessInspection, error) {
+	state, err := l.fold(visit)
+	if err != nil {
+		return ProcessInspection{}, err
+	}
+	return state.rootProcess.inspect(state.epoch), nil
 }
 
 func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
@@ -184,9 +188,8 @@ func (l Log) Usage() (Usage, error) {
 	}
 	var usage Usage
 	for _, entry := range l.Entries {
-		_, increment := UsageFromRecord(entry.Record)
 		var err error
-		usage, err = usage.add(increment)
+		usage, err = usage.AddRecord(entry.Record)
 		if err != nil {
 			return Usage{}, err
 		}
@@ -194,4 +197,7 @@ func (l Log) Usage() (Usage, error) {
 	return usage, nil
 }
 
-func (l Log) Validate() error { return l.Walk(nil) }
+func (l Log) Validate() error {
+	_, err := l.fold(nil)
+	return err
+}

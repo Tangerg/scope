@@ -161,47 +161,29 @@ func awaitOutput(t *testing.T, handle *run.Handle[Output]) Output {
 	return output
 }
 
-func awaitLog(t *testing.T, store run.Store, root run.ProcessID, accept func(run.Log) bool) run.Log {
+func awaitInspection(t *testing.T, runtime *run.Runtime, root run.ProcessID, accept func(run.TreeInspection) bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), interactionTestTimeout)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	for {
-		log, found, err := readHistory(ctx, store, root)
+	for view, err := range runtime.Watch(ctx, root) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found && accept(log) {
-			return log
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-			return run.Log{}
-		case <-ticker.C:
+		if accept(view) {
+			return
 		}
 	}
+	t.Fatal("tree exited before the expected state was committed")
 }
 
-func completedLog(t *testing.T, store run.Store, root run.ProcessID) run.Log {
+func awaitLog(t *testing.T, runtime *run.Runtime, root run.ProcessID, accept func(run.Log) bool) run.Log {
 	t.Helper()
-	log, found, err := readHistory(t.Context(), store, root)
-	if err != nil || !found {
-		t.Fatalf("log found=%v error=%v", found, err)
-	}
-	return log
-}
-
-func readHistory(ctx context.Context, store run.Store, root run.ProcessID) (run.Log, bool, error) {
-	history := run.Log{Root: root}
-	for entry, err := range store.Read(ctx, root, 0) {
-		if err != nil {
-			return run.Log{}, false, err
-		}
-		history.Entries = append(history.Entries, entry)
-	}
-	return history, len(history.Entries) > 0, nil
+	var history run.Log
+	awaitInspection(t, runtime, root, func(run.TreeInspection) bool {
+		history = mustValue(runtime.History(t.Context(), root))
+		return accept(history)
+	})
+	return history
 }
 
 func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
@@ -235,7 +217,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if output.ModelCalls != 2 || len(calls) != 2 {
 		t.Fatalf("models=%d tools=%d", output.ModelCalls, len(calls))
 	}
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	starts := 0
 	var intents []run.EffectID
 	for _, entry := range log.Entries {
@@ -304,8 +286,8 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 	var previous run.WaitKey
 	for range 2 {
 		var pending PendingToolInput
-		awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-			inputs := PendingToolInputs(program, mustValue(log.Inspect()))
+		awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+			inputs := PendingToolInputs(program, view)
 			if len(inputs) != 1 || inputs[0].WaitKey() == previous {
 				return false
 			}
@@ -340,7 +322,7 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 	if slices.ContainsFunc(keys, func(key tool.IdempotencyKey) bool { return key != keys[0] }) {
 		t.Fatalf("continuations changed the logical call key: %v", keys)
 	}
-	if pending := PendingToolInputs(program, mustValue(completedLog(t, store, handle.ID()).Inspect())); len(pending) != 0 {
+	if pending := PendingToolInputs(program, mustValue(mustValue(runtime.History(t.Context(), handle.ID())).Inspect())); len(pending) != 0 {
 		t.Fatalf("finished input remains: %+v", pending)
 	}
 }
@@ -367,7 +349,7 @@ func TestUnknownToolEvidenceRequiresExplicitResolution(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var unknown run.EffectSettled
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, runtime, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
 			if settled, ok := entry.Record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusUnknown {
 				unknown = settled
@@ -467,7 +449,7 @@ func TestAdmissionRejectsWholeProposalBeforeAnyToolEffect(t *testing.T) {
 	if called.Load() {
 		t.Fatal("valid prefix executed before later invalid proposal")
 	}
-	for _, intent := range loggedIntents(completedLog(t, store, handle.ID())) {
+	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
 		_, toolCall, err := ToolCallFromEffect(intent.Effect)
 		if err != nil || toolCall {
 			t.Fatalf("rejected proposal emitted tool intent: %v", err)
@@ -516,7 +498,7 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	}})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	attributed, err := mustValue(NewHistoryProjection(program)).DelegateAttributions(log)
 	if err != nil || len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
 		t.Fatalf("attribution=%+v err=%v", attributed, err)

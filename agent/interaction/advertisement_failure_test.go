@@ -43,7 +43,7 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 			if !ok || failure.Classification() != FailureToolAdvertisementInvalid || calls != 1 {
 				t.Fatalf("termination=%+v calls=%d", result.Termination(), calls)
 			}
-			log := completedLog(t, store, handle.ID())
+			log := mustValue(runtime.History(t.Context(), handle.ID()))
 			rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
 			if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Disposition != ResultSucceeded {
 				t.Fatal("successful external result retracted by declaration defect")
@@ -126,8 +126,7 @@ func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
 	program := compileTest(t, runtime, Config{Model: CallModel(model), Tools: tools})
 	handle := startInteraction(t, runtime, program)
 	var request run.EffectRequest
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		view := mustValue(log.Inspect())
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 		process, _ := view.Process(handle.ID())
 		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 			return false

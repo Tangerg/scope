@@ -452,7 +452,7 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 	for _, log := range []Log{history, {Root: history.Root, Entries: history.Entries[cut-1:]}} {
 		next := log.Entries[0].LSN
 		answers := 0
-		err := log.Walk(func(entry Entry, consumed Inbox) error {
+		view, err := log.Walk(func(entry Entry, consumed Inbox) error {
 			if entry.LSN != next {
 				t.Fatalf("visited position %d, want %d", entry.LSN, next)
 			}
@@ -473,13 +473,13 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil || next != history.Head()+1 || answers != 1 {
+		if err != nil || view.ID != history.Root || !view.Termination.Valid() || next != history.Head()+1 || answers != 1 {
 			t.Fatalf("walk ended at %d with %d answers: %v", next-1, answers, err)
 		}
 		stop := errors.New("stop after first record")
 		visits := 0
-		err = log.Walk(func(Entry, Inbox) error { visits++; return stop })
-		if !errors.Is(err, stop) || visits != 1 {
+		view, err = log.Walk(func(Entry, Inbox) error { visits++; return stop })
+		if !errors.Is(err, stop) || visits != 1 || view.ID.Valid() {
 			t.Fatalf("walk continued after visitor error: visits=%d error=%v", visits, err)
 		}
 	}

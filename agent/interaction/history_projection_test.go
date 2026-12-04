@@ -31,7 +31,7 @@ func toolRoundHistory(t *testing.T, rounds int) (run.Program[Input, Output], run
 	program := compileTest(t, runtime, Config{Model: CallModel(model), Tools: toolSetTest(t, echo)})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	return program, completedLog(t, store, handle.ID())
+	return program, mustValue(runtime.History(t.Context(), handle.ID()))
 }
 
 func roundDigests(t *testing.T, rounds []RoundResults) []string {

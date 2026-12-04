@@ -92,7 +92,7 @@ func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
 	if output := awaitOutput(t, handle); output.ModelCalls != 2 {
 		t.Fatalf("model calls = %d", output.ModelCalls)
 	}
-	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(completedLog(t, store, handle.ID())))
+	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(mustValue(runtime.History(t.Context(), handle.ID()))))
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].CallCount() != uint32(len(calls)) {
 		t.Fatal("mixed round did not complete all four calls")
 	}
@@ -145,7 +145,7 @@ func TestConcurrentToolCompletionRetainsTheProviderOrder(t *testing.T) {
 			t.Fatal("independent tool calls did not overlap", ctx.Err())
 		}
 	}
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, runtime, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
 			if settled, ok := entry.Record.(run.EffectSettled); ok && idempotencyKey(settled.ID) == second {
 				return true
@@ -233,7 +233,7 @@ func TestInputValidatorRejectsTheWholeBatchBeforeAnyWrite(t *testing.T) {
 	if output := awaitOutput(t, handle); writes.Load() != 0 || models != 2 || output.ModelResponse.Text() != "corrected" {
 		t.Fatalf("batch admission ran a valid prefix: writes=%d models=%d", writes.Load(), models)
 	}
-	for _, intent := range loggedIntents(completedLog(t, store, handle.ID())) {
+	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
 		if _, isTool, err := ToolCallFromEffect(intent.Effect); err != nil || isTool {
 			t.Fatalf("rejected batch committed a tool intent: %v", err)
 		}
@@ -334,8 +334,7 @@ func TestToolPanicRequiresReconciliationOfTheSameDirectEffect(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var pending run.PendingEffect
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		inspection := mustValue(log.Inspect())
+	awaitInspection(t, runtime, handle.ID(), func(inspection run.TreeInspection) bool {
 		process, _ := inspection.Process(handle.ID())
 		for _, candidate := range process.PendingEffects {
 			if candidate.Outcome.Status() == run.SettlementStatusUnknown {

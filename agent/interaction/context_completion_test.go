@@ -111,11 +111,7 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var pending run.PendingEffect
-	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
-		view, err := log.Inspect()
-		if err != nil {
-			t.Fatal(err)
-		}
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
 		for _, process := range view.Processes {
 			for _, effect := range process.PendingEffects {
 				if effect.Outcome.Valid() && effect.Outcome.Status() == run.SettlementStatusUnknown {

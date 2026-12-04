@@ -192,7 +192,7 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		return callResponse(requested("echo", "first"), requested("echo", "uncertain")), nil
 	}))})
 	handle := startInteraction(t, runtime, program)
-	log := awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+	log := awaitLog(t, runtime, handle.ID(), func(log run.Log) bool {
 		for _, entry := range log.Entries {
 			if result, ok := entry.Record.(run.EffectSettled); ok && result.Outcome.Status() == run.SettlementStatusUnknown {
 				return true
@@ -229,7 +229,7 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)
-	completed := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(completedLog(t, store, handle.ID())))
+	completed := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(mustValue(runtime.History(t.Context(), handle.ID()))))
 	if len(completed) != 1 || !completed[0].Complete() || completed[0].Entries()[1].Call.ID != "uncertain" || completed[0].Entries()[1].Reference != request.ID() {
 		t.Fatal("resolution created a second logical call or changed provider order")
 	}
@@ -242,7 +242,7 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	program := compileTest(t, runtime, Config{Model: CallModel(model)})
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
-	log := completedLog(t, store, handle.ID())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	different := mustValue(Compile(runtime.Compiler(), Config{Name: program.Descriptor().Name(), Description: program.Descriptor().Description(), MaxModelCalls: run.NewQuota(1), Model: CallModel(model)}))
 	if got := mustValue(mustValue(NewHistoryProjection(different)).SettledResults(log)); len(got) != 0 {
 		t.Fatal("program name overrode exact binding identity")
@@ -320,7 +320,7 @@ func TestDelegateProjectionDistinguishesAdmissionRejectionAndChildFailure(t *tes
 			}))})
 			handle := startInteraction(t, runtime, program)
 			awaitOutput(t, handle)
-			log := completedLog(t, store, handle.ID())
+			log := mustValue(runtime.History(t.Context(), handle.ID()))
 			rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
 			if len(rounds) != 1 || !rounds[0].Complete() || len(rounds[0].Entries()) != 1 || !rounds[0].Entries()[0].Result.IsError {
 				t.Fatal("unsuccessful delegate became a successful result")
