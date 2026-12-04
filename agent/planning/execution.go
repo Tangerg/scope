@@ -90,7 +90,7 @@ func (e *execution) decide(ctx context.Context, turn run.Turn, consumedMessages 
 		return e.failPlanning(consumedMessages, run.FailureKindContract, failureCodePlanningPlannerContract, err)
 	}
 	// EvaluatePlan admitted the plan against this definition's Actions.
-	binding, _ := e.definition.binding(plan.actions[0].name)
+	binding, _ := e.definition.binding(plan.actions[0])
 	return e.startAction(turn, consumedMessages, binding)
 }
 

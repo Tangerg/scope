@@ -126,7 +126,7 @@ func TestNewGoalRequiresAtLeastOneCondition(t *testing.T) {
 }
 
 func TestEmptyPlanRepresentsAnEmptyActionSequence(t *testing.T) {
-	empty, err := NewPlan(nil)
+	empty, err := NewPlan()
 	if err != nil {
 		t.Fatal(err)
 	}

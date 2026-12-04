@@ -181,11 +181,7 @@ func TestProblemValidatesPlannerOutputAgainstItsActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	planned, err := NewPlannedAction("action.finish")
-	if err != nil {
-		t.Fatal(err)
-	}
-	valid, err := NewPlan([]PlannedAction{planned})
+	valid, err := NewPlan("action.finish")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,8 +195,10 @@ func TestProblemValidatesPlannerOutputAgainstItsActions(t *testing.T) {
 	if decodeErr := jsonv2.Unmarshal([]byte(`{"actions":["action.finish"],"total_cost":2}`), &retired); !errors.Is(decodeErr, ErrInvalidPlan) {
 		t.Fatalf("retired cost owner accepted: %v", decodeErr)
 	}
-	unknown, _ := NewPlannedAction("action.unknown")
-	unknownPlan, _ := NewPlan([]PlannedAction{unknown})
+	unknownPlan, err := NewPlan("action.unknown")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := problem.EvaluatePlan(t.Context(), unknownPlan); !errors.Is(err, ErrInvalidPlan) {
 		t.Fatalf("unknown-Action error = %v", err)
 	}
@@ -317,12 +315,11 @@ func TestEvaluatePlanStopsAfterCanceledCost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			planned, _ := NewPlannedAction("action.finish")
-			actions := make([]PlannedAction, count)
+			actions := make([]string, count)
 			for i := range actions {
-				actions[i] = planned
+				actions[i] = action.Name()
 			}
-			plan, err := NewPlan(actions)
+			plan, err := NewPlan(actions...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -348,14 +345,7 @@ func TestProblemRejectsInapplicableIncompleteAndOverflowingPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, names := range [][]string{{"finish"}, {"prepare"}, {"prepare", "finish"}} {
-		actions := make([]PlannedAction, len(names))
-		for index, name := range names {
-			actions[index], err = NewPlannedAction(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		plan, err := NewPlan(actions)
+		plan, err := NewPlan(names...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,11 +364,7 @@ func TestProblemRejectsInapplicableIncompleteAndOverflowingPlans(t *testing.T) {
 }
 
 func TestPlanDecodingCannotReplaceAValidActionSequenceWithInvalidReferences(t *testing.T) {
-	planned, err := NewPlannedAction("finish")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := NewPlan([]PlannedAction{planned})
+	plan, err := NewPlan("finish")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,18 +372,32 @@ func TestPlanDecodingCannotReplaceAValidActionSequenceWithInvalidReferences(t *t
 		`{"actions":[""]}`,
 		`{"actions":["invalid name"]}`,
 		`{"actions":[1]}`,
+		`{"actions":[null]}`,
+		`{"actions":null}`,
 	} {
 		if err := jsonv2.Unmarshal([]byte(raw), &plan); !errors.Is(err, ErrInvalidPlan) {
 			t.Fatalf("invalid plan %s was accepted: %v", raw, err)
 		}
-		if actions := plan.Actions(); len(actions) != 1 || actions[0] != planned {
+		if actions := plan.Actions(); len(actions) != 1 || actions[0] != "finish" {
 			t.Fatalf("failed decode replaced the last valid plan: %v", actions)
 		}
 	}
-	if _, err := NewPlan([]PlannedAction{{}}); !errors.Is(err, ErrInvalidPlan) {
-		t.Fatalf("invalid planned action was admitted: %v", err)
+	for _, name := range []string{"", "invalid name"} {
+		if _, err := NewPlan("finish", name); !errors.Is(err, ErrInvalidPlan) {
+			t.Fatalf("invalid Action name %q was admitted: %v", name, err)
+		}
 	}
-	if _, err := jsonv2.Marshal(PlannedAction{}); !errors.Is(err, ErrInvalidPlan) {
-		t.Fatalf("invalid planned action became portable: %v", err)
+}
+
+func TestPlanOwnsItsOrderedActionNames(t *testing.T) {
+	names := []string{"prepare", "finish", "prepare"}
+	plan, err := NewPlan(names...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names[0] = "other"
+	plan.Actions()[1] = "other"
+	if got := string(mustJSON(t, plan)); got != `{"actions":["prepare","finish","prepare"]}` {
+		t.Fatalf("caller changed plan: %s", got)
 	}
 }

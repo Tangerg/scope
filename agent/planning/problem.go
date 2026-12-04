@@ -62,16 +62,16 @@ func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 	}
 	state := p.initial
 	totalCost := 0.0
-	for index, planned := range plan.actions {
+	for index, name := range plan.actions {
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return 0, cancelErr
 		}
-		action, found := p.Action(planned.name)
+		action, found := p.Action(name)
 		if !found {
-			return 0, fmt.Errorf("%w: Action %d references unknown %q", ErrInvalidPlan, index, planned.name)
+			return 0, fmt.Errorf("%w: Action %d references unknown %q", ErrInvalidPlan, index, name)
 		}
 		if !action.Applicable(state) {
-			return 0, fmt.Errorf("%w: Action %q is not applicable at step %d", ErrInvalidPlan, planned.name, index)
+			return 0, fmt.Errorf("%w: Action %q is not applicable at step %d", ErrInvalidPlan, name, index)
 		}
 		cost, err := action.Cost(state)
 		if err != nil {
@@ -86,7 +86,7 @@ func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 		}
 		state, err = action.Apply(state)
 		if err != nil {
-			return 0, fmt.Errorf("%w: apply Action %q: %w", ErrInvalidPlan, planned.name, err)
+			return 0, fmt.Errorf("%w: apply Action %q: %w", ErrInvalidPlan, name, err)
 		}
 	}
 	if !p.goal.SatisfiedBy(state) {

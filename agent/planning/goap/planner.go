@@ -46,8 +46,7 @@ func (p *Planner) Plan(ctx context.Context, problem planning.Problem) (planning.
 		return planning.Plan{}, false, err
 	}
 	if problem.Goal().SatisfiedBy(problem.InitialState()) {
-		plan, err := planning.NewPlan(nil)
-		return plan, true, err
+		return planning.Plan{}, true, nil
 	}
 	if !p.maxGeneratedNodes.Allows(1) {
 		return planning.Plan{}, false, ErrGenerationLimitReached

@@ -45,7 +45,7 @@ func (f *frontier) Pop() any {
 
 type predecessor struct {
 	stateKey string
-	action   planning.PlannedAction
+	action   string
 }
 
 type search struct {
@@ -150,12 +150,8 @@ func (s *search) relax(action planning.Action, fromKey string, state planning.Wo
 	if s.nextOrder == math.MaxUint64 {
 		return run.ErrCounterExhausted
 	}
-	planned, err := planning.NewPlannedAction(action.Name())
-	if err != nil {
-		return err
-	}
 	s.bestCosts[key] = cost
-	s.predecessors[key] = predecessor{stateKey: fromKey, action: planned}
+	s.predecessors[key] = predecessor{stateKey: fromKey, action: action.Name()}
 	s.push(state, cost)
 	return nil
 }
@@ -165,11 +161,11 @@ func (s *search) plan(ctx context.Context, goal searchNode) (planning.Plan, erro
 	if err != nil {
 		return planning.Plan{}, err
 	}
-	return planning.NewPlan(actions)
+	return planning.NewPlan(actions...)
 }
 
-func (s *search) reconstruct(ctx context.Context, goalKey string) ([]planning.PlannedAction, error) {
-	var reversed []planning.PlannedAction
+func (s *search) reconstruct(ctx context.Context, goalKey string) ([]string, error) {
+	var reversed []string
 	for cursor := goalKey; cursor != s.startKey; {
 		if err := ctx.Err(); err != nil {
 			return nil, err

@@ -46,7 +46,7 @@ func validationConfig(t testing.TB) Config {
 			if len(actions) == 0 {
 				return Plan{}, false, nil
 			}
-			plan, err := NewPlan([]PlannedAction{planningValue(NewPlannedAction(actions[0].Name()))})
+			plan, err := NewPlan(actions[0].Name())
 			return plan, true, err
 		}),
 		Actions: []ActionBinding{planningValue(NewDispatcherBinding(DispatcherBindingConfig{
@@ -184,9 +184,9 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 		wantErr error
 	}{
 		{"planner failure", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, cause }, failureCodePlanningPlannerFailed, run.FailureKindExecution, nil},
-		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan(nil)), true, nil }, failureCodePlanningPlannerContract, run.FailureKindContract, nil},
+		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan()), true, nil }, failureCodePlanningPlannerContract, run.FailureKindContract, nil},
 		{"action outside domain", func(context.Context, Problem) (Plan, bool, error) {
-			return planningValue(NewPlan([]PlannedAction{planningValue(NewPlannedAction("action.unbound"))})), true, nil
+			return planningValue(NewPlan("action.unbound")), true, nil
 		}, failureCodePlanningPlannerContract, run.FailureKindContract, nil},
 		{"canceled search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.Canceled }, "", run.FailureKindInvalid, context.Canceled},
 		{"expired search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.DeadlineExceeded }, "", run.FailureKindInvalid, context.DeadlineExceeded},

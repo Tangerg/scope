@@ -9,63 +9,25 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// PlannedAction is one immutable Action reference in Planner-selected order.
-// It contains no executable capability or copied Action metadata.
-type PlannedAction struct {
-	name string
-}
-
-func NewPlannedAction(name string) (PlannedAction, error) {
-	if !run.QualifiedName(name).Valid() {
-		return PlannedAction{}, fmt.Errorf("%w: invalid Action name %q", ErrInvalidPlan, name)
-	}
-	return PlannedAction{name: name}, nil
-}
-
-func (p PlannedAction) Name() string { return p.name }
-
-func (p PlannedAction) Valid() bool { return p.name != "" }
-
-func (p PlannedAction) MarshalJSON() ([]byte, error) {
-	if !p.Valid() {
-		return nil, ErrInvalidPlan
-	}
-	return jsonv2.Marshal(p.name)
-}
-
-func (p *PlannedAction) UnmarshalJSON(data []byte) error {
-	name, err := jsonwire.Decode[string](data)
-	if err != nil {
-		return fmt.Errorf("%w: decode PlannedAction: %w", ErrInvalidPlan, err)
-	}
-	value, err := NewPlannedAction(name)
-	if err != nil {
-		return err
-	}
-	*p = value
-	return nil
-}
-
 // Plan is an immutable ordered Action sequence. Cost belongs to the Actions
 // evaluated by Problem, never to the Planner's answer.
 // An empty Plan is valid and represents an already-satisfied
 // Goal; Planner's separate found result distinguishes it from no solution.
 type Plan struct {
-	actions []PlannedAction
+	actions []string
 }
 
-func NewPlan(actions []PlannedAction) (Plan, error) {
-	values := slices.Clone(actions)
-	for index, action := range values {
-		if !action.Valid() {
-			return Plan{}, fmt.Errorf("%w: Action %d", ErrInvalidPlan, index)
+func NewPlan(actions ...string) (Plan, error) {
+	for index, name := range actions {
+		if !run.QualifiedName(name).Valid() {
+			return Plan{}, fmt.Errorf("%w: invalid Action name %q at step %d", ErrInvalidPlan, name, index)
 		}
 	}
-	return Plan{actions: values}, nil
+	return Plan{actions: slices.Clone(actions)}, nil
 }
 
-// Actions returns independently owned Action references in execution order.
-func (p Plan) Actions() []PlannedAction { return slices.Clone(p.actions) }
+// Actions returns an independently owned slice of Action names in execution order.
+func (p Plan) Actions() []string { return slices.Clone(p.actions) }
 
 // jsonv2 encodes a nil slice as [], so the "actions":[] empty-set shape needs no
 // defensive copy or nil normalization here.
@@ -78,7 +40,7 @@ func (p *Plan) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidPlan, err)
 	}
-	value, err := NewPlan(wire.Actions)
+	value, err := NewPlan(wire.Actions...)
 	if err != nil {
 		return err
 	}
@@ -87,5 +49,5 @@ func (p *Plan) UnmarshalJSON(data []byte) error {
 }
 
 type planWire struct {
-	Actions []PlannedAction `json:"actions" jsonwire:"required"`
+	Actions []string `json:"actions" jsonwire:"required"`
 }

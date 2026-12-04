@@ -27,8 +27,8 @@ func TestPlannerFindsCheapestMultiRoutePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || evaluatedCost(t, problem, plan) != 2 || !slices.Equal(actionNames(plan), []string{"action.forage", "action.build"}) {
-		t.Fatalf("plan = %v cost=%v found=%t", actionNames(plan), evaluatedCost(t, problem, plan), found)
+	if !found || evaluatedCost(t, problem, plan) != 2 || !slices.Equal(plan.Actions(), []string{"action.forage", "action.build"}) {
+		t.Fatalf("plan = %v cost=%v found=%t", plan.Actions(), evaluatedCost(t, problem, plan), found)
 	}
 }
 
@@ -57,8 +57,8 @@ func TestPlannerEvaluatesDynamicCostAtTransitionSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || evaluatedCost(t, problem, plan) != 2 || !slices.Equal(actionNames(plan), []string{"action.unlock", "action.fast"}) {
-		t.Fatalf("plan = %v cost=%v found=%t", actionNames(plan), evaluatedCost(t, problem, plan), found)
+	if !found || evaluatedCost(t, problem, plan) != 2 || !slices.Equal(plan.Actions(), []string{"action.unlock", "action.fast"}) {
+		t.Fatalf("plan = %v cost=%v found=%t", plan.Actions(), evaluatedCost(t, problem, plan), found)
 	}
 }
 
@@ -78,8 +78,8 @@ func TestPlannerReplacesAStatePredecessorOnlyWithCheaperPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"action.prepare", "action.cheap_resource", "action.finish"}
-	if !found || evaluatedCost(t, problem, plan) != 3 || !slices.Equal(actionNames(plan), want) {
-		t.Fatalf("plan = %v cost=%v found=%t", actionNames(plan), evaluatedCost(t, problem, plan), found)
+	if !found || evaluatedCost(t, problem, plan) != 3 || !slices.Equal(plan.Actions(), want) {
+		t.Fatalf("plan = %v cost=%v found=%t", plan.Actions(), evaluatedCost(t, problem, plan), found)
 	}
 }
 
@@ -93,8 +93,8 @@ func TestPlannerPreservesDeclarationOrderForEqualCostRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || !slices.Equal(actionNames(plan), []string{"action.first"}) {
-		t.Fatalf("plan = %v found=%t", actionNames(plan), found)
+	if !found || !slices.Equal(plan.Actions(), []string{"action.first"}) {
+		t.Fatalf("plan = %v found=%t", plan.Actions(), found)
 	}
 }
 
@@ -210,7 +210,7 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 			if found || !errors.Is(err, goap.ErrGenerationLimitReached) {
 				t.Fatalf("limit=%d found=%t error=%v", limit, found, err)
 			}
-		} else if err != nil || !found || evaluatedCost(t, problem, plan) != 1 || !slices.Equal(actionNames(plan), []string{"action.cheapest"}) {
+		} else if err != nil || !found || evaluatedCost(t, problem, plan) != 1 || !slices.Equal(plan.Actions(), []string{"action.cheapest"}) {
 			t.Fatalf("limit=%d plan=%v found=%t error=%v", limit, plan, found, err)
 		}
 	}
@@ -290,15 +290,6 @@ func mustProblem(
 		t.Fatal(err)
 	}
 	return problem
-}
-
-func actionNames(plan planning.Plan) []string {
-	actions := plan.Actions()
-	names := make([]string, len(actions))
-	for index, action := range actions {
-		names[index] = action.Name()
-	}
-	return names
 }
 
 func TestPlannerStopsExpansionWhenCostCancelsContext(t *testing.T) {

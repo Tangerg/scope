@@ -78,12 +78,8 @@ func TestGoalProducerScanObservesCancellationInsideEffects(t *testing.T) {
 
 func TestReconstructionStopsWithoutReturningPartialPlan(t *testing.T) {
 	search := &search{startKey: "0", predecessors: make(map[string]predecessor)}
-	action, err := planning.NewPlannedAction("action.advance")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for index := 1; index <= 32; index++ {
-		search.predecessors[fmt.Sprint(index)] = predecessor{stateKey: fmt.Sprint(index - 1), action: action}
+		search.predecessors[fmt.Sprint(index)] = predecessor{stateKey: fmt.Sprint(index - 1), action: "action.advance"}
 	}
 	if actions, err := search.reconstruct(cancellationAfterChecks(t, 8), "32"); !errors.Is(err, context.Canceled) || actions != nil {
 		t.Fatalf("reconstruction returned a partial plan: %v, %v", actions, err)
