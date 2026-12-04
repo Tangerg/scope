@@ -68,3 +68,73 @@ func TestRecoveryEnforcesTheBoundSuccessSchema(t *testing.T) {
 		t.Fatal("recovery repeated the call or discarded its validated evidence")
 	}
 }
+
+func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T) {
+	store := run.NewMemoryStore()
+	runtime := conformancetest.Runtime(t, run.Config{Store: store})
+	attempts := 0
+	executable := structuredRecoveryTool{scriptTool{name: "write", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		attempts++
+		return tool.Result{}, errors.New("receipt lost")
+	}}}
+	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, executable), Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		return callResponse(requested("write", "call")), nil
+	}))})
+	handle := startInteraction(t, runtime, program)
+	var effect run.EffectID
+	awaitLog(t, store, handle.ID(), func(log run.Log) bool {
+		process, _ := mustValue(log.Inspect()).Process(handle.ID())
+		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+			return false
+		}
+		effect = process.PendingEffects[0].Request.ID()
+		return true
+	})
+	invalid := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":"wrong"}`)}}
+	if err := handle.ResolveUnknownEffect(t.Context(), effect, mustValue(toolDispatchResult{Completion: &invalid}.settlement())); err != nil {
+		t.Fatal(err)
+	}
+	terminal := mustValue(handle.Await(t.Context())).Termination()
+	if _, failed := terminal.Failure(); !failed || attempts != 1 {
+		t.Errorf("invalid success reached direct output: status=%s attempts=%d", terminal.Status(), attempts)
+	}
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	_, err := mustValue(NewHistoryProjection(program)).SettledResults(log)
+	if !errors.Is(err, tool.ErrInvalidResult) {
+		t.Errorf("history accepted an invalid successful result: %v", err)
+	}
+}
+
+func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
+	classify := func(tool.Invocation) (string, bool) { return "", true }
+	for _, batch := range []struct {
+		name   string
+		tools  ToolSet
+		active bool
+	}{
+		{"flushed", toolSetTest(t, structuredRecoveryTool{scriptTool{name: "checked"}}), false},
+		{"partial", concurrentToolSetTest(t, 2, structuredRecoveryTool{scriptTool{name: "checked", classify: classify}}), true},
+	} {
+		t.Run(batch.name, func(t *testing.T) {
+			definition := mustValue(newDefinition(Config{Name: "test.restore.outputs", Description: "Admit the declared output of every completed call.", Tools: batch.tools}))
+			for _, test := range []struct {
+				details string
+				admit   bool
+			}{{`{"id":7}`, true}, {`{"id":"wrong"}`, false}} {
+				completed := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(test.details)}}
+				round := &toolCallRound{Response: callResponse(requested("checked", "first"), requested("checked", "second"))}
+				if batch.active {
+					first, second := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
+					round.Batch = &callBatch{Invocations: []*callInvocation{{Reference: first, Result: &completed}, {Reference: second, Pending: &second}}}
+				} else {
+					round.Results = []toolCallResult{completed}
+				}
+				checkpoint := executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: round}
+				_, err := definition.Restore(t.Context(), mustValue(checkpoint.snapshot()))
+				if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
+					t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)
+				}
+			}
+		})
+	}
+}

@@ -71,13 +71,13 @@ func (r *RoundResults) seal() error {
 	return nil
 }
 
-func (r *RoundResults) result(index uint32, result toolCallResult) error {
+func (r *RoundResults) result(definition *definition, index uint32, result toolCallResult, advertisementFailure string) error {
 	if int(index) >= len(r.calls) {
 		return ErrInvalidResult
 	}
 	call := r.calls[index]
-	if err := result.validateCall(call); err != nil {
-		return err
+	if err := definition.validateCallResult(call.Name, result, advertisementFailure); err != nil {
+		return fmt.Errorf("%w: call %d: %w", ErrInvalidResult, index, err)
 	}
 	// A committed call settles once; a second result for it is a corrupt log.
 	if slices.ContainsFunc(r.entries, func(entry ResultEntry) bool { return entry.ToolCallIndex == index }) {

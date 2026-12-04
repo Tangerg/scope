@@ -110,7 +110,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 }
 
 // validateRound admits the open round once: its proposal, recorded results,
-// admission and Delegate outputs. Live Steps then read the round unchecked.
+// admission and bound outputs. Live Steps then read the round unchecked.
 func (e executionState) validateRound(ctx context.Context, definition *definition) error {
 	if e.ToolRound == nil {
 		return nil
@@ -122,13 +122,10 @@ func (e executionState) validateRound(ctx context.Context, definition *definitio
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
 	calls := e.ToolRound.calls()
-	if err := e.ToolRound.validateResults(ctx, calls); err != nil {
+	if err := e.ToolRound.validateResults(ctx, definition, calls); err != nil {
 		return err
 	}
-	if err := e.validateAdmission(ctx, definition, calls); err != nil {
-		return err
-	}
-	return e.validateRoundDelegateOutputs(definition, calls)
+	return e.validateAdmission(ctx, definition, calls)
 }
 
 func (e executionState) validateAdmission(ctx context.Context, definition *definition, calls []chat.ToolCall) error {
@@ -147,19 +144,6 @@ func (e executionState) validateAdmission(ctx context.Context, definition *defin
 	}
 	if rejection != "" {
 		return fmt.Errorf("%w: %s", ErrInvalidExecutionState, rejection)
-	}
-	return nil
-}
-
-func (e executionState) validateRoundDelegateOutputs(definition *definition, calls []chat.ToolCall) error {
-	for index, result := range e.ToolRound.Results {
-		delegate, delegated := definition.delegate(calls[index].Name)
-		if !delegated || result.Disposition != ResultSucceeded {
-			continue
-		}
-		if err := delegate.validateResultOutput(result.Output); err != nil {
-			return fmt.Errorf("%w: round Delegate result %d: %w", ErrInvalidExecutionState, index, err)
-		}
 	}
 	return nil
 }

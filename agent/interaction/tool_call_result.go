@@ -96,13 +96,3 @@ func (t toolCallResult) validate() error {
 	}
 	return nil
 }
-
-func (t toolCallResult) validateCall(call chat.ToolCall) error {
-	if err := t.validate(); err != nil {
-		return err
-	}
-	if err := t.toolResult(call).Validate(); err != nil {
-		return fmt.Errorf("%w: tool_result: %w", ErrInvalidProtocol, err)
-	}
-	return nil
-}

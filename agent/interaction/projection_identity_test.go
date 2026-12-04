@@ -167,8 +167,9 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 	})})
 	delegate := compiledDelegate(t, runtime.Compiler(), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	foreign := compiledDelegate(t, runtime.Compiler(), "foreign", func(value delegateValue) (delegateValue, error) { return value, nil })
+	proposal := chat.ToolCall{ID: "delegation", Name: "worker", Arguments: `{"value":3}`}
 	program := compileTest(t, runtime, Config{Delegates: []Delegate{delegate}, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-		return callResponse(chat.ToolCall{ID: "delegation", Name: "worker", Arguments: `{"value":3}`}), nil
+		return callResponse(proposal), nil
 	}))})
 	handle := startInteraction(t, runtime, program)
 	var intent run.EffectIntent
@@ -204,6 +205,8 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 	child := mustValue(handle.ID().Child(spec.Key))
 	control := mustValue(run.NewChildCancelEffect(child, "not a delegated start"))
 	assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, control))
+	ordinary := mustValue(toolDispatchRequest{Call: proposal}.effect(toolManifest{}))
+	assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intent.ID, ordinary))
 }
 
 func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T) {

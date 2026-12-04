@@ -101,7 +101,7 @@ func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) 
 	return advertisedNames, nil
 }
 
-func (t *toolCallRound) validateResults(ctx context.Context, calls []chat.ToolCall) error {
+func (t *toolCallRound) validateResults(ctx context.Context, definition *definition, calls []chat.ToolCall) error {
 	if len(t.Results) > len(calls) {
 		return fmt.Errorf("%w: Tool results exceed calls", ErrInvalidExecutionState)
 	}
@@ -109,7 +109,7 @@ func (t *toolCallRound) validateResults(ctx context.Context, calls []chat.ToolCa
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := result.validateCall(calls[index]); err != nil {
+		if err := definition.validateCallResult(calls[index].Name, result, ""); err != nil {
 			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
 		}
 		if len(result.AdvertisedToolNames) != 0 {

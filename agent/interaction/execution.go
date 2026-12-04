@@ -511,7 +511,7 @@ func (e *execution) acceptCall(turn run.Turn, message run.Message, call chat.Too
 		}
 		return matched, nil, err
 	case run.Completion:
-		return invocation.acceptToolSettlement(call, value, e.definition.tools)
+		return invocation.acceptToolSettlement(call, value, e.definition)
 	default:
 		return false, nil, nil
 	}

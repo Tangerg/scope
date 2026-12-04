@@ -111,8 +111,8 @@ func (c *callInvocation) acceptAnswer(call chat.ToolCall, signal run.Signal, nex
 // acceptToolSettlement records the outcome of the call's pending Effect: a
 // question, a result, or the definite dispatch failure that ends the
 // interaction. A Host may resolve the Effect with any settlement, so the
-// result's advertisements are admitted here against the bound deferred Tools.
-func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run.Completion, tools toolManifest) (bool, *run.Failure, error) {
+// completed result is admitted here against the bound program.
+func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run.Completion, definition *definition) (bool, *run.Failure, error) {
 	if c.Pending == nil || completion.Effect != *c.Pending {
 		return false, nil, nil
 	}
@@ -124,17 +124,15 @@ func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run
 		return true, &failure, nil
 	}
 	outcome := envelope.ToolResult
-	c.Pending = nil
 	if outcome.InputRequest != nil {
+		c.Pending = nil
 		c.Input = &inputWait{Effect: completion.Effect, Request: *outcome.InputRequest}
 		return true, nil, nil
 	}
-	if callErr := outcome.Completion.validateCall(call); callErr != nil {
-		return true, nil, callErr
+	if err = definition.validateCallResult(call.Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
+		return true, nil, err
 	}
-	if advertisementErr := tools.validateDeclaration(call.Name, outcome.Completion.AdvertisedToolNames, outcome.AdvertisementFailure); advertisementErr != nil {
-		return true, nil, fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, advertisementErr)
-	}
+	c.Pending = nil
 	c.Result = outcome.Completion
 	if outcome.AdvertisementFailure == "" {
 		return true, nil, nil
@@ -145,7 +143,7 @@ func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run
 
 // validate checks that the invocation is in exactly one state and that the
 // state is legal for the batch's kind of call.
-func (c callInvocation) validate(kind callKind, call chat.ToolCall) error {
+func (c callInvocation) validate(kind callKind) error {
 	if !c.Reference.Valid() || c.states() != 1 {
 		return ErrInvalidExecutionState
 	}
@@ -157,9 +155,6 @@ func (c callInvocation) validate(kind callKind, call chat.ToolCall) error {
 	case c.Child != nil:
 		return c.validateChild(kind)
 	default:
-		if err := c.Result.validateCall(call); err != nil {
-			return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
-		}
 		return nil
 	}
 }
@@ -199,19 +194,11 @@ func (c callInvocation) followsReference(effect run.EffectID) bool {
 	return effect.Process == c.Reference.Process && (effect == c.Reference || effect.Step > c.Reference.Step)
 }
 
-func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64, index uint32, delegate Delegate) error {
+func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64, index uint32) error {
 	if c.Reference.Index != index {
 		return ErrInvalidExecutionState
 	}
-	if c.Result != nil {
-		if c.Result.Disposition == ResultSucceeded {
-			if err := delegate.validateResultOutput(c.Result.Output); err != nil {
-				return fmt.Errorf("%w: delegated result: %w", ErrInvalidExecutionState, err)
-			}
-		}
-		return nil
-	}
-	if c.Child.Process != nil {
+	if c.Child != nil && c.Child.Process != nil {
 		expected, err := DelegateChildKey(sequence, call)
 		if err != nil {
 			return fmt.Errorf("%w: delegated identity: %w", ErrInvalidExecutionState, err)
@@ -252,7 +239,7 @@ func (c callBatch) validate(ctx context.Context, kind callKind, calls []chat.Too
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := invocation.validate(kind, calls[index]); err != nil {
+		if err := invocation.validate(kind); err != nil {
 			return err
 		}
 		if index > 0 && !c.Invocations[index-1].Reference.Precedes(invocation.Reference) {
@@ -298,21 +285,21 @@ func (c callBatch) validateBindings(ctx context.Context, definition *definition,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		delegate, delegated := definition.delegate(call.Name)
+		_, delegated := definition.delegate(call.Name)
 		if delegated != (kind == callDelegate) {
 			return ErrInvalidExecutionState
 		}
 		invocation := c.Invocations[index]
 		if invocation != nil && invocation.Result != nil {
-			if err := definition.tools.validateDeclaration(call.Name, invocation.Result.AdvertisedToolNames, ""); err != nil {
-				return fmt.Errorf("%w: call advertisements: %w", ErrInvalidExecutionState, err)
+			if err := definition.validateCallResult(call.Name, *invocation.Result, ""); err != nil {
+				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
 			}
 		}
 		if delegated {
 			if invocation.Reference.Step != c.Invocations[0].Reference.Step {
 				return ErrInvalidExecutionState
 			}
-			if err := invocation.validateDelegate(call, sequence, uint32(index), delegate); err != nil {
+			if err := invocation.validateDelegate(call, sequence, uint32(index)); err != nil {
 				return err
 			}
 			continue

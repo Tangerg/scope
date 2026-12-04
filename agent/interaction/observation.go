@@ -1,8 +1,6 @@
 package interaction
 
 import (
-	"fmt"
-
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
@@ -148,6 +146,7 @@ func ToolCallFromEffect(effect run.Effect) (ToolCallIntent, bool, error) {
 
 // ModelSettlementFromRecord projects the committed settlement of a model call,
 // including one the runtime left Unknown because Dispatch returned an error.
+// [HistoryProjection.SettledResults] admits completed outputs against a bound Program.
 func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error) {
 	if diagnostic, recorded, err := runtimeUncertainty(record); recorded || err != nil {
 		return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: diagnostic}, err
@@ -184,6 +183,7 @@ func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error
 
 // ToolSettlementFromRecord projects the committed settlement of call,
 // including one the runtime left Unknown because Dispatch returned an error.
+// [HistoryProjection.SettledResults] admits completed outputs against a bound Program.
 func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (ToolSettlement, error) {
 	if call.Validate() != nil {
 		return ToolSettlement{}, ErrInvalidProtocol
@@ -212,9 +212,6 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 	}
 	if envelope.ToolResult.InputRequest != nil {
 		return ToolSettlement{Outcome: ToolOutcomeInputRequired}, nil
-	}
-	if err := envelope.ToolResult.Completion.validateCall(call); err != nil {
-		return ToolSettlement{}, fmt.Errorf("%w: tool result: %w", ErrInvalidProtocol, err)
 	}
 	completion := envelope.ToolResult.Completion
 	return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call))}, nil

@@ -60,9 +60,6 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if len(definition.tools.entries) == 0 {
-		return run.Settlement{}, fmt.Errorf("%w: Tool recovery requires its interaction Program request", ErrInvalidProtocol)
-	}
 	manifest := definition.tools
 	invocation, err := ToolInvocationFromRequest(request)
 	if err != nil {
@@ -71,22 +68,22 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	call := invocation.ToolCall()
 	entry, found := manifest.entries[call.Name]
 	if !found {
-		return run.Settlement{}, ErrInvalidProtocol
+		return run.Settlement{}, fmt.Errorf("%w: no bound Tool for %q", ErrInvalidProtocol, call.Name)
 	}
 	if _, prepareErr := entry.prepare(call, tool.Admission{}); prepareErr != nil {
 		return run.Settlement{}, fmt.Errorf("%w: recovery input: %w", ErrInvalidProtocol, prepareErr)
 	}
-	if disposition == ResultSucceeded {
-		err = entry.contract.ValidateResult(result)
-	} else {
-		err = result.Validate()
-	}
-	if err != nil {
+	if err = result.Validate(); err != nil {
 		return run.Settlement{}, fmt.Errorf("%w: Tool recovery result: %w", ErrInvalidProtocol, err)
 	}
 	outcome, err := definiteToolResult(result, disposition)
 	if err != nil {
 		return run.Settlement{}, err
+	}
+	if outcome.Completion != nil {
+		if err := definition.validateCallResult(call.Name, *outcome.Completion, ""); err != nil {
+			return run.Settlement{}, err
+		}
 	}
 	if err := manifest.declareAdvertisements(call.Name, &outcome, advertised); err != nil {
 		return run.Settlement{}, fmt.Errorf("%w: Tool recovery advertisements: %w", ErrInvalidProtocol, err)

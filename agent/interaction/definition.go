@@ -257,6 +257,35 @@ func (d *definition) settlePreparedContext(preparation *modelCall, messages []ch
 	return outcome, nil
 }
 
+// A committed settlement or checkpoint can carry an outcome supplied by the
+// Host. Its successful output must satisfy the original Tool or child contract
+// before the Interaction can expose it to a consumer.
+func (d *definition) validateCallResult(name string, result toolCallResult, advertisementFailure string) error {
+	if err := result.validate(); err != nil {
+		return err
+	}
+	if err := d.tools.validateDeclaration(name, result.AdvertisedToolNames, advertisementFailure); err != nil {
+		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
+	}
+	if result.Disposition != ResultSucceeded {
+		return nil
+	}
+	if delegate, found := d.delegate(name); found {
+		if err := delegate.validateResultOutput(result.Output); err != nil {
+			return fmt.Errorf("%w: delegate %q result: %w", ErrInvalidProtocol, name, err)
+		}
+		return nil
+	}
+	entry, found := d.tools.entries[name]
+	if !found {
+		return fmt.Errorf("%w: no bound Tool for successful result %q", ErrInvalidProtocol, name)
+	}
+	if err := entry.contract.ValidateResult(tool.Result{Output: result.Output}); err != nil {
+		return fmt.Errorf("%w: tool %q result: %w", ErrInvalidProtocol, name, err)
+	}
+	return nil
+}
+
 // rejectedBatchPrefix tells the model that one refused call kept every call
 // of its proposal from running.
 const rejectedBatchPrefix = "tool batch was not executed: "

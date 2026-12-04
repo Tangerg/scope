@@ -70,9 +70,10 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 // advertisements are admitted when the settlement arrives, not when the round
 // later closes.
 func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
-	manifest := mustValue(NewToolSet(ToolSetConfig{
+	tools := mustValue(NewToolSet(ToolSetConfig{
 		Tools: []tool.Tool{scriptTool{name: "write"}}, DeferredTools: []tool.Tool{scriptTool{name: "hidden"}},
-	})).manifest()
+	}))
+	definition := mustValue(newDefinition(Config{Name: "test.settlement", Description: "Admit disclosures against the Tool bindings.", Tools: tools}))
 	call := chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}
 	for _, row := range []struct {
 		name       string
@@ -88,14 +89,14 @@ func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 			invocation := &callInvocation{Reference: effect, Pending: &effect}
 			completion := &toolCallResult{Disposition: ResultSucceeded, Output: tool.NewTextOutput("done"), AdvertisedToolNames: row.advertised}
 			outcome := mustValue(toolDispatchResult{Completion: completion}.settlement())
-			matched, failure, err := invocation.acceptToolSettlement(call, run.Completion{Effect: effect, Outcome: outcome}, manifest)
+			matched, failure, err := invocation.acceptToolSettlement(call, run.Completion{Effect: effect, Outcome: outcome}, definition)
 			if row.admitted {
 				if !matched || failure != nil || err != nil || invocation.Result == nil {
 					t.Fatalf("matched=%t failure=%v err=%v", matched, failure, err)
 				}
 				return
 			}
-			if !errors.Is(err, ErrInvalidProtocol) || invocation.Result != nil {
+			if !errors.Is(err, ErrInvalidProtocol) || invocation.Result != nil || invocation.Pending == nil {
 				t.Fatalf("admitted %v: err=%v", row.advertised, err)
 			}
 		})

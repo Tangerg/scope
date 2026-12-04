@@ -203,6 +203,9 @@ func (h *historyProjector) intendedDispatch(intent run.EffectIntent) error {
 }
 
 func (h *historyProjector) intendedToolCall(effect run.EffectID, request toolDispatchRequest) error {
+	if _, bound := h.definition.tools.entries[request.Call.Name]; !bound {
+		return fmt.Errorf("%w: dispatcher intent for unbound Tool %q", ErrInvalidResult, request.Call.Name)
+	}
 	if request.Resume != nil {
 		previous, found := h.calls[request.Resume.Reference]
 		if !found {
@@ -288,7 +291,7 @@ func (h *historyProjector) settledDelegateStart(settled run.EffectSettled, call 
 		return err
 	}
 	if !child.Valid() {
-		return call.round.result(call.index, rejectedDelegateStartResult(rejection))
+		return call.round.result(h.definition, call.index, rejectedDelegateStartResult(rejection), "")
 	}
 	h.delegates[child] = call
 	h.projection.delegates = append(h.projection.delegates, DelegateAttribution{reference: settled.ID, modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(), processID: child})
@@ -308,10 +311,7 @@ func (h *historyProjector) settledToolCall(settled run.EffectSettled, call *proj
 		return nil
 	}
 	result := envelope.ToolResult
-	if err := h.definition.tools.validateDeclaration(call.toolCall().Name, result.Completion.AdvertisedToolNames, result.AdvertisementFailure); err != nil {
-		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
-	}
-	return call.round.result(call.index, *result.Completion)
+	return call.round.result(h.definition, call.index, *result.Completion, result.AdvertisementFailure)
 }
 
 func (h *historyProjector) exited(exited run.Exited) error {
@@ -319,17 +319,11 @@ func (h *historyProjector) exited(exited run.Exited) error {
 	if !found {
 		return nil
 	}
-	if output, completed := exited.Termination.Output(); completed {
-		delegate, _ := h.definition.delegate(call.toolCall().Name)
-		if err := delegate.validateOutput(output); err != nil {
-			return fmt.Errorf("%w: delegated output: %w", ErrInvalidResult, err)
-		}
-	}
 	result, err := delegateCallResult(exited.Termination)
 	if err != nil {
 		return err
 	}
-	return call.round.result(call.index, result)
+	return call.round.result(h.definition, call.index, result, "")
 }
 
 // projectedCall is one proposed call and the question it is waiting on, if any;
