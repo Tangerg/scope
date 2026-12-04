@@ -44,7 +44,7 @@ type dispatcherCall struct {
 }
 
 func (d dispatcherCall) equal(other dispatcherCall) bool {
-	return d.Payload.Equal(other.Payload) && d.Policy.equal(other.Policy)
+	return d.Payload.Equal(other.Payload) && d.Policy.Equal(other.Policy)
 }
 
 // NewDispatcherEffect declares an external operation for the Program's

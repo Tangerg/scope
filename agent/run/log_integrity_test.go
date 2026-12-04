@@ -248,7 +248,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 		controlValue(NewChildSignalEffect(child, Signal{ID: controlValue(ParseSignalID("answer")), Payload: started.Input})),
 		controlValue(NewChildCancelEffect(child, "stop")),
 	} {
-		if policy := framework.Policy(); !policy.equal(replaySameIdentity) {
+		if policy := framework.Policy(); !policy.Equal(replaySameIdentity) {
 			t.Errorf("framework Effect policy = %+v, want the kernel's own", policy)
 		}
 	}
@@ -260,7 +260,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded := controlValue(DecodeRecord(kind, encoded)).(Stepped)
-	if intents := decoded.Intents(); len(intents) != 1 || !intents[0].Effect.Policy().equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
+	if intents := decoded.Intents(); len(intents) != 1 || !intents[0].Effect.Policy().Equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
 		t.Fatalf("committed intents = %+v", intents)
 	}
 	if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrInvalidCapability) {

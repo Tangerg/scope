@@ -40,7 +40,8 @@ func NewHistoryProjection[I, O any](program run.Program[I, O]) (*HistoryProjecti
 }
 
 // SettledResults returns the rounds with at least one settled call. Only
-// committed intents establish references. A claimed call requires an executable
+// committed intents, in proposal order and with the bound execution policy,
+// establish references. A claimed call requires an executable
 // proposal whose siblings satisfy their bound contracts and were offered in
 // the same model request.
 func (h *HistoryProjection) SettledResults(log run.Log) ([]RoundResults, error) {
@@ -223,11 +224,11 @@ func (h *historyProjector) intendedToolCall(intent run.EffectIntent, request too
 		return nil
 	}
 	round := h.rounds[intent.ID.Process]
-	index, found := round.callIndex(request.Call)
-	if !found {
+	expected, found := round.nextCall()
+	if !found || expected != request.Call || !intent.Effect.Policy().Equal(h.definition.tools.effectPolicy(expected.Name)) {
 		return ErrInvalidResult
 	}
-	return h.claim(round, index, intent.ID)
+	return h.claim(round, intent.ID)
 }
 
 func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
@@ -236,17 +237,21 @@ func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
 		return run.ErrInvalidChildStart
 	}
 	round := h.rounds[intent.ID.Process]
-	if round == nil {
+	call, found := round.nextCall()
+	if !found {
 		return ErrInvalidResult
 	}
-	index, err := round.delegateIndex(h.definition, spec)
-	if err != nil {
-		return err
+	delegate, declared := h.definition.delegate(call.Name)
+	if !declared {
+		return ErrInvalidResult
 	}
-	return h.claim(round, index, intent.ID)
+	if err := delegate.validateChild(spec, round.sequence, call); err != nil {
+		return fmt.Errorf("%w: delegate intent: %w", ErrInvalidResult, err)
+	}
+	return h.claim(round, intent.ID)
 }
 
-func (h *historyProjector) claim(round *RoundResults, index uint32, effect run.EffectID) error {
+func (h *historyProjector) claim(round *RoundResults, effect run.EffectID) error {
 	// A refused proposal may legitimately appear in history. Its first external
 	// Effect is what requires admission of every sibling against the actual request.
 	if len(round.references) == 0 {
@@ -264,9 +269,8 @@ func (h *historyProjector) claim(round *RoundResults, index uint32, effect run.E
 			return fmt.Errorf("%w: %s", ErrInvalidResult, rejection)
 		}
 	}
-	if err := round.claim(index, effect); err != nil {
-		return err
-	}
+	index := uint32(len(round.references))
+	round.references = append(round.references, effect)
 	h.calls[effect] = &projectedCall{round: round, index: index}
 	return nil
 }
@@ -297,7 +301,7 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		if len(calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls, references: make(map[uint32]run.EffectID)}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls}
 		h.rounds[settled.ID.Process] = round
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:

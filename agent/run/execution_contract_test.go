@@ -73,7 +73,7 @@ func TestNewDispatcherEffectRequiresAPayloadAndAPolicy(t *testing.T) {
 		t.Fatalf("an Effect without a payload was declared: %v", err)
 	}
 	effect := controlValue(NewDispatcherEffect(payload, replaySameIdentity))
-	if !effect.Policy().equal(replaySameIdentity) || !effect.Payload().Equal(payload) {
+	if !effect.Policy().Equal(replaySameIdentity) || !effect.Payload().Equal(payload) {
 		t.Fatalf("declared Effect = %+v", effect)
 	}
 	if effect.Equal(controlValue(NewDispatcherEffect(payload, replayNever))) {

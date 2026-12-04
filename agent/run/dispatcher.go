@@ -30,7 +30,8 @@ type EffectPolicy struct {
 
 func (e EffectPolicy) Valid() bool { return e.Replay.Valid() }
 
-func (e EffectPolicy) equal(other EffectPolicy) bool {
+// Equal compares the replay guarantee and every required capability.
+func (e EffectPolicy) Equal(other EffectPolicy) bool {
 	return e.Replay == other.Replay && e.RequiredCapabilities.Equal(other.RequiredCapabilities)
 }
 

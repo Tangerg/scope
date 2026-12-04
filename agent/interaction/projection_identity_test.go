@@ -72,7 +72,7 @@ func requestFromIntentPrefix(t *testing.T, log run.Log, id run.EffectID) run.Eff
 	return run.EffectRequest{}
 }
 
-func TestOneProviderCallCannotAcquireTwoInitialEffectOwners(t *testing.T) {
+func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
 	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, scriptTool{name: "echo", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
@@ -92,6 +92,29 @@ func TestOneProviderCallCannotAcquireTwoInitialEffectOwners(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatal("fixture did not issue two distinct direct tool effects")
 	}
+	projection := mustValue(NewHistoryProjection(program))
+	round := mustValue(projection.SettledResults(log))[0]
+	for index, intent := range intents {
+		if ref, ok := round.Reference(uint32(index)); !ok || ref != intent.ID {
+			t.Fatal("call did not own its declared effect", index, ref)
+		}
+	}
+
+	t.Run("swapped declarations", func(t *testing.T) {
+		swapped := replaceLoggedEffect(t, log, intents[0].ID, intents[1].Effect)
+		swapped = replaceLoggedEffect(t, swapped, intents[1].ID, intents[0].Effect)
+		assertProjectionRejection(t, program, swapped)
+	})
+	t.Run("different replay policy", func(t *testing.T) {
+		policy := intents[0].Effect.Policy()
+		if policy.Replay == run.ReplayPolicyNever {
+			policy.Replay = run.ReplayPolicySameIdentity
+		} else {
+			policy.Replay = run.ReplayPolicyNever
+		}
+		changed := mustValue(run.NewDispatcherEffect(intents[0].Effect.Payload(), policy))
+		assertProjectionRejection(t, program, replaceLoggedEffect(t, log, intents[0].ID, changed))
+	})
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	for _, resume := range []*toolResume{nil, {Reference: intents[0].ID, InputRequest: question, InputResponse: []byte(`true`)}} {
 		changed := mustValue(toolDispatchRequest{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))

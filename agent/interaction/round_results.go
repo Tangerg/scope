@@ -34,7 +34,7 @@ type RoundResults struct {
 	model      run.EffectID
 	sequence   uint64
 	calls      []chat.ToolCall
-	references map[uint32]run.EffectID
+	references []run.EffectID
 	entries    []ResultEntry
 	data       json.RawMessage
 }
@@ -45,8 +45,10 @@ func (r RoundResults) ModelCallSequence() uint64   { return r.sequence }
 func (r RoundResults) CallCount() uint32           { return uint32(len(r.calls)) }
 
 func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
-	reference, found := r.references[index]
-	return reference, found
+	if uint64(index) >= uint64(len(r.references)) {
+		return run.EffectID{}, false
+	}
+	return r.references[index], true
 }
 
 func (r RoundResults) Complete() bool        { return len(r.calls) > 0 && len(r.entries) == len(r.calls) }
@@ -87,50 +89,12 @@ func (r *RoundResults) result(definition *definition, index uint32, result toolC
 	return nil
 }
 
-// callIndex finds a committed tool intent's call in the proposal that produced
-// it; the model owns call IDs, so an ID naming different content is forged.
-func (r *RoundResults) callIndex(call chat.ToolCall) (uint32, bool) {
-	if r == nil {
-		return 0, false
+// Declarations follow proposal order even when their settlements arrive out of order.
+func (r *RoundResults) nextCall() (chat.ToolCall, bool) {
+	if r == nil || len(r.references) >= len(r.calls) {
+		return chat.ToolCall{}, false
 	}
-	for index, candidate := range r.calls {
-		if candidate.ID == call.ID {
-			return uint32(index), candidate == call
-		}
-	}
-	return 0, false
-}
-
-// delegateIndex finds the proposed call a child-start intent executes. The child key
-// is derived from the call, so exactly one declared delegate call can match.
-func (r *RoundResults) delegateIndex(definition *definition, spec run.ChildSpec) (uint32, error) {
-	for index, call := range r.calls {
-		delegate, declared := definition.delegate(call.Name)
-		if !declared {
-			continue
-		}
-		key, err := DelegateChildKey(r.sequence, call)
-		if err != nil {
-			return 0, err
-		}
-		if key != spec.Key {
-			continue
-		}
-		if err := delegate.validateChild(spec, r.sequence, call); err != nil {
-			return 0, fmt.Errorf("%w: delegate intent: %w", ErrInvalidResult, err)
-		}
-		return uint32(index), nil
-	}
-	return 0, ErrInvalidResult
-}
-
-// claim binds a proposed call to the one Effect that executes it.
-func (r *RoundResults) claim(index uint32, effect run.EffectID) error {
-	if _, claimed := r.references[index]; claimed {
-		return ErrInvalidResult
-	}
-	r.references[index] = effect
-	return nil
+	return r.calls[len(r.references)], true
 }
 
 type ResultEntry struct {
