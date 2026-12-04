@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/scope/core/invocation"
@@ -46,4 +47,27 @@ func TestPollStopsAtTheFirstFailureOrTheTimeout(t *testing.T) {
 	if _, err := (invocation.Polling{}).Poll(t.Context(), func(context.Context) (int, bool, error) { return 0, true, nil }); !errors.Is(err, invocation.ErrInvalidPolling) {
 		t.Fatalf("unresolved Poll = %v, want ErrInvalidPolling", err)
 	}
+}
+
+func TestPollHonorsCancellationAtBothFetchBoundaries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		policy := invocation.Polling{Interval: time.Second, Timeout: time.Minute}
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		calls := 0
+		got, err := policy.Poll(canceled, func(context.Context) (int, bool, error) {
+			calls++
+			return 7, true, nil
+		})
+		if calls != 0 || got != 0 || !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled before polling: calls=%d result=%d error=%v", calls, got, err)
+		}
+		got, err = policy.Poll(t.Context(), func(ctx context.Context) (int, bool, error) {
+			<-ctx.Done()
+			return 7, true, nil
+		})
+		if got != 0 || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("terminal response after timeout: result=%d error=%v", got, err)
+		}
+	})
 }

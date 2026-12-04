@@ -42,18 +42,18 @@ func (p Polling) Poll[T any](ctx context.Context, fetch func(context.Context) (T
 	defer cancel()
 	ticker := time.NewTicker(p.Interval)
 	defer ticker.Stop()
-	for {
+	for deadline.Err() == nil {
 		value, terminal, err := fetch(deadline)
 		if err != nil {
 			return zero, err
 		}
-		if terminal {
+		if terminal && deadline.Err() == nil {
 			return value, nil
 		}
 		select {
 		case <-deadline.Done():
-			return zero, deadline.Err()
 		case <-ticker.C:
 		}
 	}
+	return zero, deadline.Err()
 }
