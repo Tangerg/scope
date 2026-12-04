@@ -118,13 +118,14 @@ func (a Action) Cost(source WorldState) (cost float64, err error) {
 	return cost, nil
 }
 
-// Apply returns the Action's predicted successor state. It does not assert that
-// external execution actually produced the prediction.
-func (a Action) Apply(source WorldState) (WorldState, error) {
-	if !a.Valid() {
-		return WorldState{}, ErrInvalidAction
+// Predict returns the successor of an applicable Action. If its preconditions
+// do not hold or the Action is invalid, it returns the source and false.
+// Only a Sensor observes the effects of external execution.
+func (a Action) Predict(source WorldState) (WorldState, bool) {
+	if !a.Applicable(source) {
+		return source, false
 	}
-	return source.applyAdmitted(a.effects), nil
+	return source.applyAdmitted(a.effects), true
 }
 
 func (a Action) Valid() bool { return a.cost != nil }

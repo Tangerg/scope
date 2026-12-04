@@ -121,12 +121,9 @@ func (s *search) expand(ctx context.Context, current *searchNode) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !action.Applicable(current.state) {
+		nextState, applicable := action.Predict(current.state)
+		if !applicable {
 			continue
-		}
-		nextState, err := action.Apply(current.state)
-		if err != nil {
-			return fmt.Errorf("goap: apply Action %q at state %q: %w", action.Name(), current.key, err)
 		}
 		nextKey := nextState.Key()
 		if nextKey == current.key {

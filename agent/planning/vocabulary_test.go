@@ -69,18 +69,21 @@ func TestActionApplicabilityFollowsItsPreconditions(t *testing.T) {
 	}
 
 	satisfied := worldState(t, condition(t, "input.available", TruthTrue))
-	if !action.Applicable(satisfied) {
-		t.Error("an Action was not applicable in a state that satisfies it")
+	next, ok := action.Predict(satisfied)
+	if !action.Applicable(satisfied) || !ok || next.Truth("input.gathered") != TruthTrue || satisfied.Truth("input.gathered") != TruthUnknown {
+		t.Fatal("the applicable Action did not predict an independent successor")
+	}
+	if again, ok := action.Predict(next); !ok || again.Key() != next.Key() {
+		t.Fatal("already satisfied effects made the Action inapplicable")
 	}
 
-	unsatisfied := worldState(t, condition(t, "input.available", TruthFalse))
-	if action.Applicable(unsatisfied) {
-		t.Error("an Action was applicable in a state that contradicts it")
+	for _, source := range []WorldState{worldState(t, condition(t, "input.available", TruthFalse)), {}} {
+		if result, ok := action.Predict(source); action.Applicable(source) || ok || result.Key() != source.Key() {
+			t.Fatal("a contradicted or unknown precondition produced a successor")
+		}
 	}
-
-	var zero Action
-	if zero.Applicable(satisfied) {
-		t.Error("the zero Action reported itself applicable")
+	if result, ok := (Action{}).Predict(satisfied); ok || result.Key() != satisfied.Key() {
+		t.Fatal("the zero Action changed the source")
 	}
 }
 

@@ -70,7 +70,8 @@ func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 		if !found {
 			return 0, fmt.Errorf("%w: Action %d references unknown %q", ErrInvalidPlan, index, name)
 		}
-		if !action.Applicable(state) {
+		next, applicable := action.Predict(state)
+		if !applicable {
 			return 0, fmt.Errorf("%w: Action %q is not applicable at step %d", ErrInvalidPlan, name, index)
 		}
 		cost, err := action.Cost(state)
@@ -84,10 +85,7 @@ func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 		if math.IsInf(totalCost, 0) {
 			return 0, fmt.Errorf("%w: total cost overflow", ErrInvalidPlan)
 		}
-		state, err = action.Apply(state)
-		if err != nil {
-			return 0, fmt.Errorf("%w: apply Action %q: %w", ErrInvalidPlan, name, err)
-		}
+		state = next
 	}
 	if !p.goal.SatisfiedBy(state) {
 		return 0, fmt.Errorf("%w: predicted final state does not satisfy Goal %q", ErrInvalidPlan, p.goal.name)

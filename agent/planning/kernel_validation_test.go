@@ -406,9 +406,7 @@ func TestPlanningDomainDeclarationsRejectInvalidAndRepeatedFacts(t *testing.T) {
 	if _, err := (Action{}).Cost(WorldState{}); !errors.Is(err, ErrInvalidActionCost) {
 		t.Fatalf("invalid action supplied a search cost: %v", err)
 	}
-	if _, err := (Action{}).Apply(WorldState{}); !errors.Is(err, ErrInvalidAction) {
-		t.Fatalf("invalid action changed the prediction: %v", err)
-	}
+
 	if _, err := NewWorldState(done, done); !errors.Is(err, ErrInvalidWorldState) {
 		t.Fatalf("duplicate observations created two fact owners: %v", err)
 	}
