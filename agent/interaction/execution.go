@@ -189,7 +189,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if len(calls) == 0 {
 		return e.acceptFinalModelResponse(turn, consumedMessages, response)
 	}
-	round := &toolCallRound{Response: response}
+	round := &toolCallRound{Response: response, calls: calls}
 	if !executesToolCalls(round.Response.Output.FinishReason) {
 		for range calls {
 			round.reject("tool call was not executed because model output reached its token limit; emit the complete call again")
@@ -292,7 +292,7 @@ func (e *execution) finishOrRetry(
 
 func (e *execution) advanceToolCallBatch(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
 	round := e.state.ToolRound
-	count, err := e.definition.callWindow(ctx, round.calls()[round.nextCallIndex():])
+	count, err := e.definition.callWindow(ctx, round.remainingCalls())
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -305,7 +305,7 @@ func (e *execution) finishToolCallBatch(
 	consumedMessages uint32,
 	assistant *chat.Message,
 ) (run.Transition, error) {
-	calls := e.state.ToolRound.calls()
+	calls := e.state.ToolRound.calls
 	results := make([]chat.ToolResult, len(e.state.ToolRound.Results))
 	direct := e.state.PendingSteer == nil
 	for index, result := range e.state.ToolRound.Results {

@@ -96,9 +96,13 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	if err := definition.tools.validateVisibility(e.AdvertisedToolNames); err != nil {
 		return fmt.Errorf("%w: advertised Tools: %w", ErrInvalidExecutionState, err)
 	}
-	// The phase is derived from the round, so the round is admitted first.
-	if err := e.validateRound(ctx, definition); err != nil {
-		return err
+	if e.ToolRound != nil {
+		if e.ModelCallCount == 0 {
+			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
+		}
+		if err := e.ToolRound.restore(ctx, definition, e.AdvertisedToolNames); err != nil {
+			return err
+		}
 	}
 	if err := e.validateEnvelope(); err != nil {
 		return err
@@ -107,45 +111,6 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		return err
 	}
 	return e.validatePhaseState(ctx, definition)
-}
-
-// validateRound admits the open round once: its proposal, recorded results,
-// admission and bound outputs. Live Steps then read the round unchecked.
-func (e executionState) validateRound(ctx context.Context, definition *definition) error {
-	if e.ToolRound == nil {
-		return nil
-	}
-	if e.ModelCallCount == 0 {
-		return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
-	}
-	if err := e.ToolRound.validateProposal(definition); err != nil {
-		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
-	}
-	calls := e.ToolRound.calls()
-	if err := e.ToolRound.validateResults(ctx, definition, calls); err != nil {
-		return err
-	}
-	return e.validateAdmission(ctx, definition, calls)
-}
-
-func (e executionState) validateAdmission(ctx context.Context, definition *definition, calls []chat.ToolCall) error {
-	if e.ToolRound.rejected() {
-		return nil
-	}
-	if !executesToolCalls(e.ToolRound.Response.Output.FinishReason) {
-		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
-	}
-	rejection, err := definition.admitProposals(ctx, calls, e.AdvertisedToolNames)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
-	}
-	if rejection != "" {
-		return fmt.Errorf("%w: %s", ErrInvalidExecutionState, rejection)
-	}
-	return nil
 }
 
 func (e executionState) validateEnvelope() error {
@@ -198,7 +163,7 @@ func (e executionState) validateActiveCallState(ctx context.Context, definition 
 	if err := round.validateBatchCursor(); err != nil {
 		return err
 	}
-	return round.Batch.validate(ctx, definition, round.calls()[round.nextCallIndex():], e.ModelCallCount)
+	return round.Batch.validate(ctx, definition, round.remainingCalls(), e.ModelCallCount)
 }
 
 // replaceModelContext takes ownership of a prepared context and admits it as a
@@ -286,9 +251,9 @@ func (e *executionState) recordRoundArtifacts(definition *definition) error {
 		e.ArtifactRecords = nil
 		return nil
 	}
-	calls := e.ToolRound.calls()
 	for index, result := range e.ToolRound.Results {
-		if _, delegated := definition.delegate(calls[index].Name); !delegated || result.Disposition != ResultSucceeded {
+		call := e.ToolRound.calls[index]
+		if _, delegated := definition.delegate(call.Name); !delegated || result.Disposition != ResultSucceeded {
 			continue
 		}
 		output, err := run.ParsePayload(result.Output.Details)
@@ -296,7 +261,7 @@ func (e *executionState) recordRoundArtifacts(definition *definition) error {
 			return fmt.Errorf("%w: Delegate result output: %w", ErrInvalidExecutionState, err)
 		}
 		e.ArtifactRecords = append(e.ArtifactRecords, artifactRecord{
-			ModelCallSequence: e.ModelCallCount, ToolCallID: calls[index].ID, DelegateName: calls[index].Name, Output: output,
+			ModelCallSequence: e.ModelCallCount, ToolCallID: call.ID, DelegateName: call.Name, Output: output,
 		})
 	}
 	return nil

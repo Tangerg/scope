@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 
@@ -13,38 +12,52 @@ type toolCallRound struct {
 	Response *chat.Response   `json:"response"`
 	Results  []toolCallResult `json:"results,omitempty"`
 	Batch    *callBatch       `json:"batch,omitzero"`
+	// The immutable response owns the proposal. Index it once on admission or restore.
+	calls []chat.ToolCall
 }
 
-func (t *toolCallRound) nextCallIndex() uint32 { return uint32(len(t.Results)) }
-
-// calls are the round's proposed ToolCalls. Decoding validated the response
-// and validateProposal admitted its shape, so readers never check it again.
-func (t *toolCallRound) calls() []chat.ToolCall { return proposedCalls(t.Response) }
+func (t *toolCallRound) remainingCalls() []chat.ToolCall { return t.calls[len(t.Results):] }
 
 // batchCalls are the calls the open batch executes, in proposal order.
 func (t *toolCallRound) batchCalls() []chat.ToolCall {
-	start := t.nextCallIndex()
-	return t.calls()[start : start+uint32(len(t.Batch.Invocations))]
+	return t.remainingCalls()[:len(t.Batch.Invocations)]
 }
 
-// validateProposal admits a restored round's response: present, finishing as
-// a round, and proposing a bounded nonempty set of calls.
-func (t *toolCallRound) validateProposal(definition *definition) error {
-	// A checkpoint retains the response inside the round, without its settlement envelope.
+// restore admits the response before deriving the cursor any scheduling Step uses.
+func (t *toolCallRound) restore(ctx context.Context, definition *definition, advertised []string) error {
 	if _, err := definition.settleModelResponse(t.Response, nil); err != nil {
-		return err
+		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
-	calls := t.calls()
-	if len(calls) == 0 || uint64(len(calls)) > math.MaxUint32 {
-		return errors.New("a tool round requires a bounded nonempty set of tool calls")
+	t.calls = proposedCalls(t.Response)
+	if len(t.calls) == 0 || uint64(len(t.calls)) > math.MaxUint32 {
+		return fmt.Errorf("%w: a tool round requires a bounded nonempty set of tool calls", ErrInvalidExecutionState)
 	}
 	if !opensToolRound(t.Response.Output.FinishReason) {
-		return fmt.Errorf("finish reason %q does not open a tool round", t.Response.Output.FinishReason)
+		return fmt.Errorf("%w: finish reason %q does not open a tool round", ErrInvalidExecutionState, t.Response.Output.FinishReason)
+	}
+	if err := t.validateResults(ctx, definition); err != nil {
+		return err
+	}
+	if t.rejected() {
+		return nil
+	}
+	if !executesToolCalls(t.Response.Output.FinishReason) {
+		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
+	}
+	rejection, err := definition.admitProposals(ctx, t.calls, advertised)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
+	}
+	if rejection != "" {
+		return fmt.Errorf("%w: %s", ErrInvalidExecutionState, rejection)
 	}
 	return nil
 }
 
-func (t *toolCallRound) answered() bool { return len(t.Results) == len(t.calls()) }
+func (t *toolCallRound) answered() bool { return len(t.Results) == len(t.calls) }
 
 func (t *toolCallRound) rejected() bool {
 	if !t.answered() {
@@ -73,14 +86,13 @@ func (t *toolCallRound) validateBatchCursor() error {
 	if !executesToolCalls(t.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: a truncated round only rejects its calls", ErrInvalidExecutionState)
 	}
-	if len(t.Batch.Invocations) == 0 || uint64(len(t.Results))+uint64(len(t.Batch.Invocations)) > uint64(len(t.calls())) {
+	if len(t.Batch.Invocations) == 0 || uint64(len(t.Results))+uint64(len(t.Batch.Invocations)) > uint64(len(t.calls)) {
 		return fmt.Errorf("%w: ToolCall cursor is inconsistent", ErrInvalidExecutionState)
 	}
 	return nil
 }
 
 func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) {
-	results := make([]toolCallResult, 0, len(t.Batch.Invocations))
 	for _, invocation := range t.Batch.Invocations {
 		if invocation == nil || invocation.Result == nil {
 			return nil, ErrInvalidExecutionState
@@ -89,22 +101,21 @@ func (t *toolCallRound) finishCalls(advertisedNames []string) ([]string, error) 
 		// The Interaction's advertised set now owns these names.
 		result := *invocation.Result
 		result.AdvertisedToolNames = nil
-		results = append(results, result)
+		t.Results = append(t.Results, result)
 	}
-	t.Results = append(t.Results, results...)
 	t.Batch = nil
 	return advertisedNames, nil
 }
 
-func (t *toolCallRound) validateResults(ctx context.Context, definition *definition, calls []chat.ToolCall) error {
-	if len(t.Results) > len(calls) {
+func (t *toolCallRound) validateResults(ctx context.Context, definition *definition) error {
+	if len(t.Results) > len(t.calls) {
 		return fmt.Errorf("%w: Tool results exceed calls", ErrInvalidExecutionState)
 	}
 	for index, result := range t.Results {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := definition.validateCallResult(calls[index].Name, result, ""); err != nil {
+		if err := definition.validateCallResult(t.calls[index].Name, result, ""); err != nil {
 			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
 		}
 		if len(result.AdvertisedToolNames) != 0 {
