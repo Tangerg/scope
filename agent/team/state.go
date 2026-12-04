@@ -20,7 +20,8 @@ type taskState struct {
 }
 
 func (t taskState) validate(definition *definition) error {
-	if err := definition.validateRequest(t.Request); err != nil {
+	worker := definition.worker(t.Request.Worker)
+	if _, err := t.Request.spec(worker); err != nil {
 		return err
 	}
 	if !t.Invocation.Valid() {
@@ -38,7 +39,6 @@ func (t taskState) validate(definition *definition) error {
 	if !completed {
 		return nil
 	}
-	worker, _ := definition.worker(t.Request.Worker)
 	return worker.Program.Descriptor().ValidateOutput(output)
 }
 
@@ -118,15 +118,6 @@ func (e executionState) unapplied() bool {
 		}
 	}
 	return false
-}
-
-func (e executionState) taskIndex() map[run.ChildKey]*taskState {
-	tasks := make(map[run.ChildKey]*taskState, len(e.Tasks))
-	for index := range e.Tasks {
-		task := &e.Tasks[index]
-		tasks[task.Request.Key] = task
-	}
-	return tasks
 }
 
 func (e executionState) validate(ctx context.Context, definition *definition) error {
@@ -221,49 +212,4 @@ func (e executionState) coordinatorValid() bool {
 	expected, err := turnKey(e.TurnNumber)
 	key, _ := e.Coordinator.Process.Key()
 	return err == nil && expected == key
-}
-
-func (e executionState) validateDecision(ctx context.Context, definition *definition, process run.ProcessID, decision Decision) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := decision.validateShape(); err != nil {
-		return err
-	}
-	if err := definition.descriptor.ValidateInput(decision.State); err != nil {
-		return fmt.Errorf("%w: working state: %w", ErrInvalidDecision, err)
-	}
-	if decision.completes() {
-		return definition.descriptor.ValidateOutput(decision.Output)
-	}
-	remaining := e.remainingCount()
-	if !definition.maxTasks.Allows(uint64(len(e.Tasks)), uint64(len(decision.Tasks))) || uint64(remaining)+uint64(len(decision.Tasks)) > uint64(definition.maxConcurrentTasks) || len(decision.Controls) > int(definition.maxControlsPerTurn) {
-		return ErrInvalidDecision
-	}
-	tasks := e.taskIndex()
-	keys := make(map[run.ChildKey]struct{}, len(decision.Tasks))
-	for _, request := range decision.Tasks {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := definition.validateRequest(request); err != nil {
-			return err
-		}
-		if tasks[request.Key] != nil {
-			return fmt.Errorf("%w: reused task key", ErrInvalidDecision)
-		}
-		if _, exists := keys[request.Key]; exists {
-			return fmt.Errorf("%w: duplicate task key", ErrInvalidDecision)
-		}
-		keys[request.Key] = struct{}{}
-	}
-	for _, control := range decision.Controls {
-		if _, err := control.effect(process, tasks[control.Task]); err != nil {
-			return err
-		}
-	}
-	if decision.Mode == ModeWait && remaining+len(decision.Tasks) == 0 && !e.OutcomeArrived {
-		return fmt.Errorf("%w: wait has no outstanding tasks", ErrInvalidDecision)
-	}
-	return nil
 }

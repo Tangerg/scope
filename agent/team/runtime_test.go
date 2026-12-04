@@ -155,29 +155,46 @@ func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 }
 
 func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) {
-		t.Error("invalid batch executed a prefix")
-		return value, nil
-	})
-	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
-		return Decision{Mode: ModeWait, State: turn.State, Tasks: []TaskRequest{request("duplicate", "test.worker", "a"), request("duplicate", "test.worker", "b")}}, nil
-	})
-	handle := startTeam(t, runtime, compileTeam(t, runtime, coordinator, worker))
-	result := awaitTeam(t, handle)
-	failure, failed := result.Termination().Failure()
-	if !failed || failure.Kind() != run.FailureKindContract {
-		t.Fatalf("termination=%+v", result.Termination())
-	}
-	log, _, err := store.Load(t.Context(), handle.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(run.Started); ok && started.Program == worker.ProgramRef() {
-			t.Fatal("invalid batch emitted worker start")
-		}
+	task := request("new", "test.worker", "work")
+	for _, test := range []struct {
+		key      string
+		tasks    []TaskRequest
+		controls []Control
+	}{
+		{"duplicate", []TaskRequest{task, task}, nil},
+		{"new_control", []TaskRequest{task}, []Control{{Task: task.Key, CancelReason: new("stop")}}},
+	} {
+		t.Run(test.key, func(t *testing.T) {
+			runtime := conformancetest.Runtime(t, run.Config{})
+			worker := transformed(t, runtime, "test.worker", func(value string) (string, error) {
+				t.Error("invalid batch executed a prefix")
+				return value, nil
+			})
+			coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
+				return Decision{Mode: ModeWait, State: turn.State, Tasks: test.tasks, Controls: test.controls}, nil
+			})
+			program := compileTeam(t, runtime, coordinator, worker)
+			handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: test.key}, Input: "initial"}))
+			result := awaitTeam(t, handle)
+			failure, failed := result.Termination().Failure()
+			if !failed || failure.Kind() != run.FailureKindContract {
+				t.Fatalf("termination=%+v", result.Termination())
+			}
+			for _, entry := range require(runtime.History(t.Context(), handle.ID())).Entries {
+				switch record := entry.Record.(type) {
+				case run.Stepped:
+					for _, intent := range record.Intents() {
+						if spec, start := intent.Effect.ChildStart(); start && spec.ProgramRef == worker.ProgramRef() {
+							t.Fatal("invalid batch committed a worker start intent")
+						}
+					}
+				case run.Started:
+					if record.Program == worker.ProgramRef() {
+						t.Fatal("invalid batch started a worker")
+					}
+				}
+			}
+		})
 	}
 }
 

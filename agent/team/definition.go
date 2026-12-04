@@ -3,7 +3,6 @@ package team
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
@@ -103,27 +102,13 @@ func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run
 	return &execution{definition: d, state: decoded}, nil
 }
 
-func (d *definition) worker(name string) (run.ChildBinding, bool) {
+func (d *definition) worker(name string) run.ChildBinding {
 	for _, worker := range d.workers {
 		if worker.Program.Descriptor().Name() == name {
-			return worker, true
+			return worker
 		}
 	}
-	return run.ChildBinding{}, false
-}
-
-func (d *definition) validateRequest(request TaskRequest) error {
-	if !request.Key.Valid() || strings.HasPrefix(request.Key.String(), turnPrefix) {
-		return ErrInvalidDecision
-	}
-	worker, found := d.worker(request.Worker)
-	if !found {
-		return fmt.Errorf("%w: unknown worker %q", ErrInvalidDecision, request.Worker)
-	}
-	if err := worker.Program.Descriptor().ValidateInput(request.Input); err != nil {
-		return fmt.Errorf("%w: task input: %w", ErrInvalidDecision, err)
-	}
-	return nil
+	return run.ChildBinding{}
 }
 
 var _ run.Definition = (*definition)(nil)

@@ -150,35 +150,34 @@ func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32) (run.Transi
 }
 
 func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision Decision, consumed uint32) (run.Transition, error) {
-	if err := e.state.validateDecision(ctx, e.definition, turn.Process, decision); err != nil {
+	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
+	if err := decision.validateShape(); err != nil {
+		return run.Transition{}, err
+	}
+	def := e.definition
+	if err := def.descriptor.ValidateInput(decision.State); err != nil {
+		return run.Transition{}, fmt.Errorf("%w: working state: %w", ErrInvalidDecision, err)
+	}
 	if decision.completes() {
+		if err := def.descriptor.ValidateOutput(decision.Output); err != nil {
+			return run.Transition{}, err
+		}
 		return run.Complete(consumed, decision.Output)
 	}
-	tasks := e.state.taskIndex()
-	effects := make([]run.Effect, 0, len(decision.Tasks)+len(decision.Controls))
-	for _, request := range decision.Tasks {
-		worker, _ := e.definition.worker(request.Worker)
-		spec, err := worker.Spec(request.Key, request.Input)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		invocation, effect, err := child.Start(turn.NextEffectID(effects), spec)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		e.state.Tasks = append(e.state.Tasks, taskState{Request: request, Invocation: invocation})
-		effects = append(effects, effect)
+	remaining := e.state.remainingCount()
+	if !def.maxTasks.Allows(uint64(len(e.state.Tasks)), uint64(len(decision.Tasks))) ||
+		uint64(remaining)+uint64(len(decision.Tasks)) > uint64(def.maxConcurrentTasks) ||
+		uint64(len(decision.Controls)) > uint64(def.maxControlsPerTurn) {
+		return run.Transition{}, ErrInvalidDecision
 	}
-	e.state.Controls = nil
-	for _, control := range decision.Controls {
-		effect, err := control.effect(turn.Process, tasks[control.Task])
-		if err != nil {
-			return run.Transition{}, err
-		}
-		e.state.Controls = append(e.state.Controls, controlState{Control: control, Effect: new(turn.NextEffectID(effects))})
-		effects = append(effects, effect)
+	if decision.Mode == ModeWait && remaining == 0 && len(decision.Tasks) == 0 && !e.state.OutcomeArrived {
+		return run.Transition{}, fmt.Errorf("%w: wait has no outstanding tasks", ErrInvalidDecision)
+	}
+	effects, err := e.declareActions(ctx, turn, decision)
+	if err != nil {
+		return run.Transition{}, err
 	}
 	e.state.Coordinator = nil
 	e.state.WorkingState = decision.State
@@ -187,4 +186,50 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		return run.Yield(consumed, effects)
 	}
 	return e.advance(turn, consumed)
+}
+
+func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision Decision) ([]run.Effect, error) {
+	tasks := e.state.Tasks
+	byKey := make(map[run.ChildKey]int, len(tasks)+len(decision.Tasks))
+	for index, task := range tasks {
+		byKey[task.Request.Key] = index
+	}
+	effects := make([]run.Effect, 0, len(decision.Tasks)+len(decision.Controls))
+	for _, request := range decision.Tasks {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, used := byKey[request.Key]; used {
+			return nil, fmt.Errorf("%w: reused task key %q", ErrInvalidDecision, request.Key)
+		}
+		spec, err := request.spec(e.definition.worker(request.Worker))
+		if err != nil {
+			return nil, err
+		}
+		invocation, effect, err := child.Start(turn.NextEffectID(effects), spec)
+		if err != nil {
+			return nil, err
+		}
+		byKey[request.Key] = len(tasks)
+		tasks = append(tasks, taskState{Request: request, Invocation: invocation})
+		effects = append(effects, effect)
+	}
+	controls := make([]controlState, 0, len(decision.Controls))
+	for _, control := range decision.Controls {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		index, found := byKey[control.Task]
+		if !found {
+			return nil, ErrInvalidDecision
+		}
+		effect, err := control.effect(turn.Process, tasks[index])
+		if err != nil {
+			return nil, err
+		}
+		controls = append(controls, controlState{Control: control, Effect: new(turn.NextEffectID(effects))})
+		effects = append(effects, effect)
+	}
+	e.state.Tasks, e.state.Controls = tasks, controls
+	return effects, nil
 }

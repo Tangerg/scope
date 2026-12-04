@@ -1,6 +1,9 @@
 package team
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -44,6 +47,20 @@ type TaskRequest struct {
 	Key    run.ChildKey `json:"key"`
 	Worker string       `json:"worker"`
 	Input  run.Payload  `json:"input"`
+}
+
+func (t TaskRequest) spec(worker run.ChildBinding) (run.ChildSpec, error) {
+	if !t.Key.Valid() || strings.HasPrefix(t.Key.String(), turnPrefix) {
+		return run.ChildSpec{}, ErrInvalidDecision
+	}
+	if !worker.Valid() {
+		return run.ChildSpec{}, fmt.Errorf("%w: unknown worker %q", ErrInvalidDecision, t.Worker)
+	}
+	spec, err := worker.Spec(t.Key, t.Input)
+	if err != nil {
+		return run.ChildSpec{}, fmt.Errorf("%w: task input: %w", ErrInvalidDecision, err)
+	}
+	return spec, nil
 }
 
 type Task struct {
@@ -123,8 +140,8 @@ func (c Control) validate() error {
 	return nil
 }
 
-func (c Control) effect(parent run.ProcessID, task *taskState) (run.Effect, error) {
-	if task == nil || c.validate() != nil {
+func (c Control) effect(parent run.ProcessID, task taskState) (run.Effect, error) {
+	if c.validate() != nil {
 		return run.Effect{}, ErrInvalidDecision
 	}
 	id, started := task.processID(parent)
