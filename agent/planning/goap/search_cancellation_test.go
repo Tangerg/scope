@@ -36,10 +36,10 @@ func TestUnlimitedSearchCountersStopBeforeWrap(t *testing.T) {
 			} else {
 				search.nextOrder = ^uint64(0)
 			}
-			if _, found, runErr := search.run(t.Context()); found || !errors.Is(runErr, run.ErrCounterExhausted) {
+			if route, runErr := search.run(t.Context()); route != nil || !errors.Is(runErr, run.ErrCounterExhausted) {
 				t.Fatalf("overflow admitted search work: %v", runErr)
 			}
-			if search.expansions == 0 || search.nextOrder == 0 || len(search.predecessors) != 0 {
+			if search.expansions == 0 || search.nextOrder == 0 || len(search.best) != 1 {
 				t.Fatal("overflow wrapped or installed a replacement search identity")
 			}
 		})
@@ -77,12 +77,12 @@ func TestGoalProducerScanObservesCancellationInsideEffects(t *testing.T) {
 }
 
 func TestReconstructionStopsWithoutReturningPartialPlan(t *testing.T) {
-	search := &search{startKey: "0", predecessors: make(map[string]predecessor)}
-	for index := 1; index <= 32; index++ {
-		search.predecessors[fmt.Sprint(index)] = predecessor{stateKey: fmt.Sprint(index - 1), action: "action.advance"}
+	route := &path{}
+	for range 32 {
+		route = &path{previous: route, action: "action.advance"}
 	}
-	if actions, err := search.reconstruct(cancellationAfterChecks(t, 8), "32"); !errors.Is(err, context.Canceled) || actions != nil {
-		t.Fatalf("reconstruction returned a partial plan: %v, %v", actions, err)
+	if plan, err := route.plan(cancellationAfterChecks(t, 8)); !errors.Is(err, context.Canceled) || len(plan.Actions()) != 0 {
+		t.Fatalf("reconstruction returned a partial plan: %v, %v", plan, err)
 	}
 }
 

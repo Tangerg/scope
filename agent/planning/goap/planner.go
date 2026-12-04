@@ -56,11 +56,11 @@ func (p *Planner) Plan(ctx context.Context, problem planning.Problem) (planning.
 	if err != nil || !producers {
 		return planning.Plan{}, false, err
 	}
-	goal, found, err := search.run(ctx)
-	if err != nil || !found {
+	goal, err := search.run(ctx)
+	if err != nil || goal == nil {
 		return planning.Plan{}, false, err
 	}
-	plan, err := search.plan(ctx, goal)
+	plan, err := goal.plan(ctx)
 	if err != nil {
 		return planning.Plan{}, false, err
 	}

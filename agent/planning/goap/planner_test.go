@@ -62,7 +62,7 @@ func TestPlannerEvaluatesDynamicCostAtTransitionSource(t *testing.T) {
 	}
 }
 
-func TestPlannerReplacesAStatePredecessorOnlyWithCheaperPath(t *testing.T) {
+func TestPlannerExpandsOnlyTheCheapestPathToAState(t *testing.T) {
 	prepared := condition(t, "world.prepared", planning.TruthTrue)
 	resource := condition(t, "world.resource", planning.TruthTrue)
 	done := condition(t, "world.done", planning.TruthTrue)
@@ -70,15 +70,17 @@ func TestPlannerReplacesAStatePredecessorOnlyWithCheaperPath(t *testing.T) {
 		action(t, "action.expensive_resource", nil, []planning.Condition{prepared, resource}, 9),
 		action(t, "action.prepare", nil, []planning.Condition{prepared}, 1),
 		action(t, "action.cheap_resource", []planning.Condition{prepared}, []planning.Condition{resource}, 1),
-		action(t, "action.finish", []planning.Condition{resource}, []planning.Condition{done}, 1),
+		action(t, "action.finish", []planning.Condition{resource}, []planning.Condition{done}, 10),
 	)
 
-	plan, found, err := goap.New(goap.Config{}).Plan(t.Context(), problem)
+	// The obsolete cost-9 route reaches the frontier head before the cost-12 goal.
+	planner := goap.New(goap.Config{MaxExpansions: run.NewQuota(4)})
+	plan, found, err := planner.Plan(t.Context(), problem)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"action.prepare", "action.cheap_resource", "action.finish"}
-	if !found || evaluatedCost(t, problem, plan) != 3 || !slices.Equal(plan.Actions(), want) {
+	if !found || evaluatedCost(t, problem, plan) != 12 || !slices.Equal(plan.Actions(), want) {
 		t.Fatalf("plan = %v cost=%v found=%t", plan.Actions(), evaluatedCost(t, problem, plan), found)
 	}
 }
