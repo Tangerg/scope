@@ -18,6 +18,7 @@ import (
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
 // The column types this store creates and later admits from the catalog.
@@ -424,74 +425,35 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 	return nil
 }
 
-func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error) {
-	if batchErr := batch.ValidateFor(s.space); batchErr != nil {
-		return batchErr
-	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return contextErr
-	}
-	for _, r := range batch.Records {
-		if docErr := s.checkDocument(r.Document); docErr != nil {
-			return docErr
-		}
-	}
-	if err = vectorstore.RequireWidth(batch.Records[0].Values, s.dimensions); err != nil {
-		return err
-	}
-	ids, rows, err := upsertRows(ctx, batch.Records)
-	if err != nil {
-		return err
-	}
-	stmt, err := s.db.PrepareContext(ctx, s.mergeStatement())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := stmt.Close(); closeErr != nil {
-			if err == nil {
-				err = vectorstore.NewWriteError(closeErr, vectorstore.WriteOutcome{Acknowledged: ids})
-			} else {
-				err = errors.Join(err, closeErr)
-			}
-		}
-	}()
-	for i, row := range rows {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return vectorstore.NewWriteError(contextErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unattempted: ids[i:]})
-		}
-		if _, execErr := stmt.ExecContext(ctx, row...); execErr != nil {
-			return vectorstore.NewWriteError(execErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unconfirmed: ids[i : i+1], Unattempted: ids[i+1:]})
-		}
-	}
-	return nil
+func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
+	return sqlstore.Upsert(ctx, s.db, s.mergeStatement(), s.space, batch, s.encodeRecord)
 }
 
-func upsertRows(ctx context.Context, records []vectorstore.Record) ([]string, [][]any, error) {
-	ids := make([]string, len(records))
-	rows := make([][]any, len(records))
-	for i, r := range records {
-		doc := r.Document
-		metaJSON, err := doc.MarshalStoredMetadata()
-		if err != nil {
-			return nil, nil, err
-		}
-		vectorJSON, err := jsonv2.Marshal(corevector.Float32(r.Values))
-		if err != nil {
-			return nil, nil, err
-		}
-		content, err := oratypes.NewClob(nil, ctx, doc.Text, false)
-		if err != nil {
-			return nil, nil, err
-		}
-		facts, err := oratypes.NewBlob(nil, ctx, metaJSON)
-		if err != nil {
-			return nil, nil, err
-		}
-		ids[i] = doc.ID
-		rows[i] = []any{[]byte(doc.ID), content, facts, string(vectorJSON)}
+func (s *Store) encodeRecord(ctx context.Context, record vectorstore.Record) (sqlstore.Values, error) {
+	doc := record.Document
+	if err := s.checkDocument(doc); err != nil {
+		return sqlstore.Values{}, err
 	}
-	return ids, rows, nil
+	if err := vectorstore.RequireWidth(record.Values, s.dimensions); err != nil {
+		return sqlstore.Values{}, err
+	}
+	metaJSON, err := doc.MarshalStoredMetadata()
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	vectorJSON, err := jsonv2.Marshal(corevector.Float32(record.Values))
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	content, err := oratypes.NewClob(nil, ctx, doc.Text, false)
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	facts, err := oratypes.NewBlob(nil, ctx, metaJSON)
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	return sqlstore.Values{Content: content, Metadata: facts, Vector: string(vectorJSON)}, nil
 }
 
 func (s *Store) mergeStatement() string {

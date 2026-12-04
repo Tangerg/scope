@@ -17,6 +17,7 @@ import (
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore"
 )
 
 // Provider is the stable backend name for host-side attribution.
@@ -414,66 +415,27 @@ func (s *Store) CheckDocuments(ctx context.Context, space vectorstore.SpaceID, d
 	return nil
 }
 
-func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) (err error) {
-	if batchErr := batch.ValidateFor(s.space); batchErr != nil {
-		return batchErr
-	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return contextErr
-	}
-	for _, r := range batch.Records {
-		if docErr := s.checkDocument(r.Document); docErr != nil {
-			return docErr
-		}
-	}
-	ids, rows, err := s.upsertRows(batch.Records)
-	if err != nil {
-		return err
-	}
-	stmt, err := s.db.PrepareContext(ctx, s.upsertStatement())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := stmt.Close(); closeErr != nil {
-			if err == nil {
-				err = vectorstore.NewWriteError(closeErr, vectorstore.WriteOutcome{Acknowledged: ids})
-			} else {
-				err = errors.Join(err, closeErr)
-			}
-		}
-	}()
-	for i, row := range rows {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return vectorstore.NewWriteError(contextErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unattempted: ids[i:]})
-		}
-		if _, execErr := stmt.ExecContext(ctx, row...); execErr != nil {
-			return vectorstore.NewWriteError(execErr, vectorstore.WriteOutcome{Acknowledged: ids[:i], Unconfirmed: ids[i : i+1], Unattempted: ids[i+1:]})
-		}
-	}
-	return nil
+func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
+	return sqlstore.Upsert(ctx, s.db, s.upsertStatement(), s.space, batch, s.encodeRecord)
 }
 
-func (s *Store) upsertRows(records []vectorstore.Record) ([]string, [][]any, error) {
-	ids := make([]string, len(records))
-	rows := make([][]any, len(records))
-	for i, r := range records {
-		doc := r.Document
-		if err := s.binding.checkContent(doc.Text); err != nil {
-			return nil, nil, err
-		}
-		metaJSON, err := doc.MarshalStoredMetadata()
-		if err != nil {
-			return nil, nil, err
-		}
-		vectorJSON, err := s.distanceMetric.encodeVector(r.Values, s.binding.dimensions)
-		if err != nil {
-			return nil, nil, err
-		}
-		ids[i] = doc.ID
-		rows[i] = []any{[]byte(doc.ID), doc.Text, metaJSON, vectorJSON}
+func (s *Store) encodeRecord(_ context.Context, record vectorstore.Record) (sqlstore.Values, error) {
+	doc := record.Document
+	if err := s.checkDocument(doc); err != nil {
+		return sqlstore.Values{}, err
 	}
-	return ids, rows, nil
+	if err := s.binding.checkContent(doc.Text); err != nil {
+		return sqlstore.Values{}, err
+	}
+	metaJSON, err := doc.MarshalStoredMetadata()
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	vectorJSON, err := s.distanceMetric.encodeVector(record.Values, s.binding.dimensions)
+	if err != nil {
+		return sqlstore.Values{}, err
+	}
+	return sqlstore.Values{Content: doc.Text, Metadata: metaJSON, Vector: vectorJSON}, nil
 }
 
 func (s *Store) upsertStatement() string {
