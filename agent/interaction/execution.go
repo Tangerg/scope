@@ -25,7 +25,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	switch e.state.phase() {
 	case phaseReadyModel:
 		return e.startModelCall(turn)
-	case phaseAdvancingTools, phaseRoundComplete:
+	case phaseToolRound:
 		return e.continueToolRound(ctx, turn)
 	case phaseAwaitingContext:
 		return e.acceptContext(turn)
@@ -51,8 +51,8 @@ func (e *execution) continueToolRound(ctx context.Context, turn run.Turn) (run.T
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if e.state.phase() == phaseRoundComplete {
-		return e.finishToolCallBatch(turn, consumed, e.state.ToolRound.Response.Output.Message)
+	if e.state.ToolRound.answered() {
+		return e.finishToolRound(turn, consumed)
 	}
 	return e.advanceToolCallBatch(ctx, turn, consumed)
 }
@@ -300,19 +300,16 @@ func (e *execution) advanceToolCallBatch(ctx context.Context, turn run.Turn, con
 	return e.scheduleCalls(ctx, turn, consumedMessages, nil)
 }
 
-func (e *execution) finishToolCallBatch(
-	turn run.Turn,
-	consumedMessages uint32,
-	assistant *chat.Message,
-) (run.Transition, error) {
-	calls := e.state.ToolRound.calls
-	results := make([]chat.ToolResult, len(e.state.ToolRound.Results))
+func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run.Transition, error) {
+	round := e.state.ToolRound
+	results := make([]chat.ToolResult, len(round.Results))
 	direct := e.state.PendingSteer == nil
-	for index, result := range e.state.ToolRound.Results {
-		results[index] = result.toolResult(calls[index])
-		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(calls[index].Name)
+	for index, result := range round.Results {
+		call := round.calls[index]
+		results[index] = result.toolResult(call)
+		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(call.Name)
 	}
-	completionContext := []chat.Message{*assistant, chat.NewToolMessage(results...)}
+	completionContext := []chat.Message{*round.Response.Output.Message, chat.NewToolMessage(results...)}
 	if err := e.state.recordRoundArtifacts(e.definition); err != nil {
 		return run.Transition{}, err
 	}

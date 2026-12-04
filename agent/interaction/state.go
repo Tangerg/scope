@@ -18,8 +18,7 @@ const (
 	phaseReadyModel phase = iota
 	phaseAwaitingModel
 	phaseAwaitingContext
-	phaseAdvancingTools
-	phaseRoundComplete
+	phaseToolRound
 	phaseAwaitingCalls
 )
 
@@ -52,10 +51,8 @@ func (e executionState) phase() phase {
 		return phaseAwaitingModel
 	case e.ToolRound.Batch != nil:
 		return phaseAwaitingCalls
-	case e.ToolRound.answered():
-		return phaseRoundComplete
 	default:
-		return phaseAdvancingTools
+		return phaseToolRound
 	}
 }
 
@@ -104,17 +101,39 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 			return err
 		}
 	}
-	if err := e.validateEnvelope(); err != nil {
+	next := e.phase()
+	if err := e.validateEnvelope(next); err != nil {
 		return err
 	}
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
-	return e.validatePhaseState(ctx, definition)
+	switch next {
+	case phaseAwaitingContext:
+		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
+			return ErrInvalidExecutionState
+		}
+		if len(e.Preparation.Applied) > 0 {
+			return validateSteerSignalIDs(e.Preparation.Applied)
+		}
+		return nil
+	case phaseReadyModel:
+		// The first request applies any admitted steering in the same Step.
+		if e.PendingSteer != nil {
+			return fmt.Errorf("%w: fresh model phase retains pending steering", ErrInvalidExecutionState)
+		}
+	case phaseAwaitingCalls:
+		round := e.ToolRound
+		if err := round.validateBatchCursor(); err != nil {
+			return err
+		}
+		return round.Batch.validate(ctx, definition, round.remainingCalls(), e.ModelCallCount)
+	}
+	return nil
 }
 
-func (e executionState) validateEnvelope() error {
-	pending := e.phase() == phaseAwaitingContext || e.phase() == phaseAwaitingModel
+func (e executionState) validateEnvelope(next phase) error {
+	pending := next == phaseAwaitingContext || next == phaseAwaitingModel
 	if pending != e.PendingEffect.Valid() {
 		return fmt.Errorf("%w: pending model effect does not match phase", ErrInvalidExecutionState)
 	}
@@ -127,43 +146,6 @@ func (e executionState) validateEnvelope() error {
 		}
 	}
 	return nil
-}
-
-// validatePhaseState checks what each phase adds to the round validateRound
-// already admitted.
-func (e executionState) validatePhaseState(ctx context.Context, definition *definition) error {
-	switch e.phase() {
-	case phaseAwaitingContext:
-		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
-			return ErrInvalidExecutionState
-		}
-		if len(e.Preparation.Applied) > 0 {
-			return validateSteerSignalIDs(e.Preparation.Applied)
-		}
-		return nil
-	case phaseReadyModel, phaseAwaitingModel:
-		return e.validateModelState()
-	case phaseAwaitingCalls:
-		return e.validateActiveCallState(ctx, definition)
-	}
-	return nil
-}
-
-// Steering admitted during a model call waits for its outcome; before the
-// first request, the same Step applies all admitted steering immediately.
-func (e executionState) validateModelState() error {
-	if e.phase() == phaseReadyModel && e.PendingSteer != nil {
-		return fmt.Errorf("%w: fresh model phase retains pending steering", ErrInvalidExecutionState)
-	}
-	return nil
-}
-
-func (e executionState) validateActiveCallState(ctx context.Context, definition *definition) error {
-	round := e.ToolRound
-	if err := round.validateBatchCursor(); err != nil {
-		return err
-	}
-	return round.Batch.validate(ctx, definition, round.remainingCalls(), e.ModelCallCount)
 }
 
 // replaceModelContext takes ownership of a prepared context and admits it as a
