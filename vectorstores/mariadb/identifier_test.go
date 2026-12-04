@@ -32,8 +32,11 @@ func (i *identifierConnection) Prepare(statement string) (driver.Stmt, error) {
 func (i *identifierConnection) Close() error { return nil }
 
 func (i *identifierConnection) Begin() (driver.Tx, error) {
-	return &transactionOutcome{fixture: &transactionFixture{}}, nil
+	return i, nil
 }
+
+func (i *identifierConnection) Commit() error   { return nil }
+func (i *identifierConnection) Rollback() error { return nil }
 
 func (i *identifierConnection) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
 	return i.Begin()
@@ -122,7 +125,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 				searchSQL         = "SELECT `primary`, `from`, `select`, vec_distance_cosine(`where`, VEC_FromText(?)) AS distance FROM `schema`.`table` FORCE INDEX(PRIMARY) WHERE 1=1 ORDER BY distance ASC, `primary` ASC LIMIT ?"
 				selectedSQL       = "SELECT `primary`, `from`, `select`, vec_distance_cosine(`where`, VEC_FromText(?)) AS distance FROM `schema`.`table` FORCE INDEX(PRIMARY) WHERE 1=1 AND `primary` IN (?) ORDER BY distance ASC, `primary` ASC LIMIT ?"
 				budgetSQL         = "SELECT CASE WHEN COUNT(*)<=? AND COALESCE(SUM(n),0)<=? THEN 1 ELSE 0 END FROM (SELECT OCTET_LENGTH(`primary`)+COALESCE(OCTET_LENGTH(`select`),0) AS n FROM `schema`.`table` LIMIT ?) AS bounded"
-				pageSQL           = "SELECT `primary`, `select` FROM `schema`.`table` FORCE INDEX(PRIMARY) ORDER BY `primary` ASC LIMIT ?"
+				pageSQL           = "SELECT `primary`, COALESCE(`select`, 'null') FROM `schema`.`table` FORCE INDEX(PRIMARY) ORDER BY `primary` ASC LIMIT ?"
 				deleteSQL         = "DELETE FROM `schema`.`table` WHERE `primary` IN (?)"
 				deleteMatchingSQL = "DELETE FROM `schema`.`table` WHERE `primary` IN (?)"
 			)
@@ -143,7 +146,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 			if err := store.DeleteMatching(t.Context(), query.Options.Filter, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}
-			i.assertStatements(budgetSQL, pageSQL, pageSQL, deleteMatchingSQL)
+			i.assertStatements(budgetSQL, pageSQL, deleteMatchingSQL)
 			if err := store.DeleteIDs(t.Context(), []string{"one"}); err != nil {
 				t.Fatal(err)
 			}

@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.0.0-20261204090222-70641f548d28
+	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.0.0-20261204093645-bc4eb770f227
 	github.com/sijms/go-ora/v3 v3.0.1
 )
 

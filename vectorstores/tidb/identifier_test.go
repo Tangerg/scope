@@ -32,8 +32,11 @@ func (i *identifierConnection) Prepare(statement string) (driver.Stmt, error) {
 func (i *identifierConnection) Close() error { return nil }
 
 func (i *identifierConnection) Begin() (driver.Tx, error) {
-	return &transactionOutcome{fixture: &transactionFixture{}}, nil
+	return i, nil
 }
+
+func (i *identifierConnection) Commit() error   { return nil }
+func (i *identifierConnection) Rollback() error { return nil }
 
 func (i *identifierConnection) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
 	return i.Begin()
@@ -163,7 +166,7 @@ func TestConfiguredIdentifiersKeepCatalogAndSQLIdentity(t *testing.T) {
 			if err := store.DeleteMatching(t.Context(), query.Options.Filter, fixtureBudget()); err != nil {
 				t.Fatal(err)
 			}
-			i.assertStatements(budgetSQL, pageSQL, pageSQL, deleteMatchingSQL)
+			i.assertStatements(budgetSQL, pageSQL, deleteMatchingSQL)
 			if err := store.DeleteIDs(t.Context(), []string{"one"}); err != nil {
 				t.Fatal(err)
 			}

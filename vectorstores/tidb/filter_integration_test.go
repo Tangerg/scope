@@ -44,8 +44,8 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	schema := "scope_filter_" + strings.ToLower(rand.Text())
@@ -54,8 +54,8 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
 		defer cancel()
-		if _, err := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+schema); err != nil {
-			t.Errorf("cleanup isolated database: %v", err)
+		if _, dropErr := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+schema); dropErr != nil {
+			t.Errorf("cleanup isolated database: %v", dropErr)
 		}
 	})
 	f.Store, err = NewStore(t.Context(), f.config(true))
@@ -96,9 +96,15 @@ func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
 	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", `{"value":"7"}`, docs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.Store.readFilterPage(ctx, tx, predicate, nil)
-	if err != nil || len(page.matches) != 1 {
-		t.Fatalf("existing scan lost original membership: %+v, %v", page, err)
+	var count int
+	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(matches)
+	}
+	if count != 1 {
+		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
 	}
 }
 
@@ -115,8 +121,8 @@ func TestLiveConstructionDoesNotRequireANNInfrastructure(t *testing.T) {
 		if err != nil {
 			t.Fatalf("construction with %s requires unrelated ANN infrastructure: %v", metric, err)
 		}
-		if err := store.Upsert(t.Context(), fixtureBatch(sqlstoretest.Documents(t, []any{7}))); err != nil {
-			t.Fatal(err)
+		if writeErr := store.Upsert(t.Context(), fixtureBatch(sqlstoretest.Documents(t, []any{7}))); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query")})
 		if err != nil || response == nil || len(response.Results) != 1 {
@@ -214,8 +220,8 @@ func TestLiveMalformedMetadataFailsExplicitly(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "decode filter metadata") || response != nil {
 				t.Fatalf("malformed metadata search = %#v, %v", response, err)
 			}
-			if err := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); err == nil || !strings.Contains(err.Error(), "decode filter metadata") {
-				t.Fatalf("malformed metadata deletion = %v", err)
+			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "decode filter metadata") {
+				t.Fatalf("malformed metadata deletion = %v", deleteErr)
 			}
 			ids, err := f.IDs(t.Context())
 			if err != nil || !slices.Equal(ids, []string{docs[0].ID}) || f.DB.Stats().InUse != 0 {
@@ -242,8 +248,8 @@ func TestLiveDefaultDatabaseAndIdentifierCase(t *testing.T) {
 	}
 	db := sql.OpenDB(connector)
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	config := f.config(false)
@@ -253,8 +259,8 @@ func TestLiveDefaultDatabaseAndIdentifierCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := sqlstoretest.Documents(t, []any{7})
-	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
-		t.Fatal(err)
+	if writeErr := store.Upsert(t.Context(), fixtureBatch(docs)); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	query := &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: sqlstoretest.Predicate(t, `value > 3`)}}
 	response, err := store.QueryByScan(t.Context(), query, fixtureBudget())
@@ -307,18 +313,18 @@ func TestLivePagedValidationAndDeletionAreAtomic(t *testing.T) {
 	if err != nil || !slices.Equal(ids, want) {
 		t.Fatalf("invalid filter changed IDs: %v, %v", ids, err)
 	}
-	if err := docs[len(docs)-1].Metadata.Set("value", 7); err != nil {
-		t.Fatal(err)
+	if setErr := docs[len(docs)-1].Metadata.Set("value", 7); setErr != nil {
+		t.Fatal(setErr)
 	}
-	if err := f.Install(t.Context(), docs); err != nil {
-		t.Fatal(err)
+	if installErr := f.Install(t.Context(), docs); installErr != nil {
+		t.Fatal(installErr)
 	}
 	constraint := "CREATE TABLE " + f.schema + ".protected_document (id VARBINARY(3072) NOT NULL PRIMARY KEY, FOREIGN KEY(id) REFERENCES " + f.Table + "(id))"
-	if _, err := f.DB.ExecContext(t.Context(), constraint); err != nil {
-		t.Fatal(err)
+	if _, execErr := f.DB.ExecContext(t.Context(), constraint); execErr != nil {
+		t.Fatal(execErr)
 	}
-	if _, err := f.DB.ExecContext(t.Context(), "INSERT INTO "+f.schema+".protected_document VALUES (?)", []byte("doc-1029")); err != nil {
-		t.Fatal(err)
+	if _, insertErr := f.DB.ExecContext(t.Context(), "INSERT INTO "+f.schema+".protected_document VALUES (?)", []byte("doc-1029")); insertErr != nil {
+		t.Fatal(insertErr)
 	}
 	err = f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget())
 	var nativeErr *mysql.MySQLError
@@ -382,14 +388,14 @@ func TestLiveFilteredDeletionRejectsConcurrentMetadataChanges(t *testing.T) {
 			driverConfig.Params["tidb_txn_mode"] = "'" + mode + "'"
 			changed := false
 			driverConfig.DialFunc = func(dialContext context.Context, network, address string) (net.Conn, error) {
-				connection, err := new(net.Dialer).DialContext(dialContext, network, address)
-				if err != nil {
-					return nil, err
+				connection, dialErr := new(net.Dialer).DialContext(dialContext, network, address)
+				if dialErr != nil {
+					return nil, dialErr
 				}
 				return &deletionBarrierConn{Conn: connection, table: f.Store.tableSQL(), beforeDelete: func() error {
-					_, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte("doc-0600"))
-					changed = err == nil
-					return err
+					_, updateErr := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", []byte(`{"value":"7"}`), []byte("doc-0600"))
+					changed = updateErr == nil
+					return updateErr
 				}}, nil
 			}
 			connector, err := mysql.NewConnector(driverConfig)
@@ -399,8 +405,8 @@ func TestLiveFilteredDeletionRejectsConcurrentMetadataChanges(t *testing.T) {
 			db := sql.OpenDB(connector)
 			db.SetMaxOpenConns(1)
 			t.Cleanup(func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
+				if closeErr := db.Close(); closeErr != nil {
+					t.Error(closeErr)
 				}
 			})
 			config := f.config(false)

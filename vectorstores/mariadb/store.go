@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"iter"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -494,7 +493,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err != nil {
 		return nil, err
 	}
-	var ranked []rankedResult
+	var ranked []sqlstore.Ranked
 	if budget == nil {
 		ranked, err = s.searchRows(ctx, nil, request, encoded, nil)
 	} else {
@@ -505,7 +504,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	}
 	results := make([]*vectorstore.SearchResult, len(ranked))
 	for index, candidate := range ranked {
-		results[index] = candidate.result
+		results[index] = candidate.Result
 	}
 	response := &vectorstore.SearchResponse{Results: results}
 	if err := request.ValidateResponse(response); err != nil {
@@ -516,48 +515,31 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 
 // rankFiltered ranks the filter matches page by page inside one read-only
 // transaction, so every page ranks against the snapshot the filter scanned.
-func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) (ranked []rankedResult, err error) {
-	transaction, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("mariadb: begin filter transaction: %w", err)
-	}
-	defer rollbackTransaction(transaction, &err)
-	if err = s.checkFilterBudget(ctx, transaction, budget); err != nil {
-		return nil, err
-	}
-	for page, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
-		if pageErr != nil {
-			return nil, pageErr
+func (s *Store) rankFiltered(ctx context.Context, request *vectorstore.Query, vector string, budget vectorstore.ScanBudget) ([]sqlstore.Ranked, error) {
+	var ranked []sqlstore.Ranked
+	err := sqlstore.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(transaction *sql.Tx) error {
+		if err := s.checkFilterBudget(ctx, transaction, budget); err != nil {
+			return err
 		}
-		if len(page.ids) > 0 {
-			candidates, queryErr := s.searchRows(ctx, transaction, request, vector, page.ids)
-			if queryErr != nil {
-				return nil, queryErr
+		for matches, pageErr := range s.filterPages(ctx, transaction, request.Options.Filter) {
+			if pageErr != nil {
+				return pageErr
 			}
-			ranked = nearest(append(ranked, candidates...), request.Options.ResultLimit())
+			candidates, queryErr := s.searchRows(ctx, transaction, request, vector, matches)
+			if queryErr != nil {
+				return queryErr
+			}
+			ranked = sqlstore.MergeNearest(ranked, candidates, request.Options.ResultLimit())
 		}
-	}
-	if err = transaction.Commit(); err != nil {
-		return nil, fmt.Errorf("mariadb: commit filter transaction: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return ranked, nil
 }
 
-// nearest keeps the limit closest results, breaking distance ties by ID so
-// every page order yields the same ranking.
-func nearest(ranked []rankedResult, limit int) []rankedResult {
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		return cmp.Or(cmp.Compare(left.distance, right.distance), strings.Compare(left.result.Document.ID, right.result.Document.ID))
-	})
-	return ranked[:min(len(ranked), limit)]
-}
-
-type rankedResult struct {
-	result   *vectorstore.SearchResult
-	distance float64
-}
-
-func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *vectorstore.Query, vector string, ids []any) (results []rankedResult, err error) {
+func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *vectorstore.Query, vector string, ids []any) (results []sqlstore.Ranked, err error) {
 	where := ""
 	if len(ids) > 0 {
 		where = " AND " + s.idColumn.sql() + " IN (" + strings.Repeat("?, ", len(ids)-1) + "?)"
@@ -602,7 +584,7 @@ func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *ve
 		if score < request.Options.MinScore {
 			continue
 		}
-		results = append(results, rankedResult{result: &vectorstore.SearchResult{Document: doc, Score: score}, distance: distance})
+		results = append(results, sqlstore.Ranked{Result: &vectorstore.SearchResult{Document: doc, Score: score}, Distance: distance})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mariadb: read rows: %w", err)
@@ -610,7 +592,7 @@ func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *ve
 	return results, nil
 }
 
-func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
+func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
 	if budgetErr := budget.Validate(); budgetErr != nil {
 		return budgetErr
 	}
@@ -622,34 +604,14 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	if validateErr := predicate.Validate(); validateErr != nil {
 		return fmt.Errorf("mariadb.Store.DeleteMatching: %w", validateErr)
 	}
-	transaction, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil {
-		return fmt.Errorf("mariadb: begin filter transaction: %w", err)
-	}
-	defer rollbackTransaction(transaction, &err)
-	// Validate all metadata before the first deletion. Each pass reads the same
-	// snapshot, so each can spend at most half the source-byte budget.
-	budget.MaxBytes /= 2
-	if err = s.checkFilterBudget(ctx, transaction, budget); err != nil {
-		return err
-	}
-	for _, pageErr := range s.filterPages(ctx, transaction, predicate) {
-		if pageErr != nil {
-			return pageErr
+	return sqlstore.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, func(transaction *sql.Tx) error {
+		if err := s.checkFilterBudget(ctx, transaction, budget); err != nil {
+			return err
 		}
-	}
-	for page, pageErr := range s.filterPages(ctx, transaction, predicate) {
-		if pageErr != nil {
-			return pageErr
-		}
-		if deleteErr := s.deleteInTransaction(ctx, transaction, page.ids); deleteErr != nil {
-			return deleteErr
-		}
-	}
-	if err = transaction.Commit(); err != nil {
-		return fmt.Errorf("mariadb: commit filter transaction: %w", err)
-	}
-	return nil
+		return sqlstore.DeleteMatches(s.filterPages(ctx, transaction, predicate), func(ids []any) error {
+			return s.deleteInTransaction(ctx, transaction, ids)
+		})
+	})
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
@@ -681,58 +643,19 @@ func (s *Store) deleteInTransaction(ctx context.Context, transaction *sql.Tx, id
 	return nil
 }
 
-const filterPageSize = 512
-
-type filterPage struct {
-	lastID []byte
-	ids    []any
-	count  int
-}
-
-func (s *Store) readFilterPage(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate, lastID []byte) (page filterPage, err error) {
-	statement := "SELECT " + s.idColumn.sql() + ", " + s.metadataColumn.sql() + " FROM " + s.tableSQL() + " FORCE INDEX(PRIMARY)"
-	var args []any
-	if lastID != nil {
-		statement += " WHERE " + s.idColumn.sql() + " > ?"
-		args = append(args, lastID)
+func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[[]any, error] {
+	query := func(lastID []byte, limit int) (*sql.Rows, error) {
+		statement := "SELECT " + s.idColumn.sql() + ", COALESCE(" + s.metadataColumn.sql() + ", 'null') FROM " + s.tableSQL() + " FORCE INDEX(PRIMARY)"
+		var args []any
+		if lastID != nil {
+			statement += " WHERE " + s.idColumn.sql() + " > ?"
+			args = append(args, lastID)
+		}
+		statement += " ORDER BY " + s.idColumn.sql() + " ASC LIMIT ?"
+		args = append(args, limit)
+		return transaction.QueryContext(ctx, statement, args...)
 	}
-	statement += " ORDER BY " + s.idColumn.sql() + " ASC LIMIT ?"
-	args = append(args, filterPageSize)
-	rows, err := transaction.QueryContext(ctx, statement, args...)
-	if err != nil {
-		return page, fmt.Errorf("mariadb: read filter metadata: %w", err)
-	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
-	}()
-	for rows.Next() {
-		var id []byte
-		var raw sql.NullString
-		if err := rows.Scan(&id, &raw); err != nil {
-			return page, fmt.Errorf("mariadb: scan filter metadata: %w", err)
-		}
-		fields := new(document.Document)
-		if raw.Valid {
-			if err := fields.UnmarshalStoredMetadata([]byte(raw.String)); err != nil {
-				return page, fmt.Errorf("mariadb: decode filter metadata: %w", err)
-			}
-		}
-		match, err := filter.Match(predicate, fields.Metadata)
-		if err != nil {
-			return page, fmt.Errorf("mariadb: evaluate filter: %w", err)
-		}
-		page.lastID = id
-		page.count++
-		if match {
-			page.ids = append(page.ids, id)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return page, fmt.Errorf("mariadb: read filter metadata: %w", err)
-	}
-	return page, nil
+	return sqlstore.MatchPages(predicate, query, func(id, _ []byte) any { return id })
 }
 
 func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budget vectorstore.ScanBudget) error {
@@ -745,27 +668,4 @@ func (s *Store) checkFilterBudget(ctx context.Context, transaction *sql.Tx, budg
 		return vectorstore.ErrScanBudget
 	}
 	return nil
-}
-
-func (s *Store) filterPages(ctx context.Context, transaction *sql.Tx, predicate filter.Predicate) iter.Seq2[filterPage, error] {
-	return func(yield func(filterPage, error) bool) {
-		var lastID []byte
-		for {
-			page, err := s.readFilterPage(ctx, transaction, predicate, lastID)
-			if err != nil {
-				yield(filterPage{}, err)
-				return
-			}
-			if !yield(page, nil) || page.count < filterPageSize {
-				return
-			}
-			lastID = page.lastID
-		}
-	}
-}
-
-func rollbackTransaction(transaction *sql.Tx, err *error) {
-	if rollbackErr := transaction.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
-		*err = errors.Join(*err, fmt.Errorf("mariadb: rollback filter transaction: %w", rollbackErr))
-	}
 }

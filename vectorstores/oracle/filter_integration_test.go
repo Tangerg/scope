@@ -130,8 +130,8 @@ func TestLiveLargeLOBParametersAndNativeVectorWidth(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := &document.Document{ID: "large", Text: strings.Repeat("界", 20000), Metadata: facts}
-	if err := f.Install(t.Context(), []*document.Document{doc}); err != nil {
-		t.Fatal(err)
+	if installErr := f.Install(t.Context(), []*document.Document{doc}); installErr != nil {
+		t.Fatal(installErr)
 	}
 	response, err := f.Read(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query")})
 	if err != nil || response == nil || len(response.Results) != 1 {
@@ -163,9 +163,15 @@ func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
 	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET FACTS = :1 WHERE ID = :2", nativeBlob(t, []byte(`{"value":"7"}`)), []byte(docs[0].ID)); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.Store.readFilterPage(ctx, tx, predicate, nil)
-	if err != nil || len(page.ids) != 1 {
-		t.Fatalf("existing scan lost original membership: %+v, %v", page, err)
+	var count int
+	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(matches)
+	}
+	if count != 1 {
+		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
 	}
 }
 
@@ -200,8 +206,8 @@ func TestLiveMalformedMetadataFailsExplicitly(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "decode filter metadata") || response != nil {
 				t.Fatalf("malformed metadata search = %#v, %v", response, err)
 			}
-			if err := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); err == nil || !strings.Contains(err.Error(), "decode filter metadata") {
-				t.Fatalf("malformed metadata deletion = %v", err)
+			if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr == nil || !strings.Contains(deleteErr.Error(), "decode filter metadata") {
+				t.Fatalf("malformed metadata deletion = %v", deleteErr)
 			}
 			ids, err := f.IDs(t.Context())
 			if err != nil || !slices.Equal(ids, []string{docs[0].ID}) || f.DB.Stats().InUse != 0 {
@@ -286,8 +292,8 @@ func TestLiveSchemaBindingAndConfiguredMetrics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Upsert(t.Context(), fixtureBatch(sqlstoretest.Documents(t, []any{7}))); err != nil {
-			t.Fatal(err)
+		if writeErr := store.Upsert(t.Context(), fixtureBatch(sqlstoretest.Documents(t, []any{7}))); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query")})
 		if err != nil || response == nil || len(response.Results) != 1 || response.Results[0].Score != test.want {
@@ -340,25 +346,25 @@ func TestLivePagedValidationAndDeletionAreAtomic(t *testing.T) {
 	if err != nil || !slices.Equal(ids, want) {
 		t.Fatalf("invalid filter changed IDs: %v, %v", ids, err)
 	}
-	if err := docs[len(docs)-1].Metadata.Set("value", 7); err != nil {
-		t.Fatal(err)
+	if setErr := docs[len(docs)-1].Metadata.Set("value", 7); setErr != nil {
+		t.Fatal(setErr)
 	}
-	if err := f.Install(t.Context(), docs); err != nil {
-		t.Fatal(err)
+	if installErr := f.Install(t.Context(), docs); installErr != nil {
+		t.Fatal(installErr)
 	}
 	child := f.Table + "_PROTECTED"
-	if _, err := f.DB.ExecContext(t.Context(), "CREATE TABLE "+child+" (ID RAW(2000) PRIMARY KEY REFERENCES "+f.Table+"(ID))"); err != nil {
-		t.Fatal(err)
+	if _, createErr := f.DB.ExecContext(t.Context(), "CREATE TABLE "+child+" (ID RAW(2000) PRIMARY KEY REFERENCES "+f.Table+"(ID))"); createErr != nil {
+		t.Fatal(createErr)
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
 		defer cancel()
-		if _, err := f.DB.ExecContext(ctx, "DROP TABLE "+child+" PURGE"); err != nil {
-			t.Error(err)
+		if _, dropErr := f.DB.ExecContext(ctx, "DROP TABLE "+child+" PURGE"); dropErr != nil {
+			t.Error(dropErr)
 		}
 	})
-	if _, err := f.DB.ExecContext(t.Context(), "INSERT INTO "+child+" VALUES (:1)", []byte("doc-1029")); err != nil {
-		t.Fatal(err)
+	if _, insertErr := f.DB.ExecContext(t.Context(), "INSERT INTO "+child+" VALUES (:1)", []byte("doc-1029")); insertErr != nil {
+		t.Fatal(insertErr)
 	}
 	err = f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget())
 	var nativeErr *network.OracleError
@@ -473,12 +479,12 @@ func TestLiveFilteredDeletionRejectsBusyTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := writer.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			t.Error(err)
+		if rollbackErr := writer.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			t.Error(rollbackErr)
 		}
 	}()
-	if _, err := writer.ExecContext(t.Context(), "LOCK TABLE "+f.Table+" IN EXCLUSIVE MODE"); err != nil {
-		t.Fatal(err)
+	if _, lockErr := writer.ExecContext(t.Context(), "LOCK TABLE "+f.Table+" IN EXCLUSIVE MODE"); lockErr != nil {
+		t.Fatal(lockErr)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -488,20 +494,20 @@ func TestLiveFilteredDeletionRejectsBusyTable(t *testing.T) {
 	if !errors.As(err, &nativeErr) || nativeErr.ErrCode != 54 || ctx.Err() != nil || f.DB.Stats().InUse != 1 {
 		t.Fatalf("busy table deletion = %v, context %v, retained connections %d", err, ctx.Err(), f.DB.Stats().InUse)
 	}
-	cancelled, stop := context.WithCancel(t.Context())
+	canceled, stop := context.WithCancel(t.Context())
 	stop()
-	if err := f.Store.DeleteMatching(cancelled, predicate, fixtureBudget()); !errors.Is(err, context.Canceled) || f.DB.Stats().InUse != 1 {
-		t.Fatalf("cancelled deletion = %v, retained connections %d", err, f.DB.Stats().InUse)
+	if deleteErr := f.Store.DeleteMatching(canceled, predicate, fixtureBudget()); !errors.Is(deleteErr, context.Canceled) || f.DB.Stats().InUse != 1 {
+		t.Fatalf("canceled deletion = %v, retained connections %d", deleteErr, f.DB.Stats().InUse)
 	}
-	if err := writer.Rollback(); err != nil {
-		t.Fatal(err)
+	if rollbackErr := writer.Rollback(); rollbackErr != nil {
+		t.Fatal(rollbackErr)
 	}
 	ids, err := f.IDs(t.Context())
 	if err != nil || !slices.Equal(ids, []string{docs[0].ID, docs[1].ID, docs[2].ID}) {
 		t.Fatalf("rejected deletion changed %v, %v", ids, err)
 	}
-	if err := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); err != nil {
-		t.Fatalf("rejected transaction retained its lock: %v", err)
+	if deleteErr := f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget()); deleteErr != nil {
+		t.Fatalf("rejected transaction retained its lock: %v", deleteErr)
 	}
 	ids, err = f.IDs(t.Context())
 	if err != nil || len(ids) != 0 || f.DB.Stats().InUse != 0 {

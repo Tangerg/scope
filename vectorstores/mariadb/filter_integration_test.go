@@ -21,6 +21,7 @@ import (
 
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore/sqlstoretest"
 )
 
@@ -40,8 +41,8 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	schema := "scope_filter_" + strings.ToLower(rand.Text())
@@ -50,8 +51,8 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
 		defer cancel()
-		if _, err := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+schema); err != nil {
-			t.Errorf("cleanup isolated database: %v", err)
+		if _, dropErr := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+schema); dropErr != nil {
+			t.Errorf("cleanup isolated database: %v", dropErr)
 		}
 	})
 	f.Store, err = NewStore(t.Context(), f.config(true))
@@ -69,6 +70,32 @@ func TestLiveMetadataFilters(t *testing.T) {
 	f := newNativeFixture(t)
 	f.CheckFilters(t)
 	t.Run("snapshot", func(t *testing.T) { nativeFilterSnapshot(t, f) })
+}
+
+func TestLiveSQLNullCostsOnlyItsIDAndBehavesAsMissingMetadata(t *testing.T) {
+	f := newNativeFixture(t)
+	ctx := t.Context()
+	docs := sqlstoretest.Documents(t, []any{7})
+	if err := f.Install(ctx, docs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = NULL WHERE id = ?", []byte(docs[0].ID)); err != nil {
+		t.Fatal(err)
+	}
+	budget := fixtureBudget()
+	budget.MaxBytes = int64(len(docs[0].ID))
+	filtered := filter.Not(filter.EQ("value", 7))
+	query := &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{Filter: filtered}}
+	response, err := f.Store.QueryByScan(ctx, query, budget)
+	if err != nil || len(response.Results) != 1 || response.Results[0].Document.Metadata != nil {
+		t.Fatalf("SQL NULL query = %+v, %v", response, err)
+	}
+	if err := f.Store.DeleteMatching(ctx, filtered, budget); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := f.IDs(ctx); err != nil || len(ids) != 0 {
+		t.Fatalf("SQL NULL deletion left %v, %v", ids, err)
+	}
 }
 
 func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
@@ -92,9 +119,15 @@ func nativeFilterSnapshot(t *testing.T, f *nativeFixture) {
 	if _, err := f.DB.ExecContext(ctx, "UPDATE "+f.Table+" SET facts = ? WHERE id = ?", `{"value":"7"}`, docs[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.Store.readFilterPage(ctx, tx, predicate, nil)
-	if err != nil || len(page.ids) != 1 {
-		t.Fatalf("existing scan lost original membership: %+v, %v", page, err)
+	var count int
+	for matches, err := range f.Store.filterPages(ctx, tx, predicate) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(matches)
+	}
+	if count != 1 {
+		t.Fatalf("existing scan returned %d matches after the native update, want 1", count)
 	}
 }
 
@@ -158,8 +191,8 @@ func TestLiveDefaultDatabaseAndIdentifierCase(t *testing.T) {
 	}
 	db := sql.OpenDB(connector)
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	config := f.config(false)
@@ -169,8 +202,8 @@ func TestLiveDefaultDatabaseAndIdentifierCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := sqlstoretest.Documents(t, []any{7})
-	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
-		t.Fatal(err)
+	if writeErr := store.Upsert(t.Context(), fixtureBatch(docs)); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	query := &vectorstore.Query{Space: fixtureSpace, Values: f.Vector("query"), Options: vectorstore.SearchOptions{Filter: sqlstoretest.Predicate(t, `value > 3`)}}
 	response, err := store.QueryByScan(t.Context(), query, fixtureBudget())
@@ -233,15 +266,15 @@ func TestLivePagedValidationAndDeletionAreAtomic(t *testing.T) {
 	if err != nil || !slices.Equal(ids, want) {
 		t.Fatalf("invalid filter changed IDs: %v, %v", ids, err)
 	}
-	if err := docs[len(docs)-1].Metadata.Set("value", 7); err != nil {
-		t.Fatal(err)
+	if setErr := docs[len(docs)-1].Metadata.Set("value", 7); setErr != nil {
+		t.Fatal(setErr)
 	}
-	if err := f.Install(t.Context(), docs); err != nil {
-		t.Fatal(err)
+	if installErr := f.Install(t.Context(), docs); installErr != nil {
+		t.Fatal(installErr)
 	}
 	trigger := "CREATE TRIGGER " + f.schema + ".reject_last_delete BEFORE DELETE ON " + f.Table + " FOR EACH ROW BEGIN IF OLD.id = 'doc-1029' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'last page rejected'; END IF; END"
-	if _, err := f.DB.ExecContext(t.Context(), trigger); err != nil {
-		t.Fatal(err)
+	if _, execErr := f.DB.ExecContext(t.Context(), trigger); execErr != nil {
+		t.Fatal(execErr)
 	}
 	err = f.Store.DeleteMatching(t.Context(), predicate, fixtureBudget())
 	var nativeErr *mysql.MySQLError
