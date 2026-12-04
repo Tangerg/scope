@@ -410,11 +410,18 @@ func (f *Fixture[S]) CheckSourceBudget(t *testing.T, sourceBytesSQL string) {
 	if res, err := f.Store.QueryByScan(ctx, q, budget); err != nil || res == nil || len(res.Results) != 1 {
 		t.Fatalf("ranking with exactly one pass of source bytes = %v, %v", res, err)
 	}
-	if err := f.Store.DeleteMatching(ctx, q.Options.Filter, budget); !errors.Is(err, vectorstore.ErrScanBudget) {
-		t.Fatalf("one pass authorized a two-pass deletion: %v", err)
+	short := budget
+	short.MaxBytes--
+	if err := f.Store.DeleteMatching(ctx, q.Options.Filter, short); !errors.Is(err, vectorstore.ErrScanBudget) {
+		t.Fatalf("deletion one byte short of the source: %v", err)
 	}
-	budget.MaxBytes *= 2
+	if ids, err := f.IDs(ctx); err != nil || !slices.Equal(ids, []string{docs[0].ID, docs[1].ID, docs[2].ID}) {
+		t.Fatalf("underfunded deletion changed IDs: %v, %v", ids, err)
+	}
 	if err := f.Store.DeleteMatching(ctx, q.Options.Filter, budget); err != nil {
-		t.Fatalf("deletion with exactly two passes of source bytes: %v", err)
+		t.Fatalf("deletion with exactly one pass of source bytes: %v", err)
+	}
+	if ids, err := f.IDs(ctx); err != nil || !slices.Equal(ids, []string{docs[1].ID, docs[2].ID}) {
+		t.Fatalf("single-pass deletion left IDs %v, %v", ids, err)
 	}
 }

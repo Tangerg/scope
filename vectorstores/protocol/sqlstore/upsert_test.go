@@ -16,7 +16,7 @@ import (
 
 type connector struct {
 	driver.Connector
-	conn *connection
+	conn driver.Conn
 }
 
 func (c connector) Connect(context.Context) (driver.Conn, error) { return c.conn, nil }
@@ -26,6 +26,11 @@ type connection struct {
 	stmt       *statement
 	prepared   string
 	prepareErr error
+	rows       driver.Rows
+}
+
+func (c *connection) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return c.rows, nil
 }
 
 func (c *connection) Prepare(query string) (driver.Stmt, error) {
