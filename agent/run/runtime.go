@@ -320,33 +320,41 @@ func (r *Runtime) Inspect(ctx context.Context, root ProcessID) (TreeInspection, 
 // heads. Reads start at the previous head and require no writer ownership.
 func (r *Runtime) Watch(ctx context.Context, root ProcessID) iter.Seq2[TreeInspection, error] {
 	return func(yield func(TreeInspection, error) bool) {
-		state, err := r.committed(ctx, root)
-		if err == nil {
-			err = ctx.Err()
-		}
+		err := r.watch(ctx, root, func(state *treeState) bool { return yield(state.inspect(), nil) })
 		if err != nil {
 			yield(TreeInspection{}, err)
-			return
-		}
-		if !yield(state.inspect(), nil) || state.rootProcess.exited() {
-			return
-		}
-		for entries, err := range r.follow(ctx, root, state.head, 0) {
-			if err == nil {
-				err = state.advanceSnapshot(entries)
-			}
-			if err == nil {
-				err = ctx.Err()
-			}
-			if err != nil {
-				yield(TreeInspection{}, err)
-				return
-			}
-			if !yield(state.inspect(), nil) {
-				return
-			}
 		}
 	}
+}
+
+// watch publishes only complete, admitted snapshots. The projection borrows
+// the fold until it returns; subsequent committed entries advance that fold.
+func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeState) bool) error {
+	state, err := r.committed(ctx, root)
+	if err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if !visit(state) || state.rootProcess.exited() {
+		return nil
+	}
+	for entries, readErr := range r.follow(ctx, root, state.head, 0) {
+		if readErr != nil {
+			return readErr
+		}
+		if err = state.advanceSnapshot(entries); err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if !visit(state) {
+			break
+		}
+	}
+	return nil
 }
 
 func (r *Runtime) Close(ctx context.Context) error {

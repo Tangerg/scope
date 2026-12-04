@@ -238,39 +238,26 @@ func (h *Handle[O]) awaitLocal(ctx context.Context) (Result[O], error) {
 		return Result[O]{}, ctx.Err()
 	}
 	h.tree.mu.RLock()
-	defer h.tree.mu.RUnlock()
-	if !h.process.exited() {
+	result := Result[O](h.process.result())
+	h.tree.mu.RUnlock()
+	if !result.Valid() {
 		return Result[O]{}, h.tree.failureError()
 	}
-	return Result[O](h.process.result()), nil
+	return result, nil
 }
 
-// awaitCommitted serves a tree another writer owns: it waits on the committed
-// log for this process's exit and then reads the result from the recovery cut.
+// Only an idempotent Start on another writer returns a read-only Handle.
+// Its root's Exit and usage come from the same committed snapshot.
 func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
-	state, err := h.committedState(ctx)
-	if err != nil {
-		return Result[O]{}, err
-	}
-	if process := state.lookup(h.id); process != nil && process.exited() {
-		return Result[O](process.result()), nil
-	}
-	for entry, err := range h.Observe(ctx, state.head) {
-		if err != nil {
-			return Result[O]{}, err
+	var result Result[O]
+	err := h.runtime.watch(ctx, h.id, func(state *treeState) bool {
+		if !state.rootProcess.exited() {
+			return true
 		}
-		if exited, ok := entry.Record.(Exited); ok && exited.Process == h.id {
-			break
-		}
-	}
-	if state, err = h.committedState(ctx); err != nil {
-		return Result[O]{}, err
-	}
-	process := state.lookup(h.id)
-	if process == nil || !process.exited() {
-		return Result[O]{}, ErrProcessNotFound
-	}
-	return Result[O](process.result()), nil
+		result = Result[O](state.rootProcess.result())
+		return false
+	})
+	return result, err
 }
 
 // A terminal tree may acquire later writer epochs without another Exit. The
@@ -304,7 +291,7 @@ func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, err
 }
 
 func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error) {
-	state, err := h.committedState(ctx)
+	state, err := h.runtime.committed(ctx, h.id.Root())
 	if err != nil {
 		return 0, err
 	}
@@ -315,10 +302,6 @@ func (h *Handle[O]) terminalHead(ctx context.Context, position LSN) (LSN, error)
 		return state.head, nil
 	}
 	return 0, nil
-}
-
-func (h *Handle[O]) committedState(ctx context.Context) (*treeState, error) {
-	return h.runtime.committed(ctx, h.id.Root())
 }
 
 func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation command) (commandResponse, error) {

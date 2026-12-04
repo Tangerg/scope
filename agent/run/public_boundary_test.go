@@ -697,38 +697,39 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 		})
 	}
 	for _, test := range []struct {
-		name  string
-		log   Log
-		found bool
-		cause error
-		want  error
+		name    string
+		initial Log
+		reads   int
 	}{
-		{"store fails after terminal observation", Log{}, false, loadFailure, loadFailure},
-		{"tree disappears after terminal observation", Log{}, false, nil, ErrTreeNotFound},
-		{"history is corrupt after terminal observation", corrupt, true, nil, ErrInvalidLog},
-		{"history regresses before terminal observation", beforeExit, true, nil, ErrInvalidLog},
+		{"already exited", log, 0},
+		{"exit in committed tail", beforeExit, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			loads := 0
+			loads, reads := 0, 0
 			store.load = func(context.Context, ProcessID) (Log, bool, error) {
 				loads++
-				if loads == 1 {
-					return log, true, nil
+				if loads > 1 {
+					return Log{}, false, loadFailure
 				}
-				return test.log, test.found, test.cause
+				return test.initial, true, nil
 			}
-			result, awaitErr := cold.Await(ctx)
-			if awaitErr != nil {
-				if result.Valid() || !errors.Is(awaitErr, test.want) {
-					t.Fatalf("read failure concealed its source: valid=%t, %v", result.Valid(), awaitErr)
+			store.read = func(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
+				reads++
+				if after != test.initial.Head() {
+					t.Fatalf("tail starts after %d, want %d", after, test.initial.Head())
 				}
-				return
+				return store.store.Read(ctx, root, after)
 			}
-			if !result.Valid() || controlValue(result.Output()) != controlValue(want.Output()) || result.ProcessID() != want.ProcessID() || !result.StartedAt().Equal(want.StartedAt()) || !result.FinishedAt().Equal(want.FinishedAt()) || result.Usage() != want.Usage() {
-				t.Fatal("successful Await did not preserve its committed terminal evidence")
+			result, err := cold.Await(ctx)
+			if err != nil || !result.Valid() || loads != 1 || reads != test.reads {
+				t.Fatalf("await: valid=%t, loads=%d, tail reads=%d, err=%v", result.Valid(), loads, reads, err)
+			}
+			if controlValue(result.Output()) != controlValue(want.Output()) || result.ProcessID() != want.ProcessID() || !result.StartedAt().Equal(want.StartedAt()) || !result.FinishedAt().Equal(want.FinishedAt()) || result.Usage() != want.Usage() {
+				t.Fatal("Await changed the committed terminal evidence")
 			}
 		})
 	}
+	store.read = nil
 	store.load = nil
 	canceled, stop := context.WithCancel(ctx)
 	stop()
