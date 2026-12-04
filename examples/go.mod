@@ -4,21 +4,21 @@ go 1.27.4
 
 require (
 	github.com/Tangerg/go-sdk v1.9.1-scope.1
-	github.com/Tangerg/scope/agent v0.66.1-0.20261204100105-020f4c023050
-	github.com/Tangerg/scope/core v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/etl v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/eval v0.66.1-0.20261203171325-a03ea7374254
-	github.com/Tangerg/scope/eval/trajectory v0.66.1-0.20261204080740-415f00da4ecf
-	github.com/Tangerg/scope/jsonschema v0.0.0-20261203160557-7f51f96af414
-	github.com/Tangerg/scope/mcp v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/rag v0.66.1-0.20261203160557-7f51f96af414
-	github.com/Tangerg/scope/tools v0.66.1-0.20261203170517-6b60784274ef
+	github.com/Tangerg/scope/agent v0.67.0
+	github.com/Tangerg/scope/core v0.67.0
+	github.com/Tangerg/scope/etl v0.67.0
+	github.com/Tangerg/scope/eval v0.67.0
+	github.com/Tangerg/scope/eval/trajectory v0.67.0
+	github.com/Tangerg/scope/jsonschema v0.67.0
+	github.com/Tangerg/scope/mcp v0.67.0
+	github.com/Tangerg/scope/rag v0.67.0
+	github.com/Tangerg/scope/tools v0.67.0
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/Tangerg/scope/httpguard v0.0.0-20261203164609-1faf556e712c // indirect
-	github.com/Tangerg/scope/otel v0.66.1-0.20261203160557-7f51f96af414 // indirect
+	github.com/Tangerg/scope/httpguard v0.67.0 // indirect
+	github.com/Tangerg/scope/otel v0.67.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bluekeyes/go-gitdiff v0.9.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
