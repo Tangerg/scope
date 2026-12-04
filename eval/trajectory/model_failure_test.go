@@ -107,18 +107,15 @@ func TestTotalTokensRejectsCrossCallOverflow(t *testing.T) {
 	}
 }
 
-func awaitUnknown(t *testing.T, handle *run.Handle[interaction.Output]) run.PendingEffect {
+func awaitUnknown(t *testing.T, runtime *run.Runtime, id run.ProcessID) run.PendingEffect {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	for {
-		view, err := handle.Inspect(ctx)
+	for view, err := range runtime.Watch(ctx, id.Root()) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		root, ok := view.Process(handle.ID())
+		root, ok := view.Process(id)
 		if !ok {
 			t.Fatal("root missing")
 		}
@@ -127,12 +124,9 @@ func awaitUnknown(t *testing.T, handle *run.Handle[interaction.Output]) run.Pend
 				return pending
 			}
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("unknown effect not committed", ctx.Err())
-		case <-ticker.C:
-		}
 	}
+	t.Fatal("tree exited before publishing the expected unknown effect")
+	return run.PendingEffect{}
 }
 
 func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *testing.T) {
@@ -143,7 +137,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 	})
 	store := run.NewMemoryStore()
 	handle, runtime, program := startInteraction(t, model, nil, store)
-	pending := awaitUnknown(t, handle)
+	pending := awaitUnknown(t, runtime, handle.ID())
 	before := captureInteraction(t, handle)
 	if before.HistoryComplete() || before.Termination().Valid() {
 		t.Fatal("unknown external work invented a root exit")
@@ -169,7 +163,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending = awaitUnknown(t, recovered)
+	pending = awaitUnknown(t, recoveredRuntime, recovered.ID())
 	settlement, err := interaction.SettleModelResult(program, pending.Request, completedResponse("investigated answer", &chat.Usage{InputTokens: 5, OutputTokens: 2}))
 	if err != nil {
 		t.Fatal(err)
@@ -224,8 +218,8 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 
 func TestModelPanicRetainsInteractionOwnedUnknownEvidence(t *testing.T) {
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { panic("private provider panic") })
-	handle, _, _ := startInteraction(t, model, nil, run.NewMemoryStore())
-	pending := awaitUnknown(t, handle)
+	handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
+	pending := awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, handle)
 	calls := actual.ModelCalls()
 	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {
@@ -274,7 +268,7 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := awaitUnknown(t, handle)
+	pending := awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, handle)
 	calls := actual.ModelCalls()
 	if len(calls) != 1 || calls[0].Settlement.Outcome != interaction.ModelOutcomeUnknown || calls[0].Settlement.Failure == "" {

@@ -48,14 +48,11 @@ func (approvalWeatherTool) Call(_ context.Context, input tool.Invocation) (tool.
 }
 
 func TestInputRequiredContinuationUsesTheOriginalEffectIdentity(t *testing.T) {
-	handle, _, _ := startInteraction(t, &fixtureInteractionClient{}, []tool.Tool{approvalWeatherTool{}}, run.NewMemoryStore())
+	handle, runtime, _ := startInteraction(t, &fixtureInteractionClient{}, []tool.Tool{approvalWeatherTool{}}, run.NewMemoryStore())
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
 	var wait run.Wait
-	for !wait.Valid() {
-		view, err := handle.Inspect(ctx)
+	for view, err := range runtime.Watch(ctx, handle.ID()) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,11 +64,9 @@ func TestInputRequiredContinuationUsesTheOriginalEffectIdentity(t *testing.T) {
 			wait = root.Waits[0]
 			break
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("input request not published")
-		case <-ticker.C:
-		}
+	}
+	if !wait.Valid() {
+		t.Fatal("tree exited before publishing the expected wait")
 	}
 	waiting := captureInteraction(t, handle)
 	calls := waiting.ToolCalls()
@@ -110,8 +105,8 @@ func (uncertainWeatherTool) Call(context.Context, tool.Invocation) (tool.Result,
 }
 
 func TestUnknownToolRetainsEvidenceWithoutClaimingAFinalResult(t *testing.T) {
-	handle, _, _ := startInteraction(t, &fixtureInteractionClient{}, []tool.Tool{uncertainWeatherTool{}}, run.NewMemoryStore())
-	awaitUnknown(t, handle)
+	handle, runtime, _ := startInteraction(t, &fixtureInteractionClient{}, []tool.Tool{uncertainWeatherTool{}}, run.NewMemoryStore())
+	awaitUnknown(t, runtime, handle.ID())
 	actual := captureInteraction(t, handle)
 	calls := actual.ToolCalls()
 	if len(calls) != 1 || calls[0].Outcome() != interaction.ToolOutcomeUnknown || calls[0].Settlement.Result != nil || calls[0].Settlement.Evidence == nil || calls[0].Settlement.Failure == "" {

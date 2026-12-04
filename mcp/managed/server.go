@@ -166,9 +166,9 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 }
 
 func (b *binding[I, O]) start(ctx context.Context, call admittedCall[I]) (*sdk.CallToolResult, error) {
-	handle, err := b.cfg.Runtime.Start(ctx, b.cfg.Program, run.StartRequest[I]{ID: call.start, Input: call.input})
+	_, err := b.cfg.Runtime.Start(ctx, b.cfg.Program, run.StartRequest[I]{ID: call.start, Input: call.input})
 	if err == nil {
-		return observe(ctx, b, handle, call.start, call.authority)
+		return b.observe(ctx, call.start, call.authority)
 	}
 	if _, ok := errors.AsType[*run.StartConflictError](err); ok {
 		return nil, errArguments
@@ -218,7 +218,7 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 	} else if !owns {
 		return b.viewOnly(ctx, call.start, call.authority)
 	}
-	return observe(ctx, b, root, call.start, call.authority)
+	return b.observe(ctx, call.start, call.authority)
 }
 
 func (b *binding[I, O]) answer(ctx context.Context, root *run.Handle[run.Payload], destination target, answer run.Payload) error {
@@ -249,22 +249,8 @@ func answerFailure(err error) error {
 	}
 }
 
-func observe[I, O, H any](ctx context.Context, b *binding[I, O], h *run.Handle[H], id run.StartID, auth []byte) (*sdk.CallToolResult, error) {
-	head, err := b.cfg.Runtime.Inspect(ctx, id.Root())
-	if err != nil || head.Root != h.ID() {
-		return nil, errUnavailable
-	}
-	if out, err := b.outcome(head, auth); out != nil || err != nil {
-		return out, err
-	}
-	for entry, err := range h.Observe(ctx, head.Head) {
-		if err != nil {
-			return nil, errUnavailable
-		}
-		if entry.LSN <= head.Head {
-			continue
-		}
-		head, err = b.cfg.Runtime.Inspect(ctx, id.Root())
+func (b *binding[I, O]) observe(ctx context.Context, id run.StartID, auth []byte) (*sdk.CallToolResult, error) {
+	for head, err := range b.cfg.Runtime.Watch(ctx, id.Root()) {
 		if err != nil {
 			return nil, errUnavailable
 		}
@@ -272,7 +258,7 @@ func observe[I, O, H any](ctx context.Context, b *binding[I, O], h *run.Handle[H
 			return out, err
 		}
 	}
-	return b.viewOnly(ctx, id, auth)
+	return nil, errUnavailable
 }
 
 func (b *binding[I, O]) viewOnly(ctx context.Context, id run.StartID, auth []byte) (*sdk.CallToolResult, error) {

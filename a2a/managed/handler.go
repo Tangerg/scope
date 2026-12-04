@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
@@ -18,10 +17,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-const (
-	remoteLogPollInterval = 250 * time.Millisecond
-	cancellationReason    = "A2A cancellation requested"
-)
+const cancellationReason = "A2A cancellation requested"
 
 // ErrInvalidConfig rejects a handler configuration missing an owner it needs.
 var ErrInvalidConfig = errors.New("a2a/managed: invalid configuration")
@@ -108,13 +104,21 @@ func (h *handler) resolveTaskKey(ctx context.Context, tenant string, id sdk.Task
 
 func (h *handler) load(ctx context.Context, k taskKey) (run.TreeInspection, error) {
 	head, err := h.runtime.Inspect(ctx, k.start.Root())
-	if errors.Is(err, run.ErrProcessNotFound) {
-		return run.TreeInspection{}, sdk.ErrTaskNotFound
-	}
 	if err != nil {
-		return run.TreeInspection{}, sdk.ErrInternalError
+		return run.TreeInspection{}, taskReadError(err)
 	}
 	return head, nil
+}
+
+func taskReadError(err error) error {
+	switch {
+	case errors.Is(err, run.ErrTreeNotFound):
+		return sdk.ErrTaskNotFound
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	default:
+		return sdk.ErrInternalError
+	}
 }
 
 func (h *handler) admit(ctx context.Context, request *sdk.SendMessageRequest) (taskKey, error) {
@@ -291,67 +295,17 @@ func settlesTurn(s sdk.TaskState) bool {
 
 func (h *handler) views(ctx context.Context, k taskKey) iter.Seq2[*sdk.Task, error] {
 	return func(yield func(*sdk.Task, error) bool) {
-		view := taskView{handler: h, key: k, yield: yield}
-		for view.poll(ctx) {
-			select {
-			case <-ctx.Done():
-				yield(nil, ctx.Err())
+		for head, err := range h.runtime.Watch(ctx, k.start.Root()) {
+			if err != nil {
+				yield(nil, taskReadError(err))
 				return
-			case <-time.After(remoteLogPollInterval):
+			}
+			task, err := projectTask(k, head, h.content)
+			if !yield(task, err) || err != nil || settlesTurn(task.Status.State) {
+				return
 			}
 		}
 	}
-}
-
-// taskView yields one task's projection each time its log head moves, until
-// the turn settles, the consumer stops or a read fails. Between polls of a
-// remote writer's log it follows a process this writer runs as it commits.
-type taskView struct {
-	handler *handler
-	key     taskKey
-	yield   func(*sdk.Task, error) bool
-	after   run.LSN
-}
-
-// poll reports whether the view continues with another poll.
-func (t *taskView) poll(ctx context.Context) bool {
-	head, ok := t.refresh(ctx)
-	if !ok {
-		return false
-	}
-	local, found := t.handler.runtime.Process(head.Root)
-	if !found {
-		return true
-	}
-	for entry, err := range local.Observe(ctx, t.after) {
-		if err != nil {
-			t.yield(nil, err)
-			return false
-		}
-		if entry.LSN <= t.after {
-			continue
-		}
-		if _, ok := t.refresh(ctx); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// refresh loads the task and yields its projection when the log head moved.
-// It reports false once the view ends.
-func (t *taskView) refresh(ctx context.Context) (run.TreeInspection, bool) {
-	head, err := t.handler.load(ctx, t.key)
-	if err != nil {
-		t.yield(nil, err)
-		return run.TreeInspection{}, false
-	}
-	if head.Head == t.after {
-		return head, true
-	}
-	t.after = head.Head
-	task, err := projectTask(t.key, head, t.handler.content)
-	return head, t.yield(task, err) && err == nil && !settlesTurn(task.Status.State)
 }
 
 func (h *handler) events(ctx context.Context, k taskKey, subscribing bool) iter.Seq2[sdk.Event, error] {

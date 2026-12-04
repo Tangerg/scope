@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	lostToolRound        uint64 = 17
-	recoveryTestTimeout         = 2 * time.Minute
-	recoveryPollInterval        = 10 * time.Millisecond
+	lostToolRound       uint64 = 17
+	recoveryTestTimeout        = 2 * time.Minute
 )
 
 type confirmedToolCall struct {
@@ -243,10 +242,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 
 func awaitRecoveryState(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID, phase string, ready func(agentrun.TreeInspection) bool) {
 	t.Helper()
-	ticker := time.NewTicker(recoveryPollInterval)
-	defer ticker.Stop()
-	for {
-		view, err := runtime.Inspect(ctx, root)
+	for view, err := range runtime.Watch(ctx, root) {
 		if err != nil {
 			t.Fatalf("waiting for %s: %v", phase, err)
 		}
@@ -255,11 +251,6 @@ func awaitRecoveryState(t *testing.T, ctx context.Context, runtime *agentrun.Run
 		}
 		if process, ok := view.Process(root); ok && process.Termination.Valid() {
 			t.Fatalf("waiting for %s: root ended with %v", phase, process.Termination)
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("waiting for %s: %v", phase, ctx.Err())
-		case <-ticker.C:
 		}
 	}
 }
