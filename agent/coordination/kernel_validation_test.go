@@ -182,6 +182,8 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 		{Calls: []candidateCall{{Key: a.Key}, {Key: b.Key}}},
 		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(0))}}, {Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(1))}}}},
 		{Proposals: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
+		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Termination: new(ended(1))}}}, Winner: new(uint32(0))},
+		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Invocation{Rejection: new(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}}},
 	} {
 		encoded := require(run.EncodeExecutionState(firstSuccessStateKind, state))
 		if _, err := definition.Restore(t.Context(), encoded); !errors.Is(err, ErrInvalidExecutionState) {
@@ -232,6 +234,64 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 	result := require(output.Decode[FirstSuccessResult]())
 	if !ok || result.Winner != nil || result.Candidates[0].Rejection == nil || result.Candidates[0].Rejection.Code() != failure.Code() {
 		t.Fatal("child start rejection lost its terminal evidence")
+	}
+}
+
+func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
+	var judged []string
+	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](conformancetest.Compiler(t), Config{
+		Name: "test.selection", Description: "Select one candidate in each window.", Policy: FirstSuccess{
+			MaxCandidates: 4, Revision: "except-first", Accept: func(key run.ChildKey, _ run.Termination) (bool, error) {
+				judged = append(judged, key.String())
+				return key.String() != "a", nil
+			},
+		},
+	}))
+	var specs []run.ChildSpec
+	var children []run.ProcessID
+	for _, name := range []string{"a", "b", "c", "d"} {
+		key := require(run.ParseChildKey(name))
+		specs = append(specs, run.ChildSpec{Key: key, ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))})
+		children = append(children, require(turn(1).Process.Child(key)))
+	}
+	definition := program.Definition()
+	execution := require(definition.Start(require(run.EncodePayload(specs))))
+	require(execution.Step(t.Context(), turn(1)))
+	require(execution.Step(t.Context(), turn(2,
+		run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(children[0])},
+		run.Exit{Child: children[0], Termination: ended("early")},
+	)))
+	if len(judged) != 0 {
+		t.Fatal("selection ran before the remaining starts settled", judged)
+	}
+	require(execution.Step(t.Context(), turn(3,
+		run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(children[1])},
+		run.Completion{Effect: turn(1).EffectID(2), Outcome: settled(children[2])},
+		run.Completion{Effect: turn(1).EffectID(3), Outcome: settled(children[3])},
+	)))
+	if !slices.Equal(judged, []string{"a"}) {
+		t.Fatal("selection lost an exit delivered before admission", judged)
+	}
+	execution = require(definition.Restore(t.Context(), require(execution.Snapshot())))
+	judged = nil
+	cancel := require(execution.Step(t.Context(), turn(4,
+		run.Exit{Child: children[2], Termination: ended("arrived first")},
+		run.Exit{Child: children[1], Termination: ended("declared first")},
+	)))
+	if len(cancel.Effects()) != 1 || !slices.Equal(judged, []string{"b"}) {
+		t.Fatalf("after recovery: judged %v, declared %d cancellations", judged, len(cancel.Effects()))
+	}
+	final := require(execution.Step(t.Context(), turn(5,
+		run.Exit{Child: children[3], Termination: ended("late")},
+		run.Completion{Effect: turn(4).EffectID(0), Outcome: settled(struct{}{})},
+	)))
+	payload, complete := final.Output()
+	if !complete {
+		t.Fatal("the last cancellation and exit did not complete the competition")
+	}
+	out := require(payload.Decode[FirstSuccessResult]())
+	if out.Winner == nil || *out.Winner != 1 || len(out.Candidates) != len(specs) {
+		t.Fatal("tie or drain changed the winner", out)
 	}
 }
 

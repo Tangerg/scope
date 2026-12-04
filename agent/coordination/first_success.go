@@ -3,6 +3,7 @@ package coordination
 import (
 	"context"
 	"fmt"
+	"iter"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
@@ -33,7 +34,7 @@ func (FirstSuccess) coordinationPolicy() {}
 // FirstSuccess.Revision covers it.
 type SuccessPredicate func(key run.ChildKey, termination run.Termination) (bool, error)
 
-func (f FirstSuccess) firstAccepted(ctx context.Context, candidates []candidateCall) (*uint32, error) {
+func (f FirstSuccess) firstAccepted(ctx context.Context, candidates iter.Seq2[int, candidateCall]) (*uint32, error) {
 	for index, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -116,26 +117,42 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if len(f.state.Proposals) != 0 {
 		return f.start(turn)
 	}
+	selecting := f.state.Winner == nil && f.state.admitted()
+	var exits []int
 	for _, message := range turn.Messages {
-		if err := f.accept(message); err != nil {
+		index, err := f.accept(message)
+		if err != nil {
 			return run.Transition{}, err
 		}
+		if index >= 0 && selecting {
+			exits = append(exits, index)
+		}
 	}
-	consumed := uint32(len(turn.Messages))
-	if f.state.Winner == nil && f.state.admitted() {
-		winner, err := f.definition.policy.firstAccepted(ctx, f.state.Calls)
+	var effects []run.Effect
+	if selecting || f.state.Winner == nil && f.state.admitted() {
+		// The last start admits every early exit. Later turns only judge the
+		// exits they received, including the first turn after a validated restore.
+		candidates := slices.All(f.state.Calls)
+		if selecting {
+			candidates = f.state.exitsInOrder(exits)
+		}
+		winner, err := f.definition.policy.firstAccepted(ctx, candidates)
 		if err != nil {
 			return run.Transition{}, err
 		}
 		if winner != nil {
 			f.state.Winner = winner
-			return f.cancelRemaining(turn, consumed)
+			effects, err = f.cancelRemaining(turn)
+			if err != nil {
+				return run.Transition{}, err
+			}
 		}
 	}
-	if !f.state.drained() {
-		return run.Yield(consumed, nil)
+	consumed := uint32(len(turn.Messages))
+	if f.state.drained() {
+		return f.complete(consumed)
 	}
-	return f.complete(consumed)
+	return run.Yield(consumed, effects)
 }
 
 func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
@@ -156,14 +173,15 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 	return run.Yield(0, effects)
 }
 
-func (f *firstSuccessExecution) accept(message run.Message) error {
+// accept returns the index of a new exit, or -1 for a settled start or cancellation.
+func (f *firstSuccessExecution) accept(message run.Message) (int, error) {
 	if completion, ok := message.(run.Completion); ok {
 		if index := slices.Index(f.state.Cancellations, completion.Effect); index >= 0 {
 			if completion.Outcome.Status() != run.SettlementStatusSucceeded {
-				return fmt.Errorf("%w: competition cancellation failed", ErrInvalidProtocol)
+				return -1, fmt.Errorf("%w: competition cancellation failed", ErrInvalidProtocol)
 			}
 			f.state.Cancellations = slices.Delete(f.state.Cancellations, index, index+1)
-			return nil
+			return -1, nil
 		}
 	}
 	for index := range f.state.Calls {
@@ -172,16 +190,19 @@ func (f *firstSuccessExecution) accept(message run.Message) error {
 		}
 		accepted, err := f.state.Calls[index].Invocation.Accept(message)
 		if err != nil {
-			return err
+			return -1, err
 		}
 		if accepted {
-			return nil
+			if f.state.Calls[index].Invocation.Termination != nil {
+				return index, nil
+			}
+			return -1, nil
 		}
 	}
-	return ErrInvalidProtocol
+	return -1, ErrInvalidProtocol
 }
 
-func (f *firstSuccessExecution) cancelRemaining(turn run.Turn, consumed uint32) (run.Transition, error) {
+func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, error) {
 	var effects []run.Effect
 	for _, call := range f.state.Calls {
 		if call.Invocation.Process == nil {
@@ -189,15 +210,12 @@ func (f *firstSuccessExecution) cancelRemaining(turn run.Turn, consumed uint32) 
 		}
 		effect, err := run.NewChildCancelEffect(*call.Invocation.Process, competitionWonReason)
 		if err != nil {
-			return run.Transition{}, err
+			return nil, err
 		}
 		f.state.Cancellations = append(f.state.Cancellations, turn.NextEffectID(effects))
 		effects = append(effects, effect)
 	}
-	if len(effects) == 0 && f.state.drained() {
-		return f.complete(consumed)
-	}
-	return run.Yield(consumed, effects)
+	return effects, nil
 }
 
 func (f *firstSuccessExecution) complete(consumed uint32) (run.Transition, error) {

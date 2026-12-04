@@ -3,6 +3,8 @@ package coordination
 import (
 	"context"
 	"fmt"
+	"iter"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
@@ -55,6 +57,10 @@ func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) er
 	if err = f.validateCancellations(parent); err != nil {
 		return err
 	}
+	// The Step that drained every obligation already returned a terminal result.
+	if f.drained() {
+		return ErrInvalidExecutionState
+	}
 	if !f.admitted() {
 		if f.Winner != nil {
 			return ErrInvalidExecutionState
@@ -70,7 +76,7 @@ func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) er
 		i := int(*f.Winner)
 		candidates = candidates[i : i+1]
 	}
-	selected, err := policy.firstAccepted(ctx, candidates)
+	selected, err := policy.firstAccepted(ctx, slices.All(candidates))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -116,6 +122,18 @@ func (f firstSuccessState) validateCancellations(parent run.ProcessID) error {
 		previous = id
 	}
 	return nil
+}
+
+// Exits within one turn compete in proposal order regardless of delivery order.
+func (f firstSuccessState) exitsInOrder(indices []int) iter.Seq2[int, candidateCall] {
+	slices.Sort(indices)
+	return func(yield func(int, candidateCall) bool) {
+		for _, index := range indices {
+			if !yield(index, f.Calls[index]) {
+				return
+			}
+		}
+	}
 }
 
 func (f firstSuccessState) drained() bool {
