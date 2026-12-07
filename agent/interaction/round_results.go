@@ -2,10 +2,8 @@ package interaction
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"fmt"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
@@ -31,13 +29,18 @@ func (r ResultDisposition) String() string { return enum.String(r) }
 // A sparse round preserves the provider's indexes. Missing outcomes never
 // authorize retry, and an input request does not establish a final result.
 type RoundResults struct {
-	model      run.EffectID
-	sequence   uint64
-	calls      []chat.ToolCall
-	proposal   *chat.Message
-	references []run.EffectID
-	entries    []ResultEntry
-	data       json.RawMessage
+	model    run.EffectID
+	sequence uint64
+	calls    []chat.ToolCall
+	proposal *chat.Message
+	claims   []roundClaim
+	data     json.RawMessage
+}
+
+// A committed intent claims its proposal index before the outcome is known.
+type roundClaim struct {
+	reference run.EffectID
+	result    *toolCallResult
 }
 
 func (r RoundResults) ProcessID() run.ProcessID    { return r.model.Process }
@@ -46,56 +49,62 @@ func (r RoundResults) ModelCallSequence() uint64   { return r.sequence }
 func (r RoundResults) CallCount() uint32           { return uint32(len(r.calls)) }
 
 func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
-	if uint64(index) >= uint64(len(r.references)) {
+	if uint64(index) >= uint64(len(r.claims)) {
 		return run.EffectID{}, false
 	}
-	return r.references[index], true
+	return r.claims[index].reference, true
 }
 
-func (r RoundResults) Complete() bool        { return len(r.calls) > 0 && len(r.entries) == len(r.calls) }
+func (r RoundResults) Complete() bool {
+	return len(r.calls) > 0 && len(r.claims) == len(r.calls) && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
+}
+
 func (r RoundResults) JSON() json.RawMessage { return bytes.Clone(r.data) }
 func (r RoundResults) Digest() run.Digest    { return run.ComputeDigest(r.data) }
 
 func (r RoundResults) Entries() []ResultEntry {
-	entries := slices.Clone(r.entries)
+	entries := r.entries()
 	for index := range entries {
 		entries[index].Result = entries[index].Result.Clone()
 	}
 	return entries
 }
 
-func (r *RoundResults) seal() error {
-	slices.SortFunc(r.entries, func(left, right ResultEntry) int { return cmp.Compare(left.ToolCallIndex, right.ToolCallIndex) })
-	data, err := jsonv2.Marshal(roundResultsWire{Model: r.model, Sequence: r.sequence, CallCount: uint32(len(r.calls)), Entries: r.entries}, jsonv2.Deterministic(true))
-	if err != nil {
-		return err
+func (r RoundResults) entries() []ResultEntry {
+	var entries []ResultEntry
+	for index, claim := range r.claims {
+		if claim.result == nil {
+			continue
+		}
+		call := r.calls[index]
+		entries = append(entries, ResultEntry{
+			Reference: claim.reference, ToolCallIndex: uint32(index), Call: call,
+			Result: claim.result.toolResult(call), Disposition: claim.result.Disposition,
+		})
 	}
-	r.data = data
-	return nil
+	return entries
 }
 
-func (r *RoundResults) result(definition *definition, index uint32, result toolCallResult, advertisementFailure string) error {
-	if int(index) >= len(r.calls) {
-		return ErrInvalidResult
+func (r *RoundResults) seal() (bool, error) {
+	entries := r.entries()
+	if len(entries) == 0 {
+		return false, nil
 	}
-	call := r.calls[index]
-	if err := definition.validateCallResult(call.Name, result, advertisementFailure); err != nil {
-		return fmt.Errorf("%w: call %d: %w", ErrInvalidResult, index, err)
+	wire := roundResultsWire{Model: r.model, Sequence: r.sequence, CallCount: r.CallCount(), Entries: entries}
+	data, err := jsonv2.Marshal(wire, jsonv2.Deterministic(true))
+	if err != nil {
+		return false, err
 	}
-	// A committed call settles once; a second result for it is a corrupt log.
-	if slices.ContainsFunc(r.entries, func(entry ResultEntry) bool { return entry.ToolCallIndex == index }) {
-		return ErrInvalidResult
-	}
-	r.entries = append(r.entries, ResultEntry{Reference: r.references[index], ToolCallIndex: index, Call: call, Result: result.toolResult(call), Disposition: result.Disposition})
-	return nil
+	r.data = data
+	return true, nil
 }
 
 // Declarations follow proposal order even when their settlements arrive out of order.
 func (r *RoundResults) nextCall() (chat.ToolCall, bool) {
-	if r == nil || len(r.references) >= len(r.calls) {
+	if r == nil || len(r.claims) >= len(r.calls) {
 		return chat.ToolCall{}, false
 	}
-	return r.calls[len(r.references)], true
+	return r.calls[len(r.claims)], true
 }
 
 type ResultEntry struct {

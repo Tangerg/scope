@@ -97,3 +97,19 @@ func TestHistoryProjectionReusesDecodingOnlyForIdenticalPayloads(t *testing.T) {
 		t.Fatalf("decoding for another payload was reused: %v, want %v", got, want)
 	}
 }
+
+func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
+	program, log := toolRoundHistory(t, 1)
+	projection := mustValue(NewHistoryProjection(program))
+	first := mustValue(projection.ToolTranscript(log, log.Root))
+	want := []chat.Message{first[0].Clone(), first[1].Clone()}
+	first[0].Parts[0].ToolCall.Name = "edited"
+	first[1].Parts[0].ToolResult.Output.Content[0].Text = "edited"
+	if next := mustValue(projection.ToolTranscript(log, log.Root)); !reflect.DeepEqual(next, want) {
+		t.Fatalf("caller edits changed a subsequent transcript: %+v", next)
+	}
+	entry := mustValue(projection.SettledResults(log))[0].Entries()[0]
+	if entry.Call != *want[0].Parts[0].ToolCall || !reflect.DeepEqual(entry.Result, *want[1].Parts[0].ToolResult) {
+		t.Fatal("snapshot and transcript disagree on the committed exchange")
+	}
+}
