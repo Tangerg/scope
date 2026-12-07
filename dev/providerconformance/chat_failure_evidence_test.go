@@ -1,13 +1,15 @@
 package providerconformance_test
 
 import (
+	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/anthropic"
 	"github.com/Tangerg/scope/models/bedrock"
 	"github.com/Tangerg/scope/models/google"
@@ -41,16 +43,33 @@ func TestChatLocalRejectionPreservesNonExecutionEvidence(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			calls := 0
-			server := modeltest.JSONServer(http.StatusBadRequest, `{}`, func(*http.Request) { calls++ })
+			var calls atomic.Int32
+			server := modeltest.JSONServer(http.StatusBadRequest, `{}`, func(*http.Request) { calls.Add(1) })
 			defer server.Close()
 			model, err := create(t, server.URL)
 			if err != nil {
 				t.Fatal(err)
 			}
 			_, err = model.Call(t.Context(), nil)
-			if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls != 0 {
-				t.Fatalf("error=%v provider calls=%d", err, calls)
+			if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
+				t.Fatalf("error=%v provider calls=%d", err, calls.Load())
+			}
+			if name == "openai-responses" || name == "anthropic" {
+				support, ok := model.(chat.ToolDiscoverySupport)
+				if !ok || !support.SupportsToolDiscovery(chat.ToolDiscoveryHosted) {
+					t.Fatal("binding lost native tool discovery")
+				}
+				return
+			}
+			request := &chat.Request{
+				Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("find a report"))},
+				Discovery: &chat.ToolDiscovery{Mode: chat.ToolDiscoveryHosted, Deferred: []tool.Definition{
+					{Name: "lookup", InputSchema: []byte(`{"type":"object"}`)},
+				}},
+			}
+			response, err := model.Call(t.Context(), request)
+			if response != nil || !errors.Is(err, errors.ErrUnsupported) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
+				t.Fatalf("unsupported discovery: response=%v error=%v provider calls=%d", response, err, calls.Load())
 			}
 		})
 	}
