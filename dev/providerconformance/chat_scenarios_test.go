@@ -89,22 +89,29 @@ func newChatBinding(t *testing.T, ctx context.Context, entry chatcheck.Entry, cl
 
 func chatScenarioRequest(t *testing.T, scenario chatcheck.LiveScenario) *chat.Request {
 	t.Helper()
-	prompt := "Reply with exactly SCOPE_OK and no other text."
-	if scenario == chatcheck.LiveJSONSchema {
-		prompt = "Return JSON with answer equal to scope."
-	}
-	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart(prompt)))
-	if err != nil {
-		t.Fatal(err)
-	}
 	limit := int64(256)
-	request.Options.MaxOutputTokens = &limit
-	if scenario == chatcheck.LiveJSONSchema {
+	request := &chat.Request{Options: chat.Options{MaxOutputTokens: &limit}}
+	var prompt string
+	switch scenario {
+	case chatcheck.LiveText:
+		prompt = "Reply with exactly SCOPE_OK and no other text."
+	case chatcheck.LiveToolRoundTrip:
+		prompt = "Use scope_probe with nonce scope_nonce_719. Then reply with only the token returned by the tool."
+		request.Tools = []toolcontract.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`)}}
+		request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "scope_probe"}
+	case chatcheck.LiveJSONSchema:
+		prompt = "Return JSON with answer equal to scope."
 		format, formatErr := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}`)})
 		if formatErr != nil {
 			t.Fatal(formatErr)
 		}
 		request.Options.OutputFormat = &format
+	default:
+		t.Fatalf("unknown chat scenario %q", scenario)
+	}
+	request.Messages = []chat.Message{chat.NewUserMessage(chat.NewTextPart(prompt))}
+	if err := request.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	return request
 }
@@ -114,10 +121,7 @@ func runChatToolRoundTrip(t *testing.T, ctx context.Context, construct func(*tes
 	for _, mode := range []string{"call", "stream"} {
 		t.Run(mode, func(t *testing.T) {
 			model, streamer := construct(t)
-			request := chatScenarioRequest(t, "text")
-			request.Messages = []chat.Message{chat.NewUserMessage(chat.NewTextPart("Use scope_probe with nonce scope_nonce_719. Then reply with only the token returned by the tool."))}
-			request.Tools = []toolcontract.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`)}}
-			request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "scope_probe"}
+			request := chatScenarioRequest(t, chatcheck.LiveToolRoundTrip)
 			invoke := func(request *chat.Request) *chat.Response {
 				if mode == "call" {
 					response, err := model.Call(ctx, request)

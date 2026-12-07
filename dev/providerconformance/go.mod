@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/dev/providerconformance
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
+	github.com/Tangerg/scope/core v0.67.1-0.20261207153128-4ee8bce00489
 	github.com/Tangerg/scope/httpguard v0.67.0
 	github.com/Tangerg/scope/models/anthropic v0.67.1-0.20261207130306-e0344cbfc509
 	github.com/Tangerg/scope/models/assemblyai v0.67.0
@@ -13,17 +13,17 @@ require (
 	github.com/Tangerg/scope/models/deepgram v0.67.0
 	github.com/Tangerg/scope/models/elevenlabs v0.67.0
 	github.com/Tangerg/scope/models/gladia v0.67.0
-	github.com/Tangerg/scope/models/google v0.67.1-0.20261207132626-ed287a723116
+	github.com/Tangerg/scope/models/google v0.67.1-0.20261207153652-adda9e4c65b8
 	github.com/Tangerg/scope/models/hume v0.67.0
 	github.com/Tangerg/scope/models/jina v0.67.0
 	github.com/Tangerg/scope/models/luma v0.67.0
 	github.com/Tangerg/scope/models/mistral v0.67.1-0.20261207132626-ed287a723116
 	github.com/Tangerg/scope/models/nomic v0.67.0
 	github.com/Tangerg/scope/models/ollama v0.67.1-0.20261207132626-ed287a723116
-	github.com/Tangerg/scope/models/openai v0.67.1-0.20261207132626-ed287a723116
+	github.com/Tangerg/scope/models/openai v0.67.1-0.20261207154622-2c2f59d8a454
 	github.com/Tangerg/scope/models/openrouter v0.67.1-0.20261207132626-ed287a723116
 	github.com/Tangerg/scope/models/prodia v0.67.0
-	github.com/Tangerg/scope/models/protocol/openai v0.67.1-0.20261207125923-ae9c37084407
+	github.com/Tangerg/scope/models/protocol/openai v0.67.1-0.20261207153652-adda9e4c65b8
 	github.com/Tangerg/scope/models/replicate v0.67.0
 	github.com/Tangerg/scope/models/revai v0.67.0
 	github.com/Tangerg/scope/models/stability v0.67.0

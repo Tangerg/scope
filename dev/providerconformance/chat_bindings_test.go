@@ -12,6 +12,7 @@ import (
 
 	jsonv2 "encoding/json/v2"
 
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/dev/providerconformance/internal/chatcheck"
 )
 
@@ -43,6 +44,33 @@ func TestChatBindings(t *testing.T) {
 				t.Run(scenario.Semantics, func(t *testing.T) {
 					runChatScenario(t, entry, chatcheck.LiveScenario(scenario.Semantics), "test-key", "test-model")
 				})
+			}
+		})
+	}
+}
+
+func TestOrdinaryBindingOutputHasNoOpaqueReplayState(t *testing.T) {
+	for _, sample := range []struct {
+		binding  string
+		scenario chatcheck.LiveScenario
+		kind     chat.PartKind
+	}{
+		{"openai-responses", chatcheck.LiveText, chat.PartText},
+		{"google-generate-content", chatcheck.LiveToolRoundTrip, chat.PartToolCall},
+	} {
+		t.Run(sample.binding, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeChatBindingFixture(w, sample.binding, "answer", sample.kind == chat.PartToolCall)
+			}))
+			t.Cleanup(server.Close)
+			model, _ := newChatBinding(t, t.Context(), chatcheck.Entry{ID: sample.binding, BaseURL: server.URL}, server.Client(), "test-key", "test-model")
+			response, err := model.Call(t.Context(), chatScenarioRequest(t, sample.scenario))
+			if err != nil {
+				t.Fatal(err)
+			}
+			message := response.Output.Message
+			if len(message.Parts) != 1 || message.Parts[0].Kind != sample.kind || len(message.Parts[0].Metadata) != 0 || len(message.Metadata) != 0 {
+				t.Fatalf("ordinary output acquired replay state: %+v", message)
 			}
 		})
 	}
