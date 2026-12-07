@@ -31,6 +31,8 @@ func TestContinuationCannotMisrouteOrAlterElicitationActions(t *testing.T) {
 		{`"old foreign checkpoint"`, `{"action":"cancel"}`, false},
 		{string(exact), `{"action":"cancel"}`, true}, {string(exact), `{"action":"decline"}`, true},
 		{string(exact), `{"action":"decline","content":{"x":2}}`, false}, {string(exact), `{"action":"accept"}`, false},
+		{string(exact), `{"action":"decline","content":null}`, false}, {string(exact), `{"action":"cancel","content":null}`, false},
+		{string(exact), `{"action":"decline","extra":true}`, false},
 		{string(exact), `{"action":"something-else"}`, false}, {string(exact), `"not an action"`, false},
 	} {
 		req, buildErr := tool.NewInputRequest(tool.InputRequestConfig{Prompt: json.RawMessage(`"city?"`), ResponseSchema: schema, ContinuationState: json.RawMessage(tc.state)})

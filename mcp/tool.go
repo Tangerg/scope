@@ -150,8 +150,8 @@ func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation toolcontrac
 		return ErrContinuationBinding
 	}
 	var answer struct {
-		Action  string                     `json:"action"`
-		Content map[string]json.RawMessage `json:"content"`
+		Action  string               `json:"action"`
+		Content sdkmcp.ElicitContent `json:"content"`
 	}
 	if err := jsonv2.Unmarshal(continuation.Response(), &answer, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return err
@@ -159,14 +159,7 @@ func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation toolcontrac
 	if !elicitation.ValidResponse(answer.Action, answer.Content != nil) {
 		return ErrContinuationBinding
 	}
-	response := &sdkmcp.ElicitResult{Action: answer.Action}
-	if answer.Content != nil {
-		response.Content = make(map[string]any, len(answer.Content))
-		for name, value := range answer.Content {
-			response.Content[name] = value
-		}
-	}
-	params.InputResponses = sdkmcp.InputResponseMap{checkpoint.RequestID: response}
+	params.InputResponses = sdkmcp.InputResponseMap{checkpoint.RequestID: &sdkmcp.ElicitResult{Action: answer.Action, Content: answer.Content}}
 	params.RequestState = checkpoint.State
 	return nil
 }
