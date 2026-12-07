@@ -141,7 +141,7 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 					}
 				}
 			})})}
-			response, err := dispatcher.callModel(t.Context(), nil, func(run.Payload) { observed++ }, new(chat.ResponseAccumulator))
+			response, err := dispatcher.callModelResponse(t.Context(), nil, func(run.Payload) { observed++ })
 			if response != nil || !errors.Is(err, ErrModelStreamTooLarge) || errors.Is(err, ErrModelResponseTooLarge) || !closed {
 				t.Fatalf("response=%+v error=%v producer closed=%v", response, err, closed)
 			}
@@ -167,7 +167,7 @@ func TestModelStreamWithinBudgetMatchesAggregateResponse(t *testing.T) {
 		{model: StreamModel(StreamModelConfig{Streamer: streamer})},
 		{model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return want.Clone(), nil }))},
 	} {
-		got, err := dispatcher.callModel(t.Context(), nil, func(run.Payload) {}, new(chat.ResponseAccumulator))
+		got, err := dispatcher.callModelResponse(t.Context(), nil, func(run.Payload) {})
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("response=%+v error=%v", got, err)
 		}

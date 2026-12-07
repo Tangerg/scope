@@ -106,20 +106,14 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	return result, nil
 }
 
-func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Request, emit run.DeltaEmitter) (response *chat.Response, err error) {
-	var accumulator chat.ResponseAccumulator
-	response, err = d.callModel(ctx, request, emit, &accumulator)
-	// Invalid trailing frames cannot retract terminal generation. A partial
-	// stream is not a Response, but still contradicts non-execution.
-	if response == nil && err != nil {
-		response, _ = accumulator.Response()
-	}
+func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Request, emit run.DeltaEmitter) (*chat.Response, error) {
+	response, err := d.model.respond(ctx, request, emit)
 	if response != nil {
 		if validateErr := response.Validate(); validateErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(err, validateErr))}
 		}
 	}
-	if (response != nil || accumulator.HasDeltas()) && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
+	if response != nil && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
 		err = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: model generation contradicts non-execution: %w", err)}
 	}
 	if err != nil {
@@ -133,21 +127,6 @@ func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Reques
 		return nil, errors.New("interaction: model outcome unknown: nil response")
 	}
 	return response, nil
-}
-
-func (d *dispatcher) callModel(
-	ctx context.Context,
-	request *chat.Request,
-	emit run.DeltaEmitter,
-	accumulator *chat.ResponseAccumulator,
-) (response *chat.Response, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			response = nil
-			err = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: &run.CallbackPanicError{Operation: d.model.operation(), Value: recovered}}
-		}
-	}()
-	return d.model.respond(ctx, request, emit, accumulator)
 }
 
 var _ run.Dispatcher = (*dispatcher)(nil)
