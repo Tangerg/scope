@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"sync"
 
 	reflection "github.com/invopop/jsonschema"
 	validation "github.com/santhosh-tekuri/jsonschema/v6"
@@ -122,6 +123,14 @@ type Schema struct {
 	compiled *validation.Schema
 }
 
+// Only statically instantiated For types populate these indexes. Repeated
+// wire projections can reuse their compiled contracts without retaining
+// arbitrary schema documents supplied by callers.
+var (
+	derivedByType sync.Map // reflect.Type -> Schema
+	derivedByJSON sync.Map // canonical document string -> Schema
+)
+
 // For derives and compiles the JSON Schema contract for T. It follows
 // encoding/json/v2 field names and options and the invopop/jsonschema tag dialect.
 // Structs reject additional properties by default. Machine numeric bounds and
@@ -147,6 +156,9 @@ type Schema struct {
 // Unsupported layouts fail before publishing a contract.
 func For[T any]() (Schema, error) {
 	typeOf := reflect.TypeFor[T]()
+	if schema, ok := derivedByType.Load(typeOf); ok {
+		return schema.(Schema), nil
+	}
 	definition, err := reflectType(typeOf)
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: derive %v: %w", ErrInvalid, typeOf, err)
@@ -155,7 +167,13 @@ func For[T any]() (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: encode derived schema: %w", ErrInvalid, err)
 	}
-	return Parse(raw)
+	schema, err := Parse(raw)
+	if err != nil {
+		return Schema{}, err
+	}
+	shared, _ := derivedByJSON.LoadOrStore(string(schema.raw), schema)
+	derivedByType.Store(typeOf, shared)
+	return shared.(Schema), nil
 }
 
 // Parse validates, compiles, and takes ownership of one self-contained JSON Schema
@@ -164,6 +182,9 @@ func For[T any]() (Schema, error) {
 func Parse(raw []byte) (Schema, error) {
 	if len(raw) > maxDocumentBytes {
 		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
+	}
+	if schema, ok := derivedByJSON.Load(string(raw)); ok {
+		return schema.(Schema), nil
 	}
 	// Minimal formatting and object ordering never expand the input.
 	normalized, err := jsontext.AppendFormat(nil, raw, jsontext.ReorderRawObjects(true))
