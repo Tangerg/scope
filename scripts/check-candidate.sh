@@ -33,12 +33,16 @@ git -C "$tmp/tree" add -f -- .
 export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
 export GOPROXY="file://$tmp/proxy,$(go env GOPROXY)"
 export GONOSUMDB="github.com/Tangerg/scope,$(go env GONOSUMDB)" GONOPROXY=none GOWORK=off
-# release.sh tidies after rewriting peers: a new peer can introduce external
-# dependencies that the published versions never loaded. Normalize only these
-# disposable manifests, before any test can inspect a sibling consumer.
+# Peers are consumed from the staged proxy. Only the test roots need tidy
+# manifests, except repoarch, whose tests read consumers across the workspace.
+printf '%s\n' "${modules[@]}" > "$tmp/selected"
+manifests="$tmp/selected"
+if grep -Fxq -- dev/repoarch "$manifests"; then
+  manifests="$tmp/modules"
+fi
 while IFS= read -r member; do
   (cd "$tmp/tree/$member" && go mod tidy)
-done < "$tmp/modules"
+done < "$manifests"
 failed=()
 for mod in "${modules[@]}"; do
   echo "candidate $version: $mod"

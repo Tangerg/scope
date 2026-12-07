@@ -107,6 +107,14 @@ func TestCandidateDependency(t *testing.T) {
 	}
 }
 
+func TestCandidateSelectedModuleDoesNotResolveUnrelatedImports(t *testing.T) {
+	fixture := newCandidateFixture(t)
+	writeCandidateFile(t, fixture.root, "consumer/unrelated.go", "package consumer\nimport _ \"unavailable.invalid/driver\"\n")
+	if output, err := fixture.run(t, "", "bash", "scripts/check-candidate.sh", "core"); err != nil {
+		t.Fatalf("an unavailable dependency outside the selected module blocked its candidate: %v\n%s", err, output)
+	}
+}
+
 func TestCandidateReportsFailureAndChecksRemainingConsumers(t *testing.T) {
 	fixture := newCandidateFixture(t)
 	writeCandidateFile(t, fixture.root, "consumer/failing_test.go", `package consumer
