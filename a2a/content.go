@@ -163,24 +163,31 @@ func (t textProjection) failure(task *sdka2a.Task) error {
 
 func (t textProjection) task(task *sdka2a.Task) (string, error) {
 	if len(task.Artifacts) > 0 {
-		return t.artifacts(task)
+		text, err := t.artifacts(task)
+		if err != nil {
+			return "", err
+		}
+		return text, nil
 	}
 	return t.status(task)
 }
 
 func (t textProjection) artifacts(task *sdka2a.Task) (string, error) {
 	var b strings.Builder
-	for _, a := range task.Artifacts {
+	var problems []error
+	for index, a := range task.Artifacts {
 		if a == nil {
-			return "", fmt.Errorf("%w: nil artifact", ErrInvalidResult)
+			problems = append(problems, fmt.Errorf("%w: nil artifact %d", ErrInvalidResult, index))
+			continue
 		}
 		text, err := t.parts(a.Parts)
 		if err != nil {
-			return "", err
+			problems = append(problems, fmt.Errorf("artifact %d: %w", index, err))
+			continue
 		}
 		b.WriteString(text)
 	}
-	return b.String(), nil
+	return b.String(), errors.Join(problems...)
 }
 
 func (t textProjection) status(task *sdka2a.Task) (string, error) {

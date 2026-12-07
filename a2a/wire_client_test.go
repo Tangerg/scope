@@ -20,7 +20,7 @@ import (
 
 func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 	for _, binding := range []string{"JSONRPC", "HTTP+JSON"} {
-		for _, state := range []string{"message", "caller-message", "caller-question", "caller-status", "empty-artifact", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_WORKING"} {
+		for _, state := range []string{"message", "caller-message", "caller-question", "caller-status", "empty-artifact", "mixed-failed", "mixed-completed", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_WORKING"} {
 			t.Run(binding+"/"+state, func(t *testing.T) {
 				var endpoint string
 				var replyID atomic.Value
@@ -99,7 +99,12 @@ func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 						result = `{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"input","role":"ROLE_USER","parts":[{"text":"my request"}]}}}}`
 					case "empty-artifact":
 						result = `{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"status","role":"ROLE_AGENT","parts":[{"text":"work completed"}]}},"artifacts":[{"artifactId":"published","parts":[{"text":""}]}]}}`
-
+					case "mixed-failed", "mixed-completed":
+						terminal := "TASK_STATE_FAILED"
+						if state == "mixed-completed" {
+							terminal = "TASK_STATE_COMPLETED"
+						}
+						result = fmt.Sprintf(`{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":%q},"artifacts":[{"artifactId":"a","parts":[{"text":"first|"}]},{"artifactId":"b","parts":[{"text":"incomplete-fragment"},{"text":"data","mediaType":"application/octet-stream"}]},{"artifactId":"c","parts":[{"text":"last"}]}]}}`, terminal)
 					}
 					if binding == "JSONRPC" {
 						_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"result":%s}`, rpcID, result)
@@ -169,6 +174,19 @@ func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 				case "empty-artifact":
 					if text, ok := output.Text(); callErr != nil || !ok || text != "" {
 						t.Fatalf("projected empty published text as %q: %v", text, callErr)
+					}
+				case "mixed-failed":
+					failure, ok := errors.AsType[*tool.Failure](callErr)
+					if !ok || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), a2a.ErrUnsupportedContent) {
+						t.Fatalf("mixed failure lost its cause: %v", callErr)
+					}
+					text, _ := failure.Output().Text()
+					if !strings.Contains(text, "first|last") || strings.Contains(text, "incomplete-fragment") || !strings.Contains(text, "cannot represent") {
+						t.Fatalf("mixed failure lost complete artifacts: %q", text)
+					}
+				case "mixed-completed":
+					if !errors.Is(callErr, a2a.ErrUnsupportedContent) || len(output.Content) != 0 {
+						t.Fatalf("mixed success returned partial data: %+v, %v", output, callErr)
 					}
 				case "message", "TASK_STATE_COMPLETED":
 					if callErr != nil {
