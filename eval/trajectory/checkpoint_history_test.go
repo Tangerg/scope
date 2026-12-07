@@ -9,7 +9,6 @@ import (
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval"
 	"github.com/Tangerg/scope/eval/trajectory"
 )
@@ -26,7 +25,7 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 		}
 	})
 	model := &fixtureInteractionClient{usage: &chat.Usage{InputTokens: 3, OutputTokens: 2}}
-	toolSet, err := interaction.NewToolSet(interaction.ToolSetConfig{Tools: []tool.Tool{fixtureWeatherTool{}}})
+	toolSet, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: fixtureWeatherTool{}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

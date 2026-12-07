@@ -136,7 +136,7 @@ func TestCoverageSelectionDelegatesToOwnerAndPreservesFailure(t *testing.T) {
 	t.Parallel()
 	for _, selected := range []string{
 		"core", "agent", "examples", "etl/pdf", "eval", "tools", "otel/agent",
-		"models/alibaba", "historystores/redis", "vectorstores/redis", "dev/repoarch",
+		"models/alibaba", "sessionstores/redis", "vectorstores/redis", "dev/repoarch",
 	} {
 		for _, subset := range []bool{false, true} {
 			for _, fail := range []bool{false, true} {

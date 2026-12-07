@@ -1,0 +1,202 @@
+package managed_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Tangerg/scope/agent/interaction"
+	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
+	"github.com/Tangerg/scope/session/managed"
+)
+
+func Example() {
+	ctx := context.Background()
+	store := new(inmemory.Store)
+	runner, runtime, err := newRunner(ctx, store, run.NewMemoryStore(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		return finalResponse(fmt.Sprintf("messages=%d", len(request.Messages))), nil
+	}))
+	if err != nil {
+		panic(err)
+	}
+	defer runtime.Close(ctx)
+	for _, id := range []session.TurnID{"first", "second"} {
+		handle, err := runner.Start(ctx, inputFor(id, "Hello"))
+		if err != nil {
+			panic(err)
+		}
+		result, err := handle.Await(ctx)
+		if err != nil {
+			panic(err)
+		}
+		output, err := result.Output()
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(output.ModelResponse.Text())
+	}
+	// Output:
+	// messages=1
+	// messages=3
+}
+
+func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testing.T) {
+	ctx := t.Context()
+	store := new(inmemory.Store)
+	commits := &lostCompletion{Store: store}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	var invocations atomic.Int32
+	runner, runtime, err := newRunner(ctx, commits, run.NewMemoryStore(), chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+		if invocations.Add(1) == 1 {
+			close(started)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+			}
+		}
+		return finalResponse(request.Messages[len(request.Messages)-1].Text()), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	intent := inputFor("first", "Original")
+	if _, startErr := runner.Recover(ctx, intent); !errors.Is(startErr, session.ErrTurnNotFound) {
+		t.Fatalf("recovery before admission = %v", startErr)
+	}
+	first, err := runner.Start(ctx, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-started:
+	}
+	if _, startErr := runner.Start(ctx, inputFor("second", "Concurrent")); !errors.Is(startErr, session.ErrTurnInProgress) {
+		t.Fatalf("parallel turn = %v", startErr)
+	}
+	if _, startErr := runner.Start(ctx, inputFor("first", "Changed")); !errors.Is(startErr, session.ErrTurnConflict) {
+		t.Fatalf("changed input = %v", startErr)
+	}
+	disconnected, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, awaitErr := first.Await(disconnected); !errors.Is(awaitErr, context.Canceled) {
+		t.Fatalf("disconnected wait = %v", awaitErr)
+	}
+	second, err := runner.Start(ctx, intent)
+	if err != nil || first.RuntimeHandle().ID() != second.RuntimeHandle().ID() {
+		t.Fatalf("reconnect = %v, %v", second, err)
+	}
+	release <- struct{}{}
+	if _, awaitErr := second.Await(ctx); !errors.Is(awaitErr, errLostCompletion) {
+		t.Fatalf("first completion = %v", awaitErr)
+	}
+	third, err := runner.Recover(ctx, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := third.Await(ctx)
+	if err != nil || !result.Valid() || invocations.Load() != 1 {
+		t.Fatalf("repeated completion = %v, %v, calls=%d", result, err, invocations.Load())
+	}
+	if _, startErr := runner.Start(ctx, intent); startErr != nil {
+		t.Fatal(startErr)
+	}
+	messages, err := store.Read(ctx, intent.Conversation)
+	if err != nil || len(messages) != 2 || messages[0].Text() != "Original" || messages[1].Text() != "Original" {
+		t.Fatalf("committed messages = %v, %v", messages, err)
+	}
+}
+
+func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
+	if _, err := managed.NewRunner(managed.RunnerConfig{}); err == nil {
+		t.Fatal("accepted an unbound runner")
+	}
+	var invocations atomic.Int32
+	ctx := t.Context()
+	logs := &retiredLog{MemoryStore: run.NewMemoryStore()}
+	runner, runtime, err := newRunner(ctx, new(inmemory.Store), logs, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		invocations.Add(1)
+		return finalResponse("done"), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	intent := inputFor("finished", "Once")
+	handle, err := runner.Start(ctx, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, waitErr := handle.Await(ctx); waitErr != nil {
+		t.Fatal(waitErr)
+	}
+	if releaseErr := runtime.ReleaseTree(ctx, handle.RuntimeHandle().ID()); releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	logs.retired.Store(true)
+	if _, startErr := runner.Start(ctx, intent); !errors.Is(startErr, run.ErrTreeNotFound) || invocations.Load() != 1 {
+		t.Fatalf("retired run started again: %v, calls=%d", startErr, invocations.Load())
+	}
+}
+
+type retiredLog struct {
+	*run.MemoryStore
+	retired atomic.Bool
+}
+
+func (r *retiredLog) Load(ctx context.Context, id run.ProcessID) (run.Log, bool, error) {
+	if r.retired.Load() {
+		return run.Log{}, false, nil
+	}
+	return r.MemoryStore.Load(ctx, id)
+}
+
+var errLostCompletion = errors.New("completion acknowledgment lost")
+
+type lostCompletion struct {
+	*inmemory.Store
+	called bool
+}
+
+func (l *lostCompletion) CompleteTurn(ctx context.Context, completion session.TurnCompletion) error {
+	if err := l.Store.CompleteTurn(ctx, completion); err != nil {
+		return err
+	}
+	if !l.called {
+		l.called = true
+		return errLostCompletion
+	}
+	return nil
+}
+
+func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, model chat.Model) (*managed.Runner, *run.Runtime, error) {
+	runtime, err := run.New(ctx, run.Config{Build: "session-fixture", Store: logs})
+	if err != nil {
+		return nil, nil, err
+	}
+	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)})
+	if err != nil {
+		_ = runtime.Close(ctx)
+		return nil, nil, err
+	}
+	runner, err := managed.NewRunner(managed.RunnerConfig{Turns: store, Runtime: runtime, Program: program, StartScope: "session-fixture"})
+	return runner, runtime, err
+}
+
+func inputFor(id session.TurnID, text string) managed.Input {
+	return managed.Input{Conversation: "conversation", Turn: id, User: chat.NewUserMessage(chat.NewTextPart(text))}
+}
+
+func finalResponse(text string) *chat.Response {
+	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}}
+}

@@ -73,15 +73,20 @@ func (t ToolCall) Outcome() interaction.ToolOutcome {
 }
 
 type callProjection struct {
-	models map[run.EffectID]ModelCall
-	tools  map[run.EffectID]ToolCall
+	models           map[run.EffectID]ModelCall
+	tools            map[run.EffectID]ToolCall
+	auxiliaryIntents map[run.EffectID]run.Effect
+	usage            map[string]UsageEntry
 	// undeclared is the first dispatcher Effect whose Program the Coverage does
 	// not name, or zero when every one is declared.
 	undeclared run.EffectID
 }
 
 func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
-	projection := callProjection{models: make(map[run.EffectID]ModelCall), tools: make(map[run.EffectID]ToolCall)}
+	projection := callProjection{
+		models: make(map[run.EffectID]ModelCall), tools: make(map[run.EffectID]ToolCall),
+		auxiliaryIntents: make(map[run.EffectID]run.Effect), usage: make(map[string]UsageEntry),
+	}
 	if coverage == nil {
 		return projection, nil
 	}
@@ -113,7 +118,7 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 }
 
 // intended records a dispatcher Effect under the protocol of the Program that
-// declared it. An Interaction Program's context preparation stays opaque.
+// declared it.
 func (c *callProjection) intended(intent run.EffectIntent, protocol protocol) error {
 	switch protocol {
 	case protocolUndeclared:
@@ -139,16 +144,31 @@ func (c *callProjection) intended(intent run.EffectIntent, protocol protocol) er
 	if isTool {
 		c.tools[intent.ID] = ToolCall{EffectID: intent.ID, ContinuationOf: call.ContinuationOf, Call: call.Call}
 	}
+	c.auxiliaryIntents[intent.ID] = intent.Effect
 	return nil
 }
 
 func (c *callProjection) settle(record run.EffectSettled) error {
+	if effect, found := c.auxiliaryIntents[record.ID]; found {
+		receipts, err := interaction.AuxiliaryReceipts(effect, record)
+		if err != nil {
+			return fmt.Errorf("%w: auxiliary settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
+		}
+		for _, receipt := range receipts {
+			if err := c.addUsage(UsageEntry{EffectID: record.ID, Receipt: receipt}); err != nil {
+				return err
+			}
+		}
+	}
 	if call, ok := c.models[record.ID]; ok {
 		settlement, err := interaction.ModelSettlementFromRecord(record)
 		if err != nil {
 			return fmt.Errorf("%w: model settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
 		}
 		call.Settlement = &settlement
+		if err := c.recordGeneration(record.ID, settlement); err != nil {
+			return err
+		}
 		c.models[record.ID] = call
 	}
 	if call, ok := c.tools[record.ID]; ok {

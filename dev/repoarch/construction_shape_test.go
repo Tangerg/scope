@@ -16,7 +16,7 @@ func TestConfigurableStoresShareOneConstructionShape(t *testing.T) {
 	t.Parallel()
 
 	for _, family := range []string{
-		"vectorstores", "historystores", "core/vectorstore/inmemory",
+		"vectorstores", "sessionstores", "core/vectorstore/inmemory",
 	} {
 		t.Run(family, func(t *testing.T) {
 			t.Parallel()

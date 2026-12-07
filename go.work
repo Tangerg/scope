@@ -14,12 +14,12 @@ use (
 	./eval
 	./eval/trajectory
 	./examples
-	./historystores/cassandra
-	./historystores/azurecosmos
-	./historystores/mongodb
-	./historystores/neo4j
-	./historystores/postgres
-	./historystores/redis
+	./sessionstores/cassandra
+	./sessionstores/azurecosmos
+	./sessionstores/mongodb
+	./sessionstores/neo4j
+	./sessionstores/postgres
+	./sessionstores/redis
 	./httpguard
 	./jsonschema
 	./mcp
@@ -58,6 +58,7 @@ use (
 	./models/revai
 	./models/stability
 	./models/together
+	./models/typesafe
 	./models/voyage
 	./models/xai
 	./models/xiaomi
@@ -66,10 +67,13 @@ use (
 	./otel/agent
 	./otel/eval
 	./otel/rag
+	./otel/session
 	./rag
 	./retrievers/bedrockkb
 	./retrievers/vectara
 	./safeguard
+	./session
+	./session/managed
 	./skills
 	./tokenizers/tiktoken
 	./tools

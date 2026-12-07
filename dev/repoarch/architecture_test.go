@@ -46,7 +46,7 @@ func (r repositoryModule) inIntegrationFamily() bool {
 // inProviderFamily owns the provider and dev family list shared by the capability
 // and usage-example classifications.
 func (r repositoryModule) inProviderFamily() bool {
-	for _, family := range []string{"models/", "vectorstores/", "retrievers/", "historystores/", "tokenizers/", "tools/web/", "dev/"} {
+	for _, family := range []string{"models/", "vectorstores/", "retrievers/", "sessionstores/", "tokenizers/", "tools/web/", "dev/"} {
 		if strings.HasPrefix(r.dir, family) {
 			return true
 		}
@@ -341,7 +341,7 @@ func TestNewModulesDefaultToCapabilityClassification(t *testing.T) {
 		{dir: "models/newprovider"},
 		{dir: "vectorstores/newprovider"},
 		{dir: "retrievers/newprovider"},
-		{dir: "historystores/newprovider"},
+		{dir: "sessionstores/newprovider"},
 		{dir: "tokenizers/newprovider"},
 		{dir: "examples"},
 		{dir: "dev/newcheck"},
@@ -375,7 +375,7 @@ func TestUsageExamplePolicyCoversConsumedModules(t *testing.T) {
 		{dir: "models/catalog"},
 		{dir: "models/openai"},
 		{dir: "vectorstores/qdrant"},
-		{dir: "historystores/redis"},
+		{dir: "sessionstores/redis"},
 		{dir: "tokenizers/tiktoken"},
 		{dir: "dev/repoarch"},
 	} {
@@ -446,7 +446,7 @@ func TestRAGRootDoesNotImportAdapters(t *testing.T) {
 func TestProviderFamiliesUseLeafModules(t *testing.T) {
 	t.Parallel()
 	root := repositoryRoot(t)
-	for _, family := range []string{"historystores", "models", "retrievers", "tokenizers", "vectorstores"} {
+	for _, family := range []string{"sessionstores", "models", "retrievers", "tokenizers", "vectorstores"} {
 		assertImmediateProviderModules(t, root, family, map[string]struct{}{"internal": {}, "protocol": {}}, true)
 	}
 	assertImmediateProviderModules(t, root, "etl", map[string]struct{}{
@@ -614,9 +614,9 @@ func moduleLayer(dir string) int {
 	switch dir {
 	case "core", "skills":
 		return 1
-	case "agent", "etl", "eval", "otel", "rag", "tools", "safeguard", "models/catalog":
+	case "agent", "etl", "eval", "otel", "rag", "tools", "safeguard", "session", "models/catalog":
 		return 2
-	case "a2a", "mcp", "otel/agent", "agent/run/postgres":
+	case "a2a", "mcp", "otel/agent", "otel/session", "agent/run/postgres", "session/managed":
 		return 3
 	case "a2a/managed", "mcp/managed", "otel/eval", "otel/rag":
 		return 4
@@ -631,7 +631,7 @@ func moduleLayer(dir string) int {
 	for _, prefix := range []string{
 		"eval/",
 		"etl/",
-		"historystores/",
+		"sessionstores/",
 		"models/",
 		"retrievers/",
 		"tokenizers/",
@@ -673,6 +673,12 @@ func allowedRepositoryDependency(source, target repositoryModule) bool {
 	if source.dir == "agent/run/postgres" {
 		return target.dir == "agent"
 	}
+	if source.dir == "session/managed" {
+		return target.dir == "session" || target.dir == "agent"
+	}
+	if strings.HasPrefix(source.dir, "sessionstores/") {
+		return target.dir == "session"
+	}
 	if source.dir == "tools/skills" {
 		return target.dir == "skills"
 	}
@@ -707,6 +713,9 @@ func allowedRepositoryDependency(source, target repositoryModule) bool {
 	}
 	if source.dir == "otel/rag" {
 		return target.dir == "otel" || target.dir == "rag"
+	}
+	if source.dir == "otel/session" {
+		return target.dir == "otel" || target.dir == "session"
 	}
 	return false
 }
@@ -787,7 +796,7 @@ func discoverVectorProviders(t *testing.T, root string) []providerPackage {
 
 func discoverHistoryStoreProviders(t *testing.T, root string) []providerPackage {
 	t.Helper()
-	familyDir := filepath.Join(root, "historystores")
+	familyDir := filepath.Join(root, "sessionstores")
 	entries, err := os.ReadDir(familyDir)
 	if err != nil {
 		t.Fatal(err)
@@ -799,7 +808,7 @@ func discoverHistoryStoreProviders(t *testing.T, root string) []providerPackage 
 		}
 		dir := filepath.Join(familyDir, entry.Name())
 		if hasProductionGoFiles(t, dir) {
-			providers = append(providers, newProvider("historystores", entry.Name(), dir))
+			providers = append(providers, newProvider("sessionstores", entry.Name(), dir))
 		}
 	}
 	slices.SortFunc(providers, func(a, b providerPackage) int { return strings.Compare(a.relative, b.relative) })
@@ -868,7 +877,7 @@ func assertVectorConformance(t *testing.T, provider providerPackage) {
 
 func assertHistoryConformance(t *testing.T, provider providerPackage) {
 	t.Helper()
-	assertConformanceCall(t, provider, "core/history/storetest")
+	assertConformanceCall(t, provider, "session/storetest")
 }
 
 func assertConformanceCall(t *testing.T, provider providerPackage, suite string) {

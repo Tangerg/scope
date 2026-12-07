@@ -49,6 +49,7 @@ Scope is reusable Go infrastructure for models, agents, retrieval-augmented gene
 | `jsonschema`, `httpguard` | Foundation mechanisms below Core with no AI vocabulary: JSON Schema derivation and validation, and the origin, egress, response-limit, and failure-evidence policy around a borrowed HTTP client. Frameworks outside Scope depend on them without inheriting Core |
 | `core` | Provider-neutral protocols, minimal service provider interfaces, direct clients, shared values, and reference implementations |
 | `agent`, `rag`, `etl`, `eval`, `tools`, `skills`, `safeguard` | Reusable capability modules built on lower contracts |
+| `session` | Cross-turn conversation context and storage contracts |
 | `models/catalog` | Reference model metadata and pricing over Core usage facts; no provider clients |
 | `a2a`, `mcp`, `otel` | Protocol and observability integrations that adapt contracts from the outside |
 | Provider modules | Leaf adapters with provider-specific dependencies |
@@ -66,7 +67,7 @@ The Host declares its build once in `run.Config.Build`. Its runtime compiler com
 
 Within `rag`, the root owns retrieval domain values, stage contracts, and deterministic composition. Adapters for chat, vector stores, rerank models, and tools live in their respective subpackages and compose through those contracts. All packages remain in the same RAG module.
 
-`models/<provider>`, `vectorstores/<provider>`, `historystores/<provider>`, and `tools/web/<provider>` are separate modules because their software development kits (SDKs), HTTP stacks, and lifecycles differ; a host that uses only the filesystem or shell tools never inherits a search provider's dependencies. Adapters that address a REST API without a provider SDK construct their client and decode responses through `httpguard/restapi`, so origin binding, body limits, and strict JSON decoding have one implementation.
+`models/<provider>`, `vectorstores/<provider>`, `sessionstores/<provider>`, and `tools/web/<provider>` are separate modules because their software development kits (SDKs), HTTP stacks, and lifecycles differ; a host that uses only the filesystem or shell tools never inherits a search provider's dependencies. Adapters that address a REST API without a provider SDK construct their client and decode responses through `httpguard/restapi`, so origin binding, body limits, and strict JSON decoding have one implementation.
 
 The project identity is `Scope`, and Go module paths start with `github.com/Tangerg/scope`. External provider and protocol names appear only where integration facts require them; they do not become naming anchors for Scope concepts.
 

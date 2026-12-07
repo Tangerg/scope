@@ -8,11 +8,9 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"time"
 
-	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/eval"
@@ -174,25 +172,14 @@ func (t Trajectory) CheckCoverage() error {
 }
 
 func (t Trajectory) TotalTokens() (int64, error) {
-	if err := t.CheckCoverage(); err != nil {
+	usage, err := t.UsageReport()
+	if err != nil {
 		return 0, err
 	}
-	var total int64
-	for _, call := range t.calls.models {
-		settlement := call.Settlement
-		if settlement.Outcome == interaction.ModelOutcomeNotExecuted {
-			continue
-		}
-		if settlement.Response == nil || settlement.Response.Metadata == nil || settlement.Response.Metadata.Usage == nil {
-			return 0, fmt.Errorf("%w: model token accounting is absent", ErrIncompleteRecording)
-		}
-		value := settlement.Response.Metadata.Usage.TotalTokens()
-		if value > math.MaxInt64-total {
-			return 0, fmt.Errorf("%w: total model tokens overflow int64", ErrInvalidTrajectory)
-		}
-		total += value
+	if usage.Missing != 0 {
+		return 0, fmt.Errorf("%w: model token accounting is absent", ErrIncompleteRecording)
 	}
-	return total, nil
+	return usage.KnownTokens, nil
 }
 
 // BehaviorDigest excludes provider identifiers, timestamps, writer epochs,

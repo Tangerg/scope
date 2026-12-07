@@ -35,10 +35,11 @@ func (m MessagesConfig) protocol() anthropicprotocol.MessagesConfig {
 
 func NewMessages(ctx context.Context, config MessagesConfig) (*anthropicprotocol.Messages, error) {
 	return anthropicprotocol.NewMessages(ctx, config.protocol(), anthropicprotocol.Dialect{
-		Provider:         Provider,
-		Revision:         anthropicprotocol.MessagesRevision20261021,
-		APIKeyScheme:     anthropicprotocol.APIKeySchemeBearer,
-		NativeJSONSchema: true},
+		Provider:            Provider,
+		Revision:            anthropicprotocol.MessagesRevision20261021,
+		APIKeyScheme:        anthropicprotocol.APIKeySchemeBearer,
+		NativeJSONSchema:    true,
+		NativeToolDiscovery: true},
 	)
 }
 

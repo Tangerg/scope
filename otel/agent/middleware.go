@@ -28,19 +28,22 @@ type Middleware struct {
 	tracer             trace.Tracer
 	durabilityDuration metric.Float64Histogram
 	durabilityBytes    metric.Int64Histogram
+	searchDuration     metric.Float64Histogram
 }
 
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	meter := instrument.MeterProvider(config.MeterProvider).Meter(instrumentationName)
 	duration, durationErr := meter.Float64Histogram(durabilityDurationMetricName, metric.WithUnit(durationUnit))
 	bytes, bytesErr := meter.Int64Histogram(durabilityBatchBytesMetricName, metric.WithUnit(byteUnit))
-	if err := errors.Join(durationErr, bytesErr); err != nil {
+	search, searchErr := meter.Float64Histogram("scope.discovery.search.duration", metric.WithUnit(durationUnit))
+	if err := errors.Join(durationErr, bytesErr, searchErr); err != nil {
 		return Middleware{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	return Middleware{
 		tracer:             instrument.TracerProvider(config.TracerProvider).Tracer(instrumentationName),
 		durabilityDuration: duration,
 		durabilityBytes:    bytes,
+		searchDuration:     search,
 	}, nil
 }
 

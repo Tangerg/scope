@@ -236,8 +236,12 @@ func startInteraction(t *testing.T, model chat.Model, tools []tool.Tool, store r
 	runtime := newRuntime(t, store)
 	config := interaction.Config{Name: "test.interaction", Description: "Exercise logged model and tool calls.", Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2)}
 	if len(tools) > 0 {
+		entries := make([]interaction.ToolEntry, len(tools))
+		for index, executable := range tools {
+			entries[index] = interaction.ToolEntry{Tool: executable}
+		}
 		var err error
-		config.Tools, err = interaction.NewToolSet(interaction.ToolSetConfig{Tools: tools})
+		config.Tools, err = interaction.NewToolSet(interaction.ToolSetConfig{Entries: entries})
 		if err != nil {
 			t.Fatal(err)
 		}
