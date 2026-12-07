@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/a2a v0.67.0 h1:LcggMSuBjxVq8ED0BihYyJH1Mi7/3KCCyDyddpO/A3Q=
-github.com/Tangerg/scope/a2a v0.67.0/go.mod h1:HWLKNfRsddh5EGeRlE+xQLUejlXqCAZZ1H8re5jt2ZY=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207125923-ae9c37084407 h1:e4mMNjdgwj2Btg98J2PFjH61tJTZof0gXlzjys+NJRc=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207125923-ae9c37084407/go.mod h1:ehsJNzh53c54nldRymRd2g9QWvT8YDbItTXcFjEQ1Lg=
-github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a h1:GLwmE++iDa2C/vZxOUQUPKjYo9YRNS15vkvc6DlTrJk=
-github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
+github.com/Tangerg/scope/a2a v0.67.1-0.20261207172312-9f67f2489151 h1:qI3G0QJmDAmR0LLasmy/7B86v2W3MvDvnPxy+liSOgs=
+github.com/Tangerg/scope/a2a v0.67.1-0.20261207172312-9f67f2489151/go.mod h1:HWLKNfRsddh5EGeRlE+xQLUejlXqCAZZ1H8re5jt2ZY=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43 h1:Yx7KDMW9YF2vqpF1XoS1JccA+Fa2oxvBRwtseOcQLVM=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43/go.mod h1:YPKvJ4CwcJ/c5Z5aKO0rQ62mR0so5zeI9f4OdF4nDRE=
+github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811 h1:/4tOEgRXfRYMkqb/0Kgnfh0sz1oRP22JgN+Y11jXT+M=
+github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
 github.com/Tangerg/scope/httpguard v0.67.0 h1:IcmU703DiGIe6uiJvgUeu4LLdRghvgPQMWQX+rZZ6MM=
 github.com/Tangerg/scope/httpguard v0.67.0/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
 github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c h1:0XWpeOYUOAto5iyFSuhHRzxLWHyXhKOh/biTiHCNUhI=

@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/agent/run/postgres
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/agent v0.67.1-0.20261207125923-ae9c37084407
+	github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43
 	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c
 	github.com/jackc/pgx/v5 v5.13.0
 )

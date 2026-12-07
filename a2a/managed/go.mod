@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/a2a/managed
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/a2a v0.67.0
-	github.com/Tangerg/scope/agent v0.67.1-0.20261207125923-ae9c37084407
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
+	github.com/Tangerg/scope/a2a v0.67.1-0.20261207172312-9f67f2489151
+	github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43
+	github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811
 	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c
 	github.com/a2aproject/a2a-go/v2 v2.9.0
 )
