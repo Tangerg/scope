@@ -12,6 +12,10 @@ import (
 )
 
 func BenchmarkInputOnlyStream(b *testing.B) {
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("screen this input")))
+	if err != nil {
+		b.Fatal(err)
+	}
 	for _, chunks := range []int{1024, 2048, 4096} {
 		text := strings.Repeat("x", 32)
 		source := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
@@ -41,7 +45,7 @@ func BenchmarkInputOnlyStream(b *testing.B) {
 				b.SetBytes(int64(chunks * 32))
 				for i := 0; i < b.N; i++ {
 					received := 0
-					for delta, err := range item.stream.Stream(b.Context(), nil) {
+					for delta, err := range item.stream.Stream(b.Context(), request) {
 						if err != nil {
 							b.Fatal(err)
 						}

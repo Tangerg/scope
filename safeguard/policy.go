@@ -56,6 +56,8 @@ type Match struct {
 }
 
 // Matcher screens a text projection, possibly through a remote policy service.
+// Middleware treats a completed custom input check as possible provider work
+// when classifying later failures. SubstringMatcher checks locally.
 type Matcher interface {
 	// Match evaluates one provider-neutral text projection. Found=false means the
 	// text passed; a returned error means no policy decision was reached. Remote

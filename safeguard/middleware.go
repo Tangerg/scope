@@ -35,14 +35,6 @@ func NewMiddleware(config MiddlewareConfig) (*Middleware, error) {
 	return &Middleware{config: config}, nil
 }
 
-func (m *Middleware) screen(ctx context.Context, direction Direction, text string) error {
-	if !m.config.Scope.inspects(direction) || text == "" {
-		return nil
-	}
-	match, err := m.config.Matcher.Match(ctx, text)
-	return m.decision(ctx, direction, match, err)
-}
-
 func (m *Middleware) decision(ctx context.Context, direction Direction, match Match, err error) error {
 	if err != nil {
 		return fmt.Errorf("safeguard: match %s content: %w", direction, err)
@@ -57,42 +49,78 @@ func (m *Middleware) decision(ctx context.Context, direction Direction, match Ma
 	return &UnsafeError{Block: block}
 }
 
-func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) error {
-	if request == nil || !m.config.Scope.inspects(DirectionInput) {
-		return nil
+func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (bool, error) {
+	if !m.config.Scope.inspects(DirectionInput) {
+		return false, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return false, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	if err := request.Validate(); err != nil {
+		return false, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	// Only the built-in substring check guarantees that a successful match
+	// stayed local. An arbitrary Matcher may have called a policy service.
+	_, local := m.config.Matcher.(*SubstringMatcher)
+	external := false
 	for index := range request.Messages {
 		message := &request.Messages[index]
 		if message.Role != chat.RoleSystem && message.Role != chat.RoleUser {
 			continue
 		}
-		if err := m.screen(ctx, DirectionInput, message.Text()); err != nil {
-			return err
+		text := message.Text()
+		if text == "" {
+			continue
 		}
+		match, matchErr := m.config.Matcher.Match(ctx, text)
+		if err := m.decision(ctx, DirectionInput, match, matchErr); err != nil {
+			kind := invocation.ClassifyFailure(matchErr)
+			switch {
+			case local:
+				kind = invocation.FailureNotExecuted
+			case matchErr == nil:
+				kind = invocation.FailureFailed
+			}
+			return false, afterInputScreening(external, &invocation.Failure{Kind: kind, Cause: err})
+		}
+		external = !local
 	}
-	return nil
+	return external, nil
+}
+
+func afterInputScreening(external bool, err error) error {
+	if external && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
+		return &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+	}
+	return err
 }
 
 func (m *Middleware) screenOutput(ctx context.Context, response *chat.Response) error {
 	if response == nil || !m.config.Scope.inspects(DirectionOutput) {
 		return nil
 	}
-	return m.screen(ctx, DirectionOutput, response.Output.Text())
+	text := response.Output.Text()
+	if text == "" {
+		return nil
+	}
+	match, err := m.config.Matcher.Match(ctx, text)
+	return m.decision(ctx, DirectionOutput, match, err)
 }
 
 // Call is a [chat.CallMiddleware]. Input is screened before the model runs;
 // output is screened before a response becomes visible to the caller.
 func (m *Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
-		if err := m.screenInput(ctx, request); err != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		external, err := m.screenInput(ctx, request)
+		if err != nil {
+			return nil, err
 		}
 
 		response, err := next.Call(ctx, request)
 		if screeningErr := m.screenOutput(ctx, response); screeningErr != nil {
 			return nil, m.outputFailure(err, screeningErr)
 		}
-		return response, err
+		return response, afterInputScreening(external, err)
 	})
 }
 
@@ -111,16 +139,19 @@ func (m *Middleware) outputFailure(cause, screeningErr error) error {
 func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 	return chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {
-			if err := m.screenInput(ctx, request); err != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
+			external, err := m.screenInput(ctx, request)
+			if err != nil {
+				yield(nil, err)
 				return
 			}
-
-			stream := safeguardStream{ctx: ctx, middleware: m, yield: yield}
+			deliver := func(delta *chat.ResponseDelta, err error) bool {
+				return yield(delta, afterInputScreening(external, err))
+			}
+			stream := safeguardStream{ctx: ctx, middleware: m, yield: deliver}
 			if matcher, ok := m.config.Matcher.(StreamMatcher); ok && m.config.Scope.inspects(DirectionOutput) {
 				stream.scan = matcher.NewScan()
 				if lo.IsNil(stream.scan) {
-					yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: matcher returned a nil scan", ErrInvalidMiddlewareConfig)})
+					deliver(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: matcher returned a nil scan", ErrInvalidMiddlewareConfig)})
 					return
 				}
 			}
@@ -130,7 +161,7 @@ func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 				return
 			}
 			if !m.config.Scope.inspects(DirectionOutput) {
-				sequence(yield)
+				sequence(deliver)
 				return
 			}
 			sequence(stream.consume)

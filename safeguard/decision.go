@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -43,11 +44,11 @@ func NewDecisionMatcher(config DecisionMatcherConfig) (*DecisionMatcher, error) 
 
 func (d *DecisionMatcher) Match(ctx context.Context, text string) (Match, error) {
 	if err := ctx.Err(); err != nil {
-		return Match{}, err
+		return Match{}, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	input, err := jsonv2.Marshal(text)
 	if err != nil {
-		return Match{}, err
+		return Match{}, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	request := &decision.Request{Input: input, Questions: []decision.Question{d.question}}
 	response, err := d.model.Call(ctx, request)
@@ -56,11 +57,11 @@ func (d *DecisionMatcher) Match(ctx context.Context, text string) (Match, error)
 		return Match{}, err
 	}
 	if err := response.ValidateFor(request); err != nil {
-		return Match{}, err
+		return Match{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
 	answer := response.Answers[0]
 	if answer.Refusal != nil {
-		return Match{}, fmt.Errorf("safeguard: model refused the screening question")
+		return Match{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("safeguard: model refused the screening question")}
 	}
 	return Match{Found: *answer.Predicate >= d.threshold}, nil
 }
