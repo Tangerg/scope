@@ -205,10 +205,8 @@ github.com/Tangerg/scope/agent v0.64.1-0.20261201134958-a0e96a827809/go.mod h1:8
 github.com/Tangerg/scope/agent v0.66.1-0.20261204061501-cb103a9d4759/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
 github.com/Tangerg/scope/agent v0.66.1-0.20261204080513-ec14612b65e0/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
 github.com/Tangerg/scope/agent v0.66.1-0.20261204092727-bda368453706/go.mod h1:C3gYA2yQSth7TOwrhE+6lgI+wgqU9SRBpVrOzOmutv0=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207153652-adda9e4c65b8/go.mod h1:Get5UK9pn6IaqBpshbae8zMLYkRrlpmHbKaimkK0dPI=
+github.com/Tangerg/scope/core v0.67.1-0.20261207155928-2279c41fb91e/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
 github.com/Tangerg/scope/httpguard v0.0.0-20261203154604-003fc1227a3f/go.mod h1:ayHwUWXPDfd3IoIsgct84ltceCnKe0Licp7/QTd4Uo8=
-github.com/Tangerg/scope/models/protocol/openai v0.67.1-0.20261207153652-adda9e4c65b8/go.mod h1:iaLGzJfGEKfuVtinIUXubmBSHyGhy2o/UKhNnPtX/e0=
-github.com/Tangerg/scope/rag v0.67.1-0.20261207152632-47c82f612fe2/go.mod h1:R7ubgs6jQQASG5TsqEPDLRKjveNP1O2Mwj+rT71tyS8=
 github.com/Tangerg/scope/tools/web/brave v0.0.0-20261203154604-003fc1227a3f/go.mod h1:e5TCui4GliCpKZGwMwkezwWkZ1xcsWbgmnpkVoDp80Q=
 github.com/Tangerg/scope/tools/web/exa v0.0.0-20261203154604-003fc1227a3f/go.mod h1:XPgFSAc2iDYFirW20zCs2lIZuCv0F+Y+z309ht/zjRs=
 github.com/Tangerg/scope/tools/web/firecrawl v0.0.0-20261203154604-003fc1227a3f/go.mod h1:fPkxgd0NL8jnZgXj0nPRpwJDpqfatfkBn8M6VSYG3Xk=

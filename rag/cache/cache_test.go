@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/cache"
 )
@@ -169,6 +170,72 @@ func TestCacheRejectsInvalidEmbeddingEvidenceAndSkipsExpiredEntries(t *testing.T
 	entry.Scope = ""
 	if err := index.Put(t.Context(), entry); err == nil {
 		t.Fatal("unscoped cache entry admitted")
+	}
+}
+
+func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
+	cause := errors.New("provider rejected its own request")
+	rejected := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
+	failed := &invocation.Failure{Kind: invocation.FailureFailed, Cause: cause}
+	for _, sample := range []struct {
+		name        string
+		admit       bool
+		vector      []float64
+		embedErr    error
+		generateErr error
+		want        invocation.FailureKind
+		wantCalls   int
+	}{
+		{"embedding rejected before dispatch", true, nil, rejected, nil, invocation.FailureNotExecuted, 0},
+		{"embedding failed after dispatch", true, nil, failed, nil, invocation.FailureFailed, 0},
+		{"embedding outcome unknown", true, nil, cause, nil, invocation.FailureUnknown, 0},
+		{"index rejects a zero direction", true, []float64{0, 0}, nil, nil, invocation.FailureFailed, 0},
+		{"generation rejected after embedding", true, []float64{1, 0}, nil, rejected, invocation.FailureFailed, 1},
+		{"generation rejected on bypass", false, nil, nil, rejected, invocation.FailureNotExecuted, 1},
+		{"empty generation on miss", true, []float64{1, 0}, nil, nil, invocation.FailureFailed, 1},
+		{"empty generation on bypass", false, nil, nil, nil, invocation.FailureFailed, 1},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			index, err := cache.NewMemory(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encodings, generations := 0, 0
+			model, err := cache.New(cache.Config{
+				Model: chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+					generations++
+					return nil, sample.generateErr
+				}),
+				Embedding: embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
+					encodings++
+					if sample.embedErr != nil {
+						return nil, sample.embedErr
+					}
+					return embedding.NewResponse([]*embedding.Output{{Embedding: sample.vector}}, nil)
+				})},
+				Index: index, EmbeddingSpace: "test", SharingScope: "test", Binding: "chat",
+				PolicyRevision: "one", EvidenceRevision: "one", MinimumSimilarity: .9, TTL: time.Minute,
+				Admit: func(*chat.Request) bool { return sample.admit },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
+			response, err := model.Call(t.Context(), req)
+			wantEncodings := 0
+			if sample.admit {
+				wantEncodings = 1
+			}
+			if response != nil || invocation.ClassifyFailure(err) != sample.want || encodings != wantEncodings || generations != sample.wantCalls {
+				t.Fatalf("embedding calls=%d, generation calls=%d, response=%v, failure=%q (%v)", encodings, generations, response, invocation.ClassifyFailure(err), err)
+			}
+			if (sample.embedErr != nil || sample.generateErr != nil) && !errors.Is(err, cause) {
+				t.Fatalf("provider error lost: %v", err)
+			}
+			if generations == 1 && sample.generateErr == nil && !errors.Is(err, chat.ErrInvalidResponse) {
+				t.Fatalf("invalid generation returned %v", err)
+			}
+		})
 	}
 }
 

@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -62,10 +61,7 @@ func NewEnricher(config EnricherConfig) (*Enricher, error) {
 	model := config.Model
 	client, err := chatclient.New(chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		response, err := model.Call(ctx, request)
-		if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-			err = errors.Join(err, metering.Record(ctx, metering.Chat(metering.Summary, "", response)))
-		}
-		return response, err
+		return response, metering.RecordCall(ctx, metering.Chat(metering.Summary, "", response), err)
 	}))
 	if err != nil {
 		return nil, err

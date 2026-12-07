@@ -4,7 +4,6 @@ package decision
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -12,7 +11,6 @@ import (
 
 	coredecision "github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/rag"
 )
@@ -103,9 +101,7 @@ func relevance(ctx context.Context, model coredecision.Model, options coredecisi
 		return nil, validationErr
 	}
 	response, err := model.Call(ctx, request)
-	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-		err = errors.Join(err, metering.Record(ctx, metering.DecisionCall("", response)))
-	}
+	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)
 	if err != nil {
 		return nil, err
 	}

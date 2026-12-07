@@ -10,7 +10,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -48,9 +47,7 @@ func (c *ChatSummarizer) Summarize(ctx context.Context, messages []chat.Message)
 		chat.NewUserMessage(chat.NewTextPart(string(transcript))),
 	}}
 	response, err := c.config.Model.Call(ctx, request)
-	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-		err = errors.Join(err, metering.Record(ctx, metering.Chat(metering.Summary, "", response)))
-	}
+	err = metering.RecordCall(ctx, metering.Chat(metering.Summary, "", response), err)
 	if err != nil {
 		return "", err
 	}

@@ -134,7 +134,7 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	}
 	query, admitted := pureQuery(request)
 	if !admitted || !m.admit(request.Clone()) {
-		return m.model.Call(ctx, request)
+		return m.generate(ctx, request)
 	}
 	scope, err := m.scope.key(request)
 	if err != nil {
@@ -142,16 +142,16 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	}
 	coordinates, err := m.encoder.EmbedText(ctx, query)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return nil, err
 	}
 	entry, similarity, found, err := m.index.Nearest(ctx, scope, coordinates, time.Now())
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
 	if found {
 		response, responseErr := entry.response()
 		if entry.Scope != scope || math.IsNaN(similarity) || similarity < -1 || similarity > 1 || responseErr != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("rag/cache: index returned invalid evidence")}
+			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.Join(errors.New("rag/cache: index returned invalid evidence"), responseErr)}
 		}
 		if time.Now().Before(entry.ExpiresAt) && similarity >= m.minimumSimilarity {
 			if checkErr := response.Metadata.Extra.Set(HitKey, similarity); checkErr != nil {
@@ -160,9 +160,16 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 			return response, ctx.Err()
 		}
 	}
-	response, err := m.model.Call(ctx, request)
-	if err != nil || response.Validate() != nil || response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
+	response, err := m.generate(ctx, request)
+	if err != nil {
+		// The embedding already ran, even if the generator declined dispatch.
+		if invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
+			err = &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+		}
 		return response, err
+	}
+	if response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
+		return response, nil
 	}
 	parts := response.Output.Message.Parts
 	entry = Entry{Scope: scope, Vector: coordinates, Text: make([]string, len(parts)), ExpiresAt: time.Now().Add(m.ttl)}
@@ -174,6 +181,17 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	}
 	if err := m.index.Put(ctx, entry); err != nil {
 		return response, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+	}
+	return response, nil
+}
+
+func (m *Model) generate(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+	response, err := m.model.Call(ctx, request)
+	if err != nil {
+		return response, err
+	}
+	if err := response.Validate(); err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
 	return response, nil
 }
