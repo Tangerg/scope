@@ -1,6 +1,6 @@
 // Command expert serves an offline research corpus over MCP stdio using only
 // the native MCP SDK. It imports no Scope packages. The mcpagent tests build
-// this separate executable and pin its content digest before connecting.
+// this separate executable and connect to it over pipes.
 // All protocol traffic uses stdout; synchronization diagnostics use stderr.
 //
 // The search query "wait" blocks until protocol cancellation. "disconnect"

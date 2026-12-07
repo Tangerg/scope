@@ -50,6 +50,12 @@ func TestMCPProcessBoundary(t *testing.T) {
 		program := peerProgram(t, ctx, runtime.Compiler(), peer, true, expertWaitQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
+		// The peer can read a frame before the client's Write returns. A round
+		// trip on the same stream places cancellation after that write; the
+		// transport may legitimately close a connection interrupted mid-frame.
+		if status := peer.status(t, ctx); status.Calls != 1 || status.Canceled != 0 {
+			t.Fatalf("expected one in-flight search: %+v", status)
+		}
 		if err := root.Cancel(ctx, agentrun.Cancellation{Target: root.ID(), Reason: "stop the external search"}); err != nil {
 			t.Fatal(err)
 		}
