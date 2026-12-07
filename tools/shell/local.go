@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -80,8 +79,8 @@ func (l *LocalExecutor) Run(ctx context.Context, in Input) (Output, error) {
 		defer cancel()
 	}
 
-	stdout := newBoundedBuffer(l.maxBytesPerStream)
-	stderr := newBoundedBuffer(l.maxBytesPerStream)
+	stdout := &boundedBuffer{limit: l.maxBytesPerStream}
+	stderr := &boundedBuffer{limit: l.maxBytesPerStream}
 	command, err := process.New(runCtx, process.Config{
 		Argv:      []string{l.shell, shellCommandFlag, in.Cmd},
 		Directory: l.directory,
@@ -100,8 +99,8 @@ func (l *LocalExecutor) Run(ctx context.Context, in Input) (Output, error) {
 	duration := time.Since(start)
 
 	out := Output{
-		Stdout:               stdout.buf.Bytes(),
-		Stderr:               stderr.buf.Bytes(),
+		Stdout:               stdout.data,
+		Stderr:               stderr.data,
 		StdoutDroppedBytes:   stdout.dropped,
 		StderrDroppedBytes:   stderr.dropped,
 		ExitCode:             result.ExitCode,
@@ -115,25 +114,14 @@ func (l *LocalExecutor) Run(ctx context.Context, in Input) (Output, error) {
 // pipe would introduce an unrelated execution failure. The command continues
 // until it exits or its context ends.
 type boundedBuffer struct {
-	buf     bytes.Buffer
+	data    []byte
 	limit   int
 	dropped uint64
 }
 
-func newBoundedBuffer(limit int) *boundedBuffer {
-	return &boundedBuffer{limit: limit}
-}
-
 func (b *boundedBuffer) Write(p []byte) (int, error) {
-	avail := b.limit - b.buf.Len()
-	if avail <= 0 {
-		b.dropped += uint64(len(p))
-		return len(p), nil
-	}
-	if len(p) <= avail {
-		return b.buf.Write(p)
-	}
-	n, _ := b.buf.Write(p[:avail])
-	b.dropped += uint64(len(p) - n)
+	keep := min(len(p), b.limit-len(b.data))
+	b.data = append(b.data, p[:keep]...)
+	b.dropped += uint64(len(p) - keep)
 	return len(p), nil
 }

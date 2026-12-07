@@ -128,7 +128,7 @@ func TestLocalExecutor_OutputCap(t *testing.T) {
 	skipWithoutShell(t)
 	exec := mustLocalExecutor(t, LocalExecutorConfig{Directory: ".", MaxBytesPerStream: 100})
 	out, err := exec.Run(t.Context(), Input{
-		Cmd: `for i in $(seq 1 1000); do echo "line $i"; done`,
+		Cmd: `for i in $(seq 1 1000); do echo "line $i"; done; printf diagnostic >&2`,
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -140,7 +140,9 @@ func TestLocalExecutor_OutputCap(t *testing.T) {
 	if !bytes.Equal(out.Stdout, written.Bytes()[:100]) || out.StdoutDroppedBytes != uint64(written.Len()-100) {
 		t.Fatalf("stdout prefix %q, dropped %d bytes", out.Stdout, out.StdoutDroppedBytes)
 	}
-
+	if string(out.Stderr) != "diagnostic" || out.StderrDroppedBytes != 0 {
+		t.Fatalf("stderr %q, dropped %d bytes", out.Stderr, out.StderrDroppedBytes)
+	}
 }
 
 func TestTool_Definition(t *testing.T) {
@@ -209,27 +211,29 @@ func TestToolRejectsTypedNilExecutor(t *testing.T) {
 	}
 }
 
-func TestBoundedBuffer_Truncates(t *testing.T) {
-	b := newBoundedBuffer(10)
-	payload := []byte("hello world this is more than 10 bytes")
-	n, err := b.Write(payload)
-	if err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	if n != len(payload) {
-		t.Errorf("Write returned %d, want %d (must pretend full write to keep pipe alive)", n, len(payload))
-	}
-	if !bytes.Equal(b.buf.Bytes(), payload[:10]) || b.dropped != uint64(len(payload)-10) {
-		t.Fatalf("captured %q; omitted %d bytes", b.buf.Bytes(), b.dropped)
-	}
-}
-
-func TestBoundedBuffer_NoTruncation(t *testing.T) {
-	b := newBoundedBuffer(100)
-	if _, err := b.Write([]byte("short")); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	if b.buf.String() != "short" || b.dropped != 0 {
-		t.Fatalf("captured %q; omitted %d bytes", b.buf.Bytes(), b.dropped)
+func TestBoundedBufferPreservesPrefixAcrossWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		chunks  []string
+		want    string
+		dropped uint64
+	}{
+		{"below limit", []string{"", "abc"}, "abc", 0},
+		{"exact fit", []string{"0123", "456789"}, "0123456789", 0},
+		{"one oversized write", []string{"0123456789abc"}, "0123456789", 3},
+		{"cross limit within a write", []string{"01234567", "89ab", "c"}, "0123456789", 3},
+		{"writes after exact fill", []string{"012", "3456789", "", "a", "bc"}, "0123456789", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := boundedBuffer{limit: 10}
+			for _, chunk := range tc.chunks {
+				if n, err := b.Write([]byte(chunk)); n != len(chunk) || err != nil {
+					t.Fatalf("Write(%q) = %d, %v; want %d, nil", chunk, n, err, len(chunk))
+				}
+			}
+			if string(b.data) != tc.want || b.dropped != tc.dropped {
+				t.Fatalf("captured %q, dropped %d bytes; want %q, %d", b.data, b.dropped, tc.want, tc.dropped)
+			}
+		})
 	}
 }
