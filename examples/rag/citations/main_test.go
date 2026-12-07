@@ -24,6 +24,9 @@ func TestAnswerResolvesToTheAdmittedRevision(t *testing.T) {
 	if r.answer != policy+" [1]" || r.cited.Text != policy || r.cited.ID == "" {
 		t.Fatalf("answer=%q cited=%+v", r.answer, r.cited)
 	}
+	if r.recall != 1 || !r.supportsAnswer || !r.correct {
+		t.Fatalf("recall=%g support=%t correctness=%t", r.recall, r.supportsAnswer, r.correct)
+	}
 	p := r.cited.Provenance
 	if p == nil || p.Source != policySource || p.Revision != fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(policyFile))) || p.Bytes != nil || p.Page != 0 || len(p.Chunks) != 1 || p.Chunks[0].Parent == "" || p.Chunks[0].Index != 0 || p.Chunks[0].Total != 2 {
 		t.Fatalf("wrong revision or invented position: %+v", p)

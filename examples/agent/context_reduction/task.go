@@ -186,7 +186,7 @@ func compileContext(compiler *agentrun.Compiler, config contextProgramConfig) (a
 	if policy.ID == "" {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, errors.New("context policy ID is required")
 	}
-	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Tools: []tool.Tool{config.Reader}})
+	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: config.Reader}}})
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}

@@ -29,7 +29,7 @@
 // Its fixed quality and context-size gates include restoration without replay.
 // The Go requirement lives in go.mod; the workspace selects its toolchain in
 // go.work. For PostgreSQL transactions and independent-process crash recovery,
-// run agent/run/postgres/check-store.sh for append-log conformance, writer fencing,
+// run scripts/check-postgres.sh for append-log conformance, writer fencing,
 // and crash recovery in an isolated Docker database. These examples do not
 // replace that proof.
 // Command mcp/expert is an independent native-SDK stdio peer. The mcp/mcpagent

@@ -20,6 +20,7 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/text"
+	"github.com/Tangerg/scope/eval/ranking"
 	"github.com/Tangerg/scope/rag"
 	ragchat "github.com/Tangerg/scope/rag/chat"
 	"github.com/Tangerg/scope/rag/index"
@@ -122,12 +123,14 @@ func ingest(ctx context.Context, encoder *vector.Encoder, source, raw string) (*
 }
 
 type report struct {
-	answer, marker string
-	cited          *document.Document
-	input          string
-	ranked         int
-	citations      rag.Citations
-	calls          encoderCalls
+	answer, marker          string
+	cited                   *document.Document
+	input                   string
+	ranked                  int
+	citations               rag.Citations
+	calls                   encoderCalls
+	recall                  float64
+	supportsAnswer, correct bool
 }
 
 func run(ctx context.Context) (report, error) {
@@ -224,6 +227,32 @@ func run(ctx context.Context) (report, error) {
 	if !available || document.NewProvenance(p.Source, []byte(raw)).Revision != p.Revision {
 		return result, errors.New("original revision is unavailable")
 	}
+	// The fixture labels one passage relevant and checks citation support
+	// against its original bytes. Answer correctness uses the reference text
+	// independently of whether the cited passage supports the actual answer.
+	var rankedIDs []string
+	var judgments []ranking.Judgment
+	for _, candidate := range retrieval.Candidates {
+		doc := candidate.Document
+		rankedIDs = append(rankedIDs, doc.ID)
+		if doc.Provenance != nil && doc.Provenance.Source == policySource && doc.Text == policy {
+			judgments = append(judgments, ranking.Judgment{Identity: doc.ID, Relevance: 1})
+		}
+	}
+	evaluator, err := ranking.NewEvaluator(ranking.Config{Metric: ranking.MetricRecall, Cutoff: searchResultsPerStore})
+	if err != nil {
+		return result, err
+	}
+	if len(judgments) != 0 {
+		recall, err := evaluator.Evaluate(ctx, ranking.Sample{Ranking: rankedIDs, Judgments: judgments})
+		if err != nil {
+			return result, err
+		}
+		result.recall = float64(*recall.Score)
+	}
+	claim := strings.TrimSpace(strings.TrimSuffix(result.answer, result.marker))
+	result.supportsAnswer = claim != "" && strings.Contains(result.cited.Text, claim) && strings.Contains(raw, result.cited.Text)
+	result.correct = claim == policy
 	return result, nil
 }
 
@@ -263,4 +292,5 @@ func main() {
 	chunk := p.Chunks[len(p.Chunks)-1]
 	fmt.Printf("%s\n%s → %s @ %s; chunk %d/%d\n", r.answer, r.marker, p.Source, p.Revision, chunk.Index+1, chunk.Total)
 	fmt.Printf("Embedding calls: %d document batches, %d query for two indexes. Evidence: %d/%d passages admitted.\n", r.calls.documents, r.calls.queries, r.citations.Len(), r.ranked)
+	fmt.Printf("Recall@%d %.2f. Citation supports answer %t. Answer correct %t.\n", searchResultsPerStore, r.recall, r.supportsAnswer, r.correct)
 }

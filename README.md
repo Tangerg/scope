@@ -127,10 +127,9 @@ and reachable vulnerabilities.
 
 The offline recovery example uses memory storage and a simulated remote ledger.
 For real PostgreSQL transactions and independent-process failure, run
-`agent/run/postgres/check-store.sh` with Docker available. It provisions an isolated
-container and verifies append-log conformance, writer fencing, and crash recovery
-with both workspace and candidate dependencies; no credentials or shared database
-are required.
+`scripts/check-postgres.sh` with Docker available. It provisions an isolated
+container and verifies session admission, compaction, append-log conformance,
+writer fencing, and crash recovery with workspace and candidate dependencies.
 
 ### Verify an unpublished change
 

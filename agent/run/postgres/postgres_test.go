@@ -34,7 +34,7 @@ func newPostgresFixture(t *testing.T) *postgresFixture {
 	t.Helper()
 	dsn := os.Getenv(databaseEnvironment)
 	if dsn == "" {
-		t.Fatal("SCOPE_RUN_POSTGRES_DSN is required; run agent/run/postgres/check-store.sh")
+		t.Fatal("SCOPE_RUN_POSTGRES_DSN is required; run scripts/check-postgres.sh")
 	}
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {

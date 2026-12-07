@@ -209,7 +209,7 @@ func reconcile(ctx context.Context, lookup func(context.Context, toolcontract.Id
 	if outcome.Accepted {
 		disposition, text = interaction.ResultSucceeded, "stored:"+outcome.Note.Text
 	}
-	settlement, err := interaction.SettleToolResult(program, request, toolcontract.Result{Output: toolcontract.NewTextOutput(text)}, disposition, nil)
+	settlement, err := interaction.SettleToolResult(program, request, toolcontract.Result{Output: toolcontract.NewTextOutput(text)}, disposition)
 	if err != nil {
 		return false, "", err
 	}

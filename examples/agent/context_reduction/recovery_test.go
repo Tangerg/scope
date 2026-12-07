@@ -202,7 +202,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 		t.Fatal("unknown effect disappeared at recovery")
 	}
 	request := process.PendingEffects[0].Request
-	settlement, err := interaction.SettleToolResult(recoveredProgram, request, tool.Result{Output: receipt.Output}, interaction.ResultSucceeded, nil)
+	settlement, err := interaction.SettleToolResult(recoveredProgram, request, tool.Result{Output: receipt.Output}, interaction.ResultSucceeded)
 	if err != nil {
 		t.Fatal(err)
 	}

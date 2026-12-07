@@ -22,7 +22,7 @@ func newProgram(compiler *agentrun.Compiler, remote *remoteLedger, model *receip
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
 	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{
-		Tools: []tool.Tool{recordNote},
+		Entries: []interaction.ToolEntry{{Tool: recordNote}},
 	})
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err

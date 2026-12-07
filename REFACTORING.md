@@ -42,7 +42,7 @@ Apply these naming rules:
 
 - Use a plain verb for an operation. Reserve a past participle such as `Merged` or `Processed` for persisted state or a returned fact.
 - Keep a field name aligned with its serialization tag. When they disagree, rename the field and migrate the wire contract if required instead of preserving two vocabularies.
-- Remove package stutter such as `history.HistoryStore` when `history.Store` states the same meaning.
+- Remove package stutter such as `session.SessionStore` when `session.Store` states the same meaning.
 - Name a file for its contents. Replace `impl.go`, `interface.go`, `util.go`, and `helper.go` with responsibility names.
 - Avoid empty Java-style roles such as `Impl`, `Service`, `Manager`, or generic `Handler` when the type has a more precise domain name.
 - Use the lowercase initial of the receiver type for every method receiver.

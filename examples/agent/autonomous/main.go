@@ -47,7 +47,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{
-		Tools: []tool.Tool{addition},
+		Entries: []interaction.ToolEntry{{Tool: addition}},
 	})
 	if err != nil {
 		return err
