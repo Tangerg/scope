@@ -2,6 +2,7 @@ package inmemory_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -10,6 +11,26 @@ import (
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
+
+func TestTurnRetryUsesCanonicalIntent(t *testing.T) {
+	store := new(inmemory.Store)
+	request := session.TurnRequest{Conversation: "c", ID: "turn", RunRef: "run", Binding: "model", User: chat.NewUserMessage(chat.NewTextPart("Question"))}
+	for _, trial := range []struct {
+		state string
+		want  error
+	}{
+		{`{"z":9007199254740993,"a":1}`, nil},
+		{`{ "a": 1, "z": 9007199254740993 }`, nil},
+		{`{"a":1,"z":9007199254740992}`, session.ErrTurnConflict},
+	} {
+		if err := request.Options.Extensions.Set("model/state", json.RawMessage(trial.state)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.BeginTurn(t.Context(), request); !errors.Is(err, trial.want) {
+			t.Errorf("retry with %s returned %v", trial.state, err)
+		}
+	}
+}
 
 func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
 	store := new(inmemory.Store)
@@ -79,6 +100,9 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 	store := new(inmemory.Store)
 	request := session.TurnRequest{Conversation: "c", ID: "one", RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("Ask"))}
 	completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run"}
+	if _, err := store.LoadTurn(ctx, "c", "bad\x00id"); !errors.Is(err, session.ErrInvalidTurnID) {
+		t.Fatalf("invalid turn lookup returned %v", err)
+	}
 	compaction := session.Compaction{}
 	query := session.Range{Limit: 1}
 	for _, f := range []func() error{

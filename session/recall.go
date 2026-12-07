@@ -71,16 +71,16 @@ func (r *Recall) Search(ctx context.Context, query RecallQuery) (RecallResult, e
 		if err != nil {
 			return RecallResult{}, err
 		}
-		if len(page.Messages) > limit || page.Next < result.Next || page.Next-result.Next != Cursor(len(page.Messages)) || page.Head < page.Next {
-			return RecallResult{}, ErrInvalidRange
-		}
 		if remaining == r.config.MaxScanMessages {
 			result.Head = page.Head
 		}
+		if len(page.Messages) > limit || page.Next < result.Next || page.Next-result.Next != Cursor(len(page.Messages)) || page.Next > page.Head {
+			return RecallResult{}, ErrInvalidRange
+		}
+		if page.Head < result.Head || len(page.Messages) == 0 && result.Next < result.Head {
+			return RecallResult{}, ErrInvalidRange
+		}
 		for _, message := range page.Messages {
-			if result.Next >= result.Head {
-				return result, nil
-			}
 			result.Next++
 			text := message.Text()
 			if at := pattern.FindStringIndex(text); at != nil {
@@ -92,10 +92,7 @@ func (r *Recall) Search(ctx context.Context, query RecallQuery) (RecallResult, e
 				}
 			}
 		}
-		remaining -= len(page.Messages)
-		if result.Next >= result.Head || len(page.Messages) == 0 {
-			return result, nil
-		}
+		remaining = int(min(Cursor(remaining-len(page.Messages)), result.Head-result.Next))
 	}
 	return result, nil
 }

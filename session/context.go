@@ -42,7 +42,8 @@ type Page struct {
 }
 
 // RangeReader reads one bounded page of original history, including messages
-// covered by compaction. Next is a cursor into that history.
+// covered by compaction. Head cannot regress while the conversation is open.
+// A page advances Next whenever the requested cursor precedes Head.
 type RangeReader interface {
 	ReadRange(context.Context, ConversationID, Range) (Page, error)
 }

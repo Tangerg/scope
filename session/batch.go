@@ -65,21 +65,30 @@ func NewBatch(conversationID ConversationID, id AppendID, messages ...chat.Messa
 	if err := id.Validate(); err != nil {
 		return Batch{}, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
 	}
-	encoded, err := jsonv2.Marshal(messages, jsonv2.Deterministic(true))
+	encoded, err := canonicalWire(messages)
 	if err != nil {
 		return Batch{}, fmt.Errorf("%w: encode messages: %w", ErrInvalidBatch, err)
 	}
-	canonical := jsontext.Value(encoded)
-	if err = canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return Batch{}, fmt.Errorf("%w: canonical messages: %w", ErrInvalidBatch, err)
-	}
-	encoded = canonical
 	snapshot, err := DecodeMessages(encoded)
 	if err != nil {
 		return Batch{}, err
 	}
 	digest := sha256.Sum256(encoded)
 	return Batch{conversationID: conversationID, id: id, messages: snapshot, encoded: encoded, digest: hex.EncodeToString(digest[:])}, nil
+}
+
+// Retry identity ignores object order, including inside raw provider values.
+// Number spellings and strings, such as tool arguments, remain exact.
+func canonicalWire(value any) (json.RawMessage, error) {
+	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	wire := jsontext.Value(encoded)
+	if err := wire.Format(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(wire), nil
 }
 
 // DecodeMessages admits complete stored append payloads through the same message

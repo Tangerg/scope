@@ -202,6 +202,9 @@ func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID 
 	if err := id.Validate(); err != nil {
 		return session.Turn{}, err
 	}
+	if err := turnID.Validate(); err != nil {
+		return session.Turn{}, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ctx.Err(); err != nil {

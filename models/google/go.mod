@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/models/google
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
+	github.com/Tangerg/scope/core v0.67.1-0.20261207153128-4ee8bce00489
 	github.com/Tangerg/scope/httpguard v0.67.0
 	github.com/Tangerg/scope/models/protocol/openai v0.67.1-0.20261207125923-ae9c37084407
 	github.com/Tangerg/sse v0.1.0

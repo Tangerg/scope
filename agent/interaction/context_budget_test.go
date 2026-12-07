@@ -47,4 +47,12 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 	if _, err := withoutReducer.PrepareContext(t.Context(), ContextInvocation{}, request); !errors.Is(err, chat.ErrContextLimit) {
 		t.Fatalf("oversized request was admitted: %v", err)
 	}
+	action := chat.NewAssistantMessage()
+	if err := action.Metadata.Set("provider/server_tools", []string{"search"}); err != nil {
+		t.Fatal(err)
+	}
+	request.Messages[1] = action
+	if _, err := preparer.PrepareContext(t.Context(), ContextInvocation{}, request); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("reducer removed a native action: %v", err)
+	}
 }

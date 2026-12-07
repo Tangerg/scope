@@ -3,7 +3,6 @@ package session
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -11,12 +10,20 @@ import (
 )
 
 var (
+	ErrInvalidTurnID  = errors.New("session: invalid turn ID")
 	ErrTurnInProgress = errors.New("session: another turn is in progress")
 	ErrTurnConflict   = errors.New("session: turn identity names a different intent or result")
 	ErrTurnNotFound   = errors.New("session: turn not found")
 )
 
 type TurnID string
+
+func (id TurnID) Validate() error {
+	if err := validateIdentifier(string(id)); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidTurnID, err)
+	}
+	return nil
+}
 
 // TurnRequest is the immutable host intent. Binding and RunRef identify the
 // exact managed program and its durable run, respectively.
@@ -34,7 +41,10 @@ func (t TurnRequest) Validate() error {
 	if err := t.Conversation.Validate(); err != nil {
 		return err
 	}
-	for _, value := range []string{string(t.ID), t.Binding, t.RunRef} {
+	if err := t.ID.Validate(); err != nil {
+		return err
+	}
+	for _, value := range []string{t.Binding, t.RunRef} {
 		if err := validateIdentifier(value); err != nil {
 			return fmt.Errorf("session: invalid turn identity: %w", err)
 		}
@@ -86,7 +96,12 @@ func (t Turn) Validate() error {
 	if err := historyMessages(t.History).rejectSystemMessages(); err != nil {
 		return err
 	}
-	return t.Input().Validate()
+	for index, message := range t.History {
+		if err := message.Validate(); err != nil {
+			return fmt.Errorf("%w: history[%d]: %w", chat.ErrInvalidRequest, index, err)
+		}
+	}
+	return nil
 }
 
 // Input projects an independent model request from the frozen acceptance.
@@ -104,11 +119,11 @@ func (t Turn) Matches(request TurnRequest) error {
 	if err := request.Validate(); err != nil {
 		return err
 	}
-	want, err := jsonv2.Marshal(request, jsonv2.Deterministic(true))
+	want, err := canonicalWire(request)
 	if err != nil {
 		return err
 	}
-	got, err := jsonv2.Marshal(t.TurnRequest, jsonv2.Deterministic(true))
+	got, err := canonicalWire(t.TurnRequest)
 	if err != nil {
 		return err
 	}
@@ -149,7 +164,7 @@ func (t TurnCompletion) Validate() error {
 	if err := t.Conversation.Validate(); err != nil {
 		return err
 	}
-	if err := validateIdentifier(string(t.ID)); err != nil {
+	if err := t.ID.Validate(); err != nil {
 		return err
 	}
 	if err := validateIdentifier(t.RunRef); err != nil {

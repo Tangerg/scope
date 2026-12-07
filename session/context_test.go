@@ -145,6 +145,8 @@ func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
 		want error
 	}{
 		{session.Page{Messages: []chat.Message{one}, Next: 1, Head: 1}, nil},
+		{session.Page{}, nil},
+		{session.Page{Head: 2}, session.ErrInvalidRange},
 		{session.Page{Messages: []chat.Message{two}, Next: 3, Head: 1}, session.ErrInvalidRange},
 	} {
 		recall, err := session.NewRecall(session.RecallConfig{Conversation: "scope", MaxScanMessages: 4, MaxMatches: 2, MaxExcerptBytes: 20,
@@ -175,14 +177,33 @@ func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
 		if query.After == 0 {
 			return session.Page{Messages: []chat.Message{one}, Next: 1, Head: 2}, nil
 		}
-		return session.Page{Messages: []chat.Message{two, newer}, Next: 3, Head: 3}, nil
+		if query.Limit != 1 {
+			t.Fatalf("requested messages beyond the observed head: %+v", query)
+		}
+		return session.Page{Messages: []chat.Message{two}, Next: 2, Head: 3}, nil
 	})
 	recall, err := session.NewRecall(config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page, err := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); err != nil || page.Next != 2 || page.Head != 2 || len(page.Matches) != 0 {
-		t.Fatalf("moving raw head leaked into recall page: %+v, %v", page, err)
+	if page, searchErr := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); searchErr != nil || page.Next != 2 || page.Head != 2 || len(page.Matches) != 0 {
+		t.Fatalf("moving raw head leaked into recall page: %+v, %v", page, searchErr)
+	}
+	for _, second := range []session.Page{{Next: 1, Head: 3}, {Messages: []chat.Message{newer}, Next: 2, Head: 2}} {
+		config.Reader = rangeProbe(func(_ context.Context, _ session.ConversationID, query session.Range) (session.Page, error) {
+			if query.After == 0 {
+				return session.Page{Messages: []chat.Message{one}, Next: 1, Head: 3}, nil
+			}
+			return second, nil
+		})
+		config.MaxMatches = 1
+		recall, err = session.NewRecall(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, searchErr := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); !errors.Is(searchErr, session.ErrInvalidRange) {
+			t.Errorf("reader failed to deliver the original prefix: %+v, %v", second, searchErr)
+		}
 	}
 }
 

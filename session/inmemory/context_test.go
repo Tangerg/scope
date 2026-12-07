@@ -11,6 +11,30 @@ import (
 	"github.com/Tangerg/scope/session/inmemory"
 )
 
+func TestCompactionPreservesSignedAssistantText(t *testing.T) {
+	store := new(inmemory.Store)
+	signed := chat.NewTextPart("answer")
+	if err := signed.Metadata.Set("provider/part_state", map[string]string{"signature": "issued"}); err != nil {
+		t.Fatal(err)
+	}
+	user := chat.NewUserMessage(chat.NewTextPart("question"))
+	batch, err := session.NewBatch("c", "append", user, chat.NewAssistantMessage(signed), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, appendErr := store.Append(t.Context(), batch); appendErr != nil {
+		t.Fatal(appendErr)
+	}
+	err = store.Compact(t.Context(), "c", session.Compaction{Expected: session.ViewRevision{Head: 3}, Covered: 2, Summary: "previous exchange"})
+	if !errors.Is(err, session.ErrUnsafeCompaction) || !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("compaction discarded signed text: %v", err)
+	}
+	view, err := store.View(t.Context(), "c")
+	if err != nil || view.Revision.Covered != 0 || len(view.Messages) != 3 {
+		t.Fatalf("failed compaction changed the view: %+v, %v", view, err)
+	}
+}
+
 func TestCompactionConflictsWithNewHeadAndRecallKeepsOriginal(t *testing.T) {
 	store := new(inmemory.Store)
 	appendPair := func(id session.AppendID, text string) {
