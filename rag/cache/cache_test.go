@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
+	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/cache"
 )
 
@@ -27,18 +28,19 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 			FinishReason: chat.FinishReasonStop,
 		}, &chat.ResponseMetadata{ID: fmt.Sprint(generations), Usage: &chat.Usage{InputTokens: 4}})
 	})
-	encoder := embedding.ModelFunc(func(_ context.Context, request *embedding.Request) (*embedding.Response, error) {
-		coordinates := []float64{1, .01}
-		if strings.Contains(request.Texts[0], "shipping") {
-			coordinates = []float64{0, 1}
-		}
-		return embedding.NewResponse([]*embedding.Output{{Embedding: coordinates}}, nil)
-	})
-	newModel := func(scope, revision string) *cache.Model {
+	newModel := func(scope, revision string, encoderRevision vectorstore.SpaceID) *cache.Model {
 		t.Helper()
+		encoder := embedding.ModelFunc(func(_ context.Context, request *embedding.Request) (*embedding.Response, error) {
+			coordinates := []float64{1, 0}
+			if strings.Contains(request.Texts[0], "shipping") != (encoderRevision == "second") {
+				coordinates = []float64{0, 1}
+			}
+			return embedding.NewResponse([]*embedding.Output{{Embedding: coordinates}}, nil)
+		})
 		value, err := cache.New(cache.Config{
 			Model: model, Index: index, Embedding: embeddingclient.Config{Model: encoder},
-			SharingScope: scope, Binding: "fixture-chat", PolicyRevision: "faq", EvidenceRevision: revision,
+			EmbeddingSpace: encoderRevision,
+			SharingScope:   scope, Binding: "fixture-chat", PolicyRevision: "faq", EvidenceRevision: revision,
 			MinimumSimilarity: .9, TTL: time.Minute, Admit: func(*chat.Request) bool { return true },
 		})
 		if err != nil {
@@ -51,12 +53,14 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 		query, rules string
 		hit          bool
 	}{
-		{newModel("a", "1"), "Refund policy?", "public", false},
-		{newModel("a", "1"), "Can I return an order?", "public", true},
-		{newModel("a", "1"), "shipping status?", "public", false},
-		{newModel("b", "1"), "Can I return an order?", "public", false},
-		{newModel("a", "2"), "Can I return an order?", "public", false},
-		{newModel("a", "1"), "Can I return an order?", "different prompt", false},
+		{newModel("a", "1", "first"), "Refund policy?", "public", false},
+		{newModel("a", "1", "first"), "Can I return an order?", "public", true},
+		{newModel("a", "1", "first"), "shipping status?", "public", false},
+		{newModel("b", "1", "first"), "Can I return an order?", "public", false},
+		{newModel("a", "2", "first"), "Can I return an order?", "public", false},
+		{newModel("a", "1", "first"), "Can I return an order?", "different prompt", false},
+		{newModel("a", "1", "second"), "shipping status?", "public", false},
+		{newModel("a", "1", "second"), "shipping status?", "public", true},
 	} {
 		request, err := chat.NewRequest(chat.NewSystemMessage(trial.rules), chat.NewUserMessage(chat.NewTextPart(trial.query)))
 		if err != nil {
@@ -71,7 +75,7 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 			t.Fatalf("response for %q had hit=%t: %+v", trial.query, hit, response.Metadata)
 		}
 	}
-	if generations != 5 {
+	if generations != 6 {
 		t.Fatalf("generation count = %d", generations)
 	}
 }
