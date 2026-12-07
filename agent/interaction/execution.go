@@ -113,14 +113,14 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 // nextModelCall describes the next model request. Effects encode it before the
 // state changes again, so it borrows values.
 func (e *execution) nextModelCall(input Input, appliedSteerSignalIDs []run.SignalID) (*modelCall, error) {
-	visible, err := e.definition.tools.visibleTools(input.Messages)
+	tools, err := e.definition.modelDefinitions(input.Messages)
 	if err != nil {
 		return nil, err
 	}
 	return &modelCall{
 		ModelCallSequence:     e.state.ModelCallCount + 1,
 		Request:               input,
-		Tools:                 e.definition.modelDefinitions(visible),
+		Tools:                 tools,
 		Discovery:             e.definition.tools.discovery,
 		AppliedSteerSignalIDs: appliedSteerSignalIDs,
 	}, nil

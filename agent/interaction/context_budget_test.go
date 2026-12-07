@@ -3,6 +3,7 @@ package interaction
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -63,6 +64,71 @@ func (r requestCounterFunc) CountInputTokens(ctx context.Context, request *chat.
 	return r(ctx, request)
 }
 
+func TestBudgetAfterReductionUsesRetainedToolDisclosures(t *testing.T) {
+	var counted, sent []int
+	counter := requestCounterFunc(func(_ context.Context, request *chat.Request) (int64, error) {
+		counted = append(counted, len(request.Tools))
+		return int64(len(request.Tools)), nil
+	})
+	budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
+	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
+		Budget: budget,
+		Reducer: contextPreparerFunc(func(_ context.Context, _ ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+			return request.Messages[:1], nil
+		}),
+	}))
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		sent = append(sent, len(request.Tools))
+		if len(sent) == 1 {
+			return callResponse(requested("lookup", "lookup-1")), nil
+		}
+		return finalResponse("done"), nil
+	})
+	runtime := conformancetest.Runtime(t, run.Config{})
+	program := compileTest(t, runtime, Config{Revision: "budget", ContextPreparer: preparer, Model: CallModel(model), Tools: contextDiscoveryTools()})
+	handle := startInteraction(t, runtime, program)
+	result := mustValue(handle.Await(t.Context()))
+	output, err := result.Output()
+	if err != nil || output.ModelResponse.Text() != "done" || !slices.Equal(sent, []int{1, 1}) || !slices.Equal(counted, []int{1, 2, 1}) {
+		t.Fatalf("model tools = %v, counted tools = %v, result = %v", sent, counted, err)
+	}
+}
+
+func contextDiscoveryTools() ToolSet {
+	lookup := scriptTool{name: "lookup", discover: discoveryFromSearch, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}, nil
+	}}
+	return mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
+		{Tool: lookup}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
+	}}))
+}
+
+func TestPreparationRejectsEditedSearchEvidenceBeforeCommit(t *testing.T) {
+	preparer := contextPreparerFunc(func(_ context.Context, _ ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+		for _, message := range request.Messages {
+			for _, part := range message.Parts {
+				if part.ToolResult != nil {
+					part.ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
+				}
+			}
+		}
+		return request.Messages, nil
+	})
+	store := run.NewMemoryStore()
+	runtime := conformancetest.Runtime(t, run.Config{Store: store})
+	program := compileTest(t, runtime, Config{Revision: "prepare", ContextPreparer: preparer, Tools: contextDiscoveryTools(),
+		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			return callResponse(requested("lookup", "lookup-1")), nil
+		})),
+	})
+	handle := startInteraction(t, runtime, program)
+	result := mustValue(handle.Await(t.Context()))
+	failure, _ := result.Termination().Failure()
+	if failure.Classification() != FailureDispatchRejected {
+		t.Fatalf("invalid prepared context reached the next step: %v", failure)
+	}
+}
+
 func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *testing.T) {
 	var counted int
 	counter := requestCounterFunc(func(_ context.Context, request *chat.Request) (int64, error) {
@@ -73,34 +139,37 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 		return int64(30*len(request.Messages) + 20*len(request.Tools)), nil
 	})
 	budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 120, OutputReserve: 10}))
-	request := &chat.Request{
+	input := Input{
 		Messages: []chat.Message{
 			chat.NewSystemMessage("system rule"),
 			chat.NewUserMessage(chat.NewTextPart("old context")),
 			chat.NewUserMessage(chat.NewTextPart("current question")),
 		},
-		Tools:   []tool.Definition{{Name: "lookup", Description: "Look up a record", InputSchema: []byte(`{"type":"object"}`)}},
 		Options: chat.Options{MaxOutputTokens: new(int64(20)), OutputFormat: &chat.OutputFormat{Type: chat.OutputFormatJSON}},
 	}
+	definition := mustValue(newDefinition(Config{Name: "test.budget", Description: "Measure the prepared request.", Tools: contextDiscoveryTools()}))
+	call := modelCall{ModelCallSequence: 1, Request: input, Tools: mustValue(definition.modelDefinitions(input.Messages))}
+	invocation := ContextInvocation{Sequence: 1, preparation: &call, definition: definition}
+	request := call.request()
 	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
 		Budget: budget,
 		Reducer: contextPreparerFunc(func(_ context.Context, _ ContextInvocation, input *chat.Request) ([]chat.Message, error) {
 			return []chat.Message{input.Messages[0], input.Messages[2]}, nil
 		}),
 	}))
-	if messages, err := preparer.PrepareContext(t.Context(), ContextInvocation{}, request); err != nil || len(messages) != 2 || counted != 2 || len(request.Messages) != 3 {
+	if messages, err := preparer.PrepareContext(t.Context(), invocation, request); err != nil || len(messages) != 2 || counted != 2 || len(request.Messages) != 3 {
 		t.Fatalf("reduced messages=%v counted=%d error=%v", messages, counted, err)
 	}
 	withoutReducer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
-	if _, err := withoutReducer.PrepareContext(t.Context(), ContextInvocation{}, request); !errors.Is(err, chat.ErrContextLimit) {
+	if _, err := withoutReducer.PrepareContext(t.Context(), invocation, request); !errors.Is(err, chat.ErrContextLimit) {
 		t.Fatalf("oversized request was admitted: %v", err)
 	}
 	action := chat.NewAssistantMessage()
 	if err := action.Metadata.Set("provider/server_tools", []string{"search"}); err != nil {
 		t.Fatal(err)
 	}
-	request.Messages[1] = action
-	if _, err := preparer.PrepareContext(t.Context(), ContextInvocation{}, request); !errors.Is(err, chat.ErrContextReplay) {
+	call.Request.Messages[1] = action
+	if _, err := preparer.PrepareContext(t.Context(), invocation, call.request()); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("reducer removed a native action: %v", err)
 	}
 }

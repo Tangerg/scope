@@ -204,8 +204,12 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 
 // Portable discovery publishes admitted names in deterministic order. Native
 // discovery carries the directory on the request.
-func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Definition {
+func (d *definition) modelDefinitions(messages []chat.Message) ([]tool.Definition, error) {
 	tools := d.tools
+	advertisedToolNames, err := tools.visibleTools(messages)
+	if err != nil {
+		return nil, err
+	}
 	definitions := tools.initialDefinitions()
 	for _, delegate := range d.delegates {
 		definitions = append(definitions, delegate.definition.Clone())
@@ -215,7 +219,7 @@ func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Defi
 			definitions = append(definitions, tools.entries[name].modelDefinition())
 		}
 	}
-	return definitions
+	return definitions, nil
 }
 
 func (d *definition) settleModelResponse(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
@@ -269,7 +273,8 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 	}
 	switch {
 	case result.Prepared != nil:
-		return intent.Preparation.validatePrepared(result.Prepared.Messages)
+		_, err := intent.Preparation.withMessages(d, result.Prepared.Messages)
+		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
 		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
 	default:
@@ -278,10 +283,10 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 }
 
 // settlePreparedContext admits replacement messages as the model call the
-// preparation bound: the same options, Tools and steering with new messages.
+// preparation bound, with its tool offering derived from the retained history.
 // The settlement is encoded before return, so it borrows messages.
 func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message, receipts []metering.Receipt) (run.Settlement, error) {
-	if err := preparation.validatePrepared(messages); err != nil {
+	if _, err := preparation.withMessages(d, messages); err != nil {
 		return run.Settlement{}, err
 	}
 	outcome, err := resultEnvelope{Prepared: &preparedContext{Messages: messages}, Receipts: receipts}.settlement()

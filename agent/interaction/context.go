@@ -24,6 +24,23 @@ type ContextPolicy func(request *chat.Request) ([]chat.Message, error)
 type ContextInvocation struct {
 	Effect   run.EffectRequest
 	Sequence uint64
+
+	preparation *modelCall
+	definition  *definition
+}
+
+// RequestWithMessages projects the request the bound Interaction would send
+// after a replacement. Removing a portable discovery also removes the tools
+// it disclosed. The returned request is independent of the invocation.
+func (c ContextInvocation) RequestWithMessages(messages []chat.Message) (*chat.Request, error) {
+	if c.preparation == nil || c.definition == nil {
+		return nil, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
+	}
+	call, err := c.preparation.withMessages(c.definition, messages)
+	if err != nil {
+		return nil, err
+	}
+	return call.request(), nil
 }
 
 // ContextPreparer rewrites the retained context through external work, such as

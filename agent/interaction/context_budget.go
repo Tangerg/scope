@@ -41,7 +41,7 @@ func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool 
 func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error) {
 	err := b.config.Budget.Check(ctx, request)
 	if err == nil {
-		return request.Clone().Messages, nil
+		return cloneMessages(request.Messages), nil
 	}
 	if !errors.Is(err, chat.ErrContextLimit) {
 		return nil, err
@@ -53,16 +53,15 @@ func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation Context
 	if err != nil {
 		return nil, err
 	}
-	if err := chat.ValidateContextReplacement(request.Messages, messages, request.Discovery != nil); err != nil {
+	prepared, err := invocation.RequestWithMessages(messages)
+	if err != nil {
 		return nil, &ContextFailure{Cause: err}
 	}
-	prepared := *request
-	prepared.Messages = messages
-	if err := b.config.Budget.Check(ctx, &prepared); err != nil {
+	if err := b.config.Budget.Check(ctx, prepared); err != nil {
 		if errors.Is(err, chat.ErrContextLimit) {
 			return nil, &ContextFailure{Cause: err}
 		}
 		return nil, err
 	}
-	return prepared.Clone().Messages, nil
+	return prepared.Messages, nil
 }

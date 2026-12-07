@@ -55,12 +55,17 @@ func (m modelCall) request() *chat.Request {
 	return request
 }
 
-func (m modelCall) validatePrepared(messages []chat.Message) error {
+func (m modelCall) withMessages(definition *definition, messages []chat.Message) (modelCall, error) {
 	if err := chat.ValidateContextReplacement(m.Request.Messages, messages, m.Discovery != nil); err != nil {
-		return err
+		return modelCall{}, err
 	}
+	tools, err := definition.modelDefinitions(messages)
+	if err != nil {
+		return modelCall{}, err
+	}
+	m.Tools = tools
 	m.Request.Messages = messages
-	return m.validate()
+	return m, m.validate()
 }
 
 // validate checks the request the model will receive: Input alone cannot see

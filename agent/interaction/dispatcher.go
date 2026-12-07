@@ -96,7 +96,8 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 		return failedSettlement(ErrInvalidConfig)
 	}
 	ctx, usage := recordAuxiliary(ctx)
-	messages, err := d.contextPreparer.PrepareContext(ctx, ContextInvocation{Effect: req, Sequence: call.ModelCallSequence}, call.request())
+	invocation := ContextInvocation{Effect: req, Sequence: call.ModelCallSequence, preparation: call, definition: d.definition}
+	messages, err := d.contextPreparer.PrepareContext(ctx, invocation, call.request())
 	receipts := usage.receipts()
 	if err != nil {
 		if _, definite := errors.AsType[*ContextFailure](err); definite {
