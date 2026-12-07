@@ -160,6 +160,35 @@ func TestContextReplayAllowsWholePortableTurnsAndProtectsNativeItems(t *testing.
 	}
 }
 
+func TestContextReplacementPreservesOpaqueReplayWithItsMessage(t *testing.T) {
+	signed := chat.NewTextPart("issued answer")
+	if err := signed.Metadata.Set("provider/part_state", map[string]string{"signature": "issued"}); err != nil {
+		t.Fatal(err)
+	}
+	native := chat.NewAssistantMessage()
+	if err := native.Metadata.Set("provider/server_tools", []string{"search"}); err != nil {
+		t.Fatal(err)
+	}
+	call := chat.NewToolCallPart(chat.ToolCall{ID: "c", Name: "read", Arguments: "{}"})
+	answer := chat.NewToolMessage(chat.ToolResult{ID: "c", Name: "read", Output: tool.NewTextOutput("original")})
+	history := []chat.Message{native, chat.NewAssistantMessage(signed, call), answer}
+	if err := chat.ValidateContextReplacement(history, history, false); err != nil {
+		t.Fatal(err)
+	}
+	reduced := chat.NewToolMessage(chat.ToolResult{ID: "c", Name: "read", Output: tool.NewTextOutput("short")})
+	for name, replacement := range map[string][]chat.Message{
+		"removed server action": history[1:],
+		"dropped signature":     {native, chat.NewAssistantMessage(chat.NewTextPart(signed.Text), call), answer},
+		"detached call":         {native, chat.NewAssistantMessage(signed), chat.NewAssistantMessage(call), answer},
+		"changed result":        {native, history[1], reduced},
+		"forged server action":  {native, native, history[1], answer},
+	} {
+		if err := chat.ValidateContextReplacement(history, replacement, false); !errors.Is(err, chat.ErrContextReplay) {
+			t.Errorf("%s produced %v", name, err)
+		}
+	}
+}
+
 type tokenCounter func(context.Context, *chat.Request) (int64, error)
 
 func (c tokenCounter) CountInputTokens(ctx context.Context, r *chat.Request) (int64, error) {

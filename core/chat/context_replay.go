@@ -12,14 +12,15 @@ import (
 var ErrContextReplay = errors.New("chat: invalid context replay")
 
 // ValidateContextReplacement protects replay records from text reduction. A
-// replacement may discard complete ordinary tool exchanges. Retained native
-// controls and their original order must survive the replacement.
+// replacement may discard complete ordinary tool exchanges. Messages carrying
+// opaque provider state must remain intact with their tool results because only
+// the issuer knows how the native state relates to the surrounding parts.
 func ValidateContextReplacement(original, replacement []Message, nativeDiscovery bool) error {
-	prior, err := contextReplayParts(original, nativeDiscovery)
+	prior, err := contextReplayRecords(original, nativeDiscovery)
 	if err != nil {
 		return err
 	}
-	next, err := contextReplayParts(replacement, nativeDiscovery)
+	next, err := contextReplayRecords(replacement, nativeDiscovery)
 	if err != nil {
 		return err
 	}
@@ -28,18 +29,29 @@ func ValidateContextReplacement(original, replacement []Message, nativeDiscovery
 		if position < len(next) && part == next[position] {
 			position++
 		} else if part.native {
-			return fmt.Errorf("%w: replacement removed or changed a native replay part", ErrContextReplay)
+			return fmt.Errorf("%w: replacement removed or changed a native replay record", ErrContextReplay)
 		}
 	}
 	if position != len(next) {
-		return fmt.Errorf("%w: replacement introduced or reordered a tool exchange", ErrContextReplay)
+		return fmt.Errorf("%w: replacement introduced or reordered replay records", ErrContextReplay)
 	}
 	return nil
 }
 
-type replayPart struct {
+type replayRecord struct {
 	wire   string
 	native bool
+}
+
+type replayRecords []replayRecord
+
+func (records *replayRecords) add(value any, native bool) error {
+	wire, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrContextReplay, err)
+	}
+	*records = append(*records, replayRecord{wire: string(wire), native: native})
+	return nil
 }
 
 type pendingReplayCall struct {
@@ -47,18 +59,24 @@ type pendingReplayCall struct {
 	native bool
 }
 
-func contextReplayParts(messages []Message, nativeDiscovery bool) ([]replayPart, error) {
-	var parts []replayPart
+func contextReplayRecords(messages []Message, nativeDiscovery bool) (replayRecords, error) {
+	var records replayRecords
 	pending := make(map[string]pendingReplayCall)
 	for index, message := range messages {
 		if message.Role != RoleTool && len(pending) != 0 {
 			return nil, fmt.Errorf("%w: unfinished tool exchange at messages[%d]", ErrContextReplay, index)
 		}
-		protectCalls := slices.ContainsFunc(message.Parts, func(part Part) bool {
-			return part.Kind == PartDiscovery || part.Kind == PartReasoning && len(part.ReasoningState) != 0
+		nativeMessage := len(message.Metadata) != 0 || slices.ContainsFunc(message.Parts, func(part Part) bool {
+			return len(part.Metadata) != 0 || len(part.ReasoningState) != 0 || part.Kind == PartDiscovery ||
+				nativeDiscovery && part.ToolCall != nil && part.ToolCall.Name == ToolSearchName
 		})
+		if nativeMessage {
+			if err := records.add(message, true); err != nil {
+				return nil, err
+			}
+		}
 		for _, part := range message.Parts {
-			native := false
+			native := nativeMessage
 			switch part.Kind {
 			case PartToolCall:
 				if part.ToolCall == nil {
@@ -68,7 +86,6 @@ func contextReplayParts(messages []Message, nativeDiscovery bool) ([]replayPart,
 				if _, exists := pending[call.ID]; exists {
 					return nil, fmt.Errorf("%w: ambiguous tool call %q", ErrContextReplay, call.ID)
 				}
-				native = protectCalls || nativeDiscovery && call.Name == ToolSearchName
 				pending[call.ID] = pendingReplayCall{name: call.Name, native: native}
 			case PartToolResult:
 				if part.ToolResult == nil {
@@ -80,7 +97,7 @@ func contextReplayParts(messages []Message, nativeDiscovery bool) ([]replayPart,
 					return nil, fmt.Errorf("%w: unpaired tool result %q", ErrContextReplay, result.ID)
 				}
 				delete(pending, result.ID)
-				native = call.native || nativeDiscovery && result.Discovery != nil
+				native = nativeMessage || call.native || nativeDiscovery && result.Discovery != nil
 				if !native {
 					// Output reduction still preserves the settled call identity,
 					// success or failure, and any local disclosure.
@@ -88,25 +105,18 @@ func contextReplayParts(messages []Message, nativeDiscovery bool) ([]replayPart,
 					rendered.Output = tool.Output{}
 					part.ToolResult = &rendered
 				}
-			case PartDiscovery:
-				native = true
-			case PartReasoning:
-				native = len(part.ReasoningState) != 0
-				if !native {
-					continue
-				}
 			default:
 				continue
 			}
-			wire, err := jsonv2.Marshal(part, jsonv2.Deterministic(true))
-			if err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
+			if !nativeMessage {
+				if err := records.add(part, native); err != nil {
+					return nil, err
+				}
 			}
-			parts = append(parts, replayPart{wire: string(wire), native: native})
 		}
 	}
 	if len(pending) != 0 {
 		return nil, fmt.Errorf("%w: unfinished tool calls", ErrContextReplay)
 	}
-	return parts, nil
+	return records, nil
 }

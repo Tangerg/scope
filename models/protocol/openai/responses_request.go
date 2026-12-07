@@ -186,12 +186,15 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 		switch part.Kind {
 		case corechat.PartText, corechat.PartRefusal:
 			item := responsesEasyMessage(responses.EasyInputMessageRoleAssistant, part.Text)
-			identity, found, err := part.Metadata.Decode[responsesMessageIdentity](responsesMessageIdentityKey)
+			phase, found, err := part.Metadata.Decode[responses.ResponseOutputMessagePhase](responsesMessagePhaseKey)
 			if err != nil {
-				return nil, fmt.Errorf("parts[%d].message identity: %w", partIndex, err)
+				return nil, fmt.Errorf("parts[%d].message phase: %w", partIndex, err)
 			}
 			if found {
-				item.OfMessage.Phase = responses.EasyInputMessagePhase(identity.Phase)
+				if !validResponsesPhase(phase) {
+					return nil, fmt.Errorf("parts[%d]: invalid assistant phase %q", partIndex, phase)
+				}
+				item.OfMessage.Phase = responses.EasyInputMessagePhase(phase)
 			}
 			items = append(items, item)
 		case corechat.PartReasoning:

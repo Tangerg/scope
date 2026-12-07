@@ -31,7 +31,10 @@ func newPartReplayState(part *genai.Part, kind corechat.PartKind, before serverT
 	state := partReplayState{MediaResolution: part.MediaResolution, VideoMetadata: part.VideoMetadata,
 		PartMetadata: part.PartMetadata, AudioTranscription: part.AudioTranscription, MediaProcessing: part.MediaProcessing,
 		SpeechMetadata: part.SpeechMetadata, Before: before}
-	if kind == corechat.PartToolCall || kind == corechat.PartMedia || kind == corechat.PartReasoning && part.Text == "" {
+	// Portable tool and media parts already reconstruct thought=false, and
+	// reasoning reconstructs thought=true. Preserve only a native override.
+	if (kind == corechat.PartToolCall || kind == corechat.PartMedia) && part.Thought ||
+		kind == corechat.PartReasoning && part.Text == "" && !part.Thought {
 		state.Thought = new(part.Thought)
 	}
 	if kind == corechat.PartReasoning {

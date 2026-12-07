@@ -1,7 +1,6 @@
 package openai
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/openai/openai-go/v4/responses"
@@ -35,39 +34,17 @@ func (r responsesContentEvidence) matches(content responses.ResponseOutputMessag
 	}
 }
 
-const responsesMessageIdentityKey = "openai/responses_message_identity"
+const responsesMessagePhaseKey = "openai/responses_message_phase"
 
-// The identity keeps independently phased assistant messages separate while
-// Core owns their text. Replay reads this one projection instead of native text.
+// ItemID correlates events within a response. Only the optional phase is
+// part of the assistant message sent in a subsequent request.
 type responsesMessageIdentity struct {
-	ItemID string                               `json:"item_id"`
-	Phase  responses.ResponseOutputMessagePhase `json:"phase,omitzero"`
+	ItemID string
+	Phase  responses.ResponseOutputMessagePhase
 }
 
-func (r responsesMessageIdentity) validate() error {
-	if r.ItemID == "" {
-		return fmt.Errorf("%w: openai responses: message identity is required", corechat.ErrInvalidResponse)
-	}
-	switch r.Phase {
-	case "", responses.ResponseOutputMessagePhaseCommentary, responses.ResponseOutputMessagePhaseFinalAnswer:
-		return nil
-	default:
-		return fmt.Errorf("%w: openai responses: unknown assistant phase %q", corechat.ErrInvalidResponse, r.Phase)
-	}
-}
-
-func (r *responsesMessageIdentity) UnmarshalJSON(data []byte) error {
-	type wireIdentity responsesMessageIdentity
-	var decoded wireIdentity
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	identity := responsesMessageIdentity(decoded)
-	if err := identity.validate(); err != nil {
-		return err
-	}
-	*r = identity
-	return nil
+func validResponsesPhase(phase responses.ResponseOutputMessagePhase) bool {
+	return phase == responses.ResponseOutputMessagePhaseCommentary || phase == responses.ResponseOutputMessagePhaseFinalAnswer
 }
 
 type responsesStreamContent struct {
@@ -169,8 +146,11 @@ func (r *responsesMessageState) finish(message responses.ResponseOutputMessage) 
 
 func (r *responsesStreamContent) bindMessage(index int64, message responses.ResponseOutputMessage) error {
 	identity := responsesMessageIdentity{ItemID: message.ID, Phase: message.Phase}
-	if err := identity.validate(); err != nil {
-		return err
+	if identity.ItemID == "" {
+		return fmt.Errorf("%w: openai responses: message identity is required", corechat.ErrInvalidResponse)
+	}
+	if identity.Phase != "" && !validResponsesPhase(identity.Phase) {
+		return fmt.Errorf("%w: openai responses: unknown assistant phase %q", corechat.ErrInvalidResponse, identity.Phase)
 	}
 	if index < 0 {
 		return fmt.Errorf("%w: openai responses: message output index is negative", corechat.ErrInvalidResponse)
@@ -242,8 +222,10 @@ func (r *responsesStreamContent) addContent(kind string, reported bool, output, 
 	if kind == responsesContentTypeRefusal {
 		part = corechat.NewRefusalDelta(text)
 	}
-	if err := part.Metadata.Set(responsesMessageIdentityKey, r.messages[output].identity); err != nil {
-		return nil, err
+	if phase := r.messages[output].identity.Phase; phase != "" {
+		if err := part.Metadata.Set(responsesMessagePhaseKey, phase); err != nil {
+			return nil, err
+		}
 	}
 	return &part, nil
 }
