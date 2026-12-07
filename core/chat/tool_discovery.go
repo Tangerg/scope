@@ -104,11 +104,7 @@ func (t *ToolDiscovery) validate(eager map[string]struct{}) error {
 		}
 		groups[group.Name] = struct{}{}
 		wireNames := make(map[string]bool, len(group.Tools))
-		for name := range group.Aliases {
-			if !slices.Contains(group.Tools, name) {
-				return fmt.Errorf("%w: alias targets a tool outside its group", ErrInvalidRequest)
-			}
-		}
+		matchedAliases := 0
 		for _, name := range group.Tools {
 			if name == ToolSearchName {
 				return fmt.Errorf("%w: client tool search cannot belong to a namespace", ErrInvalidRequest)
@@ -122,6 +118,7 @@ func (t *ToolDiscovery) validate(eager map[string]struct{}) error {
 			grouped[name] = struct{}{}
 			wireName := name
 			if alias, configured := group.Aliases[name]; configured {
+				matchedAliases++
 				wireName = alias
 			}
 			if err := ValidateToolName(wireName); err != nil {
@@ -131,6 +128,9 @@ func (t *ToolDiscovery) validate(eager map[string]struct{}) error {
 				return fmt.Errorf("%w: duplicate function %q in tool group", ErrInvalidRequest, wireName)
 			}
 			wireNames[wireName] = true
+		}
+		if matchedAliases != len(group.Aliases) {
+			return fmt.Errorf("%w: alias targets a tool outside its group", ErrInvalidRequest)
 		}
 	}
 	return nil
