@@ -171,6 +171,12 @@ func TestNativeRangeRejectsOverlappingBatches(t *testing.T) {
 	if _, err := store.ReadRange(t.Context(), "overlap", session.Range{After: 1, Limit: 3}); !errors.Is(err, session.ErrInvalidRange) {
 		t.Errorf("overlapping page returned %v", err)
 	}
+	if _, err := store.Read(t.Context(), "overlap"); !errors.Is(err, session.ErrInvalidRange) {
+		t.Errorf("overlapping transcript returned %v", err)
+	}
+	if _, err := store.ReadRange(t.Context(), "overlap", session.Range{After: 2, Limit: 1}); !errors.Is(err, session.ErrInvalidRange) {
+		t.Errorf("page starting at the conflicting boundary returned %v", err)
+	}
 }
 
 func TestNativeCanonicalMessageWire(t *testing.T) {

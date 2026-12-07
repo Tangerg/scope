@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/sessionstores/postgres
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
-	github.com/Tangerg/scope/session v0.0.0-20261207125923-ae9c37084407
+	github.com/Tangerg/scope/core v0.67.1-0.20261207153128-4ee8bce00489
+	github.com/Tangerg/scope/session v0.0.0-20261207153652-adda9e4c65b8
 	github.com/jackc/pgx/v5 v5.13.0
 )
 

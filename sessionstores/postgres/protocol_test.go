@@ -370,7 +370,7 @@ func TestReadValidatesCanonicalWireAndNativeColumn(t *testing.T) {
 			if test.oid == pgtype.JSONBOID {
 				value = string(test.raw)
 			}
-			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}, protocolStep{query: `SELECT a.messages FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) WHERE a.conversation_id = 'conversation' AND NOT c.closed ORDER BY a.message_end`, replies: scalarRows("messages", test.oid, value)})
+			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}, protocolStep{query: `SELECT a.message_end, a.messages, 0::bigint AS range_start FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) WHERE a.conversation_id = 'conversation' AND NOT c.closed ORDER BY a.message_end`, replies: contextProtocolRow([]string{"message_end", "messages", "start"}, []uint32{pgtype.Int8OID, test.oid, pgtype.Int8OID}, []string{"1", value, "0"})})
 			store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool})
 			if err != nil {
 				t.Fatal(err)

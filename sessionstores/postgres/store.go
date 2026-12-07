@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -97,7 +98,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	turns := pgx.Identifier{config.SchemaName, config.TableName + turnTableSuffix}.Sanitize()
 	s := &Store{
 		pool:                  config.Pool,
-		readSQL:               fmt.Sprintf("SELECT a.messages FROM %s AS a JOIN %s AS c USING (conversation_id) WHERE a.conversation_id = $1 AND NOT c.closed ORDER BY a.message_end", qualified, conversations),
+		readSQL:               fmt.Sprintf("SELECT a.message_end, a.messages, 0::bigint AS range_start FROM %s AS a JOIN %s AS c USING (conversation_id) WHERE a.conversation_id = $1 AND NOT c.closed ORDER BY a.message_end", qualified, conversations),
 		ensureConversationSQL: fmt.Sprintf("INSERT INTO %s (conversation_id, closed) VALUES ($1, false) ON CONFLICT (conversation_id) DO NOTHING", conversations),
 		lockConversationSQL:   fmt.Sprintf("SELECT closed FROM %s WHERE conversation_id = $1 FOR UPDATE", conversations),
 		receiptSQL:            fmt.Sprintf("SELECT digest FROM %s WHERE conversation_id = $1 AND append_id = $2", qualified),
@@ -105,14 +106,18 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		discardMessagesSQL:    fmt.Sprintf("UPDATE %s SET messages = NULL WHERE conversation_id = $1", qualified),
 		listSQL:               fmt.Sprintf("SELECT conversation_id FROM %s WHERE NOT closed", conversations),
 		revisionSQL:           fmt.Sprintf("SELECT closed, covered, summary, COALESCE((SELECT MAX(message_end) FROM %s WHERE conversation_id = $1), 0) FROM %s WHERE conversation_id = $1", qualified, conversations),
-		rangeSQL:              fmt.Sprintf("SELECT message_end, messages FROM %[1]s WHERE conversation_id = $1 AND message_end > $2 AND message_end <= (SELECT MIN(message_end) FROM %[1]s WHERE conversation_id = $1 AND message_end >= $3) ORDER BY message_end", qualified),
-		appendSQL:             fmt.Sprintf("INSERT INTO %s (conversation_id, append_id, digest, messages, message_end) SELECT $1, $2, $3, $4::bytea, COALESCE(MAX(message_end), 0) + $5 FROM %s WHERE conversation_id = $1", qualified, qualified),
-		updateSummarySQL:      fmt.Sprintf("UPDATE %s SET covered = $2, summary = $3 WHERE conversation_id = $1", conversations),
-		loadTurnSQL:           fmt.Sprintf("SELECT acceptance, completion_digest FROM %s WHERE conversation_id = $1 AND turn_id = $2", turns),
-		activeTurnSQL:         fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE conversation_id = $1 AND completion_digest IS NULL)", turns),
-		insertTurnSQL:         fmt.Sprintf("INSERT INTO %s (conversation_id, turn_id, acceptance) VALUES ($1, $2, $3::bytea)", turns),
-		finishTurnSQL:         fmt.Sprintf("UPDATE %s SET completion_digest = $3 WHERE conversation_id = $1 AND turn_id = $2 AND completion_digest IS NULL", turns),
-		discardTurnsSQL:       fmt.Sprintf("DELETE FROM %s WHERE conversation_id = $1", turns),
+		rangeSQL: fmt.Sprintf(`SELECT message_end, messages,
+			(SELECT COALESCE(MAX(message_end), 0) FROM %[1]s WHERE conversation_id = $1 AND message_end <= $2) AS range_start
+		FROM %[1]s WHERE conversation_id = $1 AND message_end > $2 AND message_end <=
+			(SELECT MIN(message_end) FROM %[1]s WHERE conversation_id = $1 AND message_end >= $3)
+		ORDER BY message_end`, qualified),
+		appendSQL:        fmt.Sprintf("INSERT INTO %s (conversation_id, append_id, digest, messages, message_end) SELECT $1, $2, $3, $4::bytea, COALESCE(MAX(message_end), 0) + $5 FROM %s WHERE conversation_id = $1", qualified, qualified),
+		updateSummarySQL: fmt.Sprintf("UPDATE %s SET covered = $2, summary = $3 WHERE conversation_id = $1", conversations),
+		loadTurnSQL:      fmt.Sprintf("SELECT acceptance, completion_digest FROM %s WHERE conversation_id = $1 AND turn_id = $2", turns),
+		activeTurnSQL:    fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE conversation_id = $1 AND completion_digest IS NULL)", turns),
+		insertTurnSQL:    fmt.Sprintf("INSERT INTO %s (conversation_id, turn_id, acceptance) VALUES ($1, $2, $3::bytea)", turns),
+		finishTurnSQL:    fmt.Sprintf("UPDATE %s SET completion_digest = $3 WHERE conversation_id = $1 AND turn_id = $2 AND completion_digest IS NULL", turns),
+		discardTurnsSQL:  fmt.Sprintf("DELETE FROM %s WHERE conversation_id = $1", turns),
 	}
 	schemaQuery := fmt.Sprintf("SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.acceptance, t.completion_digest FROM %s AS a JOIN %s AS c USING (conversation_id) LEFT JOIN %s AS t USING (conversation_id) LIMIT 0", qualified, conversations, turns)
 	verify := func(rows pgx.Rows, err error) error {
@@ -159,14 +164,6 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
-}
-
-func (s *Store) validateMessagesColumn(rows pgx.Rows) error {
-	fields := rows.FieldDescriptions()
-	if len(fields) != 1 || fields[0].DataTypeOID != pgtype.ByteaOID {
-		return errors.New("postgres: messages column must be bytea containing canonical Core wire bytes")
-	}
-	return nil
 }
 
 func (s *Store) lockConversation(ctx context.Context, transaction pgx.Tx, id session.ConversationID) (bool, error) {
@@ -233,26 +230,7 @@ func (s *Store) Read(ctx context.Context, conversationID session.ConversationID)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: read: query: %w", err)
 	}
-	defer rows.Close()
-	if err := s.validateMessagesColumn(rows); err != nil {
-		return nil, err
-	}
-	storedMessages := []chat.Message{}
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, fmt.Errorf("postgres: read: scan batch: %w", err)
-		}
-		messages, err := session.DecodeMessages(raw)
-		if err != nil {
-			return nil, fmt.Errorf("postgres: read: decode batch: %w", err)
-		}
-		storedMessages = append(storedMessages, messages...)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("postgres: read: iterate rows: %w", err)
-	}
-	return storedMessages, nil
+	return collectMessages(rows, 0, math.MaxInt64)
 }
 
 func (s *Store) Clear(ctx context.Context, conversationID session.ConversationID) (err error) {
@@ -355,8 +333,6 @@ func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.Conversation
 	return view, nil
 }
 
-// An append owns the interval ending at message_end. Only the first row may
-// start before after; every subsequent append must continue exactly there.
 func (s *Store) readMessages(ctx context.Context, tx pgx.Tx, id session.ConversationID, after, through session.Cursor) ([]chat.Message, error) {
 	if after == through {
 		return nil, nil
@@ -365,32 +341,49 @@ func (s *Store) readMessages(ctx context.Context, tx pgx.Tx, id session.Conversa
 	if err != nil {
 		return nil, err
 	}
+	messages, err := collectMessages(rows, int64(after), int64(through))
+	if err != nil {
+		return nil, err
+	}
+	if session.Cursor(len(messages)) != through-after {
+		return nil, session.ErrInvalidRange
+	}
+	return messages, nil
+}
+
+// The preceding append ends where this append starts, even for a page that
+// begins inside the first returned row. The wire must fill that exact interval.
+func collectMessages(rows pgx.Rows, after, through int64) ([]chat.Message, error) {
 	defer rows.Close()
-	var messages []chat.Message
-	next := int64(after)
+	fields := rows.FieldDescriptions()
+	if len(fields) != 3 || fields[0].DataTypeOID != pgtype.Int8OID || fields[1].DataTypeOID != pgtype.ByteaOID || fields[2].DataTypeOID != pgtype.Int8OID {
+		return nil, errors.New("postgres: history requires bigint boundaries and canonical bytea messages")
+	}
+	messages := []chat.Message{}
+	next := after
 	for rows.Next() {
-		var end int64
+		var rangeStart, end int64
 		var raw []byte
-		if err := rows.Scan(&end, &raw); err != nil {
+		if err := rows.Scan(&end, &raw, &rangeStart); err != nil {
 			return nil, err
 		}
 		batch, err := session.DecodeMessages(raw)
 		if err != nil {
 			return nil, err
 		}
-		start := end - int64(len(batch))
-		if end <= next || start < 0 || start > next || (next != int64(after) && start != next) {
+		start := next
+		if next == after {
+			start = rangeStart
+		}
+		if start < 0 || start > next || end <= next || end-start != int64(len(batch)) {
 			return nil, session.ErrInvalidRange
 		}
-		stop := min(end, int64(through))
+		stop := min(end, through)
 		messages = append(messages, batch[next-start:stop-start]...)
 		next = stop
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	if next != int64(through) {
-		return nil, session.ErrInvalidRange
 	}
 	return messages, nil
 }
@@ -526,6 +519,9 @@ func (s *Store) loadTurn(ctx context.Context, tx pgx.Tx, id session.Conversation
 
 func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, key session.TurnID) (_ session.Turn, err error) {
 	if validationErr := id.Validate(); validationErr != nil {
+		return session.Turn{}, validationErr
+	}
+	if validationErr := key.Validate(); validationErr != nil {
 		return session.Turn{}, validationErr
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})

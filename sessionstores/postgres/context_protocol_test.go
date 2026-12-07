@@ -26,12 +26,12 @@ func TestManagedContextUsesIndexedRangesAndOneLockedBoundary(t *testing.T) {
 	commands := initializationSteps()
 	revision := protocolStep{prefix: "SELECT closed, covered, summary, COALESCE", status: 'T',
 		replies: contextProtocolRow([]string{"closed", "covered", "summary", "head"}, []uint32{pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.Int8OID}, []string{"f", "0", "", "3"})}
-	page := protocolStep{prefix: `SELECT message_end, messages FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end > '1' AND message_end <= (SELECT MIN(message_end) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end >= '2' ) ORDER BY message_end`,
-		status: 'T', replies: contextProtocolRow([]string{"message_end", "messages"}, []uint32{pgtype.Int8OID, pgtype.ByteaOID}, []string{"3", `\x` + hex.EncodeToString(batch.EncodedMessages())})}
+	page := protocolStep{prefix: `SELECT message_end, messages, (SELECT COALESCE(MAX(message_end), 0) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end <= '1' ) AS range_start FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end > '1' AND message_end <= (SELECT MIN(message_end) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end >= '2' ) ORDER BY message_end`,
+		status: 'T', replies: contextProtocolRow([]string{"message_end", "messages", "start"}, []uint32{pgtype.Int8OID, pgtype.ByteaOID, pgtype.Int8OID}, []string{"3", `\x` + hex.EncodeToString(batch.EncodedMessages()), "0"})}
 	commands = append(commands, protocolStep{query: "begin isolation level repeatable read read only", status: 'T', replies: commandReply("BEGIN")},
 		revision, page, protocolStep{query: "rollback", replies: commandReply("ROLLBACK")})
 	full := page
-	full.prefix = `SELECT message_end, messages FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end > '0' AND message_end <= (SELECT MIN(message_end) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end >= '3' ) ORDER BY message_end`
+	full.prefix = `SELECT message_end, messages, (SELECT COALESCE(MAX(message_end), 0) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end <= '0' ) AS range_start FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end > '0' AND message_end <= (SELECT MIN(message_end) FROM "public"."chat_history" WHERE conversation_id = 'view' AND message_end >= '3' ) ORDER BY message_end`
 	commands = append(commands,
 		protocolStep{query: "begin isolation level repeatable read read only", status: 'T', replies: commandReply("BEGIN")},
 		revision, full, protocolStep{query: "rollback", replies: commandReply("ROLLBACK")},
@@ -57,6 +57,9 @@ func TestManagedContextUsesIndexedRangesAndOneLockedBoundary(t *testing.T) {
 	}
 	if err := store.Compact(t.Context(), "view", session.Compaction{Expected: view.Revision, Covered: 2, Summary: "Earlier exchange"}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := store.LoadTurn(t.Context(), "view", "bad\x00id"); !errors.Is(err, session.ErrInvalidTurnID) {
+		t.Fatalf("invalid turn lookup returned %v", err)
 	}
 	if _, err := store.View(t.Context(), ""); !errors.Is(err, session.ErrInvalidConversationID) {
 		t.Fatal(err)

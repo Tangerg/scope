@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/otel/session
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
+	github.com/Tangerg/scope/core v0.67.1-0.20261207153128-4ee8bce00489
 	github.com/Tangerg/scope/otel v0.67.1-0.20261207125923-ae9c37084407
-	github.com/Tangerg/scope/session v0.0.0-20261207125923-ae9c37084407
+	github.com/Tangerg/scope/session v0.0.0-20261207153652-adda9e4c65b8
 	github.com/samber/lo v1.53.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
