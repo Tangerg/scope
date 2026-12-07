@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/a2a v0.67.1-0.20261207172312-9f67f2489151 h1:qI3G0QJmDAmR0LLasmy/7B86v2W3MvDvnPxy+liSOgs=
-github.com/Tangerg/scope/a2a v0.67.1-0.20261207172312-9f67f2489151/go.mod h1:HWLKNfRsddh5EGeRlE+xQLUejlXqCAZZ1H8re5jt2ZY=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43 h1:Yx7KDMW9YF2vqpF1XoS1JccA+Fa2oxvBRwtseOcQLVM=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43/go.mod h1:YPKvJ4CwcJ/c5Z5aKO0rQ62mR0so5zeI9f4OdF4nDRE=
-github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811 h1:/4tOEgRXfRYMkqb/0Kgnfh0sz1oRP22JgN+Y11jXT+M=
-github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
+github.com/Tangerg/scope/a2a v0.67.1-0.20261207193236-f1338e766286 h1:SNG9txZD3G3DFW/LptWvx6IVYFLliEDsMQuNarsCH7I=
+github.com/Tangerg/scope/a2a v0.67.1-0.20261207193236-f1338e766286/go.mod h1:HWLKNfRsddh5EGeRlE+xQLUejlXqCAZZ1H8re5jt2ZY=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3 h1:2HPVZmqBGGQGNPxiZFlgb9Pd4b1b0vjPEpLvUsu6v9w=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3/go.mod h1:m9IsYyW7/DGzA9f7ZDaMI/0AAvpn1xxBSiuE2riNQkA=
+github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d h1:gjIbu5SaWIg/4QuyFu2d9paalziONyUxOcttnyDgbhg=
+github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
 github.com/Tangerg/scope/httpguard v0.67.0 h1:IcmU703DiGIe6uiJvgUeu4LLdRghvgPQMWQX+rZZ6MM=
 github.com/Tangerg/scope/httpguard v0.67.0/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
 github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c h1:0XWpeOYUOAto5iyFSuhHRzxLWHyXhKOh/biTiHCNUhI=

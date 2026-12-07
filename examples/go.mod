@@ -3,14 +3,14 @@ module github.com/Tangerg/scope/examples
 go 1.27.4
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.1.0.20261207173759-163627bb2612
-	github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43
-	github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811
+	github.com/Tangerg/go-sdk v1.9.1-scope.1.0.20261207193639-e15fd6d43cb1
+	github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3
+	github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d
 	github.com/Tangerg/scope/etl v0.67.1-0.20261207125923-ae9c37084407
 	github.com/Tangerg/scope/eval v0.67.1-0.20261207125923-ae9c37084407
 	github.com/Tangerg/scope/eval/trajectory v0.67.1-0.20261207173542-738e6b34696d
 	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c
-	github.com/Tangerg/scope/mcp v0.67.1-0.20261207175430-52408b6dd65f
+	github.com/Tangerg/scope/mcp v0.67.1-0.20261207194008-54fe89819072
 	github.com/Tangerg/scope/rag v0.67.1-0.20261207152632-47c82f612fe2
 	github.com/Tangerg/scope/tools v0.67.1-0.20261207125923-ae9c37084407
 	github.com/samber/lo v1.53.0

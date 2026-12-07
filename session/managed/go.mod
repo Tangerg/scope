@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/session/managed
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43
-	github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811
-	github.com/Tangerg/scope/session v0.0.0-20261207153652-adda9e4c65b8
+	github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3
+	github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d
+	github.com/Tangerg/scope/session v0.0.0-20261207193856-f486df6c70f3
 	github.com/samber/lo v1.53.0
 )
 

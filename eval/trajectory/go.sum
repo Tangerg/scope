@@ -1,7 +1,7 @@
-github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43 h1:Yx7KDMW9YF2vqpF1XoS1JccA+Fa2oxvBRwtseOcQLVM=
-github.com/Tangerg/scope/agent v0.67.1-0.20261207175406-837179f4fc43/go.mod h1:YPKvJ4CwcJ/c5Z5aKO0rQ62mR0so5zeI9f4OdF4nDRE=
-github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811 h1:/4tOEgRXfRYMkqb/0Kgnfh0sz1oRP22JgN+Y11jXT+M=
-github.com/Tangerg/scope/core v0.67.1-0.20261207171932-dcc2f91d2811/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3 h1:2HPVZmqBGGQGNPxiZFlgb9Pd4b1b0vjPEpLvUsu6v9w=
+github.com/Tangerg/scope/agent v0.67.1-0.20261207193856-f486df6c70f3/go.mod h1:m9IsYyW7/DGzA9f7ZDaMI/0AAvpn1xxBSiuE2riNQkA=
+github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d h1:gjIbu5SaWIg/4QuyFu2d9paalziONyUxOcttnyDgbhg=
+github.com/Tangerg/scope/core v0.67.1-0.20261207193527-4361af2b328d/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
 github.com/Tangerg/scope/eval v0.67.1-0.20261207125923-ae9c37084407 h1:mhZirr7yCRXSe6L8xeTMN/JfJvIpxV1g7HX1h0BQC+U=
 github.com/Tangerg/scope/eval v0.67.1-0.20261207125923-ae9c37084407/go.mod h1:7yILw54h6ESRQPa+w4q7/przLHl1vWQ1I3sm5grX/qU=
 github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c h1:0XWpeOYUOAto5iyFSuhHRzxLWHyXhKOh/biTiHCNUhI=
