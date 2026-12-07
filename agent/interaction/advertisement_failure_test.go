@@ -145,18 +145,22 @@ func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
 	forged := mustValue(toolDispatchResult{Completion: &toolCallResult{
 		Disposition: ResultSucceeded, Output: result.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 	}}.settlement())
-	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); err != nil {
-		t.Fatal(err)
-	}
-	terminal := mustValue(handle.Await(t.Context())).Termination()
-	if _, failed := terminal.Failure(); !failed || modelCalls != 1 {
-		t.Errorf("forged settlement reached another model call: status=%s calls=%d", terminal.Status(), modelCalls)
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, ErrInvalidProtocol) || modelCalls != 1 {
+		t.Fatalf("forged settlement: %v, model calls=%d", err, modelCalls)
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	projector := mustValue(NewHistoryProjection(program))
-	if _, err := projector.SettledResults(log); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := projector.SettledResults(historyWithOutcome(t, log, request.ID(), forged)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("history admitted the forged settlement: %v", err)
 	}
+	correct := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitOutput(t, handle); got.ModelResponse.Text() != "done" || modelCalls != 2 {
+		t.Fatal("correction did not resume the original tool call")
+	}
+
 }
 
 func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {

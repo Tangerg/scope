@@ -202,6 +202,19 @@ func (p *processState) settleable(id EffectID) (PendingCheckpoint, error) {
 	return pending, nil
 }
 
+func (p *processState) validateResolution(pending PendingCheckpoint, outcome Settlement) error {
+	if !pending.unknown() || outcome.Status() == SettlementStatusUnknown {
+		return nil
+	}
+	validator, ok := p.program.Definition().(ResolutionValidator)
+	if !ok {
+		return nil
+	}
+	return invokeCallbackErr("Definition.ValidateResolution", func() error {
+		return validator.ValidateResolution(pending.Intent.Effect, outcome)
+	})
+}
+
 func (p *processState) settle(pending PendingCheckpoint, settled EffectSettled) {
 	if settled.Outcome.Status() == SettlementStatusUnknown {
 		pending.Outcome = &settled.Outcome

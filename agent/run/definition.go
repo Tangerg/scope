@@ -14,6 +14,14 @@ type Definition interface {
 	Restore(ctx context.Context, state ExecutionState) (Execution, error)
 }
 
+// ResolutionValidator checks a definite outcome that replaces an Unknown
+// against the original dispatcher Effect. The Runtime checks host and
+// redispatched resolutions before committing them and again on log replay.
+// Validation must be deterministic, bounded, and free of I/O and side effects.
+type ResolutionValidator interface {
+	ValidateResolution(Effect, Settlement) error
+}
+
 // Execution is single-use past a failed Step: once Step returns an error, or
 // returns a Transition the Runtime rejects, the Runtime ends the Process and
 // never calls Step or Snapshot on that Execution again. Step may therefore

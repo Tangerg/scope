@@ -55,6 +55,14 @@ func (m modelCall) request() *chat.Request {
 	return request
 }
 
+func (m modelCall) validatePrepared(messages []chat.Message) error {
+	if err := chat.ValidateContextReplacement(m.Request.Messages, messages, m.Discovery != nil); err != nil {
+		return err
+	}
+	m.Request.Messages = messages
+	return m.validate()
+}
+
 // validate checks the request the model will receive: Input alone cannot see
 // how its options bind to the advertised Tools.
 func (m modelCall) validate() error {

@@ -149,6 +149,78 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	}
 }
 
+type echoResolutionDefinition struct{ Definition }
+
+func (echoResolutionDefinition) ValidateResolution(effect Effect, outcome Settlement) error {
+	if !outcome.Payload().Equal(effect.Payload()) {
+		return ErrInvalidSettlement
+	}
+	return nil
+}
+
+func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
+	for _, phase := range []string{"running", "draining"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+			defer cancel()
+			runtime := kernelRuntime(t, Config{})
+			entered, release := make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			dispatcher := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+				if calls.Add(1) == 1 {
+					return NewSettlement(SettlementStatusUnknown, controlValue(EncodePayload("still unknown")))
+				}
+				close(entered)
+				select {
+				case <-release:
+					return NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(99)))
+				case <-ctx.Done():
+					return Settlement{}, ctx.Err()
+				}
+			})
+			base := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
+			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+				Definition: echoResolutionDefinition{base.Definition()}, Dispatcher: dispatcher, Revision: "echo",
+			}))
+			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			id := lifecycleUnknown(t, ctx, handle)
+			reply := make(chan error, 1)
+			go func() { reply <- handle.ReplayUnknownEffect(ctx, id) }()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if phase == "draining" {
+				if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop during replay"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(release)
+			if err := <-reply; !errors.Is(err, ErrInvalidSettlement) {
+				t.Fatalf("replay accepted a different outcome: %v", err)
+			}
+			view, _ := controlValue(handle.Inspect(ctx)).Process(handle.ID())
+			if len(view.PendingEffects) != 1 || !view.PendingEffects[0].Outcome.Payload().Equal(controlValue(EncodePayload("still unknown"))) {
+				t.Fatalf("lost original evidence: %+v", view.PendingEffects)
+			}
+			if phase == "draining" {
+				if result := controlValue(handle.Await(ctx)); result.Termination().Status() != StatusCanceled {
+					t.Fatalf("drain ended with %s", result.Termination().Status())
+				}
+				return
+			}
+			correct := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0))))
+			if err := handle.ResolveUnknownEffect(ctx, id, correct); err != nil {
+				t.Fatal(err)
+			}
+			if result := controlValue(handle.Await(ctx)); result.Termination().Status() != StatusCompleted {
+				t.Fatalf("correction ended with %s", result.Termination().Status())
+			}
+		})
+	}
+}
+
 func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	continued := make(chan struct{})

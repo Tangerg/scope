@@ -332,6 +332,12 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		return err
 	}
 	switch dispatch.operation {
+	case operationPrepare:
+		intent, err := decodeEffect(dispatch.payload)
+		if err != nil {
+			return err
+		}
+		return intent.Preparation.validatePrepared(envelope.Prepared.Messages)
 	case operationModelCall:
 		response := envelope.ModelResult.Response
 		calls := proposedCalls(response)

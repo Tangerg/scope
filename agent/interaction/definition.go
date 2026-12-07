@@ -258,16 +258,30 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 	return envelope, run.Failure{}, err
 }
 
+func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlement) error {
+	intent, err := decodeEffect(effect.Payload())
+	if err != nil {
+		return err
+	}
+	result, failure, err := d.decodeSettlement(intent.operation(), outcome)
+	if err != nil || failure.Valid() {
+		return err
+	}
+	switch {
+	case result.Prepared != nil:
+		return intent.Preparation.validatePrepared(result.Prepared.Messages)
+	case result.ToolResult != nil && result.ToolResult.Completion != nil:
+		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
+	default:
+		return nil
+	}
+}
+
 // settlePreparedContext admits replacement messages as the model call the
 // preparation bound: the same options, Tools and steering with new messages.
 // The settlement is encoded before return, so it borrows messages.
 func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message, receipts []metering.Receipt) (run.Settlement, error) {
-	if err := chat.ValidateContextReplacement(preparation.Request.Messages, messages, preparation.Discovery != nil); err != nil {
-		return run.Settlement{}, err
-	}
-	prepared := *preparation
-	prepared.Request.Messages = messages
-	if err := prepared.validate(); err != nil {
+	if err := preparation.validatePrepared(messages); err != nil {
 		return run.Settlement{}, err
 	}
 	outcome, err := resultEnvelope{Prepared: &preparedContext{Messages: messages}, Receipts: receipts}.settlement()

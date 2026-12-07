@@ -44,7 +44,9 @@
 // invalid external results, and panics remain Unknown because they cannot prove
 // that external work did not happen. Hosts investigate and submit a settlement
 // through run.Handle.ResolveUnknownEffect. [SettleToolResult], [SettleModelResult],
-// and [SettlePreparedContext] preserve the interaction's typed result contract.
+// and [SettlePreparedContext] construct outcomes for the original request.
+// The Runtime validates a resolution before recording it. A rejected resolution
+// leaves the same Effect available for corrected evidence.
 // A settlement from run.NewFailedSettlement instead ends the interaction with
 // the host's own Failure, classification included, which its Termination reports.
 // Tool recovery accepts the complete tool.Result, including an input request

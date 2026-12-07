@@ -188,7 +188,8 @@ func (h *Handle[O]) control(ctx context.Context, target ProcessID, command contr
 // ResolveUnknownEffect records the definite outcome the Host established for
 // an Effect that settled Unknown. An exited process closed its history, so
 // its Unknown Effects stay Unknown and resolution fails with
-// ErrProcessFinished.
+// ErrProcessFinished. A bound [ResolutionValidator] may reject the evidence,
+// leaving the same Effect pending for a corrected resolution.
 func (h *Handle[O]) ResolveUnknownEffect(ctx context.Context, id EffectID, outcome Settlement) error {
 	if !outcome.Valid() || outcome.Status() == SettlementStatusUnknown {
 		return fmt.Errorf("%w: a resolution must be a definite outcome", ErrInvalidSettlement)
@@ -426,6 +427,9 @@ func (r resolveCommand) records(t *treeRuntime, p *processState) ([]Record, erro
 	}
 	if !pending.unknown() || t.jobs[r.id] != nil {
 		return nil, ErrEffectNotPending
+	}
+	if err := p.validateResolution(pending, r.outcome); err != nil {
+		return nil, err
 	}
 	return []Record{EffectSettled{ID: r.id, Outcome: r.outcome, At: recordedNow()}}, nil
 }

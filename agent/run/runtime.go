@@ -769,8 +769,17 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if stepped, ok := entry.Record.(Stepped); ok {
-		if err := state.verifyStep(ctx, stepped); err != nil {
+	switch record := entry.Record.(type) {
+	case Stepped:
+		if err := state.verifyStep(ctx, record); err != nil {
+			return err
+		}
+	case EffectSettled:
+		process, err := state.process(record.ID.Process)
+		if err != nil {
+			return err
+		}
+		if err := process.validateResolution(process.pending[record.ID], record.Outcome); err != nil {
 			return err
 		}
 	}

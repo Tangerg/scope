@@ -617,6 +617,15 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 		}
 		return
 	}
+	if job.reply != nil {
+		process := t.state.lookup(result.id.Process)
+		if err := process.validateResolution(process.pending[result.id], result.outcome); err != nil {
+			// A terminating process may have been waiting for this job to finish.
+			t.enqueue(result.id.Process)
+			job.reply <- commandResponse{err: err}
+			return
+		}
+	}
 	err := t.append(t.ctx, []Record{EffectSettled{ID: result.id, Outcome: result.outcome, Failure: result.failure, At: recordedNow()}})
 	if err != nil {
 		t.fail(err)

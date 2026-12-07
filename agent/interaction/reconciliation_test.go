@@ -255,3 +255,87 @@ func TestUnknownCallResolvesToHostClassifiedFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
+	original := testInput()
+	original.Messages = append(original.Messages,
+		chat.NewAssistantMessage(chat.NewToolCallPart(requested("lookup", "old"))),
+		chat.NewToolMessage(chat.ToolResult{ID: "old", Name: "lookup", Output: tool.NewTextOutput("old result")}),
+	)
+	var calls atomic.Int32
+	program := compileTest(t, runtime, Config{
+		Revision: "pruned-input",
+		ContextPolicy: func(request *chat.Request) ([]chat.Message, error) {
+			return request.Messages[:1], nil
+		},
+		ContextPreparer: contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
+			return nil, errors.New("lost preparation")
+		}),
+		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			calls.Add(1)
+			return finalResponse("finished"), nil
+		})),
+	})
+	handle := mustValue(runtime.Start(t.Context(), program, run.StartRequest[Input]{
+		ID: run.StartID{Scope: "test", Key: "frozen-preparation"}, Input: original,
+	}))
+	var request run.EffectRequest
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+		proc, _ := view.Process(handle.ID())
+		if len(proc.PendingEffects) != 1 || proc.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+			return false
+		}
+		request = proc.PendingEffects[0].Request
+		return true
+	})
+	forged := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: original.Messages}}).settlement())
+	before := mustValue(runtime.History(t.Context(), handle.ID()))
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("reintroduced pruned exchange: %v", err)
+	}
+	after := mustValue(runtime.History(t.Context(), handle.ID()))
+	if len(before.Entries) != len(after.Entries) || calls.Load() != 0 {
+		t.Fatal("rejected resolution advanced history or called the model")
+	}
+	projection := mustValue(NewHistoryProjection(program))
+	archived := historyWithOutcome(t, after, request.ID(), forged)
+	if _, err := projection.SettledResults(archived); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("history admitted removed exchange: %v", err)
+	}
+	store := run.NewMemoryStore()
+	records := make([]run.Record, len(archived.Entries))
+	for i, entry := range archived.Entries {
+		records[i] = entry.Record
+	}
+	if err := store.Append(t.Context(), run.Batch{Root: archived.Root, Records: records}); err != nil {
+		t.Fatal(err)
+	}
+	replacement := conformancetest.Runtime(t, run.Config{Store: store})
+	if _, err := replacement.Recover(t.Context(), program, handle.ID()); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("recovery admitted removed exchange: %v", err)
+	}
+	correct := mustValue(SettlePreparedContext(program, request, original.Messages[:1]))
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
+		t.Fatal(err)
+	}
+	if output := awaitOutput(t, handle); output.ModelResponse.Text() != "finished" || calls.Load() != 1 {
+		t.Fatal("correct resolution did not complete the original effect")
+	}
+}
+
+// Archived logs can predate resolution admission. Exercise their independent read boundary.
+func historyWithOutcome(t *testing.T, history run.Log, id run.EffectID, outcome run.Settlement) run.Log {
+	t.Helper()
+	for _, entry := range history.Entries {
+		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == id && settled.Outcome.Status() == run.SettlementStatusUnknown {
+			settled.Outcome, settled.Failure = outcome, nil
+			history.Entries = append(slices.Clip(history.Entries), run.Entry{
+				LSN: history.Head() + 1, Epoch: history.Epoch(), Record: settled,
+			})
+			return history
+		}
+	}
+	t.Fatalf("missing pending effect %v", id)
+	return run.Log{}
+}

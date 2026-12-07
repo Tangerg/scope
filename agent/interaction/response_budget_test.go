@@ -209,19 +209,25 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 				return true
 			})
 			before := calls.Load()
-			if err := handle.ResolveUnknownEffect(t.Context(), id, outcome); err != nil {
-				t.Fatal(err)
-			}
-			result := mustValue(handle.Await(t.Context()))
-			failure, failed := result.Termination().Failure()
-			if !failed || !strings.Contains(failure.Message(), ErrModelResponseTooLarge.Error()) || calls.Load() != before {
-				t.Errorf("oversized %s advanced the interaction: failure=%v model calls=%d, want %d", op, failure, calls.Load(), before)
+			if err := handle.ResolveUnknownEffect(t.Context(), id, outcome); !errors.Is(err, ErrModelResponseTooLarge) || calls.Load() != before {
+				t.Fatalf("oversized %s: error=%v calls=%d, want %d", op, err, calls.Load(), before)
 			}
 			history := mustValue(runtime.History(t.Context(), handle.ID()))
 			projection := mustValue(NewHistoryProjection(program))
-			if _, err := projection.SettledResults(history); !errors.Is(err, ErrModelResponseTooLarge) {
-				t.Errorf("history admitted oversized %s: %v", op, err)
+			if _, err := projection.SettledResults(historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
+				t.Fatalf("history admitted oversized %s: %v", op, err)
 			}
+			correct := mustValue((modelCallResult{Response: finalResponse("finished")}).settlement())
+			if op == operationPrepare {
+				correct = mustValue((resultEnvelope{Prepared: &preparedContext{Messages: testInput().Messages}}).settlement())
+			}
+			if err := handle.ResolveUnknownEffect(t.Context(), id, correct); err != nil {
+				t.Fatal(err)
+			}
+			if got := awaitOutput(t, handle); got.ModelResponse.Text() != "finished" {
+				t.Fatal("correction lost the original effect")
+			}
+
 		})
 	}
 }

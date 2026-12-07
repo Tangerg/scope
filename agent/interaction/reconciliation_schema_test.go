@@ -90,17 +90,22 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 		return true
 	})
 	invalid := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":"wrong"}`)}}
-	if err := handle.ResolveUnknownEffect(t.Context(), effect, mustValue(toolDispatchResult{Completion: &invalid}.settlement())); err != nil {
-		t.Fatal(err)
-	}
-	terminal := mustValue(handle.Await(t.Context())).Termination()
-	if _, failed := terminal.Failure(); !failed || attempts != 1 {
-		t.Errorf("invalid success reached direct output: status=%s attempts=%d", terminal.Status(), attempts)
+	forged := mustValue(toolDispatchResult{Completion: &invalid}.settlement())
+	if err := handle.ResolveUnknownEffect(t.Context(), effect, forged); !errors.Is(err, tool.ErrInvalidResult) {
+		t.Fatalf("invalid success acquired a receipt: %v", err)
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	_, err := mustValue(NewHistoryProjection(program)).SettledResults(log)
+	_, err := mustValue(NewHistoryProjection(program)).SettledResults(historyWithOutcome(t, log, effect, forged))
 	if !errors.Is(err, tool.ErrInvalidResult) {
 		t.Errorf("history accepted an invalid successful result: %v", err)
+	}
+	correct := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(`{"id":7}`)}}
+	if err := handle.ResolveUnknownEffect(t.Context(), effect, mustValue(toolDispatchResult{Completion: &correct}.settlement())); err != nil {
+		t.Fatal(err)
+	}
+	output := awaitOutput(t, handle)
+	if len(output.DirectToolResults) != 1 || string(output.DirectToolResults[0].Output.Details) != `{"id":7}` || attempts != 1 {
+		t.Fatalf("corrected output=%+v attempts=%d", output.DirectToolResults, attempts)
 	}
 }
 
