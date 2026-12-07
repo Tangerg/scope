@@ -12,11 +12,11 @@
 // different lifecycles:
 //
 //   - chat: chat call and lazy stream.
-//   - embedding, image, moderation, rerank, speech, transcription: one modality each.
+//   - decision, embedding, image, moderation, rerank, speech, transcription: one modality each.
 //   - eval: an Assessment with identity bound before its Evaluator runs.
 //   - rag: retrieval.
 //   - tool: tool invocation.
-//   - history: history store and conversation listing.
+//   - session: conversation stores and listing in a dedicated module.
 //   - vectorstore: the vector-store capabilities.
 //   - agent: managed Process activation, Step, and Effect, projected from the
 //     committed log an Observer consumes. Its Middleware decorates the run.Store

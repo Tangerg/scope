@@ -15,18 +15,15 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
-	historyotel "github.com/Tangerg/scope/otel/history"
 	toolotel "github.com/Tangerg/scope/otel/tool"
 	vectorotel "github.com/Tangerg/scope/otel/vectorstore"
 )
 
 func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
-	for _, operation := range []string{"tool", "read", "append", "clear", "conversations", "index", "search", "delete_ids", "delete_where"} {
+	for _, operation := range []string{"tool", "index", "search", "delete_ids", "delete_where"} {
 		t.Run(operation, func(t *testing.T) {
 			spans := tracetest.NewSpanRecorder()
 			traces := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(spans))
@@ -100,20 +97,6 @@ func (p panickingCapability) Call(context.Context, tool.Invocation) (tool.Result
 	panic(p.value)
 }
 
-func (p panickingCapability) Read(context.Context, history.ConversationID) ([]chat.Message, error) {
-	panic(p.value)
-}
-
-func (p panickingCapability) Append(context.Context, history.Batch) (history.Receipt, error) {
-	panic(p.value)
-}
-
-func (p panickingCapability) Clear(context.Context, history.ConversationID) error { panic(p.value) }
-
-func (p panickingCapability) Conversations(context.Context) ([]history.ConversationID, error) {
-	panic(p.value)
-}
-
 func (p panickingCapability) Upsert(context.Context, *vectorstore.Batch) error { panic(p.value) }
 
 func (p panickingCapability) Query(context.Context, *vectorstore.Query) (*vectorstore.SearchResponse, error) {
@@ -134,21 +117,6 @@ func (p panickingCapability) invoke(t *testing.T, operation string, traces trace
 		}
 		wrapped := middleware.Call(p)
 		_, _ = wrapped.Call(t.Context(), tool.Invocation{})
-	case "read", "append", "clear", "conversations":
-		middleware, err := historyotel.NewMiddleware(historyotel.MiddlewareConfig{System: "memory", TracerProvider: traces, MeterProvider: meters})
-		if err != nil {
-			t.Fatal(err)
-		}
-		switch operation {
-		case "read":
-			_, _ = middleware.Store(p).Read(t.Context(), "conversation")
-		case "append":
-			_, _ = middleware.Store(p).Append(t.Context(), history.Batch{})
-		case "clear":
-			_ = middleware.Store(p).Clear(t.Context(), "conversation")
-		case "conversations":
-			_, _ = middleware.Conversations(p).Conversations(t.Context())
-		}
 	case "index", "search", "delete_ids", "delete_where":
 		middleware, err := vectorotel.NewMiddleware(vectorotel.MiddlewareConfig{System: "memory", TracerProvider: traces, MeterProvider: meters})
 		if err != nil {

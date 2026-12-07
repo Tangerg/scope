@@ -48,16 +48,26 @@ func NewWriter(config WriterConfig) (*Writer, error) {
 }
 
 func (w *Writer) Write(ctx context.Context, documents []*document.Document) error {
-	if err := ctx.Err(); err != nil {
+	batch, err := w.Prepare(ctx, documents)
+	if err != nil {
 		return err
 	}
+	return w.config.Destination.Upsert(ctx, batch)
+}
+
+// Prepare freezes the exact embeddings and records before a write. A caller
+// recovering from a missing index acknowledgment can resubmit this batch.
+func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*vectorstore.Batch, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := vectorstore.ValidateDocuments(documents); err != nil {
-		return err
+		return nil, err
 	}
 	docs := make([]*document.Document, len(documents))
 	for i, doc := range documents {
 		if sourceErr := doc.Provenance.RequireRevision(); sourceErr != nil {
-			return fmt.Errorf("rag/index: document %d: %w", i, sourceErr)
+			return nil, fmt.Errorf("rag/index: document %d: %w", i, sourceErr)
 		}
 		docs[i] = doc.Clone()
 	}
@@ -67,13 +77,13 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 		admission[i] = doc.Clone()
 	}
 	if err := w.config.Destination.CheckDocuments(ctx, w.config.Encoder.Space(), admission); err != nil {
-		return err
+		return nil, err
 	}
 	var err error
 	texts := make([]string, len(docs))
 	for i, doc := range docs {
 		if cancelErr := ctx.Err(); cancelErr != nil {
-			return cancelErr
+			return nil, cancelErr
 		}
 		texts[i] = doc.Text
 		if w.config.Formatter != nil {
@@ -81,23 +91,23 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 			// and source have already passed destination admission.
 			texts[i], err = w.config.Formatter.Format(doc.Clone())
 			if err != nil {
-				return fmt.Errorf("rag/index: format document %d: %w", i, err)
+				return nil, fmt.Errorf("rag/index: format document %d: %w", i, err)
 			}
 		}
 	}
 	if inputErr := (&embedding.Request{Texts: texts}).Validate(); inputErr != nil {
-		return fmt.Errorf("rag/index: formatted embedding input: %w", inputErr)
+		return nil, fmt.Errorf("rag/index: formatted embedding input: %w", inputErr)
 	}
 	groups, err := w.config.Batching.batches(ctx, texts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	batch := &vectorstore.Batch{Space: w.config.Encoder.Space(), Records: make([]vectorstore.Record, len(docs))}
 	offset := 0
 	for _, group := range groups {
 		values, err := w.config.Encoder.EncodeDocuments(ctx, group)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for j, coords := range values {
 			batch.Records[offset+j] = vectorstore.Record{Document: docs[offset+j], Values: coords}
@@ -105,10 +115,36 @@ func (w *Writer) Write(ctx context.Context, documents []*document.Document) erro
 		offset += len(group)
 	}
 	if err := batch.ValidateFor(batch.Space); err != nil {
-		return err
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	return w.config.Destination.Upsert(ctx, batch)
+	return batch, nil
+}
+
+// PrepareRefresh handles a complete source with stable document identities.
+// The Host serializes refreshes for that source and retains the acknowledged
+// receipt. An identical source and processing revision skips embedding.
+func (w *Writer) PrepareRefresh(ctx context.Context, config RefreshConfig) (Refresh, error) {
+	if err := ctx.Err(); err != nil {
+		return Refresh{}, err
+	}
+	receipt, err := refreshReceipt(w.config.Encoder.Space(), config)
+	if err != nil {
+		return Refresh{}, err
+	}
+	if config.Previous != nil {
+		if checkErr := receipt.succeeds(*config.Previous); checkErr != nil {
+			return Refresh{}, checkErr
+		}
+		if receipt.Digest == config.Previous.Digest {
+			return Refresh{destination: w.config.Destination, receipt: receipt}, ctx.Err()
+		}
+	}
+	batch, err := w.Prepare(ctx, config.Documents)
+	if err != nil {
+		return Refresh{}, err
+	}
+	return Refresh{destination: w.config.Destination, receipt: receipt, batch: batch}, nil
 }

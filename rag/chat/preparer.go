@@ -34,6 +34,8 @@ type PreparerConfig struct {
 	// Augmenter folds retrieved documents into the outgoing user message.
 	// Required; use [rag.IdentityAugmenter] for retrieval without prompt changes.
 	Augmenter rag.Augmenter
+	// Budget optionally admits the final augmented request as a whole.
+	Budget corechat.RequestBudget
 }
 
 func (p PreparerConfig) validate() error {
@@ -56,6 +58,7 @@ type Preparer struct {
 	retriever        rag.Retriever
 	augmenter        rag.Augmenter
 	queryTransformer ConversationTransformer
+	budget           corechat.RequestBudget
 }
 
 // PreparedRequest owns an immutable augmented request and its retrieval evidence.
@@ -104,7 +107,7 @@ func NewPreparer(config PreparerConfig) (*Preparer, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
-	return &Preparer{retriever: config.Retriever, augmenter: config.Augmenter, queryTransformer: config.QueryTransformer}, nil
+	return &Preparer{retriever: config.Retriever, augmenter: config.Augmenter, queryTransformer: config.QueryTransformer, budget: config.Budget}, nil
 }
 
 // Prepare snapshots request and retrieves evidence for its final user message.
@@ -151,6 +154,11 @@ func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (Prep
 	prepared.citations = augmentation.Citations()
 	if text, replace := augmentation.ReplacementText(); replace {
 		if err := prepared.replaceFinalUserText(text); err != nil {
+			return PreparedRequest{}, err
+		}
+	}
+	if p.budget.Valid() {
+		if err := p.budget.Check(ctx, prepared.request); err != nil {
 			return PreparedRequest{}, err
 		}
 	}

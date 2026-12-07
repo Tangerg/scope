@@ -103,7 +103,7 @@ func (m Middleware) Call(next corechat.Model) corechat.Model {
 			return nil, err
 		})
 	}
-	return corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (response *corechat.Response, err error) {
+	observe := corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (response *corechat.Response, err error) {
 		ctx, operation := m.start(ctx, request, false)
 		observation := responseObservation{operation: operation}
 		defer errortelemetry.Finish(&err, func(observedError error) {
@@ -114,10 +114,16 @@ func (m Middleware) Call(next corechat.Model) corechat.Model {
 			observation.observeMetadata(response.Metadata)
 			if response.Output != nil {
 				observation.finishReason = response.Output.FinishReason
+				if response.Output.Message != nil {
+					for _, part := range response.Output.Message.Parts {
+						observation.observeDiscovery(part.Discovery)
+					}
+				}
 			}
 		}
 		return response, err
 	})
+	return observedModel{Model: observe, discoveryCapability: discoveryCapability{next: next}}
 }
 
 // Stream is a [corechat.StreamMiddleware]. Observation starts when the caller
@@ -136,7 +142,7 @@ func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 			}
 		})
 	}
-	return corechat.StreamerFunc(func(ctx context.Context, request *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
+	observe := corechat.StreamerFunc(func(ctx context.Context, request *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 		return func(yield func(*corechat.ResponseDelta, error) bool) {
 			spanCtx, operation := m.start(ctx, request, true)
 			observation := responseObservation{operation: operation}
@@ -161,6 +167,9 @@ func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 				if chunk != nil {
 					receivedAt := time.Now()
 					observation.observeMetadata(chunk.Metadata)
+					for _, part := range chunk.Parts {
+						observation.observeDiscovery(part.Discovery)
+					}
 					if chunk.FinishReason != "" {
 						observation.finishReason = chunk.FinishReason
 					}
@@ -177,6 +186,24 @@ func (m Middleware) Stream(next corechat.Streamer) corechat.Streamer {
 			})
 		}
 	})
+	return observedStreamer{Streamer: observe, discoveryCapability: discoveryCapability{next: next}}
+}
+
+type discoveryCapability struct{ next any }
+
+func (d discoveryCapability) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
+	next, supported := d.next.(corechat.ToolDiscoverySupport)
+	return supported && next.SupportsToolDiscovery(mode)
+}
+
+type observedModel struct {
+	corechat.Model
+	discoveryCapability
+}
+
+type observedStreamer struct {
+	corechat.Streamer
+	discoveryCapability
 }
 
 func (m Middleware) validate() error {
@@ -207,6 +234,13 @@ func (m Middleware) finish(ctx context.Context, observation responseObservation,
 		operation.SetAttributes(usageDetailAttributes(usage)...)
 		operation.ObserveUsage(ctx, m.tokens, usage.InputTokens, &usage.OutputTokens)
 	}
+	if err == nil && observation.finishReason != "" && (observation.searchCalls != 0 || observation.searchResults != 0) {
+		operation.SetAttributes(attribute.Int("scope.discovery.call.count", observation.searchCalls),
+			attribute.Int("scope.discovery.result.count", observation.searchResults),
+			attribute.Int("scope.discovery.loaded.count", observation.loadedTools),
+			attribute.Int("scope.discovery.empty.count", observation.emptySearches),
+			attribute.Int("scope.discovery.failed.count", observation.failedSearches))
+	}
 	operation.End(ctx, err)
 }
 
@@ -216,6 +250,18 @@ func requestAttributes(request *corechat.Request) []attribute.KeyValue {
 	}
 	options := request.Options
 	var attrs []attribute.KeyValue
+	if discovery := request.Discovery; discovery != nil {
+		size := 0
+		for _, definition := range request.Tools {
+			size += len(definition.InputSchema)
+		}
+		for _, definition := range discovery.Deferred {
+			size += len(definition.InputSchema)
+		}
+		attrs = append(attrs, attribute.String("scope.discovery.mode", string(discovery.Mode)),
+			attribute.Int("scope.discovery.eager.count", len(request.Tools)), attribute.Int("scope.discovery.deferred.count", len(discovery.Deferred)),
+			attribute.Int("scope.discovery.schema.bytes", size))
+	}
 	if outputType, ok := outputTypeAttribute(options.OutputFormat); ok {
 		attrs = append(attrs, outputType)
 	}
@@ -260,9 +306,28 @@ func outputTypeAttribute(format *corechat.OutputFormat) (attribute.KeyValue, boo
 // responseObservation owns accounting snapshots across iterator callbacks.
 // Provider content and mutable metadata remain owned by the caller.
 type responseObservation struct {
-	operation    *instrument.Operation
-	usage        *corechat.Usage
-	finishReason corechat.FinishReason
+	operation                                                              *instrument.Operation
+	usage                                                                  *corechat.Usage
+	finishReason                                                           corechat.FinishReason
+	searchCalls, searchResults, loadedTools, emptySearches, failedSearches int
+}
+
+func (r *responseObservation) observeDiscovery(item *corechat.ToolDiscoveryItem) {
+	if item == nil {
+		return
+	}
+	switch item.Kind {
+	case corechat.ToolDiscoveryCall:
+		r.searchCalls++
+	case corechat.ToolDiscoveryOutput:
+		r.searchResults++
+		r.loadedTools += len(item.Loaded)
+		if item.IsError {
+			r.failedSearches++
+		} else if len(item.Loaded) == 0 {
+			r.emptySearches++
+		}
+	}
 }
 
 func (r *responseObservation) observeMetadata(metadata *corechat.ResponseMetadata) {

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/lo"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/rag"
 )
 
@@ -53,6 +56,16 @@ func newModelPrompt[T any](
 	fallback string,
 	required ...string,
 ) (modelPrompt[T], error) {
+	if !lo.IsNil(model) {
+		next := model
+		model = corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (*corechat.Response, error) {
+			response, err := next.Call(ctx, request)
+			if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
+				err = errors.Join(err, metering.Record(ctx, metering.Chat(metering.Retrieval, "", response)))
+			}
+			return response, err
+		})
+	}
 	client, err := chatclient.New(model)
 	if err != nil {
 		return modelPrompt[T]{}, err

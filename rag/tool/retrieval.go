@@ -33,7 +33,7 @@ type RetrievalOutput struct {
 
 // NewRetrieval adapts a [rag.Retriever] to the ordinary [coretool.Tool]
 // contract. It can be advertised immediately or placed in an agent's
-// DeferredTools set.
+// deferred ToolSet entry.
 func NewRetrieval(config RetrievalConfig) (coretool.Func[RetrievalRequest, RetrievalOutput], error) {
 	if lo.IsNil(config.Retriever) {
 		return coretool.Func[RetrievalRequest, RetrievalOutput]{}, rag.ErrNilRetriever

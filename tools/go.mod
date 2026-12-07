@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/tools
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.0
+	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
 	github.com/Tangerg/scope/httpguard v0.67.0
-	github.com/Tangerg/scope/jsonschema v0.67.0
+	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c
 	github.com/bluekeyes/go-gitdiff v0.9.0
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/go-resty/resty/v2 v2.17.2
