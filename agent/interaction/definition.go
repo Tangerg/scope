@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Tangerg/scope/core/tool"
@@ -200,16 +201,16 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 	return definition, nil
 }
 
-// modelDefinitions reads advertisedToolNames as the state owns them: Restore
-// and every merge already admitted them against this manifest.
-func (d *definition) modelDefinitions(advertisedToolNames []string) []tool.Definition {
+// Portable discovery publishes admitted names in deterministic order. Native
+// discovery carries the directory on the request.
+func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Definition {
 	tools := d.tools
 	definitions := tools.initialDefinitions()
 	for _, delegate := range d.delegates {
 		definitions = append(definitions, delegate.definition.Clone())
 	}
 	if tools.discovery == nil {
-		for _, name := range advertisedToolNames {
+		for _, name := range slices.Sorted(maps.Keys(advertisedToolNames)) {
 			definitions = append(definitions, tools.entries[name].modelDefinition())
 		}
 	}
@@ -314,55 +315,49 @@ func (d *definition) validateCallResult(name string, result toolCallResult, adve
 // of its proposal from running.
 const rejectedBatchPrefix = "tool batch was not executed: "
 
-// Admission examines the complete model proposal before any child can execute.
-// A later invalid argument must not strand effects from an earlier sibling.
-func (d *definition) admitProposals(ctx context.Context, calls []chat.ToolCall, advertised []string) (string, error) {
-	for _, call := range calls {
-		if err := ctx.Err(); err != nil {
-			return "", err
+func (d *definition) admitToolCall(ctx context.Context, call chat.ToolCall, disclosed bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if delegate, ok := d.delegate(call.Name); ok {
+		if _, err := delegate.prepareInput(call); err != nil {
+			return rejectedBatchPrefix + invalidArguments(call.Name, err.Error()), nil
 		}
-		var message string
-		if delegate, ok := d.delegate(call.Name); ok {
-			if _, err := delegate.prepareInput(call); err != nil {
-				message = err.Error()
-			}
-		} else {
-			entry, found := d.tools.entries[call.Name]
-			if !found || (entry.deferred() && !slices.Contains(advertised, call.Name)) {
-				return rejectedBatchPrefix + unavailableTool(call.Name), nil
-			}
-			if _, err := entry.prepare(call, tool.Admission{}); err != nil {
-				rejection, public := tool.ClassifyInputRejection(err)
-				if !public {
-					return "", errToolInputValidatorDefect
-				}
-				message = rejection.Message()
-			}
+		return "", nil
+	}
+	entry, found := d.tools.entries[call.Name]
+	if !found || (entry.deferred() && !disclosed) {
+		return rejectedBatchPrefix + unavailableTool(call.Name), nil
+	}
+	if _, err := entry.prepare(call, tool.Admission{}); err != nil {
+		rejection, public := tool.ClassifyInputRejection(err)
+		if !public {
+			return "", errToolInputValidatorDefect
 		}
-		if message != "" {
-			return rejectedBatchPrefix + invalidArguments(call.Name, message), nil
-		}
+		return rejectedBatchPrefix + invalidArguments(call.Name, rejection.Message()), nil
 	}
 	return "", nil
 }
 
-func (d *definition) admitOrderedProposal(ctx context.Context, message *chat.Message, visible []string) (string, error) {
+// A disclosure can authorize only later calls in the proposal. No sibling
+// executes until the whole proposal has been admitted.
+func (d *definition) admitOrderedProposal(ctx context.Context, message *chat.Message, visible toolNames) (string, error) {
 	if message == nil {
 		return "", nil
 	}
+	var disclosed toolNames
 	var rejection string
 	for _, part := range message.Parts {
 		switch part.Kind {
 		case chat.PartDiscovery:
-			var err error
-			visible, err = d.tools.discoveryNames(part.Discovery, visible)
-			if err != nil {
+			if err := d.tools.discloseHosted(part.Discovery, &disclosed); err != nil {
 				return "", err
 			}
 		case chat.PartToolCall:
 			if rejection == "" {
+				call := part.ToolCall
 				var err error
-				rejection, err = d.admitProposals(ctx, []chat.ToolCall{*part.ToolCall}, visible)
+				rejection, err = d.admitToolCall(ctx, *call, visible[call.Name] || disclosed[call.Name])
 				if err != nil {
 					return "", err
 				}

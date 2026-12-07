@@ -47,7 +47,7 @@ func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition)
 }
 
 // restore admits the response before deriving the cursor any scheduling Step uses.
-func (t *toolCallRound) restore(ctx context.Context, definition *definition, advertised []string) error {
+func (t *toolCallRound) restore(ctx context.Context, definition *definition, advertised toolNames) error {
 	if _, err := definition.settleModelResponse(t.Response, nil); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}

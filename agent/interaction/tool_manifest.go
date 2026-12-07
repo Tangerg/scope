@@ -49,12 +49,19 @@ func (t toolManifest) completesDirectly(name string) bool {
 	return t.entries[name].direct
 }
 
-// mergeAdvertisements adds names already admitted with their settlement to the
-// set the Interaction state owns.
-func mergeAdvertisements(current, additions []string) []string {
-	merged := append(slices.Clone(current), additions...)
-	slices.Sort(merged)
-	return slices.Compact(merged)
+// toolNames is a transient membership index. The transcript owns disclosure order.
+type toolNames map[string]bool
+
+func (t *toolNames) add(names []string) {
+	if len(names) == 0 {
+		return
+	}
+	if *t == nil {
+		*t = make(toolNames, len(names))
+	}
+	for _, name := range names {
+		(*t)[name] = true
+	}
 }
 
 func (t toolManifest) projectResult(source string, outcome *toolDispatchResult) {
@@ -120,25 +127,22 @@ func (t toolManifest) validateDeclaration(source string, discovery *chat.ToolDis
 	return nil
 }
 
-func (t toolManifest) discoveryNames(item *chat.ToolDiscoveryItem, visible []string) ([]string, error) {
+func (t toolManifest) discloseHosted(item *chat.ToolDiscoveryItem, visible *toolNames) error {
 	if t.discovery == nil || t.discovery.Mode != chat.ToolDiscoveryHosted || item == nil {
-		return nil, fmt.Errorf("%w: hosted discovery was not configured", ErrInvalidProtocol)
+		return fmt.Errorf("%w: hosted discovery was not configured", ErrInvalidProtocol)
 	}
 	if err := item.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return t.disclose(item.ToolDiscoveryResult, visible)
+	if err := t.validateDeferredNames(item.Loaded); err != nil {
+		return fmt.Errorf("%w: discovery: %w", ErrInvalidProtocol, err)
+	}
+	visible.add(item.Loaded)
+	return nil
 }
 
-func (t toolManifest) disclose(discovery chat.ToolDiscoveryResult, visible []string) ([]string, error) {
-	if err := t.validateDiscovery(discovery); err != nil {
-		return nil, fmt.Errorf("%w: discovery: %w", ErrInvalidProtocol, err)
-	}
-	return mergeAdvertisements(visible, discovery.Loaded), nil
-}
-
-func (t toolManifest) visibleTools(messages []chat.Message) ([]string, error) {
-	var visible []string
+func (t toolManifest) visibleTools(messages []chat.Message) (toolNames, error) {
+	var visible toolNames
 	pending := make(map[string]string)
 	for _, message := range messages {
 		if message.Role != chat.RoleTool {
@@ -147,26 +151,27 @@ func (t toolManifest) visibleTools(messages []chat.Message) ([]string, error) {
 		for _, part := range message.Parts {
 			switch part.Kind {
 			case chat.PartDiscovery:
-				var err error
-				visible, err = t.discoveryNames(part.Discovery, visible)
-				if err != nil {
+				if err := t.discloseHosted(part.Discovery, &visible); err != nil {
 					return nil, err
 				}
 			case chat.PartToolCall:
 				call := part.ToolCall
-				if entry, found := t.entries[call.Name]; found && entry.project != nil && (!entry.deferred() || slices.Contains(visible, call.Name)) {
+				if entry, found := t.entries[call.Name]; found && entry.project != nil && (!entry.deferred() || visible[call.Name]) {
 					pending[call.ID] = call.Name
 				}
 			case chat.PartToolResult:
 				result := part.ToolResult
-				if result.Discovery != nil {
-					if pending[result.ID] != result.Name {
-						return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
-					}
+				paired := pending[result.ID] == result.Name
+				if result.Discovery != nil && !paired {
+					return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
+				}
+				if paired && !result.IsError {
 					if err := t.validateProjection(result.Name, result.Output, result.Discovery); err != nil {
 						return nil, err
 					}
-					visible = mergeAdvertisements(visible, result.Discovery.Loaded)
+					if result.Discovery != nil {
+						visible.add(result.Discovery.Loaded)
+					}
 				}
 				delete(pending, result.ID)
 			}
@@ -179,7 +184,11 @@ func (t toolManifest) validateDiscovery(discovery chat.ToolDiscoveryResult) erro
 	if err := discovery.Validate(); err != nil {
 		return err
 	}
-	for _, name := range discovery.Loaded {
+	return t.validateDeferredNames(discovery.Loaded)
+}
+
+func (t toolManifest) validateDeferredNames(names []string) error {
+	for _, name := range names {
 		entry, found := t.entries[name]
 		if !found || !entry.deferred() {
 			return fmt.Errorf("tool %q is not a bound deferred Tool", name)

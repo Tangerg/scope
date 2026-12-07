@@ -3,7 +3,6 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -122,8 +121,8 @@ type decodedDispatch struct {
 	payload           run.Payload
 	operation         operation
 	modelCallSequence uint64
-	offeredToolNames  []string
-	visibleNames      []string
+	offeredToolNames  toolNames
+	visibleNames      toolNames
 	native            bool
 	toolCall          toolDispatchRequest
 }
@@ -141,13 +140,14 @@ func decodeDispatch(payload run.Payload, tools toolManifest) (decodedDispatch, e
 		if err != nil {
 			return decodedDispatch{}, err
 		}
+		dispatch.offeredToolNames = make(toolNames, len(envelope.ModelCall.Tools))
 		for _, offered := range envelope.ModelCall.Tools {
-			dispatch.offeredToolNames = append(dispatch.offeredToolNames, offered.Name)
+			dispatch.offeredToolNames[offered.Name] = true
 		}
 		if discovery := envelope.ModelCall.Discovery; discovery != nil {
 			dispatch.native = true
 			for _, deferred := range discovery.Deferred {
-				dispatch.offeredToolNames = append(dispatch.offeredToolNames, deferred.Name)
+				dispatch.offeredToolNames[deferred.Name] = true
 			}
 		}
 	case operationToolCall:
@@ -291,7 +291,7 @@ func (h *historyProjector) claim(round *RoundResults, effect run.EffectID) error
 		dispatch := h.dispatches[round.model]
 		offered := dispatch.offeredToolNames
 		for _, call := range round.calls {
-			if !slices.Contains(offered, call.Name) {
+			if !offered[call.Name] {
 				return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
 			}
 		}

@@ -196,6 +196,13 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 			}
 			if test.admit {
 				last := &state.WorkingContext.Messages[len(state.WorkingContext.Messages)-1]
+				result := last.Parts[0].ToolResult
+				saved := result.Discovery
+				result.Discovery = nil
+				if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+					t.Fatalf("restored tool output with its disclosure removed: %v", err)
+				}
+				result.Discovery = saved
 				last.Parts[0].ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
 				if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored disclosure without supporting output: %v", err)
