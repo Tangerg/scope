@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
 )
 
@@ -64,19 +65,23 @@ func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 	}
 	var accumulator ResponseAccumulator
 	for delta, err := range sequence {
-		if err != nil {
-			if accumulator.finishReason != "" {
-				response, admission := accumulator.Response()
-				if admission != nil {
-					return nil, errors.Join(err, admission)
-				}
-				return response, err
-			}
+		if err == nil {
+			err = accumulator.Add(delta)
+		}
+		if err == nil {
+			continue
+		}
+		if accumulator.seen && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
+			err = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("chat: admitted deltas contradict non-execution: %w", err)}
+		}
+		if accumulator.finishReason == "" {
 			return nil, err
 		}
-		if err := accumulator.Add(delta); err != nil {
-			return nil, err
+		response, admission := accumulator.Response()
+		if admission != nil {
+			return nil, errors.Join(err, admission)
 		}
+		return response, err
 	}
 	return accumulator.Response()
 }
