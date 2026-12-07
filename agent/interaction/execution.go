@@ -82,8 +82,7 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if e.state.ModelCallCount == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	input := e.state.WorkingContext
-	call, err := e.nextModelCall(input, appliedSteerSignalIDs)
+	call, err := e.nextModelCall(e.state.WorkingContext, appliedSteerSignalIDs)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -92,17 +91,11 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
-		if validationErr := chat.ValidateContextReplacement(e.state.WorkingContext.Messages, messages, call.Discovery != nil); validationErr != nil {
-			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), validationErr.Error())
-		}
-		input.Messages = cloneMessages(messages)
-		if policyErr := input.Validate(); policyErr != nil {
-			return run.Transition{}, fmt.Errorf("%w: replacement model context: %w", ErrInvalidExecutionState, policyErr)
-		}
-		call, err = e.nextModelCall(input, appliedSteerSignalIDs)
+		prepared, err := call.withMessages(e.definition, cloneMessages(messages))
 		if err != nil {
-			return run.Transition{}, err
+			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
+		call = &prepared
 	}
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
 		return e.emitPreparation(turn, consumedMessages, call)

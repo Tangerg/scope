@@ -103,29 +103,44 @@ func contextDiscoveryTools() ToolSet {
 	}}))
 }
 
-func TestPreparationRejectsEditedSearchEvidenceBeforeCommit(t *testing.T) {
-	preparer := contextPreparerFunc(func(_ context.Context, _ ContextInvocation, request *chat.Request) ([]chat.Message, error) {
-		for _, message := range request.Messages {
+func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) {
+	edit := func(request *chat.Request) ([]chat.Message, error) {
+		messages := cloneMessages(request.Messages)
+		for _, message := range messages {
 			for _, part := range message.Parts {
 				if part.ToolResult != nil {
 					part.ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
 				}
 			}
 		}
-		return request.Messages, nil
+		return messages, nil
+	}
+	preparer := contextPreparerFunc(func(_ context.Context, _ ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+		return edit(request)
 	})
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	program := compileTest(t, runtime, Config{Revision: "prepare", ContextPreparer: preparer, Tools: contextDiscoveryTools(),
-		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-			return callResponse(requested("lookup", "lookup-1")), nil
-		})),
-	})
-	handle := startInteraction(t, runtime, program)
-	result := mustValue(handle.Await(t.Context()))
-	failure, _ := result.Termination().Failure()
-	if failure.Classification() != FailureDispatchRejected {
-		t.Fatalf("invalid prepared context reached the next step: %v", failure)
+	for _, test := range []struct {
+		name   string
+		config Config
+		want   run.FailureClassification
+	}{
+		{"preparer", Config{ContextPreparer: preparer}, FailureDispatchRejected},
+		{"policy", Config{ContextPolicy: edit}, FailureContextPolicyFailed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := conformancetest.Runtime(t, run.Config{})
+			config := test.config
+			config.Revision = "prepare"
+			config.Tools = contextDiscoveryTools()
+			config.Model = CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+				return callResponse(requested("lookup", "lookup-1")), nil
+			}))
+			handle := startInteraction(t, runtime, compileTest(t, runtime, config))
+			result := mustValue(handle.Await(t.Context()))
+			failure, _ := result.Termination().Failure()
+			if failure.Classification() != test.want {
+				t.Fatalf("unexpected failure classification: %v", failure)
+			}
+		})
 	}
 }
 
