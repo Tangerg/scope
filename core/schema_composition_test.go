@@ -4,9 +4,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"testing"
 
-	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/history"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/moderation"
@@ -54,7 +53,8 @@ func TestCoreProtocolsComposeWithSchema(t *testing.T) {
 		{"core/transcription/ResponseMetadata", jsonschema.For[transcription.ResponseMetadata]},
 		{"core/transcription/Response", jsonschema.For[transcription.Response]},
 		{"core/vector/Coordinates", jsonschema.For[vector.Coordinates[float64]]},
-		{"core/history/Batch", jsonschema.For[history.Batch]},
+		{"core/decision/Request", jsonschema.For[decision.Request]},
+		{"core/decision/Response", jsonschema.For[decision.Response]},
 		{"core/moderation/Options", jsonschema.For[moderation.Options]},
 		{"core/moderation/Request", jsonschema.For[moderation.Request]},
 		{"core/moderation/Verdict", jsonschema.For[moderation.Verdict]},
@@ -85,10 +85,6 @@ func TestCoreProtocolSchemasAcceptActualNestedWireValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, err := history.NewBatch("conversation", "append", chat.NewAssistantMessage(chat.NewTextPart("answer")))
-	if err != nil {
-		t.Fatal(err)
-	}
 	assertProtocolWire(t, embedding.Request{Texts: []string{"input"}})
 	assertProtocolWire(t, embedding.Response{Outputs: []*embedding.Output{{Embedding: []float64{1, 0}}}, Metadata: &embedding.ResponseMetadata{Usage: &embedding.Usage{}}})
 	assertProtocolWire(t, rerank.Request{Query: "query", Documents: []string{"document"}})
@@ -100,7 +96,6 @@ func TestCoreProtocolSchemasAcceptActualNestedWireValues(t *testing.T) {
 	assertProtocolWire(t, vectorstore.SearchOptions{})
 	assertProtocolWire(t, vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{}})
 	assertProtocolWire(t, vector.Coordinates[float32]{1, 0})
-	assertProtocolWire(t, batch)
 }
 
 func assertProtocolWire[T any](t *testing.T, value T) {

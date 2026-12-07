@@ -17,6 +17,7 @@ var ErrInvalidRequest = errors.New("chat: invalid request")
 type Request struct {
 	Messages   []Message                 `json:"messages"`
 	Tools      []toolcontract.Definition `json:"tools,omitempty"`
+	Discovery  *ToolDiscovery            `json:"tool_discovery,omitzero"`
 	ToolChoice *ToolChoice               `json:"tool_choice,omitzero"`
 	Options    Options                   `json:"options,omitzero"`
 }
@@ -28,6 +29,7 @@ func (r *Request) Clone() *Request {
 	clone := &Request{
 		Messages:   make([]Message, len(r.Messages)),
 		Tools:      make([]toolcontract.Definition, len(r.Tools)),
+		Discovery:  r.Discovery.Clone(),
 		ToolChoice: r.ToolChoice.Clone(),
 		Options:    r.Options.Clone(),
 	}
@@ -71,6 +73,9 @@ func (r *Request) Validate() error {
 		return err
 	}
 	if err := r.validateToolChoice(toolNames); err != nil {
+		return err
+	}
+	if err := r.Discovery.validate(toolNames); err != nil {
 		return err
 	}
 	if err := r.Options.Validate(); err != nil {

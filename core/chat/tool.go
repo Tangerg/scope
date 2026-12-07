@@ -53,15 +53,19 @@ func (t ToolCall) Validate() error {
 // unsuccessful result: producers write the explanation into Output, and a
 // protocol without an error flag renders the flag through MarkedOutput.
 type ToolResult struct {
-	ID      string              `json:"id"`
-	Name    string              `json:"name"`
-	Output  toolcontract.Output `json:"output"`
-	IsError bool                `json:"is_error,omitzero"`
+	ID        string               `json:"id"`
+	Name      string               `json:"name"`
+	Output    toolcontract.Output  `json:"output"`
+	IsError   bool                 `json:"is_error,omitzero"`
+	Discovery *ToolDiscoveryResult `json:"discovery,omitzero"`
 }
 
 func (t ToolResult) Clone() ToolResult {
 	clone := t
 	clone.Output = t.Output.Clone()
+	if t.Discovery != nil {
+		clone.Discovery = new(t.Discovery.Clone())
+	}
 	return clone
 }
 
@@ -96,6 +100,14 @@ func (t ToolResult) Validate() error {
 	}
 	if err := t.Output.Validate(); err != nil {
 		return fmt.Errorf("%w: output: %w", ErrInvalidToolResult, err)
+	}
+	if t.Discovery != nil {
+		if t.IsError {
+			return fmt.Errorf("%w: an unsuccessful result cannot disclose tools", ErrInvalidToolResult)
+		}
+		if err := t.Discovery.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidToolResult, err)
+		}
 	}
 	return nil
 }

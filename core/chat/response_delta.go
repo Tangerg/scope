@@ -22,6 +22,7 @@ const (
 	PartDeltaMedia     PartDeltaKind = "media"
 	PartDeltaReasoning PartDeltaKind = "reasoning"
 	PartDeltaToolCall  PartDeltaKind = "tool_call"
+	PartDeltaDiscovery PartDeltaKind = "tool_discovery"
 	PartDeltaCitation  PartDeltaKind = "citation"
 	PartDeltaRefusal   PartDeltaKind = "refusal"
 )
@@ -34,6 +35,7 @@ const (
 	deltaPayloadReasoningState
 	deltaPayloadToolCall
 	deltaPayloadCitation
+	deltaPayloadDiscovery
 )
 
 func (p PartDeltaKind) allowedPayloads() (deltaPayload, bool) {
@@ -46,6 +48,8 @@ func (p PartDeltaKind) allowedPayloads() (deltaPayload, bool) {
 		return deltaPayloadText | deltaPayloadReasoningState, true
 	case PartDeltaToolCall:
 		return deltaPayloadToolCall, true
+	case PartDeltaDiscovery:
+		return deltaPayloadDiscovery, true
 	case PartDeltaCitation:
 		return deltaPayloadCitation, true
 	default:
@@ -69,6 +73,8 @@ func (p PartDeltaKind) partKind() PartKind {
 		return PartReasoning
 	case PartDeltaToolCall:
 		return PartToolCall
+	case PartDeltaDiscovery:
+		return PartDiscovery
 	case PartDeltaRefusal:
 		return PartRefusal
 	default:
@@ -91,6 +97,7 @@ type PartDelta struct {
 	Media          *media.Media          `json:"media,omitzero"`
 	ReasoningState []byte                `json:"reasoning_state,omitempty"`
 	ToolCall       *ToolCallDelta        `json:"tool_call,omitzero"`
+	Discovery      *ToolDiscoveryItem    `json:"tool_discovery,omitzero"`
 	Citation       *corecontent.Citation `json:"citation,omitzero"`
 	Metadata       metadata.Map          `json:"metadata,omitzero"`
 }
@@ -112,6 +119,10 @@ func NewToolCallDelta(delta ToolCallDelta) PartDelta {
 	return PartDelta{Kind: PartDeltaToolCall, ToolCall: new(delta)}
 }
 
+func NewToolDiscoveryDelta(item ToolDiscoveryItem) PartDelta {
+	return PartDelta{Kind: PartDeltaDiscovery, Discovery: item.Clone()}
+}
+
 func NewCitationDelta(citation corecontent.Citation) PartDelta {
 	return PartDelta{Kind: PartDeltaCitation, Citation: new(citation)}
 }
@@ -125,6 +136,7 @@ func (p PartDelta) Clone() PartDelta {
 	clone.Media = p.Media.Clone()
 	clone.ReasoningState = slices.Clone(p.ReasoningState)
 	clone.Metadata = p.Metadata.Clone()
+	clone.Discovery = p.Discovery.Clone()
 	if p.ToolCall != nil {
 		clone.ToolCall = new(*p.ToolCall)
 	}
@@ -151,6 +163,9 @@ func (p PartDelta) carriedPayloads() deltaPayload {
 	}
 	if p.Citation != nil {
 		carried |= deltaPayloadCitation
+	}
+	if p.Discovery != nil {
+		carried |= deltaPayloadDiscovery
 	}
 	return carried
 }
@@ -188,6 +203,10 @@ func (p PartDelta) validateCarriedPayload() error {
 		}
 	case p.Citation != nil:
 		if err := p.Citation.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+		}
+	case p.Discovery != nil:
+		if err := p.Discovery.Validate(); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 		}
 	}

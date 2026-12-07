@@ -1,0 +1,243 @@
+package decision_test
+
+import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"math"
+	"reflect"
+	"testing"
+
+	"github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/metadata"
+)
+
+func decisionRequest() decision.Request {
+	return decision.Request{
+		Input: jsontext.Value(`{"ticket":"I was charged twice","amount":9007199254740993}`),
+		Questions: []decision.Question{
+			{Name: "billing", Instructions: "Does it concern billing?", Predicate: &decision.PredicateQuestion{}},
+			{Name: "route", Choice: &decision.ChoiceQuestion{Options: map[string]string{"billing": "Money", "support": "Other"}}},
+			{Name: "urgency", Score: &decision.ScoreQuestion{Levels: []string{"later", "today", "now"}}},
+		},
+	}
+}
+
+func decisionResponse() decision.Response {
+	return decision.Response{Answers: []decision.Answer{
+		{Name: "billing", Predicate: new(decision.Probability(0))},
+		{Name: "route", Choice: &decision.ChoiceAnswer{Option: "billing", Confidence: new(decision.Probability(0.7)), Probabilities: map[string]decision.Probability{"billing": 0.9}}},
+		{Name: "urgency", Score: &decision.ScoreAnswer{Value: new(1.5), Probabilities: map[int]decision.Probability{1: 0.5, 2: 0.5}}},
+	}, Metadata: &decision.ResponseMetadata{Model: "decision-test", Usage: &decision.Usage{InputTokens: new(int64(0))}}}
+}
+
+func TestDecisionRequestResponseRoundTrip(t *testing.T) {
+	request, response := decisionRequest(), decisionResponse()
+	request.Options.Model = "decision-test"
+	if err := response.Metadata.Extra.Set("test/request_id", "id"); err != nil {
+		t.Fatal(err)
+	}
+	decode := func(input, output any) {
+		t.Helper()
+		wire, err := jsonv2.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := jsonv2.Unmarshal(wire, output); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var decodedRequest decision.Request
+	var decodedResponse decision.Response
+	decode(request, &decodedRequest)
+	decode(response, &decodedResponse)
+	if err := decodedResponse.ValidateFor(&decodedRequest); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(&decodedRequest, &request) || !reflect.DeepEqual(&decodedResponse, &response) {
+		t.Fatalf("round trip changed request or response: %+v, %+v", decodedRequest, decodedResponse)
+	}
+	response.Answers[1] = decision.Answer{Name: "route", Refusal: &decision.Refusal{Reason: "withheld"}}
+	if err := response.ValidateFor(&request); err != nil {
+		t.Fatalf("refusal: %v", err)
+	}
+}
+
+func TestDecisionCloneDetachesEveryQuestion(t *testing.T) {
+	original := decisionRequest()
+	clone := original.Clone()
+	clone.Input[0] = '['
+	clone.Questions[0].Predicate.Yes = "changed"
+	clone.Questions[1].Choice.Options["billing"] = "changed"
+	clone.Questions[2].Score.Levels[0] = "changed"
+	if original.Input[0] != '{' || original.Questions[0].Predicate.Yes != "" ||
+		original.Questions[1].Choice.Options["billing"] != "Money" || original.Questions[2].Score.Levels[0] != "later" ||
+		(*decision.Request)(nil).Clone() != nil {
+		t.Fatal("request snapshot shares mutable state")
+	}
+}
+
+func TestDecisionRejectsInvalidResponseIdentity(t *testing.T) {
+	response := decisionResponse()
+	response.Metadata.ID = " ambiguous"
+	if err := response.Validate(); !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatal(err)
+	}
+}
+
+func TestDecisionRequestRejectsInvalidStateAndQuestions(t *testing.T) {
+	for _, input := range []string{"", `null`, `true`, `4`, `{"n":1,"n":2}`, `[1`, `"\ud800"`} {
+		t.Run(input, func(t *testing.T) {
+			request := decisionRequest()
+			request.Input = jsontext.Value(input)
+			if err := request.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
+				t.Fatalf("invalid input admitted: %v", err)
+			}
+		})
+	}
+	for _, question := range []decision.Question{
+		{Name: " q", Predicate: &decision.PredicateQuestion{Yes: "yes"}},
+		{Name: "q", Instructions: string([]byte{0xff}), Predicate: &decision.PredicateQuestion{}},
+		{Name: "q"},
+		{Name: "q", Predicate: &decision.PredicateQuestion{}, Choice: &decision.ChoiceQuestion{}},
+		{Name: "q", Predicate: &decision.PredicateQuestion{}},
+		{Name: "q", Predicate: &decision.PredicateQuestion{Yes: string([]byte{0xff})}},
+		{Name: "q", Choice: &decision.ChoiceQuestion{}},
+		{Name: "q", Choice: &decision.ChoiceQuestion{Options: map[string]string{"": "missing label"}}},
+		{Name: "q", Score: &decision.ScoreQuestion{}},
+		{Name: "q", Score: &decision.ScoreQuestion{Levels: []string{string([]byte{0xff})}}},
+	} {
+		request := decisionRequest()
+		request.Questions[0] = question
+		if _, err := jsonv2.Marshal(request); !errors.Is(err, decision.ErrInvalidRequest) {
+			t.Fatalf("invalid question admitted: %+v, %v", question, err)
+		}
+	}
+	request := decisionRequest()
+	request.Questions[1].Name = request.Questions[0].Name
+	if err := request.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	for _, invalid := range []*decision.Request{nil, {Input: jsontext.Value(`{}`)}} {
+		if err := invalid.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
+			t.Fatalf("missing request or questions: %v", err)
+		}
+	}
+	request = decisionRequest()
+	request.Options.Model = " whitespace"
+	if err := request.Validate(); !errors.Is(err, decision.ErrInvalidOptions) || !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("invalid options: %v", err)
+	}
+}
+
+func TestDecisionResponseRejectsInvalidCorrelation(t *testing.T) {
+	request := decisionRequest()
+	for _, mutate := range []func(*decision.Response){
+		func(resp *decision.Response) { resp.Answers = resp.Answers[:2] },
+		func(resp *decision.Response) { resp.Answers[1].Name = "billing" },
+		func(resp *decision.Response) { resp.Answers[1], resp.Answers[2] = resp.Answers[2], resp.Answers[1] },
+		func(resp *decision.Response) { resp.Answers[1].Choice.Option = "missing" },
+		func(resp *decision.Response) { resp.Answers[1].Choice.Probabilities["missing"] = 0 },
+		func(resp *decision.Response) { resp.Answers[2].Score.Probabilities[3] = 0 },
+		func(resp *decision.Response) { *resp.Answers[2].Score.Value = 3 },
+		func(resp *decision.Response) {
+			resp.Answers[1].Choice, resp.Answers[1].Predicate = nil, new(decision.Probability(0))
+		},
+	} {
+		response := decisionResponse()
+		mutate(&response)
+		if err := response.ValidateFor(&request); !errors.Is(err, decision.ErrInvalidResponse) {
+			t.Fatalf("invalid response admitted: %+v, %v", response, err)
+		}
+	}
+	response := decisionResponse()
+	if err := response.ValidateFor(nil); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("missing request: %v", err)
+	}
+	if err := (*decision.Response)(nil).Validate(); !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatalf("missing response: %v", err)
+	}
+}
+
+func TestDecisionAdmissionRejectsInvalidAnswersAndUsage(t *testing.T) {
+	for _, answer := range []decision.Answer{
+		{},
+		{Name: "q"},
+		{Name: "q", Predicate: new(decision.Probability(math.NaN()))},
+		{Name: "q", Choice: &decision.ChoiceAnswer{Option: ""}},
+		{Name: "q", Choice: &decision.ChoiceAnswer{Option: "x", Probabilities: map[string]decision.Probability{"": 0.3}}},
+		{Name: "q", Choice: &decision.ChoiceAnswer{Option: "x", Confidence: new(decision.Probability(-1))}},
+		{Name: "q", Choice: &decision.ChoiceAnswer{Option: "x", Probabilities: map[string]decision.Probability{"x": 1.1}}},
+		{Name: "q", Score: &decision.ScoreAnswer{}},
+		{Name: "q", Score: &decision.ScoreAnswer{Value: new(math.Inf(1))}},
+		{Name: "q", Score: &decision.ScoreAnswer{Value: new(0.0), Probabilities: map[int]decision.Probability{-1: 0}}},
+		{Name: "q", Refusal: &decision.Refusal{Reason: string([]byte{0xff})}},
+	} {
+		if _, err := jsonv2.Marshal(answer); !errors.Is(err, decision.ErrInvalidResponse) {
+			t.Fatalf("invalid answer admitted: %+v, %v", answer, err)
+		}
+	}
+	for _, meta := range []decision.ResponseMetadata{
+		{Model: " between "},
+		{Usage: &decision.Usage{}},
+		{Usage: &decision.Usage{OutputTokens: new(int64(-1))}},
+		{Extra: metadata.Map{"bad": []byte(`null true`)}},
+	} {
+		response := decisionResponse()
+		response.Metadata = &meta
+		if _, err := jsonv2.Marshal(response); !errors.Is(err, decision.ErrInvalidResponse) {
+			t.Fatalf("invalid metadata admitted: %+v, %v", meta, err)
+		}
+		if _, err := jsonv2.Marshal(meta); !errors.Is(err, decision.ErrInvalidResponse) {
+			t.Fatalf("invalid metadata admitted alone: %+v, %v", meta, err)
+		}
+	}
+	if _, err := jsonv2.Marshal(decision.Usage{}); !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatalf("invalid usage admitted: %v", err)
+	}
+	if _, err := jsonv2.Marshal(decision.Probability(2)); !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatalf("invalid probability admitted: %v", err)
+	}
+}
+
+func TestDecisionWireRejectsMissingNumbersUnknownMembersAndDuplicateNames(t *testing.T) {
+	for _, wire := range []string{
+		`{"answers":[{"name":"q","predicate":null}]}`,
+		`{"answers":[{"name":"q","predicate":1.1}]}`,
+		`{"answers":[{"name":"q","predicate":"0"}]}`,
+		`{"answers":[{"name":"q","predicate":0,"refusal":{}}]}`,
+		`{"answers":[{"name":"q","choice":{"option":"a","probabilities":{"a":null}}}]}`,
+		`{"answers":[{"name":"q","score":{"value":null}}]}`,
+		`{"answers":[{"name":"q","score":{"value":0,"invented":true}}]}`,
+		`{"answers":[{"name":"q","predicate":0}],"metadata":{"usage":{"input_tokens":null}}}`,
+		`{"answers":[{"name":"q","predicate":0,"predicate":1}]}`,
+	} {
+		existing, response := decisionResponse(), decisionResponse()
+		if err := response.UnmarshalJSON([]byte(wire)); !errors.Is(err, decision.ErrInvalidResponse) || !reflect.DeepEqual(response, existing) {
+			t.Fatalf("invalid wire changed the destination: %s, %v", wire, err)
+		}
+	}
+	request := decisionRequest()
+	if err := jsonv2.Unmarshal([]byte(`{"input":"text","questions":[{"name":"q","predicate":{"unknown":false}}]}`), &request); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("invalid nested request: %v", err)
+	}
+}
+
+func TestDecisionOptionsResolve(t *testing.T) {
+	defaults := decision.Options{Model: "default"}
+	for override, want := range map[decision.Options]string{{}: "default", {Model: "chosen"}: "chosen"} {
+		got, err := defaults.Resolve(override)
+		if err != nil || got.Model != want {
+			t.Fatalf("resolve %+v = %+v, %v", override, got, err)
+		}
+	}
+	if _, err := (decision.Options{}).Resolve(decision.Options{}); !errors.Is(err, decision.ErrInvalidOptions) {
+		t.Fatalf("missing model: %v", err)
+	}
+	if _, err := defaults.Resolve(decision.Options{Model: " wrong"}); !errors.Is(err, decision.ErrInvalidOptions) {
+		t.Fatalf("invalid model: %v", err)
+	}
+	if _, err := jsonv2.Marshal(decision.Options{Model: " wrong"}); !errors.Is(err, decision.ErrInvalidOptions) {
+		t.Fatalf("invalid options wire: %v", err)
+	}
+}

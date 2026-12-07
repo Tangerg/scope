@@ -201,6 +201,8 @@ func (p partOpening) admit(delta PartDelta) error {
 		return fmt.Errorf("%s delta cannot extend a %s part", delta.Kind, p.kind)
 	case delta.Kind == PartDeltaMedia:
 		return errors.New("media delta cannot extend a complete media part")
+	case delta.Kind == PartDeltaDiscovery:
+		return errors.New("tool discovery delta cannot extend a complete item")
 	case delta.Kind == PartDeltaToolCall && (delta.ToolCall.ID != p.toolID || delta.ToolCall.Name != p.toolName):
 		return fmt.Errorf("tool call %q (%q) cannot extend tool call %q (%q)", delta.ToolCall.ID, delta.ToolCall.Name, p.toolID, p.toolName)
 	default:
@@ -252,6 +254,8 @@ func (r *ResponseAccumulator) mergePart(delta PartDelta) {
 		part.content = append(part.content, delta.ToolCall.Arguments...)
 	case PartDeltaMedia:
 		part.part.Media = delta.Media.Clone()
+	case PartDeltaDiscovery:
+		part.part.Discovery = delta.Discovery.Clone()
 	case PartDeltaCitation:
 		part.part.Citations = append(part.part.Citations, *delta.Citation)
 	}

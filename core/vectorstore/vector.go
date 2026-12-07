@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -103,6 +104,17 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 type Batch struct {
 	Space   SpaceID  `json:"space"`
 	Records []Record `json:"records"`
+}
+
+func (b *Batch) Clone() *Batch {
+	if b == nil {
+		return nil
+	}
+	clone := &Batch{Space: b.Space, Records: make([]Record, len(b.Records))}
+	for index, record := range b.Records {
+		clone.Records[index] = Record{Document: record.Document.Clone(), Values: slices.Clone(record.Values)}
+	}
+	return clone
 }
 
 func (b *Batch) ValidateFor(space SpaceID) error {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/moderation"
@@ -31,6 +32,15 @@ func TestModalityWireValuesOwnTheirJSONCodec(t *testing.T) {
 		{"chat.Usage", chat.Usage{}, new(chat.Usage)},
 		{"chat.ResponseMetadata", chat.ResponseMetadata{}, new(chat.ResponseMetadata)},
 		{"chat.Response", chat.Response{}, new(chat.Response)},
+
+		{"decision.Options", decision.Options{}, new(decision.Options)},
+		{"decision.Question", decision.Question{}, new(decision.Question)},
+		{"decision.Request", decision.Request{}, new(decision.Request)},
+		{"decision.Probability", decision.Probability(0), new(decision.Probability)},
+		{"decision.Answer", decision.Answer{}, new(decision.Answer)},
+		{"decision.Usage", decision.Usage{}, new(decision.Usage)},
+		{"decision.ResponseMetadata", decision.ResponseMetadata{}, new(decision.ResponseMetadata)},
+		{"decision.Response", decision.Response{}, new(decision.Response)},
 
 		{"embedding.Options", embedding.Options{}, new(embedding.Options)},
 		{"embedding.Request", embedding.Request{}, new(embedding.Request)},

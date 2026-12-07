@@ -20,12 +20,13 @@ const (
 	PartReasoning  PartKind = "reasoning"
 	PartToolCall   PartKind = "tool_call"
 	PartToolResult PartKind = "tool_result"
+	PartDiscovery  PartKind = "tool_discovery"
 	PartRefusal    PartKind = "refusal"
 )
 
 func (p PartKind) Valid() bool {
 	switch p {
-	case PartText, PartMedia, PartReasoning, PartToolCall, PartToolResult, PartRefusal:
+	case PartText, PartMedia, PartReasoning, PartToolCall, PartToolResult, PartDiscovery, PartRefusal:
 		return true
 	default:
 		return false
@@ -43,6 +44,7 @@ type Part struct {
 	ReasoningState []byte                 `json:"reasoning_state,omitempty"`
 	ToolCall       *ToolCall              `json:"tool_call,omitzero"`
 	ToolResult     *ToolResult            `json:"tool_result,omitzero"`
+	Discovery      *ToolDiscoveryItem     `json:"tool_discovery,omitzero"`
 	Citations      []corecontent.Citation `json:"citations,omitempty"`
 	Metadata       metadata.Map           `json:"metadata,omitzero"`
 }
@@ -55,6 +57,7 @@ const (
 	payloadReasoningState
 	payloadToolCall
 	payloadToolResult
+	payloadDiscovery
 )
 
 func (p Part) Clone() Part {
@@ -63,6 +66,7 @@ func (p Part) Clone() Part {
 	clone.Media = p.Media.Clone()
 	clone.Metadata = p.Metadata.Clone()
 	clone.Citations = slices.Clone(p.Citations)
+	clone.Discovery = p.Discovery.Clone()
 	if p.ToolCall != nil {
 		clone.ToolCall = new(*p.ToolCall)
 	}
@@ -98,6 +102,10 @@ func NewToolResultPart(result ToolResult) Part {
 	return Part{Kind: PartToolResult, ToolResult: new(result)}
 }
 
+func NewToolDiscoveryPart(item ToolDiscoveryItem) Part {
+	return Part{Kind: PartDiscovery, Discovery: item.Clone()}
+}
+
 func NewRefusalPart(text string) Part {
 	return Part{Kind: PartRefusal, Text: text}
 }
@@ -131,7 +139,7 @@ func (p Part) correlationID() (string, bool) {
 
 func (p Part) Validate() error {
 	if block, isContent := p.Content(); isContent {
-		if len(p.ReasoningState) > 0 || p.ToolCall != nil || p.ToolResult != nil {
+		if len(p.ReasoningState) > 0 || p.ToolCall != nil || p.ToolResult != nil || p.Discovery != nil {
 			return fmt.Errorf("%w: content cannot carry chat control payloads", ErrInvalidPart)
 		}
 		if err := block.Validate(); err != nil {
@@ -160,6 +168,8 @@ func (p Part) Validate() error {
 		return p.validatePayload(payload, payloadToolCall, func() error { return p.ToolCall.Validate() })
 	case PartToolResult:
 		return p.validatePayload(payload, payloadToolResult, func() error { return p.ToolResult.Validate() })
+	case PartDiscovery:
+		return p.validatePayload(payload, payloadDiscovery, func() error { return p.Discovery.Validate() })
 	case PartRefusal:
 		return p.validateRefusalPayload(payload)
 	}
@@ -182,6 +192,9 @@ func (p Part) payload() partPayload {
 	}
 	if p.ToolResult != nil {
 		payload |= payloadToolResult
+	}
+	if p.Discovery != nil {
+		payload |= payloadDiscovery
 	}
 	return payload
 }

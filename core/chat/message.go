@@ -43,7 +43,7 @@ func (r Role) allowsPart(kind PartKind) bool {
 	case RoleUser:
 		return kind == PartText || kind == PartMedia
 	case RoleAssistant:
-		return kind == PartText || kind == PartMedia || kind == PartReasoning || kind == PartToolCall || kind == PartRefusal
+		return kind == PartText || kind == PartMedia || kind == PartReasoning || kind == PartToolCall || kind == PartDiscovery || kind == PartRefusal
 	case RoleTool:
 		return kind == PartToolResult
 	default:

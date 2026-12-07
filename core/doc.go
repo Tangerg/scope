@@ -13,6 +13,7 @@
 // [github.com/Tangerg/scope/core/chat.Model]-shaped SPI that carries it:
 //
 //   - chat: messages, parts, tool calls, usage, and output format.
+//   - decision: named predicates, choices, and rubric scores.
 //   - embedding: text-to-vector requests and responses.
 //   - image: image generation.
 //   - moderation: content classification.
@@ -47,10 +48,11 @@
 //
 // # Cross-protocol capabilities
 //
-// The tool, tokenizer, history, and vectorstore packages own the capabilities
+// The tool, tokenizer, and vectorstore packages own the capabilities
 // that are not specific to one modality: the executable tool contract with its
 // binding and authorization boundary, token counting and encoding,
-// conversation history, and semantic indexing and search. Schema derivation and
+// and semantic indexing and search. The separate session module manages
+// conversation context. Schema derivation and
 // validation belong to the jsonschema foundation module below Core, which tool
 // signatures and structured output build on.
 //
@@ -74,8 +76,8 @@
 //
 // # Reference implementations and contract suites
 //
-// The history/inmemory and vectorstore/inmemory packages are in-process
-// reference stores. The modeltest, history/storetest, and vectorstore/storetest
+// The vectorstore/inmemory package is an in-process reference store.
+// The modeltest and vectorstore/storetest
 // packages hold the reusable conformance suites an implementor runs to be held
 // to the same protocol as every other provider. They contain no provider
 // implementation and are never a dependency of production code.

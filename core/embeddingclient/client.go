@@ -2,13 +2,17 @@ package embeddingclient
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
 
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 var ErrNilModel = errors.New("embeddingclient: nil model")
@@ -49,6 +53,13 @@ func (c Client) EmbedTexts(ctx context.Context, texts []string) ([][]float64, er
 	}
 	request.Options = c.options
 	response, err := c.model.Call(ctx, request.Clone())
+	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
+		receipt := metering.Receipt{ID: rand.Text(), Source: metering.Embedding, Model: request.Options.Model}
+		if response != nil && response.Metadata != nil && response.Metadata.Usage != nil {
+			receipt.Tokens = &chat.Usage{InputTokens: response.Metadata.Usage.InputTokens}
+		}
+		err = errors.Join(err, metering.Record(ctx, receipt))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("embeddingclient: embed texts: %w", err)
 	}

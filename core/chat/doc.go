@@ -21,6 +21,11 @@
 // refusals, reasoning replay state, and tool calls remain typed protocol values
 // while exact provider-only data stays in namespaced metadata.
 //
+// [ToolDiscovery] declares a frozen deferred catalog for a native adapter.
+// [ToolDiscoveryItem] preserves the order and replay evidence of hosted
+// searches. [ToolDiscoveryResult] identifies loaded bindings in hosted
+// search results and successful client tool results.
+//
 // Requests project tool.Definition; executable tools, registries,
 // history, retries, middleware policy, and tool loops belong to higher-level
 // modules. Protocol values therefore never retain callbacks, provider clients,

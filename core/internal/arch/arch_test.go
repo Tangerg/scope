@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
@@ -124,6 +125,7 @@ var modalitySPIs = map[string]map[reflect.Type]string{
 		reflect.TypeFor[chat.Model]():    "Call",
 		reflect.TypeFor[chat.Streamer](): "Stream",
 	},
+	"decision":      {reflect.TypeFor[decision.Model](): "Call"},
 	"embedding":     {reflect.TypeFor[embedding.Model](): "Call"},
 	"image":         {reflect.TypeFor[image.Model](): "Call"},
 	"moderation":    {reflect.TypeFor[moderation.Model](): "Call"},

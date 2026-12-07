@@ -1,0 +1,146 @@
+package decision
+
+import (
+	jsonv2 "encoding/json/v2"
+	"fmt"
+
+	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/core/metadata"
+)
+
+// Response contains answers in the order of the corresponding questions.
+type Response struct {
+	Answers  []Answer          `json:"answers"`
+	Metadata *ResponseMetadata `json:"metadata,omitzero"`
+}
+
+func (r *Response) Validate() error {
+	if r == nil || len(r.Answers) == 0 {
+		return fmt.Errorf("%w: at least one answer is required", ErrInvalidResponse)
+	}
+	names := make(map[string]struct{}, len(r.Answers))
+	for i, answer := range r.Answers {
+		if err := answer.Validate(); err != nil {
+			return fmt.Errorf("answers[%d]: %w", i, err)
+		}
+		if _, duplicate := names[answer.Name]; duplicate {
+			return fmt.Errorf("%w: duplicate answer name %q", ErrInvalidResponse, answer.Name)
+		}
+		names[answer.Name] = struct{}{}
+	}
+	return r.Metadata.validate()
+}
+
+func (r *Response) ValidateFor(request *Request) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	if len(r.Answers) != len(request.Questions) {
+		return fmt.Errorf("%w: got %d answers for %d questions", ErrInvalidResponse, len(r.Answers), len(request.Questions))
+	}
+	for i, answer := range r.Answers {
+		if err := answer.validateFor(request.Questions[i]); err != nil {
+			return fmt.Errorf("answers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func (r Response) MarshalJSON() ([]byte, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(wireResponse(r))
+}
+
+func (r *Response) UnmarshalJSON(data []byte) error {
+	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+		return (*Response)(candidate).Validate()
+	})
+}
+
+type wireResponse Response
+
+func (Response) JSONSchemaModel() any { return wireResponse{} }
+
+type ResponseMetadata struct {
+	ID    string       `json:"id,omitzero"`
+	Model string       `json:"model,omitzero"`
+	Usage *Usage       `json:"usage,omitzero"`
+	Extra metadata.Map `json:"extra,omitzero"`
+}
+
+func (r *ResponseMetadata) validate() error {
+	if r == nil {
+		return nil
+	}
+	if err := modelid.Validate(r.Model); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+	}
+	if err := modelid.Validate(r.ID); err != nil {
+		return fmt.Errorf("%w: response id: %w", ErrInvalidResponse, err)
+	}
+	if r.Usage != nil {
+		if err := r.Usage.validate(); err != nil {
+			return err
+		}
+	}
+	if err := r.Extra.Validate(); err != nil {
+		return fmt.Errorf("%w: metadata: %w", ErrInvalidResponse, err)
+	}
+	return nil
+}
+
+func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
+	if err := r.validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(wireResponseMetadata(r))
+}
+
+func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
+	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+		return (*ResponseMetadata)(candidate).validate()
+	})
+}
+
+type wireResponseMetadata ResponseMetadata
+
+func (ResponseMetadata) JSONSchemaModel() any { return wireResponseMetadata{} }
+
+// Usage contains only token counts the provider reported. Nil counts are unknown.
+type Usage struct {
+	InputTokens  *int64 `json:"input_tokens,omitzero"`
+	OutputTokens *int64 `json:"output_tokens,omitzero"`
+}
+
+func (u Usage) validate() error {
+	if u.InputTokens == nil && u.OutputTokens == nil {
+		return fmt.Errorf("%w: usage requires a reported token count", ErrInvalidResponse)
+	}
+	if u.InputTokens != nil && *u.InputTokens < 0 || u.OutputTokens != nil && *u.OutputTokens < 0 {
+		return fmt.Errorf("%w: token counts must be nonnegative", ErrInvalidResponse)
+	}
+	return nil
+}
+
+func (u Usage) MarshalJSON() ([]byte, error) {
+	if err := u.validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(wireUsage(u))
+}
+
+func (u *Usage) UnmarshalJSON(data []byte) error {
+	return wirejson.Decode(data, (*wireUsage)(u), ErrInvalidResponse, "usage", func(candidate *wireUsage) error {
+		return Usage(*candidate).validate()
+	})
+}
+
+type wireUsage Usage
+
+func (Usage) JSONSchemaModel() any { return wireUsage{} }

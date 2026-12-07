@@ -1,0 +1,50 @@
+package decision
+
+import (
+	"cmp"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+
+	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/wirejson"
+)
+
+type Options struct {
+	// Model overrides the provider's configured default when supplied.
+	Model string `json:"model"`
+}
+
+func (o Options) Resolve(override Options) (Options, error) {
+	o.Model = cmp.Or(override.Model, o.Model)
+	if err := o.Validate(); err != nil {
+		return Options{}, err
+	}
+	if err := modelid.RequireResolved(o.Model); err != nil {
+		return Options{}, fmt.Errorf("%w: %w", ErrInvalidOptions, err)
+	}
+	return o, nil
+}
+
+func (o Options) Validate() error {
+	if err := modelid.Validate(o.Model); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidOptions, err)
+	}
+	return nil
+}
+
+func (o Options) MarshalJSON() ([]byte, error) {
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(wireOptions(o))
+}
+
+func (o *Options) UnmarshalJSON(data []byte) error {
+	return wirejson.Decode(data, (*wireOptions)(o), ErrInvalidOptions, "options", func(candidate *wireOptions) error {
+		return Options(*candidate).Validate()
+	})
+}
+
+type wireOptions Options
+
+func (Options) JSONSchemaModel() any { return wireOptions{} }
