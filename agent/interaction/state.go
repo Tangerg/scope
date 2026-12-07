@@ -147,17 +147,6 @@ func (e executionState) validateEnvelope(next phase) error {
 	return nil
 }
 
-// replaceModelContext takes ownership of a prepared context and admits it as a
-// whole model request. A failed check fails the Step, which ends the
-// Execution, so it never restores the previous context.
-func (e *executionState) replaceModelContext(messages []chat.Message) error {
-	e.WorkingContext.Messages = messages
-	if err := e.WorkingContext.Validate(); err != nil {
-		return fmt.Errorf("%w: replacement model context: %w", ErrInvalidExecutionState, err)
-	}
-	return nil
-}
-
 // appendToContext takes ownership of messages admitted at their own boundary:
 // a validated model response, admitted tool results, collected steering, or
 // CompletionDecision feedback. None is a system message, so the context stays

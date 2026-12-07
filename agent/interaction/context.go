@@ -27,7 +27,9 @@ type ContextInvocation struct {
 }
 
 // ContextPreparer rewrites the retained context through external work, such as
-// a model summary, as its own recorded Effect before a model call.
+// a model summary, as its own recorded Effect before a model call. Steering
+// received during preparation revises the input. The same model-call sequence
+// can then have a new preparation Effect with a different identity.
 type ContextPreparer interface {
 	// PreparationTrigger returns the predicate deciding, before each model
 	// call, whether PrepareContext runs. It receives the call's sequence and

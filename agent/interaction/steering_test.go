@@ -67,20 +67,41 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 }
 
 func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
-	definition := mustValue(newDefinition(Config{Name: "test.prepare.steer", Description: "Apply guidance after external preparation.", ContextPreparer: unusedPreparer}))
+	policy := func(request *chat.Request) ([]chat.Message, error) {
+		return append(request.Messages, chat.NewUserMessage(chat.NewTextPart("policy"))), nil
+	}
+	definition := mustValue(newDefinition(Config{Name: "test.prepare.steer", Description: "Apply guidance during preparation.", ContextPolicy: policy, ContextPreparer: unusedPreparer}))
 	execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
-	advance(t, execution, 1)
+	initial := steer(t, "initial")
+	advance(t, execution, 1, initial)
 	empty := advance(t, execution, 2)
 	if empty.Kind() != run.TransitionKindYield || len(empty.Effects()) != 0 {
 		t.Fatal("empty preparation turn repeated work")
 	}
-	advance(t, execution, 3, steer(t, "correction"))
+	correction := steer(t, "correction")
+	advance(t, execution, 3, correction)
 	execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
-	prepared := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("retrieved"))}}}))))
-	transition := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: prepared})
+	stale := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}).settlement())
+	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
+	prepare := mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation
+	if prepare == nil {
+		t.Fatal("revised input bypassed preparation")
+	}
+	var texts []string
+	for _, message := range prepare.Request.Messages {
+		texts = append(texts, message.Text())
+	}
+	if !slices.Equal(texts, []string{"work", "initial", "correction", "policy"}) {
+		t.Fatalf("revised preparation input = %v", texts)
+	}
+	execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
+	messages := append(prepare.Request.Messages, chat.NewUserMessage(chat.NewTextPart("current retrieval")))
+	prepared := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: messages}}).settlement())
+	transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 	model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
-	if model == nil || len(model.Request.Messages) != 2 || model.Request.Messages[0].Text() != "retrieved" || model.Request.Messages[1].Text() != "correction" || len(model.AppliedSteerSignalIDs) != 1 {
-		t.Fatalf("model request=%+v", model)
+	if model == nil || !reflect.DeepEqual(model.Request.Messages, messages) || model.ModelCallSequence != 1 ||
+		!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID, correction.ID}) {
+		t.Fatalf("model request = %+v", model)
 	}
 }
 

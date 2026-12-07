@@ -82,7 +82,8 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if e.state.ModelCallCount == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	call, err := e.nextModelCall(appliedSteerSignalIDs)
+	input := e.state.WorkingContext
+	call, err := e.nextModelCall(input, appliedSteerSignalIDs)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -94,10 +95,11 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 		if validationErr := chat.ValidateContextReplacement(e.state.WorkingContext.Messages, messages, call.Discovery != nil); validationErr != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), validationErr.Error())
 		}
-		if policyErr := e.state.replaceModelContext(cloneMessages(messages)); policyErr != nil {
-			return run.Transition{}, policyErr
+		input.Messages = cloneMessages(messages)
+		if policyErr := input.Validate(); policyErr != nil {
+			return run.Transition{}, fmt.Errorf("%w: replacement model context: %w", ErrInvalidExecutionState, policyErr)
 		}
-		call, err = e.nextModelCall(appliedSteerSignalIDs)
+		call, err = e.nextModelCall(input, appliedSteerSignalIDs)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -110,14 +112,14 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 
 // nextModelCall describes the next model request. Effects encode it before the
 // state changes again, so it borrows values.
-func (e *execution) nextModelCall(appliedSteerSignalIDs []run.SignalID) (*modelCall, error) {
-	visible, err := e.definition.tools.visibleTools(e.state.WorkingContext.Messages)
+func (e *execution) nextModelCall(input Input, appliedSteerSignalIDs []run.SignalID) (*modelCall, error) {
+	visible, err := e.definition.tools.visibleTools(input.Messages)
 	if err != nil {
 		return nil, err
 	}
 	return &modelCall{
 		ModelCallSequence:     e.state.ModelCallCount + 1,
-		Request:               e.state.WorkingContext,
+		Request:               input,
 		Tools:                 e.definition.modelDefinitions(visible),
 		Discovery:             e.definition.tools.discovery,
 		AppliedSteerSignalIDs: appliedSteerSignalIDs,
@@ -129,6 +131,7 @@ func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call *
 	if err != nil {
 		return run.Transition{}, err
 	}
+	e.state.WorkingContext = call.Request
 	e.state.PendingEffect = turn.EffectID(0)
 	e.state.ModelCallCount = call.ModelCallSequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
@@ -158,13 +161,17 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if arrival.failure.Valid() {
 		return run.Fail(arrival.consumed, arrival.failure)
 	}
-	if err = e.state.replaceModelContext(arrival.result.Prepared.Messages); err != nil {
-		return run.Transition{}, err
-	}
 	applied := e.state.Preparation.Applied
 	e.state.Preparation = nil
 	e.state.addSteer(arrival.steer)
-	call, err := e.nextModelCall(append(applied, e.state.applyPendingSteer()...))
+	if e.state.PendingSteer != nil {
+		// The completed preparation belongs to the earlier input. Re-plan from
+		// the retained conversation so policy and retrieval apply once to the revised input.
+		return e.requestModel(turn, arrival.consumed, append(applied, e.state.applyPendingSteer()...))
+	}
+	input := e.state.WorkingContext
+	input.Messages = arrival.result.Prepared.Messages
+	call, err := e.nextModelCall(input, applied)
 	if err != nil {
 		return run.Transition{}, err
 	}
