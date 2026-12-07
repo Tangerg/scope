@@ -17,7 +17,7 @@ func TestFormAllowsSchemaKeywordAsPropertyName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st, ct := sdkmcp.NewInMemoryTransports()
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "keyword-field"}, nil)
-			schema := json.RawMessage(fmt.Sprintf(`{"type":"object","required":[%q],"properties":{%q:{"type":"string"}}}`, name, name))
+			schema := json.RawMessage(fmt.Sprintf(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":[%q],"properties":{%q:{"type":"string"}}}`, name, name))
 			parsed, parseErr := jsonschema.Parse(schema)
 			if parseErr != nil {
 				t.Fatal(parseErr)

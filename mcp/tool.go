@@ -129,15 +129,12 @@ func admitElicitationForm(id string, request sdkmcp.InputRequest) (*sdkmcp.Elici
 	if !ok || form == nil || id == "" || form.Message == "" || form.URL != "" || form.ElicitationID != "" || (form.Mode != "" && form.Mode != elicitation.FormMode) || form.RequestedSchema == nil {
 		return nil, jsonschema.Schema{}, ErrIncompleteResult
 	}
-	encoded, err := jsonv2.Marshal(form.RequestedSchema)
-	if err != nil {
-		return nil, jsonschema.Schema{}, err
-	}
-	var schemaObject map[string]any
-	if err = jsonv2.Unmarshal(encoded, &schemaObject); err != nil || schemaObject["type"] != elicitation.ObjectSchemaType || relocatesSchema(schemaObject) {
+	// ElicitParams decodes wire objects and numbers before the result reaches the tool.
+	content, ok := form.RequestedSchema.(map[string]any)
+	if !ok {
 		return nil, jsonschema.Schema{}, ErrIncompleteResult
 	}
-	schema, err := elicitationResponseSchema(encoded)
+	schema, err := elicitationResponseSchema(content)
 	if err != nil {
 		return nil, jsonschema.Schema{}, err
 	}
@@ -159,22 +156,15 @@ func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation toolcontrac
 	if err := jsonv2.Unmarshal(continuation.Response(), &answer, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
+	if !elicitation.ValidResponse(answer.Action, answer.Content != nil) {
+		return ErrContinuationBinding
+	}
 	response := &sdkmcp.ElicitResult{Action: answer.Action}
-	switch answer.Action {
-	case elicitation.Accept:
-		if answer.Content == nil {
-			return ErrContinuationBinding
-		}
+	if answer.Content != nil {
 		response.Content = make(map[string]any, len(answer.Content))
 		for name, value := range answer.Content {
 			response.Content[name] = value
 		}
-	case elicitation.Decline, elicitation.Cancel:
-		if answer.Content != nil {
-			return ErrContinuationBinding
-		}
-	default:
-		return ErrContinuationBinding
 	}
 	params.InputResponses = sdkmcp.InputResponseMap{checkpoint.RequestID: response}
 	params.RequestState = checkpoint.State

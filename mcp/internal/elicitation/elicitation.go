@@ -17,9 +17,24 @@ const FormMode = "form"
 
 const ObjectSchemaType = "object"
 
+// SchemaDialect is the JSON Schema dialect used for MCP forms.
+const SchemaDialect = "https://json-schema.org/draft/2020-12/schema"
+
 // Only Accept carries content.
 const (
 	Accept  = "accept"
 	Decline = "decline"
 	Cancel  = "cancel"
 )
+
+// ValidResponse treats an empty submitted object as present.
+func ValidResponse(action string, hasContent bool) bool {
+	switch action {
+	case Accept:
+		return hasContent
+	case Decline, Cancel:
+		return !hasContent
+	default:
+		return false
+	}
+}

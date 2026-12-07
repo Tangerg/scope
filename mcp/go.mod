@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/mcp
 go 1.27.4
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.1
+	github.com/Tangerg/go-sdk v1.9.1-scope.1.0.20261207173759-163627bb2612
 	github.com/Tangerg/scope/core v0.67.0
 	github.com/Tangerg/scope/httpguard v0.67.0
 	github.com/Tangerg/scope/jsonschema v0.67.0
