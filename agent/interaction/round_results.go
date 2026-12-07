@@ -34,6 +34,7 @@ type RoundResults struct {
 	model      run.EffectID
 	sequence   uint64
 	calls      []chat.ToolCall
+	proposal   *chat.Message
 	references []run.EffectID
 	entries    []ResultEntry
 	data       json.RawMessage

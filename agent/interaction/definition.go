@@ -150,6 +150,9 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	if err := decoded.Validate(); err != nil {
 		return nil, err
 	}
+	if _, err := d.tools.visibleTools(decoded.Messages); err != nil {
+		return nil, err
+	}
 	return &execution{
 		definition: d,
 		state:      executionState{WorkingContext: decoded},
@@ -205,8 +208,10 @@ func (d *definition) modelDefinitions(advertisedToolNames []string) []tool.Defin
 	for _, delegate := range d.delegates {
 		definitions = append(definitions, delegate.definition.Clone())
 	}
-	for _, name := range advertisedToolNames {
-		definitions = append(definitions, tools.entries[name].modelDefinition())
+	if tools.discovery == nil {
+		for _, name := range advertisedToolNames {
+			definitions = append(definitions, tools.entries[name].modelDefinition())
+		}
 	}
 	return definitions
 }
@@ -255,6 +260,9 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 // preparation bound: the same options, Tools and steering with new messages.
 // The settlement is encoded before return, so it borrows messages.
 func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message) (run.Settlement, error) {
+	if err := chat.ValidateContextReplacement(preparation.Request.Messages, messages, preparation.Discovery != nil); err != nil {
+		return run.Settlement{}, err
+	}
 	prepared := *preparation
 	prepared.Request.Messages = messages
 	if err := prepared.validate(); err != nil {
@@ -277,7 +285,7 @@ func (d *definition) validateCallResult(name string, result toolCallResult, adve
 	if err := result.validate(); err != nil {
 		return err
 	}
-	if err := d.tools.validateDeclaration(name, result.AdvertisedToolNames, advertisementFailure); err != nil {
+	if err := d.tools.validateDeclaration(name, result.Discovery, advertisementFailure); err != nil {
 		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
 	}
 	if result.Disposition != ResultSucceeded {
@@ -295,6 +303,9 @@ func (d *definition) validateCallResult(name string, result toolCallResult, adve
 	}
 	if err := entry.contract.ValidateResult(tool.Result{Output: result.Output}); err != nil {
 		return fmt.Errorf("%w: tool %q result: %w", ErrInvalidProtocol, name, err)
+	}
+	if entry.project != nil && advertisementFailure == "" {
+		return d.tools.validateProjection(name, result.Output, result.Discovery)
 	}
 	return nil
 }
@@ -317,7 +328,7 @@ func (d *definition) admitProposals(ctx context.Context, calls []chat.ToolCall, 
 			}
 		} else {
 			entry, found := d.tools.entries[call.Name]
-			if !found || (d.tools.deferred(entry) && !slices.Contains(advertised, call.Name)) {
+			if !found || (entry.deferred() && !slices.Contains(advertised, call.Name)) {
 				return rejectedBatchPrefix + unavailableTool(call.Name), nil
 			}
 			if _, err := entry.prepare(call, tool.Admission{}); err != nil {
@@ -333,4 +344,30 @@ func (d *definition) admitProposals(ctx context.Context, calls []chat.ToolCall, 
 		}
 	}
 	return "", nil
+}
+
+func (d *definition) admitOrderedProposal(ctx context.Context, message *chat.Message, visible []string) (string, error) {
+	if message == nil {
+		return "", nil
+	}
+	var rejection string
+	for _, part := range message.Parts {
+		switch part.Kind {
+		case chat.PartDiscovery:
+			var err error
+			visible, err = d.tools.discoveryNames(part.Discovery, visible)
+			if err != nil {
+				return "", err
+			}
+		case chat.PartToolCall:
+			if rejection == "" {
+				var err error
+				rejection, err = d.admitProposals(ctx, []chat.ToolCall{*part.ToolCall}, visible)
+				if err != nil {
+					return "", err
+				}
+			}
+		}
+	}
+	return rejection, nil
 }

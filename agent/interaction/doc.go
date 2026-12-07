@@ -33,6 +33,13 @@
 // completed siblings need not wait for unrelated tools before freeing a slot.
 // A whole proposal is validated before any of its calls execute.
 //
+// [ToolSetConfig.Entries] fixes the tool bindings and their loading policy.
+// [DiscoveryConfig] selects a native search protocol or supplies a portable
+// searcher. Completed discoveries advance visibility in transcript order.
+// Hosted results can disclose a binding before it is called in the same
+// response. A [DiscoveryTool] contributes its result after its call settles.
+// Every disclosed call still passes ordinary tool admission and authorization.
+//
 // A definite tool.Failure becomes model-visible feedback. Ordinary errors,
 // invalid external results, and panics remain Unknown because they cannot prove
 // that external work did not happen. Hosts investigate and submit a settlement

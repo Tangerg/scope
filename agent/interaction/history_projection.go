@@ -62,6 +62,27 @@ func (h *HistoryProjection) SettledResults(log run.Log) ([]RoundResults, error) 
 	return result, nil
 }
 
+// ToolTranscript projects committed, complete tool exchanges for one process.
+// Each assistant proposal retains its original part order and provider replay.
+func (h *HistoryProjection) ToolTranscript(log run.Log, process run.ProcessID) ([]chat.Message, error) {
+	rounds, err := h.SettledResults(log)
+	if err != nil {
+		return nil, err
+	}
+	var messages []chat.Message
+	for _, round := range rounds {
+		if round.ProcessID() != process || !round.Complete() {
+			continue
+		}
+		results := make([]chat.ToolResult, len(round.entries))
+		for index, entry := range round.entries {
+			results[index] = entry.Result.Clone()
+		}
+		messages = append(messages, round.proposal.Clone(), chat.NewToolMessage(results...))
+	}
+	return messages, nil
+}
+
 // DelegateAttributions returns the started delegate children and the proposed
 // calls that own them.
 func (h *HistoryProjection) DelegateAttributions(log run.Log) ([]DelegateAttribution, error) {
@@ -102,10 +123,12 @@ type decodedDispatch struct {
 	operation         operation
 	modelCallSequence uint64
 	offeredToolNames  []string
+	visibleNames      []string
+	native            bool
 	toolCall          toolDispatchRequest
 }
 
-func decodeDispatch(payload run.Payload) (decodedDispatch, error) {
+func decodeDispatch(payload run.Payload, tools toolManifest) (decodedDispatch, error) {
 	envelope, err := decodeEffect(payload)
 	if err != nil {
 		return decodedDispatch{}, err
@@ -114,8 +137,18 @@ func decodeDispatch(payload run.Payload) (decodedDispatch, error) {
 	switch dispatch.operation {
 	case operationModelCall:
 		dispatch.modelCallSequence = envelope.ModelCall.ModelCallSequence
+		dispatch.visibleNames, err = tools.visibleTools(envelope.ModelCall.Request.Messages)
+		if err != nil {
+			return decodedDispatch{}, err
+		}
 		for _, offered := range envelope.ModelCall.Tools {
 			dispatch.offeredToolNames = append(dispatch.offeredToolNames, offered.Name)
+		}
+		if discovery := envelope.ModelCall.Discovery; discovery != nil {
+			dispatch.native = true
+			for _, deferred := range discovery.Deferred {
+				dispatch.offeredToolNames = append(dispatch.offeredToolNames, deferred.Name)
+			}
 		}
 	case operationToolCall:
 		dispatch.toolCall = *envelope.ToolCall
@@ -194,7 +227,7 @@ func (h *historyProjector) intendedDispatch(intent run.EffectIntent, consumed ru
 	dispatch, known := h.decoded[intent.ID]
 	if !known || !dispatch.payload.Equal(payload) {
 		var err error
-		if dispatch, err = decodeDispatch(payload); err != nil {
+		if dispatch, err = decodeDispatch(payload, h.definition.tools); err != nil {
 			return err
 		}
 	}
@@ -255,13 +288,17 @@ func (h *historyProjector) claim(round *RoundResults, effect run.EffectID) error
 	// A refused proposal may legitimately appear in history. Its first external
 	// Effect is what requires admission of every sibling against the actual request.
 	if len(round.references) == 0 {
-		offered := h.dispatches[round.model].offeredToolNames
+		dispatch := h.dispatches[round.model]
+		offered := dispatch.offeredToolNames
 		for _, call := range round.calls {
 			if !slices.Contains(offered, call.Name) {
 				return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
 			}
 		}
-		rejection, err := h.definition.admitProposals(context.Background(), round.calls, offered)
+		if dispatch.native != (h.definition.tools.discovery != nil) {
+			return fmt.Errorf("%w: request discovery differs from the bound tool manifest", ErrInvalidResult)
+		}
+		rejection, err := h.definition.admitOrderedProposal(context.Background(), round.proposal, dispatch.visibleNames)
 		if err != nil {
 			return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
 		}
@@ -301,7 +338,7 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		if len(calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls, proposal: response.Output.Message}
 		h.rounds[settled.ID.Process] = round
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:

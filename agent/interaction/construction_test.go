@@ -114,16 +114,17 @@ func TestToolSetRejectsMissingBindingsAndCapabilityDefects(t *testing.T) {
 	executable := scriptTool{name: "echo"}
 	for _, config := range []ToolSetConfig{
 		{}, {Revision: "empty"},
-		{Revision: "no concurrency policy", Tools: []tool.Tool{executable}},
-		{Tools: []tool.Tool{scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }}}},
-		{Tools: []tool.Tool{nil}},
-		{DeferredTools: []tool.Tool{nil}},
-		{Tools: []tool.Tool{scriptTool{name: "工具"}}},
-		{Tools: []tool.Tool{executable}, DeferredTools: []tool.Tool{executable}},
-		{Tools: []tool.Tool{capabilityPanicTool{mode: "direct"}}},
-		{Tools: []tool.Tool{capabilityPanicTool{mode: "concurrent"}}},
-		{Tools: []tool.Tool{decoratedTool{Tool: capabilityPanicTool{mode: "direct"}}}},
-		{Tools: []tool.Tool{executable}, MaxConcurrentCalls: -1},
+		{Revision: "no concurrency policy", Entries: []ToolEntry{{Tool: executable}}},
+		{Entries: []ToolEntry{{Tool: scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }}}}},
+		{Entries: []ToolEntry{{}}},
+		{Entries: []ToolEntry{{Loading: chat.ToolLoadingDeferred}}},
+		{Entries: []ToolEntry{{Tool: executable, Loading: chat.ToolLoadingDeferred + 1}}},
+		{Entries: []ToolEntry{{Tool: scriptTool{name: "工具"}}}},
+		{Entries: []ToolEntry{{Tool: executable}, {Tool: executable, Loading: chat.ToolLoadingDeferred}}},
+		{Entries: []ToolEntry{{Tool: capabilityPanicTool{mode: "direct"}}}},
+		{Entries: []ToolEntry{{Tool: capabilityPanicTool{mode: "concurrent"}}}},
+		{Entries: []ToolEntry{{Tool: decoratedTool{Tool: capabilityPanicTool{mode: "direct"}}}}},
+		{Entries: []ToolEntry{{Tool: executable}}, MaxConcurrentCalls: -1},
 	} {
 		if set, err := NewToolSet(config); !errors.Is(err, ErrInvalidToolSet) || set.Valid() {
 			t.Fatalf("invalid tool declaration admitted: %+v, %v", config, err)
@@ -147,7 +148,7 @@ func (e exclusiveTool) Unwrap() tool.Tool { return e.Tool }
 func (exclusiveTool) ConcurrencyPolicy() func(tool.Invocation) (string, bool) { return nil }
 
 func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
-	inner := scriptTool{name: "echo", direct: true, classify: func(tool.Invocation) (string, bool) { return "", true }}
+	inner := scriptTool{name: "echo", direct: true, discover: discoveryFromSearch, classify: func(tool.Invocation) (string, bool) { return "", true }}
 	forward := func(next tool.Caller) tool.Caller { return next }
 	for _, test := range []struct {
 		name       string
@@ -159,7 +160,7 @@ func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
 		{"overriding decorator", tool.Wrap(exclusiveTool{Tool: inner}, forward), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			config := ToolSetConfig{Tools: []tool.Tool{test.executable}}
+			config := ToolSetConfig{Entries: []ToolEntry{{Tool: test.executable}}}
 			if test.concurrent {
 				config.Revision = "decorated"
 			}
@@ -168,8 +169,8 @@ func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := set.manifest().entries["echo"]
-			if !entry.direct || (entry.concurrent != nil) != test.concurrent || !entry.advertises {
-				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.direct, entry.concurrent != nil, entry.advertises)
+			if !entry.direct || (entry.concurrent != nil) != test.concurrent || entry.project == nil {
+				t.Fatalf("declarations lost: direct=%v concurrent=%v advertises=%v", entry.direct, entry.concurrent != nil, entry.project != nil)
 			}
 		})
 	}

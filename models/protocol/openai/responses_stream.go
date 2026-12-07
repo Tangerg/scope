@@ -1,6 +1,9 @@
 package openai
 
 import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 
 	"github.com/openai/openai-go/v4/responses"
@@ -25,6 +28,10 @@ type responsesStreamState struct {
 	tools                responsesStreamTools
 	content              responsesStreamContent
 	reasoning            responsesStreamReasoning
+	discovery            *responsesDiscovery
+	discoveryItems       map[int64]jsontext.Value
+	outputOrder          map[int64]struct{}
+	lastOutput           int64
 }
 
 func newResponsesStreamState(provider string) *responsesStreamState {
@@ -74,7 +81,15 @@ func (r *responsesStreamState) addEvent(event responses.ResponseStreamEventUnion
 		if typed.Item.Type == responsesItemTypeMessage {
 			return nil, r.content.startMessage(typed)
 		}
-		part, err = r.tools.add(typed)
+		if typed.Item.Type != responsesItemTypeFunctionCall {
+			return nil, nil
+		}
+		call := typed.Item.AsFunctionCall()
+		name, nameErr := r.discovery.callName(call.Name, call.Namespace)
+		if nameErr != nil {
+			return nil, nameErr
+		}
+		part, err = r.tools.add(typed, name)
 		key = responsesStreamPart{output: typed.OutputIndex}
 	case responses.ResponseTextDeltaEvent:
 		part, err = r.content.addText(typed)
@@ -148,6 +163,13 @@ func (r *responsesStreamState) finishItem(event responses.ResponseOutputItemDone
 	if event.Item.Type == responsesItemTypeFunctionCall {
 		return nil, r.tools.finishItem(event)
 	}
+	if event.Item.Type == responsesSearchCall || event.Item.Type == responsesSearchOutput {
+		item, err := r.observeDiscovery(event.OutputIndex, jsontext.Value(event.Item.RawJSON()))
+		if err != nil || item == nil {
+			return nil, err
+		}
+		return r.deltaResponse(responsesStreamPart{output: event.OutputIndex}, *item)
+	}
 	if event.Item.Type != responsesItemTypeReasoning {
 		return nil, nil
 	}
@@ -179,11 +201,26 @@ func (r *responsesStreamState) terminalDelta(response responses.Response, status
 		if err := r.reasoning.validateTerminal(response); err != nil {
 			return nil, err
 		}
+		if err := r.validateDiscoveryTerminal(response); err != nil {
+			return nil, err
+		}
 	}
 	return responsesTerminalDelta(&response, r.responseExtensionKey, r.identity)
 }
 
 func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part corechat.PartDelta) (*corechat.ResponseDelta, error) {
+	if r.discovery != nil {
+		if _, seen := r.outputOrder[key.output]; !seen {
+			if key.output < r.lastOutput {
+				return nil, fmt.Errorf("%w: Responses items arrived outside discovery order", corechat.ErrInvalidResponse)
+			}
+			if r.outputOrder == nil {
+				r.outputOrder = make(map[int64]struct{})
+			}
+			r.outputOrder[key.output] = struct{}{}
+			r.lastOutput = key.output
+		}
+	}
 	part.Index = r.parts.of(key)
 	response := &corechat.ResponseDelta{
 		Parts:    []corechat.PartDelta{part},
@@ -193,6 +230,71 @@ func (r *responsesStreamState) deltaResponse(key responsesStreamPart, part corec
 		return nil, err
 	}
 	return response, nil
+}
+
+func (r *responsesStreamState) observeDiscovery(index int64, raw jsontext.Value) (*corechat.PartDelta, error) {
+	if r.discovery == nil {
+		return nil, requireNoResponsesDiscovery(raw)
+	}
+	if _, duplicate := r.discoveryItems[index]; duplicate || index < 0 {
+		return nil, fmt.Errorf("%w: duplicate or invalid hosted search index", corechat.ErrInvalidResponse)
+	}
+	var delta corechat.PartDelta
+	if r.discovery.mode == corechat.ToolDiscoveryClient {
+		item, err := r.discovery.clientSearchDelta(raw)
+		if err != nil {
+			return nil, err
+		}
+		delta = item
+	} else {
+		item, err := r.discovery.item(raw)
+		if err != nil {
+			return nil, err
+		}
+		delta = corechat.NewToolDiscoveryDelta(*item)
+	}
+	if r.discoveryItems == nil {
+		r.discoveryItems = make(map[int64]jsontext.Value)
+	}
+	r.discoveryItems[index] = raw.Clone()
+	return &delta, nil
+}
+
+func (r *responsesStreamState) validateDiscoveryTerminal(response responses.Response) error {
+	matched := 0
+	for index, item := range response.Output {
+		if item.Type != responsesSearchCall && item.Type != responsesSearchOutput {
+			continue
+		}
+		raw := jsontext.Value(item.RawJSON())
+		if r.discovery == nil {
+			if err := requireNoResponsesDiscovery(raw); err != nil {
+				return err
+			}
+			continue
+		}
+		if value, found := r.discoveryItems[int64(index)]; !found || !equalDiscoveryJSON(value, raw) {
+			return fmt.Errorf("%w: terminal response introduced or changed a tool discovery item", corechat.ErrInvalidResponse)
+		}
+		matched++
+	}
+	if matched != len(r.discoveryItems) {
+		return fmt.Errorf("%w: terminal response omitted tool search items", corechat.ErrInvalidResponse)
+	}
+	return nil
+}
+
+func requireNoResponsesDiscovery(raw jsontext.Value) error {
+	var item struct {
+		Execution string `json:"execution"`
+	}
+	if err := jsonv2.Unmarshal(raw, &item); err != nil {
+		return fmt.Errorf("%w: decode tool search item: %w", corechat.ErrInvalidResponse, err)
+	}
+	if item.Execution == responsesSearchClient || item.Execution == responsesSearchServer {
+		return fmt.Errorf("%w: received %s tool search for an unconfigured protocol", errors.ErrUnsupported, item.Execution)
+	}
+	return nil
 }
 
 func responsesStreamCitation(annotation responses.ResponseOutputTextAnnotationAddedEventAnnotationUnion) (corecontent.Citation, bool, error) {

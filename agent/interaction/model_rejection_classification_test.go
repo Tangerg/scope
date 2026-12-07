@@ -32,7 +32,7 @@ func rejectedModelResponse(t *testing.T, response *chat.Response) (run.Result[in
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = runtime.Close(context.WithoutCancel(ctx)) })
-	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Tools: []tool.Tool{unexecutedTool{t: t}}})
+	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: unexecutedTool{t: t}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

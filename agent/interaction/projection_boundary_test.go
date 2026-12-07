@@ -224,7 +224,7 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		t.Fatal("unknown effect missing")
 	}
 	request := process.PendingEffects[0].Request
-	settlement := mustValue(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("confirmed")}, ResultSucceeded, nil))
+	settlement := mustValue(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("confirmed")}, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}

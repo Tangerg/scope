@@ -297,7 +297,7 @@ func TestToolDefiniteFailuresRemainModelFeedbackAndNeverAdvertise(t *testing.T) 
 		tools := toolSetTest(t, scriptTool{name: "write", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 			calls++
 			return tool.Result{}, mustValue(tool.NewFailure(tool.FailureConfig{Kind: kind, Cause: errors.New("private cause"), Output: tool.NewTextOutput("public refusal")}))
-		}, advertise: func(tool.Invocation, tool.Result) ([]string, error) {
+		}, discover: func(tool.Output) (*chat.ToolDiscoveryResult, error) {
 			t.Error("unsuccessful tool was given advertisement authority")
 			return nil, nil
 		}})
@@ -348,7 +348,7 @@ func TestToolPanicRequiresReconciliationOfTheSameDirectEffect(t *testing.T) {
 	if projection.Result != nil || projection.Outcome != ToolOutcomeUnknown || projection.Failure == "" || pending.Failure != nil {
 		t.Fatal("panic established an outcome or lost typed tool evidence")
 	}
-	settlement := mustValue(SettleToolResult(program, pending.Request, tool.Result{Output: tool.NewTextOutput("investigated write")}, ResultSucceeded, nil))
+	settlement := mustValue(SettleToolResult(program, pending.Request, tool.Result{Output: tool.NewTextOutput("investigated write")}, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestEachToolCallIsDeclaredUnderItsToolsReplayPolicy(t *testing.T) {
 
 func TestToolSetOwnsTheCapabilitiesEveryToolCallRequires(t *testing.T) {
 	write := mustValue(run.ParseCapability("test.write"))
-	tools := mustValue(NewToolSet(ToolSetConfig{Tools: []tool.Tool{scriptTool{name: "write"}}, RequiredCapabilities: mustValue(run.NewCapabilitySet(write))}))
+	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: scriptTool{name: "write"}}}, RequiredCapabilities: mustValue(run.NewCapabilitySet(write))}))
 	definition := mustValue(newDefinition(Config{Name: "test.capability", Description: "Require a grant for every tool call.", Tools: tools}))
 	effect := mustValue(toolDispatchRequest{Call: requested("write", "call")}.effect(definition.tools))
 	if got := effect.Policy().RequiredCapabilities.Values(); !slices.Equal(got, []run.Capability{write}) {

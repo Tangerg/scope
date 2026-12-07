@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -14,9 +15,10 @@ import (
 )
 
 type responsesRequestProjection struct {
-	request *corechat.Request
-	dialect ResponsesDialect
-	native  responses.ResponseNewParams
+	request   *corechat.Request
+	dialect   ResponsesDialect
+	native    responses.ResponseNewParams
+	discovery *responsesDiscovery
 }
 
 func newResponsesRequestProjection(request *corechat.Request, defaults corechat.Options, dialect ResponsesDialect) (*responsesRequestProjection, error) {
@@ -36,25 +38,37 @@ func newResponsesRequestProjection(request *corechat.Request, defaults corechat.
 	}
 	resolved := request.Clone()
 	resolved.Options = options
-	return &responsesRequestProjection{request: resolved, dialect: dialect, native: native}, nil
+	discovery, err := newResponsesDiscovery(resolved, dialect.Provider)
+	if err != nil {
+		return nil, err
+	}
+	return &responsesRequestProjection{request: resolved, dialect: dialect, native: native, discovery: discovery}, nil
 }
 
 func (r *responsesRequestProjection) project() (*responses.ResponseNewParams, error) {
 	if err := r.projectOptions(); err != nil {
 		return nil, err
 	}
-	r.projectToolChoice()
-	items, err := mapResponsesInput(r.request.Messages, responsesReasoningCodec{provider: r.dialect.Provider})
+	if err := r.projectToolChoice(); err != nil {
+		return nil, err
+	}
+	items, err := mapResponsesInput(r.request.Messages, responsesReasoningCodec{provider: r.dialect.Provider}, r.discovery)
 	if err != nil {
 		return nil, err
 	}
 	r.native.Input.OfInputItemList = items
-	r.native.Tools, err = mapResponsesTools(r.request.Tools)
+	r.native.Tools, err = r.discovery.tools(r.request)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.Contains(r.native.Include, responses.ResponseIncludableReasoningEncryptedContent) {
 		r.native.Include = append(r.native.Include, responses.ResponseIncludableReasoningEncryptedContent)
+	}
+	if r.discovery != nil {
+		if choice := r.request.ToolChoice; choice != nil && choice.Parallelism == corechat.ToolParallelismAllow {
+			return nil, fmt.Errorf("%w: native tool search requires ordered tool calls", corechat.ErrInvalidRequest)
+		}
+		r.native.ParallelToolCalls = openaisdk.Bool(false)
 	}
 	if err := r.projectDialect(); err != nil {
 		return nil, err
@@ -85,10 +99,10 @@ func (r *responsesRequestProjection) projectOptions() error {
 	return nil
 }
 
-func (r *responsesRequestProjection) projectToolChoice() {
+func (r *responsesRequestProjection) projectToolChoice() error {
 	choice := r.request.ToolChoice
 	if choice == nil {
-		return
+		return nil
 	}
 	switch choice.Mode {
 	case corechat.ToolChoiceAuto:
@@ -98,6 +112,14 @@ func (r *responsesRequestProjection) projectToolChoice() {
 	case corechat.ToolChoiceRequired:
 		r.native.ToolChoice.OfToolChoiceMode = openaisdk.Opt(responses.ToolChoiceOptionsRequired)
 	case corechat.ToolChoiceNamed:
+		if r.discovery != nil {
+			if r.discovery.mode == corechat.ToolDiscoveryClient && choice.Name == corechat.ToolSearchName {
+				return fmt.Errorf("openai responses: %w: forced choice of native tool search", errors.ErrUnsupported)
+			}
+			if r.discovery.offers[choice.Name].namespace != "" {
+				return fmt.Errorf("openai responses: %w: forced choice of a namespaced tool", errors.ErrUnsupported)
+			}
+		}
 		r.native.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: choice.Name}
 	}
 	switch choice.Parallelism {
@@ -106,6 +128,7 @@ func (r *responsesRequestProjection) projectToolChoice() {
 	case corechat.ToolParallelismSingle:
 		r.native.ParallelToolCalls = openaisdk.Bool(false)
 	}
+	return nil
 }
 
 func (r *responsesRequestProjection) projectDialect() error {

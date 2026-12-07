@@ -3,6 +3,7 @@ package interaction
 import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -37,12 +38,23 @@ func (t toolUncertainty) validate() error {
 }
 
 type dispatchUncertainty struct {
-	Model *modelUncertainty `json:"model,omitzero"`
-	Tool  *toolUncertainty  `json:"tool,omitzero"`
+	Model       *modelUncertainty  `json:"model,omitzero"`
+	Tool        *toolUncertainty   `json:"tool,omitzero"`
+	Preparation string             `json:"preparation,omitzero"`
+	Receipts    []metering.Receipt `json:"usage_receipts,omitzero"`
 }
 
 func (d dispatchUncertainty) diagnostic() (string, error) {
-	if (d.Model == nil) == (d.Tool == nil) {
+	if err := validateReceipts(d.Receipts); err != nil {
+		return "", err
+	}
+	if d.Preparation != "" {
+		if d.Model != nil || d.Tool != nil || !run.ValidDiagnostic(d.Preparation) {
+			return "", ErrInvalidProtocol
+		}
+		return d.Preparation, nil
+	}
+	if (d.Model == nil) == (d.Tool == nil) || d.Model != nil && len(d.Receipts) != 0 {
 		return "", ErrInvalidProtocol
 	}
 	if d.Model != nil {

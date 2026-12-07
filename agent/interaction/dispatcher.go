@@ -34,6 +34,9 @@ func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 	if err := config.Model.validate(); err != nil {
 		return nil, err
 	}
+	if discovery := definition.tools.discovery; discovery != nil && !config.Model.supportsDiscovery(discovery.Mode) {
+		return nil, fmt.Errorf("%w: %w: model binding does not support %s tool discovery", ErrInvalidConfig, errors.ErrUnsupported, discovery.Mode)
+	}
 	dispatcher := &dispatcher{
 		tools: config.Tools,
 		model: config.Model, contextPreparer: config.ContextPreparer,
@@ -58,7 +61,9 @@ func (d *dispatcher) Dispatch(
 	}
 	switch envelope.operation() {
 	case operationPrepare:
-		return d.prepareContext(ctx, request, envelope.Preparation)
+		dispatchCtx, usage := recordAuxiliary(ctx)
+		outcome, err := d.prepareContext(dispatchCtx, request, envelope.Preparation)
+		return usage.settle(operationPrepare, outcome, err)
 	case operationModelCall:
 		return d.dispatchModel(ctx, envelope.ModelCall, emit)
 	case operationToolCall:
@@ -69,7 +74,9 @@ func (d *dispatcher) Dispatch(
 		if err != nil {
 			return failedSettlement(err)
 		}
-		return d.tools.execute(ctx, invocation, emit)
+		dispatchCtx, usage := recordAuxiliary(ctx)
+		outcome, err := d.tools.execute(dispatchCtx, invocation, emit)
+		return usage.settle(operationToolCall, outcome, err)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
 	}

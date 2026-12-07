@@ -29,16 +29,16 @@ var unusedPreparer = contextPreparerFunc(func(context.Context, ContextInvocation
 	return nil, errors.New("must not prepare")
 })
 
-func TestPreparationAndDeferredToolsRestoreAtEveryCommittedBoundary(t *testing.T) {
+func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
 	advertiser := scriptTool{name: "discover", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput("discovered")}, nil
-	}, advertise: func(tool.Invocation, tool.Result) ([]string, error) {
-		return []string{"hidden"}, nil
+	}, discover: func(tool.Output) (*chat.ToolDiscoveryResult, error) {
+		return &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}}, nil
 	}}
 	hidden := scriptTool{name: "hidden", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput("final evidence")}, nil
 	}}
-	tools, err := NewToolSet(ToolSetConfig{Tools: []tool.Tool{advertiser}, DeferredTools: []tool.Tool{hidden}})
+	tools, err := NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: hidden, Loading: chat.ToolLoadingDeferred}, {Tool: advertiser}}})
 	if err != nil {
 		t.Fatal(err)
 	}

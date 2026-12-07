@@ -67,7 +67,7 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, adv
 	if !executesToolCalls(t.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
 	}
-	rejection, err := definition.admitProposals(ctx, t.calls, advertised)
+	rejection, err := definition.admitOrderedProposal(ctx, t.Response.Output.Message, advertised)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -103,16 +103,11 @@ func opensToolRound(finish chat.FinishReason) bool {
 
 func executesToolCalls(finish chat.FinishReason) bool { return finish == chat.FinishReasonToolCalls }
 
-func (t *toolCallRound) finishCalls(advertisedNames []string) []string {
+func (t *toolCallRound) finishCalls() {
 	for _, invocation := range t.Batch.Invocations {
-		advertisedNames = mergeAdvertisements(advertisedNames, invocation.Result.AdvertisedToolNames)
-		// The Interaction's advertised set now owns these names.
-		result := *invocation.Result
-		result.AdvertisedToolNames = nil
-		t.Results = append(t.Results, result)
+		t.Results = append(t.Results, *invocation.Result)
 	}
 	t.Batch = nil
-	return advertisedNames
 }
 
 func (t *toolCallRound) validateResults(ctx context.Context, definition *definition) error {
@@ -125,9 +120,6 @@ func (t *toolCallRound) validateResults(ctx context.Context, definition *definit
 		}
 		if err := definition.validateCallResult(t.calls[index].Name, result, ""); err != nil {
 			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
-		}
-		if len(result.AdvertisedToolNames) != 0 {
-			return fmt.Errorf("%w: result %d retains advertisements the Interaction already applied", ErrInvalidExecutionState, index)
 		}
 		if !executesToolCalls(t.Response.Output.FinishReason) && result.Disposition != ResultRejected {
 			return fmt.Errorf("%w: truncated calls can only have rejected results", ErrInvalidExecutionState)

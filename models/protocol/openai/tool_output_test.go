@@ -71,7 +71,7 @@ func TestFlaglessToolResultsCarryTheErrorFlagInBand(t *testing.T) {
 	if len(mapped) != 1 || mapped[0].OfTool == nil || mapped[0].OfTool.Content.OfString.Value != "error: file not found" {
 		t.Fatalf("chat completions tool message = %#v", mapped)
 	}
-	items, err := mapResponsesToolResults(corechat.NewToolMessage(failed).Parts)
+	items, err := mapResponsesToolResults(corechat.NewToolMessage(failed).Parts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

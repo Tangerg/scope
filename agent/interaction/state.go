@@ -29,14 +29,13 @@ type contextPreparation struct {
 // executionState is the complete Strategy-owned recovery state. WorkingContext
 // owns messages and options; the Program owns Tools. ToolRound owns each pending round.
 type executionState struct {
-	PendingEffect       run.EffectID        `json:"pending_effect,omitzero"`
-	Preparation         *contextPreparation `json:"preparation,omitzero"`
-	WorkingContext      Input               `json:"working_context"`
-	ModelCallCount      uint64              `json:"model_call_count" jsonwire:"required"`
-	AdvertisedToolNames []string            `json:"advertised_tool_names,omitempty"`
-	ToolRound           *toolCallRound      `json:"tool_round,omitzero"`
-	PendingSteer        *steerBatch         `json:"pending_steer,omitzero"`
-	ArtifactRecords     []artifactRecord    `json:"artifact_records,omitempty"`
+	PendingEffect   run.EffectID        `json:"pending_effect,omitzero"`
+	Preparation     *contextPreparation `json:"preparation,omitzero"`
+	WorkingContext  Input               `json:"working_context"`
+	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
+	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
+	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
+	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
 }
 
 // phase relies on every model request advancing ModelCallCount in the Step
@@ -87,17 +86,15 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
 		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
 	}
-	if e.ModelCallCount == 0 && len(e.AdvertisedToolNames) != 0 {
-		return fmt.Errorf("%w: deferred Tools are visible before the first model call", ErrInvalidExecutionState)
-	}
-	if err := definition.tools.validateVisibility(e.AdvertisedToolNames); err != nil {
-		return fmt.Errorf("%w: advertised Tools: %w", ErrInvalidExecutionState, err)
+	visible, err := definition.tools.visibleTools(e.WorkingContext.Messages)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
 	if e.ToolRound != nil {
 		if e.ModelCallCount == 0 {
 			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 		}
-		if err := e.ToolRound.restore(ctx, definition, e.AdvertisedToolNames); err != nil {
+		if err := e.ToolRound.restore(ctx, definition, visible); err != nil {
 			return err
 		}
 	}

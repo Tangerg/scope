@@ -333,7 +333,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		changed := replaceLoggedEffect(t, log, invocation.ID, effect)
 		assertProjectionRejection(t, program, changed)
 		request := requestFromIntentPrefix(t, changed, invocation.ID)
-		settlement, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded, nil)
+		settlement, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded)
 		if row.recoveryAllowed {
 			if err != nil || !settlement.Valid() {
 				t.Fatal("captured valid tool contract rejected an investigated result", err)
@@ -362,7 +362,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	if _, err := SettlePreparedContext(program, modelRequest, testInput().Messages); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model request acquired context recovery authority", err)
 	}
-	if _, err := SettleToolResult(program, modelRequest, tool.Result{}, ResultSucceeded, nil); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := SettleToolResult(program, modelRequest, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model request acquired tool recovery authority", err)
 	}
 	beforeProposal := mustValue(toolDispatchRequest{Call: requested("echo", "call")}.effect(toolManifest{}))

@@ -14,9 +14,9 @@ import (
 // result completes directly, so neither is stored here. Disposition is decided
 // once, where the outcome is classified; every rendering reads it.
 type toolCallResult struct {
-	Disposition         ResultDisposition `json:"disposition"`
-	Output              tool.Output       `json:"output"`
-	AdvertisedToolNames []string          `json:"advertised_tool_names,omitempty"`
+	Disposition ResultDisposition         `json:"disposition"`
+	Output      tool.Output               `json:"output"`
+	Discovery   *chat.ToolDiscoveryResult `json:"discovery,omitzero"`
 }
 
 func succeededCallResult(output tool.Output) toolCallResult {
@@ -78,7 +78,7 @@ func definiteToolResult(result tool.Result, disposition ResultDisposition) (tool
 
 // toolResult renders the result the model sees for call.
 func (t toolCallResult) toolResult(call chat.ToolCall) chat.ToolResult {
-	return chat.ToolResult{ID: call.ID, Name: call.Name, Output: t.Output, IsError: t.Disposition != ResultSucceeded}
+	return chat.ToolResult{ID: call.ID, Name: call.Name, Output: t.Output, IsError: t.Disposition != ResultSucceeded, Discovery: t.Discovery}
 }
 
 func (t toolCallResult) validate() error {
@@ -88,11 +88,13 @@ func (t toolCallResult) validate() error {
 	if err := t.Output.Validate(); err != nil {
 		return fmt.Errorf("%w: tool_result: %w", ErrInvalidProtocol, err)
 	}
-	if t.Disposition != ResultSucceeded && len(t.AdvertisedToolNames) != 0 {
-		return fmt.Errorf("%w: failed tool_result cannot advertise Tools", ErrInvalidProtocol)
-	}
-	if err := validateAdvertisedToolNames(t.AdvertisedToolNames); err != nil {
-		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
+	if t.Discovery != nil {
+		if t.Disposition != ResultSucceeded {
+			return fmt.Errorf("%w: failed tool_result cannot disclose Tools", ErrInvalidProtocol)
+		}
+		if err := t.Discovery.Validate(); err != nil {
+			return fmt.Errorf("%w: tool_result discovery: %w", ErrInvalidProtocol, err)
+		}
 	}
 	return nil
 }

@@ -102,6 +102,13 @@
 // Assistant message identity and phase remain separate from visible text so
 // commentary and final answers retain their original boundaries during replay.
 //
+// The native Responses binding supports hosted and client tool search.
+// Hosted search projects deferred definitions and namespaces from the fixed
+// catalog, checks returned definitions, and replays the completed search
+// before any dependent calls. Client search returns the selected catalog
+// definitions with the original search call identity. Chat Completions returns
+// an unsupported error for native discovery requests.
+//
 // Provider packages with an OpenAI-compatible endpoint reuse the protocol
 // through [NewChatCompletions] and select one typed [DialectConfig]. This
 // keeps provider-only fields such as reasoning_content out of OpenAI's native

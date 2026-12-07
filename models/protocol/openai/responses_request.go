@@ -112,19 +112,22 @@ func mapResponsesTools(definitions []toolcontract.Definition) ([]responses.ToolU
 	return tools, nil
 }
 
-func mapResponsesInput(messages []corechat.Message, reasoning responsesReasoningCodec) (responses.ResponseInputParam, error) {
+func mapResponsesInput(messages []corechat.Message, reasoning responsesReasoningCodec, discovery *responsesDiscovery) (responses.ResponseInputParam, error) {
 	items := make(responses.ResponseInputParam, 0, len(messages))
 	for messageIndex := range messages {
-		mapped, err := mapResponsesMessage(messages[messageIndex], reasoning)
+		mapped, err := mapResponsesMessage(messages[messageIndex], reasoning, discovery)
 		if err != nil {
 			return nil, fmt.Errorf("openai responses: messages[%d]: %w", messageIndex, err)
 		}
 		items = append(items, mapped...)
 	}
+	if discovery != nil && len(discovery.pending) != 0 {
+		return nil, fmt.Errorf("%w: unfinished client search replay", corechat.ErrInvalidRequest)
+	}
 	return items, nil
 }
 
-func mapResponsesMessage(message corechat.Message, reasoning responsesReasoningCodec) ([]responses.ResponseInputItemUnionParam, error) {
+func mapResponsesMessage(message corechat.Message, reasoning responsesReasoningCodec, discovery *responsesDiscovery) ([]responses.ResponseInputItemUnionParam, error) {
 	switch message.Role {
 	case corechat.RoleSystem:
 		return []responses.ResponseInputItemUnionParam{responsesEasyMessage(responses.EasyInputMessageRoleSystem, message.Text())}, nil
@@ -141,9 +144,9 @@ func mapResponsesMessage(message corechat.Message, reasoning responsesReasoningC
 		if len(message.Parts) == 0 {
 			return nil, errors.New("assistant metadata has no replayable Responses content")
 		}
-		return mapResponsesAssistantItems(message.Parts, reasoning)
+		return mapResponsesAssistantItems(message.Parts, reasoning, discovery)
 	case corechat.RoleTool:
-		return mapResponsesToolResults(message.Parts)
+		return mapResponsesToolResults(message.Parts, discovery)
 	default:
 		return nil, fmt.Errorf("unsupported role %q", message.Role)
 	}
@@ -175,7 +178,7 @@ func mapResponsesUserContent(parts []corechat.Part) (responses.ResponseInputMess
 	return content, nil
 }
 
-func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReasoningCodec) ([]responses.ResponseInputItemUnionParam, error) {
+func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReasoningCodec, discovery *responsesDiscovery) ([]responses.ResponseInputItemUnionParam, error) {
 	items := make([]responses.ResponseInputItemUnionParam, 0, len(parts))
 	replays := make(map[string]*responsesReasoningReplay)
 	for partIndex := range parts {
@@ -217,10 +220,35 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 			if err := replay.add(part, states); err != nil {
 				return nil, fmt.Errorf("parts[%d].reasoning state: %w", partIndex, err)
 			}
+		case corechat.PartDiscovery:
+			item, err := discovery.replay(part.Discovery)
+			if err != nil {
+				return nil, fmt.Errorf("parts[%d]: %w", partIndex, err)
+			}
+			items = append(items, item)
 		case corechat.PartToolCall:
-			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: &responses.ResponseFunctionToolCallParam{
+			if discovery != nil && discovery.mode == corechat.ToolDiscoveryClient && part.ToolCall.Name == corechat.ToolSearchName {
+				item, err := discovery.clientCall(part)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, item)
+				continue
+			}
+			function := &responses.ResponseFunctionToolCallParam{
 				CallID: part.ToolCall.ID, Name: part.ToolCall.Name, Arguments: part.ToolCall.Arguments,
-			}})
+			}
+			if discovery != nil {
+				offer := discovery.offers[function.Name]
+				if _, err := discovery.callName(offer.wireName, offer.namespace); err != nil {
+					return nil, fmt.Errorf("%w: replay tool call: %w", corechat.ErrInvalidRequest, err)
+				}
+				function.Name = offer.wireName
+				if offer.namespace != "" {
+					function.Namespace = openaisdk.String(offer.namespace)
+				}
+			}
+			items = append(items, responses.ResponseInputItemUnionParam{OfFunctionCall: function})
 		default:
 			return nil, fmt.Errorf("parts[%d]: unsupported assistant part %q", partIndex, part.Kind)
 		}
@@ -240,10 +268,18 @@ func mapResponsesAssistantItems(parts []corechat.Part, reasoning responsesReason
 	return items, nil
 }
 
-func mapResponsesToolResults(parts []corechat.Part) ([]responses.ResponseInputItemUnionParam, error) {
+func mapResponsesToolResults(parts []corechat.Part, discovery *responsesDiscovery) ([]responses.ResponseInputItemUnionParam, error) {
 	items := make([]responses.ResponseInputItemUnionParam, 0, len(parts))
 	for index := range parts {
 		result := parts[index].ToolResult
+		if discovery != nil && discovery.mode == corechat.ToolDiscoveryClient && result.Name == corechat.ToolSearchName {
+			item, err := discovery.clientResult(*result)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+			continue
+		}
 		output, err := mapResponsesToolOutput(result.MarkedOutput())
 		if err != nil {
 			return nil, fmt.Errorf("parts[%d].tool_result.output: %w", index, err)

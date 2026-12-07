@@ -57,6 +57,7 @@ const (
 type protocolRequest struct {
 	params    *anthropicsdk.MessageNewParams
 	documents protocolDocumentSources
+	discovery *messagesDiscovery
 }
 
 func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialect Dialect) (*protocolRequest, error) {
@@ -95,7 +96,11 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 		params.ToolChoice = mapProtocolToolChoice(*req.ToolChoice)
 	}
 	params.OutputConfig.Effort = anthropicsdk.OutputConfigEffort(options.ReasoningEffort)
-	mapper := protocolMessageMapper{provider: dialect.Provider}
+	discovery, err := newMessagesDiscovery(req, dialect)
+	if err != nil {
+		return nil, err
+	}
+	mapper := protocolMessageMapper{provider: dialect.Provider, discovery: discovery}
 	system, messages, err := mapper.mapMessages(req.Messages)
 	if err != nil {
 		return nil, err
@@ -105,12 +110,12 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	if err = mapProtocolOutputFormat(options.OutputFormat, dialect, &params); err != nil {
 		return nil, err
 	}
-	tools, err := mapProtocolTools(req.Tools)
+	tools, err := discovery.tools(req)
 	if err != nil {
 		return nil, err
 	}
 	params.Tools = append(params.Tools, tools...)
-	return &protocolRequest{params: &params, documents: mapper.documents}, nil
+	return &protocolRequest{params: &params, documents: mapper.documents, discovery: discovery}, nil
 }
 
 // extensionFields decodes the provider's native fields and lets the dialect
@@ -261,6 +266,7 @@ func mapProtocolOutputFormat(format *corechat.OutputFormat, dialect Dialect, par
 type protocolMessageMapper struct {
 	provider  string
 	documents protocolDocumentSources
+	discovery *messagesDiscovery
 }
 
 func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anthropicsdk.TextBlockParam, []anthropicsdk.MessageParam, error) {
@@ -280,7 +286,7 @@ func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anth
 			}
 			conversation = append(conversation, anthropicsdk.NewUserMessage(blocks...))
 		case corechat.RoleAssistant:
-			blocks, err := mapProtocolAssistant(message, p.provider)
+			blocks, err := p.mapAssistant(message)
 			if err != nil {
 				return nil, nil, fmt.Errorf("anthropic: messages[%d]: %w", i, err)
 			}
@@ -300,10 +306,13 @@ func (p *protocolMessageMapper) mapMessages(messages []corechat.Message) ([]anth
 			return nil, nil, fmt.Errorf("anthropic: messages[%d]: unsupported role %q", i, message.Role)
 		}
 	}
-	return system, conversation, nil
+	return system, conversation, p.discovery.finished()
 }
 
 func (p *protocolMessageMapper) mapToolResult(result corechat.ToolResult) (anthropicsdk.ContentBlockParamUnion, error) {
+	if p.discovery != nil && p.discovery.mode == corechat.ToolDiscoveryClient && result.Name == corechat.ToolSearchName {
+		return p.discovery.clientResult(result)
+	}
 	content := make([]anthropicsdk.ToolResultBlockParamContentUnion, 0, max(1, len(result.Output.Content)))
 	if len(result.Output.Content) == 0 {
 		content = append(content, anthropicsdk.ToolResultBlockParamContentUnion{
@@ -439,13 +448,13 @@ func protocolImageMIME(mediaType media.Type) bool {
 	}
 }
 
-func mapProtocolAssistant(message corechat.Message, provider string) ([]anthropicsdk.ContentBlockParamUnion, error) {
+func (p *protocolMessageMapper) mapAssistant(message corechat.Message) ([]anthropicsdk.ContentBlockParamUnion, error) {
 	if len(message.Parts) == 0 {
 		return nil, errors.New("assistant metadata has no replayable Messages content")
 	}
 	blocks := make([]anthropicsdk.ContentBlockParamUnion, 0, len(message.Parts))
 	for i := range message.Parts {
-		block, include, err := mapProtocolAssistantPart(i, message.Parts[i], provider)
+		block, include, err := p.mapAssistantPart(i, message.Parts[i])
 		if err != nil {
 			return nil, err
 		}
@@ -456,14 +465,20 @@ func mapProtocolAssistant(message corechat.Message, provider string) ([]anthropi
 	return blocks, nil
 }
 
-func mapProtocolAssistantPart(index int, part corechat.Part, provider string) (anthropicsdk.ContentBlockParamUnion, bool, error) {
+func (p *protocolMessageMapper) mapAssistantPart(index int, part corechat.Part) (anthropicsdk.ContentBlockParamUnion, bool, error) {
 	switch part.Kind {
 	case corechat.PartText, corechat.PartRefusal:
 		return anthropicsdk.NewTextBlock(part.Text), true, nil
 	case corechat.PartReasoning:
-		return mapProtocolReasoningPart(index, part, provider)
+		return mapProtocolReasoningPart(index, part, p.provider)
 	case corechat.PartToolCall:
-		return mapProtocolToolCall(*part.ToolCall), true, nil
+		if err := p.discovery.bindClientCall(*part.ToolCall); err != nil {
+			return anthropicsdk.ContentBlockParamUnion{}, false, err
+		}
+		return mapProtocolToolCall(*part.ToolCall), true, p.discovery.admitCall(part.ToolCall.Name)
+	case corechat.PartDiscovery:
+		block, err := p.discovery.replay(part.Discovery)
+		return block, true, err
 	default:
 		return anthropicsdk.ContentBlockParamUnion{}, false, fmt.Errorf("parts[%d]: unsupported assistant part %q", index, part.Kind)
 	}

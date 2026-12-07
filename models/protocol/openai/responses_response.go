@@ -70,6 +70,10 @@ func responsesFinishReason(response *responses.Response) (corechat.FinishReason,
 		switch item.Type {
 		case responsesItemTypeFunctionCall:
 			finishReason = corechat.FinishReasonToolCalls
+		case responsesSearchCall:
+			if item.Execution == responsesSearchClient {
+				finishReason = corechat.FinishReasonToolCalls
+			}
 		case responsesItemTypeMessage:
 			for _, content := range item.AsMessage().Content {
 				if content.Type == responsesContentTypeRefusal {

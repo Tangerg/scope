@@ -17,7 +17,7 @@ func TestModelAliasBindsOneExactToolIdentity(t *testing.T) {
 		calls++
 		return tool.Result{Output: tool.NewTextOutput(input.Definition().Name)}, nil
 	}}
-	conflict := ToolSetConfig{Tools: []tool.Tool{write}, DeferredTools: []tool.Tool{scriptTool{name: "report/write"}}}
+	conflict := ToolSetConfig{Entries: []ToolEntry{{Tool: write}, {Tool: scriptTool{name: "report/write"}, Loading: chat.ToolLoadingDeferred}}}
 	if set, err := NewToolSet(conflict); !errors.Is(err, ErrInvalidToolSet) || set.Valid() {
 		t.Fatal("visible and deferred tools acquired the same model alias", err)
 	}

@@ -23,12 +23,16 @@
 // A successful stream begins with one message_start, opens each content block
 // before its deltas, and ends with message_stop after all blocks close and a
 // message_delta supplies the finish reason. Invalid event order or mismatched
-// delta types fail with [corechat.ErrInvalidResponse]. Native server-tool blocks,
-// unrepresentable content, and pause_turn fail with [errors.ErrUnsupported]:
-// continuing these responses requires native content and tools that this
-// binding cannot replay. Previously emitted deltas remain observable; no local
-// Tool call or successful terminal response is fabricated. Thinking and redacted
+// delta types fail with [corechat.ErrInvalidResponse]. Thinking and redacted
 // blocks retain their identities through aggregation and history replay.
+//
+// [Dialect.NativeToolDiscovery] enables hosted BM25 search and client search
+// references. Hosted blocks are replayed in their original order, including
+// a result that loads a deferred function before its first call. Client
+// results return references paired with the original tool call. Other server
+// tools, unrepresentable content, and pause_turn return [errors.ErrUnsupported].
+// Previously emitted deltas remain observable after that error.
+//
 // Document citations resolve document_index against the exact request projection,
 // including documents in tool results. The response title and file_id cannot
 // replace a request source. URL sources retain their URI; inline sources retain

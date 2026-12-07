@@ -13,9 +13,9 @@ import (
 // toolManifest is the scheduling policy an Interaction retains: Tool
 // contracts and frozen classifiers, never the executable Tools.
 type toolManifest struct {
-	// Visible Tools occupy the leading executable slots in this order.
 	initialNames []string
 	entries      map[string]toolManifestEntry
+	discovery    *chat.ToolDiscovery
 	// requiredCapabilities are the grants every tool call Effect requires.
 	requiredCapabilities run.CapabilitySet
 }
@@ -45,10 +45,6 @@ func (t toolManifest) initialDefinitions() []tool.Definition {
 	return definitions
 }
 
-func (t toolManifest) deferred(entry toolManifestEntry) bool {
-	return entry.index >= len(t.initialNames)
-}
-
 func (t toolManifest) completesDirectly(name string) bool {
 	return t.entries[name].direct
 }
@@ -61,67 +57,131 @@ func mergeAdvertisements(current, additions []string) []string {
 	return slices.Compact(merged)
 }
 
-// declareAdvertisements freezes names reported by the live Tool or its
-// investigated receipt onto the successful call that disclosed them.
-func (t toolManifest) declareAdvertisements(source string, outcome *toolDispatchResult, identities []string) error {
-	if len(identities) == 0 {
-		return nil
-	}
+func (t toolManifest) projectResult(source string, outcome *toolDispatchResult) {
 	if outcome.Completion == nil || outcome.Completion.Disposition != ResultSucceeded {
-		return fmt.Errorf("only a successful Tool call can advertise")
+		return
 	}
-	aliases := make([]string, len(identities))
-	for index, identity := range identities {
-		alias := chat.SanitizeToolName(identity)
-		entry, exists := t.entries[alias]
-		if !exists || entry.contract.Name() != identity {
-			return fmt.Errorf("unbound tool identity %q", identity)
+	discovery, err := t.projectDiscovery(source, outcome.Completion.Output)
+	if err != nil {
+		outcome.AdvertisementFailure = run.NormalizeDiagnostic(err.Error())
+		return
+	}
+	outcome.Completion.Discovery = discovery
+}
+
+func (t toolManifest) projectDiscovery(source string, output tool.Output) (discovery *chat.ToolDiscoveryResult, err error) {
+	project := t.entries[source].project
+	if project == nil {
+		return nil, nil
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			discovery, err = nil, &run.CallbackPanicError{Operation: "Tool discovery projection", Value: recovered}
 		}
-		aliases[index] = alias
+	}()
+	discovery, err = project(output.Clone())
+	if err == nil && discovery != nil {
+		err = t.validateDiscovery(*discovery)
 	}
-	slices.Sort(aliases)
-	aliases = slices.Compact(aliases)
-	if err := t.validateDeclaration(source, aliases, ""); err != nil {
-		return err
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidToolAdvertisement, err)
 	}
-	outcome.Completion.AdvertisedToolNames = aliases
+	if discovery == nil {
+		return nil, nil
+	}
+	return new(discovery.Clone()), nil
+}
+
+// Untrusted settlements and restored transcripts must carry the disclosure
+// produced by their recorded output and the bound tool's projector.
+func (t toolManifest) validateProjection(name string, output tool.Output, recorded *chat.ToolDiscoveryResult) error {
+	projected, err := t.projectDiscovery(name, output)
+	if err != nil {
+		return fmt.Errorf("%w: tool %q discovery: %w", ErrInvalidProtocol, name, err)
+	}
+	if (projected == nil) != (recorded == nil) || projected != nil && !slices.Equal(projected.Loaded, recorded.Loaded) {
+		return fmt.Errorf("%w: tool %q output disagrees with its disclosure", ErrInvalidProtocol, name)
+	}
 	return nil
 }
 
 // Both a disclosure and a diagnostic about a failed disclosure require an
 // advertising source. Deferred membership alone only identifies the target.
-func (t toolManifest) validateDeclaration(source string, names []string, failure string) error {
-	if len(names) == 0 && failure == "" {
+func (t toolManifest) validateDeclaration(source string, discovery *chat.ToolDiscoveryResult, failure string) error {
+	if discovery == nil && failure == "" {
 		return nil
 	}
-	if !t.entries[source].advertises {
+	if t.entries[source].project == nil {
 		return fmt.Errorf("tool %q cannot advertise deferred Tools", source)
 	}
-	return t.validateAdvertisements(names)
+	if discovery != nil {
+		return t.validateDiscovery(*discovery)
+	}
+	return nil
 }
 
-// A compact checkpoint retains the visible set after finished rounds have
-// discarded individual disclosures. At least one initially visible Tool must
-// be able to produce the first disclosure.
-func (t toolManifest) validateVisibility(names []string) error {
-	if len(names) == 0 {
-		return nil
+func (t toolManifest) discoveryNames(item *chat.ToolDiscoveryItem, visible []string) ([]string, error) {
+	if t.discovery == nil || t.discovery.Mode != chat.ToolDiscoveryHosted || item == nil {
+		return nil, fmt.Errorf("%w: hosted discovery was not configured", ErrInvalidProtocol)
 	}
-	for _, name := range t.initialNames {
-		if t.entries[name].advertises {
-			return t.validateAdvertisements(names)
+	if err := item.Validate(); err != nil {
+		return nil, err
+	}
+	return t.disclose(item.ToolDiscoveryResult, visible)
+}
+
+func (t toolManifest) disclose(discovery chat.ToolDiscoveryResult, visible []string) ([]string, error) {
+	if err := t.validateDiscovery(discovery); err != nil {
+		return nil, fmt.Errorf("%w: discovery: %w", ErrInvalidProtocol, err)
+	}
+	return mergeAdvertisements(visible, discovery.Loaded), nil
+}
+
+func (t toolManifest) visibleTools(messages []chat.Message) ([]string, error) {
+	var visible []string
+	pending := make(map[string]string)
+	for _, message := range messages {
+		if message.Role != chat.RoleTool {
+			clear(pending)
+		}
+		for _, part := range message.Parts {
+			switch part.Kind {
+			case chat.PartDiscovery:
+				var err error
+				visible, err = t.discoveryNames(part.Discovery, visible)
+				if err != nil {
+					return nil, err
+				}
+			case chat.PartToolCall:
+				call := part.ToolCall
+				if entry, found := t.entries[call.Name]; found && entry.project != nil && (!entry.deferred() || slices.Contains(visible, call.Name)) {
+					pending[call.ID] = call.Name
+				}
+			case chat.PartToolResult:
+				result := part.ToolResult
+				if result.Discovery != nil {
+					if pending[result.ID] != result.Name {
+						return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
+					}
+					if err := t.validateProjection(result.Name, result.Output, result.Discovery); err != nil {
+						return nil, err
+					}
+					visible = mergeAdvertisements(visible, result.Discovery.Loaded)
+				}
+				delete(pending, result.ID)
+			}
 		}
 	}
-	return fmt.Errorf("deferred Tools are visible without an initially visible advertising Tool")
+	return visible, nil
 }
 
-func (t toolManifest) validateAdvertisements(names []string) error {
-	if err := validateAdvertisedToolNames(names); err != nil {
+func (t toolManifest) validateDiscovery(discovery chat.ToolDiscoveryResult) error {
+	if err := discovery.Validate(); err != nil {
 		return err
 	}
-	for _, name := range names {
+	for _, name := range discovery.Loaded {
 		entry, found := t.entries[name]
-		if !found || !t.deferred(entry) {
+		if !found || !entry.deferred() {
 			return fmt.Errorf("tool %q is not a bound deferred Tool", name)
 		}
 	}
@@ -161,14 +221,17 @@ func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []chat.ToolC
 }
 
 type toolManifestEntry struct {
-	contract   tool.Contract
-	index      int
-	advertises bool
+	contract tool.Contract
+	index    int
+	loading  chat.ToolLoading
+	project  func(tool.Output) (*chat.ToolDiscoveryResult, error)
 	// direct marks a Tool whose successful result completes the Interaction
 	// without another model call.
 	direct     bool
 	concurrent func(tool.Invocation) (string, bool)
 }
+
+func (t toolManifestEntry) deferred() bool { return t.loading == chat.ToolLoadingDeferred }
 
 func (t toolManifestEntry) replayPolicy() run.ReplayPolicy {
 	if t.contract.Effect().Replayable() {

@@ -43,22 +43,22 @@ func TestRecoveryEnforcesTheBoundSuccessSchema(t *testing.T) {
 		}
 		return false
 	})
-	settlement, err := SettleToolResult(program, request, invalid, ResultSucceeded, nil)
+	settlement, err := SettleToolResult(program, request, invalid, ResultSucceeded)
 	if !errors.Is(err, ErrInvalidProtocol) || !errors.Is(err, tool.ErrInvalidResult) || settlement.Valid() {
 		t.Fatalf("invalid success acquired settlement authority: %v, %v", settlement, err)
 	}
 	for _, disposition := range []ResultDisposition{ResultFailed, ResultRejected} {
-		failureSettlement, failureErr := SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("public diagnostic")}, disposition, nil)
+		failureSettlement, failureErr := SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("public diagnostic")}, disposition)
 		if failureErr != nil || !failureSettlement.Valid() {
 			t.Fatalf("failure diagnostic acquired a success schema obligation: %v", failureErr)
 		}
 	}
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":"state"}`)))
-	if pendingSettlement, pendingErr := SettleToolResult(program, request, tool.Result{InputRequest: &question}, ResultSucceeded, nil); pendingErr != nil || !pendingSettlement.Valid() {
+	if pendingSettlement, pendingErr := SettleToolResult(program, request, tool.Result{InputRequest: &question}, ResultSucceeded); pendingErr != nil || !pendingSettlement.Valid() {
 		t.Fatalf("an unfinished call acquired a success schema obligation: %v", pendingErr)
 	}
 	valid := tool.Result{Output: tool.Output{Details: json.RawMessage(`{"id":7}`)}}
-	settlement = mustValue(SettleToolResult(program, request, valid, ResultSucceeded, nil))
+	settlement = mustValue(SettleToolResult(program, request, valid, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}

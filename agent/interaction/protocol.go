@@ -7,6 +7,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -40,15 +41,17 @@ func (e effectEnvelope) operation() operation {
 }
 
 type modelCall struct {
-	ModelCallSequence     uint64            `json:"model_call_sequence"`
-	Request               Input             `json:"request"`
-	Tools                 []tool.Definition `json:"tools,omitempty"`
-	AppliedSteerSignalIDs []run.SignalID    `json:"applied_steer_signal_ids,omitempty"`
+	ModelCallSequence     uint64              `json:"model_call_sequence"`
+	Request               Input               `json:"request"`
+	Tools                 []tool.Definition   `json:"tools,omitempty"`
+	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
+	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
 }
 
 func (m modelCall) request() *chat.Request {
 	request := m.Request.request()
 	request.Tools = cloneToolDefinitions(m.Tools)
+	request.Discovery = m.Discovery.Clone()
 	return request
 }
 
@@ -58,7 +61,7 @@ func (m modelCall) validate() error {
 	if m.ModelCallSequence == 0 {
 		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
-	request := chat.Request{Messages: m.Request.Messages, Options: m.Request.Options, Tools: m.Tools}
+	request := chat.Request{Messages: m.Request.Messages, Options: m.Request.Options, Tools: m.Tools, Discovery: m.Discovery}
 	if err := request.Validate(); err != nil {
 		return fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
 	}
@@ -127,6 +130,7 @@ type resultEnvelope struct {
 	Prepared    *preparedContext    `json:"prepared_context,omitzero"`
 	ModelResult *modelCallResult    `json:"model_result,omitzero"`
 	ToolResult  *toolDispatchResult `json:"tool_result,omitzero"`
+	Receipts    []metering.Receipt  `json:"usage_receipts,omitzero"`
 }
 
 // preparedContext can replace messages without changing the already bound
@@ -231,6 +235,12 @@ func (r resultEnvelope) operation() operation {
 }
 
 func (r resultEnvelope) validate() error {
+	if err := validateReceipts(r.Receipts); err != nil {
+		return err
+	}
+	if r.ModelResult != nil && len(r.Receipts) != 0 {
+		return ErrInvalidProtocol
+	}
 	switch r.operation() {
 	case operationPrepare:
 		return r.Prepared.validate()
@@ -252,7 +262,7 @@ func (t toolDispatchResult) validate() error {
 		return fmt.Errorf("%w: Tool dispatch requires one result or input request", ErrInvalidProtocol)
 	}
 	if t.AdvertisementFailure != "" && (!run.ValidDiagnostic(t.AdvertisementFailure) ||
-		t.Completion == nil || t.Completion.Disposition != ResultSucceeded || len(t.Completion.AdvertisedToolNames) != 0) {
+		t.Completion == nil || t.Completion.Disposition != ResultSucceeded || t.Completion.Discovery != nil) {
 		return fmt.Errorf("%w: advertisement failure requires a completed Tool and no declaration", ErrInvalidProtocol)
 	}
 	if t.InputRequest != nil {
@@ -295,8 +305,12 @@ func failedSettlement(cause error) (run.Settlement, error) {
 func (o operation) failedResponse(outcome run.Settlement) (*chat.Response, error) {
 	failure, _ := outcome.Failure()
 	if o != operationModelCall {
-		if classification := failure.Classification(); outcome.Payload().Valid() || classification == FailureModelFailed || classification == FailureModelNotExecuted {
+		if classification := failure.Classification(); classification == FailureModelFailed || classification == FailureModelNotExecuted {
 			return nil, ErrInvalidProtocol
+		}
+		if outcome.Payload().Valid() {
+			_, err := decodeAuxiliaryFailure(outcome.Payload())
+			return nil, err
 		}
 		return nil, nil
 	}

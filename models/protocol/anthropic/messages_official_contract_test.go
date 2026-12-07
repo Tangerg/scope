@@ -225,11 +225,11 @@ func TestReasoningReplayIsScopedToIssuingProvider(t *testing.T) {
 	}
 	assistant := corechat.NewAssistantMessage(parts...)
 
-	matching, err := mapProtocolAssistant(assistant, "minimax")
+	matching, err := (&protocolMessageMapper{provider: "minimax"}).mapAssistant(assistant)
 	if err != nil || len(matching) != 1 || matching[0].GetSignature() == nil || *matching[0].GetSignature() != "provider-signature" {
 		t.Fatalf("matching replay = %#v, error %v", matching, err)
 	}
-	foreign, err := mapProtocolAssistant(assistant, "anthropic")
+	foreign, err := (&protocolMessageMapper{provider: "anthropic"}).mapAssistant(assistant)
 	if err != nil {
 		t.Fatalf("foreign replay: %v", err)
 	}

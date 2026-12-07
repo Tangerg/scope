@@ -98,6 +98,10 @@ func (m *Messages) Call(ctx context.Context, req *corechat.Request) (*corechat.R
 	return corechat.Collect(m.Stream(ctx, req))
 }
 
+func (m *Messages) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
+	return m != nil && m.dialect.NativeToolDiscovery && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
+}
+
 // CountInputTokens calls the provider's Messages token-count endpoint with the
 // same provider request projection used by Call.
 func (m *Messages) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
@@ -126,6 +130,7 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 		defer func() { _ = closeStream() }()
 
 		state := newProtocolStreamState(m.dialect.Provider, request.documents)
+		state.discovery = request.discovery
 		var terminal *corechat.ResponseDelta
 		for stream.Next() {
 			event := stream.Current()

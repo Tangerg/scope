@@ -29,7 +29,7 @@ type scriptTool struct {
 	direct     bool
 	idempotent bool
 	classify   func(tool.Invocation) (string, bool)
-	advertise  func(tool.Invocation, tool.Result) ([]string, error)
+	discover   func(tool.Output) (*chat.ToolDiscoveryResult, error)
 }
 
 func (s scriptTool) Definition() tool.Definition {
@@ -47,11 +47,8 @@ func (s scriptTool) Call(ctx context.Context, input tool.Invocation) (tool.Resul
 func (s scriptTool) ReturnsDirectResult() bool                               { return s.direct }
 func (s scriptTool) ConcurrencyPolicy() func(tool.Invocation) (string, bool) { return s.classify }
 
-func (s scriptTool) AdvertiseDeferred(input tool.Invocation, result tool.Result) ([]string, error) {
-	if s.advertise == nil {
-		return nil, nil
-	}
-	return s.advertise(input, result)
+func (s scriptTool) DiscoveryProjection() func(tool.Output) (*chat.ToolDiscoveryResult, error) {
+	return s.discover
 }
 
 // loggedIntents returns the Effects the log's Steps declared, in log order.
@@ -119,7 +116,7 @@ func compileTest(t testing.TB, runtime *run.Runtime, config Config) run.Program[
 // carries no Revision.
 func toolSetTest(t testing.TB, tools ...tool.Tool) ToolSet {
 	t.Helper()
-	set, err := NewToolSet(ToolSetConfig{Tools: tools})
+	set, err := NewToolSet(ToolSetConfig{Entries: eagerEntries(tools)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,11 +127,19 @@ func toolSetTest(t testing.TB, tools ...tool.Tool) ToolSet {
 // policy, identified by the ToolSet Revision.
 func concurrentToolSetTest(t testing.TB, maxConcurrentCalls int, tools ...tool.Tool) ToolSet {
 	t.Helper()
-	set, err := NewToolSet(ToolSetConfig{Revision: "test-tools", Tools: tools, MaxConcurrentCalls: maxConcurrentCalls})
+	set, err := NewToolSet(ToolSetConfig{Revision: "test-tools", Entries: eagerEntries(tools), MaxConcurrentCalls: maxConcurrentCalls})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return set
+}
+
+func eagerEntries(tools []tool.Tool) []ToolEntry {
+	entries := make([]ToolEntry, len(tools))
+	for index, executable := range tools {
+		entries[index] = ToolEntry{Tool: executable}
+	}
+	return entries
 }
 
 func startInteraction(t *testing.T, runtime *run.Runtime, program run.Program[Input, Output]) *run.Handle[Output] {
@@ -374,7 +379,7 @@ func TestUnknownToolEvidenceRequiresExplicitResolution(t *testing.T) {
 		t.Fatalf("pending=%v", process.PendingEffects)
 	}
 	request := process.PendingEffects[0].Request
-	settlement, err := SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded, nil)
+	settlement, err := SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded)
 	if err != nil {
 		t.Fatal(err)
 	}

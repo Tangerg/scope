@@ -54,8 +54,8 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 }
 
 // SettleToolResult admits investigated output for the exact Tool in request.
-// Only a successful AdvertisingTool can report its observed deferred Tool identities.
-func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition, advertised []string) (run.Settlement, error) {
+// The bound discovery projection derives any disclosure from that output.
+func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition) (run.Settlement, error) {
 	definition, err := recoveryDefinition(program, request)
 	if err != nil {
 		return run.Settlement{}, err
@@ -80,13 +80,11 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	if err != nil {
 		return run.Settlement{}, err
 	}
+	manifest.projectResult(call.Name, &outcome)
 	if outcome.Completion != nil {
-		if err := definition.validateCallResult(call.Name, *outcome.Completion, ""); err != nil {
+		if err := definition.validateCallResult(call.Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
 			return run.Settlement{}, err
 		}
-	}
-	if err := manifest.declareAdvertisements(call.Name, &outcome, advertised); err != nil {
-		return run.Settlement{}, fmt.Errorf("%w: Tool recovery advertisements: %w", ErrInvalidProtocol, err)
 	}
 	return outcome.settlement()
 }

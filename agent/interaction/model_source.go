@@ -25,6 +25,7 @@ type ModelSource interface {
 	operation() string
 	// streamLimit is zero for a source that does not stream.
 	streamLimit() int
+	supportsDiscovery(chat.ToolDiscoveryMode) bool
 }
 
 type callModel struct{ model chat.Model }
@@ -45,6 +46,11 @@ func (c callModel) validate() error {
 
 func (callModel) operation() string { return "chat.Model.Call" }
 func (callModel) streamLimit() int  { return 0 }
+
+func (c callModel) supportsDiscovery(mode chat.ToolDiscoveryMode) bool {
+	support, ok := c.model.(chat.ToolDiscoverySupport)
+	return ok && support.SupportsToolDiscovery(mode)
+}
 
 type StreamModelConfig struct {
 	Streamer chat.Streamer
@@ -81,6 +87,11 @@ func (s streamModel) validate() error {
 
 func (streamModel) operation() string  { return "chat.Streamer.Stream" }
 func (s streamModel) streamLimit() int { return s.maxDeltaBytes }
+
+func (s streamModel) supportsDiscovery(mode chat.ToolDiscoveryMode) bool {
+	support, ok := s.streamer.(chat.ToolDiscoverySupport)
+	return ok && support.SupportsToolDiscovery(mode)
+}
 
 func (s streamModel) respond(ctx context.Context, request *chat.Request, emit run.DeltaEmitter, accumulator *chat.ResponseAccumulator) (*chat.Response, error) {
 	sequence := s.streamer.Stream(ctx, request)

@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -157,10 +158,12 @@ const (
 )
 
 type protocolStreamBlock struct {
-	kind     string
-	open     bool
-	toolID   string
-	toolName string
+	kind        string
+	open        bool
+	toolID      string
+	toolName    string
+	searchWire  json.RawMessage
+	searchInput []byte
 }
 
 func (p protocolStreamBlock) requireKind(kind string) error {
@@ -176,6 +179,7 @@ type protocolStreamState struct {
 	id             string
 	model          string
 	documents      protocolDocumentSources
+	discovery      *messagesDiscovery
 	blocks         map[int64]protocolStreamBlock
 	usage          messagesUsage
 	finish         corechat.FinishReason
@@ -231,9 +235,11 @@ func (p *protocolStreamState) mapEvent(event anthropicsdk.MessageStreamEventUnio
 			return nil, err
 		}
 	case anthropicsdk.ContentBlockStopEvent:
-		if err := p.stopBlock(value); err != nil {
+		parts, err := p.stopBlock(value)
+		if err != nil {
 			return nil, err
 		}
+		response.Parts = parts
 	case anthropicsdk.MessageStopEvent:
 		if p.finish == "" {
 			return nil, fmt.Errorf("anthropic: stream: %w: message_stop without a finish reason", corechat.ErrInvalidResponse)
@@ -296,6 +302,9 @@ func (p *protocolStreamState) startBlock(event anthropicsdk.ContentBlockStartEve
 		return nil, err
 	}
 	block := protocolStreamBlock{kind: event.ContentBlock.Type, open: true}
+	if block.kind == protocolServerToolUse || block.kind == protocolSearchResult {
+		block.searchWire = json.RawMessage(event.ContentBlock.RawJSON())
+	}
 	if block.kind == protocolBlockToolUse {
 		block.toolID = event.ContentBlock.ID
 		block.toolName = event.ContentBlock.Name
@@ -312,6 +321,15 @@ func (p *protocolStreamState) extendBlock(event anthropicsdk.ContentBlockDeltaEv
 	if !exists || !block.open {
 		return nil, fmt.Errorf("anthropic: stream: %w: content block %d changed without an open block", corechat.ErrInvalidResponse, event.Index)
 	}
+	if block.kind == protocolServerToolUse {
+		input, ok := event.Delta.AsAny().(anthropicsdk.InputJSONDelta)
+		if !ok || len(input.PartialJSON) > 16<<10-len(block.searchInput) {
+			return nil, fmt.Errorf("%w: malformed or oversized Anthropic search input", corechat.ErrInvalidResponse)
+		}
+		block.searchInput = append(block.searchInput, input.PartialJSON...)
+		p.blocks[event.Index] = block
+		return nil, nil
+	}
 	part, include, err := p.mapBlockDelta(event, block)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: stream: content block %d: %w", event.Index, err)
@@ -323,14 +341,30 @@ func (p *protocolStreamState) extendBlock(event anthropicsdk.ContentBlockDeltaEv
 	return []corechat.PartDelta{part}, nil
 }
 
-func (p *protocolStreamState) stopBlock(event anthropicsdk.ContentBlockStopEvent) error {
+func (p *protocolStreamState) stopBlock(event anthropicsdk.ContentBlockStopEvent) ([]corechat.PartDelta, error) {
 	block := p.blocks[event.Index]
 	if !block.open {
-		return fmt.Errorf("anthropic: stream: %w: content block %d stopped without an open block", corechat.ErrInvalidResponse, event.Index)
+		return nil, fmt.Errorf("anthropic: stream: %w: content block %d stopped without an open block", corechat.ErrInvalidResponse, event.Index)
 	}
 	block.open = false
 	p.blocks[event.Index] = block
-	return nil
+	if block.searchWire == nil {
+		return nil, nil
+	}
+	wire := block.searchWire
+	if len(block.searchInput) != 0 {
+		var object map[string]json.RawMessage
+		if err := jsonv2.Unmarshal(wire, &object); err != nil {
+			return nil, err
+		}
+		object["input"] = block.searchInput
+		encoded, err := jsonv2.Marshal(object, jsonv2.Deterministic(true))
+		if err != nil {
+			return nil, err
+		}
+		wire = encoded
+	}
+	return p.searchDelta(wire, int(event.Index))
 }
 
 func (p *protocolStreamState) requireClosedBlocks() error {
@@ -362,6 +396,14 @@ func (p *protocolStreamState) mapMessageStart(event anthropicsdk.MessageStartEve
 }
 
 func (p *protocolStreamState) mapContentBlock(block anthropicsdk.ContentBlockUnion, index int) ([]corechat.PartDelta, error) {
+	if block.Type == protocolServerToolUse || block.Type == protocolSearchResult {
+		return p.searchDelta(json.RawMessage(block.RawJSON()), index)
+	}
+	if block.Type == protocolBlockToolUse {
+		if err := p.discovery.admitCall(block.Name); err != nil {
+			return nil, err
+		}
+	}
 	parts, err := mapProtocolContent([]anthropicsdk.ContentBlockUnion{block}, p.provider, p.documents)
 	if err != nil {
 		return nil, err
@@ -376,12 +418,25 @@ func (p *protocolStreamState) mapContentBlock(block anthropicsdk.ContentBlockUni
 	return deltas, nil
 }
 
+func (p *protocolStreamState) searchDelta(raw json.RawMessage, index int) ([]corechat.PartDelta, error) {
+	item, err := p.discovery.item(raw)
+	if err != nil {
+		return nil, err
+	}
+	delta := corechat.NewToolDiscoveryDelta(item)
+	delta.Index = index
+	return []corechat.PartDelta{delta}, nil
+}
+
 func (p *protocolStreamState) mapMessageDelta(event anthropicsdk.MessageDeltaEvent, response *corechat.ResponseDelta) error {
 	finish, err := normalizeProtocolStopReason(event.Delta.StopReason)
 	if err != nil {
 		return err
 	}
 	if finish != "" {
+		if err := p.discovery.finished(); err != nil {
+			return err
+		}
 		if p.finish != "" {
 			return fmt.Errorf("anthropic: stream: %w: more than one finish reason", corechat.ErrInvalidResponse)
 		}
@@ -448,6 +503,8 @@ func protocolPartsAsDeltas(parts []corechat.Part) ([]corechat.PartDelta, error) 
 func (p *protocolStreamState) mapBlockStart(event anthropicsdk.ContentBlockStartEvent) ([]corechat.PartDelta, error) {
 	block := event.ContentBlock
 	switch block.Type {
+	case protocolServerToolUse, protocolSearchResult:
+		return nil, nil
 	case protocolBlockText:
 		return p.mapContentBlock(anthropicsdk.ContentBlockUnion{Type: block.Type, Text: block.Text, Citations: block.Citations}, int(event.Index))
 	case string(ReasoningBlockThinking):
@@ -471,6 +528,9 @@ func (p *protocolStreamState) mapBlockStart(event anthropicsdk.ContentBlockStart
 		}
 		return []corechat.PartDelta{part}, nil
 	case protocolBlockToolUse:
+		if err := p.discovery.admitCall(block.Name); err != nil {
+			return nil, err
+		}
 		for _, other := range p.blocks {
 			if other.toolID == block.ID && block.ID != "" {
 				return nil, fmt.Errorf("anthropic: stream: %w: tool id %q reused at content block %d", corechat.ErrInvalidResponse, block.ID, event.Index)

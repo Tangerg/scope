@@ -162,6 +162,9 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("openai: request: %w", err)
 	}
+	if req.Discovery != nil {
+		return nil, fmt.Errorf("openai chat completions: %w: native tool discovery", errors.ErrUnsupported)
+	}
 	options, err := c.defaults.Resolve(req.Options)
 	if err != nil {
 		return nil, fmt.Errorf("openai: options: %w", err)

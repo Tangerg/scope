@@ -29,7 +29,8 @@ type Dialect struct {
 	// NativeJSONSchema reports whether this endpoint implements Anthropic's
 	// output_config.format JSON Schema control. Compatible providers that do not
 	// declare it reject that output format with ErrUnsupportedOutputFormat.
-	NativeJSONSchema bool
+	NativeJSONSchema    bool
+	NativeToolDiscovery bool
 	// PrepareRequest applies provider policy to the resolved, independently
 	// owned request before the Messages wire projection is built. Fields holds
 	// the decoded native request extension and may be changed by the provider.

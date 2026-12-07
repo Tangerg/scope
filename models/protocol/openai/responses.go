@@ -81,10 +81,14 @@ func (r *Responses) Call(ctx context.Context, req *corechat.Request) (*corechat.
 	return corechat.Collect(r.Stream(ctx, req))
 }
 
+func (r *Responses) SupportsToolDiscovery(mode corechat.ToolDiscoveryMode) bool {
+	return r != nil && r.dialect.Provider == Provider && (mode == corechat.ToolDiscoveryHosted || mode == corechat.ToolDiscoveryClient)
+}
+
 // CountInputTokens calls the provider's Responses input-token endpoint with
 // the same provider request projection used by Call.
 func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request) (int64, error) {
-	params, err := r.buildResponsesRequest(req)
+	params, _, err := r.buildResponsesRequest(req)
 	if err != nil {
 		return 0, err
 	}
@@ -104,7 +108,7 @@ func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request)
 // is published after the native body ends successfully; later events are invalid.
 func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*corechat.ResponseDelta, error] {
 	return func(yield func(*corechat.ResponseDelta, error) bool) {
-		params, err := r.buildResponsesRequest(req)
+		params, discovery, err := r.buildResponsesRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
@@ -113,6 +117,7 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 		defer stream.Close()
 
 		state := newResponsesStreamState(r.dialect.Provider)
+		state.discovery = discovery
 		var terminal *corechat.ResponseDelta
 		for stream.Next() {
 			if terminal != nil {
@@ -159,13 +164,14 @@ func (r *Responses) Stream(ctx context.Context, req *corechat.Request) iter.Seq2
 	}
 }
 
-func (r *Responses) buildResponsesRequest(req *corechat.Request) (*responses.ResponseNewParams, error) {
+func (r *Responses) buildResponsesRequest(req *corechat.Request) (*responses.ResponseNewParams, *responsesDiscovery, error) {
 	if r == nil || r.api == nil {
-		return nil, errors.New("openai responses: nil Responses")
+		return nil, nil, errors.New("openai responses: nil Responses")
 	}
 	projection, err := newResponsesRequestProjection(req, r.defaults, r.dialect)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return projection.project()
+	params, err := projection.project()
+	return params, projection.discovery, err
 }

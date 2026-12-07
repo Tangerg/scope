@@ -103,7 +103,7 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 					keysMu.Unlock()
 					return tool.Result{Output: tool.NewTextOutput("verified")}, nil
 				}}
-				tools := mustValue(NewToolSet(ToolSetConfig{Tools: []tool.Tool{executable}}))
+				tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: executable}}}))
 				program := compileTest(t, original, Config{Tools: tools, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					modelCalls.Add(1)
 					return callResponse(requested("write", "call")), nil
@@ -134,7 +134,7 @@ func TestToolSettlementCrashRespectsCommittedOutcomeAndIdempotency(t *testing.T)
 						t.Fatal("unknown tool obligation lost")
 					}
 					request := process.PendingEffects[0].Request
-					settlement := mustValue(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded, nil))
+					settlement := mustValue(SettleToolResult(program, request, tool.Result{Output: tool.NewTextOutput("verified")}, ResultSucceeded))
 					if err := recovered.ResolveUnknownEffect(ctx, intended, settlement); err != nil {
 						t.Fatal(err)
 					}
@@ -270,7 +270,7 @@ func TestLostToolQuestionCanBeResolvedWithoutRepeatingTheCall(t *testing.T) {
 	view := mustValue(log.Inspect())
 	process, _ := view.Process(handle.ID())
 	request := process.PendingEffects[0].Request
-	resolved := mustValue(SettleToolResult(program, request, tool.Result{InputRequest: &firstQuestion}, ResultSucceeded, nil))
+	resolved := mustValue(SettleToolResult(program, request, tool.Result{InputRequest: &firstQuestion}, ResultSucceeded))
 	if err := recovered.ResolveUnknownEffect(ctx, intended, resolved); err != nil {
 		t.Fatal(err)
 	}

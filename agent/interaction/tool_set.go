@@ -8,17 +8,25 @@ import (
 	"strings"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
+
+// ToolEntry offers a bound tool with an interaction-specific loading policy.
+type ToolEntry struct {
+	Tool    tool.Tool
+	Loading chat.ToolLoading
+}
 
 type ToolSetConfig struct {
 	// Revision identifies the concurrency policies of the Tools, the only Tool
 	// declarations Steps run. It is required exactly when a Tool declares one.
 	Revision string
-	// Tools and DeferredTools are bound as given; decorate them with tool.Wrap
+	// Entries are bound as given; decorate the tools with tool.Wrap
 	// first. Declarations are read through tool.As, so they survive decoration.
-	Tools         []tool.Tool
-	DeferredTools []tool.Tool
+	Entries []ToolEntry
+	// Discovery optionally exposes a search of this ToolSet's deferred entries.
+	Discovery DiscoveryConfig
 	// RequiredCapabilities are the grants every tool call Effect requires.
 	RequiredCapabilities run.CapabilitySet
 	// MaxConcurrentCalls bounds active calls declared safe to overlap.
@@ -42,7 +50,7 @@ func (t ToolSet) manifest() toolManifest {
 }
 
 func NewToolSet(config ToolSetConfig) (ToolSet, error) {
-	if len(config.Tools)+len(config.DeferredTools) == 0 {
+	if len(config.Entries) == 0 {
 		return ToolSet{}, fmt.Errorf("%w: at least one Tool is required", ErrInvalidToolSet)
 	}
 	if config.MaxConcurrentCalls < 0 {
@@ -52,17 +60,33 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 		entries:              make(map[string]toolManifestEntry),
 		requiredCapabilities: config.RequiredCapabilities,
 	}}
-	for index, executable := range config.Tools {
-		name, err := bindings.bind(executable)
+	for index, entry := range config.Entries {
+		if !entry.Loading.Valid() {
+			return ToolSet{}, fmt.Errorf("%w: Entries[%d] has invalid loading policy", ErrInvalidToolSet, index)
+		}
+		name, err := bindings.bind(entry)
 		if err != nil {
-			return ToolSet{}, fmt.Errorf("%w: Tools[%d]: %w", ErrInvalidToolSet, index, err)
+			return ToolSet{}, fmt.Errorf("%w: Entries[%d]: %w", ErrInvalidToolSet, index, err)
+		}
+		if entry.Loading == chat.ToolLoadingEager {
+			bindings.manifest.initialNames = append(bindings.manifest.initialNames, name)
+		}
+	}
+	if config.Discovery.Searcher != nil {
+		search, err := newSearchTool(bindings.manifest, config.Discovery.Searcher)
+		if err != nil {
+			return ToolSet{}, fmt.Errorf("%w: %w", ErrInvalidToolSet, err)
+		}
+		name, err := bindings.bind(ToolEntry{Tool: search})
+		if err != nil {
+			return ToolSet{}, fmt.Errorf("%w: search: %w", ErrInvalidToolSet, err)
 		}
 		bindings.manifest.initialNames = append(bindings.manifest.initialNames, name)
 	}
-	for index, executable := range config.DeferredTools {
-		if _, err := bindings.bind(executable); err != nil {
-			return ToolSet{}, fmt.Errorf("%w: DeferredTools[%d]: %w", ErrInvalidToolSet, index, err)
-		}
+	var err error
+	bindings.manifest.discovery, err = freezeDiscovery(bindings.manifest, config.Discovery)
+	if err != nil {
+		return ToolSet{}, fmt.Errorf("%w: %w", ErrInvalidToolSet, err)
 	}
 	if bindings.manifest.schedulesConcurrently() != (config.Revision != "") {
 		return ToolSet{}, fmt.Errorf("%w: Revision must identify the Tools' concurrency policies", ErrInvalidToolSet)
@@ -82,13 +106,14 @@ func (t ToolSet) configuration() toolConfiguration {
 	configuration := toolConfiguration{Revision: t.revision, RequiredCapabilities: manifest.requiredCapabilities, MaxConcurrentCalls: t.concurrencyLimit()}
 	for name, entry := range manifest.entries {
 		configuration.Entries = append(configuration.Entries, toolConfigurationEntry{
-			Name: name, Contract: entry.contract.Definition(), Deferred: manifest.deferred(entry),
+			Name: name, Contract: entry.contract.Definition(), Loading: entry.loading,
 			Direct: entry.direct, Concurrent: entry.concurrent != nil,
-			Advertises: entry.advertises,
+			Advertises: entry.project != nil,
 		})
 	}
 	slices.SortFunc(configuration.Entries, func(a, b toolConfigurationEntry) int { return strings.Compare(a.Name, b.Name) })
 	configuration.VisibleOrder = slices.Clone(manifest.initialNames)
+	configuration.Discovery = manifest.discovery.Clone()
 	return configuration
 }
 
@@ -96,14 +121,16 @@ type toolConfiguration struct {
 	Revision             string
 	VisibleOrder         []string
 	Entries              []toolConfigurationEntry
+	Discovery            *chat.ToolDiscovery `json:"discovery,omitzero"`
 	RequiredCapabilities run.CapabilitySet
 	MaxConcurrentCalls   int
 }
 
 type toolConfigurationEntry struct {
-	Name                                     string
-	Contract                                 tool.Definition
-	Deferred, Direct, Concurrent, Advertises bool
+	Name                           string
+	Contract                       tool.Definition
+	Loading                        chat.ToolLoading
+	Direct, Concurrent, Advertises bool
 }
 
 // Validator diagnostics may contain private details, so only a fixed defect
@@ -130,7 +157,7 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 		return toolDispatchResult{Completion: new(rejectedCallResult(invalidArguments(call.Name, rejection.Message())))}.settlement()
 	}
 	ctx = tool.WithProgressReporter(ctx, deltaProgress{emit: emit})
-	outcome, err := t.bindings.executables[entry.index].call(ctx, input, manifest, call.Name)
+	outcome, err := callBoundTool(ctx, t.bindings.executables[entry.index], input, manifest, call.Name)
 	if err != nil {
 		failure := toolUncertainty{Diagnostic: run.NormalizeDiagnostic(err.Error())}
 		if evidence, ok := errors.AsType[*tool.CallError](err); ok && evidence.Validate() == nil {
@@ -143,17 +170,34 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 
 // toolBindings pairs the Step's declarations with the executable at each
 // manifest index. Only the dispatcher retains the executable slice.
-type toolBindings struct {
-	manifest    toolManifest
-	executables []executableTool
+// A declaration defect follows a completed external call. It must preserve the
+// result and must never turn that call into an unknown outcome.
+func callBoundTool(ctx context.Context, binding tool.Binding, input tool.Invocation, manifest toolManifest, name string) (outcome toolDispatchResult, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			outcome, err = toolDispatchResult{}, &run.CallbackPanicError{Operation: "Tool.Call", Value: recovered}
+		}
+	}()
+	result, err := binding.Call(ctx, input)
+	outcome, err = settleToolCall(result, err)
+	if err == nil {
+		manifest.projectResult(name, &outcome)
+	}
+	return outcome, err
 }
 
-func (t *toolBindings) bind(executable tool.Tool) (string, error) {
+type toolBindings struct {
+	manifest    toolManifest
+	executables []tool.Binding
+}
+
+func (t *toolBindings) bind(offering ToolEntry) (string, error) {
+	executable := offering.Tool
 	binding, err := tool.Bind(executable)
 	if err != nil {
 		return "", err
 	}
-	entry := toolManifestEntry{contract: binding.Contract(), index: len(t.executables)}
+	entry := toolManifestEntry{contract: binding.Contract(), index: len(t.executables), loading: offering.Loading}
 	publicName := entry.modelDefinition().Name
 	if publicName == "" {
 		return "", fmt.Errorf("tool %q has no representable model name", entry.contract.Name())
@@ -169,12 +213,12 @@ func (t *toolBindings) bind(executable tool.Tool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	advertiser, err := toolCapability(executable, "AdvertisingTool capability", func(advertiser AdvertisingTool) AdvertisingTool { return advertiser })
+	discovery, err := toolCapability(executable, "DiscoveryTool.DiscoveryProjection", DiscoveryTool.DiscoveryProjection)
 	if err != nil {
 		return "", err
 	}
-	t.executables = append(t.executables, executableTool{binding: binding, advertiser: advertiser})
-	entry.direct, entry.concurrent, entry.advertises = direct, concurrent, advertiser != nil
+	t.executables = append(t.executables, binding)
+	entry.direct, entry.concurrent, entry.project = direct, concurrent, discovery
 	t.manifest.entries[publicName] = entry
 	return publicName, nil
 }

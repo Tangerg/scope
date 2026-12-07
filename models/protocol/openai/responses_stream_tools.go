@@ -18,20 +18,22 @@ const (
 )
 
 type responsesStreamTool struct {
-	itemID    string
-	callID    string
-	name      string
-	phase     responsesToolPhase
-	arguments []byte
+	itemID      string
+	callID      string
+	name        string
+	logicalName string
+	namespace   string
+	phase       responsesToolPhase
+	arguments   []byte
 }
 
 func (r responsesStreamTool) matchesCall(call responses.ResponseFunctionToolCall) bool {
-	return r.callID == call.CallID && r.name == call.Name && call.JSON.Arguments.Valid() && string(r.arguments) == call.Arguments
+	return r.callID == call.CallID && r.name == call.Name && r.namespace == call.Namespace && call.JSON.Arguments.Valid() && string(r.arguments) == call.Arguments
 }
 
 type responsesStreamTools map[int64]responsesStreamTool
 
-func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent) (*corechat.PartDelta, error) {
+func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent, logicalName string) (*corechat.PartDelta, error) {
 	if event.Item.Type != responsesItemTypeFunctionCall {
 		return nil, nil
 	}
@@ -47,12 +49,12 @@ func (r responsesStreamTools) add(event responses.ResponseOutputItemAddedEvent) 
 			return nil, fmt.Errorf("openai responses: %w: tool identity reused at output index %d", corechat.ErrInvalidResponse, event.OutputIndex)
 		}
 	}
-	tool, err := r.bindItemID(event.OutputIndex, responsesStreamTool{callID: call.CallID, name: call.Name, arguments: []byte(call.Arguments), phase: responsesToolStreaming}, call.ID)
+	tool, err := r.bindItemID(event.OutputIndex, responsesStreamTool{callID: call.CallID, name: call.Name, logicalName: logicalName, namespace: call.Namespace, arguments: []byte(call.Arguments), phase: responsesToolStreaming}, call.ID)
 	if err != nil {
 		return nil, err
 	}
 	r[event.OutputIndex] = tool
-	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: call.CallID, Name: call.Name, Arguments: call.Arguments})
+	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: call.CallID, Name: logicalName, Arguments: call.Arguments})
 	return &part, nil
 }
 
@@ -70,7 +72,7 @@ func (r responsesStreamTools) appendArguments(event responses.ResponseFunctionCa
 	if event.Delta == "" {
 		return nil, nil
 	}
-	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: tool.callID, Name: tool.name, Arguments: event.Delta})
+	part := corechat.NewToolCallDelta(corechat.ToolCallDelta{ID: tool.callID, Name: tool.logicalName, Arguments: event.Delta})
 	return &part, nil
 }
 

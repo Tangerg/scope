@@ -76,8 +76,6 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"missing pending model", state, func(value *executionState) { value.PendingEffect = run.EffectID{} }},
 		{"invalid working context", state, func(value *executionState) { value.WorkingContext = Input{} }},
 		{"past model quota", state, func(value *executionState) { value.ModelCallCount = 5 }},
-		{"unbound advertisements", state, func(value *executionState) { value.AdvertisedToolNames = []string{"missing"} }},
-		{"repeated advertisements", state, func(value *executionState) { value.AdvertisedToolNames = []string{"echo", "echo"} }},
 		{"unidentified steering", state, func(value *executionState) { value.PendingSteer = &steerBatch{Messages: testInput().Messages} }},
 		{"repeated steering", state, func(value *executionState) {
 			value.PendingSteer = &steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID, steerID}}
@@ -158,9 +156,9 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"finished batch retained", round, func(value *executionState) {
 			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Result: &toolCallResult{Disposition: ResultSucceeded}}
 		}},
-		{"archived result still owns advertisement", round, func(value *executionState) {
+		{"tool result discloses unbound tool", round, func(value *executionState) {
 			value.ToolRound.Batch = nil
-			value.ToolRound.Results = []toolCallResult{{Disposition: ResultSucceeded, AdvertisedToolNames: []string{"echo"}}}
+			value.ToolRound.Results = []toolCallResult{{Disposition: ResultSucceeded, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"unknown"}}}}
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {

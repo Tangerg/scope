@@ -18,11 +18,19 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
 	var calls atomic.Int32
-	executable := scriptTool{name: "write", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+	executable := scriptTool{name: "write", direct: true, discover: func(output tool.Output) (*chat.ToolDiscoveryResult, error) {
+		if output.Details == nil {
+			return nil, nil
+		}
+		return discoveryFromSearch(output)
+	}, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		calls.Add(1)
 		return tool.Result{}, errors.New("receipt was lost")
 	}}
-	tools := mustValue(NewToolSet(ToolSetConfig{Tools: []tool.Tool{executable}, DeferredTools: []tool.Tool{scriptTool{name: "hidden"}, scriptTool{name: "report.read"}}}))
+	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{
+		{Tool: executable}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
+		{Tool: scriptTool{name: "report.read"}, Loading: chat.ToolLoadingDeferred},
+	}}))
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return callResponse(requested("write", "call")), nil
 	})
@@ -42,42 +50,29 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 		name        string
 		result      tool.Result
 		disposition ResultDisposition
-		advertised  []string
 	}{
-		{"invalid disposition", tool.Result{}, ResultInvalid, nil},
-		{"malformed details", tool.Result{Output: tool.Output{Details: []byte(`{`)}}, ResultSucceeded, nil},
-		{"invalid question", tool.Result{InputRequest: new(tool.InputRequest)}, ResultSucceeded, nil},
-		{"question and output", tool.Result{InputRequest: &question, Output: tool.NewTextOutput("already completed")}, ResultSucceeded, nil},
-		{"failed question", tool.Result{InputRequest: &question}, ResultFailed, nil},
-		{"rejected question", tool.Result{InputRequest: &question}, ResultRejected, nil},
-		{"question advertisement", tool.Result{InputRequest: &question}, ResultSucceeded, []string{"hidden"}},
-		{"unknown advertisement", tool.Result{}, ResultSucceeded, []string{"missing"}},
-		{"visible advertisement", tool.Result{}, ResultSucceeded, []string{"write"}},
-		{"failure advertisement", tool.Result{}, ResultFailed, []string{"hidden"}},
+		{"invalid disposition", tool.Result{}, ResultInvalid},
+		{"malformed details", tool.Result{Output: tool.Output{Details: []byte(`{`)}}, ResultSucceeded},
+		{"invalid question", tool.Result{InputRequest: new(tool.InputRequest)}, ResultSucceeded},
+		{"question and output", tool.Result{InputRequest: &question, Output: tool.NewTextOutput("already completed")}, ResultSucceeded},
+		{"failed question", tool.Result{InputRequest: &question}, ResultFailed},
+		{"rejected question", tool.Result{InputRequest: &question}, ResultRejected},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			settlement, err := SettleToolResult(program, request, row.result, row.disposition, row.advertised)
+			settlement, err := SettleToolResult(program, request, row.result, row.disposition)
 			if !errors.Is(err, ErrInvalidProtocol) || settlement.Valid() {
 				t.Fatal("invalid investigated result acquired settlement authority", settlement, err)
 			}
 		})
 	}
-	// Recovery reads an advertisement in the Tool identities AdvertiseDeferred
-	// returns, as live dispatch does, never in the model aliases they bind.
-	if settlement, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded, []string{"report.read"}); err != nil || !settlement.Valid() {
-		t.Fatal("recovery rejected an advertisement in Tool identities", err)
-	}
-	if _, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded, []string{"report_read"}); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatal("recovery accepted a model alias as a Tool identity", err)
-	}
-	if settlement, err := SettleToolResult(run.Program[Input, Output]{}, request, tool.Result{}, ResultSucceeded, nil); !errors.Is(err, run.ErrInvalidProgram) || settlement.Valid() {
+	if settlement, err := SettleToolResult(run.Program[Input, Output]{}, request, tool.Result{}, ResultSucceeded); !errors.Is(err, run.ErrInvalidProgram) || settlement.Valid() {
 		t.Fatal("an unbound Program settled the effect", err)
 	}
 	foreign := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(model), MaxModelCalls: run.NewQuota(1)})
-	if settlement, err := SettleToolResult(foreign, request, tool.Result{}, ResultSucceeded, nil); !errors.Is(err, ErrInvalidProtocol) || settlement.Valid() {
+	if settlement, err := SettleToolResult(foreign, request, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) || settlement.Valid() {
 		t.Fatal("foreign binding settled the effect", err)
 	}
-	if settlement, err := SettleToolResult(program, run.EffectRequest{}, tool.Result{}, ResultSucceeded, nil); !errors.Is(err, ErrInvalidProtocol) || settlement.Valid() {
+	if settlement, err := SettleToolResult(program, run.EffectRequest{}, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) || settlement.Valid() {
 		t.Fatal("recovery fabricated a missing request", err)
 	}
 	if _, err := SettleModelResult(program, request, finalResponse("wrong variant")); !errors.Is(err, ErrInvalidProtocol) {
@@ -87,19 +82,19 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 		t.Fatal("tool effect accepted a prepared context", err)
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {
-		settlement := mustValue(SettleToolResult(program, request, tool.Result{}, disposition, nil))
+		settlement := mustValue(SettleToolResult(program, request, tool.Result{}, disposition))
 		observed := mustValue(ToolSettlementFromRecord(requested("write", "call"), run.EffectSettled{Outcome: settlement}))
 		if settlement.Status() != run.SettlementStatusSucceeded || observed.Result == nil || observed.Result.IsError != (disposition != ResultSucceeded) || len(observed.Result.Output.Content) != 0 {
 			t.Fatal("empty, definite output changed its semantic disposition")
 		}
 	}
 	result := tool.Result{Output: tool.NewTextOutput("verified once")}
-	advertised := []string{"hidden", "hidden"}
-	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded, advertised))
+	result.Output.Details = []byte(`{"loaded":["hidden"]}`)
+	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
 	result.Output.Content[0].Text = "changed after validation"
-	advertised[0] = "missing"
+	result.Output.Details[0] = '['
 	retained := mustValue(operationToolCall.decodeResult(settlement.Payload())).ToolResult.Completion
-	if !slices.Equal(retained.AdvertisedToolNames, []string{"hidden"}) || retained.Output.Content[0].Text != "verified once" {
+	if retained.Discovery == nil || !slices.Equal(retained.Discovery.Loaded, []string{"hidden"}) || retained.Output.Content[0].Text != "verified once" {
 		t.Fatal("investigated evidence was not frozen at admission")
 	}
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
@@ -108,6 +103,58 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	output := awaitOutput(t, handle)
 	if calls.Load() != 1 || len(output.DirectToolResults) != 1 || output.DirectToolResults[0].Output.Content[0].Text != "verified once" {
 		t.Fatal("recovery repeated the external write or lost admitted evidence")
+	}
+}
+
+type toolSearchFunc func(context.Context, string, []ToolCandidate) ([]string, error)
+
+func (t toolSearchFunc) Search(ctx context.Context, query string, candidates []ToolCandidate) ([]string, error) {
+	return t(ctx, query, candidates)
+}
+
+func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	var searches, calls atomic.Int32
+	target := scriptTool{name: "hidden", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		calls.Add(1)
+		return tool.Result{Output: tool.NewTextOutput("done")}, nil
+	}}
+	tools := mustValue(NewToolSet(ToolSetConfig{
+		Entries: []ToolEntry{{Tool: target, Loading: chat.ToolLoadingDeferred}},
+		Discovery: DiscoveryConfig{Searcher: toolSearchFunc(func(context.Context, string, []ToolCandidate) ([]string, error) {
+			searches.Add(1)
+			return nil, errors.New("search response acknowledgment was lost")
+		})},
+	}))
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if len(request.Messages) == 1 {
+			return callResponse(chat.ToolCall{ID: "search", Name: chat.ToolSearchName, Arguments: `{"query":"find reports"}`}), nil
+		}
+		result := request.Messages[len(request.Messages)-1].Parts[0].ToolResult
+		if result == nil || result.Discovery == nil || !slices.Equal(result.Discovery.Loaded, []string{"hidden"}) {
+			return nil, errors.New("missing confirmed search")
+		}
+		return callResponse(requested("hidden", "then-read")), nil
+	})
+	program := compileTest(t, runtime, Config{Tools: tools, Model: CallModel(model)})
+	handle := startInteraction(t, runtime, program)
+	var request run.EffectRequest
+	awaitInspection(t, runtime, handle.ID(), func(view run.TreeInspection) bool {
+		process, _ := view.Process(handle.ID())
+		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+			return false
+		}
+		request = process.PendingEffects[0].Request
+		return true
+	})
+	result := tool.Result{Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
+	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
+		t.Fatal(err)
+	}
+	output := awaitOutput(t, handle)
+	if len(output.DirectToolResults) != 1 || searches.Load() != 1 || calls.Load() != 1 {
+		t.Fatalf("recovery produced %+v after %d searches and %d tool calls", output, searches.Load(), calls.Load())
 	}
 }
 
@@ -130,7 +177,7 @@ func TestPortableModelRecoveryRejectsForeignOrUndeliverableEvidence(t *testing.T
 		}
 		return false
 	})
-	if _, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded, nil); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := SettleToolResult(program, request, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model effect accepted a tool result", err)
 	}
 	for _, row := range []struct {

@@ -82,38 +82,49 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if e.state.ModelCallCount == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
+	call, err := e.nextModelCall(appliedSteerSignalIDs)
+	if err != nil {
+		return run.Transition{}, err
+	}
 	if e.definition.contextPolicy != nil {
-		messages, err := e.definition.contextPolicy(e.modelRequest())
+		messages, err := e.definition.contextPolicy(call.request())
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
-		if err := e.state.replaceModelContext(cloneMessages(messages)); err != nil {
+		if validationErr := chat.ValidateContextReplacement(e.state.WorkingContext.Messages, messages, call.Discovery != nil); validationErr != nil {
+			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), validationErr.Error())
+		}
+		if policyErr := e.state.replaceModelContext(cloneMessages(messages)); policyErr != nil {
+			return run.Transition{}, policyErr
+		}
+		call, err = e.nextModelCall(appliedSteerSignalIDs)
+		if err != nil {
 			return run.Transition{}, err
 		}
 	}
-	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(e.state.ModelCallCount+1, e.modelRequest()) {
-		return e.emitPreparation(turn, consumedMessages, appliedSteerSignalIDs)
+	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
+		return e.emitPreparation(turn, consumedMessages, call)
 	}
-	return e.emitModelCall(turn, consumedMessages, appliedSteerSignalIDs)
+	return e.emitModelCall(turn, consumedMessages, call)
 }
-
-// modelRequest is the request the next model call would send, detached from
-// the state so Step callbacks may read it without reaching retained values.
-func (e *execution) modelRequest() *chat.Request { return e.nextModelCall(nil).request() }
 
 // nextModelCall describes the next model request. Effects encode it before the
 // state changes again, so it borrows values.
-func (e *execution) nextModelCall(appliedSteerSignalIDs []run.SignalID) *modelCall {
+func (e *execution) nextModelCall(appliedSteerSignalIDs []run.SignalID) (*modelCall, error) {
+	visible, err := e.definition.tools.visibleTools(e.state.WorkingContext.Messages)
+	if err != nil {
+		return nil, err
+	}
 	return &modelCall{
 		ModelCallSequence:     e.state.ModelCallCount + 1,
 		Request:               e.state.WorkingContext,
-		Tools:                 e.definition.modelDefinitions(e.state.AdvertisedToolNames),
+		Tools:                 e.definition.modelDefinitions(visible),
+		Discovery:             e.definition.tools.discovery,
 		AppliedSteerSignalIDs: appliedSteerSignalIDs,
-	}
+	}, nil
 }
 
-func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
-	call := e.nextModelCall(appliedSteerSignalIDs)
+func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call *modelCall) (run.Transition, error) {
 	effect, err := effectEnvelope{ModelCall: call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
@@ -125,13 +136,13 @@ func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, applie
 
 // emitPreparation asks the ContextPreparer to prepare the next model call's
 // context before that call is counted.
-func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
-	effect, err := effectEnvelope{Preparation: e.nextModelCall(appliedSteerSignalIDs)}.effect(unrepeatable)
+func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call *modelCall) (run.Transition, error) {
+	effect, err := effectEnvelope{Preparation: call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.PendingEffect = turn.EffectID(0)
-	e.state.Preparation = &contextPreparation{Applied: slices.Clone(appliedSteerSignalIDs)}
+	e.state.Preparation = &contextPreparation{Applied: slices.Clone(call.AppliedSteerSignalIDs)}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -153,7 +164,11 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	applied := e.state.Preparation.Applied
 	e.state.Preparation = nil
 	e.state.addSteer(arrival.steer)
-	return e.emitModelCall(turn, arrival.consumed, append(applied, e.state.applyPendingSteer()...))
+	call, err := e.nextModelCall(append(applied, e.state.applyPendingSteer()...))
+	if err != nil {
+		return run.Transition{}, err
+	}
+	return e.emitModelCall(turn, arrival.consumed, call)
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.
@@ -186,7 +201,14 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		)
 	}
 	e.state.addSteer(arrival.steer)
+	visible, err := e.definition.tools.visibleTools(e.state.WorkingContext.Messages)
+	if err != nil {
+		return run.Transition{}, err
+	}
 	if len(calls) == 0 {
+		if _, err := e.definition.admitOrderedProposal(ctx, response.Output.Message, visible); err != nil {
+			return run.Transition{}, err
+		}
 		return e.acceptFinalModelResponse(turn, consumedMessages, response)
 	}
 	round := &toolCallRound{Response: response, calls: calls}
@@ -195,7 +217,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 			round.reject("tool call was not executed because model output reached its token limit; emit the complete call again")
 		}
 	} else {
-		rejection, err := e.definition.admitProposals(ctx, calls, e.state.AdvertisedToolNames)
+		rejection, err := e.definition.admitOrderedProposal(ctx, response.Output.Message, visible)
 		if err != nil {
 			return run.Transition{}, err
 		}
@@ -392,7 +414,7 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 		active++
 	}
 	if active == 0 {
-		e.state.AdvertisedToolNames = e.state.ToolRound.finishCalls(e.state.AdvertisedToolNames)
+		e.state.ToolRound.finishCalls()
 		return run.Continue(consumed)
 	}
 	waits, err := batch.waits()
