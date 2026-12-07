@@ -42,25 +42,22 @@ func New(config Config) (Client, error) {
 
 func (c Client) EmbedTexts(ctx context.Context, texts []string) ([][]float64, error) {
 	if lo.IsNil(c.model) {
-		return nil, ErrNilModel
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: ErrNilModel}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	request, err := embedding.NewRequest(texts)
 	if err != nil {
-		return nil, fmt.Errorf("embeddingclient: embed texts: %w", err)
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	request.Options = c.options
 	response, err := c.model.Call(ctx, request.Clone())
-	if invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-		receipt := metering.Receipt{ID: rand.Text(), Source: metering.Embedding, Model: request.Options.Model}
-		if response != nil && response.Metadata != nil && response.Metadata.Usage != nil {
-			receipt.Tokens = &chat.Usage{InputTokens: response.Metadata.Usage.InputTokens}
-		}
-		err = errors.Join(err, metering.Record(ctx, receipt))
+	receipt := metering.Receipt{ID: rand.Text(), Source: metering.Embedding, Model: request.Options.Model}
+	if response != nil && response.Metadata != nil && response.Metadata.Usage != nil {
+		receipt.Tokens = &chat.Usage{InputTokens: response.Metadata.Usage.InputTokens}
 	}
-	if err != nil {
+	if err = metering.RecordCall(ctx, receipt, err); err != nil {
 		return nil, fmt.Errorf("embeddingclient: embed texts: %w", err)
 	}
 	if err := ctx.Err(); err != nil {

@@ -7,6 +7,8 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 type pointerModel struct{}
@@ -78,6 +80,29 @@ func TestClientRejectsInvalidBoundaries(t *testing.T) {
 	})})
 	if _, err := failed.EmbedTexts(t.Context(), []string{"text"}); !errors.Is(err, want) {
 		t.Fatalf("EmbedTexts error = %v, want %v", err, want)
+	}
+}
+
+func TestEmbeddingFailureTracksTheProviderCall(t *testing.T) {
+	cause := errors.New("receipt sink rejected its own write")
+	rejected := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
+	var calls, receipts int
+	ctx := metering.WithRecorder(t.Context(), func(metering.Receipt) error {
+		receipts++
+		return rejected
+	})
+	client, err := embeddingclient.New(embeddingclient.Config{Model: embedding.ModelFunc(func(_ context.Context, req *embedding.Request) (*embedding.Response, error) {
+		calls++
+		return responseFor(req.Texts), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.EmbedTexts(ctx, nil); invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls != 0 || receipts != 0 {
+		t.Errorf("invalid input: calls=%d receipts=%d error=%v", calls, receipts, err)
+	}
+	if _, err := client.EmbedText(ctx, "hello"); !errors.Is(err, cause) || invocation.ClassifyFailure(err) != invocation.FailureFailed || calls != 1 || receipts != 1 {
+		t.Errorf("recording a completed embedding: calls=%d receipts=%d error=%v", calls, receipts, err)
 	}
 }
 
