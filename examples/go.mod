@@ -11,7 +11,7 @@ require (
 	github.com/Tangerg/scope/eval/trajectory v0.67.1-0.20261207130306-e0344cbfc509
 	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c
 	github.com/Tangerg/scope/mcp v0.67.0
-	github.com/Tangerg/scope/rag v0.67.1-0.20261207125923-ae9c37084407
+	github.com/Tangerg/scope/rag v0.67.1-0.20261207132100-decc00b90261
 	github.com/Tangerg/scope/tools v0.67.1-0.20261207125923-ae9c37084407
 	github.com/samber/lo v1.53.0
 )

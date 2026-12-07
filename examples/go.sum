@@ -18,8 +18,8 @@ github.com/Tangerg/scope/mcp v0.67.0 h1:CTXa5cOPK8TErTpaMuBGemlVvu0M5C7IJIZ5Pp9J
 github.com/Tangerg/scope/mcp v0.67.0/go.mod h1:AzMz/nMwnszAeNkHiw7oUPXO3VkEa+IAAVXIlu8N/FE=
 github.com/Tangerg/scope/otel v0.67.1-0.20261207125923-ae9c37084407 h1:C8q22NrlexuRIw4zT+WMY7xkNtbQC6AprMRqXUAvwUs=
 github.com/Tangerg/scope/otel v0.67.1-0.20261207125923-ae9c37084407/go.mod h1:6BrK9RJQt94eJHeEIeWG9VH2jStt2RVY4McY4OaWdFs=
-github.com/Tangerg/scope/rag v0.67.1-0.20261207125923-ae9c37084407 h1:Q1I0+vEQ6JxWYOfLwqDt2vwe0iHz/wxilyi2VrfFuYo=
-github.com/Tangerg/scope/rag v0.67.1-0.20261207125923-ae9c37084407/go.mod h1:R7ubgs6jQQASG5TsqEPDLRKjveNP1O2Mwj+rT71tyS8=
+github.com/Tangerg/scope/rag v0.67.1-0.20261207132100-decc00b90261 h1:ZjChQ/XgvEdmsf+iXhugEOEBAsOBaAgxggFfFhkYY5s=
+github.com/Tangerg/scope/rag v0.67.1-0.20261207132100-decc00b90261/go.mod h1:R7ubgs6jQQASG5TsqEPDLRKjveNP1O2Mwj+rT71tyS8=
 github.com/Tangerg/scope/tools v0.67.1-0.20261207125923-ae9c37084407 h1:gX5oBQh6MAO+oyH3q+hYJqqDMJdbsNo5cxgwKWZaae0=
 github.com/Tangerg/scope/tools v0.67.1-0.20261207125923-ae9c37084407/go.mod h1:AdrRNt9sf6sjFHSVE6HLnUwcpoJPr4W2AaKYEFUs/84=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
