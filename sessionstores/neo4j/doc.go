@@ -1,7 +1,7 @@
 // Package neo4j stores history through the official Neo4j driver.
 //
-// Each append node contains one Core Batch's canonical bytes and digest. A
-// separate, unique conversation node owns closure and the last allocated append sequence.
+// Each append node stores the canonical bytes and digest of one [session.Batch].
+// A unique conversation node owns closure and the last allocated append sequence.
 // Append, Clear, and Read acquire a native write lock on that gate before reading
 // dependent state; Neo4j's default read-committed isolation alone cannot prevent
 // a read followed by a competing append or closure.

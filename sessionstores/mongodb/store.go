@@ -116,17 +116,33 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	return store, nil
 }
 
-// The immutable gate identity makes concurrent initialization harmless and can
-// never reopen a closed conversation. No message is published by this step.
-func (s *Store) ensureGate(ctx context.Context, id session.ConversationID) error {
-	result, err := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(id)}}, bson.D{{Key: operatorSetOnInsert, Value: bson.D{{Key: fieldConversationID, Value: id.String()}, {Key: fieldKind, Value: kindConversation}, {Key: fieldClosed, Value: false}, {Key: fieldVersion, Value: int64(0)}, {Key: fieldNextSequence, Value: int64(0)}}}}, options.UpdateOne().SetUpsert(true))
-	if err != nil {
-		return err
+// Concurrent upserts may return a duplicate key before a transaction starts.
+// Only locking the requested gate on the primary establishes that it exists.
+func (s *Store) writeConversation(ctx context.Context, id session.ConversationID, apply func(context.Context, conversationGate) error) error {
+	initial := bson.D{
+		{Key: fieldConversationID, Value: id.String()},
+		{Key: fieldKind, Value: kindConversation},
+		{Key: fieldClosed, Value: false},
+		{Key: fieldVersion, Value: int64(0)},
+		{Key: fieldNextSequence, Value: int64(0)},
 	}
-	if !result.Acknowledged {
+	result, createErr := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(id)}}, bson.D{{Key: operatorSetOnInsert, Value: initial}}, options.UpdateOne().SetUpsert(true))
+	if createErr != nil && !mongo.IsDuplicateKeyError(createErr) {
+		return createErr
+	}
+	if createErr == nil && !result.Acknowledged {
 		return errUnacknowledged("initialize conversation")
 	}
-	return nil
+	return s.transact(ctx, func(ctx context.Context) error {
+		gate, err := s.lockGate(ctx, id)
+		if createErr != nil && errors.Is(err, mongo.ErrNoDocuments) {
+			return createErr
+		}
+		if err != nil {
+			return err
+		}
+		return apply(ctx, gate)
+	})
 }
 
 // Snapshot reads alone can be stale. Every operation writes the gate, so
@@ -144,19 +160,12 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	if err := s.ensureGate(ctx, batch.ConversationID()); err != nil {
-		return session.Receipt{}, fmt.Errorf("mongodb: append gate: %w", err)
-	}
-	err := s.transact(ctx, func(ctx context.Context) error {
-		gate, err := s.lockGate(ctx, batch.ConversationID())
-		if err != nil {
-			return err
-		}
+	err := s.writeConversation(ctx, batch.ConversationID(), func(ctx context.Context, gate conversationGate) error {
 		if gate.Closed {
 			return session.ErrConversationClosed
 		}
 		var existing appendRecord
-		err = s.collection.FindOne(ctx, bson.D{{Key: fieldID, Value: batchID(batch)}}).Decode(&existing)
+		err := s.collection.FindOne(ctx, bson.D{{Key: fieldID, Value: batchID(batch)}}).Decode(&existing)
 		if err == nil {
 			if existing.Digest != batch.Digest() {
 				return session.ErrAppendConflict
@@ -242,13 +251,7 @@ func (s *Store) Clear(ctx context.Context, id session.ConversationID) error {
 	if err := id.Validate(); err != nil {
 		return err
 	}
-	if err := s.ensureGate(ctx, id); err != nil {
-		return err
-	}
-	err := s.transact(ctx, func(ctx context.Context) error {
-		if _, err := s.lockGate(ctx, id); err != nil {
-			return err
-		}
+	err := s.writeConversation(ctx, id, func(ctx context.Context, _ conversationGate) error {
 		updated, err := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(id)}}, bson.D{{Key: operatorSet, Value: bson.D{{Key: fieldClosed, Value: true}}}})
 		if err != nil {
 			return err

@@ -160,6 +160,27 @@ func TestAppendChecksPermanentClosureBeforeReceipt(t *testing.T) {
 	requireTransaction(t, *commands, "update", "findAndModify", "abortTransaction")
 }
 
+func TestConcurrentGateCreationRequiresTheRequestedGate(t *testing.T) {
+	duplicate := bson.D{{Key: "ok", Value: 1}, {Key: "writeErrors", Value: bson.A{
+		bson.D{{Key: "index", Value: 0}, {Key: "code", Value: 11000}, {Key: "errmsg", Value: "duplicate key"}},
+	}}}
+	batch := appendBatch(t)
+	store, _ := transactionStore(t, duplicate, gateResponse(conversationGate{Closed: true}), commandOK())
+	if receipt, err := store.Append(t.Context(), batch); receipt != (session.Receipt{}) || !errors.Is(err, session.ErrConversationClosed) {
+		t.Fatalf("lost closure after a competing initialization: receipt=%v err=%v", receipt, err)
+	}
+	store, _ = transactionStore(t, duplicate, bson.D{{Key: "ok", Value: 1}, {Key: "value", Value: nil}}, commandOK())
+	if receipt, err := store.Append(t.Context(), batch); receipt != (session.Receipt{}) || !mongo.IsDuplicateKeyError(err) {
+		t.Fatalf("lost duplicate without a matching gate: receipt=%v err=%v", receipt, err)
+	}
+
+	writeConflict := bson.D{{Key: "ok", Value: 0}, {Key: "code", Value: 112}, {Key: "errmsg", Value: "write conflict"}, {Key: "errorLabels", Value: bson.A{"TransientTransactionError"}}}
+	store, _ = transactionStore(t, duplicate, writeConflict, commandOK(), gateResponse(conversationGate{}), cursorResponse(), writeOK(), writeOK(), commandOK())
+	if receipt, err := store.Append(t.Context(), batch); err != nil || receipt.ValidateFor(batch) != nil {
+		t.Fatalf("competing initialization masked a retryable transaction: receipt=%v err=%v", receipt, err)
+	}
+}
+
 func TestAppendFailureAbortsWithoutConfirmation(t *testing.T) {
 	store, commands := transactionStore(t, writeOK(), gateResponse(conversationGate{}), cursorResponse(), bson.D{{Key: "ok", Value: 0}, {Key: "code", Value: 2}, {Key: "errmsg", Value: "rejected insert"}}, commandOK())
 	receipt, err := store.Append(t.Context(), appendBatch(t))
