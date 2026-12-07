@@ -238,9 +238,6 @@ func (r resultEnvelope) validate() error {
 	if err := validateReceipts(r.Receipts); err != nil {
 		return err
 	}
-	if r.ModelResult != nil && len(r.Receipts) != 0 {
-		return ErrInvalidProtocol
-	}
 	switch r.operation() {
 	case operationPrepare:
 		return r.Prepared.validate()
@@ -298,36 +295,75 @@ func failedSettlement(cause error) (run.Settlement, error) {
 	return stepfail.Settlement(FailureDispatchRejected.Kind(), FailureDispatchRejected.Code(), cause.Error())
 }
 
-// failedResponse admits a failed settlement of an Effect of this operation and
-// returns the generation a failed model call completed, if any. Only a model
-// call carries model classifications or failure details; Step decoding and the
-// public projections apply this one rule.
-func (o operation) failedResponse(outcome run.Settlement) (*chat.Response, error) {
+// Failure owns the classification. Its optional payload contains only work
+// observed before that failure, including calls made by middleware.
+type failureEvidence struct {
+	Response *chat.Response     `json:"response,omitzero"`
+	Receipts []metering.Receipt `json:"usage_receipts,omitzero"`
+}
+
+func (f failureEvidence) confirmsExecution() bool {
+	if f.Response != nil {
+		return true
+	}
+	for _, receipt := range f.Receipts {
+		if receipt.Tokens != nil && receipt.Tokens.TotalTokens() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (f failureEvidence) validate(class run.FailureClassification) error {
+	if class == FailureModelNotExecuted && f.confirmsExecution() {
+		return ErrInvalidProtocol
+	}
+	if f.Response != nil {
+		if class != FailureModelFailed {
+			return ErrInvalidProtocol
+		}
+		if err := f.Response.Validate(); err != nil {
+			return err
+		}
+	}
+	return validateReceipts(f.Receipts)
+}
+
+func (f failureEvidence) settlement(class run.FailureClassification, diagnostic string) (run.Settlement, error) {
+	if err := f.validate(class); err != nil {
+		return run.Settlement{}, err
+	}
+	failure, err := run.NewFailure(class.Kind(), class.Code(), diagnostic)
+	if err != nil {
+		return run.Settlement{}, err
+	}
+	var payload run.Payload
+	if f.Response != nil || len(f.Receipts) > 0 {
+		payload, err = run.EncodePayload(f)
+		if err != nil {
+			return run.Settlement{}, err
+		}
+	}
+	return run.NewFailedSettlement(failure, payload)
+}
+
+func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, error) {
 	failure, _ := outcome.Failure()
-	if o != operationModelCall {
-		if classification := failure.Classification(); classification == FailureModelFailed || classification == FailureModelNotExecuted {
-			return nil, ErrInvalidProtocol
-		}
-		if outcome.Payload().Valid() {
-			_, err := decodeAuxiliaryFailure(outcome.Payload())
-			return nil, err
-		}
-		return nil, nil
+	class := failure.Classification()
+	if o != operationModelCall && (class == FailureModelFailed || class == FailureModelNotExecuted) {
+		return failureEvidence{}, ErrInvalidProtocol
 	}
 	if !outcome.Payload().Valid() {
-		return nil, nil
+		return failureEvidence{}, nil
 	}
-	if failure.Classification() != FailureModelFailed {
-		return nil, ErrInvalidProtocol
-	}
-	details, err := outcome.Payload().Decode[failedModelDetails]()
+	details, err := outcome.Payload().Decode[failureEvidence]()
 	if err != nil {
-		return nil, err
+		return failureEvidence{}, err
 	}
-	if err := details.validate(); err != nil {
-		return nil, err
+	if details.Response == nil && len(details.Receipts) == 0 {
+		return failureEvidence{}, ErrInvalidProtocol
 	}
-	return details.Response, nil
+	return details, details.validate(class)
 }
 
 // decodeResult admits a successful result only for the operation that issued it.

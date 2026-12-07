@@ -95,7 +95,7 @@ func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) 
 	for _, offset := range []int{-1, 0, 1} {
 		limit := encoded.Payload().Size() + offset
 		definition := mustValue(newDefinition(Config{Name: "test.response.boundary", Description: "Bound canonical settlement bytes.", MaxResponseBytes: limit}))
-		settlement, err := definition.settleModelResponse(response, nil)
+		settlement, err := definition.settleModelResponse(response, nil, nil)
 		if offset < 0 {
 			if !errors.Is(err, ErrModelResponseTooLarge) || settlement.Valid() {
 				t.Fatal("oversized canonical outcome admitted", err)

@@ -9,7 +9,6 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -61,9 +60,14 @@ func (d *dispatcher) Dispatch(
 	}
 	switch envelope.operation() {
 	case operationPrepare:
-		dispatchCtx, usage := recordAuxiliary(ctx)
-		outcome, err := d.prepareContext(dispatchCtx, request, envelope.Preparation)
-		return usage.settle(operationPrepare, outcome, err)
+		outcome, err := d.prepareContext(ctx, request, envelope.Preparation)
+		if err == nil {
+			err = d.definition.validateSettlementSize(operationPrepare, outcome)
+		}
+		if err != nil {
+			return run.Settlement{}, err
+		}
+		return outcome, nil
 	case operationModelCall:
 		return d.dispatchModel(ctx, envelope.ModelCall, emit)
 	case operationToolCall:
@@ -74,9 +78,7 @@ func (d *dispatcher) Dispatch(
 		if err != nil {
 			return failedSettlement(err)
 		}
-		dispatchCtx, usage := recordAuxiliary(ctx)
-		outcome, err := d.tools.execute(dispatchCtx, invocation, emit)
-		return usage.settle(operationToolCall, outcome, err)
+		return d.tools.execute(ctx, invocation, emit)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
 	}
@@ -84,24 +86,30 @@ func (d *dispatcher) Dispatch(
 
 // dispatchModel sends the request decodeEffect already validated.
 func (d *dispatcher) dispatchModel(ctx context.Context, call *modelCall, emit run.DeltaEmitter) (run.Settlement, error) {
+	ctx, usage := recordAuxiliary(ctx)
 	response, err := d.callModelResponse(ctx, call.request(), emit)
-	return d.definition.settleModelResponse(response, err)
+	return d.definition.settleModelResponse(response, err, usage.receipts())
 }
 
 func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, call *modelCall) (run.Settlement, error) {
 	if d.contextPreparer == nil {
 		return failedSettlement(ErrInvalidConfig)
 	}
+	ctx, usage := recordAuxiliary(ctx)
 	messages, err := d.contextPreparer.PrepareContext(ctx, ContextInvocation{Effect: req, Sequence: call.ModelCallSequence}, call.request())
+	receipts := usage.receipts()
 	if err != nil {
 		if _, definite := errors.AsType[*ContextFailure](err); definite {
-			return stepfail.Settlement(FailureContextRejected.Kind(), FailureContextRejected.Code(), err.Error())
+			return (failureEvidence{Receipts: receipts}).settlement(FailureContextRejected, err.Error())
 		}
-		return run.Settlement{}, err
+		if len(receipts) == 0 {
+			return run.Settlement{}, err
+		}
+		return (dispatchUncertainty{Preparation: run.NormalizeDiagnostic(err.Error()), Receipts: receipts}).settlement()
 	}
-	result, err := d.definition.settlePreparedContext(call, messages)
+	result, err := d.definition.settlePreparedContext(call, messages, receipts)
 	if err != nil {
-		return failedSettlement(err)
+		return (failureEvidence{Receipts: receipts}).settlement(FailureDispatchRejected, err.Error())
 	}
 	return result, nil
 }
@@ -112,9 +120,6 @@ func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Reques
 		if validateErr := response.Validate(); validateErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(err, validateErr))}
 		}
-	}
-	if response != nil && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
-		err = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: model generation contradicts non-execution: %w", err)}
 	}
 	if err != nil {
 		kind := invocation.ClassifyFailure(err)

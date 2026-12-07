@@ -156,6 +156,7 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 		}
 		return toolDispatchResult{Completion: new(rejectedCallResult(invalidArguments(call.Name, rejection.Message())))}.settlement()
 	}
+	ctx, usage := recordAuxiliary(ctx)
 	ctx = tool.WithProgressReporter(ctx, deltaProgress{emit: emit})
 	outcome, err := callBoundTool(ctx, t.bindings.executables[entry.index], input, manifest, call.Name)
 	if err != nil {
@@ -163,9 +164,9 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 		if evidence, ok := errors.AsType[*tool.CallError](err); ok && evidence.Validate() == nil {
 			failure.Evidence = new(evidence.Evidence())
 		}
-		return (dispatchUncertainty{Tool: &failure}).settlement()
+		return (dispatchUncertainty{Tool: &failure, Receipts: usage.receipts()}).settlement()
 	}
-	return outcome.settlement()
+	return (resultEnvelope{ToolResult: &outcome, Receipts: usage.receipts()}).settlement()
 }
 
 // toolBindings pairs the Step's declarations with the executable at each

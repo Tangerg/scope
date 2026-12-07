@@ -18,7 +18,7 @@ type auxiliaryUsage struct {
 }
 
 func recordAuxiliary(ctx context.Context) (context.Context, *auxiliaryUsage) {
-	usage := &auxiliaryUsage{records: make(map[string]metering.Receipt)}
+	usage := new(auxiliaryUsage)
 	return metering.WithRecorder(ctx, usage.record), usage
 }
 
@@ -28,15 +28,18 @@ func (a *auxiliaryUsage) record(receipt metering.Receipt) error {
 	if previous, found := a.records[receipt.ID]; found && !reflect.DeepEqual(previous, receipt) {
 		return fmt.Errorf("%w: conflicting usage receipt", ErrInvalidProtocol)
 	}
+	if a.records == nil {
+		a.records = make(map[string]metering.Receipt)
+	}
 	a.records[receipt.ID] = receipt
 	return nil
 }
 
-func (a *auxiliaryUsage) settle(op operation, outcome run.Settlement, cause error) (run.Settlement, error) {
+func (a *auxiliaryUsage) receipts() []metering.Receipt {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.records) == 0 {
-		return outcome, cause
+		return nil
 	}
 	receipts := make([]metering.Receipt, 0, len(a.records))
 	for _, receipt := range a.records {
@@ -45,52 +48,7 @@ func (a *auxiliaryUsage) settle(op operation, outcome run.Settlement, cause erro
 	slices.SortFunc(receipts, func(a, b metering.Receipt) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
-	if cause != nil {
-		uncertainty := dispatchUncertainty{Receipts: receipts}
-		if op == operationPrepare {
-			uncertainty.Preparation = run.NormalizeDiagnostic(cause.Error())
-		} else {
-			uncertainty.Tool = &toolUncertainty{Diagnostic: run.NormalizeDiagnostic(cause.Error())}
-		}
-		return uncertainty.settlement()
-	}
-	switch outcome.Status() {
-	case run.SettlementStatusSucceeded:
-		details, err := op.decodeResult(outcome.Payload())
-		if err != nil {
-			return run.Settlement{}, err
-		}
-		details.Receipts = receipts
-		return details.settlement()
-	case run.SettlementStatusUnknown:
-		details, err := outcome.Payload().Decode[dispatchUncertainty]()
-		if err != nil {
-			return run.Settlement{}, err
-		}
-		details.Receipts = receipts
-		return details.settlement()
-	case run.SettlementStatusFailed:
-		failure, _ := outcome.Failure()
-		details, err := run.EncodePayload(auxiliaryFailure{Receipts: receipts})
-		if err != nil {
-			return run.Settlement{}, err
-		}
-		return run.NewFailedSettlement(failure, details)
-	default:
-		return run.Settlement{}, ErrInvalidProtocol
-	}
-}
-
-type auxiliaryFailure struct {
-	Receipts []metering.Receipt `json:"usage_receipts"`
-}
-
-func decodeAuxiliaryFailure(payload run.Payload) ([]metering.Receipt, error) {
-	failure, err := payload.Decode[auxiliaryFailure]()
-	if err != nil || len(failure.Receipts) == 0 {
-		return nil, ErrInvalidProtocol
-	}
-	return failure.Receipts, validateReceipts(failure.Receipts)
+	return receipts
 }
 
 func validateReceipts(receipts []metering.Receipt) error {
@@ -116,9 +74,6 @@ func AuxiliaryReceipts(effect run.Effect, record run.EffectSettled) ([]metering.
 		return nil, err
 	}
 	op := intent.operation()
-	if op == operationModelCall {
-		return nil, nil
-	}
 	if _, recorded, err := runtimeUncertainty(record); recorded || err != nil {
 		return nil, err
 	}
@@ -135,14 +90,13 @@ func AuxiliaryReceipts(effect run.Effect, record run.EffectSettled) ([]metering.
 		if _, err := details.diagnostic(); err != nil {
 			return nil, err
 		}
-		if op == operationPrepare && details.Preparation == "" || op == operationToolCall && details.Tool == nil {
+		if op == operationPrepare && details.Preparation == "" || op == operationModelCall && details.Model == nil || op == operationToolCall && details.Tool == nil {
 			return nil, ErrInvalidProtocol
 		}
 		return details.Receipts, nil
 	case run.SettlementStatusFailed:
-		if outcome.Payload().Valid() {
-			return decodeAuxiliaryFailure(outcome.Payload())
-		}
+		evidence, err := op.failedEvidence(outcome)
+		return evidence.Receipts, err
 	}
 	return nil, nil
 }

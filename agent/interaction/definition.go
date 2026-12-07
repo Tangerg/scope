@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
@@ -217,13 +218,13 @@ func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Defi
 	return definitions
 }
 
-func (d *definition) settleModelResponse(response *chat.Response, cause error) (run.Settlement, error) {
+func (d *definition) settleModelResponse(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
 	var outcome run.Settlement
 	var err error
 	if cause == nil {
-		outcome, err = (modelCallResult{Response: response}).settlement()
+		outcome, err = (resultEnvelope{ModelResult: &modelCallResult{Response: response}, Receipts: receipts}).settlement()
 	} else {
-		outcome, err = modelFailureSettlement(response, cause)
+		outcome, err = modelFailureSettlement(response, cause, receipts)
 	}
 	if err != nil {
 		return run.Settlement{}, err
@@ -250,7 +251,7 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 		return resultEnvelope{}, run.Failure{}, err
 	}
 	if failure, failed := settlement.Failure(); failed {
-		_, err := expected.failedResponse(settlement)
+		_, err := expected.failedEvidence(settlement)
 		return resultEnvelope{}, failure, err
 	}
 	envelope, err := expected.decodeResult(settlement.Payload())
@@ -260,7 +261,7 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 // settlePreparedContext admits replacement messages as the model call the
 // preparation bound: the same options, Tools and steering with new messages.
 // The settlement is encoded before return, so it borrows messages.
-func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message) (run.Settlement, error) {
+func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message, receipts []metering.Receipt) (run.Settlement, error) {
 	if err := chat.ValidateContextReplacement(preparation.Request.Messages, messages, preparation.Discovery != nil); err != nil {
 		return run.Settlement{}, err
 	}
@@ -269,7 +270,7 @@ func (d *definition) settlePreparedContext(preparation *modelCall, messages []ch
 	if err := prepared.validate(); err != nil {
 		return run.Settlement{}, err
 	}
-	outcome, err := resultEnvelope{Prepared: &preparedContext{Messages: messages}}.settlement()
+	outcome, err := resultEnvelope{Prepared: &preparedContext{Messages: messages}, Receipts: receipts}.settlement()
 	if err != nil {
 		return run.Settlement{}, err
 	}

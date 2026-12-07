@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
@@ -21,7 +23,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 		{name: "unknown", cause: errors.New("lost response"), outcome: ModelOutcomeUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			settlement := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: mustValue(modelFailureSettlement(nil, test.cause))}))
+			settlement := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: mustValue(modelFailureSettlement(nil, test.cause, nil))}))
 			if settlement.Outcome != test.outcome || settlement.Failure != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
@@ -33,7 +35,7 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 	response := finalResponse("generated before commit failed")
 	response.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 17, OutputTokens: 5}}
 	cause := &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("history commit rejected")}
-	settled := mustValue(modelFailureSettlement(response, cause))
+	settled := mustValue(modelFailureSettlement(response, cause, nil))
 	failure, found := settled.Failure()
 	if !found || failure.Message() != cause.Error() || settled.Status() != run.SettlementStatusFailed {
 		t.Fatal("definite failure diagnostic escaped its run owner")
@@ -79,6 +81,55 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 			err := test.settlement.Validate()
 			if test.valid && err != nil || !test.valid && !errors.Is(err, ErrInvalidModelSettlement) {
 				t.Fatalf("settlement=%+v validation=%v", test.settlement, err)
+			}
+		})
+	}
+}
+
+func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
+	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 7}}
+	call := &modelCall{ModelCallSequence: 1, Request: testInput()}
+	effect := mustValue((effectEnvelope{ModelCall: call}).effect(unrepeatable))
+	for _, scenario := range []struct {
+		name      string
+		failure   invocation.FailureKind
+		completed bool
+		outcome   ModelOutcome
+	}{
+		{"ok", invocation.FailureNone, true, ModelOutcomeSucceeded},
+		{"failed", invocation.FailureFailed, false, ModelOutcomeFailed},
+		{"after completion", invocation.FailureFailed, true, ModelOutcomeFailed},
+		{"unknown", invocation.FailureUnknown, true, ModelOutcomeUnknown},
+		{"claimed non-execution after metered work", invocation.FailureNotExecuted, false, ModelOutcomeUnknown},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			config := Config{Name: "usage.boundary", Description: "Meter nested model calls.", Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+				for range 2 {
+					if err := metering.Record(ctx, receipt); err != nil {
+						return nil, err
+					}
+				}
+				var response *chat.Response
+				if scenario.completed {
+					response = finalResponse("generated")
+				}
+				if scenario.failure != invocation.FailureNone {
+					return response, &invocation.Failure{Kind: scenario.failure, Cause: errors.New("pipeline stopped")}
+				}
+				return response, nil
+			}))}
+			d := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+			settlement := mustValue(d.dispatchModel(t.Context(), call, nil))
+			record := run.EffectSettled{Outcome: settlement}
+			evidence := mustValue(ModelSettlementFromRecord(record))
+			receipts := mustValue(AuxiliaryReceipts(effect, record))
+			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Tokens.InputTokens != 7 || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
+				t.Fatalf("model = %+v, receipts = %+v", evidence, receipts)
+			}
+			config.MaxResponseBytes = settlement.Payload().Size() - 1
+			bounded := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+			if got, err := bounded.dispatchModel(t.Context(), call, nil); got.Valid() || !errors.Is(err, ErrModelResponseTooLarge) {
+				t.Fatalf("oversize model evidence survived: %+v %v", got, err)
 			}
 		})
 	}

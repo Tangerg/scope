@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -72,36 +73,23 @@ func (m ModelSettlement) Validate() error {
 	return nil
 }
 
-func modelFailureSettlement(response *chat.Response, cause error) (run.Settlement, error) {
+func modelFailureSettlement(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
 	if cause == nil {
 		return run.Settlement{}, ErrInvalidModelSettlement
 	}
-	diagnostic := run.NormalizeDiagnostic(cause.Error())
+	evidence := failureEvidence{Response: response, Receipts: receipts}
 	kind := invocation.ClassifyFailure(cause)
-	if kind == invocation.FailureUnknown {
-		return (dispatchUncertainty{Model: &modelUncertainty{Diagnostic: diagnostic, Response: response}}).settlement()
+	if kind == invocation.FailureNotExecuted && evidence.confirmsExecution() {
+		kind = invocation.FailureUnknown
+		cause = fmt.Errorf("interaction: observed model work contradicts non-execution: %w", cause)
 	}
-	classification := FailureModelFailed
-	var details run.Payload
-	if kind == invocation.FailureNotExecuted {
-		if response != nil {
-			return run.Settlement{}, ErrInvalidModelSettlement
-		}
-		classification = FailureModelNotExecuted
-	} else if response != nil {
-		value := failedModelDetails{Response: response}
-		if err := value.validate(); err != nil {
-			return run.Settlement{}, err
-		}
-		var err error
-		details, err = run.EncodePayload(value)
-		if err != nil {
-			return run.Settlement{}, err
-		}
+	diagnostic := run.NormalizeDiagnostic(cause.Error())
+	switch kind {
+	case invocation.FailureUnknown:
+		return (dispatchUncertainty{Model: &modelUncertainty{Diagnostic: diagnostic, Response: response}, Receipts: receipts}).settlement()
+	case invocation.FailureNotExecuted:
+		return evidence.settlement(FailureModelNotExecuted, diagnostic)
+	default:
+		return evidence.settlement(FailureModelFailed, diagnostic)
 	}
-	failure, err := run.NewFailure(classification.Kind(), classification.Code(), diagnostic)
-	if err != nil {
-		return run.Settlement{}, err
-	}
-	return run.NewFailedSettlement(failure, details)
 }

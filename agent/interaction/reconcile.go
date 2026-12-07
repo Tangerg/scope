@@ -33,7 +33,7 @@ func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRe
 	if envelope.operation() != operationModelCall || response == nil {
 		return run.Settlement{}, ErrInvalidProtocol
 	}
-	return definition.settleModelResponse(response, nil)
+	return definition.settleModelResponse(response, nil, nil)
 }
 
 // SettlePreparedContext validates investigated messages for a context effect
@@ -50,7 +50,7 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 	if envelope.operation() != operationPrepare {
 		return run.Settlement{}, ErrInvalidProtocol
 	}
-	return definition.settlePreparedContext(envelope.Preparation, messages)
+	return definition.settlePreparedContext(envelope.Preparation, messages, nil)
 }
 
 // SettleToolResult admits investigated output for the exact Tool in request.

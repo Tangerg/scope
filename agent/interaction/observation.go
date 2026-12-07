@@ -54,7 +54,7 @@ func (d dispatchUncertainty) diagnostic() (string, error) {
 		}
 		return d.Preparation, nil
 	}
-	if (d.Model == nil) == (d.Tool == nil) || d.Model != nil && len(d.Receipts) != 0 {
+	if (d.Model == nil) == (d.Tool == nil) {
 		return "", ErrInvalidProtocol
 	}
 	if d.Model != nil {
@@ -94,19 +94,6 @@ func (d dispatchUncertainty) settlement() (run.Settlement, error) {
 		return run.Settlement{}, err
 	}
 	return run.NewSettlement(run.SettlementStatusUnknown, payload)
-}
-
-// A failed model call can still own completed generation and usage. The run
-// envelope owns its diagnostic and outcome; these details retain only evidence.
-type failedModelDetails struct {
-	Response *chat.Response `json:"response"`
-}
-
-func (f failedModelDetails) validate() error {
-	if f.Response == nil {
-		return ErrInvalidProtocol
-	}
-	return f.Response.Validate()
 }
 
 // Sequence comes from the committed intent; observers must not reconstruct it
@@ -172,14 +159,12 @@ func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error
 		}
 		return evidence.modelSettlement()
 	case run.SettlementStatusFailed:
-		response, err := operationModelCall.failedResponse(outcome)
+		evidence, err := operationModelCall.failedEvidence(outcome)
 		if err != nil {
 			return ModelSettlement{}, err
 		}
-		// failedResponse admits a response only under the model-failed code,
-		// so a non-execution never carries one.
 		failure, _ := outcome.Failure()
-		result := ModelSettlement{Outcome: ModelOutcomeFailed, Failure: failure.Message(), Response: response}
+		result := ModelSettlement{Outcome: ModelOutcomeFailed, Failure: failure.Message(), Response: evidence.Response}
 		if failure.Classification() == FailureModelNotExecuted {
 			result.Outcome = ModelOutcomeNotExecuted
 		}
@@ -205,7 +190,7 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 	}
 	outcome := record.Outcome
 	if failure, failed := outcome.Failure(); failed {
-		if _, err := operationToolCall.failedResponse(outcome); err != nil {
+		if _, err := operationToolCall.failedEvidence(outcome); err != nil {
 			return ToolSettlement{}, err
 		}
 		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message()}, nil
