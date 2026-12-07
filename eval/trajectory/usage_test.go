@@ -38,7 +38,10 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
 		Name: "metered", Description: "Verify receipt evidence after failure.", Revision: "fixture-preparer",
 		ContextPreparer: meteredPreparer{},
-		Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		Model: interaction.CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+			if recordErr := metering.Record(ctx, metering.Receipt{ID: "judge", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 5}}); recordErr != nil {
+				return nil, recordErr
+			}
 			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("definite provider failure without token evidence")}
 		})),
 	})
@@ -64,8 +67,11 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := record.UsageReport()
-	if err != nil || report.KnownTokens != 17 || report.Missing != 1 || len(report.Entries) != 2 || report.Entries[0].Receipt.Source != metering.Summary {
+	if err != nil || report.KnownTokens != 22 || report.Missing != 1 || len(report.Entries) != 3 || report.Entries[0].Receipt.Source != metering.Summary {
 		t.Fatalf("report = %+v, %v", report, err)
+	}
+	if generation, judge := report.Entries[1], report.Entries[2]; generation.Receipt.Source != metering.Generation || judge.Receipt.Source != metering.Decision || generation.EffectID != judge.EffectID {
+		t.Fatalf("decision receipt lost its originating model effect: %+v", report.Entries)
 	}
 	if _, err := record.TotalTokens(); !errors.Is(err, trajectory.ErrIncompleteRecording) {
 		t.Fatalf("unknown generation became a proven zero: %v", err)
