@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 func TestStoreOwnsMessages(t *testing.T) {
@@ -41,7 +41,7 @@ func TestStoreOwnsMessages(t *testing.T) {
 		t.Fatalf("second Read = %#v, %v", readAgain, err)
 	}
 
-	if ids, conversationsErr := store.Conversations(t.Context()); conversationsErr != nil || !slices.Equal(ids, []history.ConversationID{"conversation"}) {
+	if ids, conversationsErr := store.Conversations(t.Context()); conversationsErr != nil || !slices.Equal(ids, []session.ConversationID{"conversation"}) {
 		t.Fatalf("Conversations = %v, %v", ids, conversationsErr)
 	}
 	if err := store.Clear(t.Context(), "conversation"); err != nil {
@@ -54,7 +54,7 @@ func TestStoreOwnsMessages(t *testing.T) {
 
 func TestStoreRejectsInvalidInputAndCancellation(t *testing.T) {
 	store := new(inmemory.Store)
-	if _, err := store.Append(t.Context(), history.Batch{}); !errors.Is(err, history.ErrInvalidBatch) {
+	if _, err := store.Append(t.Context(), session.Batch{}); !errors.Is(err, session.ErrInvalidBatch) {
 		t.Fatalf("invalid batch error = %v", err)
 	}
 
@@ -63,7 +63,7 @@ func TestStoreRejectsInvalidInputAndCancellation(t *testing.T) {
 	if _, err := store.Read(ctx, "conversation"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Read cancellation = %v", err)
 	}
-	if _, err := store.Append(ctx, history.Batch{}); !errors.Is(err, context.Canceled) {
+	if _, err := store.Append(ctx, session.Batch{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Append cancellation = %v", err)
 	}
 	if err := store.Clear(ctx, "conversation"); !errors.Is(err, context.Canceled) {
@@ -77,7 +77,7 @@ func TestClearClosesAnUnwrittenIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := testBatch(t, "unwritten", "delayed", chat.NewUserMessage(chat.NewTextPart("message")))
-	if receipt, err := store.Append(t.Context(), batch); !errors.Is(err, history.ErrConversationClosed) || receipt != (history.Receipt{}) {
+	if receipt, err := store.Append(t.Context(), batch); !errors.Is(err, session.ErrConversationClosed) || receipt != (session.Receipt{}) {
 		t.Fatal(receipt, err)
 	}
 	ids, err := store.Conversations(t.Context())
@@ -111,9 +111,9 @@ func TestStoreCancellationBetweenAdmissionAndAccess(t *testing.T) {
 			var err error
 			switch operation {
 			case "append":
-				var outcome history.Receipt
+				var outcome session.Receipt
 				outcome, err = store.Append(checked, testBatch(t, "conversation", "next", message))
-				if outcome != (history.Receipt{}) {
+				if outcome != (session.Receipt{}) {
 					t.Fatalf("canceled append receipt = %+v", outcome)
 				}
 			case "clear":
@@ -136,11 +136,11 @@ func TestStoreCancellationBetweenAdmissionAndAccess(t *testing.T) {
 
 func TestReadDuringAppendReturnsDetachedBatchPrefixes(t *testing.T) {
 	var store inmemory.Store
-	var batches []history.Batch
+	var batches []session.Batch
 	for i := range 24 {
 		label := strconv.Itoa(i)
 		part := chat.NewTextPart(label)
-		batches = append(batches, testBatch(t, "room", history.AppendID(label), chat.NewUserMessage(part), chat.NewAssistantMessage(part)))
+		batches = append(batches, testBatch(t, "room", session.AppendID(label), chat.NewUserMessage(part), chat.NewAssistantMessage(part)))
 	}
 	if _, err := store.Append(t.Context(), batches[0]); err != nil {
 		t.Fatal(err)
@@ -169,9 +169,9 @@ func TestReadDuringAppendReturnsDetachedBatchPrefixes(t *testing.T) {
 	}
 }
 
-func testBatch(t testing.TB, conversation history.ConversationID, id history.AppendID, messages ...chat.Message) history.Batch {
+func testBatch(t testing.TB, conversation session.ConversationID, id session.AppendID, messages ...chat.Message) session.Batch {
 	t.Helper()
-	batch, err := history.NewBatch(conversation, id, messages...)
+	batch, err := session.NewBatch(conversation, id, messages...)
 	if err != nil {
 		t.Fatal(err)
 	}

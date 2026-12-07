@@ -1,4 +1,4 @@
-package history_test
+package session_test
 
 import (
 	"context"
@@ -9,25 +9,25 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 func TestNewRejectsNilHistoryCapabilities(t *testing.T) {
-	if _, err := history.NewMiddleware(history.MiddlewareConfig{}); !errors.Is(err, history.ErrNilReader) {
+	if _, err := session.NewMiddleware(session.MiddlewareConfig{}); !errors.Is(err, session.ErrNilReader) {
 		t.Fatalf("New(nil) error = %v", err)
 	}
 	var typedNil *recordingStore
-	for _, writer := range []history.Writer{nil, typedNil} {
-		if _, err := history.NewMiddleware(history.MiddlewareConfig{Reader: new(inmemory.Store), Writer: writer, ConversationID: "conversation-1"}); !errors.Is(err, history.ErrNilWriter) {
+	for _, writer := range []session.Writer{nil, typedNil} {
+		if _, err := session.NewMiddleware(session.MiddlewareConfig{Reader: new(inmemory.Store), Writer: writer, ConversationID: "conversation-1"}); !errors.Is(err, session.ErrNilWriter) {
 			t.Fatalf("nil writer error = %v", err)
 		}
 	}
-	if _, err := history.NewMiddleware(history.MiddlewareConfig{Reader: typedNil, Writer: typedNil, ConversationID: "conversation-1"}); !errors.Is(err, history.ErrNilReader) {
+	if _, err := session.NewMiddleware(session.MiddlewareConfig{Reader: typedNil, Writer: typedNil, ConversationID: "conversation-1"}); !errors.Is(err, session.ErrNilReader) {
 		t.Fatalf("New(typed nil) error = %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestCallRejectsStoredSystemMessagesBeforeModel(t *testing.T) {
 		return nil, nil
 	})
 	request := mustRequest(t, chat.NewUserMessage(chat.NewTextPart("question")))
-	if _, err := middleware.Call(model).Call(t.Context(), request); !errors.Is(err, history.ErrSystemMessage) {
+	if _, err := middleware.Call(model).Call(t.Context(), request); !errors.Is(err, session.ErrSystemMessage) {
 		t.Fatalf("stored system message error = %v, want ErrSystemMessage", err)
 	}
 }
@@ -421,7 +421,7 @@ type recordingStore struct {
 	writeCalls int
 }
 
-func (r *recordingStore) Read(context.Context, history.ConversationID) ([]chat.Message, error) {
+func (r *recordingStore) Read(context.Context, session.ConversationID) ([]chat.Message, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.readCalls++
@@ -431,15 +431,15 @@ func (r *recordingStore) Read(context.Context, history.ConversationID) ([]chat.M
 	return cloneMessages(r.read), nil
 }
 
-func (r *recordingStore) Append(_ context.Context, batch history.Batch) (history.Receipt, error) {
+func (r *recordingStore) Append(_ context.Context, batch session.Batch) (session.Receipt, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.writeCalls++
 	if r.writeErr != nil {
-		return history.Receipt{}, r.writeErr
+		return session.Receipt{}, r.writeErr
 	}
 	r.writes = append(r.writes, batch.Messages())
-	return history.Receipt{ConversationID: batch.ConversationID(), ID: batch.ID(), Digest: batch.Digest()}, nil
+	return session.Receipt{ConversationID: batch.ConversationID(), ID: batch.ID(), Digest: batch.Digest()}, nil
 }
 
 func (r *recordingStore) counts() (int, int) {
@@ -483,9 +483,9 @@ func assertMessages(t *testing.T, messages []chat.Message, want ...messageKey) {
 	}
 }
 
-func mustMiddleware(t *testing.T, store history.ReadWriter) history.Middleware {
+func mustMiddleware(t *testing.T, store session.ReadWriter) session.Middleware {
 	t.Helper()
-	middleware, err := history.NewMiddleware(history.MiddlewareConfig{Reader: store, Writer: store, ConversationID: "conversation-1"})
+	middleware, err := session.NewMiddleware(session.MiddlewareConfig{Reader: store, Writer: store, ConversationID: "conversation-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,18 +515,18 @@ func chunk(text string, finish chat.FinishReason) *chat.ResponseDelta {
 
 func TestMiddlewareBindsOneValidatedPartition(t *testing.T) {
 	store := new(inmemory.Store)
-	for _, id := range []history.ConversationID{"", " padded"} {
-		if _, err := history.NewMiddleware(history.MiddlewareConfig{Reader: store, Writer: store, ConversationID: id}); !errors.Is(err, history.ErrInvalidConversationID) {
+	for _, id := range []session.ConversationID{"", " padded"} {
+		if _, err := session.NewMiddleware(session.MiddlewareConfig{Reader: store, Writer: store, ConversationID: id}); !errors.Is(err, session.ErrInvalidConversationID) {
 			t.Fatalf("invalid partition %q: %v", id, err)
 		}
 	}
-	config := history.MiddlewareConfig{Reader: store, Writer: store, ConversationID: "first"}
-	first, err := history.NewMiddleware(config)
+	config := session.MiddlewareConfig{Reader: store, Writer: store, ConversationID: "first"}
+	first, err := session.NewMiddleware(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	config.ConversationID = "second"
-	second, err := history.NewMiddleware(config)
+	second, err := session.NewMiddleware(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +544,7 @@ func TestMiddlewareBindsOneValidatedPartition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []history.ConversationID{"first", "second"} {
+	for _, id := range []session.ConversationID{"first", "second"} {
 		messages, err := store.Read(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)

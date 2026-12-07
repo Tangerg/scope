@@ -3,8 +3,8 @@ package storetest_test
 import (
 	"testing"
 
-	"github.com/Tangerg/scope/core/history/inmemory"
-	"github.com/Tangerg/scope/core/history/storetest"
+	"github.com/Tangerg/scope/session/inmemory"
+	"github.com/Tangerg/scope/session/storetest"
 )
 
 func TestRun(t *testing.T) {

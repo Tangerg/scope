@@ -1,4 +1,4 @@
-package history
+package session
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	ErrInvalidWindow  = errors.New("history: invalid message window")
-	ErrWindowTooSmall = errors.New("history: message window too small")
+	ErrInvalidWindow  = errors.New("session: invalid message window")
+	ErrWindowTooSmall = errors.New("session: message window too small")
 )
 
 var _ Reader = WindowReader{}
@@ -50,6 +50,9 @@ func (w WindowReader) Read(ctx context.Context, conversationID ConversationID) (
 	cut := len(messages) - w.limit
 	for i := cut; i < len(messages); i++ {
 		if messages[i].Role == chat.RoleUser {
+			if err := chat.ValidateContextReplacement(messages, messages[i:], true); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrInvalidWindow, err)
+			}
 			// Release the discarded prefix of the reader's detached snapshot.
 			return slices.Clone(messages[i:]), nil
 		}

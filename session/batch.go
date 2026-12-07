@@ -1,4 +1,4 @@
-package history
+package session
 
 import (
 	"bytes"
@@ -14,14 +14,14 @@ import (
 )
 
 var (
-	ErrInvalidAppendID    = errors.New("history: invalid append ID")
-	ErrInvalidBatch       = errors.New("history: invalid append batch")
-	ErrInvalidReceipt     = errors.New("history: invalid append receipt")
-	ErrAppendConflict     = errors.New("history: append ID already names different messages")
-	ErrConversationClosed = errors.New("history: conversation is permanently closed")
+	ErrInvalidAppendID    = errors.New("session: invalid append ID")
+	ErrInvalidBatch       = errors.New("session: invalid append batch")
+	ErrInvalidReceipt     = errors.New("session: invalid append receipt")
+	ErrAppendConflict     = errors.New("session: append ID already names different messages")
+	ErrConversationClosed = errors.New("session: conversation is permanently closed")
 	// ErrSystemMessage rejects a system message as history: the request owns
 	// its current system prefix, so a stored one could only compete with it.
-	ErrSystemMessage = errors.New("history: system messages belong to the request, not history")
+	ErrSystemMessage = errors.New("session: system messages belong to the request, not history")
 )
 
 // AppendID names one immutable append within a conversation. A retry must use

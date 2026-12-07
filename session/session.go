@@ -1,4 +1,4 @@
-package history
+package session
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	ErrNilReader = errors.New("history: nil reader")
-	ErrNilWriter = errors.New("history: nil writer")
+	ErrNilReader = errors.New("session: nil reader")
+	ErrNilWriter = errors.New("session: nil writer")
 )
 
 type Reader interface {

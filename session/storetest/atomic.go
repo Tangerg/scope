@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
+	"github.com/Tangerg/scope/session"
 )
 
 const cleanupTimeout = 30 * time.Second
@@ -19,7 +19,7 @@ const cleanupTimeout = 30 * time.Second
 // RunAtomic exercises a configured store's append identity and closure boundary.
 // Unlike Run, it performs real I/O. Every check uses a fresh conversation and
 // closes it afterward; the closure and receipt evidence must remain durable.
-func RunAtomic(t *testing.T, store history.Store) {
+func RunAtomic(t *testing.T, store session.Store) {
 	t.Helper()
 	t.Run("ConcurrentRetriesAppendExactlyOnce", func(t *testing.T) { checkConcurrentRetries(t, store) })
 	t.Run("ConflictingIdentityAndDistinctIntent", func(t *testing.T) { checkAppendIdentity(t, store) })
@@ -28,7 +28,7 @@ func RunAtomic(t *testing.T, store history.Store) {
 	t.Run("ClearClosesAnAbsentIdentity", func(t *testing.T) { checkClearAbsent(t, store) })
 }
 
-func checkConcurrentRetries(t *testing.T, store history.Store) {
+func checkConcurrentRetries(t *testing.T, store session.Store) {
 	conversation := atomicConversation(t, store)
 	batch := atomicBatch(t, conversation, "append", "first", "second")
 	retries := make([]func() error, 16)
@@ -43,12 +43,12 @@ func checkConcurrentRetries(t *testing.T, store history.Store) {
 	atomicRead(t, store, conversation, batch.Messages())
 }
 
-func checkAppendIdentity(t *testing.T, store history.Store) {
+func checkAppendIdentity(t *testing.T, store session.Store) {
 	conversation := atomicConversation(t, store)
 	batch := atomicBatch(t, conversation, "append", "original")
 	atomicAppend(t, store, batch)
 	changed := atomicBatch(t, conversation, "append", "changed")
-	if receipt, err := store.Append(t.Context(), changed); !errors.Is(err, history.ErrAppendConflict) || receipt != (history.Receipt{}) {
+	if receipt, err := store.Append(t.Context(), changed); !errors.Is(err, session.ErrAppendConflict) || receipt != (session.Receipt{}) {
 		t.Fatalf("conflicting identity = %+v, %v", receipt, err)
 	}
 	distinct := atomicBatch(t, conversation, "another", "original")
@@ -56,7 +56,7 @@ func checkAppendIdentity(t *testing.T, store history.Store) {
 	atomicRead(t, store, conversation, append(batch.Messages(), distinct.Messages()...))
 }
 
-func checkBatchAtomicity(t *testing.T, store history.Store) {
+func checkBatchAtomicity(t *testing.T, store session.Store) {
 	conversation := atomicConversation(t, store)
 	first := atomicBatch(t, conversation, "first", "first.1", "first.2", "first.3")
 	second := atomicBatch(t, conversation, "second", "second.1", "second.2", "second.3")
@@ -79,7 +79,7 @@ func checkBatchAtomicity(t *testing.T, store history.Store) {
 	}
 }
 
-func checkClearFence(t *testing.T, store history.Store) {
+func checkClearFence(t *testing.T, store session.Store) {
 	conversation := atomicConversation(t, store)
 	accepted := atomicBatch(t, conversation, "accepted", "original")
 	atomicAppend(t, store, accepted)
@@ -88,7 +88,7 @@ func checkClearFence(t *testing.T, store history.Store) {
 		func() error { return appendWithReceipt(t.Context(), store, pending) },
 		func() error { return store.Clear(t.Context(), conversation) },
 	)
-	if err := errs[0]; err != nil && !errors.Is(err, history.ErrConversationClosed) {
+	if err := errs[0]; err != nil && !errors.Is(err, session.ErrConversationClosed) {
 		t.Errorf("concurrent append: %v", err)
 	}
 	if err := errs[1]; err != nil {
@@ -98,7 +98,7 @@ func checkClearFence(t *testing.T, store history.Store) {
 	atomicClosed(t, store, pending)
 	atomicClosed(t, store, atomicBatch(t, conversation, "fresh", "new"))
 	atomicRead(t, store, conversation, []chat.Message{})
-	if lister, ok := store.(history.Lister); ok {
+	if lister, ok := store.(session.Lister); ok {
 		ids, err := lister.Conversations(t.Context())
 		if err != nil || slices.Contains(ids, conversation) {
 			t.Fatalf("closed conversation remains listed: %v, %v", ids, err)
@@ -106,7 +106,7 @@ func checkClearFence(t *testing.T, store history.Store) {
 	}
 }
 
-func checkClearAbsent(t *testing.T, store history.Store) {
+func checkClearAbsent(t *testing.T, store session.Store) {
 	conversation := atomicConversation(t, store)
 	if err := store.Clear(t.Context(), conversation); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func concurrently(operations ...func() error) []error {
 	return errs
 }
 
-func appendWithReceipt(ctx context.Context, store history.Writer, batch history.Batch) error {
+func appendWithReceipt(ctx context.Context, store session.Writer, batch session.Batch) error {
 	receipt, err := store.Append(ctx, batch)
 	if err != nil {
 		return err
@@ -140,9 +140,9 @@ func appendWithReceipt(ctx context.Context, store history.Writer, batch history.
 	return receipt.ValidateFor(batch)
 }
 
-func atomicConversation(t *testing.T, store history.Clearer) history.ConversationID {
+func atomicConversation(t *testing.T, store session.Clearer) session.ConversationID {
 	t.Helper()
-	id := history.ConversationID("conformance-" + rand.Text())
+	id := session.ConversationID("conformance-" + rand.Text())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), cleanupTimeout)
 		defer cancel()
@@ -153,35 +153,35 @@ func atomicConversation(t *testing.T, store history.Clearer) history.Conversatio
 	return id
 }
 
-func atomicBatch(t *testing.T, conversation history.ConversationID, id history.AppendID, texts ...string) history.Batch {
+func atomicBatch(t *testing.T, conversation session.ConversationID, id session.AppendID, texts ...string) session.Batch {
 	t.Helper()
 	messages := make([]chat.Message, len(texts))
 	for index, text := range texts {
 		messages[index] = chat.NewUserMessage(chat.NewTextPart(text))
 	}
-	batch, err := history.NewBatch(conversation, id, messages...)
+	batch, err := session.NewBatch(conversation, id, messages...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return batch
 }
 
-func atomicAppend(t *testing.T, store history.Writer, batch history.Batch) {
+func atomicAppend(t *testing.T, store session.Writer, batch session.Batch) {
 	t.Helper()
 	if err := appendWithReceipt(t.Context(), store, batch); err != nil {
 		t.Fatalf("append %s: %v", batch.ID(), err)
 	}
 }
 
-func atomicClosed(t *testing.T, store history.Writer, batch history.Batch) {
+func atomicClosed(t *testing.T, store session.Writer, batch session.Batch) {
 	t.Helper()
 	receipt, err := store.Append(t.Context(), batch)
-	if !errors.Is(err, history.ErrConversationClosed) || receipt != (history.Receipt{}) {
+	if !errors.Is(err, session.ErrConversationClosed) || receipt != (session.Receipt{}) {
 		t.Fatalf("append after closure: receipt=%+v, error=%v", receipt, err)
 	}
 }
 
-func atomicRead(t *testing.T, store history.Reader, conversation history.ConversationID, want []chat.Message) {
+func atomicRead(t *testing.T, store session.Reader, conversation session.ConversationID, want []chat.Message) {
 	t.Helper()
 	got, err := store.Read(t.Context(), conversation)
 	if err != nil || !reflect.DeepEqual(got, want) {

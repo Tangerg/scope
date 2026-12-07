@@ -1,4 +1,4 @@
-package history_test
+package session_test
 
 import (
 	"context"
@@ -6,20 +6,20 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 func TestNewWindowReaderValidatesConstruction(t *testing.T) {
-	if _, err := history.NewWindowReader(nil, 1); !errors.Is(err, history.ErrNilReader) {
+	if _, err := session.NewWindowReader(nil, 1); !errors.Is(err, session.ErrNilReader) {
 		t.Fatalf("nil reader error = %v", err)
 	}
 	var typedNil *inmemory.Store
-	if _, err := history.NewWindowReader(typedNil, 1); !errors.Is(err, history.ErrNilReader) {
+	if _, err := session.NewWindowReader(typedNil, 1); !errors.Is(err, session.ErrNilReader) {
 		t.Fatalf("typed-nil reader error = %v", err)
 	}
-	if _, err := history.NewWindowReader(new(inmemory.Store), 0); !errors.Is(err, history.ErrInvalidWindow) {
+	if _, err := session.NewWindowReader(new(inmemory.Store), 0); !errors.Is(err, session.ErrInvalidWindow) {
 		t.Fatalf("invalid limit error = %v", err)
 	}
 }
@@ -33,7 +33,7 @@ func TestWindowReaderKeepsRecentTurns(t *testing.T) {
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)
 	}
-	window, err := history.NewWindowReader(base, 2)
+	window, err := session.NewWindowReader(base, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestWindowReaderKeepsCompleteToolTurn(t *testing.T) {
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)
 	}
-	window, err := history.NewWindowReader(base, 4)
+	window, err := session.NewWindowReader(base, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +94,11 @@ func TestWindowReaderRejectsSplitNewestTurn(t *testing.T) {
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)
 	}
-	window, err := history.NewWindowReader(base, 2)
+	window, err := session.NewWindowReader(base, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := window.Read(t.Context(), "c"); !errors.Is(err, history.ErrWindowTooSmall) {
+	if _, err := window.Read(t.Context(), "c"); !errors.Is(err, session.ErrWindowTooSmall) {
 		t.Fatalf("Read error = %v, want ErrWindowTooSmall", err)
 	}
 }
@@ -107,14 +107,14 @@ func TestWindowReaderKeepsLeadingHistoryAsOneTurn(t *testing.T) {
 	store := new(inmemory.Store)
 	assistant := chat.NewAssistantMessage(chat.NewTextPart("answer"))
 	user := chat.NewUserMessage(chat.NewTextPart("question"))
-	window, err := history.NewWindowReader(store, 2)
+	window, err := session.NewWindowReader(store, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = appendMessages(t, store, "c", assistant, assistant, assistant); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = window.Read(t.Context(), "c"); !errors.Is(err, history.ErrWindowTooSmall) {
+	if _, err = window.Read(t.Context(), "c"); !errors.Is(err, session.ErrWindowTooSmall) {
 		t.Fatalf("three leading assistant messages in a two-message window: %v", err)
 	}
 	if _, err = appendMessages(t, store, "c", user); err != nil {
@@ -136,7 +136,7 @@ func TestWindowReaderPreservesStandaloneNewestUserTurn(t *testing.T) {
 	if _, err := appendMessages(t, base, "c", messages...); err != nil {
 		t.Fatal(err)
 	}
-	window, err := history.NewWindowReader(base, 1)
+	window, err := session.NewWindowReader(base, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,17 +151,17 @@ func TestWindowReaderPreservesStandaloneNewestUserTurn(t *testing.T) {
 
 func TestWindowReaderExposesOnlyReadAuthority(t *testing.T) {
 	base := new(inmemory.Store)
-	window, err := history.NewWindowReader(base, 2)
+	window, err := session.NewWindowReader(base, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, writes := any(window).(history.Writer); writes {
+	if _, writes := any(window).(session.Writer); writes {
 		t.Fatal("read projection acquired write authority")
 	}
-	if _, clears := any(window).(history.Clearer); clears {
+	if _, clears := any(window).(session.Clearer); clears {
 		t.Fatal("read projection acquired clear authority")
 	}
-	middleware, err := history.NewMiddleware(history.MiddlewareConfig{Reader: window, Writer: base, ConversationID: "window"})
+	middleware, err := session.NewMiddleware(session.MiddlewareConfig{Reader: window, Writer: base, ConversationID: "window"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestWindowReaderExposesOnlyReadAuthority(t *testing.T) {
 
 func TestWindowReaderLargeLimitUsesOnlyActualHistory(t *testing.T) {
 	base := new(inmemory.Store)
-	window, err := history.NewWindowReader(base, int(^uint(0)>>1))
+	window, err := session.NewWindowReader(base, int(^uint(0)>>1))
 	if err != nil {
 		t.Fatal(err)
 	}

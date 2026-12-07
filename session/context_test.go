@@ -1,0 +1,227 @@
+package session_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
+	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
+)
+
+func TestChatSummarizerRecordsUsageWithoutReadingBeyondItsLimit(t *testing.T) {
+	temporary := errors.New("lost model transport")
+	var calls int
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		calls++
+		if len(request.Messages) != 2 || !strings.Contains(request.Messages[1].Text(), "metric units") {
+			t.Errorf("summarizer lost the original message: %v", request.Messages)
+		}
+		switch calls {
+		case 1:
+			return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metric units."))), FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 11}}}, nil
+		case 2:
+			return nil, temporary
+		case 3:
+			return nil, nil
+		default:
+			return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metr"))), FinishReason: chat.FinishReasonLength}}, nil
+		}
+	})
+	var receipts []metering.Receipt
+	ctx := metering.WithRecorder(t.Context(), func(receipt metering.Receipt) error { receipts = append(receipts, receipt); return nil })
+	config := session.ChatSummarizerConfig{Model: model, MaxSourceBytes: 250}
+	summarizer, err := session.NewChatSummarizer(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := []chat.Message{chat.NewUserMessage(chat.NewTextPart("Please use metric units."))}
+	got, err := summarizer.Summarize(ctx, input)
+	if err != nil || got != "Use metric units." || len(receipts) != 1 || receipts[0].Tokens.InputTokens != 11 {
+		t.Fatalf("summary = %q %v, receipts=%+v", got, err, receipts)
+	}
+	for _, expected := range []error{temporary, chat.ErrInvalidResponse, session.ErrUnsafeCompaction} {
+		if _, summarizeErr := summarizer.Summarize(ctx, input); !errors.Is(summarizeErr, expected) {
+			t.Fatalf("want %v, got %v", expected, summarizeErr)
+		}
+	}
+	config.MaxSourceBytes = 1
+	summarizer, err = session.NewChatSummarizer(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, limitErr := summarizer.Summarize(ctx, input); !errors.Is(limitErr, chat.ErrContextLimit) || calls != 4 {
+		t.Fatalf("limited source caused model I/O: calls=%d err=%v", calls, limitErr)
+	}
+	if _, configErr := session.NewChatSummarizer(session.ChatSummarizerConfig{}); configErr == nil {
+		t.Fatal("accepted missing summarizer")
+	}
+	config.Options.Model = " invalid"
+	if _, configErr := session.NewChatSummarizer(config); configErr == nil {
+		t.Fatal("accepted invalid model options")
+	}
+}
+
+func TestRecallToolUsesHostConversationAndClosesWithIt(t *testing.T) {
+	store := new(inmemory.Store)
+	batch, err := session.NewBatch("selected", "first", chat.NewUserMessage(chat.NewTextPart("Keep metric measurements")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, appendErr := store.Append(t.Context(), batch); appendErr != nil {
+		t.Fatal(appendErr)
+	}
+	recall, err := session.NewRecall(session.RecallConfig{Reader: store, Conversation: "selected", MaxScanMessages: 4, MaxMatches: 1, MaxExcerptBytes: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := recall.Tool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := tool.Bind(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: "recall_session", Arguments: `{"text":"metric"}`}, tool.Admission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := binding.Call(t.Context(), invocation)
+	if err != nil || !strings.Contains(string(result.Output.Details), `"conversation":"selected"`) {
+		t.Fatalf("recall result = %+v, %v", result, err)
+	}
+	if _, invalidQuery := recall.Search(t.Context(), session.RecallQuery{Text: "  "}); invalidQuery == nil {
+		t.Fatal("empty query was accepted")
+	}
+	if checkErr := store.Clear(t.Context(), "selected"); checkErr != nil {
+		t.Fatal(checkErr)
+	}
+	if _, queryErr := recall.Search(t.Context(), session.RecallQuery{Text: "metric"}); !errors.Is(queryErr, session.ErrConversationClosed) {
+		t.Fatal(queryErr)
+	}
+	active, err := session.NewActiveReader(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if messages, err := active.Read(t.Context(), "selected"); len(messages) != 0 || err != nil {
+		t.Fatalf("closed active context = %v, %v", messages, err)
+	}
+}
+
+func TestCompletionValidationPreservesFullToolExchanges(t *testing.T) {
+	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "id", Name: "lookup"}))
+	result := chat.NewToolMessage(chat.ToolResult{ID: "id", Name: "lookup", Output: tool.NewTextOutput("Found")})
+	final := chat.NewAssistantMessage(chat.NewTextPart("Finished"))
+	base := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run"}
+	base.Messages = []chat.Message{call, result, final}
+	if err := base.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, messages := range [][]chat.Message{{call}, {result}, {call, final}, {call, chat.NewToolMessage(chat.ToolResult{ID: "wrong", Name: "lookup"})}} {
+		base.Messages = messages
+		if err := base.Validate(); err == nil {
+			t.Fatalf("invalid exchanges admitted: %+v", messages)
+		}
+	}
+}
+
+type rangeProbe func(context.Context, session.ConversationID, session.Range) (session.Page, error)
+
+func (r rangeProbe) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (session.Page, error) {
+	return r(ctx, id, query)
+}
+
+func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
+	one := chat.NewUserMessage(chat.NewTextPart("No match in this message"))
+	two := chat.NewUserMessage(chat.NewTextPart("Original"))
+	newer := chat.NewUserMessage(chat.NewTextPart("Query in newer message"))
+	for _, trial := range []struct {
+		page session.Page
+		want error
+	}{
+		{session.Page{Messages: []chat.Message{one}, Next: 1, Head: 1}, nil},
+		{session.Page{Messages: []chat.Message{two}, Next: 3, Head: 1}, session.ErrInvalidRange},
+	} {
+		recall, err := session.NewRecall(session.RecallConfig{Conversation: "scope", MaxScanMessages: 4, MaxMatches: 2, MaxExcerptBytes: 20,
+			Reader: rangeProbe(func(_ context.Context, id session.ConversationID, query session.Range) (session.Page, error) {
+				if id != "scope" || query.After != 0 {
+					t.Fatalf("recall changed the slice or scope: %q, %v", id, query)
+				}
+				return trial.page, nil
+			}),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, searchErr := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); !errors.Is(searchErr, trial.want) || len(result.Matches) != 0 {
+			t.Fatalf("recall page = %+v, %v", result, searchErr)
+		}
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, cancelErr := recall.Search(canceled, session.RecallQuery{Text: "query"}); !errors.Is(cancelErr, context.Canceled) {
+			t.Fatal(cancelErr)
+		}
+	}
+	config := session.RecallConfig{Conversation: "scope", MaxScanMessages: 3, MaxMatches: 2, MaxExcerptBytes: 20}
+	if _, err := session.NewRecall(config); err == nil {
+		t.Fatal("missing reader accepted")
+	}
+	config.Reader = rangeProbe(func(_ context.Context, _ session.ConversationID, query session.Range) (session.Page, error) {
+		if query.After == 0 {
+			return session.Page{Messages: []chat.Message{one}, Next: 1, Head: 2}, nil
+		}
+		return session.Page{Messages: []chat.Message{two, newer}, Next: 3, Head: 3}, nil
+	})
+	recall, err := session.NewRecall(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, err := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); err != nil || page.Next != 2 || page.Head != 2 || len(page.Matches) != 0 {
+		t.Fatalf("moving raw head leaked into recall page: %+v, %v", page, err)
+	}
+}
+
+func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.T) {
+	store := new(inmemory.Store)
+	if _, err := session.NewActiveReader(nil); !errors.Is(err, session.ErrNilReader) {
+		t.Fatal(err)
+	}
+	var zero session.ActiveReader
+	if _, err := zero.Read(t.Context(), "c"); !errors.Is(err, session.ErrNilReader) {
+		t.Fatal(err)
+	}
+	batch, err := session.NewBatch("c", "raw", chat.NewUserMessage(chat.NewTextPart("Early constraint")),
+		chat.NewAssistantMessage(chat.NewTextPart("Saved")), chat.NewUserMessage(chat.NewTextPart("Latest")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, appendErr := store.Append(t.Context(), batch); appendErr != nil {
+		t.Fatal(appendErr)
+	}
+	for _, trial := range []session.Compaction{
+		{Expected: session.ViewRevision{Head: 3}, Covered: 2, Summary: "  "},
+		{Expected: session.ViewRevision{Head: 3}, Covered: 0, Summary: "Valid summary"},
+		{Expected: session.ViewRevision{Head: 3}, Covered: 1, Summary: "Valid summary"},
+	} {
+		if compactErr := store.Compact(t.Context(), "c", trial); !errors.Is(compactErr, session.ErrUnsafeCompaction) {
+			t.Fatal(compactErr)
+		}
+	}
+	sporadic := errors.New("summary provider error")
+	compactor, err := session.NewCompactor(session.CompactorConfig{Store: store, KeepTurns: 1, Summarizer: session.SummarizerFunc(func(context.Context, []chat.Message) (string, error) { return "unused answer", sporadic })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compacted, compactErr := compactor.Compact(t.Context(), "c"); compacted || !errors.Is(compactErr, sporadic) {
+		t.Fatalf("failed summary amended context: %t, %v", compacted, compactErr)
+	}
+	active, err := store.View(t.Context(), "c")
+	if err != nil || active.Revision.Head != 3 || active.Revision.Covered != 0 || active.Summary != "" {
+		t.Fatalf("committed view changed: %+v, %v", active, err)
+	}
+}

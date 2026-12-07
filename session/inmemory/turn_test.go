@@ -1,0 +1,131 @@
+package inmemory_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
+)
+
+func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
+	store := new(inmemory.Store)
+	ctx := t.Context()
+	request := session.TurnRequest{Conversation: "c", ID: "stable", RunRef: "run", Binding: "program",
+		System: []chat.Message{chat.NewSystemMessage("Use the approved policy.")}, User: chat.NewUserMessage(chat.NewTextPart("Question"))}
+	completion := session.TurnCompletion{Conversation: "c", ID: "stable", RunRef: "run", Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("Answer"))}}
+	if completionErr := store.CompleteTurn(ctx, completion); !errors.Is(completionErr, session.ErrTurnNotFound) {
+		t.Fatalf("unadmitted completion = %v", completionErr)
+	}
+	first, err := store.BeginTurn(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Input().Messages[0] = chat.NewSystemMessage("Changed")
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			repeated, repeatErr := store.BeginTurn(ctx, request)
+			if repeatErr != nil || repeated.RunRef != "run" || repeated.Input().Messages[0].Text() != "Use the approved policy." {
+				t.Errorf("repeated acceptance = %+v, %v", repeated, repeatErr)
+			}
+		})
+	}
+	readers.Wait()
+	changed := request
+	changed.User = chat.NewUserMessage(chat.NewTextPart("Different"))
+	if _, conflict := store.BeginTurn(ctx, changed); !errors.Is(conflict, session.ErrTurnConflict) {
+		t.Fatalf("changed intent = %v", conflict)
+	}
+	changed.ID = "new"
+	if _, busy := store.BeginTurn(ctx, changed); !errors.Is(busy, session.ErrTurnInProgress) {
+		t.Fatalf("parallel admission = %v", busy)
+	}
+	batch, err := session.NewBatch("c", "direct", changed.User)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, busy := store.Append(ctx, batch); !errors.Is(busy, session.ErrTurnInProgress) {
+		t.Fatalf("concurrent append = %v", busy)
+	}
+	wrong := completion
+	wrong.RunRef = "another-run"
+	if conflict := store.CompleteTurn(ctx, wrong); !errors.Is(conflict, session.ErrTurnConflict) {
+		t.Fatalf("foreign completion = %v", conflict)
+	}
+	for range 2 {
+		if completeErr := store.CompleteTurn(ctx, completion); completeErr != nil {
+			t.Fatal(completeErr)
+		}
+	}
+	wrong = completion
+	wrong.Messages = nil
+	if conflict := store.CompleteTurn(ctx, wrong); !errors.Is(conflict, session.ErrTurnConflict) {
+		t.Fatalf("changed completion = %v", conflict)
+	}
+	got, err := store.LoadTurn(ctx, "c", "stable")
+	if err != nil || got.CompletionDigest == "" || got.User.Text() != "Question" || got.Matches(request) != nil {
+		t.Fatalf("loaded turn = %+v, %v", got, err)
+	}
+}
+
+func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
+	ctx := t.Context()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	store := new(inmemory.Store)
+	request := session.TurnRequest{Conversation: "c", ID: "one", RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("Ask"))}
+	completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run"}
+	compaction := session.Compaction{}
+	query := session.Range{Limit: 1}
+	for _, f := range []func() error{
+		func() error { _, err := store.BeginTurn(canceled, request); return err },
+		func() error { _, err := store.LoadTurn(canceled, "c", "one"); return err },
+		func() error { return store.CompleteTurn(canceled, completion) },
+		func() error { _, err := store.ReadRange(canceled, "c", query); return err },
+		func() error { _, err := store.View(canceled, "c"); return err },
+		func() error { return store.Compact(canceled, "c", compaction) },
+	} {
+		if err := f(); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []func() error{
+		func() error { _, err := store.BeginTurn(ctx, session.TurnRequest{}); return err },
+		func() error { _, err := store.LoadTurn(ctx, "", "one"); return err },
+		func() error { return store.CompleteTurn(ctx, session.TurnCompletion{}) },
+		func() error { _, err := store.ReadRange(ctx, "", query); return err },
+		func() error { _, err := store.View(ctx, " "); return err },
+		func() error { return store.Compact(ctx, " ", compaction) },
+	} {
+		if err := f(); !errors.Is(err, session.ErrInvalidConversationID) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.ReadRange(ctx, "c", session.Range{}); !errors.Is(err, session.ErrInvalidRange) {
+		t.Fatal(err)
+	}
+	if _, err := store.ReadRange(ctx, "c", session.Range{After: 1, Limit: 1}); !errors.Is(err, session.ErrInvalidRange) {
+		t.Fatal(err)
+	}
+	if _, err := store.LoadTurn(ctx, "c", "one"); !errors.Is(err, session.ErrTurnNotFound) {
+		t.Fatal(err)
+	}
+	if err := store.Clear(ctx, "c"); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []func() error{
+		func() error { _, err := store.BeginTurn(ctx, request); return err },
+		func() error { _, err := store.LoadTurn(ctx, "c", "one"); return err },
+		func() error { return store.CompleteTurn(ctx, completion) },
+		func() error { _, err := store.View(ctx, "c"); return err },
+		func() error { return store.Compact(ctx, "c", compaction) },
+	} {
+		if err := f(); !errors.Is(err, session.ErrConversationClosed) {
+			t.Fatal(err)
+		}
+	}
+}

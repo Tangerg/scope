@@ -1,4 +1,4 @@
-package history
+package session
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 }
 
 // Call is a [chat.CallMiddleware]. The response result is the canonical
-// assistant message persisted to history. Bound calls reject invalid complete
+// assistant message persisted to session. Bound calls reject invalid complete
 // responses before applying the history retention policy.
 func (m Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
@@ -59,7 +59,7 @@ func (m Middleware) Call(next chat.Model) chat.Model {
 			return response, err
 		}
 		if err := response.Validate(); err != nil {
-			return response, fmt.Errorf("history: middleware: model response: %w", err)
+			return response, fmt.Errorf("session: middleware: model response: %w", err)
 		}
 		if err := m.persist(ctx, fresh, response.Output.Message); err != nil {
 			return response, err
@@ -103,7 +103,7 @@ func (m Middleware) streamTurn(
 	}
 	response, err := stream.accumulator.Response()
 	if err != nil {
-		yield(nil, fmt.Errorf("history: middleware: complete stream: %w", err))
+		yield(nil, fmt.Errorf("session: middleware: complete stream: %w", err))
 		return
 	}
 	if err := m.persist(ctx, fresh, response.Output.Message); err != nil {
@@ -125,7 +125,7 @@ func (h *historyStream) consume(chunk *chat.ResponseDelta, streamErr error) bool
 		return h.stop(chunk, streamErr)
 	}
 	if err := h.accumulator.Add(chunk); err != nil {
-		return h.stop(nil, fmt.Errorf("history: middleware: accumulate stream: %w", err))
+		return h.stop(nil, fmt.Errorf("session: middleware: accumulate stream: %w", err))
 	}
 	if !h.yield(chunk, nil) {
 		h.natural = false
@@ -145,7 +145,7 @@ func (m Middleware) prepare(
 	request *chat.Request,
 ) (*chat.Request, historyMessages, error) {
 	if err := request.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("history: middleware: prepare request: %w", err)
+		return nil, nil, fmt.Errorf("session: middleware: prepare request: %w", err)
 	}
 	prepared := request.Clone()
 	systems, fresh, err := historyMessages(prepared.Messages).openTurn()
@@ -154,15 +154,15 @@ func (m Middleware) prepare(
 	}
 	stored, err := m.reader.Read(ctx, m.conversationID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("history: middleware: read history: %w", err)
+		return nil, nil, fmt.Errorf("session: middleware: read history: %w", err)
 	}
 	for index := range stored {
 		if err := stored[index].Validate(); err != nil {
-			return nil, nil, fmt.Errorf("history: middleware: stored message %d: %w", index, err)
+			return nil, nil, fmt.Errorf("session: middleware: stored message %d: %w", index, err)
 		}
 	}
 	if err := historyMessages(stored).rejectSystemMessages(); err != nil {
-		return nil, nil, fmt.Errorf("history: middleware: stored %w", err)
+		return nil, nil, fmt.Errorf("session: middleware: stored %w", err)
 	}
 
 	freshSnapshot := fresh.clone()

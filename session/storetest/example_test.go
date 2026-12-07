@@ -3,7 +3,7 @@ package storetest_test
 import (
 	"fmt"
 
-	"github.com/Tangerg/scope/core/history/storetest"
+	"github.com/Tangerg/scope/session/storetest"
 )
 
 func Example() {

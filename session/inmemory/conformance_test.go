@@ -3,7 +3,7 @@ package inmemory
 import (
 	"testing"
 
-	"github.com/Tangerg/scope/core/history/storetest"
+	"github.com/Tangerg/scope/session/storetest"
 )
 
 func TestStoreConformance(t *testing.T) {

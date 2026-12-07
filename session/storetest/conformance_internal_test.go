@@ -6,29 +6,29 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 type brokenReader struct{}
 
-func (brokenReader) Read(context.Context, history.ConversationID) ([]chat.Message, error) {
+func (brokenReader) Read(context.Context, session.ConversationID) ([]chat.Message, error) {
 	return nil, nil
 }
 
 type brokenWriter struct{}
 
-func (brokenWriter) Append(context.Context, history.Batch) (history.Receipt, error) {
-	return history.Receipt{}, errors.New("broken writer ignored its contract")
+func (brokenWriter) Append(context.Context, session.Batch) (session.Receipt, error) {
+	return session.Receipt{}, errors.New("broken writer ignored its contract")
 }
 
 type brokenClearer struct{}
 
-func (brokenClearer) Clear(context.Context, history.ConversationID) error { return nil }
+func (brokenClearer) Clear(context.Context, session.ConversationID) error { return nil }
 
 type brokenLister struct{}
 
-func (brokenLister) Conversations(context.Context) ([]history.ConversationID, error) {
+func (brokenLister) Conversations(context.Context) ([]session.ConversationID, error) {
 	return nil, nil
 }
 

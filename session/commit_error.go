@@ -1,4 +1,4 @@
-package history
+package session
 
 import "fmt"
 
@@ -12,7 +12,7 @@ type CommitError struct {
 }
 
 func (c *CommitError) Error() string {
-	return fmt.Sprintf("history: append %q to conversation %q after model completion: %v", c.batch.ID(), c.batch.ConversationID(), c.cause)
+	return fmt.Sprintf("session: append %q to conversation %q after model completion: %v", c.batch.ID(), c.batch.ConversationID(), c.cause)
 }
 
 func (c *CommitError) Unwrap() error    { return c.cause }

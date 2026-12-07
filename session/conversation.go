@@ -1,4 +1,4 @@
-package history
+package session
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-var ErrInvalidConversationID = errors.New("history: invalid conversation ID")
+var ErrInvalidConversationID = errors.New("session: invalid conversation ID")
 
 // ConversationID identifies one history partition. Its zero value is invalid.
 // Use [NewConversationID] when converting runtime input; string constants may

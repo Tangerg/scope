@@ -1,19 +1,19 @@
-package history_test
+package session_test
 
 import (
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/core/history"
+	"github.com/Tangerg/scope/session"
 )
 
 func TestConversationIDValidation(t *testing.T) {
 	for _, id := range []string{"", " padded", "padded ", "\tvalue", "value\x00", string([]byte{0xff})} {
-		if _, err := history.NewConversationID(id); !errors.Is(err, history.ErrInvalidConversationID) {
+		if _, err := session.NewConversationID(id); !errors.Is(err, session.ErrInvalidConversationID) {
 			t.Fatalf("NewConversationID(%q) = %v", id, err)
 		}
 	}
-	conversationID, err := history.NewConversationID("opaque/id:1")
+	conversationID, err := session.NewConversationID("opaque/id:1")
 	if err != nil {
 		t.Fatal(err)
 	}

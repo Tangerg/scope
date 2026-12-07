@@ -1,4 +1,4 @@
-package history_test
+package session_test
 
 import (
 	"context"
@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 type interruptedStore struct {
@@ -21,8 +21,8 @@ type interruptedStore struct {
 	cause       error
 }
 
-func (i *interruptedStore) Append(ctx context.Context, batch history.Batch) (history.Receipt, error) {
-	var receipt history.Receipt
+func (i *interruptedStore) Append(ctx context.Context, batch session.Batch) (session.Receipt, error) {
+	var receipt session.Receipt
 	if i.commit {
 		var err error
 		receipt, err = i.Store.Append(ctx, batch)
@@ -31,7 +31,7 @@ func (i *interruptedStore) Append(ctx context.Context, batch history.Batch) (his
 		}
 	}
 	if !i.acknowledge {
-		receipt = history.Receipt{}
+		receipt = session.Receipt{}
 	}
 	return receipt, i.cause
 }
@@ -84,7 +84,7 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 					}
 					err = failure
 				}
-				failure, ok := errors.AsType[*history.CommitError](err)
+				failure, ok := errors.AsType[*session.CommitError](err)
 				if !ok || !errors.Is(err, cause) || failure.Batch().ConversationID() != "conversation-1" || failure.Batch().ID() == "" {
 					t.Fatalf("missing retry identity: %v", err)
 				}
@@ -109,7 +109,7 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 				if encodeErr != nil {
 					t.Fatal(encodeErr)
 				}
-				var retry history.Batch
+				var retry session.Batch
 				if decodeErr := jsonv2.Unmarshal(encoded, &retry); decodeErr != nil {
 					t.Fatal(decodeErr)
 				}
@@ -130,8 +130,8 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 
 type contradictoryStore struct{ recordingStore }
 
-func (*contradictoryStore) Append(context.Context, history.Batch) (history.Receipt, error) {
-	return history.Receipt{}, nil
+func (*contradictoryStore) Append(context.Context, session.Batch) (session.Receipt, error) {
+	return session.Receipt{}, nil
 }
 
 func TestCommitRejectsUnacknowledgedSuccess(t *testing.T) {
@@ -139,22 +139,22 @@ func TestCommitRejectsUnacknowledgedSuccess(t *testing.T) {
 		return response(chat.NewAssistantMessage(chat.NewTextPart("answer"))), nil
 	}))
 	generated, err := model.Call(t.Context(), mustRequest(t, chat.NewUserMessage(chat.NewTextPart("question"))))
-	failure, ok := errors.AsType[*history.CommitError](err)
-	if generated.Text() != "answer" || !ok || !errors.Is(err, history.ErrInvalidReceipt) || failure.Receipt() != (history.Receipt{}) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+	failure, ok := errors.AsType[*session.CommitError](err)
+	if generated.Text() != "answer" || !ok || !errors.Is(err, session.ErrInvalidReceipt) || failure.Receipt() != (session.Receipt{}) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 		t.Fatalf("contradictory acknowledgment lost facts: %v", err)
 	}
 }
 
 type rewritingStore struct{ recordingStore }
 
-func (*rewritingStore) Append(_ context.Context, batch history.Batch) (history.Receipt, error) {
+func (*rewritingStore) Append(_ context.Context, batch session.Batch) (session.Receipt, error) {
 	messages := batch.Messages()
 	for index := range messages {
 		messages[index].Parts[0].Text = "rewritten"
 	}
 	encoded := batch.EncodedMessages()
 	encoded[0] = 'x'
-	return history.Receipt{}, errors.New("store disconnected")
+	return session.Receipt{}, errors.New("store disconnected")
 }
 
 func TestWriterCannotRewriteGenerationOrReconciliationEvidence(t *testing.T) {
@@ -162,7 +162,7 @@ func TestWriterCannotRewriteGenerationOrReconciliationEvidence(t *testing.T) {
 		return response(chat.NewAssistantMessage(chat.NewTextPart("model answer"))), nil
 	}))
 	generated, err := model.Call(t.Context(), mustRequest(t, chat.NewUserMessage(chat.NewTextPart("question"))))
-	failure, ok := errors.AsType[*history.CommitError](err)
+	failure, ok := errors.AsType[*session.CommitError](err)
 	if !ok || generated.Text() != "model answer" {
 		t.Fatalf("writer rewrote completed generation: %v", err)
 	}

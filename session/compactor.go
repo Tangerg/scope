@@ -1,0 +1,71 @@
+package session
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/samber/lo"
+
+	"github.com/Tangerg/scope/core/chat"
+)
+
+type Summarizer interface {
+	Summarize(context.Context, []chat.Message) (string, error)
+}
+
+type SummarizerFunc func(context.Context, []chat.Message) (string, error)
+
+func (s SummarizerFunc) Summarize(ctx context.Context, messages []chat.Message) (string, error) {
+	return s(ctx, messages)
+}
+
+type CompactorConfig struct {
+	Store      ContextStore
+	Summarizer Summarizer
+	KeepTurns  int
+}
+
+// Compactor obtains a summary outside the store transaction, then commits it
+// against the exact revision used to generate it.
+type Compactor struct{ config CompactorConfig }
+
+func NewCompactor(config CompactorConfig) (*Compactor, error) {
+	if lo.IsNil(config.Store) || lo.IsNil(config.Summarizer) || config.KeepTurns < 1 {
+		return nil, fmt.Errorf("session: compactor requires a store, a summarizer and at least one retained turn")
+	}
+	return &Compactor{config: config}, nil
+}
+
+func (c *Compactor) Compact(ctx context.Context, id ConversationID) (bool, error) {
+	view, err := c.config.Store.View(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	firstKept, turns := 0, 0
+	for index := len(view.Messages) - 1; index >= 0; index-- {
+		if view.Messages[index].Role == chat.RoleUser {
+			turns++
+			if turns == c.config.KeepTurns {
+				firstKept = index
+				break
+			}
+		}
+	}
+	if firstKept == 0 {
+		return false, nil
+	}
+	covered := view.Revision.Covered + Cursor(firstKept)
+	compaction := Compaction{Expected: view.Revision, Covered: covered}
+	if checkErr := validateCompactionPrefix(view, covered); checkErr != nil {
+		return false, checkErr
+	}
+	input := ContextView{Summary: view.Summary, Messages: view.Messages[:firstKept]}.Prompt()
+	compaction.Summary, err = c.config.Summarizer.Summarize(ctx, input)
+	if err != nil {
+		return false, err
+	}
+	if err := c.config.Store.Compact(ctx, id, compaction); err != nil {
+		return false, err
+	}
+	return true, nil
+}

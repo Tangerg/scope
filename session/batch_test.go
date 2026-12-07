@@ -1,4 +1,4 @@
-package history_test
+package session_test
 
 import (
 	"bytes"
@@ -10,26 +10,26 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/session"
 )
 
 func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {
 	message := chat.NewUserMessage(chat.NewTextPart("question"))
-	id, identifierErr := history.NewAppendID("append")
+	id, identifierErr := session.NewAppendID("append")
 	if identifierErr != nil || id.String() != "append" {
 		t.Fatal(id, identifierErr)
 	}
 	for _, id := range []string{"", " leading", "trailing ", "line\nbreak", string([]byte{0xff})} {
-		if _, err := history.NewAppendID(id); !errors.Is(err, history.ErrInvalidAppendID) {
+		if _, err := session.NewAppendID(id); !errors.Is(err, session.ErrInvalidAppendID) {
 			t.Errorf("NewAppendID(%q) = %v", id, err)
 		}
 	}
 	for _, test := range []struct {
 		name         string
-		conversation history.ConversationID
-		id           history.AppendID
+		conversation session.ConversationID
+		id           session.AppendID
 		messages     []chat.Message
 	}{
 		{"conversation", "", "append", []chat.Message{message}},
@@ -38,15 +38,15 @@ func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {
 		{"invalid message", "conversation", "append", []chat.Message{{}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := history.NewBatch(test.conversation, test.id, test.messages...); !errors.Is(err, history.ErrInvalidBatch) {
+			if _, err := session.NewBatch(test.conversation, test.id, test.messages...); !errors.Is(err, session.ErrInvalidBatch) {
 				t.Fatal(err)
 			}
 		})
 	}
-	if err := (history.Batch{}).Validate(); !errors.Is(err, history.ErrInvalidBatch) {
+	if err := (session.Batch{}).Validate(); !errors.Is(err, session.ErrInvalidBatch) {
 		t.Fatal(err)
 	}
-	if _, err := jsonv2.Marshal(history.Batch{}); !errors.Is(err, history.ErrInvalidBatch) {
+	if _, err := jsonv2.Marshal(session.Batch{}); !errors.Is(err, session.ErrInvalidBatch) {
 		t.Fatal(err)
 	}
 }
@@ -88,7 +88,7 @@ func TestBatchPreservesToolArgumentText(t *testing.T) {
 
 func TestDecodeMessagesAdmitsOnlyCompletePayloads(t *testing.T) {
 	batch := mustBatch(t, "conversation", "append", chat.NewUserMessage(chat.NewTextPart("question")))
-	messages, err := history.DecodeMessages(batch.EncodedMessages())
+	messages, err := session.DecodeMessages(batch.EncodedMessages())
 	if err != nil || !reflect.DeepEqual(messages, batch.Messages()) {
 		t.Fatalf("decoded messages = %#v, error = %v", messages, err)
 	}
@@ -98,25 +98,25 @@ func TestDecodeMessagesAdmitsOnlyCompletePayloads(t *testing.T) {
 		string(batch.EncodedMessages()) + ` []`,
 		string(batch.EncodedMessages()[:len(batch.EncodedMessages())-1]),
 	} {
-		if decoded, err := history.DecodeMessages([]byte(malformed)); !errors.Is(err, history.ErrInvalidBatch) || decoded != nil {
+		if decoded, err := session.DecodeMessages([]byte(malformed)); !errors.Is(err, session.ErrInvalidBatch) || decoded != nil {
 			t.Fatalf("DecodeMessages(%q) = %#v, %v", malformed, decoded, err)
 		}
 	}
 }
 
 func TestHistoryAdmitsNoSystemMessages(t *testing.T) {
-	_, err := history.NewBatch("conversation", "append", chat.NewSystemMessage("instruction"), chat.NewUserMessage(chat.NewTextPart("question")))
-	if !errors.Is(err, history.ErrInvalidBatch) || !errors.Is(err, history.ErrSystemMessage) {
+	_, err := session.NewBatch("conversation", "append", chat.NewSystemMessage("instruction"), chat.NewUserMessage(chat.NewTextPart("question")))
+	if !errors.Is(err, session.ErrInvalidBatch) || !errors.Is(err, session.ErrSystemMessage) {
 		t.Fatalf("NewBatch error = %v, want ErrInvalidBatch and ErrSystemMessage", err)
 	}
 	stored := `[{"role":"system","parts":[{"kind":"text","text":"instruction"}]}]`
-	if _, err := history.DecodeMessages([]byte(stored)); !errors.Is(err, history.ErrSystemMessage) {
+	if _, err := session.DecodeMessages([]byte(stored)); !errors.Is(err, session.ErrSystemMessage) {
 		t.Fatalf("DecodeMessages error = %v, want ErrSystemMessage", err)
 	}
 }
 
 func TestBatchSchemaDescribesItsTypedWire(t *testing.T) {
-	schema, err := jsonschema.For[history.Batch]()
+	schema, err := jsonschema.For[session.Batch]()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	if !bytes.Equal(payload.Messages, batch.EncodedMessages()) {
 		t.Fatalf("serialized append changed the canonical messages: %s", payload.Messages)
 	}
-	var recovered history.Batch
+	var recovered session.Batch
 	if err := jsonv2.Unmarshal(wire, &recovered); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 		`null`, `{}`, `{"conversation_id":"conversation","id":"append","messages":[]}`,
 		string(wire[:len(wire)-1]) + `,"digest":"caller-owned"}`,
 	} {
-		if err := jsonv2.Unmarshal([]byte(malformed), &recovered); !errors.Is(err, history.ErrInvalidBatch) {
+		if err := jsonv2.Unmarshal([]byte(malformed), &recovered); !errors.Is(err, session.ErrInvalidBatch) {
 			t.Fatalf("invalid wire accepted: %s: %v", malformed, err)
 		}
 		if recovered.Digest() != batch.Digest() {
@@ -197,31 +197,31 @@ func TestReceiptConfirmsOnlyItsExactBatch(t *testing.T) {
 	if err := receipt.ValidateFor(batch); err != nil {
 		t.Fatal(err)
 	}
-	for _, candidate := range []history.Receipt{
+	for _, candidate := range []session.Receipt{
 		{},
 		{ConversationID: "another", ID: receipt.ID, Digest: receipt.Digest},
 		{ConversationID: receipt.ConversationID, ID: "another", Digest: receipt.Digest},
 		{ConversationID: receipt.ConversationID, ID: receipt.ID, Digest: "another"},
 	} {
-		if err := candidate.ValidateFor(batch); !errors.Is(err, history.ErrInvalidReceipt) {
+		if err := candidate.ValidateFor(batch); !errors.Is(err, session.ErrInvalidReceipt) {
 			t.Fatalf("receipt %+v accepted: %v", candidate, err)
 		}
 	}
-	if err := receipt.ValidateFor(history.Batch{}); !errors.Is(err, history.ErrInvalidReceipt) {
+	if err := receipt.ValidateFor(session.Batch{}); !errors.Is(err, session.ErrInvalidReceipt) {
 		t.Fatal(err)
 	}
 }
 
-func mustBatch(t testing.TB, conversation history.ConversationID, id history.AppendID, messages ...chat.Message) history.Batch {
+func mustBatch(t testing.TB, conversation session.ConversationID, id session.AppendID, messages ...chat.Message) session.Batch {
 	t.Helper()
-	batch, err := history.NewBatch(conversation, id, messages...)
+	batch, err := session.NewBatch(conversation, id, messages...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return batch
 }
 
-func appendMessages(t testing.TB, writer history.Writer, conversation history.ConversationID, messages ...chat.Message) (history.Receipt, error) {
+func appendMessages(t testing.TB, writer session.Writer, conversation session.ConversationID, messages ...chat.Message) (session.Receipt, error) {
 	t.Helper()
-	return writer.Append(t.Context(), mustBatch(t, conversation, history.AppendID(rand.Text()), messages...))
+	return writer.Append(t.Context(), mustBatch(t, conversation, session.AppendID(rand.Text()), messages...))
 }

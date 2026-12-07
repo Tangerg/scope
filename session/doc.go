@@ -1,6 +1,6 @@
-// Package history defines provider-neutral conversation history contracts and
-// model middleware. Persistent backends live in independent historystores
-// modules; the reference implementation lives in core/history/inmemory.
+// Package session defines provider-neutral conversation context contracts and
+// model middleware. Persistent backends live in independent sessionstores
+// modules; the reference implementation lives in session/inmemory.
 //
 // Each Batch owns an immutable append identity and canonical message snapshot.
 // Writer atomically accepts the complete batch, including its deduplication
@@ -9,12 +9,12 @@
 // acknowledgment never authorizes a new append identity. Message retention in
 // an open conversation must not discard receipt evidence. Clear permanently
 // closes a ConversationID, so
-// delayed appends cannot resurrect deleted history. A new conversation needs a
+// delayed appends cannot resurrect a deleted conversation. A new conversation needs a
 // new identity.
 //
 // Middleware binds one ConversationID to explicit Reader and Writer
 // capabilities. Requests supply a current system prefix and one user-led open
-// turn. History never holds system messages: Batch and DecodeMessages reject
+// turn. Stored history excludes system messages: Batch and DecodeMessages reject
 // them with ErrSystemMessage, so a stored prompt cannot compete with the
 // request's. Tool follow-ups resubmit that turn's user message, assistant tool
 // calls, and tool results. The stored history supplies prior completed turns;
@@ -32,4 +32,13 @@
 // projection does not acquire write authority. The host owns conversation turn
 // ordering: concurrent-safe store methods do not isolate the entire
 // Read/model/Append sequence across calls or host instances.
-package history
+//
+// ContextStore owns the active summary boundary over original messages.
+// Compactor publishes a summary only against the revision it observed. Recall
+// reads original messages through RangeReader, including covered messages.
+//
+// TurnStore serializes managed admission and publishes immutable replay
+// messages associated with a run reference. The run log owns model and tool
+// execution, waiting, and recovery. Host applications own product session
+// identity, access, routing, and presentation.
+package session

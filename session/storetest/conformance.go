@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
+	"github.com/Tangerg/scope/session"
 )
 
 // Capabilities is the exact history interface set a store promises. False
@@ -59,18 +59,18 @@ func Run(t *testing.T, store any, want Capabilities) {
 }
 
 type capabilities struct {
-	reader  history.Reader
-	writer  history.Writer
-	clearer history.Clearer
-	lister  history.Lister
+	reader  session.Reader
+	writer  session.Writer
+	clearer session.Clearer
+	lister  session.Lister
 }
 
 func inspectCapabilities(store any) capabilities {
 	result := capabilities{}
-	result.reader, _ = store.(history.Reader)
-	result.writer, _ = store.(history.Writer)
-	result.clearer, _ = store.(history.Clearer)
-	result.lister, _ = store.(history.Lister)
+	result.reader, _ = store.(session.Reader)
+	result.writer, _ = store.(session.Writer)
+	result.clearer, _ = store.(session.Clearer)
+	result.lister, _ = store.(session.Lister)
 	return result
 }
 
@@ -86,76 +86,76 @@ func runCheck(t *testing.T, name, violation string) {
 	})
 }
 
-func runReaderTests(t *testing.T, reader history.Reader, ctx, canceledCtx context.Context) {
+func runReaderTests(t *testing.T, reader session.Reader, ctx, canceledCtx context.Context) {
 	t.Helper()
 	runCheck(t, "ReadRejectsCanceledContextBeforeIO", readerRejectsCanceled(reader, canceledCtx))
 	runCheck(t, "ReadRejectsInvalidConversationBeforeIO", readerRejectsInvalidConversation(reader, ctx))
 }
 
-func readerRejectsCanceled(reader history.Reader, canceledCtx context.Context) string {
+func readerRejectsCanceled(reader session.Reader, canceledCtx context.Context) string {
 	if _, err := reader.Read(canceledCtx, "conversation"); !errors.Is(err, context.Canceled) {
 		return fmt.Sprintf("Read(canceled context) error = %v, want %v", err, context.Canceled)
 	}
 	return ""
 }
 
-func readerRejectsInvalidConversation(reader history.Reader, ctx context.Context) string {
-	if _, err := reader.Read(ctx, ""); !errors.Is(err, history.ErrInvalidConversationID) {
-		return fmt.Sprintf("Read(empty conversation) error = %v, want %v", err, history.ErrInvalidConversationID)
+func readerRejectsInvalidConversation(reader session.Reader, ctx context.Context) string {
+	if _, err := reader.Read(ctx, ""); !errors.Is(err, session.ErrInvalidConversationID) {
+		return fmt.Sprintf("Read(empty conversation) error = %v, want %v", err, session.ErrInvalidConversationID)
 	}
 	return ""
 }
 
-func runWriterTests(t *testing.T, writer history.Writer, ctx, canceledCtx context.Context) {
+func runWriterTests(t *testing.T, writer session.Writer, ctx, canceledCtx context.Context) {
 	t.Helper()
 	runCheck(t, "AppendRejectsCanceledContextBeforeIO", writerRejectsCanceled(writer, canceledCtx))
 	runCheck(t, "AppendRejectsInvalidBatchBeforeIO", writerRejectsInvalidBatch(writer, ctx))
 }
 
-func writerRejectsCanceled(writer history.Writer, canceledCtx context.Context) string {
-	batch, err := history.NewBatch("conformance", "canceled", chat.NewUserMessage(chat.NewTextPart("message")))
+func writerRejectsCanceled(writer session.Writer, canceledCtx context.Context) string {
+	batch, err := session.NewBatch("conformance", "canceled", chat.NewUserMessage(chat.NewTextPart("message")))
 	if err != nil {
 		return err.Error()
 	}
-	if receipt, err := writer.Append(canceledCtx, batch); !errors.Is(err, context.Canceled) || receipt != (history.Receipt{}) {
+	if receipt, err := writer.Append(canceledCtx, batch); !errors.Is(err, context.Canceled) || receipt != (session.Receipt{}) {
 		return fmt.Sprintf("Append(canceled context) receipt = %v, error = %v, want %v", receipt, err, context.Canceled)
 	}
 	return ""
 }
 
-func writerRejectsInvalidBatch(writer history.Writer, ctx context.Context) string {
-	if receipt, err := writer.Append(ctx, history.Batch{}); !errors.Is(err, history.ErrInvalidBatch) || receipt != (history.Receipt{}) {
-		return fmt.Sprintf("Append(invalid batch) receipt = %v, error = %v, want %v", receipt, err, history.ErrInvalidBatch)
+func writerRejectsInvalidBatch(writer session.Writer, ctx context.Context) string {
+	if receipt, err := writer.Append(ctx, session.Batch{}); !errors.Is(err, session.ErrInvalidBatch) || receipt != (session.Receipt{}) {
+		return fmt.Sprintf("Append(invalid batch) receipt = %v, error = %v, want %v", receipt, err, session.ErrInvalidBatch)
 	}
 	return ""
 }
 
-func runClearerTests(t *testing.T, clearer history.Clearer, ctx, canceledCtx context.Context) {
+func runClearerTests(t *testing.T, clearer session.Clearer, ctx, canceledCtx context.Context) {
 	t.Helper()
 	runCheck(t, "ClearRejectsCanceledContextBeforeIO", clearerRejectsCanceled(clearer, canceledCtx))
 	runCheck(t, "ClearRejectsInvalidConversationBeforeIO", clearerRejectsInvalidConversation(clearer, ctx))
 }
 
-func clearerRejectsCanceled(clearer history.Clearer, canceledCtx context.Context) string {
+func clearerRejectsCanceled(clearer session.Clearer, canceledCtx context.Context) string {
 	if err := clearer.Clear(canceledCtx, "conversation"); !errors.Is(err, context.Canceled) {
 		return fmt.Sprintf("Clear(canceled context) error = %v, want %v", err, context.Canceled)
 	}
 	return ""
 }
 
-func clearerRejectsInvalidConversation(clearer history.Clearer, ctx context.Context) string {
-	if err := clearer.Clear(ctx, ""); !errors.Is(err, history.ErrInvalidConversationID) {
-		return fmt.Sprintf("Clear(empty conversation) error = %v, want %v", err, history.ErrInvalidConversationID)
+func clearerRejectsInvalidConversation(clearer session.Clearer, ctx context.Context) string {
+	if err := clearer.Clear(ctx, ""); !errors.Is(err, session.ErrInvalidConversationID) {
+		return fmt.Sprintf("Clear(empty conversation) error = %v, want %v", err, session.ErrInvalidConversationID)
 	}
 	return ""
 }
 
-func runListerTests(t *testing.T, lister history.Lister, canceledCtx context.Context) {
+func runListerTests(t *testing.T, lister session.Lister, canceledCtx context.Context) {
 	t.Helper()
 	runCheck(t, "ConversationsRejectsCanceledContextBeforeIO", listerRejectsCanceled(lister, canceledCtx))
 }
 
-func listerRejectsCanceled(lister history.Lister, canceledCtx context.Context) string {
+func listerRejectsCanceled(lister session.Lister, canceledCtx context.Context) string {
 	if _, err := lister.Conversations(canceledCtx); !errors.Is(err, context.Canceled) {
 		return fmt.Sprintf("Conversations(canceled context) error = %v, want %v", err, context.Canceled)
 	}

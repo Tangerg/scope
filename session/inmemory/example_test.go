@@ -5,22 +5,22 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/history"
-	"github.com/Tangerg/scope/core/history/inmemory"
+	"github.com/Tangerg/scope/session"
+	"github.com/Tangerg/scope/session/inmemory"
 )
 
 func Example() {
 	ctx := context.Background()
 	store := new(inmemory.Store)
 	message := chat.NewUserMessage(chat.NewTextPart("hello"))
-	batch, err := history.NewBatch("demo", "first-turn", message)
+	batch, err := session.NewBatch("demo", "first-turn", message)
 	if err != nil {
 		panic(err)
 	}
 	if _, err = store.Append(ctx, batch); err != nil {
 		panic(err)
 	}
-	messages, err := store.Read(ctx, history.ConversationID("demo"))
+	messages, err := store.Read(ctx, session.ConversationID("demo"))
 	if err != nil {
 		panic(err)
 	}
