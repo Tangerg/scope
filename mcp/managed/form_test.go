@@ -13,6 +13,9 @@ import (
 
 func TestFormPreservesAdmittedSchemaWithoutDiscardingConstraints(t *testing.T) {
 	for _, raw := range []string{
+		`{"type":"object","properties":{}}`,
+		`{"type":"object","properties":{"value":{"type":"integer","default":1e2,"minimum":-1,"maximum":9007199254740993}}}`,
+		`{"type":"object","properties":{"value":{"type":"number","default":0.123456789012345678901}}}`,
 		`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","title":"Decision","description":"Choose a destination","properties":{"city":{"type":"string","title":"City","description":"Destination","enum":["Paris","Berlin"],"default":"Paris","minLength":1.0,"maxLength":1e2},"confirmed":{"type":"boolean","default":false}},"required":["city"],"additionalProperties":false}`,
 		`{"type":"object","properties":{"value":{"type":"string","default":"","minLength":0}}}`,
 		`{"type":"object","properties":{"value":{"type":"string","enum":["","yes"]}}}`,
@@ -52,7 +55,9 @@ func TestFormRejectsUnrepresentableConstraintsAtTheirOwner(t *testing.T) {
 		`{"type":"object","properties":{"value":{"type":"boolean","maxLength":10}}}`,
 		`{"type":"object","properties":{"value":{"type":"boolean","enum":["yes"]}}}`,
 		`{"type":"object","properties":{"value":{"type":"boolean","format":"email"}}}`,
-		`{"type":"object","properties":{}}`,
+		`{"type":"object"}`,
+		`{"type":"object","properties":{"n":{"type":"integer","default":1.5}}}`,
+		`{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{}}`,
 	} {
 		if projected, err := form(testFormWait(t, raw)); projected != nil || !errors.Is(err, errForm) {
 			t.Fatalf("unrepresentable constraint was discarded: %s: %v, %v", raw, projected, err)
@@ -61,7 +66,7 @@ func TestFormRejectsUnrepresentableConstraintsAtTheirOwner(t *testing.T) {
 }
 
 func TestFormDoesNotReinterpretUnsupportedQuestions(t *testing.T) {
-	for _, raw := range []string{`{"type":"object","properties":{"n":{"type":"integer"}}}`, `{"type":"object","properties":{"n":{"type":"number"}}}`, `{"type":"array"}`, `{"type":"object","properties":{"a":{"type":"object"}}}`, `{"type":"object","properties":{"a":{"type":"string","pattern":"secret"}}}`, `{"type":"object","$defs":{"X":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/X"}}}`, `{"type":"object","anyOf":[{}],"properties":{"a":{"type":"string"}}}`} {
+	for _, raw := range []string{`{"type":"array"}`, `{"type":"object","properties":{"a":{"type":"object"}}}`, `{"type":"object","properties":{"a":{"type":"string","pattern":"secret"}}}`, `{"type":"object","$defs":{"X":{"type":"string"}},"properties":{"a":{"$ref":"#/$defs/X"}}}`, `{"type":"object","anyOf":[{}],"properties":{"a":{"type":"string"}}}`} {
 		p, err := form(testFormWait(t, raw))
 		if p != nil || !errors.Is(err, errForm) {
 			t.Fatalf("%s => %v %v", raw, p, err)

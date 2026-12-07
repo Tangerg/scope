@@ -2,7 +2,9 @@ package managed
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"math/big"
 	"slices"
 )
 
@@ -11,18 +13,25 @@ type formValueType string
 const (
 	formString  formValueType = "string"
 	formBoolean formValueType = "boolean"
+	formInteger formValueType = "integer"
+	formNumber  formValueType = "number"
 )
 
-func (f formValueType) valid() bool { return f == formString || f == formBoolean }
-
 func (f formValueType) acceptsDefault(raw json.RawMessage) bool {
+	kind := jsontext.Value(raw).Kind()
 	switch f {
 	case formString:
-		var value *string
-		return jsonv2.Unmarshal(raw, &value) == nil && value != nil
+		return kind == jsontext.KindString
 	case formBoolean:
-		var value *bool
-		return jsonv2.Unmarshal(raw, &value) == nil && value != nil
+		return kind == jsontext.KindTrue || kind == jsontext.KindFalse
+	case formNumber:
+		return kind == jsontext.KindNumber
+	case formInteger:
+		if kind != jsontext.KindNumber {
+			return false
+		}
+		value, ok := new(big.Rat).SetString(string(raw))
+		return ok && value.IsInt()
 	default:
 		return false
 	}
@@ -57,13 +66,25 @@ type formProperty struct {
 	Format      json.RawMessage `json:"format"`
 	MinLength   json.RawMessage `json:"minLength"`
 	MaxLength   json.RawMessage `json:"maxLength"`
+	Minimum     json.RawMessage `json:"minimum"`
+	Maximum     json.RawMessage `json:"maximum"`
 }
 
 func (f formProperty) validate() error {
-	if !f.Type.valid() || len(f.Default) != 0 && !f.Type.acceptsDefault(f.Default) {
+	if len(f.Default) != 0 && !f.Type.acceptsDefault(f.Default) {
 		return errForm
 	}
 	if f.Type != formString && (len(f.Enum) != 0 || len(f.Format) != 0 || len(f.MinLength) != 0 || len(f.MaxLength) != 0) {
+		return errForm
+	}
+	switch f.Type {
+	case formInteger, formNumber:
+		return nil
+	case formBoolean, formString:
+		if len(f.Minimum) != 0 || len(f.Maximum) != 0 {
+			return errForm
+		}
+	default:
 		return errForm
 	}
 	if len(f.Enum) != 0 {

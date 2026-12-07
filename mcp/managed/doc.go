@@ -15,11 +15,10 @@
 // These tools require the pinned SDK's 2026-07-28 per-request protocol and form
 // capability. Authorization and negotiation are checked before a fresh run
 // starts. Each call waits for committed output or a confirmed external wait in
-// its tree. One flat form with string and boolean fields is published per round.
+// its tree. Each round publishes one flat form with string, boolean, integer or number fields.
 // The prompt must be a string, and unsupported schemas, including nested objects and references,
-// fail explicitly. Numeric forms are refused: the pinned SDK decodes form
-// numbers into float64, which cannot preserve arbitrary JSON integers or
-// decimals. Projection never removes an unsupported constraint.
+// fail explicitly. Submitted integers, decimals and empty objects retain their JSON
+// values through the SDK and the committed answer.
 //
 // The caller receives an encrypted authenticated token holding a digest of the
 // owner process, local wait key and expiry. Its size is independent of tree depth;

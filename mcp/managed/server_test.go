@@ -440,3 +440,62 @@ func TestRegisterRejectsAnIncompleteConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
+	for _, tc := range []struct{ name, schema, value, invalid string }{
+		{"empty", `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"optional":{"type":"string"}},"additionalProperties":false}`, `{}`, `{"extra":true}`},
+		{"numeric", `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"i":{"type":"integer","minimum":9007199254740993,"maximum":9007199254740993},"d":{"type":"number"}},"required":["i","d"],"additionalProperties":false}`, `{"d":0.123456789012345678901,"i":9007199254740993}`, `{"d":1,"i":9007199254740992}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			rt := must(run.New(ctx, run.Config{Build: "exact-form", Store: run.NewMemoryStore()}))
+			t.Cleanup(func() { _ = rt.Close(context.Background()) })
+			s := &service{runtime: rt, server: sdk.NewServer(&sdk.Implementation{Name: "exact-form", Version: "1"}, nil)}
+			id := run.StartID{Scope: "test", Key: tc.name}
+			def := definition{
+				starts: &s.starts,
+				descriptor: must(run.NewDescriptor(run.DescriptorConfig{
+					Name: "test.exact", Description: "Return the submitted form.",
+					InputSchema: must(jsonschema.For[request]()), OutputSchema: must(jsonschema.For[json.RawMessage]()),
+				})),
+				wait: run.Wait{
+					Key: must(run.ParseWaitKey("form")), Question: must(run.EncodePayload("Submit?")),
+					AnswerSchema: must(jsonschema.Parse([]byte(tc.schema))),
+				},
+			}
+			p := must(run.Bind[request, json.RawMessage](rt.Compiler(), run.BindingConfig{Definition: def, Revision: "wire"}))
+			err := managed.Register(s.server, managed.Config[request, json.RawMessage]{
+				Runtime: rt, Program: p, ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
+				Authorize: func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) {
+					return managed.Grant{StartID: id, Session: "one"}, nil
+				},
+				Project: func(value json.RawMessage) (tool.Output, error) { return tool.NewTextOutput(string(value)), nil },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := s.connect(t, "one", true)
+			candidates := must(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			if len(candidates) != 1 {
+				t.Fatalf("tools = %d", len(candidates))
+			}
+			bound := must(tool.Bind(candidates[0]))
+			call := tool.Request{Name: bound.Contract().Name(), Arguments: `{"order":"verify"}`}
+			pending, err := bound.Call(ctx, must(bound.Contract().Prepare(call, tool.Admission{})))
+			if err != nil || pending.InputRequest == nil {
+				t.Fatalf("form missing: %+v, %v", pending, err)
+			}
+			if _, wrong := pending.InputRequest.Continuation(json.RawMessage(`{"action":"accept","content":` + tc.invalid + `}`)); wrong == nil {
+				t.Fatal("invalid answer admitted")
+			}
+			reply := must(pending.InputRequest.Continuation(json.RawMessage(`{"action":"accept","content":` + tc.value + `}`)))
+			result, err := bound.Call(ctx, must(bound.Contract().Prepare(call, tool.Admission{Continuation: &reply})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text, ok := result.Output.Text(); !ok || text != tc.value {
+				t.Fatalf("committed answer = %s, want %s", text, tc.value)
+			}
+		})
+	}
+}

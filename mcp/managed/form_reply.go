@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -21,27 +22,15 @@ func parseFormReply(responses sdk.InputResponseMap) (formReply, error) {
 		return formReply{}, errArguments
 	}
 	reply, ok := responses[formInputKey].(*sdk.ElicitResult)
-	if !ok || reply == nil {
+	if !ok || reply == nil || !elicitation.ValidResponse(reply.Action, reply.Content != nil) {
 		return formReply{}, errArguments
 	}
-	switch reply.Action {
-	case elicitation.Decline, elicitation.Cancel:
-		if reply.Content != nil {
-			return formReply{}, errArguments
-		}
+	if reply.Content == nil {
 		return formReply{action: reply.Action}, nil
-	case elicitation.Accept:
-		if reply.Content == nil {
-			return formReply{}, errArguments
-		}
-	default:
-		return formReply{}, errArguments
 	}
-	// The pinned SDK loses arbitrary numeric precision before this boundary.
-	// Only the form vocabulary we can transport exactly may acquire a receipt.
 	for _, value := range reply.Content {
 		switch value.(type) {
-		case bool, string:
+		case bool, string, json.Number:
 		default:
 			return formReply{}, errArguments
 		}

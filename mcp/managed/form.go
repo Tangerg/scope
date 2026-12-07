@@ -33,11 +33,11 @@ type formSchema struct {
 	Title                json.RawMessage         `json:"title"`
 	Description          json.RawMessage         `json:"description"`
 	AdditionalProperties json.RawMessage         `json:"additionalProperties"`
-	Dialect              json.RawMessage         `json:"$schema"`
+	Dialect              string                  `json:"$schema"`
 }
 
 func (f formSchema) validate() error {
-	if f.Type != elicitation.ObjectSchemaType || len(f.Properties) == 0 {
+	if f.Type != elicitation.ObjectSchemaType || f.Properties == nil || f.Dialect != "" && f.Dialect != elicitation.SchemaDialect {
 		return errForm
 	}
 	if len(f.AdditionalProperties) != 0 {
