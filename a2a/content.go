@@ -83,6 +83,20 @@ func (textProjection) userMessage(text string) *sdka2a.Message {
 	return sdka2a.NewMessage(sdka2a.MessageRoleUser, sdka2a.NewTextPart(text))
 }
 
+func requireAgentMessage(message *sdka2a.Message) error {
+	if message == nil || message.Role != sdka2a.MessageRoleAgent {
+		return fmt.Errorf("%w: expected a message from the remote agent", ErrInvalidResult)
+	}
+	return nil
+}
+
+func (t textProjection) agentText(message *sdka2a.Message) (string, error) {
+	if err := requireAgentMessage(message); err != nil {
+		return "", err
+	}
+	return t.parts(message.Parts)
+}
+
 // The text adapter accepts only plain text. A URL is not the referenced file,
 // and a display marker cannot stand in for a binary artifact.
 func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
@@ -106,10 +120,7 @@ func (t textProjection) parts(parts sdka2a.ContentParts) (string, error) {
 func (t textProjection) result(result sdka2a.SendMessageResult) (string, error) {
 	switch r := result.(type) {
 	case *sdka2a.Message:
-		if r == nil {
-			return "", fmt.Errorf("%w: nil message", ErrInvalidResult)
-		}
-		return t.parts(r.Parts)
+		return t.agentText(r)
 	case *sdka2a.Task:
 		if r == nil {
 			return "", fmt.Errorf("%w: nil task", ErrInvalidResult)
@@ -151,9 +162,8 @@ func (t textProjection) failure(task *sdka2a.Task) error {
 }
 
 func (t textProjection) task(task *sdka2a.Task) (string, error) {
-	parts, err := t.artifacts(task)
-	if err != nil || parts != "" {
-		return parts, err
+	if len(task.Artifacts) > 0 {
+		return t.artifacts(task)
 	}
 	return t.status(task)
 }
@@ -177,5 +187,5 @@ func (t textProjection) status(task *sdka2a.Task) (string, error) {
 	if task.Status.Message == nil {
 		return "", nil
 	}
-	return t.parts(task.Status.Message.Parts)
+	return t.agentText(task.Status.Message)
 }

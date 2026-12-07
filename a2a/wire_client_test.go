@@ -20,7 +20,7 @@ import (
 
 func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 	for _, binding := range []string{"JSONRPC", "HTTP+JSON"} {
-		for _, state := range []string{"message", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_WORKING"} {
+		for _, state := range []string{"message", "caller-message", "caller-question", "caller-status", "empty-artifact", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_WORKING"} {
 			t.Run(binding+"/"+state, func(t *testing.T) {
 				var endpoint string
 				var replyID atomic.Value
@@ -88,8 +88,18 @@ func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 						t.Errorf("request changed: %s", params)
 					}
 					result := fmt.Sprintf(`{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":%q,"message":{"messageId":"status","role":"ROLE_AGENT","parts":[{"text":"status detail"}]}},"artifacts":[{"artifactId":"published","parts":[{"text":"published 9007199254740993"}]}]}}`, resultState)
-					if state == "message" {
+					switch state {
+					case "message":
 						result = `{"message":{"messageId":"reply","role":"ROLE_AGENT","parts":[{"text":"message 9007199254740993"}]}}`
+					case "caller-message":
+						result = `{"message":{"messageId":"input","role":"ROLE_USER","parts":[{"text":"my request"}]}}`
+					case "caller-question":
+						result = `{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{"messageId":"input","role":"ROLE_USER","parts":[{"text":"my request"}]}}}}`
+					case "caller-status":
+						result = `{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"input","role":"ROLE_USER","parts":[{"text":"my request"}]}}}}`
+					case "empty-artifact":
+						result = `{"task":{"id":"remote-task","contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"status","role":"ROLE_AGENT","parts":[{"text":"work completed"}]}},"artifacts":[{"artifactId":"published","parts":[{"text":""}]}]}}`
+
 					}
 					if binding == "JSONRPC" {
 						_, _ = fmt.Fprintf(writer, `{"jsonrpc":"2.0","id":%s,"result":%s}`, rpcID, result)
@@ -152,6 +162,14 @@ func TestWireRemoteTaskOutcomesAcrossBindings(t *testing.T) {
 				}
 				output, callErr := invokeTestTool(t.Context(), tools.Tools()[0], `{"message":"question 9007199254740993"}`)
 				switch state {
+				case "caller-message", "caller-question", "caller-status":
+					if !errors.Is(callErr, a2a.ErrInvalidResult) {
+						t.Fatalf("caller text projected as agent output: %+v, %v", output, callErr)
+					}
+				case "empty-artifact":
+					if text, ok := output.Text(); callErr != nil || !ok || text != "" {
+						t.Fatalf("projected empty published text as %q: %v", text, callErr)
+					}
 				case "message", "TASK_STATE_COMPLETED":
 					if callErr != nil {
 						t.Fatal(callErr)

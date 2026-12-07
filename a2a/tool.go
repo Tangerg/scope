@@ -218,7 +218,7 @@ type remoteTurn struct {
 }
 
 func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (toolcontract.Result, error) {
-	if task.ID == "" || task.ContextID == "" || task.Status.Message == nil {
+	if task.ID == "" || task.ContextID == "" {
 		return toolcontract.Result{}, fmt.Errorf("%w: input-required task lacks a bound question", ErrInvalidResult)
 	}
 	question, err := parseRemoteQuestion(task.Status.Message)
@@ -251,6 +251,9 @@ const freeTextAnswerSchema = `{"type":"string","minLength":1}`
 // parseRemoteQuestion requires the wait address and answer schema to arrive
 // together; without them the question is free text.
 func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
+	if err := requireAgentMessage(msg); err != nil {
+		return remoteQuestion{}, err
+	}
 	declared, hasWait := msg.Metadata[WaitMetadataKey]
 	rawSchema, hasSchema := msg.Metadata[AnswerSchemaMetadataKey]
 	if hasWait != hasSchema {
