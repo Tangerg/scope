@@ -303,11 +303,18 @@ func (d *definition) settlePreparedContext(preparation *modelCall, messages []ch
 // Host. Its successful output must satisfy the original Tool or child contract
 // before the Interaction can expose it to a consumer.
 func (d *definition) validateCallResult(name string, result toolCallResult, advertisementFailure string) error {
-	if err := result.validate(); err != nil {
+	if err := d.validateResultOutput(name, result); err != nil {
 		return err
 	}
-	if err := d.tools.validateDeclaration(name, result.Discovery, advertisementFailure); err != nil {
-		return fmt.Errorf("%w: tool_result advertised Tools: %w", ErrInvalidProtocol, err)
+	if result.Disposition == ResultSucceeded {
+		return d.tools.validateProjection(name, result.Output, result.Discovery, advertisementFailure)
+	}
+	return nil
+}
+
+func (d *definition) validateResultOutput(name string, result toolCallResult) error {
+	if err := result.validate(); err != nil {
+		return err
 	}
 	if result.Disposition != ResultSucceeded {
 		return nil
@@ -324,9 +331,6 @@ func (d *definition) validateCallResult(name string, result toolCallResult, adve
 	}
 	if err := entry.contract.ValidateResult(tool.Result{Output: result.Output}); err != nil {
 		return fmt.Errorf("%w: tool %q result: %w", ErrInvalidProtocol, name, err)
-	}
-	if entry.project != nil && advertisementFailure == "" {
-		return d.tools.validateProjection(name, result.Output, result.Discovery)
 	}
 	return nil
 }

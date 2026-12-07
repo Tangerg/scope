@@ -99,30 +99,20 @@ func (t toolManifest) projectDiscovery(source string, output tool.Output) (disco
 	return new(discovery.Clone()), nil
 }
 
-// Untrusted settlements and restored transcripts must carry the disclosure
-// produced by their recorded output and the bound tool's projector.
-func (t toolManifest) validateProjection(name string, output tool.Output, recorded *chat.ToolDiscoveryResult) error {
+// The bound projector owns both the disclosure and its possible failure.
+func (t toolManifest) validateProjection(name string, output tool.Output, recorded *chat.ToolDiscoveryResult, failure string) error {
 	projected, err := t.projectDiscovery(name, output)
 	if err != nil {
+		if recorded == nil && failure == run.NormalizeDiagnostic(err.Error()) {
+			return nil
+		}
 		return fmt.Errorf("%w: tool %q discovery: %w", ErrInvalidProtocol, name, err)
+	}
+	if failure != "" {
+		return fmt.Errorf("%w: tool %q recorded a failure for a successful discovery projection", ErrInvalidProtocol, name)
 	}
 	if (projected == nil) != (recorded == nil) || projected != nil && !slices.Equal(projected.Loaded, recorded.Loaded) {
 		return fmt.Errorf("%w: tool %q output disagrees with its disclosure", ErrInvalidProtocol, name)
-	}
-	return nil
-}
-
-// Both a disclosure and a diagnostic about a failed disclosure require an
-// advertising source. Deferred membership alone only identifies the target.
-func (t toolManifest) validateDeclaration(source string, discovery *chat.ToolDiscoveryResult, failure string) error {
-	if discovery == nil && failure == "" {
-		return nil
-	}
-	if t.entries[source].project == nil {
-		return fmt.Errorf("tool %q cannot advertise deferred Tools", source)
-	}
-	if discovery != nil {
-		return t.validateDiscovery(*discovery)
 	}
 	return nil
 }
@@ -166,7 +156,7 @@ func (t toolManifest) visibleTools(messages []chat.Message) (toolNames, error) {
 					return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
 				}
 				if paired && !result.IsError {
-					if err := t.validateProjection(result.Name, result.Output, result.Discovery); err != nil {
+					if err := t.validateProjection(result.Name, result.Output, result.Discovery, ""); err != nil {
 						return nil, err
 					}
 					if result.Discovery != nil {

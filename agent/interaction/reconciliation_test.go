@@ -148,6 +148,17 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 		return true
 	})
 	result := tool.Result{Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
+	inconsistent := mustValue(toolDispatchResult{
+		Completion: new(succeededCallResult(result.Output)), AdvertisementFailure: "search projection failed",
+	}.settlement())
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	projection := mustValue(NewHistoryProjection(program))
+	if _, err := projection.SettledResults(historyWithOutcome(t, log, request.ID(), inconsistent)); !errors.Is(err, ErrInvalidProtocol) {
+		t.Errorf("history accepted an unsupported failure: %v", err)
+	}
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), inconsistent); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatalf("resolution accepted an unsupported failure: %v", err)
+	}
 	settlement := mustValue(SettleToolResult(program, request, result, ResultSucceeded))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)

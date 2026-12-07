@@ -80,11 +80,11 @@ func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectReq
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	manifest.projectResult(call.Name, &outcome)
 	if outcome.Completion != nil {
-		if err := definition.validateCallResult(call.Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
+		if err := definition.validateResultOutput(call.Name, *outcome.Completion); err != nil {
 			return run.Settlement{}, err
 		}
+		manifest.projectResult(call.Name, &outcome)
 	}
 	return outcome.settlement()
 }
