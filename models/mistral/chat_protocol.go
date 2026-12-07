@@ -233,6 +233,9 @@ func (c *Chat) buildRequest(request *corechat.Request, stream bool) (*chatComple
 	if err := request.Validate(); err != nil {
 		return nil, fmt.Errorf("mistral: request: %w", err)
 	}
+	if request.Discovery != nil {
+		return nil, fmt.Errorf("mistral: %w: native tool discovery", errors.ErrUnsupported)
+	}
 	options, err := c.defaults.Resolve(request.Options)
 	if err != nil {
 		return nil, fmt.Errorf("mistral: options: %w", err)

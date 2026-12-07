@@ -113,5 +113,8 @@ func (c *Chat) buildProtocolRequest(req *corechat.Request) (string, []*genai.Con
 	if err := req.Validate(); err != nil {
 		return "", nil, nil, fmt.Errorf("google: request: %w", err)
 	}
+	if req.Discovery != nil {
+		return "", nil, nil, fmt.Errorf("google: %w: native tool discovery", errors.ErrUnsupported)
+	}
 	return mapProtocolRequest(c.provider, c.defaults, req)
 }

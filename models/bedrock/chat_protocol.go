@@ -248,6 +248,9 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if err := req.Validate(); err != nil {
 		return nil, fmt.Errorf("bedrock: request: %w", err)
 	}
+	if req.Discovery != nil {
+		return nil, fmt.Errorf("bedrock: %w: native tool discovery", errors.ErrUnsupported)
+	}
 	options, err := c.defaults.Resolve(req.Options)
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: options: %w", err)
