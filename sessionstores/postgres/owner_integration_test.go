@@ -140,6 +140,39 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 	}
 }
 
+func TestNativeRangeRejectsOverlappingBatches(t *testing.T) {
+	pool := nativePool(t)
+	table := nativeTable(t, pool)
+	store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool, TableName: table, InitializeSchema: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := chat.NewUserMessage(chat.NewTextPart("question"))
+	reply := chat.NewAssistantMessage(chat.NewTextPart("answer"))
+	for _, key := range []session.AppendID{"first", "second"} {
+		batch, batchErr := session.NewBatch("overlap", key, user, reply)
+		if batchErr != nil {
+			t.Fatal(batchErr)
+		}
+		if _, appendErr := store.Append(t.Context(), batch); appendErr != nil {
+			t.Fatal(appendErr)
+		}
+	}
+	corrupt, err := session.NewBatch("overlap", "second", reply, user, reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{table}.Sanitize()+" SET messages = $1 WHERE append_id = 'second'", []byte(corrupt.EncodedMessages())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.View(t.Context(), "overlap"); !errors.Is(err, session.ErrInvalidRange) {
+		t.Errorf("overlapping view returned %v", err)
+	}
+	if _, err := store.ReadRange(t.Context(), "overlap", session.Range{After: 1, Limit: 3}); !errors.Is(err, session.ErrInvalidRange) {
+		t.Errorf("overlapping page returned %v", err)
+	}
+}
+
 func TestNativeCanonicalMessageWire(t *testing.T) {
 	for _, test := range []struct {
 		name string

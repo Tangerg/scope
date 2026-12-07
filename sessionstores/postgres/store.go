@@ -105,7 +105,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		discardMessagesSQL:    fmt.Sprintf("UPDATE %s SET messages = NULL WHERE conversation_id = $1", qualified),
 		listSQL:               fmt.Sprintf("SELECT conversation_id FROM %s WHERE NOT closed", conversations),
 		revisionSQL:           fmt.Sprintf("SELECT closed, covered, summary, COALESCE((SELECT MAX(message_end) FROM %s WHERE conversation_id = $1), 0) FROM %s WHERE conversation_id = $1", qualified, conversations),
-		rangeSQL:              fmt.Sprintf("SELECT message_end, messages FROM %s WHERE conversation_id = $1 AND message_end > $2 ORDER BY message_end LIMIT $3", qualified),
+		rangeSQL:              fmt.Sprintf("SELECT message_end, messages FROM %[1]s WHERE conversation_id = $1 AND message_end > $2 AND message_end <= (SELECT MIN(message_end) FROM %[1]s WHERE conversation_id = $1 AND message_end >= $3) ORDER BY message_end", qualified),
 		appendSQL:             fmt.Sprintf("INSERT INTO %s (conversation_id, append_id, digest, messages, message_end) SELECT $1, $2, $3, $4::bytea, COALESCE(MAX(message_end), 0) + $5 FROM %s WHERE conversation_id = $1", qualified, qualified),
 		updateSummarySQL:      fmt.Sprintf("UPDATE %s SET covered = $2, summary = $3 WHERE conversation_id = $1", conversations),
 		loadTurnSQL:           fmt.Sprintf("SELECT acceptance, completion_digest FROM %s WHERE conversation_id = $1 AND turn_id = $2", turns),
@@ -355,46 +355,44 @@ func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.Conversation
 	return view, nil
 }
 
-func (s *Store) page(ctx context.Context, tx pgx.Tx, id session.ConversationID, query session.Range, head session.Cursor) (session.Page, error) {
-	if query.After > head {
-		return session.Page{}, session.ErrInvalidRange
+// An append owns the interval ending at message_end. Only the first row may
+// start before after; every subsequent append must continue exactly there.
+func (s *Store) readMessages(ctx context.Context, tx pgx.Tx, id session.ConversationID, after, through session.Cursor) ([]chat.Message, error) {
+	if after == through {
+		return nil, nil
 	}
-	page := session.Page{Next: query.After, Head: head}
-	if query.After == head {
-		return page, nil
-	}
-	rows, err := tx.Query(ctx, s.rangeSQL, id, int64(query.After), query.Limit)
+	rows, err := tx.Query(ctx, s.rangeSQL, id, int64(after), int64(through))
 	if err != nil {
-		return session.Page{}, err
+		return nil, err
 	}
 	defer rows.Close()
-	target := int(min(session.Cursor(query.Limit), head-query.After))
-	for len(page.Messages) < target && rows.Next() {
+	var messages []chat.Message
+	next := int64(after)
+	for rows.Next() {
 		var end int64
 		var raw []byte
 		if err := rows.Scan(&end, &raw); err != nil {
-			return session.Page{}, err
+			return nil, err
 		}
-		messages, err := session.DecodeMessages(raw)
+		batch, err := session.DecodeMessages(raw)
 		if err != nil {
-			return session.Page{}, err
+			return nil, err
 		}
-		start := end - int64(len(messages))
-		if start < 0 || int64(page.Next) < start || int64(page.Next) >= end || session.Cursor(end) > head {
-			return session.Page{}, session.ErrInvalidRange
+		start := end - int64(len(batch))
+		if end <= next || start < 0 || start > next || (next != int64(after) && start != next) {
+			return nil, session.ErrInvalidRange
 		}
-		skip := int(int64(page.Next) - start)
-		take := min(len(messages)-skip, target-len(page.Messages))
-		page.Messages = append(page.Messages, messages[skip:skip+take]...)
-		page.Next += session.Cursor(take)
+		stop := min(end, int64(through))
+		messages = append(messages, batch[next-start:stop-start]...)
+		next = stop
 	}
 	if err := rows.Err(); err != nil {
-		return session.Page{}, err
+		return nil, err
 	}
-	if len(page.Messages) != target {
-		return session.Page{}, session.ErrInvalidRange
+	if next != int64(through) {
+		return nil, session.ErrInvalidRange
 	}
-	return page, nil
+	return messages, nil
 }
 
 func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (_ session.Page, err error) {
@@ -413,7 +411,16 @@ func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query 
 	if err != nil {
 		return session.Page{}, err
 	}
-	return s.page(ctx, tx, id, query, view.Revision.Head)
+	head := view.Revision.Head
+	if query.After > head {
+		return session.Page{}, session.ErrInvalidRange
+	}
+	next := query.After + min(session.Cursor(query.Limit), head-query.After)
+	messages, err := s.readMessages(ctx, tx, id, query.After, next)
+	if err != nil {
+		return session.Page{}, err
+	}
+	return session.Page{Messages: messages, Next: next, Head: head}, nil
 }
 
 func (s *Store) contextView(ctx context.Context, tx pgx.Tx, id session.ConversationID) (session.ContextView, error) {
@@ -421,13 +428,9 @@ func (s *Store) contextView(ctx context.Context, tx pgx.Tx, id session.Conversat
 	if err != nil {
 		return session.ContextView{}, err
 	}
-	for after := view.Revision.Covered; after < view.Revision.Head; {
-		page, err := s.page(ctx, tx, id, session.Range{After: after, Limit: session.MaxPageMessages}, view.Revision.Head)
-		if err != nil {
-			return session.ContextView{}, err
-		}
-		view.Messages = append(view.Messages, page.Messages...)
-		after = page.Next
+	view.Messages, err = s.readMessages(ctx, tx, id, view.Revision.Covered, view.Revision.Head)
+	if err != nil {
+		return session.ContextView{}, err
 	}
 	return view, nil
 }
