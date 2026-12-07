@@ -27,14 +27,17 @@ func NewMemory(capacity int) (*Memory, error) {
 }
 
 func (m *Memory) Put(ctx context.Context, entry Entry) error {
-	if entry.Scope == "" || entry.ExpiresAt.IsZero() || !pureOutput(entry.Response) {
+	if entry.Scope == "" || entry.ExpiresAt.IsZero() {
 		return errors.New("rag/cache: invalid entry")
+	}
+	if _, err := entry.response(); err != nil {
+		return err
 	}
 	normalized, err := normalized(entry.Vector)
 	if err != nil {
 		return err
 	}
-	entry.Vector, entry.Response = normalized, entry.Response.Clone()
+	entry.Vector, entry.Text = normalized, slices.Clone(entry.Text)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -83,7 +86,7 @@ func (m *Memory) Nearest(ctx context.Context, scope string, input vector.Coordin
 		return Entry{}, 0, false, ctx.Err()
 	}
 	entry := m.entries[best]
-	entry.Vector, entry.Response = slices.Clone(entry.Vector), entry.Response.Clone()
+	entry.Vector, entry.Text = slices.Clone(entry.Vector), slices.Clone(entry.Text)
 	return entry, max(-1, min(1, similarity)), true, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -80,17 +81,71 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 	}
 }
 
+func TestSemanticCacheBypassesInvocationBoundContent(t *testing.T) {
+	for _, kind := range []string{"prompt metadata", "prompt part metadata", "cited prompt", "provider options", "response metadata", "response part metadata"} {
+		t.Run(kind, func(t *testing.T) {
+			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("same question")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := chat.NewAssistantMessage(chat.NewTextPart("same answer"))
+			switch kind {
+			case "prompt metadata":
+				err = request.Messages[0].Metadata.Set("provider/context", "file-a")
+			case "prompt part metadata":
+				err = request.Messages[0].Parts[0].Metadata.Set("provider/content", "file-a")
+			case "cited prompt":
+				request.Messages[0].Parts[0].Citations = []content.Citation{{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "file-a"}}}
+			case "provider options":
+				err = request.Options.Extensions.Set("provider/generation", map[string]string{"previous_response_id": "prior"})
+			case "response metadata":
+				err = reply.Metadata.Set("provider/server_tools", []string{"search"})
+			case "response part metadata":
+				err = reply.Parts[0].Metadata.Set("provider/part_state", map[string]string{"signature": "first"})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls, embeddings := 0, 0
+			index, err := cache.NewMemory(2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			model, err := cache.New(cache.Config{
+				Model: chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+					calls++
+					return chat.NewResponse(&chat.Output{Message: &reply, FinishReason: chat.FinishReasonStop}, &chat.ResponseMetadata{ID: fmt.Sprint(calls)})
+				}),
+				Embedding: embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
+					embeddings++
+					return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
+				})},
+				Index: index, EmbeddingSpace: "encoder", SharingScope: "shared", Binding: "chat",
+				PolicyRevision: "faq", EvidenceRevision: "1", MinimumSimilarity: .9, TTL: time.Minute, Admit: func(*chat.Request) bool { return true },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i <= 2; i++ {
+				response, callErr := model.Call(t.Context(), request)
+				if callErr != nil || response.Metadata.ID != fmt.Sprint(i) {
+					t.Fatalf("call %d returned %+v, %v", i, response, callErr)
+				}
+			}
+			if !strings.HasPrefix(kind, "response") && embeddings != 0 {
+				t.Fatalf("sent invocation-bound input for embedding %d times", embeddings)
+			}
+		})
+	}
+}
+
 func TestCacheRejectsInvalidEmbeddingEvidenceAndSkipsExpiredEntries(t *testing.T) {
 	index, err := cache.NewMemory(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := chat.NewResponse(&chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Answer"))), FinishReason: chat.FinishReasonStop}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	entry := cache.Entry{Scope: "scope", Vector: []float64{4, 0}, Response: response, ExpiresAt: now.Add(time.Minute)}
+	entry := cache.Entry{Scope: "scope", Vector: []float64{4, 0}, Text: []string{"Answer"}, ExpiresAt: now.Add(time.Minute)}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, _, _, err := index.Nearest(canceled, "scope", entry.Vector, now); !errors.Is(err, context.Canceled) {
@@ -125,12 +180,8 @@ func TestMemoryCacheCapacityAndEmbeddingSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := chat.NewResponse(&chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Answer"))), FinishReason: chat.FinishReasonStop}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	entry := cache.Entry{Scope: "original", Vector: []float64{4, 0}, Response: response, ExpiresAt: now.Add(time.Minute)}
+	entry := cache.Entry{Scope: "original", Vector: []float64{4, 0}, Text: []string{"Answer"}, ExpiresAt: now.Add(time.Minute)}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if putErr := index.Put(canceled, entry); !errors.Is(putErr, context.Canceled) {

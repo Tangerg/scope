@@ -23,11 +23,22 @@ import (
 
 const HitKey = "scope/semantic_cache"
 
+// Entry retains only the reusable answer. Provider receipts and opaque replay
+// state belong to the call that produced them.
 type Entry struct {
 	Scope     string
 	Vector    vector.Coordinates[float64]
-	Response  *chat.Response
+	Text      []string
+	Model     string
 	ExpiresAt time.Time
+}
+
+func (e Entry) response() (*chat.Response, error) {
+	message := chat.Message{Role: chat.RoleAssistant, Parts: make([]chat.Part, len(e.Text))}
+	for index, text := range e.Text {
+		message.Parts[index] = chat.NewTextPart(text)
+	}
+	return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, &chat.ResponseMetadata{Model: e.Model, Usage: &chat.Usage{}})
 }
 
 type Index interface {
@@ -138,15 +149,11 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if found {
-		if entry.Scope != scope || math.IsNaN(similarity) || similarity < -1 || similarity > 1 || entry.Response.Validate() != nil {
+		response, responseErr := entry.response()
+		if entry.Scope != scope || math.IsNaN(similarity) || similarity < -1 || similarity > 1 || responseErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("rag/cache: index returned invalid evidence")}
 		}
-		if time.Now().Before(entry.ExpiresAt) && similarity >= m.minimumSimilarity && pureOutput(entry.Response) {
-			response := entry.Response.Clone()
-			response.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{}}
-			if entry.Response.Metadata != nil {
-				response.Metadata.Model = entry.Response.Metadata.Model
-			}
+		if time.Now().Before(entry.ExpiresAt) && similarity >= m.minimumSimilarity {
 			if checkErr := response.Metadata.Extra.Set(HitKey, similarity); checkErr != nil {
 				return nil, checkErr
 			}
@@ -154,10 +161,17 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 		}
 	}
 	response, err := m.model.Call(ctx, request)
-	if err != nil || !pureOutput(response) {
+	if err != nil || response.Validate() != nil || response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
 		return response, err
 	}
-	entry = Entry{Scope: scope, Vector: coordinates, Response: response.Clone(), ExpiresAt: time.Now().Add(m.ttl)}
+	parts := response.Output.Message.Parts
+	entry = Entry{Scope: scope, Vector: coordinates, Text: make([]string, len(parts)), ExpiresAt: time.Now().Add(m.ttl)}
+	for index := range parts {
+		entry.Text[index] = parts[index].Text
+	}
+	if response.Metadata != nil {
+		entry.Model = response.Metadata.Model
+	}
 	if err := m.index.Put(ctx, entry); err != nil {
 		return response, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
@@ -165,26 +179,27 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 }
 
 func pureQuery(request *chat.Request) (string, bool) {
-	if len(request.Tools) != 0 || request.Discovery != nil || request.ToolChoice != nil {
+	if len(request.Tools) != 0 || request.Discovery != nil || request.ToolChoice != nil || !request.Options.Extensions.IsZero() {
 		return "", false
 	}
-	for index, message := range request.Messages {
-		if index == len(request.Messages)-1 {
-			return message.Text(), message.Role == chat.RoleUser && len(message.Parts) == 1 && message.Parts[0].Kind == chat.PartText
-		}
-		if message.Role != chat.RoleSystem {
+	last := &request.Messages[len(request.Messages)-1]
+	if last.Role != chat.RoleUser || len(last.Parts) != 1 || !plainText(last) {
+		return "", false
+	}
+	for _, message := range request.Messages[:len(request.Messages)-1] {
+		if message.Role != chat.RoleSystem || !plainText(&message) {
 			return "", false
 		}
 	}
-	return "", false
+	return last.Parts[0].Text, true
 }
 
-func pureOutput(response *chat.Response) bool {
-	if response.Validate() != nil || response.Output.FinishReason != chat.FinishReasonStop || response.Output.Message == nil || len(response.Output.Message.Parts) == 0 {
+func plainText(message *chat.Message) bool {
+	if message == nil || len(message.Parts) == 0 || len(message.Metadata) != 0 {
 		return false
 	}
-	for _, part := range response.Output.Message.Parts {
-		if part.Kind != chat.PartText || len(part.Citations) != 0 {
+	for _, part := range message.Parts {
+		if part.Kind != chat.PartText || len(part.Citations) != 0 || len(part.Metadata) != 0 {
 			return false
 		}
 	}
