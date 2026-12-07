@@ -160,6 +160,32 @@ func TestContextReplayAllowsWholePortableTurnsAndProtectsNativeItems(t *testing.
 	}
 }
 
+func TestContextReplacementKeepsResultsWithTheirOriginalCall(t *testing.T) {
+	proposal := func(arguments string) chat.Message {
+		return chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "0", Name: "lookup", Arguments: arguments}))
+	}
+	first := proposal(`{"record":"first"}`)
+	second := proposal(`{"record":"second"}`)
+	success := chat.NewToolMessage(chat.ToolResult{ID: "0", Name: "lookup", Output: tool.NewTextOutput("found")})
+	for _, name := range []string{"portable result", "native result"} {
+		t.Run(name, func(t *testing.T) {
+			failure := chat.NewToolMessage(chat.ToolResult{ID: "0", Name: "lookup", IsError: true, Output: tool.NewTextOutput("missing")})
+			if name == "native result" {
+				if err := failure.Metadata.Set("provider/receipt", "second"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			history := []chat.Message{first, success, second, failure}
+			if err := chat.ValidateContextReplacement(history, history[2:], false); err != nil {
+				t.Fatalf("dropping the complete first exchange: %v", err)
+			}
+			if err := chat.ValidateContextReplacement(history, []chat.Message{first, failure}, false); !errors.Is(err, chat.ErrContextReplay) {
+				t.Fatalf("first call borrowed the second call's failure: %v", err)
+			}
+		})
+	}
+}
+
 func TestContextReplacementPreservesOpaqueReplayWithItsMessage(t *testing.T) {
 	signed := chat.NewTextPart("issued answer")
 	if err := signed.Metadata.Set("provider/part_state", map[string]string{"signature": "issued"}); err != nil {
