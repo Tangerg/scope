@@ -16,7 +16,8 @@ var (
 // [Response.ValidateFor]. Invocation errors describe evidence for the whole call.
 type Model interface {
 	// Call borrows request for the duration of the call without mutating it.
-	// The returned response belongs to the caller.
+	// The returned response belongs to the caller. A valid judgment may
+	// accompany a postprocessing error and retains its reported usage.
 	Call(ctx context.Context, request *Request) (*Response, error)
 }
 

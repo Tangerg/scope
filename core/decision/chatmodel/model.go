@@ -75,13 +75,13 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 		},
 		Options: chat.Options{Model: request.Options.Model, OutputFormat: new(m.format.Contract())},
 	}
-	raw, err := m.chat.Call(ctx, query)
-	if err != nil {
-		return nil, err
+	raw, callErr := m.chat.Call(ctx, query)
+	if raw == nil && callErr != nil {
+		return nil, callErr
 	}
 	answers, err := m.answers(raw, request.Questions)
 	if err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("%w: %w", decision.ErrInvalidResponse, err)}
+		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, fmt.Errorf("%w: %w", decision.ErrInvalidResponse, err))}
 	}
 	result := &decision.Response{
 		Answers: answers, Metadata: &decision.ResponseMetadata{Extra: metadata.Map{SourceMetadataKey: []byte(`"chat"`)}},
@@ -93,9 +93,9 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 		}
 	}
 	if err := result.ValidateFor(request); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
+		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, err)}
 	}
-	return result, nil
+	return result, callErr
 }
 
 func (m *Model) answers(raw *chat.Response, questions []decision.Question) ([]decision.Answer, error) {

@@ -122,6 +122,38 @@ func TestProviderFailureKeepsItsExecutionEvidence(t *testing.T) {
 	}
 }
 
+func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
+	failure := errors.New("generation receipt could not be delivered")
+	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), questions(t).Questions[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"answers":[{"name":"urgent","predicate":0.9,"choice":null,"score":null,"refusal":null}]}`,
+		"malformed",
+	} {
+		model, err := chatmodel.New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			msg := chat.NewAssistantMessage(chat.NewTextPart(body))
+			return &chat.Response{Output: &chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop},
+				Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 11}}}, failure
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := model.Call(t.Context(), request)
+		if !errors.Is(err, failure) {
+			t.Fatalf("lost postprocessing error: %v", err)
+		}
+		if body == "malformed" {
+			if response != nil || !errors.Is(err, decision.ErrInvalidResponse) {
+				t.Fatalf("invalid output: %+v, %v", response, err)
+			}
+		} else if err := response.ValidateFor(request); err != nil || *response.First().Predicate != 0.9 || *response.Metadata.Usage.InputTokens != 11 {
+			t.Fatalf("lost completed judgment: %+v, %v", response, err)
+		}
+	}
+}
+
 func Example() {
 	reply := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		msg := chat.NewAssistantMessage(chat.NewTextPart(`{"answers":[{"name":"urgent","refusal":"missing text","predicate":null,"choice":null,"score":null}]}`))
