@@ -1,12 +1,13 @@
 package index
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -15,38 +16,51 @@ import (
 )
 
 type RefreshConfig struct {
+	// Source identifies the complete revision, even when it has no documents.
+	Source *document.Provenance
+	// A non-nil empty snapshot removes the previous documents for this source.
 	Documents          []*document.Document
 	ProcessingRevision string
 	Previous           *RevisionReceipt
 }
 
 // RevisionReceipt identifies an acknowledged source snapshot. It is scoped to
-// one destination, which the Host also associates with the receipt.
+// one destination, which the Host also associates with the receipt. Documents
+// maps each ID to its content digest, including metadata and provenance.
 type RevisionReceipt struct {
 	Source             string              `json:"source"`
 	Revision           string              `json:"revision"`
 	ProcessingRevision string              `json:"processing_revision"`
 	Space              vectorstore.SpaceID `json:"space"`
-	Documents          []string            `json:"documents"`
-	Digest             string              `json:"digest"`
+	Documents          map[string]string   `json:"documents"`
+	Digest             string              `json:"digest,omitzero"`
 }
 
 func (r RevisionReceipt) clone() RevisionReceipt {
-	r.Documents = slices.Clone(r.Documents)
+	r.Documents = maps.Clone(r.Documents)
 	return r
 }
 
-func (r RevisionReceipt) succeeds(prior RevisionReceipt) error {
-	if r.Source != prior.Source || r.Space != prior.Space || !slices.Equal(r.Documents, prior.Documents) || prior.Digest == "" {
-		return errors.New("rag/index: refresh requires the same source, space and document identities")
+func (r RevisionReceipt) digest() (string, error) {
+	r.Digest = ""
+	return contentDigest(r)
+}
+
+func contentDigest(value any) (string, error) {
+	wire, err := jsonv2.Marshal(value, jsontext.ReorderRawObjects(true), jsonv2.Deterministic(true))
+	if err != nil {
+		return "", err
 	}
-	return nil
+	sum := sha256.Sum256(wire)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Refresh retains the destination that admitted the frozen batch. Apply can
 // be retried after acknowledgment loss without calling the encoder again.
 type Refresh struct {
 	destination vectorstore.Upserter
+	deleter     vectorstore.IDDeleter
+	removed     []string
 	receipt     RevisionReceipt
 	batch       *vectorstore.Batch
 }
@@ -63,6 +77,11 @@ func (r Refresh) Apply(ctx context.Context) (RevisionReceipt, error) {
 			return RevisionReceipt{}, err
 		}
 	}
+	if r.deleter != nil {
+		if err := r.deleter.DeleteIDs(ctx, slices.Clone(r.removed)); err != nil {
+			return RevisionReceipt{}, err
+		}
+	}
 	return r.receipt.clone(), nil
 }
 
@@ -70,31 +89,32 @@ func refreshReceipt(space vectorstore.SpaceID, config RefreshConfig) (RevisionRe
 	if strings.TrimSpace(config.ProcessingRevision) == "" {
 		return RevisionReceipt{}, errors.New("rag/index: refresh requires a processing revision")
 	}
-	if err := vectorstore.ValidateDocuments(config.Documents); err != nil {
+	if err := config.Source.RequireRevision(); err != nil {
 		return RevisionReceipt{}, err
 	}
-	docs := slices.Clone(config.Documents)
-	slices.SortFunc(docs, func(a, b *document.Document) int { return cmp.Compare(a.ID, b.ID) })
-	receipt := RevisionReceipt{ProcessingRevision: config.ProcessingRevision, Space: space, Documents: make([]string, len(docs))}
-	for index, doc := range docs {
-		if err := doc.Provenance.RequireRevision(); err != nil {
+	if config.Documents == nil {
+		return RevisionReceipt{}, errors.New("rag/index: refresh requires an explicit document snapshot")
+	}
+	if len(config.Documents) > 0 {
+		if err := vectorstore.ValidateDocuments(config.Documents); err != nil {
 			return RevisionReceipt{}, err
 		}
-		if index == 0 {
-			receipt.Source, receipt.Revision = doc.Provenance.Source, doc.Provenance.Revision
-		} else if doc.Provenance.Source != receipt.Source || doc.Provenance.Revision != receipt.Revision {
+	}
+	receipt := RevisionReceipt{
+		Source: config.Source.Source, Revision: config.Source.Revision, ProcessingRevision: config.ProcessingRevision,
+		Space: space, Documents: make(map[string]string, len(config.Documents)),
+	}
+	for _, doc := range config.Documents {
+		if doc.Provenance == nil || doc.Provenance.Source != receipt.Source || doc.Provenance.Revision != receipt.Revision {
 			return RevisionReceipt{}, errors.New("rag/index: refresh accepts one complete source revision")
 		}
-		receipt.Documents[index] = doc.ID
+		digest, err := contentDigest(doc)
+		if err != nil {
+			return RevisionReceipt{}, err
+		}
+		receipt.Documents[doc.ID] = digest
 	}
-	wire, err := jsonv2.Marshal(struct {
-		Revision RevisionReceipt
-		Docs     []*document.Document
-	}{receipt, docs}, jsonv2.Deterministic(true))
-	if err != nil {
-		return RevisionReceipt{}, err
-	}
-	sum := sha256.Sum256(wire)
-	receipt.Digest = hex.EncodeToString(sum[:])
-	return receipt, nil
+	var err error
+	receipt.Digest, err = receipt.digest()
+	return receipt, err
 }

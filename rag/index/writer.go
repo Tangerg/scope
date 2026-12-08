@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -123,9 +124,10 @@ func (w *Writer) Prepare(ctx context.Context, documents []*document.Document) (*
 	return batch, nil
 }
 
-// PrepareRefresh handles a complete source with stable document identities.
-// The Host serializes refreshes for that source and retains the acknowledged
-// receipt. An identical source and processing revision skips embedding.
+// PrepareRefresh admits a complete source revision. The Host binds each receipt
+// to its destination, gives sources disjoint document IDs there, and serializes
+// refreshes until Apply is acknowledged. New records are written before obsolete
+// IDs are removed. Readers can observe both sets during that transition.
 func (w *Writer) PrepareRefresh(ctx context.Context, config RefreshConfig) (Refresh, error) {
 	if err := ctx.Err(); err != nil {
 		return Refresh{}, err
@@ -134,17 +136,46 @@ func (w *Writer) PrepareRefresh(ctx context.Context, config RefreshConfig) (Refr
 	if err != nil {
 		return Refresh{}, err
 	}
-	if config.Previous != nil {
-		if checkErr := receipt.succeeds(*config.Previous); checkErr != nil {
-			return Refresh{}, checkErr
+	plan := Refresh{destination: w.config.Destination, receipt: receipt}
+	changed := config.Documents
+	if prior := config.Previous; prior != nil {
+		digest, digestErr := prior.digest()
+		if digestErr != nil {
+			return Refresh{}, digestErr
 		}
-		if receipt.Digest == config.Previous.Digest {
-			return Refresh{destination: w.config.Destination, receipt: receipt}, ctx.Err()
+		if digest != prior.Digest || receipt.Source != prior.Source || receipt.Space != prior.Space {
+			return Refresh{}, errors.New("rag/index: previous receipt does not identify an intact snapshot for this source and space")
+		}
+		for id := range prior.Documents {
+			if _, present := receipt.Documents[id]; !present {
+				plan.removed = append(plan.removed, id)
+			}
+		}
+		if len(plan.removed) > 0 {
+			deleter, ok := w.config.Destination.(vectorstore.IDDeleter)
+			if !ok {
+				return Refresh{}, errors.New("rag/index: removing obsolete documents requires a destination with ID deletion")
+			}
+			slices.Sort(plan.removed)
+			plan.deleter = deleter
+		}
+		if receipt.ProcessingRevision == prior.ProcessingRevision {
+			changed = make([]*document.Document, 0, len(config.Documents))
+			for _, doc := range config.Documents {
+				if prior.Documents[doc.ID] != receipt.Documents[doc.ID] {
+					changed = append(changed, doc)
+				}
+			}
 		}
 	}
-	batch, err := w.Prepare(ctx, config.Documents)
-	if err != nil {
+	if len(changed) > 0 {
+		plan.batch, err = w.Prepare(ctx, changed)
+		if err != nil {
+			return Refresh{}, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
 		return Refresh{}, err
 	}
-	return Refresh{destination: w.config.Destination, receipt: receipt, batch: batch}, nil
+	return plan, nil
 }

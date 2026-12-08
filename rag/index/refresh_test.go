@@ -2,12 +2,16 @@ package index_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 	"github.com/Tangerg/scope/rag/index"
@@ -53,8 +57,9 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := &document.Document{ID: "returns", Text: "30-day returns"}
+	input.Metadata = metadata.Map{"record": json.RawMessage(`{"b":2,"a":9007199254740993}`)}
 	input.Provenance = document.NewProvenance("manual/returns", []byte(input.Text))
-	config := index.RefreshConfig{Documents: []*document.Document{input}, ProcessingRevision: "split-v1"}
+	config := index.RefreshConfig{Source: input.Provenance, Documents: []*document.Document{input}, ProcessingRevision: "split-v1"}
 	plan, err := writer.PrepareRefresh(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +72,7 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		t.Fatalf("reconciled receipt = %+v, embeddings %d writes %d, %v", receipt, embeddings, destination.calls, err)
 	}
 	config.Previous = &receipt
+	input.Metadata["record"] = json.RawMessage(`{ "a":9007199254740993, "b":2 }`)
 	plan, err = writer.PrepareRefresh(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
@@ -83,18 +89,18 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		t.Fatalf("processing revision was unchanged: %+v, %v", current, writeErr)
 	}
 
-	renamed := input.Clone()
-	renamed.ID = "different"
 	wrongSource := input.Clone()
 	wrongSource.ID = "warranty"
 	wrongSource.Provenance = document.NewProvenance("manual/warranty", []byte(wrongSource.Text))
 	missingRevision := &document.Document{ID: input.ID, Text: input.Text}
 	for _, trial := range []index.RefreshConfig{
-		{Documents: []*document.Document{input}},
-		{Documents: []*document.Document{missingRevision}, ProcessingRevision: "split-v2"},
-		{Documents: []*document.Document{input, wrongSource}, ProcessingRevision: "split-v2"},
-		{Documents: []*document.Document{renamed}, ProcessingRevision: "split-v2", Previous: &receipt},
-		{Documents: []*document.Document{input, input}, ProcessingRevision: "split-v2"},
+		{Source: input.Provenance, Documents: []*document.Document{input}},
+		{Documents: []*document.Document{input}, ProcessingRevision: "split-v2"},
+		{Source: input.Provenance, ProcessingRevision: "split-v2", Previous: &receipt},
+		{Source: input.Provenance, Documents: []*document.Document{missingRevision}, ProcessingRevision: "split-v2"},
+		{Source: input.Provenance, Documents: []*document.Document{input, wrongSource}, ProcessingRevision: "split-v2"},
+		{Source: wrongSource.Provenance, Documents: []*document.Document{wrongSource}, ProcessingRevision: "split-v2", Previous: &receipt},
+		{Source: input.Provenance, Documents: []*document.Document{input, input}, ProcessingRevision: "split-v2"},
 	} {
 		if _, refreshErr := writer.PrepareRefresh(t.Context(), trial); refreshErr == nil {
 			t.Fatalf("invalid revision was accepted: %+v", trial)
@@ -110,5 +116,130 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 	}
 	if embeddings != 2 || destination.calls != 3 {
 		t.Fatalf("invalid or canceled refresh used %d embeddings and %d writes", embeddings, destination.calls)
+	}
+}
+
+type interruptedRefreshStore struct {
+	*inmemory.Store
+	failWrite, loseDeletion bool
+}
+
+func (i *interruptedRefreshStore) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
+	if i.failWrite {
+		return errLostIndexReceipt
+	}
+	return i.Store.Upsert(ctx, batch)
+}
+
+func (i *interruptedRefreshStore) DeleteIDs(ctx context.Context, ids []string) error {
+	if err := i.Store.DeleteIDs(ctx, ids); err != nil {
+		return err
+	}
+	if i.loseDeletion {
+		i.loseDeletion = false
+		ids[0] = "unrelated"
+		return errLostIndexReceipt
+	}
+	return nil
+}
+
+func TestRefreshReconcilesMembershipWithoutReembeddingUnchangedChunks(t *testing.T) {
+	ctx := t.Context()
+	model := new(modelCalls)
+	binding := embeddingclient.Config{Model: model}
+	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "manuals", Documents: binding, Queries: binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := inmemory.NewStore(ctx, inmemory.StoreConfig{Space: encoder.Space(), Dimensions: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &interruptedRefreshStore{Store: store}
+	writer, err := index.NewWriter(index.WriterConfig{Encoder: encoder, Destination: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIDs := func(want ...string) {
+		t.Helper()
+		hits, queryErr := store.Query(ctx, &vectorstore.Query{Space: encoder.Space(), Values: []float64{1, 1}})
+		if queryErr != nil {
+			t.Fatal(queryErr)
+		}
+		var ids []string
+		for _, hit := range hits.Results {
+			ids = append(ids, hit.Document.ID)
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, want) {
+			t.Fatalf("indexed IDs = %v, want %v", ids, want)
+		}
+	}
+	if err = writer.Write(ctx, []*document.Document{sourced("unrelated", "other source")}); err != nil {
+		t.Fatal(err)
+	}
+	root := document.NewProvenance("manual", []byte("source data"))
+	chunk := func(id string) *document.Document {
+		return &document.Document{ID: id, Text: id, Provenance: root}
+	}
+	config := index.RefreshConfig{Source: root, ProcessingRevision: "v1", Documents: []*document.Document{chunk("old"), chunk("keep")}}
+	plan, err := writer.PrepareRefresh(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, err := plan.Apply(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Previous, config.Documents = &prior, []*document.Document{chunk("keep"), chunk("new")}
+	appendOnly, err := index.NewWriter(index.WriterConfig{Encoder: encoder, Destination: &sink{space: encoder.Space()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = appendOnly.PrepareRefresh(ctx, config); err == nil {
+		t.Fatal("admitted replacement into an append-only destination")
+	}
+	corrupt := prior
+	corrupt.Documents = maps.Clone(prior.Documents)
+	corrupt.Documents["unrelated"] = corrupt.Documents["old"]
+	config.Previous = &corrupt
+	if _, err = writer.PrepareRefresh(ctx, config); err == nil {
+		t.Fatal("admitted an altered receipt for deletion")
+	}
+	config.Previous = &prior
+	if len(model.texts) != 3 {
+		t.Fatalf("invalid refresh spent embeddings: %v", model.texts)
+	}
+	plan, err = writer.PrepareRefresh(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.failWrite = true
+	if receipt, writeErr := plan.Apply(ctx); !errors.Is(writeErr, errLostIndexReceipt) || receipt.Digest != "" {
+		t.Fatalf("failed write returned %+v, %v", receipt, writeErr)
+	}
+	assertIDs("keep", "old", "unrelated")
+	target.failWrite, target.loseDeletion = false, true
+	if receipt, deleteErr := plan.Apply(ctx); !errors.Is(deleteErr, errLostIndexReceipt) || receipt.Digest != "" {
+		t.Fatalf("lost deletion acknowledgment returned %+v, %v", receipt, deleteErr)
+	}
+	current, err := plan.Apply(ctx)
+	if err != nil || current.Digest == prior.Digest {
+		t.Fatalf("retry returned %+v, %v", current, err)
+	}
+	assertIDs("keep", "new", "unrelated")
+	config.Previous, config.Documents = &current, []*document.Document{}
+	config.Source = document.NewProvenance(root.Source, nil)
+	plan, err = writer.PrepareRefresh(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := plan.Apply(ctx)
+	if err != nil || len(empty.Documents) != 0 || empty.Revision != config.Source.Revision {
+		t.Fatalf("removing last chunk returned %+v, %v", empty, err)
+	}
+	assertIDs("unrelated")
+	if !slices.Equal(model.texts, []string{"other source", "old", "keep", "new"}) {
+		t.Fatalf("embedded %v", model.texts)
 	}
 }
