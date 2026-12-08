@@ -1,21 +1,23 @@
-package interaction
+package interaction_test
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
-	"testing"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 )
 
-func TestTypedOutputCorrectsOneInvalidCompletion(t *testing.T) {
+func ExamplePrepareTypedOutput() {
+	ctx := context.Background()
 	type value struct {
 		Answer int `json:"answer"`
 	}
-	format := mustValue(chatclient.JSONSchema[value](chatclient.JSONSchemaConfig{Name: "number"}))
+	format := exampleValue(chatclient.JSONSchema[value](chatclient.JSONSchemaConfig{Name: "number"}))
 	var calls int
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		calls++
@@ -32,17 +34,17 @@ func TestTypedOutputCorrectsOneInvalidCompletion(t *testing.T) {
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
 		return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, nil)
 	})
-	config, input, err := PrepareTypedOutput(Config{
-		Name: "typed.example", Description: "Return a typed value.", Revision: "typed-v1", Model: CallModel(model), MaxModelCalls: run.NewQuota(2),
-	}, testInput(), format)
+	config, input, err := interaction.PrepareTypedOutput(interaction.Config{
+		Name: "typed.example", Description: "Return a typed value.", Revision: "typed-v1", Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2),
+	}, interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return the answer."))}}, format)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	runtime := mustValue(run.New(t.Context(), run.Config{Build: "typed-test", Store: run.NewMemoryStore()}))
-	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
-	program := mustValue(Compile(runtime.Compiler(), config))
-	output := mustValue(runtime.Run(t.Context(), program, input))
-	if got := mustValue(format.Decode(output.ModelResponse)); got.Answer != 42 || calls != 2 {
-		t.Fatalf("typed output %+v after %d model calls", got, calls)
-	}
+	runtime := exampleValue(run.New(ctx, run.Config{Build: "typed-example", Store: run.NewMemoryStore()}))
+	defer runtime.Close(ctx)
+	program := exampleValue(interaction.Compile(runtime.Compiler(), config))
+	output := exampleValue(runtime.Run(ctx, program, input))
+	answer := exampleValue(format.Decode(output.ModelResponse))
+	fmt.Println(answer.Answer, calls)
+	// Output: 42 2
 }

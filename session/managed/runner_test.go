@@ -18,14 +18,15 @@ import (
 func Example() {
 	ctx := context.Background()
 	store := new(inmemory.Store)
-	runner, runtime, err := newRunner(ctx, store, run.NewMemoryStore(), chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+	logs := run.NewMemoryStore()
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		return finalResponse(fmt.Sprintf("messages=%d", len(request.Messages))), nil
-	}))
-	if err != nil {
-		panic(err)
-	}
-	defer runtime.Close(ctx)
+	})
 	for _, id := range []session.TurnID{"first", "second"} {
+		runner, runtime, err := newRunner(ctx, store, logs, model)
+		if err != nil {
+			panic(err)
+		}
 		handle, err := runner.Start(ctx, inputFor(id, "Hello"))
 		if err != nil {
 			panic(err)
@@ -39,10 +40,19 @@ func Example() {
 			panic(err)
 		}
 		fmt.Println(output.ModelResponse.Text())
+		if err = runtime.Close(ctx); err != nil {
+			panic(err)
+		}
 	}
+	page, err := store.ReadRange(ctx, "conversation", session.Range{Limit: 1})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("First original message:", page.Messages[0].Text())
 	// Output:
 	// messages=1
 	// messages=3
+	// First original message: Hello
 }
 
 func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testing.T) {
