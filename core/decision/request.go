@@ -16,6 +16,16 @@ type Request struct {
 	Options   Options        `json:"options,omitzero"`
 }
 
+// NewRequest snapshots the input and questions so answers refer to the rubric
+// and choices submitted by the caller.
+func NewRequest(input jsontext.Value, questions []Question) (*Request, error) {
+	request := (&Request{Input: input, Questions: questions}).Clone()
+	if err := request.Validate(); err != nil {
+		return nil, fmt.Errorf("decision: create request: %w", err)
+	}
+	return request, nil
+}
+
 func (r *Request) Clone() *Request {
 	if r == nil {
 		return nil

@@ -63,9 +63,12 @@ func TestDecisionRequestResponseRoundTrip(t *testing.T) {
 	}
 }
 
-func TestDecisionCloneDetachesEveryQuestion(t *testing.T) {
+func TestDecisionNewRequestSnapshotsEveryQuestion(t *testing.T) {
 	original := decisionRequest()
-	clone := original.Clone()
+	clone, err := decision.NewRequest(original.Input, original.Questions)
+	if err != nil {
+		t.Fatal(err)
+	}
 	clone.Input[0] = '['
 	clone.Questions[0].Predicate.Yes = "changed"
 	clone.Questions[1].Choice.Options["billing"] = "changed"
@@ -74,6 +77,29 @@ func TestDecisionCloneDetachesEveryQuestion(t *testing.T) {
 		original.Questions[1].Choice.Options["billing"] != "Money" || original.Questions[2].Score.Levels[0] != "later" ||
 		(*decision.Request)(nil).Clone() != nil {
 		t.Fatal("request snapshot shares mutable state")
+	}
+}
+
+func TestDecisionConstructorsRejectInvalidValues(t *testing.T) {
+	if got, err := decision.NewRequest(jsontext.Value(`"ticket"`), nil); got != nil || !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("empty questions: %v, %v", got, err)
+	}
+	fixture := decisionResponse()
+	fixture.Answers[1].Name = fixture.Answers[0].Name
+	if got, err := decision.NewResponse(fixture.Answers, fixture.Metadata); got != nil || !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatalf("duplicate answers: %v, %v", got, err)
+	}
+}
+
+func TestDecisionResponseOwnsAnswerOrder(t *testing.T) {
+	fixture := decisionResponse()
+	response, err := decision.NewResponse(fixture.Answers, fixture.Metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.Answers[0] = fixture.Answers[1]
+	if response.First().Name != "billing" || (*decision.Response)(nil).First() != nil || (&decision.Response{}).First() != nil {
+		t.Fatal("first answer does not reflect the constructed response")
 	}
 }
 

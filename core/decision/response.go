@@ -3,6 +3,7 @@ package decision
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
 	"github.com/Tangerg/scope/core/internal/wirejson"
@@ -13,6 +14,14 @@ import (
 type Response struct {
 	Answers  []Answer          `json:"answers"`
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`
+}
+
+func NewResponse(answers []Answer, responseMetadata *ResponseMetadata) (*Response, error) {
+	response := &Response{Answers: slices.Clone(answers), Metadata: responseMetadata}
+	if err := response.Validate(); err != nil {
+		return nil, fmt.Errorf("decision: create response: %w", err)
+	}
+	return response, nil
 }
 
 func (r *Response) Validate() error {
@@ -48,6 +57,13 @@ func (r *Response) ValidateFor(request *Request) error {
 		}
 	}
 	return nil
+}
+
+func (r *Response) First() *Answer {
+	if r == nil || len(r.Answers) == 0 {
+		return nil
+	}
+	return &r.Answers[0]
 }
 
 func (r Response) MarshalJSON() ([]byte, error) {
