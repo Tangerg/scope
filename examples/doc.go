@@ -24,9 +24,10 @@
 // fresh process and reads the first original message by cursor.
 //
 // Command rag/citations takes a named source through ETL, indexes its stable
-// chunks and queries two in-memory indexes with one encoding. The prepared
-// model request excludes an oversized passage. Its surviving marker resolves
-// to the original source revision without inventing a byte offset.
+// chunks and queries two in-memory indexes with one encoding. A query rewrite,
+// Decision relevance filter, and reranker prepare bounded evidence. The
+// surviving marker resolves to the original source revision. An unsupported
+// question returns before generation.
 //
 // Command agent/context_reduction compares a deterministic duplicate-output
 // policy with unchanged context using paired eval/trajectory task evidence.

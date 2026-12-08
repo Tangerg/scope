@@ -1,6 +1,6 @@
 // Command citations follows named source bytes through indexing and retrieval
 // to the exact evidence selected for an answer. Run go run ./rag/citations
-// from the examples module. Both model bindings are deterministic and offline.
+// from the examples module. Its model bindings are deterministic and offline.
 package main
 
 import (
@@ -31,7 +31,7 @@ const (
 	policySource           = "manual/returns"
 	passageSeparator       = "\n\n"
 	policy                 = "Return unopened purchases within 30 days."
-	question               = "When can I return an unopened purchase?"
+	question               = "When can I send back an unopened purchase?"
 	documentEmbeddingModel = "passages"
 	queryEmbeddingModel    = "questions"
 	embeddingDimensions    = 2
@@ -133,7 +133,7 @@ type report struct {
 	supportsAnswer, correct bool
 }
 
-func run(ctx context.Context) (report, error) {
+func run(ctx context.Context, userQuestion string) (report, error) {
 	var result report
 	model := embedding.ModelFunc(result.calls.encode)
 	encoder, err := vector.NewEncoder(vector.EncoderConfig{
@@ -145,7 +145,10 @@ func run(ctx context.Context) (report, error) {
 		return result, err
 	}
 	// The Host retains originals independently of either vector index.
-	originals := map[string]string{policySource: policyFile, "support/receipts": "Find your original receipt in order history."}
+	originals := map[string]string{
+		policySource:       policyFile,
+		"support/receipts": "Find your original receipt in order history for a return.\n\nGift cards can be sent by email.",
+	}
 	primary, err := ingest(ctx, encoder, policySource, originals[policySource])
 	if err != nil {
 		return result, err
@@ -155,8 +158,8 @@ func run(ctx context.Context) (report, error) {
 		return result, err
 	}
 
-	// This host prefers current policy to support notes. It preserves the native
-	// order within each source instead of comparing scores between distinct lists.
+	// Retrieve each source independently. The reranker will score the combined
+	// results for this query without comparing the two stores' native scores.
 	retrieve := rag.RetrieverFunc(func(ctx context.Context, q rag.Query) (rag.Candidates, error) {
 		coordinates, encodeErr := encoder.EncodeQuery(ctx, q.Text(), vectorstore.SearchOptions{TopK: searchResultsPerStore})
 		if encodeErr != nil {
@@ -182,11 +185,15 @@ func run(ctx context.Context) (report, error) {
 	if err != nil {
 		return result, err
 	}
-	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: retrieve, Augmenter: augmenter})
+	pipeline, err := returnPolicySearch(retrieve)
 	if err != nil {
 		return result, err
 	}
-	req, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart(question)))
+	preparer, err := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: pipeline, Augmenter: augmenter})
+	if err != nil {
+		return result, err
+	}
+	req, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart(userQuestion)))
 	if err != nil {
 		return result, err
 	}
@@ -195,11 +202,25 @@ func run(ctx context.Context) (report, error) {
 		return result, err
 	}
 
+	retrieval := prepared.Retrieval()
+	result.ranked = len(retrieval.Candidates)
+	result.citations = retrieval.Citations
+	if userQuestion == question {
+		result.recall, err = policyRecall(ctx, retrieval.Candidates)
+		if err != nil {
+			return result, err
+		}
+	}
+	if result.citations.Len() == 0 {
+		result.answer = "No supporting passage."
+		return result, nil
+	}
+
 	// A real model is injected at this same boundary. The deterministic answer
 	// fixture uses only the supplied prompt and fails if its evidence is absent.
 	response, err := prepared.Call(ctx, chat.ModelFunc(func(_ context.Context, r *chat.Request) (*chat.Response, error) {
 		result.input = r.Messages[0].Text()
-		answer, answerErr := answerFromEvidence(result.input)
+		answer, answerErr := answerFromEvidence(result.input, userQuestion)
 		if answerErr != nil {
 			return nil, answerErr
 		}
@@ -215,9 +236,6 @@ func run(ctx context.Context) (report, error) {
 		return result, errors.New("answer has no citation")
 	}
 	result.marker = "[" + marker
-	retrieval := prepared.Retrieval()
-	result.ranked = len(retrieval.Candidates)
-	result.citations = retrieval.Citations
 	result.cited, err = result.citations.Resolve(result.marker)
 	if err != nil {
 		return result, err
@@ -227,44 +245,42 @@ func run(ctx context.Context) (report, error) {
 	if !available || document.NewProvenance(p.Source, []byte(raw)).Revision != p.Revision {
 		return result, errors.New("original revision is unavailable")
 	}
-	// The fixture labels one passage relevant and checks citation support
-	// against its original bytes. Answer correctness uses the reference text
-	// independently of whether the cited passage supports the actual answer.
-	var rankedIDs []string
-	var judgments []ranking.Judgment
-	for _, candidate := range retrieval.Candidates {
-		doc := candidate.Document
-		rankedIDs = append(rankedIDs, doc.ID)
-		if doc.Provenance != nil && doc.Provenance.Source == policySource && doc.Text == policy {
-			judgments = append(judgments, ranking.Judgment{Identity: doc.ID, Relevance: 1})
-		}
-	}
-	evaluator, err := ranking.NewEvaluator(ranking.Config{Metric: ranking.MetricRecall, Cutoff: searchResultsPerStore})
-	if err != nil {
-		return result, err
-	}
-	if len(judgments) != 0 {
-		recall, err := evaluator.Evaluate(ctx, ranking.Sample{Ranking: rankedIDs, Judgments: judgments})
-		if err != nil {
-			return result, err
-		}
-		result.recall = float64(*recall.Score)
-	}
 	claim := strings.TrimSpace(strings.TrimSuffix(result.answer, result.marker))
 	result.supportsAnswer = claim != "" && strings.Contains(result.cited.Text, claim) && strings.Contains(raw, result.cited.Text)
-	result.correct = claim == policy
+	result.correct = userQuestion == question && claim == policy
 	return result, nil
+}
+
+func policyRecall(ctx context.Context, candidates rag.Candidates) (float64, error) {
+	var rankedIDs []string
+	for _, candidate := range candidates {
+		p := candidate.Document.Provenance
+		rankedIDs = append(rankedIDs, fmt.Sprintf("%s@%s#%d", p.Source, p.Revision, p.Chunks[0].Index))
+	}
+	// The labeled passage is the first chunk of this revision, even when the
+	// retriever misses it. Search results must not define the ground truth.
+	expected := document.NewProvenance(policySource, []byte(policyFile))
+	judgments := []ranking.Judgment{{Identity: fmt.Sprintf("%s@%s#0", expected.Source, expected.Revision), Relevance: 1}}
+	evaluator, err := ranking.NewEvaluator(ranking.Config{Metric: ranking.MetricRecall, Cutoff: searchResultsPerStore})
+	if err != nil {
+		return 0, err
+	}
+	recall, err := evaluator.Evaluate(ctx, ranking.Sample{Ranking: rankedIDs, Judgments: judgments})
+	if err != nil {
+		return 0, err
+	}
+	return float64(*recall.Score), nil
 }
 
 // answerFromEvidence is the deterministic answer fixture: it reads only the
 // evidence block of the prompt and cites the passage that answers the question.
-func answerFromEvidence(prompt string) (string, error) {
+func answerFromEvidence(prompt, userQuestion string) (string, error) {
 	_, body, ok := strings.Cut(prompt, "\n\n---------------------\n")
 	if !ok {
 		return "", errors.New("model input has no evidence block")
 	}
 	block, tail, ok := strings.Cut(body, "\n---------------------\n\nQuery: ")
-	if !ok || !strings.HasPrefix(tail, question+"\n") {
+	if !ok || !strings.HasPrefix(tail, userQuestion+"\n") {
 		return "", errors.New("model input lost its question")
 	}
 	var rows []struct {
@@ -283,14 +299,24 @@ func answerFromEvidence(prompt string) (string, error) {
 }
 
 func main() {
-	r, err := run(context.Background())
+	userQuestion := question
+	if len(os.Args) > 1 {
+		userQuestion = strings.Join(os.Args[1:], " ")
+	}
+	r, err := run(context.Background(), userQuestion)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	fmt.Println(r.answer)
+	if r.cited == nil {
+		return
+	}
 	p := r.cited.Provenance
 	chunk := p.Chunks[len(p.Chunks)-1]
-	fmt.Printf("%s\n%s → %s @ %s; chunk %d/%d\n", r.answer, r.marker, p.Source, p.Revision, chunk.Index+1, chunk.Total)
+	fmt.Printf("%s → %s @ %s; chunk %d/%d\n", r.marker, p.Source, p.Revision, chunk.Index+1, chunk.Total)
 	fmt.Printf("Embedding calls: %d document batches, %d query for two indexes. Evidence: %d/%d passages admitted.\n", r.calls.documents, r.calls.queries, r.citations.Len(), r.ranked)
-	fmt.Printf("Recall@%d %.2f. Citation supports answer %t. Answer correct %t.\n", searchResultsPerStore, r.recall, r.supportsAnswer, r.correct)
+	if userQuestion == question {
+		fmt.Printf("Recall@%d %.2f. Citation supports answer %t. Answer correct %t.\n", searchResultsPerStore, r.recall, r.supportsAnswer, r.correct)
+	}
 }

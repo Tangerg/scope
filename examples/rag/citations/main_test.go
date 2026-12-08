@@ -11,7 +11,7 @@ import (
 )
 
 func TestAnswerResolvesToTheAdmittedRevision(t *testing.T) {
-	r, err := run(t.Context())
+	r, err := run(t.Context(), question)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,5 +33,20 @@ func TestAnswerResolvesToTheAdmittedRevision(t *testing.T) {
 	}
 	if d, resolveErr := r.citations.Resolve("[3]"); d != nil || !errors.Is(resolveErr, rag.ErrUnknownCitation) {
 		t.Fatalf("omitted passage became citable: %+v, %v", d, resolveErr)
+	}
+	unrelated, err := r.citations.Resolve("[2]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recall, err := policyRecall(t.Context(), rag.Candidates{{Document: unrelated}})
+	if err != nil || recall != 0 {
+		t.Fatalf("retrieval missed the labeled passage: recall=%g, err=%v", recall, err)
+	}
+}
+
+func TestNoRelevantEvidenceSkipsGeneration(t *testing.T) {
+	r, err := run(t.Context(), "How should I prune an apple tree?")
+	if err != nil || r.ranked != 0 || r.citations.Len() != 0 || r.cited != nil || r.answer != "No supporting passage." || r.input != "" {
+		t.Fatalf("unsupported question: %+v, %v", r, err)
 	}
 }
