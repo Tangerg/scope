@@ -3,16 +3,14 @@ package decision
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/chatclient"
 	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/decision/chatmodel"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -28,14 +26,16 @@ type Bin struct {
 }
 
 type Calibration struct {
-	Samples    int
-	Answered   int
-	Refused    int
-	Failed     int
-	Correct    int
-	BrierScore *float64
-	Bins       []Bin
-	Usage      []metering.Receipt
+	Samples        int
+	Refused        int
+	Failed         int
+	TruePositives  int
+	TrueNegatives  int
+	FalsePositives int
+	FalseNegatives int
+	BrierScore     *float64
+	Bins           []Bin
+	Usage          []metering.Receipt
 }
 
 type Comparison struct {
@@ -50,10 +50,6 @@ type Config struct {
 	Baseline  chat.Model
 	Threshold coredecision.Probability
 	Bins      int
-}
-
-type chatJudgment struct {
-	Probability *coredecision.Probability `json:"probability"`
 }
 
 // Compare runs both models on each labeled predicate. It reports abstention
@@ -73,13 +69,19 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 			return Comparison{}, fmt.Errorf("eval/decision: sample %d must have one predicate", i)
 		}
 	}
-	format, err := chatclient.JSONSchema[chatJudgment](chatclient.JSONSchemaConfig{Name: "predicate_probability"})
-	if err != nil {
-		return Comparison{}, err
-	}
 	result := Comparison{
 		Decision: Calibration{Samples: len(samples), Bins: make([]Bin, config.Bins)},
 		Chat:     Calibration{Samples: len(samples), Bins: make([]Bin, config.Bins)},
+	}
+	// Keep the original generation receipt even if its output cannot be
+	// interpreted as a judgment. It can include chat-only token breakdowns.
+	baseline, err := chatmodel.New(chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+		response, callErr := config.Baseline.Call(ctx, request)
+		result.Chat.Usage = append(result.Chat.Usage, metering.Chat(metering.Generation, "", response))
+		return response, callErr
+	}))
+	if err != nil {
+		return Comparison{}, err
 	}
 	var decisionPaired, chatPaired float64
 	for _, sample := range samples {
@@ -87,39 +89,13 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 			return result, err
 		}
 		request := sample.Request.Clone()
-		response, err := config.Model.Call(ctx, request)
+		response, callErr := config.Model.Call(ctx, request)
 		result.Decision.Usage = append(result.Decision.Usage, metering.DecisionCall("", response))
-		var decisionProbability, chatProbability *coredecision.Probability
-		if err != nil || response.ValidateFor(request) != nil {
-			result.Decision.Failed++
-		} else if response.First().Refusal != nil {
-			result.Decision.Refused++
-		} else {
-			decisionProbability = response.First().Predicate
-			result.Decision.add(*decisionProbability, config.Threshold, sample.Label)
-		}
-
-		input, err := jsonv2.Marshal(chatCase{Input: json.RawMessage(sample.Request.Input), Question: sample.Request.Questions[0].Instructions,
-			Predicate: *sample.Request.Questions[0].Predicate})
-		if err != nil {
-			return result, err
-		}
-		chatRequest := &chat.Request{Options: chat.Options{OutputFormat: new(format.Contract())}, Messages: []chat.Message{
-			chat.NewSystemMessage("Estimate the probability that the supplied predicate is true for the supplied data. Use a number from zero to one."),
-			chat.NewUserMessage(chat.NewTextPart(string(input))),
-		}}
-		baseline, err := config.Baseline.Call(ctx, chatRequest)
-		result.Chat.Usage = append(result.Chat.Usage, metering.Chat(metering.Generation, "", baseline))
-		if err != nil {
-			result.Chat.Failed++
-		} else if judgment, err := format.Decode(baseline); err == nil && judgment.Probability != nil {
-			chatProbability = judgment.Probability
-			result.Chat.add(*chatProbability, config.Threshold, sample.Label)
-		} else if refusal, ok := errors.AsType[*chatclient.OutputCompletionError](err); ok && refusal.Refusal != "" {
-			result.Chat.Refused++
-		} else {
-			result.Chat.Failed++
-		}
+		decisionProbability := result.Decision.observe(sample, config.Threshold, response, callErr)
+		chatRequest := sample.Request.Clone()
+		chatRequest.Options = coredecision.Options{} // the independently configured baseline owns its model
+		generated, baselineErr := baseline.Call(ctx, chatRequest)
+		chatProbability := result.Chat.observe(sample, config.Threshold, generated, baselineErr)
 		if decisionProbability != nil && chatProbability != nil {
 			result.Paired++
 			decisionPaired += loss(*decisionProbability, sample.Label)
@@ -133,21 +109,44 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 	return result, ctx.Err()
 }
 
-type chatCase struct {
-	Input     json.RawMessage                `json:"input"`
-	Question  string                         `json:"question"`
-	Predicate coredecision.PredicateQuestion `json:"predicate"`
+func (c *Calibration) observe(sample Sample, threshold coredecision.Probability, response *coredecision.Response, callErr error) *coredecision.Probability {
+	if callErr != nil || response.ValidateFor(sample.Request) != nil {
+		c.Failed++
+		return nil
+	}
+	answer := response.First()
+	if answer.Refusal != nil {
+		c.Refused++
+		return nil
+	}
+	c.add(*answer.Predicate, threshold, sample.Label)
+	return answer.Predicate
+}
+
+func (c Calibration) Answered() int {
+	return c.Correct() + c.FalsePositives + c.FalseNegatives
+}
+
+func (c Calibration) Correct() int {
+	return c.TruePositives + c.TrueNegatives
 }
 
 func (c *Calibration) add(probability, threshold coredecision.Probability, label bool) {
-	c.Answered++
-	if (probability >= threshold) == label {
-		c.Correct++
+	positive := probability >= threshold
+	switch {
+	case positive && label:
+		c.TruePositives++
+	case positive:
+		c.FalsePositives++
+	case label:
+		c.FalseNegatives++
+	default:
+		c.TrueNegatives++
 	}
 	if c.BrierScore == nil {
 		c.BrierScore = new(float64)
 	}
-	*c.BrierScore += (loss(probability, label) - *c.BrierScore) / float64(c.Answered)
+	*c.BrierScore += (loss(probability, label) - *c.BrierScore) / float64(c.Answered())
 	p := float64(probability)
 	bin := &c.Bins[min(int(p*float64(len(c.Bins))), len(c.Bins)-1)]
 	bin.Count++

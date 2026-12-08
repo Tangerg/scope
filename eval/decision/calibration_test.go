@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
 	coredecision "github.com/Tangerg/scope/core/decision"
@@ -34,7 +35,7 @@ func ExampleCompare() {
 			probability = .4
 		}
 		return &chat.Response{Output: &chat.Output{
-			Message:      new(chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf(`{"probability":%g}`, probability)))),
+			Message:      new(chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf(`{"answers":[{"name":"urgent","predicate":%g,"choice":null,"score":null,"refusal":null}]}`, probability)))),
 			FinishReason: chat.FinishReasonStop,
 		}}, nil
 	})
@@ -53,5 +54,53 @@ func predicateCase(document string) *coredecision.Request {
 	return &coredecision.Request{
 		Input:     []byte(document),
 		Questions: []coredecision.Question{{Name: "urgent", Instructions: "Does this document indicate urgency?", Predicate: &coredecision.PredicateQuestion{}}},
+	}
+}
+
+func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
+	samples := []decision.Sample{
+		{Request: predicateCase(`"false positive"`), Label: false},
+		{Request: predicateCase(`"false negative"`), Label: true},
+		{Request: predicateCase(`"unreadable"`), Label: true},
+	}
+	for _, sample := range samples {
+		sample.Request.Options.Model = "native"
+	}
+	model := coredecision.ModelFunc(func(_ context.Context, request *coredecision.Request) (*coredecision.Response, error) {
+		answer := coredecision.Answer{Name: "urgent"}
+		switch string(request.Input) {
+		case `"false positive"`:
+			answer.Predicate = new(coredecision.Probability(0.5))
+		case `"false negative"`:
+			answer.Predicate = new(coredecision.Probability(0))
+		default:
+			answer.Refusal = &coredecision.Refusal{}
+		}
+		return coredecision.NewResponse([]coredecision.Answer{answer}, nil)
+	})
+	baseline := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if request.Options.Model != "" {
+			t.Fatal("native model selector reached the chat binding")
+		}
+		body := `{"answers":[{"name":"urgent","predicate":1,"choice":null,"score":null,"refusal":null}]}`
+		if strings.Contains(request.Messages[1].Text(), "unreadable") {
+			body = "incomplete"
+		}
+		message := chat.NewAssistantMessage(chat.NewTextPart(body))
+		return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop},
+			&chat.ResponseMetadata{Usage: &chat.Usage{OutputTokens: 7, ReasoningTokens: new(int64(3))}})
+	})
+	result, err := decision.Compare(t.Context(), decision.Config{Model: model, Baseline: baseline, Threshold: 0.5, Bins: 4}, samples)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, c := result.Decision, result.Chat
+	if d.FalsePositives != 1 || d.FalseNegatives != 1 || d.Correct() != 0 || d.Answered() != 2 || d.Refused != 1 || d.Failed != 0 ||
+		c.TruePositives != 1 || c.FalsePositives != 1 || c.Answered() != 2 || c.Refused != 0 || c.Failed != 1 || result.Paired != 2 {
+		t.Fatalf("unexpected comparison: %+v", result)
+	}
+	if len(c.Usage) != 3 || c.Usage[2].Tokens == nil || c.Usage[2].Tokens.OutputTokens != 7 ||
+		c.Usage[2].Tokens.ReasoningTokens == nil || *c.Usage[2].Tokens.ReasoningTokens != 3 {
+		t.Fatalf("missing cost of malformed output: %+v", c.Usage)
 	}
 }
