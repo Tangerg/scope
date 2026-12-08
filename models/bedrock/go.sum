@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a h1:GLwmE++iDa2C/vZxOUQUPKjYo9YRNS15vkvc6DlTrJk=
-github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
-github.com/Tangerg/scope/httpguard v0.67.0 h1:IcmU703DiGIe6uiJvgUeu4LLdRghvgPQMWQX+rZZ6MM=
-github.com/Tangerg/scope/httpguard v0.67.0/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
-github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c h1:0XWpeOYUOAto5iyFSuhHRzxLWHyXhKOh/biTiHCNUhI=
-github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
+github.com/Tangerg/scope/core v0.68.0 h1:PjoBX65jNyHPDVzJBT9bbpT06BHUGLojEc/FWR37qEA=
+github.com/Tangerg/scope/core v0.68.0/go.mod h1:lan9k9WfqvEhoAl8VuYmy4f1YB1ih5lMJ3W7JaavrfI=
+github.com/Tangerg/scope/httpguard v0.68.0 h1:hhrM4h4UkEWhZ8QnlljwTDNmF8TxtM5e8fjNQ+jPxuU=
+github.com/Tangerg/scope/httpguard v0.68.0/go.mod h1:SQCfykeXewYbMVKXFI9a4E9BXIOpAAmmYp9KgO5EO9A=
+github.com/Tangerg/scope/jsonschema v0.68.0 h1:SdDkljf1olZpu/YfTTCaA0L1DK/W4UkYLGkA2qbZBGg=
+github.com/Tangerg/scope/jsonschema v0.68.0/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
 github.com/aws/aws-sdk-go-v2 v1.49.0 h1:nfIScsXPSCz+vXIKz49IjNPHmC4oT72SLPVc8P0OBbU=
 github.com/aws/aws-sdk-go-v2 v1.49.0/go.mod h1:XwfdWCjuiyYPbYF4ObLoa5I25KjV0ry6d105smVjNKY=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 h1:LfdRwpJ0Dfh+vpqHevmmnFnMoc3/lfB4pdHOfWpLfH4=

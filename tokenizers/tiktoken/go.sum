@@ -1,5 +1,5 @@
-github.com/Tangerg/scope/core v0.67.0 h1:SALsfDABGqml1CpuzB/10VTjRGX60Z5llMMEN4PWlFw=
-github.com/Tangerg/scope/core v0.67.0/go.mod h1:3hnAdscLINg5RS4BMJVU8GCys6n5rsLIYQXIeVVMu+A=
+github.com/Tangerg/scope/core v0.68.0 h1:PjoBX65jNyHPDVzJBT9bbpT06BHUGLojEc/FWR37qEA=
+github.com/Tangerg/scope/core v0.68.0/go.mod h1:lan9k9WfqvEhoAl8VuYmy4f1YB1ih5lMJ3W7JaavrfI=
 github.com/dlclark/regexp2/v2 v2.14.0 h1:aNc0ATkJdvROJjOLZmGUZMQQVgP9sMvdnlRdMICP2Ug=
 github.com/dlclark/regexp2/v2 v2.14.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/samber/lo v1.53.0 h1:t975lj2py4kJPQ6haz1QMgtId2gtmfktACxIXArw3HM=
