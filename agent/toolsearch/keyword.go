@@ -7,15 +7,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
 )
-
-const keywordDefaultLimit = 8
 
 type KeywordConfig struct {
 	// Limit caps returned tools. Zero uses eight.
@@ -27,7 +24,7 @@ type KeywordConfig struct {
 // description matches. Equal scores are ordered by exact tool name.
 type Keyword struct {
 	limit int
-	cache *keywordIndex
+	cache *directoryIndex[[]indexedCandidate]
 }
 
 func NewKeyword(config KeywordConfig) (Keyword, error) {
@@ -36,7 +33,7 @@ func NewKeyword(config KeywordConfig) (Keyword, error) {
 	}
 	searcher := Keyword{limit: config.Limit}
 	if config.CacheIndex {
-		searcher.cache = new(keywordIndex)
+		searcher.cache = newDirectoryIndex[[]indexedCandidate]()
 	}
 	return searcher, nil
 }
@@ -49,7 +46,7 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 	}
 	terms := words(query)
 	results := make([]keywordHit, 0, len(candidates))
-	indexed, err := k.index(ctx, candidates)
+	indexed, err := k.cache.load(ctx, candidates, indexKeywords)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +72,7 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	names := make([]string, min(len(results), cmp.Or(k.limit, keywordDefaultLimit)))
+	names := make([]string, min(len(results), cmp.Or(k.limit, defaultSearchLimit)))
 	for i := range names {
 		names[i] = results[i].name
 	}
@@ -85,18 +82,7 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 // ClearIndex evicts only the search projection. Committed disclosures live
 // in the Interaction transcript and remain available under its context policy.
 func (k Keyword) ClearIndex() {
-	if k.cache == nil {
-		return
-	}
-	k.cache.mu.Lock()
-	defer k.cache.mu.Unlock()
-	k.cache.candidates, k.cache.entries = nil, nil
-}
-
-type keywordIndex struct {
-	mu         sync.Mutex
-	candidates []interaction.ToolCandidate
-	entries    []indexedCandidate
+	k.cache.clear()
 }
 
 type indexedCandidate struct {
@@ -104,23 +90,13 @@ type indexedCandidate struct {
 	names, descriptions map[string]struct{}
 }
 
-func (k Keyword) index(ctx context.Context, candidates []interaction.ToolCandidate) ([]indexedCandidate, error) {
-	if k.cache != nil {
-		k.cache.mu.Lock()
-		defer k.cache.mu.Unlock()
-		if slices.Equal(candidates, k.cache.candidates) {
-			return k.cache.entries, nil
-		}
-	}
+func indexKeywords(ctx context.Context, candidates []interaction.ToolCandidate) ([]indexedCandidate, error) {
 	index := make([]indexedCandidate, len(candidates))
 	for i, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		index[i] = indexedCandidate{name: candidate.Name, names: words(candidate.Name), descriptions: words(candidate.Description)}
-	}
-	if k.cache != nil {
-		k.cache.candidates, k.cache.entries = slices.Clone(candidates), index
 	}
 	return index, nil
 }
