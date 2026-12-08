@@ -3,14 +3,14 @@ module github.com/Tangerg/scope/sessionstores/mongodb
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207125732-a0a4ef8fc12a
-	github.com/Tangerg/scope/session v0.0.0-20261207125923-ae9c37084407
+	github.com/Tangerg/scope/core v0.68.0
+	github.com/Tangerg/scope/session v0.68.0
 	github.com/samber/lo v1.53.0
 	go.mongodb.org/mongo-driver/v2 v2.10.1
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c // indirect
+	github.com/Tangerg/scope/jsonschema v0.68.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect

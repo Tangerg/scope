@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/vectorstores/redis
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.0
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.67.0
+	github.com/Tangerg/scope/core v0.68.0
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.68.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/samber/lo v1.53.0
 )

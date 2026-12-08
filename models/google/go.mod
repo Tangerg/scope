@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/models/google
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207153128-4ee8bce00489
-	github.com/Tangerg/scope/httpguard v0.67.0
-	github.com/Tangerg/scope/models/protocol/openai v0.67.1-0.20261207125923-ae9c37084407
+	github.com/Tangerg/scope/core v0.68.0
+	github.com/Tangerg/scope/httpguard v0.68.0
+	github.com/Tangerg/scope/models/protocol/openai v0.68.0
 	github.com/Tangerg/sse v0.1.0
 	github.com/go-resty/resty/v2 v2.17.2
 	google.golang.org/genai v1.80.0
@@ -15,7 +15,7 @@ require (
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.5 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c // indirect
+	github.com/Tangerg/scope/jsonschema v0.68.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

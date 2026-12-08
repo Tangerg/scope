@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.67.0 h1:SALsfDABGqml1CpuzB/10VTjRGX60Z5llMMEN4PWlFw=
-github.com/Tangerg/scope/core v0.67.0/go.mod h1:3hnAdscLINg5RS4BMJVU8GCys6n5rsLIYQXIeVVMu+A=
-github.com/Tangerg/scope/jsonschema v0.67.0 h1:OZQLd716ACydOGivQgxvxhG3T3toE2i5AswGIv6snd4=
-github.com/Tangerg/scope/jsonschema v0.67.0/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
-github.com/Tangerg/scope/vectorstores/protocol/keyword v0.67.0 h1:bwTTV9FoarINovIVVMa9CJTekowKb2qvMN1GxkgIMvY=
-github.com/Tangerg/scope/vectorstores/protocol/keyword v0.67.0/go.mod h1:KQ9sBG2SaxfhT7Zxf4REFNTNkhuNdzqjuessG5M9I7Q=
+github.com/Tangerg/scope/core v0.68.0 h1:PjoBX65jNyHPDVzJBT9bbpT06BHUGLojEc/FWR37qEA=
+github.com/Tangerg/scope/core v0.68.0/go.mod h1:lan9k9WfqvEhoAl8VuYmy4f1YB1ih5lMJ3W7JaavrfI=
+github.com/Tangerg/scope/jsonschema v0.68.0 h1:SdDkljf1olZpu/YfTTCaA0L1DK/W4UkYLGkA2qbZBGg=
+github.com/Tangerg/scope/jsonschema v0.68.0/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
+github.com/Tangerg/scope/vectorstores/protocol/keyword v0.68.0 h1:pQPipApIofApYdKoLZR2lL6gXSzuar8TKXysgzr7Ms0=
+github.com/Tangerg/scope/vectorstores/protocol/keyword v0.68.0/go.mod h1:3K/ZcKrDetDH32cfNrKQ8SE6ebmE/lBSDwBCS3kKhe0=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
