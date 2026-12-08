@@ -18,6 +18,10 @@
 // agent/evaluator_optimizer, agent/orchestrator_workers and agent/composition
 // demonstrate Interaction, Workflow, Planning and cross-Strategy composition
 // with deterministic local models; each package comment names its pattern.
+// Command agent/native_tool_search runs an Anthropic hosted or OpenAI client
+// search to a local tool result and the model's continuation.
+// Command agent/persistent_session resumes a PostgreSQL conversation in a
+// fresh process and reads the first original message by cursor.
 //
 // Command rag/citations takes a named source through ETL, indexes its stable
 // chunks and queries two in-memory indexes with one encoding. The prepared
