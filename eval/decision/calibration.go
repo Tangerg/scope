@@ -92,10 +92,10 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		var decisionProbability, chatProbability *coredecision.Probability
 		if err != nil || response.ValidateFor(request) != nil {
 			result.Decision.Failed++
-		} else if response.Answers[0].Refusal != nil {
+		} else if response.First().Refusal != nil {
 			result.Decision.Refused++
 		} else {
-			decisionProbability = response.Answers[0].Predicate
+			decisionProbability = response.First().Predicate
 			result.Decision.add(*decisionProbability, config.Threshold, sample.Label)
 		}
 

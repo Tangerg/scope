@@ -50,7 +50,10 @@ func (d *DecisionMatcher) Match(ctx context.Context, text string) (Match, error)
 	if err != nil {
 		return Match{}, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	request := &decision.Request{Input: input, Questions: []decision.Question{d.question}}
+	request, err := decision.NewRequest(input, []decision.Question{d.question})
+	if err != nil {
+		return Match{}, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
 	response, err := d.model.Call(ctx, request)
 	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)
 	if err != nil {
@@ -59,7 +62,7 @@ func (d *DecisionMatcher) Match(ctx context.Context, text string) (Match, error)
 	if err := response.ValidateFor(request); err != nil {
 		return Match{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
-	answer := response.Answers[0]
+	answer := response.First()
 	if answer.Refusal != nil {
 		return Match{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("safeguard: model refused the screening question")}
 	}

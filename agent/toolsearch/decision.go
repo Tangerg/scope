@@ -76,9 +76,9 @@ func (d *Decision) Search(ctx context.Context, query string, candidates []intera
 	if err != nil {
 		return nil, err
 	}
-	request := &decision.Request{Input: encoded, Questions: questions}
-	if validationErr := request.Validate(); validationErr != nil {
-		return nil, validationErr
+	request, err := decision.NewRequest(encoded, questions)
+	if err != nil {
+		return nil, err
 	}
 	response, err := d.model.Call(ctx, request)
 	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)

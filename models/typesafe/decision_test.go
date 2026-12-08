@@ -238,10 +238,16 @@ func Example() {
 	if err != nil {
 		panic(err)
 	}
-	response, err := model.Call(ctx, simpleRequest())
+	request, err := decision.NewRequest(jsontext.Value(`"I was charged twice"`), []decision.Question{{
+		Name: "billing", Instructions: "Does the ticket concern billing?", Predicate: &decision.PredicateQuestion{},
+	}})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Printf("billing probability %.2f, usage reported %t\n", *response.Answers[0].Predicate, response.Metadata.Usage != nil)
+	response, err := model.Call(ctx, request)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("billing probability %.2f, usage reported %t\n", *response.First().Predicate, response.Metadata.Usage != nil)
 	// Output: billing probability 0.91, usage reported false
 }

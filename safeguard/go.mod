@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/safeguard
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.67.1-0.20261207155928-2279c41fb91e
+	github.com/Tangerg/scope/core v0.67.1-0.20261208025146-6c93782ee5d8
 	github.com/samber/lo v1.53.0
 	golang.org/x/text v0.44.0
 )

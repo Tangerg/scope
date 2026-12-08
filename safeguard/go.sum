@@ -1,5 +1,5 @@
-github.com/Tangerg/scope/core v0.67.1-0.20261207155928-2279c41fb91e h1:uqUpOTts5YuhzI9vWvbNwaZ/NAf3AAgN7nliklCzIYk=
-github.com/Tangerg/scope/core v0.67.1-0.20261207155928-2279c41fb91e/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
+github.com/Tangerg/scope/core v0.67.1-0.20261208025146-6c93782ee5d8 h1:Wezyo6Yffwsza1stNPu+OHNRLxV66oBbK6MufPLNFDs=
+github.com/Tangerg/scope/core v0.67.1-0.20261208025146-6c93782ee5d8/go.mod h1:3GSIdxkvtiUQlWcQu59o+adSaatV6B0nBSmN2maQ0rs=
 github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c h1:0XWpeOYUOAto5iyFSuhHRzxLWHyXhKOh/biTiHCNUhI=
 github.com/Tangerg/scope/jsonschema v0.67.1-0.20261207124153-6dceb6322e6c/go.mod h1:Y8uqDUB1vlyVoZXpmsdDrRrySsRt00IYc0ZTlMZ27M8=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
