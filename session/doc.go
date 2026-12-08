@@ -19,7 +19,9 @@
 // request's. Tool follow-ups resubmit that turn's user message, assistant tool
 // calls, and tool results. The stored history supplies prior completed turns;
 // a completed invocation appends its final assistant and open turn in one
-// Batch.
+// Batch. Configure MiddlewareConfig.Budget to check the assembled request
+// before generation. A context-limit rejection leaves the turn uncommitted,
+// so the host can compact the active view before resubmitting it.
 // Callers supplying a complete transcript use the undecorated model.
 //
 // CommitError preserves the Batch and any confirmed Receipt after generation

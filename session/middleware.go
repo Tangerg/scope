@@ -20,6 +20,8 @@ type MiddlewareConfig struct {
 	Reader         Reader
 	Writer         Writer
 	ConversationID ConversationID
+	// Budget optionally admits the complete request after inserting history.
+	Budget chat.RequestBudget
 }
 
 // Middleware replays and persists history around synchronous and streaming
@@ -30,6 +32,7 @@ type Middleware struct {
 	reader         Reader
 	writer         Writer
 	conversationID ConversationID
+	budget         chat.RequestBudget
 }
 
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
@@ -42,7 +45,7 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 	if err := config.ConversationID.Validate(); err != nil {
 		return Middleware{}, err
 	}
-	return Middleware{reader: config.Reader, writer: config.Writer, conversationID: config.ConversationID}, nil
+	return Middleware{reader: config.Reader, writer: config.Writer, conversationID: config.ConversationID, budget: config.Budget}, nil
 }
 
 // Call is a [chat.CallMiddleware]. The response result is the canonical
@@ -52,11 +55,11 @@ func (m Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		prepared, fresh, err := m.prepare(ctx, request)
 		if err != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+			return nil, err
 		}
 		response, err := next.Call(ctx, prepared)
 		if err != nil {
-			return response, err
+			return response, m.generationError(err)
 		}
 		if err := response.Validate(); err != nil {
 			return response, fmt.Errorf("session: middleware: model response: %w", err)
@@ -87,7 +90,7 @@ func (m Middleware) streamTurn(
 ) {
 	prepared, fresh, err := m.prepare(ctx, request)
 	if err != nil {
-		yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
+		yield(nil, err)
 		return
 	}
 	sequence := next.Stream(ctx, prepared)
@@ -97,7 +100,11 @@ func (m Middleware) streamTurn(
 	}
 
 	stream := historyStream{yield: yield, natural: true}
-	sequence(stream.consume)
+	for delta, streamErr := range sequence {
+		if !stream.consume(delta, m.generationError(streamErr)) {
+			break
+		}
+	}
 	if !stream.natural {
 		return
 	}
@@ -144,6 +151,31 @@ func (m Middleware) prepare(
 	ctx context.Context,
 	request *chat.Request,
 ) (*chat.Request, historyMessages, error) {
+	prepared, fresh, err := m.replay(ctx, request)
+	if err != nil {
+		return nil, nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	if m.budget.Valid() {
+		if err := m.budget.Check(ctx, prepared); err != nil {
+			if errors.Is(err, chat.ErrContextLimit) {
+				return nil, nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+			}
+			return nil, nil, err
+		}
+	}
+	return prepared, fresh, nil
+}
+
+// An admitted budget may already have called the provider's counting endpoint.
+// A later generation rejection cannot prove the whole invocation did no work.
+func (m Middleware) generationError(err error) error {
+	if err != nil && m.budget.Valid() && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
+		return &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+	}
+	return err
+}
+
+func (m Middleware) replay(ctx context.Context, request *chat.Request) (*chat.Request, historyMessages, error) {
 	if err := request.Validate(); err != nil {
 		return nil, nil, fmt.Errorf("session: middleware: prepare request: %w", err)
 	}
