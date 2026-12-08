@@ -142,6 +142,7 @@ package_budget=(
   "core/chat 89.2"
   "core/content 89.2"
   "core/decision 95"
+  "core/decision/chatmodel 95"
   "core/chatclient 88.8"
   "core/chatclient/internal/arch none"
   "core/document 91.3"

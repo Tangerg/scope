@@ -63,6 +63,8 @@
 // without changing the SPI. chat.Wrap and tool.Wrap are the ways to compose
 // model and tool middleware; the agent module overview maps how they combine
 // with the durable execution seams.
+// The decision/chatmodel adapter lets a structured chat model answer Decision
+// requests and marks its results as generated estimates.
 // Option defaults stay with the provider that owns them. Core owns no transport:
 // adapters bind their borrowed HTTP clients through the httpguard foundation
 // module, and fail-closed screening is the separate safeguard module.
