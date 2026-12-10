@@ -91,3 +91,28 @@ func TestRejectedEditLeadsWithItsReason(t *testing.T) {
 		t.Fatalf("MutationPaths = %v, %v", paths, err)
 	}
 }
+
+func TestWriteReportsTheFileItReplaces(t *testing.T) {
+	root := t.TempDir()
+	executable := mustWriteTool(t, mustLocalExecutor(t, root))
+	reporter, ok := toolcontract.As[MutationPathReporter](executable)
+	if !ok {
+		t.Fatal("write does not report the file it changes")
+	}
+	arguments := `{"path":"notes/../draft.txt","content":"first"}`
+	paths, err := reporter.MutationPaths([]byte(arguments))
+	if err != nil || !slices.Equal(paths, []string{"draft.txt"}) {
+		t.Fatalf("MutationPaths = %v, %v", paths, err)
+	}
+	if _, err := invokeTestTool(t.Context(), executable, arguments); err != nil {
+		t.Fatal(err)
+	}
+	if written, err := os.ReadFile(filepath.Join(root, paths[0])); err != nil || string(written) != "first" {
+		t.Fatalf("reported path holds %q, %v", written, err)
+	}
+	for _, refused := range []string{`{"path":"draft.txt","content":"x","mode":"append"}`, `{"path":"","content":"x"}`} {
+		if paths, err := reporter.MutationPaths([]byte(refused)); err == nil || paths != nil {
+			t.Fatalf("MutationPaths(%s) = %v, %v; want a refusal", refused, paths, err)
+		}
+	}
+}

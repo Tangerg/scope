@@ -1,6 +1,7 @@
 package httpreq
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
@@ -484,4 +485,27 @@ func testURLWithHostname(t *testing.T, rawURL, hostname string) string {
 	}
 	parsed.Host = net.JoinHostPort(hostname, parsed.Port())
 	return parsed.String()
+}
+
+func TestRequestTimeoutBoundsASentCall(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	client, err := NewClient(ClientConfig{AllowedHosts: []string{srv.Listener.Addr().String()}, AllowedNetworks: loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Do(t.Context(), &Request{URL: srv.URL + "/slow", TimeoutMS: 20})
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNotSent) {
+		t.Fatalf("want a sent call that timed out, got %v", err)
+	}
+	if _, err := client.Do(t.Context(), nil); !errors.Is(err, ErrNilRequest) || !errors.Is(err, ErrNotSent) {
+		t.Fatalf("want an unsent ErrNilRequest, got %v", err)
+	}
 }
