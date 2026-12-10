@@ -172,8 +172,8 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 			return []chat.Message{input.Messages[0], input.Messages[2]}, nil
 		}),
 	}))
-	if messages, err := preparer.PrepareContext(t.Context(), invocation, request); err != nil || len(messages) != 2 || counted != 2 || len(request.Messages) != 3 {
-		t.Fatalf("reduced messages=%v counted=%d error=%v", messages, counted, err)
+	if prepared, err := preparer.PrepareContext(t.Context(), invocation, request); err != nil || len(prepared.Messages) != 2 || counted != 2 || len(request.Messages) != 3 {
+		t.Fatalf("reduced messages=%v counted=%d error=%v", prepared.Messages, counted, err)
 	}
 	withoutReducer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
 	if _, err := withoutReducer.PrepareContext(t.Context(), invocation, request); !errors.Is(err, chat.ErrContextLimit) {

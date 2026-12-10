@@ -14,12 +14,13 @@ type BudgetedContextConfig struct {
 	Budget chat.RequestBudget
 	// Reducer prepares a replacement when the full request exceeds its budget.
 	Reducer interface {
-		PrepareContext(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error)
+		PrepareContext(context.Context, ContextInvocation, *chat.Request) (PreparedContext, error)
 	}
 }
 
 // BudgetedContext checks requests inside a preparation Effect, including
-// requests unchanged by the optional reducer. A replacement is counted again.
+// requests unchanged by the optional reducer. A replacement is counted again,
+// as the request it sends.
 type BudgetedContext struct{ config BudgetedContextConfig }
 
 var _ ContextPreparer = (*BudgetedContext)(nil)
@@ -38,30 +39,32 @@ func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool 
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
 	err := b.config.Budget.Check(ctx, request)
 	if err == nil {
-		return cloneMessages(request.Messages), nil
+		return PreparedContext{Messages: cloneMessages(request.Messages)}, nil
 	}
 	if !errors.Is(err, chat.ErrContextLimit) {
-		return nil, err
+		return PreparedContext{}, err
 	}
 	if b.config.Reducer == nil {
-		return nil, &ContextFailure{Cause: err}
+		return PreparedContext{}, &ContextFailure{Cause: err}
 	}
-	messages, err := b.config.Reducer.PrepareContext(ctx, invocation, request.Clone())
+	prepared, err := b.config.Reducer.PrepareContext(ctx, invocation, request.Clone())
 	if err != nil {
-		return nil, err
+		return PreparedContext{}, err
 	}
-	prepared, err := invocation.RequestWithMessages(messages)
-	if err != nil {
-		return nil, &ContextFailure{Cause: err}
-	}
-	if err := b.config.Budget.Check(ctx, prepared); err != nil {
-		if errors.Is(err, chat.ErrContextLimit) {
-			return nil, &ContextFailure{Cause: err}
+	sent := prepared.Request
+	if sent == nil {
+		if sent, err = invocation.RequestWithMessages(prepared.Messages); err != nil {
+			return PreparedContext{}, &ContextFailure{Cause: err}
 		}
-		return nil, err
 	}
-	return prepared.Messages, nil
+	if err := b.config.Budget.Check(ctx, sent); err != nil {
+		if errors.Is(err, chat.ErrContextLimit) {
+			return PreparedContext{}, &ContextFailure{Cause: err}
+		}
+		return PreparedContext{}, err
+	}
+	return prepared, nil
 }

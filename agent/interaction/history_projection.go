@@ -338,7 +338,7 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		if err != nil {
 			return err
 		}
-		_, err = intent.Preparation.withMessages(h.definition, envelope.Prepared.Messages)
+		_, err = intent.Preparation.prepared(h.definition, *envelope.Prepared)
 		return err
 	case operationModelCall:
 		response := envelope.ModelResult.Response

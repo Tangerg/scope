@@ -1,6 +1,8 @@
 package interaction
 
 import (
+	"slices"
+
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
@@ -98,9 +100,14 @@ func (d dispatchUncertainty) settlement() (run.Settlement, error) {
 
 // Sequence comes from the committed intent; observers must not reconstruct it
 // from a filtered history or use a presentation ordinal as a child identity.
+// Request is the request the call sends. AppliedSteerSignalIDs name the steer
+// Signals whose messages this call carries first, and Annotation is what its
+// context preparation committed for the Host, zero without one.
 type ModelCallIntent struct {
-	Sequence uint64
-	Request  *chat.Request
+	Sequence              uint64
+	Request               *chat.Request
+	AppliedSteerSignalIDs []run.SignalID
+	Annotation            run.Payload
 }
 
 func ModelCallFromEffect(effect run.Effect) (ModelCallIntent, bool, error) {
@@ -114,7 +121,11 @@ func ModelCallFromEffect(effect run.Effect) (ModelCallIntent, bool, error) {
 	if envelope.operation() != operationModelCall {
 		return ModelCallIntent{}, false, nil
 	}
-	return ModelCallIntent{Sequence: envelope.ModelCall.ModelCallSequence, Request: envelope.ModelCall.request()}, true, nil
+	call := envelope.ModelCall
+	return ModelCallIntent{
+		Sequence: call.ModelCallSequence, Request: call.sentRequest(),
+		AppliedSteerSignalIDs: slices.Clone(call.AppliedSteerSignalIDs), Annotation: call.Annotation,
+	}, true, nil
 }
 
 // ToolCallIntent is the call a committed tool Effect dispatches.

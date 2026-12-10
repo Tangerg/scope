@@ -87,7 +87,7 @@ func (d *dispatcher) Dispatch(
 // dispatchModel sends the request decodeEffect already validated.
 func (d *dispatcher) dispatchModel(ctx context.Context, call *modelCall, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
-	response, err := d.callModelResponse(ctx, call.request(), emit)
+	response, err := d.callModelResponse(ctx, call.sentRequest(), emit)
 	return d.definition.settleModelResponse(response, err, usage.receipts())
 }
 
@@ -97,7 +97,7 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	}
 	ctx, usage := recordAuxiliary(ctx)
 	invocation := ContextInvocation{Effect: req, Sequence: call.ModelCallSequence, preparation: call, definition: d.definition}
-	messages, err := d.contextPreparer.PrepareContext(ctx, invocation, call.request())
+	prepared, err := d.contextPreparer.PrepareContext(ctx, invocation, call.request())
 	receipts := usage.receipts()
 	if err != nil {
 		if _, definite := errors.AsType[*ContextFailure](err); definite {
@@ -108,7 +108,7 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 		}
 		return (dispatchUncertainty{Preparation: run.NormalizeDiagnostic(err.Error()), Receipts: receipts}).settlement()
 	}
-	result, err := d.definition.settlePreparedContext(call, messages, receipts)
+	result, err := d.definition.settlePreparedContext(call, prepared, receipts)
 	if err != nil {
 		return (failureEvidence{Receipts: receipts}).settlement(FailureDispatchRejected, err.Error())
 	}

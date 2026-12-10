@@ -20,8 +20,9 @@ type triggeredPreparer struct {
 
 func (t triggeredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool { return t.trigger() }
 
-func (t triggeredPreparer) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error) {
-	return t.prepare(ctx, invocation, request)
+func (t triggeredPreparer) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
+	messages, err := t.prepare(ctx, invocation, request)
+	return PreparedContext{Messages: messages}, err
 }
 
 // echoRoundModel calls the echo Tool once and then answers.

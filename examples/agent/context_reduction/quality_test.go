@@ -192,7 +192,7 @@ type corruptingReducer struct{}
 
 func (corruptingReducer) PreparationTrigger() func(uint64, *chat.Request) bool { return everyModelCall }
 
-func (corruptingReducer) PrepareContext(_ context.Context, _ interaction.ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+func (corruptingReducer) PrepareContext(_ context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
 	messages := request.Clone().Messages
 	for _, message := range messages {
 		for _, part := range message.Parts {
@@ -204,7 +204,7 @@ func (corruptingReducer) PrepareContext(_ context.Context, _ interaction.Context
 			}
 		}
 	}
-	return messages, nil
+	return interaction.PreparedContext{Messages: messages}, nil
 }
 
 func TestQualityGateDetectsCorruptedEvidence(t *testing.T) {

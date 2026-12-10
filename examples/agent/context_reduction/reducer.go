@@ -40,7 +40,12 @@ func (duplicateToolOutputReducer) PreparationTrigger() func(uint64, *chat.Reques
 	return everyModelCall
 }
 
-func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+func (r duplicateToolOutputReducer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
+	messages, err := r.reduce(ctx, request)
+	return interaction.PreparedContext{Messages: messages}, err
+}
+
+func (duplicateToolOutputReducer) reduce(ctx context.Context, request *chat.Request) ([]chat.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

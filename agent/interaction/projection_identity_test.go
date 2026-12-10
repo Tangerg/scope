@@ -355,11 +355,11 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	if _, err := SettleModelResult(program, malformedRequest, finalResponse("replacement")); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("malformed persisted intent acquired model recovery authority", err)
 	}
-	if _, err := SettlePreparedContext(program, malformedRequest, testInput().Messages); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := SettlePreparedContext(program, malformedRequest, PreparedContext{Messages: testInput().Messages}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("malformed intent acquired context recovery authority", err)
 	}
 	modelRequest := requestFromIntentPrefix(t, log, model.ID)
-	if _, err := SettlePreparedContext(program, modelRequest, testInput().Messages); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := SettlePreparedContext(program, modelRequest, PreparedContext{Messages: testInput().Messages}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model request acquired context recovery authority", err)
 	}
 	if _, err := SettleToolResult(program, modelRequest, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) {

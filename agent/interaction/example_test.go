@@ -22,15 +22,15 @@ func (s summarizer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(_ uint64, request *chat.Request) bool { return len(request.Messages) > limit }
 }
 
-func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
 	response, err := s.model.Call(ctx, &chat.Request{Messages: request.Messages})
 	if err != nil {
-		return nil, err
+		return interaction.PreparedContext{}, err
 	}
 	// Key host writes by the Effect identity, which is stable across recovery.
 	s.memory[invocation.Effect.ID()] = response.Text()
 	latest := request.Messages[len(request.Messages)-1]
-	return []chat.Message{chat.NewUserMessage(chat.NewTextPart(response.Text())), latest}, nil
+	return interaction.PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(response.Text())), latest}}, nil
 }
 
 func ExampleContextPreparer() {

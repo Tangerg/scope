@@ -1,13 +1,16 @@
 package interaction
 
 import (
+	"bytes"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 // ContextPolicy rewrites the retained context before each model call from the
@@ -43,6 +46,57 @@ func (c ContextInvocation) RequestWithMessages(messages []chat.Message) (*chat.R
 	return call.request(), nil
 }
 
+// PreparedContext is what one context preparation commits for its model call.
+type PreparedContext struct {
+	// Messages replaces the retained context that later model calls extend.
+	Messages []chat.Message
+	// Request, when set, is what this model call sends instead of the retained
+	// context, such as context that belongs to this call only. It must offer
+	// exactly the Tools, discovery and Tool choice of the retained request.
+	Request *chat.Request
+	// Annotation is opaque Host data committed with the preparation and
+	// exposed on the intent of the model call it prepared.
+	Annotation run.Payload
+}
+
+// wire admits p as the settlement of the call the preparation bound.
+func (p PreparedContext) wire(definition *definition, preparation *modelCall) (preparedContext, error) {
+	prepared := preparedContext{Messages: p.Messages, Annotation: p.Annotation}
+	if p.Request == nil {
+		return prepared, nil
+	}
+	retained, err := preparation.withMessages(definition, p.Messages)
+	if err != nil {
+		return preparedContext{}, err
+	}
+	same, err := sameToolOffer(retained.request(), p.Request)
+	if err != nil {
+		return preparedContext{}, err
+	}
+	if !same {
+		return preparedContext{}, fmt.Errorf("%w: prepared request changes the Tools the retained request offers", ErrInvalidProtocol)
+	}
+	prepared.Request = &Input{Messages: p.Request.Messages, Options: p.Request.Options}
+	return prepared, nil
+}
+
+func sameToolOffer(left, right *chat.Request) (bool, error) {
+	type offer struct {
+		Tools     []tool.Definition   `json:"tools"`
+		Discovery *chat.ToolDiscovery `json:"discovery"`
+		Choice    *chat.ToolChoice    `json:"choice"`
+	}
+	encoded := make([][]byte, 2)
+	for index, request := range []*chat.Request{left, right} {
+		value, err := jsonv2.Marshal(offer{Tools: request.Tools, Discovery: request.Discovery, Choice: request.ToolChoice}, jsonv2.Deterministic(true))
+		if err != nil {
+			return false, err
+		}
+		encoded[index] = value
+	}
+	return bytes.Equal(encoded[0], encoded[1]), nil
+}
+
 // ContextPreparer rewrites the retained context through external work, such as
 // a model summary, as its own recorded Effect before a model call. Steering
 // received during preparation revises the input. The same model-call sequence
@@ -57,11 +111,11 @@ type ContextPreparer interface {
 	// error. Revision covers it.
 	PreparationTrigger() func(sequence uint64, request *chat.Request) bool
 
-	// PrepareContext returns the complete replacement message sequence. It
-	// runs only when the trigger holds, as an Effect recorded once. An error
-	// leaves the Effect Unknown unless it is a ContextFailure proving a
-	// definite outcome.
-	PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error)
+	// PrepareContext returns the complete replacement message sequence and,
+	// optionally, the request this call sends. It runs only when the trigger
+	// holds, as an Effect recorded once. An error leaves the Effect Unknown
+	// unless it is a ContextFailure proving a definite outcome.
+	PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error)
 }
 
 // freezeTrigger reads the trigger of preparer once, so the Step side

@@ -273,7 +273,7 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 	}
 	switch {
 	case result.Prepared != nil:
-		_, err := intent.Preparation.withMessages(d, result.Prepared.Messages)
+		_, err := intent.Preparation.prepared(d, *result.Prepared)
 		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
 		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
@@ -282,14 +282,18 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 	}
 }
 
-// settlePreparedContext admits replacement messages as the model call the
-// preparation bound, with its tool offering derived from the retained history.
-// The settlement is encoded before return, so it borrows messages.
-func (d *definition) settlePreparedContext(preparation *modelCall, messages []chat.Message, receipts []metering.Receipt) (run.Settlement, error) {
-	if _, err := preparation.withMessages(d, messages); err != nil {
+// settlePreparedContext admits a preparation as the model call it bound, with
+// its tool offering derived from the retained history. The settlement is
+// encoded before return, so it borrows the prepared values.
+func (d *definition) settlePreparedContext(preparation *modelCall, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
+	wire, err := prepared.wire(d, preparation)
+	if err != nil {
 		return run.Settlement{}, err
 	}
-	outcome, err := resultEnvelope{Prepared: &preparedContext{Messages: messages}, Receipts: receipts}.settlement()
+	if _, err = preparation.prepared(d, wire); err != nil {
+		return run.Settlement{}, err
+	}
+	outcome, err := resultEnvelope{Prepared: &wire, Receipts: receipts}.settlement()
 	if err != nil {
 		return run.Settlement{}, err
 	}

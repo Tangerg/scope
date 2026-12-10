@@ -78,7 +78,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	if _, err := SettleModelResult(program, request, finalResponse("wrong variant")); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("tool effect accepted a model result", err)
 	}
-	if _, err := SettlePreparedContext(program, request, testInput().Messages); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := SettlePreparedContext(program, request, PreparedContext{Messages: testInput().Messages}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("tool effect accepted a prepared context", err)
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {
@@ -208,7 +208,7 @@ func TestPortableModelRecoveryRejectsForeignOrUndeliverableEvidence(t *testing.T
 		if settlement, err := SettleModelResult(*candidate, request, finalResponse("done")); !errors.Is(err, want) || settlement.Valid() {
 			t.Fatal("model recovery did not enforce exact configuration", err)
 		}
-		if settlement, err := SettlePreparedContext(*candidate, request, testInput().Messages); !errors.Is(err, want) || settlement.Valid() {
+		if settlement, err := SettlePreparedContext(*candidate, request, PreparedContext{Messages: testInput().Messages}); !errors.Is(err, want) || settlement.Valid() {
 			t.Fatal("context recovery did not enforce exact configuration", err)
 		}
 	}
@@ -326,7 +326,7 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	if _, err := replacement.Recover(t.Context(), program, handle.ID()); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("recovery admitted removed exchange: %v", err)
 	}
-	correct := mustValue(SettlePreparedContext(program, request, original.Messages[:1]))
+	correct := mustValue(SettlePreparedContext(program, request, PreparedContext{Messages: original.Messages[:1]}))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), correct); err != nil {
 		t.Fatal(err)
 	}

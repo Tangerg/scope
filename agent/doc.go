@@ -36,7 +36,9 @@
 //     in the Step, and its result is written back.
 //   - For compaction that needs I/O, such as a model summary or a memory write,
 //     set interaction.ContextPreparer. Its trigger runs in the Step; its work
-//     is an Effect of its own, and its result is written back.
+//     is an Effect of its own, and its result is written back. Context that
+//     belongs to one model call only goes in the request it prepares, which
+//     that call sends without retaining.
 //   - To accept or reject a final answer, set interaction.CompletionValidator.
 //     It runs in the Step.
 //   - For tracing, metrics, call identity or rate limiting across every

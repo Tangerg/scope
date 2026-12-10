@@ -162,12 +162,14 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 		// the retained conversation so policy and retrieval apply once to the revised input.
 		return e.requestModel(turn, arrival.consumed, append(applied, e.state.applyPendingSteer()...))
 	}
+	prepared := arrival.result.Prepared
 	input := e.state.WorkingContext
-	input.Messages = arrival.result.Prepared.Messages
+	input.Messages = prepared.Messages
 	call, err := e.nextModelCall(input, applied)
 	if err != nil {
 		return run.Transition{}, err
 	}
+	call.Sent, call.Annotation = prepared.Request, prepared.Annotation
 	return e.emitModelCall(turn, arrival.consumed, call)
 }
 
