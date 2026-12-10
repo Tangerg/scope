@@ -401,7 +401,7 @@ func reflectWireType(typeOf reflect.Type) *reflection.Schema {
 	byteSequence := typeOf.Kind() == reflect.Array || typeOf.Kind() == reflect.Slice
 	switch {
 	case byteSequence && typeOf.Elem() == reflect.TypeFor[byte]():
-		return byteSequenceWireType(typeOf)
+		return constrainedWireType(typeOf, byteStringSchema(typeOf))
 	case typeOf.Kind() == reflect.Float32 || typeOf.Kind() == reflect.Float64:
 		return constrainedWireType(typeOf, floatSchema(typeOf))
 	}
@@ -438,15 +438,6 @@ func standardWireType(typeOf reflect.Type) (*reflection.Schema, bool) {
 	default:
 		return nil, false
 	}
-}
-
-// byteSequenceWireType is base64 text; a slice may also be null.
-func byteSequenceWireType(typeOf reflect.Type) *reflection.Schema {
-	definition := constrainedWireType(typeOf, byteStringSchema(typeOf))
-	if typeOf.Kind() == reflect.Array {
-		return definition
-	}
-	return &reflection.Schema{OneOf: []*reflection.Schema{{Type: schemaTypeNull}, definition}}
 }
 
 func integerBounds(typeOf reflect.Type) (minimum, maximum string, integer bool) {

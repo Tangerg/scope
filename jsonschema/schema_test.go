@@ -145,10 +145,10 @@ func TestForRetainsDefinitionsInsideNestedWireModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := schema.Validate([]byte(`{"nested":{"value":{"value":1},"wire":{"metadata":{},"signature":null}}}`)); err != nil {
+	if err := schema.Validate([]byte(`{"nested":{"value":{"value":1},"wire":{"metadata":{},"signature":""}}}`)); err != nil {
 		t.Fatalf("nested wire model rejected its public representation: %v", err)
 	}
-	if err := schema.Validate([]byte(`{"nested":{"value":{"value":0},"wire":{"metadata":{},"signature":null}}}`)); err == nil {
+	if err := schema.Validate([]byte(`{"nested":{"value":{"value":0},"wire":{"metadata":{},"signature":""}}}`)); err == nil {
 		t.Fatal("nested wire model lost its value constraint")
 	}
 }
@@ -187,7 +187,7 @@ func TestForMatchesEncodingJSONAndOwnsDocument(t *testing.T) {
 	if err := schema.Validate([]byte(`{"metadata":{},"signature":[1,2]}`)); err == nil {
 		t.Fatal("Validate(array-encoded bytes) succeeded")
 	}
-	if err := schema.Validate([]byte(`{"metadata":{},"signature":null}`)); err != nil {
+	if err := schema.Validate([]byte(`{"metadata":{},"signature":""}`)); err != nil {
 		t.Fatalf("Validate(nil byte slice) error = %v", err)
 	}
 	first := schema.JSON()

@@ -68,7 +68,7 @@ func TestByteSchemasEnforceEncodingAndArrayLength(t *testing.T) {
 		{"two bytes", jsonschema.For[[2]byte], []string{`"AQI="`, `"///="`}, []string{`"AA=="`, `"AAAA"`, `"xxxx!"`, `"AQI"`}},
 		{"three bytes", jsonschema.For[[3]byte], []string{`"AAAA"`}, []string{`"AAA="`, `"AAAAAA=="`}},
 		{"four bytes", jsonschema.For[[4]byte], []string{`"AAAAAA=="`}, []string{`"AAAAAAA="`, `"AAAA"`}},
-		{"slice", jsonschema.For[[]byte], []string{`null`, `""`, `"AA=="`, `"AAA="`, `"AAAA"`}, []string{`"!"`, `"AA"`, `"A==="`, `"AA==AAAA"`, `"AA==\n"`, `"AA\r=="`}},
+		{"slice", jsonschema.For[[]byte], []string{`""`, `"AA=="`, `"AAA="`, `"AAAA"`}, []string{`null`, `"!"`, `"AA"`, `"A==="`, `"AA==AAAA"`, `"AA==\n"`, `"AA\r=="`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			schema, err := test.derive()
@@ -117,12 +117,12 @@ func TestByteEncodingRetainsOwnedConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{`null`, `""`, `"AQI="`} {
+	for _, raw := range []string{`""`, `"AQI="`} {
 		if err = schema.Validate([]byte(raw)); err != nil {
 			t.Errorf("valid %s: %v", raw, err)
 		}
 	}
-	for _, raw := range []string{`"AAAAAA=="`, `"!!!!"`} {
+	for _, raw := range []string{`null`, `"AAAAAA=="`, `"!!!!"`} {
 		if err = schema.Validate([]byte(raw)); !errors.Is(err, jsonschema.ErrValidation) {
 			t.Errorf("invalid %s: %v", raw, err)
 		}

@@ -118,7 +118,7 @@ func TestForPublishesACompactModelSchema(t *testing.T) {
 			t.Fatalf("%s = %v, want %v", name, got, want)
 		}
 	}
-	const instance = `{"chat":{"value":{"message":{"role":"assistant","text":"answer"},"finish_reason":"stop"}},"speech":{"value":{"mime":"audio/mpeg","audio":null}},"limit":1,"small":%d}`
+	const instance = `{"chat":{"value":{"message":{"role":"assistant","text":"answer"},"finish_reason":"stop"}},"speech":{"value":{"mime":"audio/mpeg","audio":""}},"limit":1,"small":%d}`
 	if err := schema.Validate(fmt.Appendf(nil, instance, 127)); err != nil {
 		t.Fatalf("compact schema rejected a valid instance: %v", err)
 	}

@@ -277,7 +277,8 @@ func TestForRejectsTypesWithNoJSONRepresentation(t *testing.T) {
 	}
 }
 
-func TestForEncodesByteSlicesAsNullableBase64(t *testing.T) {
+// encoding/json/v2 encodes a nil byte slice as "", like any slice it never emits null.
+func TestForEncodesByteSlicesAsBase64(t *testing.T) {
 	type payload struct {
 		Data []byte `json:"data"`
 	}
@@ -288,8 +289,8 @@ func TestForEncodesByteSlicesAsNullableBase64(t *testing.T) {
 	if err := schema.Validate([]byte(`{"data":"aGVsbG8="}`)); err != nil {
 		t.Fatalf("Validate rejected a base64 payload: %v", err)
 	}
-	if err := schema.Validate([]byte(`{"data":null}`)); err != nil {
-		t.Fatalf("Validate rejected a null payload: %v", err)
+	if err := schema.Validate([]byte(`{"data":null}`)); err == nil {
+		t.Fatal("Validate accepted a null payload")
 	}
 	if err := schema.Validate([]byte(`{"data":[104,105]}`)); err == nil {
 		t.Fatal("Validate accepted a byte array instead of base64")
