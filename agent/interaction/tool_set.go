@@ -146,7 +146,7 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 	manifest := t.bindings.manifest
 	entry, found := manifest.entries[call.Name]
 	if !found {
-		return toolDispatchResult{Completion: new(rejectedCallResult(unavailableTool(call.Name)))}.settlement()
+		return toolDispatchResult{Completion: new(rejectedCallResult(manifest.unavailable(call.Name)))}.settlement()
 	}
 	input, err := entry.prepare(call, admission)
 	if err != nil {

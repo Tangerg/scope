@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/samber/lo"
 
@@ -219,7 +220,11 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 
 func (c Contract) validateInput(arguments []byte) (err error) {
 	if schemaErr := c.state.input.Validate(arguments); schemaErr != nil {
-		return rejectInput(schemaErr.Error(), schemaErr)
+		message := schemaErr.Error()
+		if violation, ok := errors.AsType[*corejsonschema.ValidationError](schemaErr); ok {
+			message = strings.Join(violation.Reasons(), "; ")
+		}
+		return rejectInput(message, schemaErr)
 	}
 	if c.state.validate == nil {
 		return nil

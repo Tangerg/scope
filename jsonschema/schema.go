@@ -226,10 +226,10 @@ func (s Schema) Validate(raw []byte) error {
 	}
 	value, err := decodeInstance(raw)
 	if err != nil {
-		return fmt.Errorf("%w: decode value: %w", ErrValidation, err)
+		return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, cause: err}
 	}
 	if err := s.compiled.Validate(value); err != nil {
-		return fmt.Errorf("%w: %w", ErrValidation, err)
+		return newValidationError(err)
 	}
 	return nil
 }

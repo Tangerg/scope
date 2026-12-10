@@ -339,9 +339,9 @@ func (d *definition) validateResultOutput(name string, result toolCallResult) er
 	return nil
 }
 
-// rejectedBatchPrefix tells the model that one refused call kept every call
-// of its proposal from running.
-const rejectedBatchPrefix = "tool batch was not executed: "
+// rejectedBatch tells the model that one refused call kept every call of its
+// proposal from running, after the reason it can act on.
+func rejectedBatch(reason string) string { return reason + "; no call in this batch ran" }
 
 func (d *definition) admitToolCall(ctx context.Context, call chat.ToolCall, disclosed bool) (string, error) {
 	if err := ctx.Err(); err != nil {
@@ -349,20 +349,20 @@ func (d *definition) admitToolCall(ctx context.Context, call chat.ToolCall, disc
 	}
 	if delegate, ok := d.delegate(call.Name); ok {
 		if _, err := delegate.prepareInput(call); err != nil {
-			return rejectedBatchPrefix + invalidArguments(call.Name, err.Error()), nil
+			return rejectedBatch(invalidArguments(call.Name, err.Error())), nil
 		}
 		return "", nil
 	}
 	entry, found := d.tools.entries[call.Name]
 	if !found || (entry.deferred() && !disclosed) {
-		return rejectedBatchPrefix + unavailableTool(call.Name), nil
+		return rejectedBatch(d.tools.unavailable(call.Name)), nil
 	}
 	if _, err := entry.prepare(call, tool.Admission{}); err != nil {
 		rejection, public := tool.ClassifyInputRejection(err)
 		if !public {
 			return "", errToolInputValidatorDefect
 		}
-		return rejectedBatchPrefix + invalidArguments(call.Name, rejection.Message()), nil
+		return rejectedBatch(invalidArguments(call.Name, rejection.Message())), nil
 	}
 	return "", nil
 }

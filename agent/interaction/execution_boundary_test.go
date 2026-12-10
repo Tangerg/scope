@@ -110,3 +110,39 @@ func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) 
 		}
 	}
 }
+
+func TestRefusedCallsLeadWithAReasonTheModelCanActOn(t *testing.T) {
+	advertiser := scriptTool{name: "discover", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput("discovered")}, nil
+	}, discover: func(tool.Output) (*chat.ToolDiscoveryResult, error) {
+		return &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}}, nil
+	}}
+	hidden := scriptTool{name: "hidden", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+		t.Error("an unloaded Tool ran")
+		return tool.Result{}, nil
+	}}
+	tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: hidden, Loading: chat.ToolLoadingDeferred}, {Tool: advertiser}}}))
+	var refusals []string
+	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		if last := request.Messages[len(request.Messages)-1]; last.Role == chat.RoleTool {
+			refusals = append(refusals, last.Parts[0].ToolResult.Output.Content[0].Text)
+		}
+		switch len(refusals) {
+		case 0:
+			return callResponse(requested("hidden", "early")), nil
+		case 1:
+			return callResponse(chat.ToolCall{ID: "malformed", Name: "discover", Arguments: `{"unexpected":true}`}), nil
+		default:
+			return finalResponse("done"), nil
+		}
+	})
+	runtime := conformancetest.Runtime(t, run.Config{})
+	awaitOutput(t, startInteraction(t, runtime, compileTest(t, runtime, Config{Tools: tools, Model: CallModel(model)})))
+	want := []string{
+		`tool "hidden" is not loaded; call "discover" first; no call in this batch ran`,
+		`invalid arguments for "discover": `,
+	}
+	if len(refusals) != 2 || refusals[0] != want[0] || !strings.HasPrefix(refusals[1], want[1]) || strings.Contains(refusals[1], "jsonschema") {
+		t.Fatalf("refusals = %q", refusals)
+	}
+}

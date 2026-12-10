@@ -63,6 +63,14 @@ func TestHistoryProjectionRereadsMatchFreshProjection(t *testing.T) {
 	if got := mustValue(projection.SettledResults(log)); len(got) != 3 {
 		t.Fatalf("complete history projected %d rounds", len(got))
 	}
+	earlier := run.Log{Root: log.Root, Entries: log.Entries[:len(log.Entries)/2]}
+	for earlier.Validate() != nil {
+		earlier.Entries = earlier.Entries[:len(earlier.Entries)-1]
+	}
+	fresh := roundDigests(t, mustValue(mustValue(NewHistoryProjection(program)).SettledResults(earlier)))
+	if got := roundDigests(t, mustValue(projection.SettledResults(earlier))); !reflect.DeepEqual(got, fresh) {
+		t.Fatalf("an earlier history after a later one projected %v, want %v", got, fresh)
+	}
 
 	var wg sync.WaitGroup
 	want := roundDigests(t, mustValue(projection.SettledResults(log)))
@@ -77,24 +85,27 @@ func TestHistoryProjectionRereadsMatchFreshProjection(t *testing.T) {
 	wg.Wait()
 }
 
-// A remembered decoding is evidence only for the exact canonical payload that
-// produced it; the same EffectID with other bytes must be decoded again.
-func TestHistoryProjectionReusesDecodingOnlyForIdenticalPayloads(t *testing.T) {
-	program, log := toolRoundHistory(t, 1)
+func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
+	program, log := toolRoundHistory(t, 2)
 	projection := mustValue(NewHistoryProjection(program))
-	want := roundDigests(t, mustValue(projection.SettledResults(log)))
-	unrelated := mustValue(run.ParsePayload([]byte(`{"unrelated":true}`)))
-	projection.mu.Lock()
-	stale := make(map[run.EffectID]decodedDispatch, len(projection.dispatches))
-	for id, fact := range projection.dispatches {
-		fact.payload = unrelated
-		fact.modelCallSequence += 100
-		stale[id] = fact
+	var attributed []string
+	for _, intent := range loggedIntents(log) {
+		attribution, found, err := projection.ToolAttribution(log, intent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, isTool, _ := ToolCallFromEffect(intent.Effect); isTool != found {
+			t.Fatalf("Effect %s attributed=%t, Tool call=%t", intent.ID, found, isTool)
+		}
+		if found {
+			if attribution.Reference() != intent.ID || attribution.ToolCallIndex() != 0 || attribution.ModelEffectID().Process != intent.ID.Process {
+				t.Fatalf("Effect %s attributed to %+v", intent.ID, attribution)
+			}
+			attributed = append(attributed, fmt.Sprintf("%d:%s", attribution.ModelCallSequence(), attribution.ToolCall().ID))
+		}
 	}
-	projection.dispatches = stale
-	projection.mu.Unlock()
-	if got := roundDigests(t, mustValue(projection.SettledResults(log))); !reflect.DeepEqual(got, want) {
-		t.Fatalf("decoding for another payload was reused: %v, want %v", got, want)
+	if want := []string{"1:call-1", "2:call-2"}; !reflect.DeepEqual(attributed, want) {
+		t.Fatalf("attributions = %v, want %v", attributed, want)
 	}
 }
 

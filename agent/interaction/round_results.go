@@ -59,6 +59,12 @@ func (r RoundResults) Complete() bool {
 	return len(r.calls) > 0 && len(r.claims) == len(r.calls) && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
 }
 
+// clone detaches the claims a later settlement of the same round fills in.
+func (r RoundResults) clone() RoundResults {
+	r.claims = slices.Clone(r.claims)
+	return r
+}
+
 func (r RoundResults) JSON() json.RawMessage { return bytes.Clone(r.data) }
 func (r RoundResults) Digest() run.Digest    { return run.ComputeDigest(r.data) }
 
