@@ -3,8 +3,9 @@ module github.com/Tangerg/scope/models/bedrock
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.68.0
-	github.com/Tangerg/scope/httpguard v0.68.0
+	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/httpguard v0.69.0
+	github.com/Tangerg/scope/jsonschema v0.69.0
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
@@ -14,7 +15,6 @@ require (
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.68.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.12 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.15 // indirect

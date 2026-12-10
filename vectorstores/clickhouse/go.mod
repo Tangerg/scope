@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.52.0
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/Tangerg/scope/core v0.68.0
+	github.com/Tangerg/scope/core v0.69.0
 )
 
 require (
