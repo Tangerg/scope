@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/vectorstores/qdrant
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/core v0.68.0
-	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.68.0
+	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/vectorstores/protocol/keyword v0.69.0
 	github.com/google/uuid v1.6.0
 	github.com/qdrant/go-client v1.20.3
 	github.com/samber/lo v1.53.0

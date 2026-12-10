@@ -3,10 +3,10 @@ module github.com/Tangerg/scope/otel/agent
 go 1.27.4
 
 require (
-	github.com/Tangerg/scope/agent v0.68.0
-	github.com/Tangerg/scope/core v0.68.0
-	github.com/Tangerg/scope/jsonschema v0.68.0
-	github.com/Tangerg/scope/otel v0.68.0
+	github.com/Tangerg/scope/agent v0.69.0
+	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/jsonschema v0.69.0
+	github.com/Tangerg/scope/otel v0.69.0
 	github.com/samber/lo v1.53.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/metric v1.47.0
