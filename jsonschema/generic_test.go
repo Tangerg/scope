@@ -2,7 +2,10 @@ package jsonschema_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -84,34 +87,42 @@ func TestForResolvesRecursiveGenericDefinitions(t *testing.T) {
 	}
 }
 
-func TestDefinitionSourceIdentifiesRealGenericDeclarations(t *testing.T) {
-	type root struct {
+func TestForPublishesACompactModelSchema(t *testing.T) {
+	type input struct {
 		Chat   genericValue[chat.Output]   `json:"chat"`
 		Speech genericValue[speech.Output] `json:"speech"`
+		Limit  int64                       `json:"limit" jsonschema:"minimum=1"`
+		Small  int8                        `json:"small" jsonschema:"maximum=1000"`
 	}
-	schema, err := jsonschema.For[root]()
+	schema, err := jsonschema.For[input]()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var document struct {
-		Definitions map[string]any `json:"$defs"`
+		Properties  map[string]map[string]any `json:"properties"`
+		Definitions map[string]any            `json:"$defs"`
 	}
 	if err := jsonv2.Unmarshal(schema.JSON(), &document); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{}
-	for _, typ := range []reflect.Type{reflect.TypeFor[genericValue[chat.Output]](), reflect.TypeFor[genericValue[speech.Output]]()} {
-		want[typ.PkgPath()+" "+typ.Name()] = true
+	want := []string{"Message", "chat.Output", "genericValue_chat.Output", "genericValue_speech.Output", "speech.Output"}
+	if got := slices.Sorted(maps.Keys(document.Definitions)); !slices.Equal(got, want) {
+		t.Fatalf("definitions = %v, want %v in %s", got, want, schema.JSON())
 	}
-	for key := range document.Definitions {
-		if pkg, name, ok := jsonschema.DefinitionSource(key); ok {
-			delete(want, pkg+" "+name)
+	bounds := map[string]map[string]any{
+		"limit": {"type": "integer", "minimum": 1.0, "maximum": 9223372036854775807.0},
+		"small": {"type": "integer", "minimum": -128.0, "maximum": 127.0},
+	}
+	for name, want := range bounds {
+		if got := document.Properties[name]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s = %v, want %v", name, got, want)
 		}
 	}
-	if len(want) != 0 {
-		t.Fatalf("missing source identities: %v", want)
+	const instance = `{"chat":{"value":{"message":{"role":"assistant","text":"answer"},"finish_reason":"stop"}},"speech":{"value":{"mime":"audio/mpeg","audio":null}},"limit":1,"small":%d}`
+	if err := schema.Validate(fmt.Appendf(nil, instance, 127)); err != nil {
+		t.Fatalf("compact schema rejected a valid instance: %v", err)
 	}
-	if _, _, ok := jsonschema.DefinitionSource("application.schema"); ok {
-		t.Fatal("claimed application definition")
+	if err := schema.Validate(fmt.Appendf(nil, instance, 128)); err == nil {
+		t.Fatal("a wider field tag admitted a value the machine type cannot hold")
 	}
 }

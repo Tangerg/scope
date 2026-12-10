@@ -1,7 +1,9 @@
 package jsonschema_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
+	"net/netip"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -135,5 +137,39 @@ func (failingModelProjection) JSONSchemaModel() any { panic(errModelProjection) 
 func TestForPreservesModelProjectionFailureCause(t *testing.T) {
 	if _, err := jsonschema.For[failingModelProjection](); !errors.Is(err, jsonschema.ErrInvalid) || !errors.Is(err, errModelProjection) {
 		t.Fatalf("model projection lost its cause: %v", err)
+	}
+}
+
+type textIdentifier struct{ value string }
+
+func (i textIdentifier) MarshalText() ([]byte, error) { return []byte(i.value), nil }
+
+func (i *textIdentifier) UnmarshalText(text []byte) error {
+	i.value = string(text)
+	return nil
+}
+
+func (textIdentifier) JSONSchemaPattern() string { return "^[a-z]+$" }
+
+func TestForDerivesTextEncodedTypesAsStrings(t *testing.T) {
+	type input struct {
+		ID      textIdentifier `json:"id"`
+		Address netip.Addr     `json:"address"`
+	}
+	schema, err := jsonschema.For[input]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := jsonv2.Marshal(input{ID: textIdentifier{value: "abc"}, Address: netip.MustParseAddr("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(encoded); err != nil {
+		t.Fatalf("text schema rejected its own encoding %s: %v", encoded, err)
+	}
+	for _, instance := range []string{`{"id":"ABC","address":"127.0.0.1"}`, `{"id":"abc","address":1}`} {
+		if err := schema.Validate([]byte(instance)); err == nil {
+			t.Fatalf("text schema admitted %s", instance)
+		}
 	}
 }

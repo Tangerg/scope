@@ -16,13 +16,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	reflection "github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 )
-
-const typeDefinitionPrefix = "go_"
 
 // derivation owns the definition set across nested wire projections. A model's
 // placeholder exists before reflecting its wire type so recursive references
@@ -30,6 +27,7 @@ const typeDefinitionPrefix = "go_"
 // wire projections retain their constraint sources when a domain copies them.
 type derivation struct {
 	definitions       reflection.Definitions
+	sources           map[string]reflect.Type
 	projections       map[reflect.Type]*reflection.Schema
 	constraintSources map[*reflection.Schema][]reflect.Type
 }
@@ -46,6 +44,7 @@ func reflectType(typeOf reflect.Type) (definition *reflection.Schema, err error)
 	}()
 	derivation := &derivation{
 		definitions:       make(reflection.Definitions),
+		sources:           make(map[string]reflect.Type),
 		projections:       make(map[reflect.Type]*reflection.Schema),
 		constraintSources: make(map[*reflection.Schema][]reflect.Type),
 	}
@@ -69,7 +68,7 @@ func (d *derivation) derive(typeOf reflect.Type) (*reflection.Schema, error) {
 	if err := d.applyConstraints(); err != nil {
 		return nil, err
 	}
-	return d.rootSchema(path), nil
+	return d.publish(d.rootSchema(path)), nil
 }
 
 func (d *derivation) rootSchema(path []*reflection.Schema) *reflection.Schema {
@@ -93,8 +92,6 @@ func (d *derivation) rootSchema(path []*reflection.Schema) *reflection.Schema {
 	// definition or expanding recursive references in child properties.
 	root := *path[len(path)-1]
 	root.AllOf = append(slices.Clone(root.AllOf), refinements...)
-	root.Version = reflection.Version
-	root.Definitions = d.definitions
 	return &root
 }
 
@@ -139,7 +136,18 @@ func (d *derivation) typeName(typeOf reflect.Type) string {
 	if typeOf.Implements(reflect.TypeFor[interface{ JSONSchemaAlias() any }]()) {
 		panic(fmt.Sprintf("%v: JSONSchemaAlias is unsupported; use JSONSchemaModel", typeOf))
 	}
-	return qualifiedTypeName(typeOf)
+	return d.definitionName(typeOf)
+}
+
+// definitionName is the derivation-local identity of a named Go type; an
+// unnamed type has none. Publication replaces it with a readable label.
+func (d *derivation) definitionName(typeOf reflect.Type) string {
+	if typeOf.Name() == "" || typeOf.PkgPath() == "" {
+		return ""
+	}
+	name := typeOf.PkgPath() + "." + typeOf.Name()
+	d.sources[name] = typeOf
+	return name
 }
 
 func (d *derivation) mapType(typeOf reflect.Type) *reflection.Schema {
@@ -249,7 +257,7 @@ func (d *derivation) nullableProperty(property *reflection.Schema) *reflection.S
 
 func (d *derivation) project(typeOf reflect.Type, derive func() *reflection.Schema) *reflection.Schema {
 	definition, exists := d.projections[typeOf]
-	name := qualifiedTypeName(typeOf)
+	name := d.definitionName(typeOf)
 	shared := name != "" || typeOf.Implements(reflect.TypeFor[Modeler]())
 	if !shared || !exists {
 		definition = &reflection.Schema{}
@@ -377,8 +385,17 @@ func reflectWireType(typeOf reflect.Type) *reflection.Schema {
 	if definition, known := standardWireType(typeOf); known {
 		return definition
 	}
+	if textEncoded(typeOf) {
+		// A text codec always encodes a JSON string; the type may still own
+		// its vocabulary or pattern.
+		definition := stringConstraint(reflect.Zero(typeOf).Interface())
+		if definition == nil {
+			definition = &reflection.Schema{Type: schemaTypeString}
+		}
+		return constrainedWireType(typeOf, definition)
+	}
 	stringModel := typeOf.Kind() == reflect.String && (typeOf.Implements(reflect.TypeFor[Enumerator]()) || typeOf.Implements(reflect.TypeFor[Patterned]()))
-	if !stringModel && hasCustomEncoding(typeOf) {
+	if !stringModel && hasJSONEncoding(typeOf) {
 		panic(fmt.Sprintf("%v: custom encoding requires JSONSchemaModel", typeOf))
 	}
 	byteSequence := typeOf.Kind() == reflect.Array || typeOf.Kind() == reflect.Slice
@@ -518,12 +535,21 @@ func floatSchema(typeOf reflect.Type) *reflection.Schema {
 }
 
 func hasCustomEncoding(typeOf reflect.Type) bool {
-	for _, codec := range []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[jsonv2.MarshalerTo](), reflect.TypeFor[encoding.TextMarshaler]()} {
-		if typeOf.Implements(codec) || reflect.PointerTo(typeOf).Implements(codec) {
-			return true
-		}
-	}
-	return false
+	return hasJSONEncoding(typeOf) || implementsEither(typeOf, reflect.TypeFor[encoding.TextMarshaler]())
+}
+
+func hasJSONEncoding(typeOf reflect.Type) bool {
+	return implementsEither(typeOf, reflect.TypeFor[json.Marshaler]()) || implementsEither(typeOf, reflect.TypeFor[jsonv2.MarshalerTo]())
+}
+
+// textEncoded reports a type that JSON v2 encodes through MarshalText: a JSON
+// codec on the same type takes precedence over its text codec.
+func textEncoded(typeOf reflect.Type) bool {
+	return implementsEither(typeOf, reflect.TypeFor[encoding.TextMarshaler]()) && !hasJSONEncoding(typeOf)
+}
+
+func implementsEither(typeOf, iface reflect.Type) bool {
+	return typeOf.Implements(iface) || reflect.PointerTo(typeOf).Implements(iface)
 }
 
 func requireValueReceiver(typeOf, iface reflect.Type, method string) {
@@ -553,42 +579,4 @@ func stringConstraint(value any) *reflection.Schema {
 		return nil
 	}
 	return &reflection.Schema{Type: schemaTypeString, AllOf: owned}
-}
-
-func qualifiedTypeName(typeOf reflect.Type) string {
-	if typeOf.Name() == "" || typeOf.PkgPath() == "" {
-		return ""
-	}
-	return definitionKey(typeOf.PkgPath(), typeOf.Name())
-}
-
-func definitionKey(pkg, name string) string {
-	packageName := base64.RawURLEncoding.EncodeToString([]byte(pkg))
-	// Instantiated generic names include import paths, so both identity parts
-	// must remain single JSON Pointer tokens. A dot cannot occur in either encoding.
-	typeName := base64.RawURLEncoding.EncodeToString([]byte(name))
-	return typeDefinitionPrefix + packageName + "." + typeName
-}
-
-// DefinitionSource returns the Go package path and type name encoded in a
-// reflected definition key. Other schema keys have no Go source identity.
-func DefinitionSource(key string) (packagePath, typeName string, ok bool) {
-	encoded, prefixed := strings.CutPrefix(key, typeDefinitionPrefix)
-	pkg, name, split := strings.Cut(encoded, ".")
-	if !prefixed || !split || pkg == "" || name == "" {
-		return "", "", false
-	}
-	decodedPkg, err := base64.RawURLEncoding.DecodeString(pkg)
-	if err != nil {
-		return "", "", false
-	}
-	decodedName, err := base64.RawURLEncoding.DecodeString(name)
-	if err != nil || !utf8.Valid(decodedPkg) || !utf8.Valid(decodedName) {
-		return "", "", false
-	}
-	packagePath, typeName = string(decodedPkg), string(decodedName)
-	if definitionKey(packagePath, typeName) != key {
-		return "", "", false
-	}
-	return packagePath, typeName, true
 }

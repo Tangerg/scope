@@ -138,11 +138,13 @@ var (
 // Tags cannot replace a wire type or reference: Go types and Modeler own the
 // wire shape. The nullable tag adds null idempotently without changing existing
 // unions; ordinary field constraints and annotations remain supported.
-// Named definitions include their Go package; moving a type changes its canonical
-// schema and any deployment identities derived from it.
-// The root exposes its complete wire shape; Modeler reference chains retain
-// each domain constraint as an intersection.
-// Custom encodings require Modeler, except standard-library types with known
+// The root is published inline with its complete wire shape, and $defs keeps
+// only the named types it references, labeled by Go type name and qualified
+// by package path elements only where names collide. Renaming or moving a type
+// can change its canonical schema and any deployment identities derived from it.
+// Modeler reference chains retain each domain constraint as an intersection.
+// A text codec without a JSON codec derives a string. Other custom encodings
+// require Modeler, except standard-library types with known
 // wire contracts and Schema's owned boolean-or-object document shape. Schema
 // documents still pass through Parse for semantic validation and compilation.
 // A string tag requires a custom encoding and Modeler: numeric constraints do
