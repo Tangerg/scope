@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
 	corecontent "github.com/Tangerg/scope/core/content"
@@ -165,7 +167,7 @@ func TestServingEmbeddedResourceCannotReclassifyURI(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "invalid-source"}, nil)
-			executable := testTool{definition: tool.Definition{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}, call: func(context.Context, tool.Invocation) (tool.Output, error) { return part, nil }}
+			executable := testTool{definition: tool.Definition{Name: "read", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: func(context.Context, tool.Invocation) (tool.Output, error) { return part, nil }}
 			if err := registerTestTools(server, executable); err != nil {
 				t.Fatal(err)
 			}

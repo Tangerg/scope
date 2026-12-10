@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -16,7 +18,7 @@ type failingTool struct {
 }
 
 func (f failingTool) Definition() tool.Definition {
-	return tool.Definition{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`), Effect: f.effect}
+	return tool.Definition{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)), Effect: f.effect}
 }
 
 func (f failingTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

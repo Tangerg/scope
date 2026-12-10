@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -28,7 +30,7 @@ func newEchoTool() tool.Tool {
 		definition: tool.Definition{
 			Name:        "echo",
 			Description: "echo the input",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)),
 		},
 		call: func(_ context.Context, invocation tool.Invocation) (tool.Output, error) {
 			var input echoInput
@@ -45,7 +47,7 @@ func newConstantTool(name string) tool.Tool {
 		definition: tool.Definition{
 			Name:        name,
 			Description: "return " + name,
-			InputSchema: json.RawMessage(`{"type":"object"}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		},
 		call: func(context.Context, tool.Invocation) (tool.Output, error) {
 			return tool.NewTextOutput(name), nil
@@ -58,7 +60,7 @@ type testTool struct {
 	call       func(context.Context, tool.Invocation) (tool.Output, error)
 }
 
-func (t testTool) Definition() tool.Definition { return t.definition.Clone() }
+func (t testTool) Definition() tool.Definition { return t.definition }
 
 func (t testTool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 	output, err := t.call(ctx, invocation)
@@ -123,7 +125,7 @@ func TestRegisterUnknownOutcomeRemainsProtocolError(t *testing.T) {
 		definition: tool.Definition{
 			Name:        "boom",
 			Description: "always fails",
-			InputSchema: json.RawMessage(`{"type":"object"}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		},
 		call: func(context.Context, tool.Invocation) (tool.Output, error) {
 			return tool.Output{}, errors.New("kaboom from scope tool")
@@ -149,7 +151,7 @@ func TestRegisterInputValidatorDefectStaysInternal(t *testing.T) {
 		testTool: testTool{
 			definition: tool.Definition{
 				Name: "defective", Description: "validator panics",
-				InputSchema: json.RawMessage(`{"type":"object"}`),
+				InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 			},
 			call: func(context.Context, tool.Invocation) (tool.Output, error) {
 				calls.Add(1)
@@ -178,7 +180,7 @@ func TestRegisterInvalidArgumentsStayModelVisible(t *testing.T) {
 		testTool: testTool{
 			definition: tool.Definition{
 				Name: "picky", Description: "rejects some input",
-				InputSchema: json.RawMessage(`{"type":"object"}`),
+				InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 			},
 			call: func(context.Context, tool.Invocation) (tool.Output, error) {
 				calls.Add(1)
@@ -213,7 +215,7 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 	failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: errors.New("partial execution"), Output: want})
 	require.NoError(t, err)
 	executable := testTool{
-		definition: tool.Definition{Name: "partial", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		definition: tool.Definition{Name: "partial", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
 		call: func(context.Context, tool.Invocation) (tool.Output, error) {
 			return tool.Output{}, failure
 		},
@@ -239,7 +241,7 @@ func TestRegister_RejectsNilArgs(t *testing.T) {
 		tool tool.Tool
 	}{
 		{name: "nil"},
-		{name: "typed nil", tool: (*badSchemaTool)(nil)},
+		{name: "typed nil", tool: (*missingSchemaTypeTool)(nil)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := registerTestTools(srv, test.tool)
@@ -250,9 +252,6 @@ func TestRegister_RejectsNilArgs(t *testing.T) {
 
 func TestRegister_RejectsInvalidSchema(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-
-	require.Error(t, registerTestTools(srv, badSchemaTool{}))
-
 	err := registerTestTools(srv, missingSchemaTypeTool{})
 	require.ErrorContains(t, err, `input schema type must be "object"`)
 }
@@ -264,19 +263,16 @@ func TestRegister_RefusesEverySchemaShapeTheServerCannotHold(t *testing.T) {
 		schema string
 	}{
 		{name: "absent", schema: ""},
-		{name: "null", schema: `null`},
-		{name: "not an object", schema: `[1,2]`},
-		{name: "unparseable", schema: `{not-json`},
 		{name: "no declared type", schema: `{}`},
 		{name: "declares another type", schema: `{"type":"array"}`},
-		{name: "type is not a string", schema: `{"type":123}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-			err := registerTestTools(srv, testTool{definition: tool.Definition{
-				Name:        "shape",
-				InputSchema: json.RawMessage(test.schema),
-			}})
+			definition := tool.Definition{Name: "shape"}
+			if test.schema != "" {
+				definition.InputSchema = jsonschema.MustParse([]byte(test.schema))
+			}
+			err := registerTestTools(srv, testTool{definition: definition})
 
 			require.ErrorIs(t, err, tool.ErrInvalidDefinition)
 		})
@@ -320,20 +316,10 @@ type validatingTool struct {
 
 func (v validatingTool) InputValidator() func([]byte) error { return v.validator }
 
-type badSchemaTool struct{}
-
-func (badSchemaTool) Definition() tool.Definition {
-	return tool.Definition{Name: "bad", InputSchema: json.RawMessage("{not-json")}
-}
-
-func (badSchemaTool) Call(context.Context, tool.Invocation) (tool.Result, error) {
-	return tool.Result{}, nil
-}
-
 type missingSchemaTypeTool struct{}
 
 func (missingSchemaTypeTool) Definition() tool.Definition {
-	return tool.Definition{Name: "missing-schema-type", InputSchema: json.RawMessage(`{}`)}
+	return tool.Definition{Name: "missing-schema-type", InputSchema: jsonschema.MustParse(json.RawMessage(`{}`))}
 }
 
 func (missingSchemaTypeTool) Call(context.Context, tool.Invocation) (tool.Result, error) {
@@ -351,7 +337,7 @@ func (d *definitionOnceTool) Definition() tool.Definition {
 	return tool.Definition{
 		Name:        "stable",
 		Description: "stable definition",
-		InputSchema: json.RawMessage(`{"type":"object"}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}
 }
 
@@ -361,7 +347,7 @@ func (*definitionOnceTool) Call(context.Context, tool.Invocation) (tool.Result, 
 
 func TestDirectRegistrationCannotReplayAContinuationAsANewWrite(t *testing.T) {
 	var calls atomic.Int32
-	native := testTool{definition: tool.Definition{Name: "write", InputSchema: json.RawMessage(`{"type":"object"}`)}, call: func(context.Context, tool.Invocation) (tool.Output, error) {
+	native := testTool{definition: tool.Definition{Name: "write", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: func(context.Context, tool.Invocation) (tool.Output, error) {
 		calls.Add(1)
 		return tool.NewTextOutput("saved"), nil
 	}}
@@ -408,7 +394,7 @@ func TestRegisterValidatorDiagnosticsNeverBecomeModelFeedback(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var calls atomic.Int32
-			executable := validatingTool{testTool: testTool{definition: tool.Definition{Name: "checked", InputSchema: json.RawMessage(`{"type":"object"}`)}, call: func(context.Context, tool.Invocation) (tool.Output, error) {
+			executable := validatingTool{testTool: testTool{definition: tool.Definition{Name: "checked", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: func(context.Context, tool.Invocation) (tool.Output, error) {
 				calls.Add(1)
 				return tool.NewTextOutput("unexpected"), nil
 			}}, validator: row.validator}
@@ -498,4 +484,18 @@ func TestRegisterTypedAdmissionPublishesOnlyExplicitCorrections(t *testing.T) {
 			require.Zero(t, calls.Load())
 		})
 	}
+}
+
+func TestRegisteredToolTitleReachesDiscovery(t *testing.T) {
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "titles"}, nil)
+	require.NoError(t, registerTestTools(srv, testTool{definition: tool.Definition{
+		Name: "create", Title: "Create a document",
+		InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`)),
+	}}))
+	client, cleanup := connectServer(t, t.Context(), srv)
+	defer cleanup()
+	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "docs", Session: client}}, scopemcp.ToolDiscoveryConfig{})
+	require.NoError(t, err)
+	require.Len(t, tools, 1)
+	assert.Equal(t, "Create a document", tools[0].Definition().Title)
 }

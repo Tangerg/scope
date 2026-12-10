@@ -91,7 +91,7 @@ func Register[I, O any](server *sdk.Server, config Config[I, O]) error {
 		return err
 	}
 	d := config.Program.Descriptor()
-	definition := tool.Definition{Name: d.Name(), Description: d.Description(), InputSchema: d.InputSchema().JSON()}
+	definition := tool.Definition{Name: d.Name(), Description: d.Description(), InputSchema: d.InputSchema()}
 	if err := definition.Validate(); err != nil {
 		return err
 	}

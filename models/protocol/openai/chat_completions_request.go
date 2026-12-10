@@ -23,7 +23,7 @@ func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.Chat
 	tools := make([]openaisdk.ChatCompletionToolUnionParam, 0, len(definitions))
 	for i := range definitions {
 		var encodedSchema metadata.Map
-		if err := jsonv2.Unmarshal(definitions[i].InputSchema, &encodedSchema); err != nil {
+		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("openai: tools[%d].input_schema: %w", i, err)
 		}
 		schema := nativeSchemaFields(encodedSchema)

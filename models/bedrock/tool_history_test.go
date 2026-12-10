@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -65,7 +67,7 @@ func TestChatAdmitsToolHistoryOnlyWithEnabledDefinitions(t *testing.T) {
 			request := newBedrockBehaviorRequest(t)
 			request.ToolChoice = test.choice
 			if test.definitions {
-				request.Tools = []toolcontract.Definition{{Name: "weather", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+				request.Tools = []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 			}
 			if test.history {
 				request.Messages = append(request.Messages,

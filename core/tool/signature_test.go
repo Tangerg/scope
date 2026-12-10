@@ -30,10 +30,9 @@ func TestBindingEnforcesItsFrozenOutputSchemaAfterMiddleware(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition := binding.Contract().Definition()
-	if len(definition.OutputSchema) == 0 {
+	if !definition.OutputSchema.Valid() {
 		t.Fatal("typed result lost its output contract")
 	}
-	definition.OutputSchema[0] = '['
 	admitted, err := binding.Contract().Prepare(tool.Request{Name: "count"}, tool.Admission{})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +49,7 @@ func TestSignaturePreservesRawOutputInsteadOfEncodingItsWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(executable.Definition().OutputSchema) != 0 {
+	if len(executable.Definition().OutputSchema.JSON()) != 0 {
 		t.Fatal("raw output advertised the Go wrapper as its Details schema")
 	}
 	output, err := call(t, t.Context(), executable, `{}`)
@@ -64,7 +63,7 @@ func TestSignatureTextDoesNotAdvertiseAStructuredOutputItDoesNotProduce(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(executable.Definition().OutputSchema) != 0 {
+	if len(executable.Definition().OutputSchema.JSON()) != 0 {
 		t.Fatal("text-only codec advertised a Details contract")
 	}
 	output, err := call(t, t.Context(), executable, `{}`)
@@ -98,7 +97,7 @@ func TestInterfaceOutputAlwaysUsesItsDeclaredJSONCodec(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(executable.Definition().OutputSchema) == 0 {
+		if len(executable.Definition().OutputSchema.JSON()) == 0 {
 			t.Fatal("interface output lost its JSON contract")
 		}
 		output, err := call(t, t.Context(), executable, `{}`)

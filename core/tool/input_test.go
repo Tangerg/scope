@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -95,7 +97,7 @@ func TestInputValidationPanicPreservesDiagnosticCause(t *testing.T) {
 type markedTool struct{}
 
 func (markedTool) Definition() tool.Definition {
-	return tool.Definition{Name: "marked", InputSchema: []byte(`{"type":"object"}`)}
+	return tool.Definition{Name: "marked", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 }
 
 func (markedTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

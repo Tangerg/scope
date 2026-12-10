@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -69,7 +71,7 @@ func TestTopPUsesResolvedModelAndThinkingMode(t *testing.T) {
 }
 
 func TestRequestOptionsRejectForcedToolChoiceWhileThinking(t *testing.T) {
-	tool := toolcontract.Definition{Name: "lookup", Description: "Look up a value.", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	tool := toolcontract.Definition{Name: "lookup", Description: "Look up a value.", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 	request := &chat.Request{
 		Messages:   []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))},
 		Tools:      []toolcontract.Definition{tool},

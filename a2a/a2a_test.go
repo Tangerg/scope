@@ -200,11 +200,6 @@ func TestRoundTrip(t *testing.T) {
 	if got := tool.Definition().Name; got != "Echo_Agent" {
 		t.Errorf("tool name = %q, want %q (sanitized from card name)", got, "Echo_Agent")
 	}
-	definition := tool.Definition()
-	definition.InputSchema[0] = '['
-	if got := tool.Definition().InputSchema[0]; got != '{' {
-		t.Fatalf("mutating returned definition changed A2A tool schema prefix to %q", got)
-	}
 	scheduled, ok := tool.(interface {
 		ConcurrencyPolicy() func(toolcontract.Invocation) (string, bool)
 	})

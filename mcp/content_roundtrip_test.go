@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -109,11 +111,11 @@ func TestTypedOutputSchemaSurvivesRegistrationAndDiscovery(t *testing.T) {
 	require.Len(t, listed.Tools, 1)
 	advertised, err := jsonv2.Marshal(listed.Tools[0].OutputSchema)
 	require.NoError(t, err)
-	require.JSONEq(t, string(binding.Contract().Definition().OutputSchema), string(advertised))
+	require.JSONEq(t, string(binding.Contract().Definition().OutputSchema.JSON()), string(advertised))
 	discovered, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
 	require.NoError(t, err)
 	require.Len(t, discovered, 1)
-	require.JSONEq(t, string(advertised), string(discovered[0].Definition().OutputSchema))
+	require.JSONEq(t, string(advertised), string(discovered[0].Definition().OutputSchema.JSON()))
 	result, err := invokeTestTool(t.Context(), discovered[0], `{"value":21}`)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"doubled":42}`, string(result.Details))
@@ -310,7 +312,7 @@ type contentOutputTool struct {
 }
 
 func (c contentOutputTool) Definition() tool.Definition {
-	return tool.Definition{Name: "content", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	return tool.Definition{Name: "content", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 }
 
 func (c contentOutputTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

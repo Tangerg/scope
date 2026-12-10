@@ -77,7 +77,7 @@ func newRemoteTool(config remoteToolConfig) (remoteTool, error) {
 	definition := toolcontract.Definition{
 		Name:        config.name,
 		Description: describeAgent(config.card),
-		InputSchema: inputSchema.JSON(),
+		InputSchema: inputSchema,
 		Effect:      config.effect,
 	}
 	if err := definition.Validate(); err != nil {
@@ -104,7 +104,7 @@ func newRemoteTool(config remoteToolConfig) (remoteTool, error) {
 	}, nil
 }
 
-func (r remoteTool) Definition() toolcontract.Definition { return r.definition.Clone() }
+func (r remoteTool) Definition() toolcontract.Definition { return r.definition }
 
 func (remoteTool) InputValidator() func([]byte) error {
 	return func(arguments []byte) error {

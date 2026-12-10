@@ -3,10 +3,11 @@ package tool_test
 import (
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -21,9 +22,9 @@ func (c *countingTool) Definition() tool.Definition {
 	c.definition.Add(1)
 	return tool.Definition{
 		Name: c.name,
-		InputSchema: json.RawMessage(
+		InputSchema: jsonschema.MustParse(json.RawMessage(
 			`{"type":"object","properties":{"query":{"type":"string","minLength":2}},"required":["query"],"additionalProperties":false}`,
-		),
+		)),
 	}
 }
 
@@ -43,10 +44,8 @@ func TestContractPromotesOnlySchemaValidCalls(t *testing.T) {
 	}
 
 	contract := binding.Contract()
-	exposed := contract.Definition()
 	executable.name = "changed"
-	exposed.InputSchema[0] = '['
-	if definition := contract.Definition(); definition.Name != "search" || !jsontext.Value(definition.InputSchema).IsValid() {
+	if definition := contract.Definition(); definition.Name != "search" || !definition.InputSchema.Valid() {
 		t.Fatalf("Contract retained a caller's definition mutation: %+v", definition)
 	}
 
@@ -84,7 +83,7 @@ func TestContractPromotesOnlySchemaValidCalls(t *testing.T) {
 }
 
 func TestContractNormalizesBlankArgumentsToEmptyObject(t *testing.T) {
-	executableSchema := json.RawMessage(`{"type":"object","additionalProperties":false}`)
+	executableSchema := jsonschema.MustParse([]byte(`{"type":"object","additionalProperties":false}`))
 	wrapped := definitionTool{definition: tool.Definition{Name: "empty", InputSchema: executableSchema}}
 	binding, err := tool.Bind(wrapped)
 	if err != nil {
@@ -109,13 +108,13 @@ func (definitionTool) Call(context.Context, tool.Invocation) (tool.Result, error
 
 func TestBindingRejectsForeignInvocation(t *testing.T) {
 	first, err := tool.Bind(definitionTool{definition: tool.Definition{
-		Name: "same", InputSchema: json.RawMessage(`{"type":"object"}`),
+		Name: "same", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	second, err := tool.Bind(definitionTool{definition: tool.Definition{
-		Name: "same", InputSchema: json.RawMessage(`{"type":"object"}`),
+		Name: "same", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}})
 	if err != nil {
 		t.Fatal(err)

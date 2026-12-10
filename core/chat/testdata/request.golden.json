@@ -73,12 +73,12 @@
       "name": "inspect_image",
       "description": "Inspect an image",
       "input_schema": {
-        "type": "object",
         "properties": {
           "detail": {
             "type": "string"
           }
-        }
+        },
+        "type": "object"
       }
     }
   ],

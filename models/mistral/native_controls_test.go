@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -75,7 +77,7 @@ func TestChatMapsNamedToolChoiceAndTopK(t *testing.T) {
 	}
 	request := &chat.Request{
 		Messages:   []chat.Message{chat.NewUserMessage(chat.NewTextPart("look up"))},
-		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup", Parallelism: chat.ToolParallelismSingle},
 		Options:    chat.Options{TopK: new(int64(7))},
 	}

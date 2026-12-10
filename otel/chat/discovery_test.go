@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -46,7 +48,7 @@ func TestChatDiscoveryObservationPreservesCapability(t *testing.T) {
 		t.Fatal("telemetry changed native capability")
 	}
 	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("find a tool"))},
-		Discovery: &corechat.ToolDiscovery{Mode: corechat.ToolDiscoveryHosted, Deferred: []tool.Definition{{Name: "lookup", InputSchema: []byte(`{"type":"object"}`)}}}}
+		Discovery: &corechat.ToolDiscovery{Mode: corechat.ToolDiscoveryHosted, Deferred: []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}}}
 	if _, callErr := wrapped.Call(t.Context(), request); callErr != nil {
 		t.Fatal(callErr)
 	}

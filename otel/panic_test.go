@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
@@ -90,7 +92,7 @@ func TestCapabilityPanicsEndObservationAndPropagateUnchanged(t *testing.T) {
 type panickingCapability struct{ value any }
 
 func (p panickingCapability) Definition() tool.Definition {
-	return tool.Definition{Name: "panic", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	return tool.Definition{Name: "panic", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 }
 
 func (p panickingCapability) Call(context.Context, tool.Invocation) (tool.Result, error) {

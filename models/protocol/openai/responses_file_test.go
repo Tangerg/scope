@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -105,7 +107,7 @@ func TestResponsesFileWirePreservesSourceAndMIME(t *testing.T) {
 								Content: []corecontent.Block{{Kind: corecontent.Media, Media: value}},
 							}}),
 						}
-						request.Tools = []toolcontract.Definition{{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+						request.Tools = []toolcontract.Definition{{Name: "read", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 					}
 					model := newResponsesModel(t, server.URL, "gpt-5")
 					if operation == "count" {

@@ -253,10 +253,10 @@ func requestAttributes(request *corechat.Request) []attribute.KeyValue {
 	if discovery := request.Discovery; discovery != nil {
 		size := 0
 		for _, definition := range request.Tools {
-			size += len(definition.InputSchema)
+			size += len(definition.InputSchema.JSON())
 		}
 		for _, definition := range discovery.Deferred {
-			size += len(definition.InputSchema)
+			size += len(definition.InputSchema.JSON())
 		}
 		attrs = append(attrs, attribute.String("scope.discovery.mode", string(discovery.Mode)),
 			attribute.Int("scope.discovery.eager.count", len(request.Tools)), attribute.Int("scope.discovery.deferred.count", len(discovery.Deferred)),

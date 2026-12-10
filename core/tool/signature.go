@@ -1,8 +1,6 @@
 package tool
 
 import (
-	"bytes"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"reflect"
@@ -24,8 +22,8 @@ import (
 // The declared output type selects the codec once, so interface values cannot
 // change the advertised output contract at runtime.
 type Signature[In, Out any] struct {
-	input       json.RawMessage
-	output      json.RawMessage
+	input       jsonschema.Schema
+	output      jsonschema.Schema
 	outputCodec signatureOutputCodec
 }
 
@@ -49,7 +47,7 @@ func NewSignature[In, Out any]() (Signature[In, Out], error) {
 	if err != nil {
 		return Signature[In, Out]{}, err
 	}
-	signature := Signature[In, Out]{input: input.JSON(), outputCodec: signatureJSONOutput}
+	signature := Signature[In, Out]{input: input, outputCodec: signatureJSONOutput}
 	switch outputType := reflect.TypeFor[Out](); {
 	case outputType == reflect.TypeFor[Output]():
 		signature.outputCodec = signatureDirectOutput
@@ -60,16 +58,16 @@ func NewSignature[In, Out any]() (Signature[In, Out], error) {
 		if err != nil {
 			return Signature[In, Out]{}, err
 		}
-		signature.output = output.JSON()
+		signature.output = output
 	}
 	return signature, nil
 }
 
-func (s Signature[In, Out]) InputSchema() json.RawMessage  { return bytes.Clone(s.input) }
-func (s Signature[In, Out]) OutputSchema() json.RawMessage { return bytes.Clone(s.output) }
+func (s Signature[In, Out]) InputSchema() jsonschema.Schema  { return s.input }
+func (s Signature[In, Out]) OutputSchema() jsonschema.Schema { return s.output }
 
 func (s Signature[In, Out]) Decode(invocation Invocation) (In, error) {
-	if len(s.input) == 0 {
+	if !s.input.Valid() {
 		var zero In
 		return zero, fmt.Errorf("%w: signature is zero", ErrInvalidTool)
 	}
@@ -110,7 +108,7 @@ func admitInput[In any](arguments []byte) (In, error) {
 }
 
 func (s Signature[In, Out]) Encode(output Out) (Output, error) {
-	if len(s.input) == 0 {
+	if !s.input.Valid() {
 		return Output{}, fmt.Errorf("%w: signature is zero", ErrInvalidTool)
 	}
 	switch s.outputCodec {

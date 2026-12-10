@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
@@ -37,7 +39,7 @@ func (s scriptTool) Definition() tool.Definition {
 	if s.idempotent {
 		effect = tool.EffectIdempotent
 	}
-	return tool.Definition{Effect: effect, Name: s.name, Description: "Run the scripted operation.", InputSchema: json.RawMessage(objectToolSchema)}
+	return tool.Definition{Effect: effect, Name: s.name, Description: "Run the scripted operation.", InputSchema: jsonschema.MustParse(json.RawMessage(objectToolSchema))}
 }
 
 func (s scriptTool) Call(ctx context.Context, input tool.Invocation) (tool.Result, error) {

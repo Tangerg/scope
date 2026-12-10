@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -15,7 +17,7 @@ import (
 type unexecutedTool struct{ t *testing.T }
 
 func (u unexecutedTool) Definition() tool.Definition {
-	return tool.Definition{Effect: tool.EffectUnsafe, Name: "write", Description: "Write a record.", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	return tool.Definition{Effect: tool.EffectUnsafe, Name: "write", Description: "Write a record.", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 }
 
 func (u unexecutedTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

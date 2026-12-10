@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
@@ -51,7 +53,7 @@ func TestEmptyToolObjectsReachBedrockWire(t *testing.T) {
 			corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call-1", Name: "clock", Arguments: `{}`})),
 			corechat.NewToolMessage(corechat.ToolResult{ID: "call-1", Name: "clock", Output: toolcontract.Output{Details: json.RawMessage(`{}`)}}),
 		},
-		Tools: []toolcontract.Definition{{Name: "clock", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+		Tools: []toolcontract.Definition{{Name: "clock", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +134,7 @@ func TestConversePreservesExactOpenJSONNumbers(t *testing.T) {
 		corechat.NewUserMessage(corechat.NewTextPart("lookup")),
 		corechat.NewAssistantMessage(corechat.NewToolCallPart(corechat.ToolCall{ID: "call", Name: "lookup", Arguments: `{"id":9007199254740993,"ratio":12345678901234567890.0123456789}`})),
 		corechat.NewToolMessage(corechat.ToolResult{ID: "call", Name: "lookup", Output: toolcontract.Output{Details: json.RawMessage(`{"id":9007199254740993}`)}}),
-	}, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"const":9007199254740993}}}`)}}}
+	}, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"const":9007199254740993}}}`))}}}
 	if err := request.Options.Extensions.Set(RequestExtensionKey, ChatRequestOptions{AdditionalModelRequestFields: metadata.Map{"native": json.RawMessage(`9007199254740993`)}}); err != nil {
 		t.Fatal(err)
 	}

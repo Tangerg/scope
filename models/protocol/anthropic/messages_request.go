@@ -510,7 +510,7 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]anthropicsdk.Too
 	tools := make([]anthropicsdk.ToolUnionParam, 0, len(definitions))
 	for i := range definitions {
 		var encodedSchema metadata.Map
-		if err := jsonv2.Unmarshal(definitions[i].InputSchema, &encodedSchema); err != nil {
+		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("anthropic: tools[%d].input_schema: %w", i, err)
 		}
 		schema, err := encodedSchema.Values()

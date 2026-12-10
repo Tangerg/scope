@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
@@ -42,32 +44,16 @@ func TestToolDefinitionValidateAndRoundTrip(t *testing.T) {
 	}
 }
 
-func TestToolDefinitionClone(t *testing.T) {
-	definition := validToolDefinition()
-	wantSchema := string(definition.InputSchema)
-	clone := definition.Clone()
-	clone.InputSchema[0] = '['
-
-	if got := string(definition.InputSchema); got != wantSchema {
-		t.Fatalf("mutating clone changed original schema to %q", got)
-	}
-	if clone.Name != definition.Name || clone.Description != definition.Description {
-		t.Fatalf("Clone = %+v, want scalar fields from %+v", clone, definition)
-	}
-}
-
 func TestToolDefinitionRejectsInvalidValues(t *testing.T) {
 	tests := []toolcontract.Definition{
 		{},
-		{Name: "bad name", InputSchema: json.RawMessage(`{}`)},
-		{Name: "\x00bad", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		{Name: "tool", InputSchema: json.RawMessage(`{}`)},
-		{Name: "tool", InputSchema: json.RawMessage(`{"type":"array"}`)},
+		{Name: "bad name", InputSchema: jsonschema.MustParse(json.RawMessage(`{}`))},
+		{Name: "\x00bad", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
+		{Name: "tool", InputSchema: jsonschema.MustParse(json.RawMessage(`{}`))},
+		{Name: "tool", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"array"}`))},
 		{Name: "tool"},
-		{Name: "tool", InputSchema: json.RawMessage(`{`)},
-		{Name: "tool", InputSchema: json.RawMessage(`[]`)},
-		{Name: "tool", InputSchema: json.RawMessage(`null`)},
-		{Name: "tool", Description: "\xff", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{Name: "tool", Description: "\xff", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
+		{Name: "tool", Title: "\xff", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))},
 	}
 	for _, definition := range tests {
 		if err := definition.Validate(); !errors.Is(err, toolcontract.ErrInvalidDefinition) {
@@ -77,16 +63,22 @@ func TestToolDefinitionRejectsInvalidValues(t *testing.T) {
 			t.Errorf("Marshal(%+v) error = %v", definition, err)
 		}
 	}
+	for _, schema := range []string{`[]`, `null`, `{"type":"nonsense"}`} {
+		var definition toolcontract.Definition
+		if err := jsonv2.Unmarshal([]byte(`{"name":"tool","input_schema":`+schema+`}`), &definition); err == nil {
+			t.Errorf("decoded a definition with input schema %s", schema)
+		}
+	}
 }
 
 func TestToolDefinitionAcceptsProviderNameCharset(t *testing.T) {
 	for _, name := range []string{"read", "mcp__read-1", "1_lookup", strings.Repeat("a", 64)} {
-		definition := toolcontract.Definition{Name: name, InputSchema: json.RawMessage(`{"type":"object"}`)}
+		definition := toolcontract.Definition{Name: name, InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 		if err := definition.Validate(); err != nil {
 			t.Errorf("Validate(%q): %v", name, err)
 		}
 	}
-	tooLong := toolcontract.Definition{Name: strings.Repeat("a", 65), InputSchema: json.RawMessage(`{"type":"object"}`)}
+	tooLong := toolcontract.Definition{Name: strings.Repeat("a", 65), InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 	if err := tooLong.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +93,7 @@ func TestToolDefinitionAcceptsProviderNameCharset(t *testing.T) {
 }
 
 func TestSanitizeToolNameOutputAlwaysValidates(t *testing.T) {
-	schema := json.RawMessage(`{"type":"object"}`)
+	schema := jsonschema.MustParse([]byte(`{"type":"object"}`))
 	for _, label := range []string{
 		"read",
 		"My Cool Agent!!",

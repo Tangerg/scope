@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
@@ -241,7 +243,7 @@ func newCoreChatRequest(t *testing.T) *corechat.Request {
 	request.Tools = []toolcontract.Definition{{
 		Name:        "search",
 		Description: "Search the index",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}`)),
 	}}
 	request.ToolChoice = &corechat.ToolChoice{
 		Mode: corechat.ToolChoiceNamed, Name: "search", Parallelism: corechat.ToolParallelismSingle,

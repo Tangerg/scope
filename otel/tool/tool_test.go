@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -28,7 +30,7 @@ type testTool struct {
 func (*testTool) Definition() coretool.Definition {
 	return coretool.Definition{
 		Name: "lookup", Description: "Look up one value.",
-		InputSchema: json.RawMessage(`{"type":"object"}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
 
 	corechat "github.com/Tangerg/scope/core/chat"
@@ -66,7 +68,7 @@ func TestNativeClaudeRejectsCompetingStreamControl(t *testing.T) {
 func TestNativeClaudeMapsPortableToolChoice(t *testing.T) {
 	request := validNativeRequest(t)
 	request.Tools = []toolcontract.Definition{{
-		Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`),
+		Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 	}}
 	request.ToolChoice = &corechat.ToolChoice{
 		Mode: corechat.ToolChoiceNamed, Name: "lookup", Parallelism: corechat.ToolParallelismSingle,

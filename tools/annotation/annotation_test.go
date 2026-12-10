@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/annotation"
 )
@@ -12,7 +14,7 @@ import (
 type referenceTool struct{}
 
 func (referenceTool) Definition() tool.Definition {
-	return tool.Definition{Name: "quote", InputSchema: []byte(`{"type":"object","properties":{"order":{"$ref":"#/$defs/order"}},"required":["order"],"additionalProperties":false,"$defs":{"order":{"type":"integer","minimum":1}}}`)}
+	return tool.Definition{Name: "quote", InputSchema: jsonschema.MustParse([]byte(`{"type":"object","properties":{"order":{"$ref":"#/$defs/order"}},"required":["order"],"additionalProperties":false,"$defs":{"order":{"type":"integer","minimum":1}}}`))}
 }
 
 func (referenceTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {

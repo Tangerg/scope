@@ -40,12 +40,8 @@ func TestNewFuncBuildsImmutableTypedTool(t *testing.T) {
 	if definition.Name != "add" || definition.Description != "add two integers" {
 		t.Fatalf("definition = %+v", definition)
 	}
-	if schema := string(definition.InputSchema); !strings.Contains(schema, `"a"`) || !strings.Contains(schema, `"b"`) {
+	if schema := string(definition.InputSchema.JSON()); !strings.Contains(schema, `"a"`) || !strings.Contains(schema, `"b"`) {
 		t.Fatalf("schema = %s", schema)
-	}
-	definition.InputSchema[0] = '['
-	if function.Definition().InputSchema[0] != '{' {
-		t.Fatal("mutating returned definition changed the function tool")
 	}
 
 	ctx := context.WithValue(t.Context(), contextKey{}, "value")
@@ -100,7 +96,7 @@ func TestNewFuncRejectsInvalidConstruction(t *testing.T) {
 
 func TestFuncZeroValueIsInvalidWithoutNilState(t *testing.T) {
 	var function tool.Func[struct{}, string]
-	if definition := function.Definition(); definition.Name != "" || definition.InputSchema != nil {
+	if definition := function.Definition(); definition.Name != "" || definition.InputSchema.Valid() {
 		t.Fatalf("zero Definition = %#v", definition)
 	}
 	if _, err := function.Call(t.Context(), tool.Invocation{}); !errors.Is(err, tool.ErrInvalidTool) {

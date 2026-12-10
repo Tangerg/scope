@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -97,7 +99,7 @@ func chatScenarioRequest(t *testing.T, scenario chatcheck.LiveScenario) *chat.Re
 		prompt = "Reply with exactly SCOPE_OK and no other text."
 	case chatcheck.LiveToolRoundTrip:
 		prompt = "Use scope_probe with nonce scope_nonce_719. Then reply with only the token returned by the tool."
-		request.Tools = []toolcontract.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`)}}
+		request.Tools = []toolcontract.Definition{{Name: "scope_probe", Description: "Return a local test token", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"nonce":{"type":"string"}},"required":["nonce"],"additionalProperties":false}`))}}
 		request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "scope_probe"}
 	case chatcheck.LiveJSONSchema:
 		prompt = "Return JSON with answer equal to scope."

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
@@ -28,7 +30,7 @@ func TestToolCallbackPanicRemainsBoundedAtTheSDKBoundary(t *testing.T) {
 		{name: "failure is not an observed outcome", value: failure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cs, close := connectPair(t, t.Context(), testTool{definition: tool.Definition{Name: "panic", InputSchema: json.RawMessage(`{"type":"object"}`)}, call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(test.value) }})
+			cs, close := connectPair(t, t.Context(), testTool{definition: tool.Definition{Name: "panic", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}, call: func(context.Context, tool.Invocation) (tool.Output, error) { panic(test.value) }})
 			defer close()
 			result, err := cs.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "panic", Arguments: map[string]any{}})
 			protocolError, found := errors.AsType[*jsonrpc.Error](err)
@@ -44,7 +46,7 @@ func TestRegisterAdmitsAllSDKAnnotationsBeforeCatalogMutation(t *testing.T) {
 	if err := registerTestTools(server, newConstantTool("existing")); err != nil {
 		t.Fatal(err)
 	}
-	invalid := testTool{definition: tool.Definition{Name: "z_bad", InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"string","x-mcp-header":"bad header"}}}`)}}
+	invalid := testTool{definition: tool.Definition{Name: "z_bad", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"x":{"type":"string","x-mcp-header":"bad header"}}}`))}}
 	var registrationError error
 	var defect any
 	func() {

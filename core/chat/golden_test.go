@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
@@ -35,7 +37,7 @@ func TestRequestGolden(t *testing.T) {
 	request.Tools = []toolcontract.Definition{{
 		Name:        "inspect_image",
 		Description: "Inspect an image",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"detail":{"type":"string"}}}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"detail":{"type":"string"}}}`)),
 	}}
 	format, err := chat.NewOutputFormat(chat.OutputFormatText)
 	if err != nil {

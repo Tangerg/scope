@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -132,10 +134,10 @@ func TestMessagesDiscoveryRejectsPrematureCallAndForgedReference(t *testing.T) {
 func anthropicDiscoveryRequest(mode chat.ToolDiscoveryMode) *chat.Request {
 	request := &chat.Request{
 		Messages:  []chat.Message{chat.NewUserMessage(chat.NewTextPart("Find the weather."))},
-		Discovery: &chat.ToolDiscovery{Mode: mode, Deferred: []tool.Definition{{Name: "lookup", InputSchema: []byte(`{"type":"object"}`)}}},
+		Discovery: &chat.ToolDiscovery{Mode: mode, Deferred: []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}},
 	}
 	if mode == chat.ToolDiscoveryClient {
-		request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: []byte(`{"type":"object","properties":{"query":{"type":"string"}}}`)}}
+		request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: jsonschema.MustParse([]byte(`{"type":"object","properties":{"query":{"type":"string"}}}`))}}
 	}
 	return request
 }

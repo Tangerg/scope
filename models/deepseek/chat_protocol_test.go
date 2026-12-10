@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -85,7 +87,7 @@ func TestChat_ReasoningReplay(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewChatCompletions: %v", err)
 			}
-			if _, err := model.Call(t.Context(), &corechat.Request{Messages: test.messages, Tools: []toolcontract.Definition{{Name: "search", InputSchema: json.RawMessage(`{"type":"object"}`)}}}); err != nil {
+			if _, err := model.Call(t.Context(), &corechat.Request{Messages: test.messages, Tools: []toolcontract.Definition{{Name: "search", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}}); err != nil {
 				t.Fatalf("Call: %v", err)
 			}
 
@@ -126,7 +128,7 @@ func TestChatMapsOfficialRequestOptions(t *testing.T) {
 		Tools: []toolcontract.Definition{{
 			Name:        "lookup",
 			Description: "Look up a record",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{}}`)),
 		}},
 	}
 	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
@@ -261,7 +263,7 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		{
 			name:   "missing named tool",
 			choice: &corechat.ToolChoice{Mode: corechat.ToolChoiceNamed, Name: "missing"},
-			tools:  []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+			tools:  []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 			want:   "undefined tool",
 		},
 	}

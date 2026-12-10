@@ -255,7 +255,7 @@ func mapProtocolTools(definitions []toolcontract.Definition, choice *corechat.To
 	}
 	tools := make([]types.Tool, 0, len(definitions))
 	for index := range definitions {
-		schema, err := documentFromJSON(definitions[index].InputSchema)
+		schema, err := documentFromJSON(definitions[index].InputSchema.JSON())
 		if err != nil {
 			return nil, fmt.Errorf("bedrock: tools[%d].input_schema: %w", index, err)
 		}

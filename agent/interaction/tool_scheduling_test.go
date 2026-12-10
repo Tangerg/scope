@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -173,7 +175,7 @@ type inputValidatorTool struct {
 }
 
 func (i inputValidatorTool) Definition() tool.Definition {
-	return tool.Definition{Name: "checked", Description: "Validate inputs before effects.", InputSchema: []byte(objectToolSchema)}
+	return tool.Definition{Name: "checked", Description: "Validate inputs before effects.", InputSchema: jsonschema.MustParse([]byte(objectToolSchema))}
 }
 
 func (i inputValidatorTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

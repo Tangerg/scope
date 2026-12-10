@@ -12,7 +12,7 @@ import (
 type waitingTool struct{ calls int }
 
 func (*waitingTool) Definition() tool.Definition {
-	return tool.Definition{Name: "purchase", InputSchema: []byte(`{"type":"object"}`)}
+	return tool.Definition{Name: "purchase", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 }
 
 func (w *waitingTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {

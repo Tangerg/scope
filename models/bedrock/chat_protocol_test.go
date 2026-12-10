@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
@@ -40,7 +42,7 @@ func TestChatBuildConverseStreamInput(t *testing.T) {
 			}),
 		},
 		Tools: []toolcontract.Definition{{
-			Name: "weather", Description: "Get weather", InputSchema: json.RawMessage(`{"type":"object"}`),
+			Name: "weather", Description: "Get weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
 		Options: corechat.Options{Temperature: &temperature},
 	}
@@ -225,7 +227,7 @@ func TestProtocolChunkAccumulatorPreservesReasoningKind(t *testing.T) {
 }
 
 func TestMapProtocolToolsPreservesPortableChoice(t *testing.T) {
-	definitions := []toolcontract.Definition{{Name: "weather", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+	definitions := []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}
 
 	configuration, err := mapProtocolTools(definitions, &corechat.ToolChoice{Mode: corechat.ToolChoiceRequired})
 	if err != nil {

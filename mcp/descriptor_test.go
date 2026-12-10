@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,8 +20,7 @@ func TestDescriptorOutputSchemaPreservesExactNumbers(t *testing.T) {
 	snapshot, err := newDescriptorSnapshot(sdkmcp.Tool{Name: "exact", InputSchema: json.RawMessage(`{"type":"object"}`),
 		OutputSchema: json.RawMessage(`{"type":"integer","const":9007199254740993}`)}, "exact")
 	require.NoError(t, err)
-	schema, err := jsonschema.Parse(snapshot.definition.OutputSchema)
-	require.NoError(t, err)
+	schema := snapshot.definition.OutputSchema
 	require.NoError(t, schema.Validate([]byte(`9007199254740993`)))
 	require.Error(t, schema.Validate([]byte(`9007199254740992`)))
 }
@@ -47,9 +44,8 @@ func TestDescriptorSnapshotOwnsOnlyProjectedSDKValues(t *testing.T) {
 	assert.Equal(t, "remote", snapshot.remoteName)
 	assert.Equal(t, "public", snapshot.definition.Name)
 	assert.Equal(t, "original", snapshot.definition.Description)
-	assert.JSONEq(t, `{"type":"object","properties":{"x":{"type":"string"}}}`, string(snapshot.definition.InputSchema))
-	schema, err := jsonschema.Parse(snapshot.definition.OutputSchema)
-	require.NoError(t, err)
+	assert.JSONEq(t, `{"type":"object","properties":{"x":{"type":"string"}}}`, string(snapshot.definition.InputSchema.JSON()))
+	schema := snapshot.definition.OutputSchema
 	require.NoError(t, schema.Validate([]byte(`3`)))
 	require.Error(t, schema.Validate([]byte(`"3"`)))
 	assert.False(t, *snapshot.toolAnnotations.DestructiveHint)

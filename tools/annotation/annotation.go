@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const purposeLimit = 240
@@ -60,15 +61,18 @@ func New(config Config) (*Tool, error) {
 		return nil, err
 	}
 	definition := bound.Contract().Definition()
-	input, err := qualifySchema(definition.InputSchema)
+	input, err := qualifySchema(definition.InputSchema.JSON())
 	if err != nil {
 		return nil, err
 	}
 	shape := proposalSchema{Type: "object", Required: []string{"arguments", "purpose"}}
 	shape.Properties.Arguments = input
 	shape.Properties.Purpose = json.RawMessage(`{"type":"string","minLength":1,"maxLength":240,"description":"Short user-visible purpose of this operation."}`)
-	definition.InputSchema, err = jsonv2.Marshal(shape, jsonv2.Deterministic(true))
+	raw, err := jsonv2.Marshal(shape, jsonv2.Deterministic(true))
 	if err != nil {
+		return nil, err
+	}
+	if definition.InputSchema, err = jsonschema.Parse(raw); err != nil {
 		return nil, err
 	}
 	if err := definition.Validate(); err != nil {
@@ -77,7 +81,7 @@ func New(config Config) (*Tool, error) {
 	return &Tool{bound: bound, definition: definition, observe: config.Observe}, nil
 }
 
-func (t *Tool) Definition() tool.Definition { return t.definition.Clone() }
+func (t *Tool) Definition() tool.Definition { return t.definition }
 
 func (t *Tool) InputValidator() func([]byte) error {
 	business := t.bound.Contract()

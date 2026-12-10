@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
@@ -27,7 +29,7 @@ func hostedRequest(t *testing.T) *chat.Request {
 	request := newResponsesChatRequest(t)
 	request.Discovery = &chat.ToolDiscovery{
 		Mode:     chat.ToolDiscoveryHosted,
-		Deferred: []tool.Definition{{Name: "lookup", Description: "Look up a report", InputSchema: []byte(`{"type":"object"}`)}},
+		Deferred: []tool.Definition{{Name: "lookup", Description: "Look up a report", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}},
 		Groups:   []chat.ToolGroup{{Name: "reports", Description: "Report readers", Tools: []string{"lookup"}}},
 	}
 	return request
@@ -125,7 +127,7 @@ func TestResponsesHostedSearchRejectsInventedAndPrematureFunctions(t *testing.T)
 func TestResponsesSameFunctionNameInTwoNamespacesResolvesExactBinding(t *testing.T) {
 	request := hostedRequest(t)
 	request.Tools = nil
-	request.Discovery.Deferred = []tool.Definition{{Name: "report_lookup", InputSchema: []byte(`{"type":"object"}`)}, {Name: "ticket_lookup", InputSchema: []byte(`{"type":"object"}`)}}
+	request.Discovery.Deferred = []tool.Definition{{Name: "report_lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}, {Name: "ticket_lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
 	request.Discovery.Groups = []chat.ToolGroup{
 		{Name: "reports", Description: "Reports", Tools: []string{"report_lookup"}, Aliases: map[string]string{"report_lookup": "lookup"}},
 		{Name: "tickets", Description: "Tickets", Tools: []string{"ticket_lookup"}, Aliases: map[string]string{"ticket_lookup": "lookup"}},
@@ -197,7 +199,7 @@ func TestResponsesClientSearchPreservesCorrelationAndLoadsFrozenDefinition(t *te
 	t.Cleanup(server.Close)
 	model := newResponsesModel(t, server.URL, "gpt-5.4")
 	request := hostedRequest(t)
-	request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: []byte(`{"type":"object","properties":{"query":{"type":"string"}}}`)}}
+	request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: jsonschema.MustParse([]byte(`{"type":"object","properties":{"query":{"type":"string"}}}`))}}
 	request.Discovery.Mode = chat.ToolDiscoveryClient
 	response, err := model.Call(t.Context(), request)
 	if err != nil {
@@ -227,7 +229,7 @@ func TestResponsesNamedChoiceRejectsUnrepresentableNativeTools(t *testing.T) {
 	t.Cleanup(server.Close)
 	model := newResponsesModel(t, server.URL, "gpt-5.4")
 	request := hostedRequest(t)
-	request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: []byte(`{"type":"object","properties":{"query":{"type":"string"}}}`)}}
+	request.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: jsonschema.MustParse([]byte(`{"type":"object","properties":{"query":{"type":"string"}}}`))}}
 	request.Discovery.Mode = chat.ToolDiscoveryClient
 	request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: chat.ToolSearchName}
 	if _, err := model.Call(t.Context(), request); !errors.Is(err, errors.ErrUnsupported) || requests.Load() != 0 {

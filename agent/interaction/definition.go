@@ -212,7 +212,7 @@ func (d *definition) modelDefinitions(messages []chat.Message) ([]tool.Definitio
 	}
 	definitions := tools.initialDefinitions()
 	for _, delegate := range d.delegates {
-		definitions = append(definitions, delegate.definition.Clone())
+		definitions = append(definitions, delegate.definition)
 	}
 	if tools.discovery == nil {
 		for _, name := range slices.Sorted(maps.Keys(advertisedToolNames)) {

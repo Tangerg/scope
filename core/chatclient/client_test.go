@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
@@ -121,7 +123,7 @@ func newProtectedCallFixture(t *testing.T) (*chat.Request, *int64) {
 		Messages: []chat.Message{message, assistant, toolMessage},
 		Tools: []toolcontract.Definition{{
 			Name:        "weather",
-			InputSchema: []byte(`{"type":"object"}`),
+			InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`)),
 		}},
 		Options: chat.Options{
 			Model:           "request-model",
@@ -167,7 +169,6 @@ func mutateRequestReferences(received *chat.Request) {
 	received.Messages[1].Parts[0].ReasoningState[0] = 9
 	received.Messages[1].Parts[1].ToolCall.Name = "mutated"
 	received.Messages[2].Parts[0].ToolResult.Output.Content[0].Text = "mutated"
-	received.Tools[0].InputSchema[2] = 'X'
 	if err := received.Options.Extensions.Set("test/value", "changed"); err != nil {
 		panic(err)
 	}
@@ -195,7 +196,7 @@ func assertCallerRequestUnchanged(t *testing.T, request *chat.Request, callerMax
 	if got, _ := request.Messages[2].Parts[0].ToolResult.Output.Text(); got != "sunny" {
 		t.Fatalf("caller tool result mutated: %s", got)
 	}
-	if got := string(request.Tools[0].InputSchema); got != `{"type":"object"}` {
+	if got := string(request.Tools[0].InputSchema.JSON()); got != `{"type":"object"}` {
 		t.Fatalf("caller schema mutated: %s", got)
 	}
 	got, found, err := request.Options.Extensions.Decode[string]("test/value")

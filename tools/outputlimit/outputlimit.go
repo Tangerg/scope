@@ -12,6 +12,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Store archives an immutable original output. It returns a reference the
@@ -47,7 +48,7 @@ func (t *Tool) Definition() tool.Definition {
 	definition := t.bound.Contract().Definition()
 	// The original typed result is validated by the inner binding. A clipped
 	// result has a different shape and makes no promise about those details.
-	definition.OutputSchema = nil
+	definition.OutputSchema = jsonschema.Schema{}
 	if t.store != nil && definition.Effect == tool.EffectSafe {
 		definition.Effect = tool.EffectIdempotent
 	}

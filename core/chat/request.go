@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -28,16 +29,13 @@ func (r *Request) Clone() *Request {
 	}
 	clone := &Request{
 		Messages:   make([]Message, len(r.Messages)),
-		Tools:      make([]toolcontract.Definition, len(r.Tools)),
+		Tools:      slices.Clone(r.Tools),
 		Discovery:  r.Discovery.Clone(),
 		ToolChoice: r.ToolChoice.Clone(),
 		Options:    r.Options.Clone(),
 	}
 	for index := range r.Messages {
 		clone.Messages[index] = r.Messages[index].Clone()
-	}
-	for index := range r.Tools {
-		clone.Tools[index] = r.Tools[index].Clone()
 	}
 	return clone
 }

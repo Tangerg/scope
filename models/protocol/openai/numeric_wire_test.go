@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/protocol/openai"
@@ -55,7 +57,7 @@ func TestOpenJSONNumbersRemainExactOnTheWire(t *testing.T) {
 			if !defaults {
 				request.Options = options
 			}
-			request.Tools = []toolcontract.Definition{{Name: "identify", InputSchema: json.RawMessage(schema)}}
+			request.Tools = []toolcontract.Definition{{Name: "identify", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
 			format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(schema)})
 			if err != nil {
 				t.Fatal(err)
@@ -90,7 +92,7 @@ func TestResponsesGenerationAndCountingKeepExactSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	const schema = `{"type":"object","properties":{"id":{"type":"integer","const":9007199254740993}},"required":["id"],"additionalProperties":false}`
-	request.Tools = []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(schema)}}
+	request.Tools = []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}
 	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "answer", Schema: json.RawMessage(schema)})
 	if err != nil {
 		t.Fatal(err)

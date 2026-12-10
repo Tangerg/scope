@@ -250,7 +250,7 @@ func mapChatTools(definitions []toolcontract.Definition) ([]chatTool, error) {
 	tools := make([]chatTool, 0, len(definitions))
 	for index := range definitions {
 		var parameters map[string]json.RawMessage
-		if err := jsonv2.Unmarshal(definitions[index].InputSchema, &parameters); err != nil {
+		if err := jsonv2.Unmarshal(definitions[index].InputSchema.JSON(), &parameters); err != nil {
 			return nil, fmt.Errorf("mistral: tools[%d].input_schema: %w", index, err)
 		}
 		tools = append(tools, chatTool{
@@ -258,7 +258,7 @@ func mapChatTools(definitions []toolcontract.Definition) ([]chatTool, error) {
 			Function: chatFunction{
 				Name:        definitions[index].Name,
 				Description: definitions[index].Description,
-				Parameters:  json.RawMessage(bytes.Clone(definitions[index].InputSchema)),
+				Parameters:  definitions[index].InputSchema.JSON(),
 			},
 		})
 	}

@@ -54,12 +54,8 @@ func As[T any](t Tool) (T, bool) {
 // Compiled schemas own the canonical JSON projected by Definition. Keeping a
 // separate mutable definition would let admission and advertised schemas drift.
 type contractState struct {
-	name        string
-	description string
-	input       corejsonschema.Schema
-	output      corejsonschema.Schema
-	effect      Effect
-	validate    func([]byte) error
+	definition Definition
+	validate   func([]byte) error
 }
 
 // settle decides what an execution error proves. A safe call changes no state,
@@ -67,7 +63,7 @@ type contractState struct {
 // outcome; leaving it unknown would only stall a driver waiting for evidence
 // that cannot exist. Cancellation stays unknown so the driver can replay.
 func (c *contractState) settle(ctx context.Context, err error) error {
-	if c.effect != EffectSafe || ctx.Err() != nil {
+	if c.definition.Effect != EffectSafe || ctx.Err() != nil {
 		return err
 	}
 	if _, definite := ClassifyFailure(err); definite {
@@ -76,7 +72,7 @@ func (c *contractState) settle(ctx context.Context, err error) error {
 	if _, undecided := errors.AsType[*AuthorizationError](err); undecided {
 		return err
 	}
-	failure, buildErr := NewFailure(FailureConfig{Kind: FailureKindFailed, Cause: err, Output: NewTextOutput(fmt.Sprintf("tool %q failed", c.name))})
+	failure, buildErr := NewFailure(FailureConfig{Kind: FailureKindFailed, Cause: err, Output: NewTextOutput(fmt.Sprintf("tool %q failed", c.definition.Name))})
 	if buildErr != nil {
 		return errors.Join(err, buildErr)
 	}
@@ -106,15 +102,14 @@ func Bind(executable Tool) (Binding, error) {
 		return Binding{}, fmt.Errorf("%w: tool is nil", ErrInvalidTool)
 	}
 	definition := executable.Definition()
-	state, err := definition.compile()
-	if err != nil {
+	if err := definition.Validate(); err != nil {
 		return Binding{}, fmt.Errorf("%w: definition: %w", ErrInvalidTool, err)
 	}
 	validator, err := validatorOf(executable)
 	if err != nil {
 		return Binding{}, fmt.Errorf("%w: input validation: %w", ErrInvalidTool, err)
 	}
-	state.validate = validator
+	state := &contractState{definition: definition, validate: validator}
 	return Binding{contract: Contract{state: state}, executable: executable}, nil
 }
 
@@ -130,7 +125,7 @@ func (c Contract) Effect() Effect {
 	if c.state == nil {
 		return EffectUnsafe
 	}
-	return c.state.effect
+	return c.state.definition.Effect
 }
 
 // Name identifies the frozen execution target without copying its schema.
@@ -138,23 +133,16 @@ func (c Contract) Name() string {
 	if c.state == nil {
 		return ""
 	}
-	return c.state.name
+	return c.state.definition.Name
 }
 
-// Definition projects an independent snapshot of the frozen definition from its
-// single schema owner. InputSchema is the compiled Schema's canonical JSON, so
-// the exposed definition and the enforced contract never disagree on bytes.
+// Definition returns the frozen definition whose compiled schemas the Contract
+// enforces, so the exposed definition and the enforced contract never disagree.
 func (c Contract) Definition() Definition {
 	if c.state == nil {
 		return Definition{}
 	}
-	return Definition{
-		Name:         c.state.name,
-		Description:  c.state.description,
-		InputSchema:  c.state.input.JSON(),
-		OutputSchema: c.state.output.JSON(),
-		Effect:       c.state.effect,
-	}
+	return c.state.definition
 }
 
 // ValidateResult applies the same frozen output contract during live execution
@@ -167,8 +155,8 @@ func (c Contract) ValidateResult(result Result) error {
 	if err := result.Validate(); err != nil {
 		return fmt.Errorf("tool: result: %w", err)
 	}
-	if result.InputRequest == nil && c.state.output.Valid() {
-		if err := c.state.output.Validate(result.Output.Details); err != nil {
+	if result.InputRequest == nil && c.state.definition.OutputSchema.Valid() {
+		if err := c.state.definition.OutputSchema.Validate(result.Output.Details); err != nil {
 			return fmt.Errorf("%w: structured output: %w", ErrInvalidResult, err)
 		}
 	}
@@ -198,8 +186,8 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 	if err := call.Validate(); err != nil {
 		return Invocation{}, rejectInput(err.Error(), err)
 	}
-	if call.Name != c.state.name {
-		return Invocation{}, rejectInput(fmt.Sprintf("call name %q does not match bound tool %q", call.Name, c.state.name), nil)
+	if call.Name != c.state.definition.Name {
+		return Invocation{}, rejectInput(fmt.Sprintf("call name %q does not match bound tool %q", call.Name, c.state.definition.Name), nil)
 	}
 	arguments := call.Input()
 	if err := c.validateInput(arguments); err != nil {
@@ -219,7 +207,7 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 }
 
 func (c Contract) validateInput(arguments []byte) (err error) {
-	if schemaErr := c.state.input.Validate(arguments); schemaErr != nil {
+	if schemaErr := c.state.definition.InputSchema.Validate(arguments); schemaErr != nil {
 		message := schemaErr.Error()
 		if violation, ok := errors.AsType[*corejsonschema.ValidationError](schemaErr); ok {
 			message = strings.Join(violation.Reasons(), "; ")

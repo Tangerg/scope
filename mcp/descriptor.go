@@ -21,12 +21,16 @@ func newDescriptorSnapshot(descriptor sdkmcp.Tool, publicName string) (descripto
 	if descriptor.Name == "" {
 		return descriptorSnapshot{}, errors.New("mcp: descriptor name must not be empty")
 	}
-	schema, err := jsonv2.Marshal(descriptor.InputSchema)
+	raw, err := jsonv2.Marshal(descriptor.InputSchema)
 	if err != nil {
 		return descriptorSnapshot{}, fmt.Errorf("mcp: encode tool input schema: %w", err)
 	}
+	input, err := jsonschema.Parse(raw)
+	if err != nil {
+		return descriptorSnapshot{}, fmt.Errorf("mcp: input schema: %w", err)
+	}
 	definition := toolcontract.Definition{
-		Name: publicName, Description: descriptor.Description, InputSchema: schema,
+		Name: publicName, Title: displayTitle(descriptor), Description: descriptor.Description, InputSchema: input,
 	}
 	if err := definition.Validate(); err != nil {
 		return descriptorSnapshot{}, err
@@ -41,7 +45,7 @@ func newDescriptorSnapshot(descriptor sdkmcp.Tool, publicName string) (descripto
 		if err != nil {
 			return descriptorSnapshot{}, fmt.Errorf("mcp: output schema: %w", err)
 		}
-		snapshot.definition.OutputSchema = compiled.JSON()
+		snapshot.definition.OutputSchema = compiled
 	}
 	if descriptor.Annotations != nil {
 		snapshot.toolAnnotations = cloneToolAnnotations(*descriptor.Annotations)
@@ -57,4 +61,13 @@ func cloneToolAnnotations(annotations sdkmcp.ToolAnnotations) sdkmcp.ToolAnnotat
 		annotations.OpenWorldHint = new(*annotations.OpenWorldHint)
 	}
 	return annotations
+}
+
+// displayTitle follows MCP's display precedence: the Tool's title, then the
+// title its annotations carried before Tools had one.
+func displayTitle(descriptor sdkmcp.Tool) string {
+	if descriptor.Title != "" || descriptor.Annotations == nil {
+		return descriptor.Title
+	}
+	return descriptor.Annotations.Title
 }

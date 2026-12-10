@@ -353,7 +353,7 @@ func mapProtocolTools(definitions []toolcontract.Definition) (nativeTools, error
 	mapped := make(nativeTools, 0, len(definitions))
 	for i := range definitions {
 		var parameters map[string]any
-		if err := jsonv2.Unmarshal(definitions[i].InputSchema, &parameters); err != nil {
+		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &parameters); err != nil {
 			return nil, fmt.Errorf("ollama: tools[%d].input_schema: %w", i, err)
 		}
 		if parameters == nil {
@@ -364,7 +364,7 @@ func mapProtocolTools(definitions []toolcontract.Definition) (nativeTools, error
 			Function: nativeToolFunction{
 				Name:        definitions[i].Name,
 				Description: definitions[i].Description,
-				Parameters:  json.RawMessage(bytes.Clone(definitions[i].InputSchema)),
+				Parameters:  definitions[i].InputSchema.JSON(),
 			},
 		})
 	}

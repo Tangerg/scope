@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -21,7 +23,7 @@ import (
 type failingTraceTool struct{}
 
 func (f failingTraceTool) Definition() tool.Definition {
-	return tool.Definition{Name: "fail", Description: "Return a failure", InputSchema: []byte(`{"type":"object"}`)}
+	return tool.Definition{Name: "fail", Description: "Return a failure", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 }
 
 func (f failingTraceTool) Call(context.Context, tool.Invocation) (tool.Result, error) {
@@ -99,7 +101,7 @@ type traceTool struct {
 }
 
 func (traceTool) Definition() tool.Definition {
-	return tool.Definition{Name: "trace", InputSchema: []byte(`{"type":"object"}`)}
+	return tool.Definition{Name: "trace", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 }
 
 func (t traceTool) Call(context.Context, tool.Invocation) (tool.Result, error) { return t.call() }

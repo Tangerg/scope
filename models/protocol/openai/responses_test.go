@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -150,7 +152,7 @@ func TestResponsesChatCountsTheSameMultimodalInput(t *testing.T) {
 		)},
 		Tools: []toolcontract.Definition{{
 			Name: "inspect_image", Description: "Inspect an image",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{}}`)),
 		}},
 	}
 	format, err := chat.NewOutputFormat(chat.OutputFormatJSON)
@@ -265,7 +267,7 @@ func TestResponsesChatMapsPortableToolChoice(t *testing.T) {
 	request := &chat.Request{
 		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))},
 		Tools: []toolcontract.Definition{{
-			Name: "weather", InputSchema: json.RawMessage(`{"type":"object"}`),
+			Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
 		ToolChoice: &chat.ToolChoice{
 			Mode: chat.ToolChoiceNamed, Name: "weather", Parallelism: chat.ToolParallelismSingle,

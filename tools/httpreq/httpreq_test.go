@@ -33,11 +33,11 @@ func TestToolUsesStrictTypedContract(t *testing.T) {
 	var schema struct {
 		AdditionalProperties bool `json:"additionalProperties"`
 	}
-	if decodeErr := jsonv2.Unmarshal(definition.InputSchema, &schema); decodeErr != nil {
+	if decodeErr := jsonv2.Unmarshal(definition.InputSchema.JSON(), &schema); decodeErr != nil {
 		t.Fatalf("decode schema: %v", decodeErr)
 	}
 	if schema.AdditionalProperties {
-		t.Fatalf("schema permits unknown fields: %s", definition.InputSchema)
+		t.Fatalf("schema permits unknown fields: %s", definition.InputSchema.JSON())
 	}
 	binding, err := toolcontract.Bind(tool)
 	if err != nil {

@@ -101,7 +101,7 @@ func mapResponsesTools(definitions []toolcontract.Definition) ([]responses.ToolU
 	tools := make([]responses.ToolUnionParam, 0, len(definitions))
 	for index := range definitions {
 		var encodedSchema metadata.Map
-		if err := jsonv2.Unmarshal(definitions[index].InputSchema, &encodedSchema); err != nil {
+		if err := jsonv2.Unmarshal(definitions[index].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("openai responses: tools[%d].input_schema: %w", index, err)
 		}
 		schema := nativeSchemaFields(encodedSchema)

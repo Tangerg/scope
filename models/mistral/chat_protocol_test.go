@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -39,7 +41,7 @@ func TestChatMapsNativeThinkingAndReplaysIt(t *testing.T) {
 	firstRequest := &corechat.Request{
 		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("find it"))},
 		Tools: []toolcontract.Definition{{
-			Name: "lookup", Description: "Look up an ID", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`),
+			Name: "lookup", Description: "Look up an ID", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`)),
 		}},
 	}
 	firstRequest.ToolChoice = &corechat.ToolChoice{
@@ -190,7 +192,7 @@ func TestChatRejectsDuplicateToolChoiceSurfacesBeforeProviderIO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := toolcontract.Definition{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	definition := toolcontract.Definition{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 	request := &corechat.Request{
 		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("look up"))},
 		Tools:    []toolcontract.Definition{definition},

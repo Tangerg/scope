@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -16,8 +18,8 @@ func deferredRequest() *chat.Request {
 		Discovery: &chat.ToolDiscovery{
 			Mode: chat.ToolDiscoveryHosted,
 			Deferred: []tool.Definition{
-				{Name: "billing_lookup", InputSchema: []byte(`{"type":"object"}`)},
-				{Name: "shipping_lookup", InputSchema: []byte(`{"type":"object"}`)},
+				{Name: "billing_lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))},
+				{Name: "shipping_lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))},
 			},
 			Groups: []chat.ToolGroup{
 				{Name: "billing", Description: "Billing records", Tools: []string{"billing_lookup"}, Aliases: map[string]string{"billing_lookup": "lookup"}},
@@ -39,8 +41,7 @@ func TestDiscoveryCatalogValidatesNamespaceAndLoading(t *testing.T) {
 	clone := base.Clone()
 	clone.Discovery.Groups[0].Aliases["billing_lookup"] = "changed"
 	clone.Discovery.Groups[0].Tools[0] = "changed"
-	clone.Discovery.Deferred[0].InputSchema[0] = 'x'
-	if decoded.Discovery.Groups[0].Aliases["billing_lookup"] != "lookup" || base.Discovery.Groups[0].Tools[0] != "billing_lookup" || base.Discovery.Deferred[0].InputSchema[0] != '{' {
+	if decoded.Discovery.Groups[0].Aliases["billing_lookup"] != "lookup" || base.Discovery.Groups[0].Tools[0] != "billing_lookup" {
 		t.Fatal("clone or wire round trip did not preserve the frozen directory")
 	}
 	for _, change := range []func(*chat.Request){
@@ -48,7 +49,9 @@ func TestDiscoveryCatalogValidatesNamespaceAndLoading(t *testing.T) {
 		func(r *chat.Request) { r.Discovery.Mode = chat.ToolDiscoveryClient },
 		func(r *chat.Request) { r.Discovery.Deferred = nil },
 		func(r *chat.Request) { r.Discovery.Deferred[0].Name = "*" },
-		func(r *chat.Request) { r.Discovery.Deferred[0].InputSchema = []byte(`{"type":"array"}`) },
+		func(r *chat.Request) {
+			r.Discovery.Deferred[0].InputSchema = jsonschema.MustParse([]byte(`{"type":"array"}`))
+		},
 		func(r *chat.Request) { r.Discovery.Deferred[0] = r.Discovery.Deferred[1] },
 		func(r *chat.Request) { r.Tools = r.Discovery.Deferred[:1] },
 		func(r *chat.Request) { r.Discovery.Groups[0].Name = "?" },
@@ -77,7 +80,7 @@ func TestDiscoveryCatalogValidatesNamespaceAndLoading(t *testing.T) {
 	}
 	client := base.Clone()
 	client.Discovery.Mode = chat.ToolDiscoveryClient
-	client.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: []byte(`{"type":"object"}`)}}
+	client.Tools = []tool.Definition{{Name: chat.ToolSearchName, InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))}}
 	if err := client.Validate(); err != nil {
 		t.Fatal(err)
 	}

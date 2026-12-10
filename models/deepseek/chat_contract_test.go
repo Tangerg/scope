@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -70,7 +72,7 @@ func TestThinkingUsesEffectiveCoreOptions(t *testing.T) {
 				defer server.Close()
 				options := chat.Options{Model: cmp.Or(test.model, deepseek.ModelFlash), ReasoningEffort: test.effort, TopP: test.topP, Temperature: test.temperature}
 				config := deepseek.ChatCompletionsConfig{APIKey: "test", BaseURL: server.URL}
-				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, ToolChoice: test.choice, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}}}
+				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}, ToolChoice: test.choice, Tools: []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}}}
 				if defaults {
 					config.DefaultOptions = options
 				} else {

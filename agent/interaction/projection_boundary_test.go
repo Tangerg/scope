@@ -23,13 +23,11 @@ func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 		t.Fatalf("model intent=%+v recognized=%t error=%v", request, recognized, err)
 	}
 	request.Request.Messages[0].Parts[0].Text = "mutated"
-	request.Request.Tools[0].InputSchema[0] = '['
 	retained, _, decodeErr := ModelCallFromEffect(modelEffect)
 	if decodeErr != nil || retained.Request.Messages[0].Parts[0].Text != "work" {
 		t.Fatal("model projection changed the persisted request", decodeErr)
 	}
-	retainedSchema := mustValue(jsonschema.Parse(retained.Request.Tools[0].InputSchema))
-	if !retainedSchema.Equal(mustValue(jsonschema.Parse(scriptTool{name: "echo"}.Definition().InputSchema))) {
+	if !retained.Request.Tools[0].InputSchema.Equal(scriptTool{name: "echo"}.Definition().InputSchema) {
 		t.Fatal("model projection changed the persisted tool contract")
 	}
 	if _, toolCall, decodeErr := ToolCallFromEffect(modelEffect); decodeErr != nil || toolCall {

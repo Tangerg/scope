@@ -445,7 +445,7 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]*genai.Tool, err
 	declarations := make([]*genai.FunctionDeclaration, 0, len(definitions))
 	for i := range definitions {
 		var schema map[string]json.RawMessage
-		if err := jsonv2.Unmarshal(definitions[i].InputSchema, &schema); err != nil {
+		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &schema); err != nil {
 			return nil, fmt.Errorf("google: tools[%d].input_schema: %w", i, err)
 		}
 		declarations = append(declarations, &genai.FunctionDeclaration{

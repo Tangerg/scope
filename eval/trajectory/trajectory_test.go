@@ -142,12 +142,12 @@ type fixtureWeatherTool struct {
 func (fixtureWeatherTool) Definition() tool.Definition {
 	return tool.Definition{
 		Name: "weather", Description: "Return deterministic fixture weather.",
-		InputSchema: json.RawMessage(`{
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{
 			"type":"object",
 			"properties":{"city":{"type":"string"}},
 			"required":["city"],
 			"additionalProperties":false
-		}`),
+		}`)),
 	}
 }
 

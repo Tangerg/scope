@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -25,7 +27,7 @@ func duplicateRequest() *chat.Request {
 		)
 	}
 	return &chat.Request{Messages: messages,
-		Tools:      []toolcontract.Definition{{Name: "read_report", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+		Tools:      []toolcontract.Definition{{Name: "read_report", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}, Options: chat.Options{MaxOutputTokens: new(int64(128))},
 	}
 }

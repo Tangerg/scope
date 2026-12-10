@@ -3,6 +3,7 @@ package interaction
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
@@ -54,7 +55,7 @@ type modelCall struct {
 
 func (m modelCall) request() *chat.Request {
 	request := m.Request.request()
-	request.Tools = cloneToolDefinitions(m.Tools)
+	request.Tools = slices.Clone(m.Tools)
 	request.Discovery = m.Discovery.Clone()
 	return request
 }
@@ -64,7 +65,7 @@ func (m modelCall) sentRequest() *chat.Request {
 		return m.request()
 	}
 	request := m.Sent.request()
-	request.Tools = cloneToolDefinitions(m.Tools)
+	request.Tools = slices.Clone(m.Tools)
 	request.Discovery = m.Discovery.Clone()
 	return request
 }
@@ -114,17 +115,6 @@ func (m modelCall) validate() error {
 		}
 	}
 	return nil
-}
-
-func cloneToolDefinitions(definitions []tool.Definition) []tool.Definition {
-	if definitions == nil {
-		return nil
-	}
-	cloned := make([]tool.Definition, len(definitions))
-	for index, definition := range definitions {
-		cloned[index] = definition.Clone()
-	}
-	return cloned
 }
 
 // toolDispatchRequest carries the model's call; the model owns its ID and name,

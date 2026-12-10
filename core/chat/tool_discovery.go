@@ -47,10 +47,7 @@ func (t *ToolDiscovery) Clone() *ToolDiscovery {
 	if t == nil {
 		return nil
 	}
-	clone := &ToolDiscovery{Mode: t.Mode, Deferred: make([]tool.Definition, len(t.Deferred)), Groups: slices.Clone(t.Groups)}
-	for index, definition := range t.Deferred {
-		clone.Deferred[index] = definition.Clone()
-	}
+	clone := &ToolDiscovery{Mode: t.Mode, Deferred: slices.Clone(t.Deferred), Groups: slices.Clone(t.Groups)}
 	for index := range clone.Groups {
 		clone.Groups[index].Tools = slices.Clone(clone.Groups[index].Tools)
 		clone.Groups[index].Aliases = maps.Clone(clone.Groups[index].Aliases)

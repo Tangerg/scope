@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/modeltest"
@@ -64,7 +66,7 @@ func TestChatLocalRejectionPreservesNonExecutionEvidence(t *testing.T) {
 			request := &chat.Request{
 				Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("find a report"))},
 				Discovery: &chat.ToolDiscovery{Mode: chat.ToolDiscoveryHosted, Deferred: []tool.Definition{
-					{Name: "lookup", InputSchema: []byte(`{"type":"object"}`)},
+					{Name: "lookup", InputSchema: jsonschema.MustParse([]byte(`{"type":"object"}`))},
 				}},
 			}
 			response, err := model.Call(t.Context(), request)

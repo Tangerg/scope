@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/tool"
@@ -26,7 +28,7 @@ func TestPrepareRequestReceivesOwnedSnapshot(t *testing.T) {
 					Messages: []chat.Message{{
 						Role: chat.RoleUser, Parts: []chat.Part{chat.NewTextPart("caller text")}, Metadata: metadata.Map{"label": json.RawMessage(`"caller"`)},
 					}},
-					Tools:      []tool.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+					Tools:      []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 					ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"},
 					Options:    chat.Options{MaxOutputTokens: new(int64(16))},
 				}
@@ -41,7 +43,6 @@ func TestPrepareRequestReceivesOwnedSnapshot(t *testing.T) {
 					source.Messages[0].Parts[0].Text = "callback text"
 					source.Messages[0].Metadata["label"] = json.RawMessage(`"callback"`)
 					source.Tools[0].Name = "callback_tool"
-					source.Tools[0].InputSchema[0] = '['
 					source.ToolChoice.Name = "callback_tool"
 					*source.Options.MaxOutputTokens = 32
 					if fail {

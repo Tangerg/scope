@@ -14,7 +14,7 @@ import (
 type confirmingTool struct{}
 
 func (confirmingTool) Definition() tool.Definition {
-	return tool.Definition{Name: "confirm", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	return tool.Definition{Name: "confirm", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}
 }
 
 func (confirmingTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {

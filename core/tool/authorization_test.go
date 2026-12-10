@@ -2,27 +2,11 @@ package tool_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
 )
-
-func TestGuardLeavesContractCompilationToBinding(t *testing.T) {
-	executable := newStubTool("dynamic")
-	executable.definition.InputSchema = json.RawMessage(`{"type":"object","properties":{"query":{"type":"invalid"}}}`)
-	guard, err := tool.NewGuard(tool.GuardConfig{Authorizer: tool.AuthorizerFunc(func(context.Context, tool.Authorization) (bool, error) {
-		t.Fatal("invalid contract reached authorization")
-		return true, nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tool.Bind(tool.Wrap(executable, guard.Call)); !errors.Is(err, tool.ErrInvalidTool) {
-		t.Fatalf("invalid schema admitted: %v", err)
-	}
-}
 
 func TestGuardAuthorizesValidatedInvocationBeforeExecution(t *testing.T) {
 	executable := &countingTool{name: "search"}
@@ -55,10 +39,9 @@ func TestGuardAuthorizesValidatedInvocationBeforeExecution(t *testing.T) {
 	if inspected.Definition().Name != "search" || string(inspected.Arguments()) != `{"query":"scope"}` {
 		t.Fatalf("Authorization = (%#v, %s)", inspected.Definition(), inspected.Arguments())
 	}
-	definition, arguments := inspected.Definition(), inspected.Arguments()
-	definition.InputSchema[0] = '['
+	arguments := inspected.Arguments()
 	arguments[0] = '['
-	if binding.Contract().Definition().InputSchema[0] != '{' || string(inspected.Arguments()) != `{"query":"scope"}` {
+	if string(inspected.Arguments()) != `{"query":"scope"}` {
 		t.Fatal("Authorization exposed guard-owned state")
 	}
 	if executable.calls.Load() != 1 {

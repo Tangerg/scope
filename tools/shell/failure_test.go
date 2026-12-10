@@ -215,7 +215,7 @@ func TestToolDescriptionUsesHostPolicy(t *testing.T) {
 			t.Fatalf("description contains %q", absent)
 		}
 	}
-	if strings.Contains(string(definition.InputSchema), "/bin/sh") {
+	if strings.Contains(string(definition.InputSchema.JSON()), "/bin/sh") {
 		t.Fatal("schema assumes a shell")
 	}
 	configured, err := NewTool(Config{Executor: outputExecutor{}, Description: "Run commands remotely using PowerShell."})

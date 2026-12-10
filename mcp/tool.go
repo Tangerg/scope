@@ -30,7 +30,7 @@ type remoteTool struct {
 
 var _ toolcontract.Tool = remoteTool{}
 
-func (r remoteTool) Definition() toolcontract.Definition { return r.descriptor.definition.Clone() }
+func (r remoteTool) Definition() toolcontract.Definition { return r.descriptor.definition }
 
 // Sanitized provider names can collide; policy uses the original identity.
 func (r remoteTool) MCPToolIdentity() (sourceName, remoteName string) {

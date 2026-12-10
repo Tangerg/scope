@@ -106,8 +106,8 @@ func TestToolContractsUseOneStrictFileVocabulary(t *testing.T) {
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
 			definition := candidate.tool.Definition()
-			if strings.Contains(string(definition.InputSchema), `"file_path"`) {
-				t.Fatalf("schema still exposes file_path: %s", definition.InputSchema)
+			if strings.Contains(string(definition.InputSchema.JSON()), `"file_path"`) {
+				t.Fatalf("schema still exposes file_path: %s", definition.InputSchema.JSON())
 			}
 			if _, err := invokeTestTool(t.Context(), candidate.tool, candidate.removedArguments); err == nil {
 				t.Fatalf("accepted removed or out-of-range arguments: %s", candidate.removedArguments)

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
@@ -161,7 +163,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	request.Tools = []toolcontract.Definition{{
 		Name:        "calculate",
 		Description: "Run a calculation",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"x":{"type":"number"}}}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"x":{"type":"number"}}}`)),
 	}}
 	if err := request.Options.Extensions.Set("google/request", map[string]any{
 		"safetySettings": []map[string]any{{

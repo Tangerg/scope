@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -17,7 +19,7 @@ type structuredRecoveryTool struct{ scriptTool }
 
 func (s structuredRecoveryTool) Definition() tool.Definition {
 	definition := s.scriptTool.Definition()
-	definition.OutputSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":false}`)
+	definition.OutputSchema = jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":false}`))
 	return definition
 }
 

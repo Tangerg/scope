@@ -319,7 +319,7 @@ func (r *responsesDiscovery) clientResult(result corechat.ToolResult) (responses
 func (r *responsesDiscovery) admitDefinition(candidate discoveryWireTool, namespace string) (string, error) {
 	name, found := r.names[discoveryWireName{namespace, candidate.Name}]
 	offer := r.offers[name]
-	if candidate.Type != "function" || !found || !offer.deferred || !equalDiscoveryJSON(candidate.Parameters, offer.definition.InputSchema) {
+	if candidate.Type != "function" || !found || !offer.deferred || !equalDiscoveryJSON(candidate.Parameters, offer.definition.InputSchema.JSON()) {
 		return "", fmt.Errorf("%w: discovered function %q does not match the bound catalog", corechat.ErrInvalidResponse, candidate.Name)
 	}
 	return name, nil

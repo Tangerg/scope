@@ -7,6 +7,8 @@ import (
 	"iter"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
@@ -87,7 +89,7 @@ type capabilityPanicTool struct {
 }
 
 func (c capabilityPanicTool) Definition() tool.Definition {
-	return tool.Definition{Name: "panic", Description: "Expose an invalid capability declaration.", InputSchema: json.RawMessage(objectToolSchema)}
+	return tool.Definition{Name: "panic", Description: "Expose an invalid capability declaration.", InputSchema: jsonschema.MustParse(json.RawMessage(objectToolSchema))}
 }
 
 func (c capabilityPanicTool) Call(context.Context, tool.Invocation) (tool.Result, error) {

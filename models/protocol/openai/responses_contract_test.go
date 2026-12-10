@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
@@ -60,7 +62,7 @@ func TestResponsesToolsPreserveNonStrictSchema(t *testing.T) {
 			}))
 			defer server.Close()
 			model := newResponsesModel(t, server.URL, "test-model")
-			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))}, Tools: []toolcontract.Definition{{Name: "weather", InputSchema: json.RawMessage(schema)}}}
+			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))}, Tools: []toolcontract.Definition{{Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}}}
 			if _, err := model.Call(t.Context(), request); err != nil {
 				t.Fatal(err)
 			}

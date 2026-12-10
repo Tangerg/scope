@@ -1,7 +1,6 @@
 package tool_test
 
 import (
-	"bytes"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -11,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-func TestDefinitionRejectsInvalidSchemaAtEveryBoundary(t *testing.T) {
+func TestDefinitionDecodingRejectsInvalidSchemas(t *testing.T) {
 	const objectSchema = `{"type":"object"}`
 	tests := []struct {
 		name   string
@@ -27,52 +26,27 @@ func TestDefinitionRejectsInvalidSchemaAtEveryBoundary(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			definition := tool.Definition{Name: "lookup", InputSchema: json.RawMessage(test.input)}
+			wire := `{"name":"lookup","input_schema":` + test.input
 			if test.output != "" {
-				definition.OutputSchema = json.RawMessage(test.output)
+				wire += `,"output_schema":` + test.output
 			}
-			if err := definition.Validate(); !errors.Is(err, tool.ErrInvalidDefinition) || !errors.Is(err, jsonschema.ErrInvalid) {
-				t.Fatalf("Validate error = %v, want invalid definition and schema", err)
+			original := tool.Definition{Name: "original", InputSchema: jsonschema.MustParse([]byte(objectSchema))}
+			decoded := original
+			if err := jsonv2.Unmarshal([]byte(wire+"}"), &decoded); !errors.Is(err, tool.ErrInvalidDefinition) || !errors.Is(err, jsonschema.ErrInvalid) {
+				t.Fatalf("Unmarshal error = %v, want invalid definition and schema", err)
 			}
-			if _, err := jsonv2.Marshal(definition); !errors.Is(err, tool.ErrInvalidDefinition) {
-				t.Fatalf("Marshal error = %v, want invalid definition", err)
-			}
-			if _, err := tool.Bind(definitionTool{definition: definition}); !errors.Is(err, tool.ErrInvalidTool) || !errors.Is(err, tool.ErrInvalidDefinition) || !errors.Is(err, jsonschema.ErrInvalid) {
-				t.Fatalf("Bind error = %v, want invalid tool, definition and schema", err)
-			}
-
-			wire, err := jsonv2.Marshal(struct {
-				Name   string          `json:"name"`
-				Input  json.RawMessage `json:"input_schema"`
-				Output json.RawMessage `json:"output_schema,omitzero"`
-			}{Name: definition.Name, Input: definition.InputSchema, Output: definition.OutputSchema})
-			if err != nil {
-				t.Fatal(err)
-			}
-			original := tool.Definition{Name: "original", InputSchema: json.RawMessage(objectSchema)}
-			decoded := original.Clone()
-			if err := jsonv2.Unmarshal(wire, &decoded); !errors.Is(err, tool.ErrInvalidDefinition) {
-				t.Fatalf("Unmarshal error = %v, want invalid definition", err)
-			}
-			if decoded.Name != original.Name || !bytes.Equal(decoded.InputSchema, original.InputSchema) || len(decoded.OutputSchema) != 0 {
+			if decoded.Name != original.Name || !decoded.InputSchema.Equal(original.InputSchema) || decoded.OutputSchema.Valid() {
 				t.Fatalf("invalid definition changed receiver: %+v", decoded)
 			}
 		})
 	}
 }
 
-func TestDefinitionRejectsPresentEmptyOutputSchema(t *testing.T) {
-	definition := tool.Definition{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`), OutputSchema: json.RawMessage{}}
-	if err := definition.Validate(); !errors.Is(err, tool.ErrInvalidDefinition) || !errors.Is(err, jsonschema.ErrInvalid) {
-		t.Fatalf("Validate error = %v, want invalid definition and schema", err)
-	}
-}
-
 func TestDefinitionAcceptsSelfContainedSchemaContracts(t *testing.T) {
 	definition := tool.Definition{
 		Name:         "lookup",
-		InputSchema:  json.RawMessage(`{"type":"object","$defs":{"identifier":{"type":"integer","minimum":9007199254740993}},"properties":{"id":{"$ref":"#/$defs/identifier"}},"required":["id"],"additionalProperties":false}`),
-		OutputSchema: json.RawMessage("true"),
+		InputSchema:  jsonschema.MustParse(json.RawMessage(`{"type":"object","$defs":{"identifier":{"type":"integer","minimum":9007199254740993}},"properties":{"id":{"$ref":"#/$defs/identifier"}},"required":["id"],"additionalProperties":false}`)),
+		OutputSchema: jsonschema.MustParse(json.RawMessage("true")),
 	}
 	if err := definition.Validate(); err != nil {
 		t.Fatal(err)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -165,7 +167,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	request.Tools = []toolcontract.Definition{{
 		Name:        "lookup",
 		Description: "Look up a record",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}}}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}}}`)),
 	}}
 	if err := request.Options.Extensions.Set(anthropic.RequestExtensionKey, map[string]any{
 		"thinking":      map[string]any{"type": "enabled", "budget_tokens": 1024},

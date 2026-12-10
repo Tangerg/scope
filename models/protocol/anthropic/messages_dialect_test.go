@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	anthropicsdk "github.com/anthropics/anthropic-sdk-go/v2"
 
 	corechat "github.com/Tangerg/scope/core/chat"
@@ -15,7 +17,7 @@ import (
 func TestDialectPreparesResolvedRequestWithoutMutatingCaller(t *testing.T) {
 	request := &corechat.Request{
 		Messages:   []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}},
+		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 		ToolChoice: &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto},
 	}
 	dialect := Dialect{Provider: "compatible", PrepareRequest: func(resolved *corechat.Request, fields map[string]any) error {

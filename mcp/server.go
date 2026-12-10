@@ -32,9 +32,9 @@ func Register(server *sdkmcp.Server, tools ...toolcontract.Binding) error {
 		tool := serverTool{executable: executable}
 		// The low-level AddTool keeps the Tool's own schema; the generic SDK
 		// helper would replace it with a reflected one.
-		descriptor := &sdkmcp.Tool{Name: definition.Name, Description: definition.Description, InputSchema: definition.InputSchema}
-		if len(definition.OutputSchema) != 0 {
-			descriptor.OutputSchema = definition.OutputSchema
+		descriptor := &sdkmcp.Tool{Name: definition.Name, Title: definition.Title, Description: definition.Description, InputSchema: definition.InputSchema.JSON()}
+		if definition.OutputSchema.Valid() {
+			descriptor.OutputSchema = definition.OutputSchema.JSON()
 		}
 		// Served calls carry no idempotency key, so only a safe Tool's promise
 		// survives this boundary; IdempotentHint would overstate it.

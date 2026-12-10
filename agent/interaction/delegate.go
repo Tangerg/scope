@@ -40,7 +40,7 @@ func NewDelegate(config DelegateConfig) (Delegate, error) {
 	}
 	definition := toolcontract.Definition{
 		Name: config.Name, Description: config.Description,
-		InputSchema: descriptor.InputSchema().JSON(),
+		InputSchema: descriptor.InputSchema(),
 	}
 	if err := definition.Validate(); err != nil {
 		return Delegate{}, fmt.Errorf("%w: model contract: %w", ErrInvalidDelegate, err)

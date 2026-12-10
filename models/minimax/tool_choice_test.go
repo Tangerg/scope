@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tool"
@@ -33,7 +35,7 @@ func TestMessagesToolChoiceAdmission(t *testing.T) {
 						chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "lookup", Arguments: `{}`})),
 						chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "lookup", Output: tool.NewTextOutput("found")}),
 					},
-					Tools:      []tool.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}},
+					Tools:      []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}},
 					ToolChoice: &choice,
 				}
 				if response, err := model.Call(t.Context(), request); response != nil || !errors.Is(err, errors.ErrUnsupported) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
@@ -77,7 +79,7 @@ func TestMessagesRetainsAutomaticToolChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("lookup"))}, Tools: []tool.Definition{{Name: "lookup", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}}, ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}}
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("lookup"))}, Tools: []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))}}, ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}}
 	if _, err := model.Call(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}

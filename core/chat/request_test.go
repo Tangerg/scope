@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -17,7 +19,7 @@ func validToolDefinition() toolcontract.Definition {
 	return toolcontract.Definition{
 		Name:        "weather",
 		Description: "look up weather",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}}}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}}}`)),
 	}
 }
 
@@ -74,7 +76,6 @@ func TestRequestClone(t *testing.T) {
 	clone.Messages[1].Parts[0].ReasoningState[0] = 'X'
 	clone.Messages[1].Parts[1].ToolCall.Name = "mutated"
 	clone.Messages[2].Parts[0].ToolResult.Output.Details[0] = '['
-	clone.Tools[0].InputSchema[0] = '['
 	*clone.Options.MaxOutputTokens = 20
 	clone.Options.Stop[0] = "MUTATED"
 	*clone.Options.Temperature = 1
@@ -92,7 +93,6 @@ func TestRequestClone(t *testing.T) {
 		string(request.Messages[1].Parts[0].ReasoningState) != "signature" ||
 		request.Messages[1].Parts[1].ToolCall.Name != "weather" ||
 		string(request.Messages[2].Parts[0].ToolResult.Output.Details) != `{"temperature":20}` ||
-		request.Tools[0].InputSchema[0] != '{' ||
 		*request.Options.MaxOutputTokens != 10 ||
 		request.Options.Stop[0] != "END" ||
 		*request.Options.Temperature != 0.5 || extension != "caller" {

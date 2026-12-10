@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
@@ -167,7 +169,7 @@ func TestChatRejectsToolChoiceAndDuplicateExtensionOptions(t *testing.T) {
 	request := &corechat.Request{
 		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
 		Tools: []toolcontract.Definition{{
-			Name: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`),
+			Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		}},
 		ToolChoice: &corechat.ToolChoice{Mode: corechat.ToolChoiceAuto},
 	}
@@ -228,7 +230,7 @@ func newProtocolChatRequest(t *testing.T) *corechat.Request {
 	request.Tools = []toolcontract.Definition{{
 		Name:        "inspect",
 		Description: "Inspect image details",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"detail":{"type":"boolean"}}}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{"detail":{"type":"boolean"}}}`)),
 	}}
 	format, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
 	if err != nil {

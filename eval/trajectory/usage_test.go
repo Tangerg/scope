@@ -19,14 +19,14 @@ func (meteredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (meteredPreparer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) ([]chat.Message, error) {
+func (meteredPreparer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
 	entry := metering.Receipt{ID: "summary-fixture", Source: metering.Summary, Tokens: &chat.Usage{InputTokens: 14, OutputTokens: 3}}
 	for range 2 {
 		if err := metering.Record(ctx, entry); err != nil {
-			return nil, err
+			return interaction.PreparedContext{}, err
 		}
 	}
-	return request.Messages, nil
+	return interaction.PreparedContext{Messages: request.Messages}, nil
 }
 
 func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {

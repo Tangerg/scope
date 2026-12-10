@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -25,7 +27,7 @@ func newStubTool(name string) *stubTool {
 		definition: tool.Definition{
 			Name:        name,
 			Description: "test " + name,
-			InputSchema: json.RawMessage(`{"type":"object"}`),
+			InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
 		},
 		result: tool.NewTextOutput(name + " result"),
 	}
@@ -57,9 +59,8 @@ func TestRegistryResolveAndDefinitions(t *testing.T) {
 	if len(definitions) != 2 || definitions[0].Name != "alpha" || definitions[1].Name != "zeta" {
 		t.Fatalf("Definitions = %#v, want alpha then zeta", definitions)
 	}
-	definitions[0].InputSchema[0] = '['
-	if got := string(registry.Definitions()[0].InputSchema); got != `{"type":"object"}` {
-		t.Fatalf("mutating returned definition changed registry schema to %q", got)
+	if got := string(definitions[0].InputSchema.JSON()); got != `{"type":"object"}` {
+		t.Fatalf("registry schema = %q", got)
 	}
 }
 

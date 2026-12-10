@@ -120,6 +120,7 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 // successfully constructed values are safe for concurrent validation.
 type Schema struct {
 	raw      json.RawMessage
+	rootType string
 	compiled *validation.Schema
 }
 
@@ -208,10 +209,25 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: compile: %w", ErrInvalid, err)
 	}
-	return Schema{raw: normalized, compiled: compiled}, nil
+	root, _ := document.(map[string]any)
+	rootType, _ := root["type"].(string)
+	return Schema{raw: normalized, rootType: rootType, compiled: compiled}, nil
+}
+
+// MustParse is Parse for documents fixed at compile time; it panics on error.
+func MustParse(raw []byte) Schema {
+	schema, err := Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return schema
 }
 
 func (s Schema) JSON() json.RawMessage { return bytes.Clone(s.raw) }
+
+// Type is the root's single "type" keyword, or empty when the root declares
+// none or several.
+func (s Schema) Type() string { return s.rootType }
 
 func (s Schema) Valid() bool { return len(s.raw) > 0 && s.compiled != nil }
 

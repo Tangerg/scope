@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tangerg/scope/jsonschema"
+
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +21,7 @@ func (progressTool) Definition() toolcontract.Definition {
 	return toolcontract.Definition{
 		Name:        "progress_demo",
 		Description: "Reports progress + log lines",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)),
 	}
 }
 
