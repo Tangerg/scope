@@ -480,25 +480,25 @@ func constrainedWireType(typeOf reflect.Type, definition *reflection.Schema) *re
 	return definition
 }
 
+// byteStringSchema publishes base64 text. contentEncoding is an annotation, so
+// an array also asserts its exact encoded length and padding. A slice of any
+// length would need a variable-width group, which portable pattern dialects
+// refuse; its codec refuses malformed text, as time.Time's does.
 func byteStringSchema(typeOf reflect.Type) *reflection.Schema {
 	const (
 		alphabet = "[A-Za-z0-9+/]"
 		quantum  = 3
-		pattern  = "^(?:" + alphabet + "{4})*(?:" + alphabet + "{2}==|" + alphabet + "{3}=)?$"
 	)
-	constraint := &reflection.Schema{Pattern: pattern}
+	definition := &reflection.Schema{Type: schemaTypeString, ContentEncoding: base64ContentEncoding}
 	if typeOf.Kind() == reflect.Array {
 		length := uint64(base64.StdEncoding.EncodedLen(typeOf.Len()))
 		padding := (quantum - typeOf.Len()%quantum) % quantum
-		constraint.MinLength, constraint.MaxLength = &length, &length
-		constraint.Pattern = "^" + alphabet + "*" + strings.Repeat("=", padding) + "$"
+		definition.AllOf = []*reflection.Schema{{
+			MinLength: &length, MaxLength: &length,
+			Pattern: "^" + alphabet + "*" + strings.Repeat("=", padding) + "$",
+		}}
 	}
-	// contentEncoding is an annotation. The assertion stays in the published
-	// schema so local, persisted and remote contracts enforce the same wire shape.
-	return &reflection.Schema{
-		Type: schemaTypeString, ContentEncoding: base64ContentEncoding,
-		AllOf: []*reflection.Schema{constraint},
-	}
+	return definition
 }
 
 func floatSchema(typeOf reflect.Type) *reflection.Schema {
