@@ -3,7 +3,9 @@ package fs
 import (
 	"cmp"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -49,6 +51,34 @@ type PatchApplier interface {
 	ApplyPatch(ctx context.Context, request ApplyPatchRequest) (ApplyPatchResponse, error)
 }
 
+// MutationPathReporter is implemented by every mutating tool. It names the
+// files an invocation would change without I/O, so a host can lock, watch or
+// approve them before binding the call. Paths are lexically cleaned and stay
+// relative to the backend root unless absolute. A result establishes neither
+// authority nor success; only the tool's response acknowledges effects.
+type MutationPathReporter interface {
+	MutationPaths(arguments []byte) ([]string, error)
+}
+
+var (
+	_ MutationPathReporter = (*WriteTool)(nil)
+	_ MutationPathReporter = (*EditTool)(nil)
+	_ MutationPathReporter = (*ApplyPatchTool)(nil)
+)
+
+// requestedPath is the single file a write or edit names. It decodes the
+// arguments as the tool does, so a call the tool refuses reports no path.
+func requestedPath[R interface{ Validate() error }](arguments []byte, path func(R) string) ([]string, error) {
+	var request R
+	if err := jsonv2.Unmarshal(arguments, &request, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("decode mutation paths: %w", err)
+	}
+	if err := request.Validate(); err != nil {
+		return nil, err
+	}
+	return []string{filepath.Clean(path(request))}, nil
+}
+
 // Globber lets remote backends search paths without exposing directory walking
 // as many tool calls. Like Reader, it must support concurrent backend calls.
 type Globber interface {
@@ -76,7 +106,7 @@ type ReadInput struct {
 
 func (r ReadInput) validate() error {
 	if r.Offset < 0 || r.MaxLines < 0 || r.MaxInputBytes < 0 || r.MaxLineBytes < 0 || r.MaxOutputBytes < 0 {
-		return fmt.Errorf("%w: read limits must not be negative", ErrInvalidInput)
+		return invalidInputf("read limits must not be negative")
 	}
 	return nil
 }
@@ -107,10 +137,10 @@ type editOperation struct {
 
 func (e editOperation) validate() error {
 	if e.OldString == "" {
-		return fmt.Errorf("%w: old_string must not be empty", ErrInvalidInput)
+		return invalidInputf("old_string must not be empty")
 	}
 	if e.OldString == e.NewString {
-		return fmt.Errorf("%w: new_string must differ from old_string", ErrInvalidInput)
+		return invalidInputf("new_string must differ from old_string")
 	}
 	for _, text := range []string{e.OldString, e.NewString} {
 		if err := textread.Validate([]byte(text)); err != nil {
@@ -157,7 +187,7 @@ func (g GrepOutputMode) Normalize() (GrepOutputMode, error) {
 		g = GrepOutputContent
 	}
 	if !g.Valid() {
-		return "", fmt.Errorf("%w: invalid output_mode %q", ErrInvalidInput, g)
+		return "", invalidInputf("invalid output_mode %q", g)
 	}
 	return g, nil
 }

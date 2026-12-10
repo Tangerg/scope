@@ -42,7 +42,16 @@ type EditResponse struct {
 	Replacements int `json:"replacements"`
 }
 
-func NewEditTool(executor Editor) (toolcontract.Tool, error) {
+type editFunc = toolcontract.Func[EditRequest, EditResponse]
+
+// EditTool is the edit tool; it reports the one file a call would change.
+type EditTool struct{ editFunc }
+
+func (e *EditTool) MutationPaths(arguments []byte) ([]string, error) {
+	return requestedPath(arguments, func(request EditRequest) string { return request.Path })
+}
+
+func NewEditTool(executor Editor) (*EditTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
@@ -64,5 +73,5 @@ func NewEditTool(executor Editor) (toolcontract.Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewEditTool: %w", err)
 	}
-	return typed, nil
+	return &EditTool{typed}, nil
 }

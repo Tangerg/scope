@@ -33,7 +33,7 @@ func (u unifiedPatch) validatePaths() error {
 	for _, file := range u.files {
 		for _, path := range file.touches() {
 			if _, ok := seen[path]; ok {
-				return fmt.Errorf("fs.ApplyPatch: duplicate file patch for %s", path)
+				return invalidInputf("duplicate file patch for %s", path)
 			}
 			seen[path] = struct{}{}
 		}
@@ -41,7 +41,7 @@ func (u unifiedPatch) validatePaths() error {
 	for path := range seen {
 		for parent := filepath.Dir(path); parent != "."; parent = filepath.Dir(parent) {
 			if _, exists := seen[parent]; exists {
-				return fmt.Errorf("fs.ApplyPatch: file %s is an ancestor of %s", parent, path)
+				return invalidInputf("file %s is an ancestor of %s", parent, path)
 			}
 		}
 	}
@@ -107,16 +107,16 @@ func (f filePatch) hunks() int {
 
 func (f filePatch) validate() error {
 	if f.parsed == nil {
-		return errors.New("fs.ApplyPatch: parsed file patch is nil")
+		return invalidInputf("parsed file patch is nil")
 	}
 	if f.parsed.IsBinary {
-		return fmt.Errorf("fs.ApplyPatch: %s: binary patches are not supported", f.path())
+		return invalidInputf("%s: binary patches are not supported", f.path())
 	}
 	if f.parsed.IsCopy {
-		return fmt.Errorf("fs.ApplyPatch: %s: copy patches are not supported", f.path())
+		return invalidInputf("%s: copy patches are not supported", f.path())
 	}
 	if f.oldPath == "" && f.newPath == "" {
-		return errors.New("fs.ApplyPatch: file patch is missing source and destination paths")
+		return invalidInputf("file patch is missing source and destination paths")
 	}
 	if err := f.validateModes(); err != nil {
 		return err
@@ -124,16 +124,16 @@ func (f filePatch) validate() error {
 	// Creating or deleting an empty file and a pure rename are the patches with
 	// nothing to apply. Every other shape without a hunk says nothing at all.
 	if f.hunks() == 0 && !f.created() && !f.deleted() && !f.moved() {
-		return errors.New("fs.ApplyPatch: file patch has no hunks")
+		return invalidInputf("file patch has no hunks")
 	}
 	if slices.ContainsFunc(f.parsed.TextFragments, func(fragment *gitdiff.TextFragment) bool {
 		return fragment.OldPosition < 0 || fragment.NewPosition < 0
 	}) {
-		return fmt.Errorf("fs.ApplyPatch: %s: hunk positions must not be negative", f.path())
+		return invalidInputf("%s: hunk positions must not be negative", f.path())
 	}
 	for _, path := range f.touches() {
 		if path == "." || path == string(filepath.Separator) {
-			return fmt.Errorf("fs.ApplyPatch: invalid file path %q", path)
+			return invalidInputf("invalid file path %q", path)
 		}
 	}
 	return nil
@@ -142,17 +142,17 @@ func (f filePatch) validate() error {
 func (f filePatch) validateModes() error {
 	for _, mode := range [...]os.FileMode{f.parsed.OldMode, f.parsed.NewMode} {
 		if mode != 0 && mode&gitFileTypeMask != gitRegularFile {
-			return fmt.Errorf("fs.ApplyPatch: %s: only regular-file modes are supported", f.path())
+			return invalidInputf("%s: only regular-file modes are supported", f.path())
 		}
 	}
 	if f.created() {
 		if f.parsed.NewMode != 0 && f.parsed.NewMode != gitRegularFile|defaultFileMode {
-			return fmt.Errorf("fs.ApplyPatch: %s: new files require mode %o", f.path(), gitRegularFile|defaultFileMode)
+			return invalidInputf("%s: new files require mode %o", f.path(), gitRegularFile|defaultFileMode)
 		}
 		return nil
 	}
 	if f.parsed.NewMode != 0 && f.parsed.NewMode != f.parsed.OldMode {
-		return fmt.Errorf("fs.ApplyPatch: %s: permission changes are not supported", f.path())
+		return invalidInputf("%s: permission changes are not supported", f.path())
 	}
 	return nil
 }
@@ -160,7 +160,7 @@ func (f filePatch) validateModes() error {
 func (f filePatch) apply(source []byte) ([]byte, error) {
 	var output bytes.Buffer
 	if err := gitdiff.Apply(&output, bytes.NewReader(source), f.parsed); err != nil {
-		return nil, fmt.Errorf("fs.ApplyPatch: hunk for %s does not match: %w", f.path(), err)
+		return nil, fmt.Errorf("hunk for %s does not match: %w", f.path(), err)
 	}
 	return output.Bytes(), nil
 }
@@ -188,7 +188,7 @@ func (f filePatch) prepare(ctx context.Context, targets patchTargets) (preparedP
 	}
 	if f.deleted() {
 		if len(patched) != 0 {
-			return preparedPatch{}, fmt.Errorf("fs.ApplyPatch: delete %s: patched content is not empty", f.path())
+			return preparedPatch{}, fmt.Errorf("cannot delete %s: the patched content is not empty", f.path())
 		}
 		return preparedPatch{
 			source: targets[f.oldPath],
@@ -234,7 +234,7 @@ func (p patchTargets) add(root *os.Root, path string, allowMissingParents bool) 
 	}
 	for _, previous := range p {
 		if target.overlaps(previous) {
-			return errors.Join(fmt.Errorf("fs.ApplyPatch: duplicate target %s and %s", previous.path, path), target.parent.Close())
+			return errors.Join(fmt.Errorf("%s and %s name the same file", previous.path, path), target.parent.Close())
 		}
 	}
 	p[path] = target
@@ -278,24 +278,19 @@ func (p preparedPatch) commit(ctx context.Context) (PatchFileResponse, error) {
 	return p.result, nil
 }
 
-func parseUnifiedPatch(patch string) (_ unifiedPatch, err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%w: %w", ErrInvalidInput, err)
-		}
-	}()
+func parseUnifiedPatch(patch string) (unifiedPatch, error) {
 	if err := textread.Validate([]byte(patch)); err != nil {
-		return unifiedPatch{}, ErrBinaryFile
+		return unifiedPatch{}, invalidInput{reason: "patch contains binary data; only text patches are supported", kind: ErrBinaryFile}
 	}
 	if strings.TrimSpace(patch) == "" {
-		return unifiedPatch{}, errors.New("fs.ApplyPatch: patch must not be empty")
+		return unifiedPatch{}, invalidInputf("patch must not be empty")
 	}
 	normalized := strings.ReplaceAll(patch, "\r\n", "\n")
 	var parsed unifiedPatch
 	for section := range gitHeaderSections(normalized) {
 		files, _, err := gitdiff.Parse(strings.NewReader(section.text))
 		if err != nil {
-			return unifiedPatch{}, fmt.Errorf("fs.ApplyPatch: parse unified diff section starting at line %d: %w. "+
+			return unifiedPatch{}, invalidInputf("cannot parse the unified diff section starting at line %d: %v. "+
 				"In each @@ -oldStart,oldCount +newStart,newCount @@ header, oldCount must count context and removed lines, "+
 				"and newCount must count context and added lines. Recount every hunk", section.line, err)
 		}
@@ -308,7 +303,7 @@ func parseUnifiedPatch(patch string) (_ unifiedPatch, err error) {
 		}
 	}
 	if len(parsed.files) == 0 {
-		return unifiedPatch{}, errors.New("fs.ApplyPatch: no file patches found")
+		return unifiedPatch{}, invalidInputf("no file patches found")
 	}
 	return parsed, nil
 }

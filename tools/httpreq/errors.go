@@ -25,4 +25,9 @@ var (
 	ErrMethodNotAllowed        = errors.New("httpreq: method is not allowed by client policy")
 	ErrRedirectBody            = errors.New("httpreq: a redirect cannot replay a request body to another origin")
 	ErrRedirectLimitReached    = errors.New("httpreq: redirect limit reached")
+
+	// ErrNotSent marks a request Do refused before sending anything. Redirect
+	// checks share the policy sentinels after the first request was sent, so
+	// only ErrNotSent proves the request never left.
+	ErrNotSent = errors.New("httpreq: request was not sent")
 )

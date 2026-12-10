@@ -156,7 +156,7 @@ func (l *LocalExecutor) Write(ctx context.Context, in WriteRequest) (_ WriteResp
 	committing := false
 	defer func() {
 		if err != nil && !committing {
-			err = fmt.Errorf("%w: %w", ErrMutationRejected, err)
+			err = rejectedMutation{cause: err}
 		}
 	}()
 	if validationErr := in.inputError(); validationErr != nil {
@@ -212,7 +212,7 @@ func (l *LocalExecutor) Edit(ctx context.Context, in EditRequest) (_ EditRespons
 	committing := false
 	defer func() {
 		if err != nil && !committing {
-			err = fmt.Errorf("%w: %w", ErrMutationRejected, err)
+			err = rejectedMutation{cause: err}
 		}
 	}()
 	if validationErr := in.inputError(); validationErr != nil {
@@ -362,7 +362,7 @@ func (l *LocalExecutor) ApplyPatch(ctx context.Context, in ApplyPatchRequest) (_
 	committing := false
 	defer func() {
 		if err != nil && !committing {
-			err = fmt.Errorf("%w: %w", ErrMutationRejected, err)
+			err = rejectedMutation{cause: err}
 		}
 	}()
 	parsed, err := parseUnifiedPatch(in.Patch)

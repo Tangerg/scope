@@ -303,3 +303,23 @@ func TestListSkillsRejectsInvalidSourceBeforePagination(t *testing.T) {
 		t.Fatalf("output=%q error=%v", testOutputText(out), err)
 	}
 }
+
+func TestMissingSkillOrResourceTellsTheModelWhatIsAbsent(t *testing.T) {
+	tools := newTools(t)
+	for _, test := range []struct {
+		tool, arguments, want string
+	}{
+		{"load_skill", `{"name":"absent"}`, `skill "absent" does not exist; call list_skills for the available skills`},
+		{"read_skill_resource", `{"name":"absent","path":"references/REFERENCE.md"}`, `skill "absent" does not exist; call list_skills for the available skills`},
+		{"read_skill_resource", `{"name":"pdf-processing","path":"references/MISSING.md"}`, `resource "references/MISSING.md" does not exist in skill "pdf-processing"`},
+	} {
+		_, err := invokeTestTool(t.Context(), tools[test.tool], test.arguments)
+		failure, definite := toolcontract.ClassifyFailure(err)
+		if !definite {
+			t.Fatalf("%s %s left an unresolved effect: %v", test.tool, test.arguments, err)
+		}
+		if got := testOutputText(failure.Output()); got != test.want {
+			t.Fatalf("%s %s = %q, want %q", test.tool, test.arguments, got, test.want)
+		}
+	}
+}

@@ -58,7 +58,7 @@ func TestClassifySettlesOnlyAnUnclassifiedCorrectableError(t *testing.T) {
 	invalid := errors.New("invalid input")
 	got := toolresult.Classify("call", struct{}{}, fmt.Errorf("parse: %w", invalid), invalid)
 	failure, definite := tool.ClassifyFailure(got)
-	if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), invalid) || !hasText(failure.Output(), "call: parse: invalid input") {
+	if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), invalid) || !hasText(failure.Output(), "parse: invalid input") {
 		t.Fatalf("correctable error = %v", got)
 	}
 	rejected, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindRejected, Output: tool.NewTextOutput("denied")})

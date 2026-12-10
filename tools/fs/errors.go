@@ -28,6 +28,31 @@ var (
 	ErrLineTooLarge = errors.New("fs: line exceeds the operation line limit")
 )
 
+// invalidInput is an argument the model can correct. Its text is the reason
+// alone; it matches ErrInvalidInput and the narrower sentinel it names, if any.
+type invalidInput struct {
+	reason string
+	kind   error
+}
+
+func invalidInputf(format string, args ...any) error {
+	return invalidInput{reason: fmt.Sprintf(format, args...)}
+}
+
+func (i invalidInput) Error() string { return i.reason }
+
+func (i invalidInput) Is(target error) bool {
+	return target == ErrInvalidInput || i.kind != nil && target == i.kind
+}
+
+// rejectedMutation leads with the reason a write, edit, or patch stopped and
+// still matches ErrMutationRejected: nothing was changed.
+type rejectedMutation struct{ cause error }
+
+func (r rejectedMutation) Error() string { return r.cause.Error() + "; no file was changed" }
+
+func (r rejectedMutation) Unwrap() []error { return []error{ErrMutationRejected, r.cause} }
+
 type lineLimitError struct {
 	path  string
 	line  int

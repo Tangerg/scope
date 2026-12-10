@@ -19,8 +19,8 @@ func NewTool(client *Client) (toolcontract.Tool, error) {
 		toolcontract.FuncConfig{Name: toolName, Description: description},
 		func(ctx context.Context, request Request) (*Response, error) {
 			response, err := client.Do(ctx, &request)
-			if admission, ok := errors.AsType[*admissionError](err); ok {
-				return nil, admissionFailure(admission)
+			if errors.Is(err, ErrNotSent) {
+				return nil, admissionFailure(err)
 			}
 			if err != nil && response != nil {
 				return nil, toolresult.Classify("httpreq: request", response, err)
@@ -45,10 +45,10 @@ const description = `Execute a single HTTP request and return the response.
 
 // admissionFailure is the definite outcome of a request the client never sent:
 // a policy refusal is a rejection and an invalid request a failure.
-func admissionFailure(admission *admissionError) error {
+func admissionFailure(cause error) error {
 	kind := toolcontract.FailureKindFailed
-	if errors.Is(admission, ErrHostNotAllowed) || errors.Is(admission, ErrMethodNotAllowed) {
+	if errors.Is(cause, ErrHostNotAllowed) || errors.Is(cause, ErrMethodNotAllowed) {
 		kind = toolcontract.FailureKindRejected
 	}
-	return toolcontract.FailureFromCause(kind, fmt.Errorf("httpreq: request: %w", admission))
+	return toolcontract.FailureFromCause(kind, cause)
 }

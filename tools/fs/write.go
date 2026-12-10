@@ -38,7 +38,16 @@ type WriteResponse struct {
 	BytesWritten int `json:"bytes_written"`
 }
 
-func NewWriteTool(executor Writer) (toolcontract.Tool, error) {
+type writeFunc = toolcontract.Func[WriteRequest, WriteResponse]
+
+// WriteTool is the write tool; it reports the one file a call would replace.
+type WriteTool struct{ writeFunc }
+
+func (w *WriteTool) MutationPaths(arguments []byte) ([]string, error) {
+	return requestedPath(arguments, func(request WriteRequest) string { return request.Path })
+}
+
+func NewWriteTool(executor Writer) (*WriteTool, error) {
 	if lo.IsNil(executor) {
 		return nil, ErrNilExecutor
 	}
@@ -59,5 +68,5 @@ func NewWriteTool(executor Writer) (toolcontract.Tool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fs.NewWriteTool: %w", err)
 	}
-	return typed, nil
+	return &WriteTool{typed}, nil
 }

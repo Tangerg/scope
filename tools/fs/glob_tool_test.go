@@ -3,6 +3,8 @@ package fs
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +64,30 @@ func TestMissingFileIsAModelVisibleFailure(t *testing.T) {
 		t.Fatalf("missing file left an unresolved effect: %v", err)
 	}
 	text, ok := failure.Output().Text()
-	if !ok || text != "fs.read: file does not exist" {
+	if !ok || text != "no such file or directory: missing.txt" {
 		t.Fatalf("unsafe or absent model feedback: %q", text)
+	}
+}
+
+func TestRejectedEditLeadsWithItsReason(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("left\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable := mustEditTool(t, mustLocalExecutor(t, root))
+	_, err := invokeTestTool(t.Context(), executable, `{"path":"a.txt","old_string":"right","new_string":"up"}`)
+	failure, found := toolcontract.ClassifyFailure(err)
+	if !found {
+		t.Fatalf("rejected edit left an unresolved effect: %v", err)
+	}
+	if text, _ := failure.Output().Text(); text != "old_string not found in a.txt; no file was changed" {
+		t.Fatalf("model feedback = %q", text)
+	}
+	reporter, ok := toolcontract.As[MutationPathReporter](executable)
+	if !ok {
+		t.Fatal("edit does not report the file it changes")
+	}
+	if paths, err := reporter.MutationPaths([]byte(`{"path":"dir/../a.txt","old_string":"left","new_string":"up"}`)); err != nil || !slices.Equal(paths, []string{"a.txt"}) {
+		t.Fatalf("MutationPaths = %v, %v", paths, err)
 	}
 }

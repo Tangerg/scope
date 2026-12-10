@@ -66,7 +66,7 @@ func NewGlobTool(executor Globber) (toolcontract.Tool, error) {
 		func(ctx context.Context, req GlobRequest) (GlobResponse, error) {
 			response, err := executor.Glob(ctx, req)
 			if err != nil {
-				return GlobResponse{}, lookupError("fs.glob", err)
+				return GlobResponse{}, lookupError("fs.glob", req.Path, err)
 			}
 			return response, nil
 		},

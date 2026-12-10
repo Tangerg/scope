@@ -82,7 +82,8 @@ func NewClient(config ClientConfig) (*Client, error) {
 // Do applies the frozen client policy. If body reading or closure fails, the
 // returned Response retains the received status, headers, and admitted body
 // prefix as evidence alongside the error. The error does not establish whether
-// a request with side effects committed at the server.
+// a request with side effects committed at the server, unless it matches
+// ErrNotSent.
 func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	if c == nil {
 		return nil, ErrNilClient
@@ -138,13 +139,12 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	return result, nil
 }
 
-// admissionError marks a request Do refused before sending anything. Redirect
-// checks share the policy sentinels after the first request was already sent,
-// so only this type, not the sentinel, proves the request never left.
+// admissionError is a refusal before sending; it matches ErrNotSent beside
+// the policy sentinel that caused it.
 type admissionError struct{ err error }
 
-func (a *admissionError) Error() string { return a.err.Error() }
-func (a *admissionError) Unwrap() error { return a.err }
+func (a *admissionError) Error() string   { return a.err.Error() }
+func (a *admissionError) Unwrap() []error { return []error{ErrNotSent, a.err} }
 
 func (c *Client) admit(request *Request) (*Request, string, error) {
 	prepared, err := request.prepare()

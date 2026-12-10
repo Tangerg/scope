@@ -26,7 +26,7 @@ const (
 
 func searchResultLimit(requested, fallback int) (int, error) {
 	if requested < 0 || requested > maximumSearchResults {
-		return 0, fmt.Errorf("%w: max_results must be between 0 and %d", ErrInvalidInput, maximumSearchResults)
+		return 0, invalidInputf("max_results must be between 0 and %d", maximumSearchResults)
 	}
 	if requested == 0 {
 		return fallback, nil
@@ -59,7 +59,7 @@ func (g globFilesystem) ReadDir(name string) ([]fs.DirEntry, error) {
 
 func validateGlobPattern(pattern string) error {
 	if !doublestar.ValidatePattern(pattern) {
-		return fmt.Errorf("%w: invalid glob pattern %q", ErrInvalidInput, pattern)
+		return invalidInputf("invalid glob pattern %q", pattern)
 	}
 	if filepath.IsAbs(pattern) {
 		return fmt.Errorf("%w: glob pattern %q", ErrPathOutsideRoot, pattern)

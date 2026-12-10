@@ -50,7 +50,7 @@ func (g GrepRequest) inputError() error {
 func (g GrepRequest) resultLimit() (int, error) {
 	for _, lines := range []int{g.BeforeContextLines, g.AfterContextLines} {
 		if lines < 0 || lines > maximumContextLines {
-			return 0, fmt.Errorf("%w: grep context lines must be between 0 and %d", ErrInvalidInput, maximumContextLines)
+			return 0, invalidInputf("grep context lines must be between 0 and %d", maximumContextLines)
 		}
 	}
 	limit, err := searchResultLimit(g.MaxResults, defaultGrepMaxResults)
@@ -110,7 +110,7 @@ func NewGrepTool(executor Grepper) (toolcontract.Tool, error) {
 		func(ctx context.Context, req GrepRequest) (GrepResponse, error) {
 			response, err := executor.Grep(ctx, req)
 			if err != nil {
-				return GrepResponse{}, lookupError("fs.grep", err)
+				return GrepResponse{}, lookupError("fs.grep", req.Path, err)
 			}
 			return response, nil
 		},

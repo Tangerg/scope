@@ -191,8 +191,8 @@ func TestDo_HostAllowlist(t *testing.T) {
 		t.Fatalf("multi-value response header = %v", values)
 	}
 
-	if _, err := client.Do(t.Context(), &Request{URL: "https://blocked.example.com/x"}); !errors.Is(err, ErrHostNotAllowed) {
-		t.Fatalf("want ErrHostNotAllowed, got %v", err)
+	if _, err := client.Do(t.Context(), &Request{URL: "https://blocked.example.com/x"}); !errors.Is(err, ErrHostNotAllowed) || !errors.Is(err, ErrNotSent) {
+		t.Fatalf("want an unsent ErrHostNotAllowed, got %v", err)
 	}
 }
 
@@ -258,8 +258,8 @@ func TestDo_RedirectHostAllowlist(t *testing.T) {
 			t.Fatalf("NewClient mutated caller-owned redirect policy: %v", checkRedirectErr)
 		}
 		_, err = client.Do(t.Context(), &Request{URL: source.URL})
-		if !errors.Is(err, ErrHostNotAllowed) {
-			t.Fatalf("redirect error = %v, want ErrHostNotAllowed", err)
+		if !errors.Is(err, ErrHostNotAllowed) || errors.Is(err, ErrNotSent) {
+			t.Fatalf("redirect error = %v, want ErrHostNotAllowed after the first request was sent", err)
 		}
 		if targetHit.Load() {
 			t.Fatal("blocked redirect reached its target")

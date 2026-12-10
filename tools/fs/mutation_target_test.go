@@ -24,7 +24,7 @@ func TestMutationDirectoryAliasesShareOwnership(t *testing.T) {
 	patch := "--- real/a.txt\n+++ real/a.txt\n@@ -1,2 +1,2 @@\n-left=0\n+left=1\n right=0\n" +
 		"--- alias/a.txt\n+++ alias/a.txt\n@@ -1,2 +1,2 @@\n left=0\n-right=0\n+right=1\n"
 	result, err := executor.ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err == nil || !strings.Contains(err.Error(), "duplicate target") || len(result.Files) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "name the same file") || len(result.Files) != 0 {
 		t.Fatalf("alias patch = %+v, %v", result, err)
 	}
 	data, err := os.ReadFile(file)

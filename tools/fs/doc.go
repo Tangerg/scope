@@ -12,8 +12,9 @@
 // that authority for its own inspection instead of resolving the pathname
 // again; each side closes the handle it owns.
 //
-// ApplyPatchTool.MutationPaths exposes prospective patch endpoints without I/O;
-// hosts inspect that direct capability before binding approval or locking policy.
+// Every mutating tool implements [MutationPathReporter], which names the files a
+// call would change without I/O; hosts inspect it before binding approval or
+// locking policy.
 // Mutation tools carry ordinary backend errors and acknowledged effects as
 // core/tool.CallError evidence for evaluation and reconciliation, not as a
 // result for the model. Backends establish definite failure or refusal with

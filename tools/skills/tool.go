@@ -3,7 +3,9 @@ package skills
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 	"unicode/utf8"
 
 	"github.com/samber/lo"
@@ -172,7 +174,7 @@ func (t *toolSet) load(ctx context.Context, request LoadSkillRequest) (TextPage,
 	}
 	skill, err := t.source.Load(ctx, request.Name)
 	if err != nil {
-		return TextPage{}, err
+		return TextPage{}, sourceFailure(request.Name, "", err)
 	}
 	if err = skill.ValidateFor(request.Name); err != nil {
 		return TextPage{}, err
@@ -193,7 +195,7 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 	}
 	data, truncated, err := skillsrc.ReadResource(ctx, t.source, request.Name, request.Path, t.maxResourceBytes)
 	if err != nil {
-		return TextPage{}, err
+		return TextPage{}, sourceFailure(request.Name, request.Path, err)
 	}
 	if truncated {
 		return TextPage{}, inputFailure(fmt.Errorf("%w: resource exceeds %d bytes", skillsrc.ErrContentTooLarge, t.maxResourceBytes))
@@ -206,6 +208,28 @@ func (t *toolSet) readResource(ctx context.Context, request ReadSkillResourceReq
 		return TextPage{}, inputFailure(err)
 	}
 	return page, nil
+}
+
+// sourceFailure settles an absent skill or resource as a definite failure
+// that names what is missing and where to look; any other source error stays a
+// backend fault the Binding settles without detail.
+func sourceFailure(name, path string, err error) error {
+	var reason string
+	switch {
+	case errors.Is(err, skillsrc.ErrSkillNotFound):
+		reason = fmt.Sprintf("skill %q does not exist; call %s for the available skills", name, listSkillsToolName)
+	case path != "" && errors.Is(err, fs.ErrNotExist):
+		reason = fmt.Sprintf("resource %q does not exist in skill %q", path, name)
+	default:
+		return err
+	}
+	failure, buildErr := toolcontract.NewFailure(toolcontract.FailureConfig{
+		Kind: toolcontract.FailureKindFailed, Cause: err, Output: toolcontract.NewTextOutput(reason),
+	})
+	if buildErr != nil {
+		return errors.Join(err, buildErr)
+	}
+	return failure
 }
 
 // inputFailure reports rejected requests and unreadable pages as definite,
