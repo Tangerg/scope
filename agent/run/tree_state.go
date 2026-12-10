@@ -134,6 +134,9 @@ func (t *treeState) verifyStep(ctx context.Context, stepped Stepped) error {
 	}
 	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: slices.Clone([]Message(p.inbox[:stepped.Delivered]))}
 	transition, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
+	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+		return ctxErr
+	}
 	if err != nil || !transition.equal(stepped.Transition) {
 		return fmt.Errorf("%w: process %s step %d", ErrNondeterministicStep, stepped.Process, stepped.Step)
 	}

@@ -277,6 +277,23 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	return handle, nil
 }
 
+// Restorable reports whether Recover would restore log against program,
+// replaying it exactly as Recover does but without claiming the tree or
+// activating a writer, so the current writer keeps its Epoch.
+func (r *Runtime) Restorable[I, O any](ctx context.Context, program Program[I, O], log Log) error {
+	if r == nil {
+		return ErrInvalidConfig
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := r.validateProgram(program.Erase()); err != nil {
+		return err
+	}
+	_, err := r.restore(ctx, program.Erase(), log)
+	return err
+}
+
 func (r *Runtime) localTree(root ProcessID) *treeRuntime {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

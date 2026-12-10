@@ -200,6 +200,35 @@ func TestReplayRejectsAStepThatChangesItsEffectPolicy(t *testing.T) {
 	}
 }
 
+func TestRestorableChecksRecoveryWithoutActivatingAWriter(t *testing.T) {
+	store := NewMemoryStore()
+	cause := errors.New("settlement write interrupted")
+	runtime := kernelRuntime(t, Config{Store: &lifecycleFaultStore{store: store, kind: RecordKindEffectSettled, cause: cause}})
+	dispatcher := succeedingDispatcher(&dispatchJournal{})
+	handle := controlValue(runtime.Start(t.Context(), lifecycleCallProgram(t, runtime, replayNever, dispatcher), StartRequest[int]{ID: hostStartID()}))
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	if _, err := handle.Await(ctx); !errors.Is(err, cause) {
+		t.Fatal(err)
+	}
+	replacement := kernelRuntime(t, Config{Store: store})
+	history := controlValue(replacement.History(ctx, handle.ID()))
+	if err := replacement.Restorable(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); err != nil {
+		t.Fatalf("a log Recover accepts was not restorable: %v", err)
+	}
+	if err := replacement.Restorable(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), history); !errors.Is(err, ErrNondeterministicStep) {
+		t.Fatalf("a Step that changed its committed replay policy was restorable: %v", err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if err := replacement.Restorable(canceled, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("canceled check = %v, want cancellation", err)
+	}
+	if after := controlValue(replacement.History(ctx, handle.ID())); after.Head() != history.Head() || after.Epoch() != history.Epoch() {
+		t.Fatalf("Restorable wrote the log: head %d->%d epoch %d->%d", history.Head(), after.Head(), history.Epoch(), after.Epoch())
+	}
+}
+
 func TestStepEncodesEachEffectOnce(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})

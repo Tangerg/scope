@@ -316,15 +316,22 @@ func (p *processState) subtree(yield func(*processState) bool) {
 }
 
 func (p *processState) reapChild(key ChildKey, child *processState) {
-	// An exited child has already reaped every child of its own.
+	// An exited child has already reaped every child of its own, and every
+	// Effect it still holds settled Unknown.
 	descendants := uint64(len(child.reaped))
+	var unknown []UnknownEffect
 	for _, reaped := range child.reaped {
 		descendants += reaped.Descendants
+		unknown = append(unknown, reaped.Unknown...)
 	}
+	for _, pending := range child.pending {
+		unknown = append(unknown, UnknownEffect{Program: child.started.Program, Effect: pending})
+	}
+	slices.SortFunc(unknown, func(a, b UnknownEffect) int { return a.Effect.Intent.ID.Compare(b.Effect.Intent.ID) })
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
-	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: descendants}
+	p.reaped[key] = ReapedChild{Key: key, SpawnLSN: child.spawnLSN, Budget: child.started.Budget, Descendants: descendants, Unknown: unknown}
 	delete(p.children, key)
 }
 
@@ -365,6 +372,11 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 	inspected.Waits = p.pendingWaits()
 	for _, pending := range p.orderedPending() {
 		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Program))
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(p.reaped), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
+		for _, unknown := range p.reaped[key].Unknown {
+			inspected.ReapedUnknown = append(inspected.ReapedUnknown, unknown.Effect.inspect(epoch, unknown.Program))
+		}
 	}
 	return inspected
 }

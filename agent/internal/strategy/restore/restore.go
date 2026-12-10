@@ -11,7 +11,8 @@ import (
 )
 
 // Decode returns state of kind only after validate accepts it. Decoding errors
-// wrap invalidState; validation errors are returned unchanged.
+// wrap invalidState; validation errors are returned unchanged, except that
+// cancellation is reported as itself.
 func Decode[S any](
 	ctx context.Context,
 	state run.ExecutionState,
@@ -27,10 +28,11 @@ func Decode[S any](
 	if err != nil {
 		return zero, fmt.Errorf("%w: %w", invalidState, err)
 	}
-	if err := validate(ctx, decoded); err != nil {
-		return zero, err
+	err = validate(ctx, decoded)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return zero, ctxErr
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return zero, err
 	}
 	return decoded, nil

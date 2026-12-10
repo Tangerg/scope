@@ -169,6 +169,76 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 	return state, nil
 }
 
+// Fold is one tree's log folded through its head. Advance applies only the
+// entries a later read of the same log adds, so a reader that re-reads a growing
+// log pays for its new entries instead of the whole history. The zero Fold is
+// empty. A Fold is not safe for concurrent use.
+type Fold struct {
+	state *treeState
+}
+
+// Advance applies the entries of log after the Fold's head, calling visit for
+// each as Walk does. An empty Fold folds log from its base. Otherwise log must
+// belong to the same tree and contain the Fold's head, so it may begin at a later
+// Checkpoint. An error empties the Fold; state that visit accumulated must be
+// rebuilt from a later Advance.
+func (f *Fold) Advance(log Log, visit func(Entry, Inbox) error) error {
+	state, err := f.advance(log, visit)
+	f.state = state
+	return err
+}
+
+func (f *Fold) advance(log Log, visit func(Entry, Inbox) error) (*treeState, error) {
+	if f.state == nil {
+		return log.fold(visit)
+	}
+	state := f.state
+	if log.Root != state.root || len(log.Entries) == 0 {
+		return nil, ErrInvalidLog
+	}
+	first := log.Entries[0].LSN
+	if first > state.head || log.Head() < state.head || log.Entries[state.head-first].Epoch != state.epoch {
+		return nil, ErrInvalidLog
+	}
+	for _, entry := range log.Entries[state.head-first+1:] {
+		if err := entry.ValidateFor(log.Root); err != nil {
+			return nil, err
+		}
+		if err := entry.admitAfter(state.epoch, state.limits); err != nil {
+			return nil, err
+		}
+		consumed, err := state.apply(entry)
+		if err != nil {
+			return nil, err
+		}
+		if visit != nil {
+			if err := visit(entry, consumed); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := state.validateBoundary(); err != nil {
+		return nil, err
+	}
+	return state, nil
+}
+
+// Head is the position of the last applied entry, zero for an empty Fold.
+func (f *Fold) Head() LSN {
+	if f.state == nil {
+		return 0
+	}
+	return f.state.head
+}
+
+// Inspect projects the folded tree as Log.Inspect would project the same log.
+func (f *Fold) Inspect() (TreeInspection, error) {
+	if f.state == nil {
+		return TreeInspection{}, ErrInvalidLog
+	}
+	return f.state.inspect(), nil
+}
+
 func (l Log) Inspect() (TreeInspection, error) {
 	state, err := l.fold(nil)
 	if err != nil {

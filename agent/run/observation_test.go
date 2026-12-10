@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -606,4 +607,102 @@ func TestIdleRemoteWatchBoundsStoreReads(t *testing.T) {
 			t.Fatalf("idle remote observer: updates=%d one-second reads=%d error=%v", updates, reads, stopped)
 		}
 	})
+}
+
+func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
+	runtime := kernelRuntime(t, Config{Store: NewMemoryStore(), CheckpointInterval: 1})
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	handle := controlValue(runtime.Start(ctx, lifecycleEchoProgram(t, runtime, "test.fold"), StartRequest[int]{ID: hostStartID()}))
+	for entry, err := range handle.Observe(ctx, 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := entry.Record.(Checkpoint); ok {
+			break
+		}
+	}
+	if err := handle.Answer(ctx, kernelWait().Key, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	var fold Fold
+	visited := LSN(0)
+	visit := func(entry Entry, _ Inbox) error {
+		if entry.LSN != visited+1 {
+			t.Fatalf("visited position %d after %d", entry.LSN, visited)
+		}
+		visited = entry.LSN
+		return nil
+	}
+	for end := 2; end <= len(history.Entries); end++ {
+		prefix := Log{Root: history.Root, Entries: history.Entries[:end]}
+		want, err := prefix.Inspect()
+		if err != nil {
+			continue
+		}
+		if err := fold.Advance(prefix, visit); err != nil {
+			t.Fatalf("advance to %d: %v", prefix.Head(), err)
+		}
+		if got := controlValue(fold.Inspect()); !reflect.DeepEqual(got, want) || visited != prefix.Head() {
+			t.Fatalf("fold at %d = %+v, want %+v", prefix.Head(), got, want)
+		}
+	}
+	other := Log{Root: controlValue(ParseProcessID("other-tree")), Entries: history.Entries}
+	if err := fold.Advance(other, nil); !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
+		t.Fatalf("advance over another tree = %v at head %d, want an emptied Fold", err, fold.Head())
+	}
+}
+
+func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
+	runtime := kernelRuntime(t, Config{Store: NewMemoryStore(), CheckpointInterval: 1})
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	effect := controlValue(NewDispatcherEffect(controlValue(EncodePayload("call")), replayNever))
+	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.unknown_leaf"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		if turn.Step == 1 {
+			return Yield(uint32(len(turn.Messages)), []Effect{effect}, kernelWait())
+		}
+		return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(0)))
+	}}
+	unknown := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`null`))))
+	})
+	child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Dispatcher: unknown, Revision: "leaf"})).Erase()
+	parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: []Program[Payload, Payload]{child}}, Children: []Program[Payload, Payload]{child}, Revision: "parent"}))
+	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
+	var leafHandle *Handle[Payload]
+	for leafHandle == nil {
+		view := controlValue(handle.Inspect(ctx))
+		if process, found := view.Process(childID); found && len(process.Waits) == 1 && len(process.PendingEffects) == 1 && process.PendingEffects[0].Outcome.Status() == SettlementStatusUnknown {
+			leafHandle, _ = runtime.Process(childID)
+		}
+	}
+	if err := leafHandle.Answer(ctx, kernelWait().Key, controlValue(EncodePayload(1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	var cut int
+	for index, entry := range history.Entries {
+		if _, ok := entry.Record.(Checkpoint); ok {
+			cut = index
+		}
+	}
+	for _, log := range []Log{history, {Root: history.Root, Entries: history.Entries[cut:]}} {
+		view := controlValue(log.Inspect())
+		if _, found := view.Process(childID); found {
+			t.Fatal("the exited child was not reaped")
+		}
+		root, _ := view.Process(handle.ID())
+		if len(root.ReapedUnknown) != 1 || root.ReapedUnknown[0].Request.ID().Process != childID || root.ReapedUnknown[0].Request.ProgramRef() != child.ProgramRef() || root.ReapedUnknown[0].Outcome.Status() != SettlementStatusUnknown {
+			t.Fatalf("log from %d lost the reaped child's Unknown Effect: %+v", log.Entries[0].LSN, root.ReapedUnknown)
+		}
+	}
 }

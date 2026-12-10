@@ -82,12 +82,50 @@ func (c Checkpoint) clone() Checkpoint {
 }
 
 // ReapedChild retains the history position for answer retries, the grant still
-// charged to its parent, and the descendants still counted against the tree limit.
+// charged to its parent, the descendants still counted against the tree limit,
+// and the Unknown Effects its subtree exited with, which no later record can
+// resolve or reach.
 type ReapedChild struct {
-	Key         ChildKey `json:"key"`
-	SpawnLSN    LSN      `json:"spawn_lsn"`
-	Budget      Budget   `json:"budget" jsonwire:"required"`
-	Descendants uint64   `json:"descendants" jsonwire:"required"`
+	Key         ChildKey        `json:"key"`
+	SpawnLSN    LSN             `json:"spawn_lsn"`
+	Budget      Budget          `json:"budget" jsonwire:"required"`
+	Descendants uint64          `json:"descendants" jsonwire:"required"`
+	Unknown     []UnknownEffect `json:"unknown,omitempty"`
+}
+
+func (c ReapedChild) valid(parent ProcessID) bool {
+	if !c.Key.Valid() || c.SpawnLSN == 0 {
+		return false
+	}
+	child, err := parent.Child(c.Key)
+	if err != nil {
+		return false
+	}
+	for index, unknown := range c.Unknown {
+		id := unknown.Effect.Intent.ID
+		if !unknown.Program.Valid() || !unknown.Effect.valid() || !unknown.Effect.unknown() || !child.Contains(id.Process) {
+			return false
+		}
+		if index > 0 && c.Unknown[index-1].Effect.Intent.ID.Compare(id) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (c ReapedChild) clone() ReapedChild {
+	c.Unknown = slices.Clone(c.Unknown)
+	for index := range c.Unknown {
+		c.Unknown[index].Effect = c.Unknown[index].Effect.clone()
+	}
+	return c
+}
+
+// UnknownEffect is an Effect a reaped process left Unknown, with the Program
+// that process ran.
+type UnknownEffect struct {
+	Program ProgramRef        `json:"program"`
+	Effect  PendingCheckpoint `json:"effect"`
 }
 
 func (c *ReapedChild) UnmarshalJSON(data []byte) error {
@@ -244,7 +282,7 @@ func (p ProcessCheckpoint) resourcesValid(retained uint64) bool {
 
 func (p ProcessCheckpoint) reapedChildrenValid() bool {
 	for index, child := range p.ReapedChildren {
-		if !child.Key.Valid() || child.SpawnLSN == 0 || index > 0 && p.ReapedChildren[index-1].Key.String() >= child.Key.String() {
+		if !child.valid(p.Started.Process) || index > 0 && p.ReapedChildren[index-1].Key.String() >= child.Key.String() {
 			return false
 		}
 	}
@@ -262,7 +300,7 @@ func (p ProcessCheckpoint) process() *processState {
 	if len(p.ReapedChildren) > 0 {
 		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))
 		for _, child := range p.ReapedChildren {
-			process.reaped[child.Key] = child
+			process.reaped[child.Key] = child.clone()
 		}
 	}
 	for _, wait := range p.Waits {
@@ -288,6 +326,9 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	p.Inbox = slices.Clone(p.Inbox)
 	p.Receipts = slices.Clone(p.Receipts)
 	p.ReapedChildren = slices.Clone(p.ReapedChildren)
+	for index := range p.ReapedChildren {
+		p.ReapedChildren[index] = p.ReapedChildren[index].clone()
+	}
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
 	for index := range p.Pending {

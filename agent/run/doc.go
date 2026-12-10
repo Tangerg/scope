@@ -31,8 +31,8 @@
 //
 // Start is durable and detached from the request context after admission. Reuse
 // the same StartID to retry submission; a conflicting declaration is rejected.
-// Recover explicitly acquires a new writer Epoch. A duplicate Start never takes
-// over another writer. Run instead attaches the foreground operation to its
+// Recover explicitly acquires a new writer Epoch; Restorable runs the same
+// restoration without one. A duplicate Start never takes over another writer. Run instead attaches the foreground operation to its
 // context and joins and releases its anonymous local writer before returning.
 // An interrupted Run returns RuntimeError with the durable recovery identity.
 // Await checks its observation context before reading and before returning a

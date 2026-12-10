@@ -18,6 +18,9 @@ type ProcessInspection struct {
 	FinishedAt     time.Time
 	Waits          []Wait
 	PendingEffects []PendingEffect
+	// ReapedUnknown holds the Effects that reaped descendants exited with
+	// Unknown. An exited process keeps its own in PendingEffects.
+	ReapedUnknown []PendingEffect
 }
 
 type TreeInspection struct {
