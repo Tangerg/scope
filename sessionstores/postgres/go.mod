@@ -3,13 +3,13 @@ module github.com/Tangerg/scope/sessionstores/postgres
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
-	github.com/Tangerg/scope/session v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
+	github.com/Tangerg/scope/session v0.70.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.69.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.70.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect

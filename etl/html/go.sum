@@ -1,11 +1,11 @@
 github.com/PuerkitoBio/goquery v1.14.0 h1:kfHPaR71dOh6TD4SS4g2bjN1MTYx8nUdLzb1xcJbiTU=
 github.com/PuerkitoBio/goquery v1.14.0/go.mod h1:XUxFiysSccNd2XFo0qKyhEzGlshiP21eN+7JgWvXWQc=
-github.com/Tangerg/scope/core v0.69.0 h1:t55YK90ipc14BjdxIbFfbPgKLEKXN54jMbSPDxrzUMI=
-github.com/Tangerg/scope/core v0.69.0/go.mod h1:DH/sq+iefwKVAfw+9yIwB2+n2UaxqMAs31NDZIC3BMg=
-github.com/Tangerg/scope/etl v0.69.0 h1:ACEVtCbHpi0yhWTrerUdvsw3o63m2KzVfSNpWzveV5g=
-github.com/Tangerg/scope/etl v0.69.0/go.mod h1:AEm7RpjbMXQeF0IldvWfurve+0Ql/tAQ8QF0qvHXeYU=
-github.com/Tangerg/scope/jsonschema v0.69.0 h1:Tl8Hcm3nghVD2G6bUZHEHvzYmg1GBsyIrBbTduIM9jw=
-github.com/Tangerg/scope/jsonschema v0.69.0/go.mod h1:cLHzes25ILf4e54QMPS1OThzASjwqck3SQCCA9LGdSo=
+github.com/Tangerg/scope/core v0.70.0 h1:qsybyCxvEy4pzfDJSSF48557qAQmMop0JcmbLOlAEA4=
+github.com/Tangerg/scope/core v0.70.0/go.mod h1:upun3/wBp3GAsEPbNHE/z8HEMcIrMPjL0Dttf5m05uo=
+github.com/Tangerg/scope/etl v0.70.0 h1:eI+XhA1yMlhR+0Q3iOovA8SzK2Cjw7/QlCZNsqilwow=
+github.com/Tangerg/scope/etl v0.70.0/go.mod h1:4+Ey+an7lXpf62GrJC/HBEF6utQrWIWm+58wSpPgvvM=
+github.com/Tangerg/scope/jsonschema v0.70.0 h1:cbsFluZKd0oKzzqIcXTtqWeymzQ/YkxNl9RsXQKPI0k=
+github.com/Tangerg/scope/jsonschema v0.70.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/andybalholm/cascadia v1.3.5 h1:RLjq12WJy58dN6eCIQrz0bAGZkztHWsEPFxP53Y7Ms8=
 github.com/andybalholm/cascadia v1.3.5/go.mod h1:BLRmbRjpEtNKieZOCCvYj4RqN+KRA41GBe/5O+G93kM=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=

@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/retrievers/vectara
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
-	github.com/Tangerg/scope/httpguard v0.69.0
-	github.com/Tangerg/scope/rag v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
+	github.com/Tangerg/scope/httpguard v0.70.0
+	github.com/Tangerg/scope/rag v0.70.0
 )
 
 require (
