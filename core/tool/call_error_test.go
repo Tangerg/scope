@@ -33,7 +33,7 @@ func TestCallErrorPreservesEvidenceWithoutEstablishingFailure(t *testing.T) {
 	if failure, found := errors.AsType[*tool.Failure](wrapped); found {
 		t.Fatalf("observed evidence became a definite failure: %v", failure)
 	}
-	got, found := errors.AsType[*tool.CallError](wrapped)
+	got, found := tool.ClassifyCallError(wrapped)
 	if !found || !reflect.DeepEqual(got.Evidence(), want) {
 		t.Fatalf("call evidence = %+v, error = %v", got, wrapped)
 	}
@@ -93,5 +93,28 @@ func TestFuncPreservesNonfinalExecutionEvidence(t *testing.T) {
 	observed, found := errors.AsType[*tool.CallError](err)
 	if !found || !reflect.DeepEqual(observed.Evidence(), want) {
 		t.Fatalf("Func lost execution evidence: %v", err)
+	}
+}
+
+func TestCallEvidenceBelongsToOneInvocation(t *testing.T) {
+	cause := errors.New("rejected")
+	child, err := tool.NewCallError(tool.CallErrorConfig{Cause: cause, Evidence: tool.NewTextOutput("child")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	single := fmt.Errorf("call: %w", errors.Join(child))
+	if got, ok := tool.ClassifyCallError(single); !ok || got != child || !tool.IsCallCause(single, cause) {
+		t.Fatal("transparent wrapping lost invocation evidence")
+	}
+	joined := errors.Join(single, errors.New("unknown"))
+	if got, ok := tool.ClassifyCallError(joined); ok || got != nil || tool.IsCallCause(joined, cause) {
+		t.Fatal("a child supplied the batch outcome")
+	}
+	outer, err := tool.NewCallError(tool.CallErrorConfig{Cause: joined, Evidence: tool.NewTextOutput("batch")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := tool.ClassifyCallError(outer); !ok || got != outer {
+		t.Fatal("the enclosing invocation lost its own evidence")
 	}
 }

@@ -161,7 +161,7 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit ru
 	outcome, err := callBoundTool(ctx, t.bindings.executables[entry.index], input, manifest, call.Name)
 	if err != nil {
 		failure := toolUncertainty{Diagnostic: run.NormalizeDiagnostic(err.Error())}
-		if evidence, ok := errors.AsType[*tool.CallError](err); ok && evidence.Validate() == nil {
+		if evidence, ok := tool.ClassifyCallError(err); ok {
 			failure.Evidence = new(evidence.Evidence())
 		}
 		return (dispatchUncertainty{Tool: &failure, Receipts: usage.receipts()}).settlement()

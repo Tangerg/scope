@@ -5,7 +5,11 @@
 // decide the outcome, as errors.As would.
 package errscope
 
-import "github.com/samber/lo"
+import (
+	"reflect"
+
+	"github.com/samber/lo"
+)
 
 // Find returns the first T in err's single-scope chain.
 //
@@ -19,6 +23,27 @@ func Find[T error](err error) (T, bool) {
 	}
 	var zero T
 	return zero, false
+}
+
+// Is matches the current scope's own classifications, including one supplied
+// by an outer error whose cause has independent children.
+//
+//nolint:errorlint // errors.Is searches all children of a join.
+func Is(err, target error) bool {
+	if lo.IsNil(target) {
+		return false
+	}
+	comparable := reflect.TypeOf(target).Comparable()
+	for !lo.IsNil(err) {
+		if comparable && err == target {
+			return true
+		}
+		if classifier, ok := err.(interface{ Is(error) bool }); ok && classifier.Is(target) {
+			return true
+		}
+		err = cause(err)
+	}
+	return false
 }
 
 //nolint:errorlint // Each node owns one scope; see Find.

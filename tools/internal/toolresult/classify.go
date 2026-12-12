@@ -12,22 +12,18 @@ import (
 // Classify projects a backend error into the Tool outcome it establishes. An
 // outcome or evidence the backend attached wins. An error matching one of the
 // correctable sentinels is one the model can fix by changing its arguments, so
-// it becomes a definite failure the model sees, unless an outcome is joined
-// beside it. Any other error stays uncertain and carries the typed response as
+// it becomes a definite failure only when it is the sole cause. Other
+// errors stay uncertain and carry the backend response as
 // execution evidence, even when that response acknowledges some effects.
 func Classify(operation string, response any, cause error, correctable ...error) error {
 	diagnostic := fmt.Errorf("%s: %w", operation, cause)
 	if _, definite := tool.ClassifyFailure(diagnostic); definite {
 		return diagnostic
 	}
-	if callErr, ok := errors.AsType[*tool.CallError](diagnostic); ok {
-		if err := callErr.Validate(); err != nil {
-			return errors.Join(diagnostic, err)
-		}
+	if _, observed := tool.ClassifyCallError(diagnostic); observed {
 		return diagnostic
 	}
-	_, joined := errors.AsType[*tool.Failure](diagnostic)
-	if !joined && slices.ContainsFunc(correctable, func(target error) bool { return errors.Is(cause, target) }) {
+	if slices.ContainsFunc(correctable, func(target error) bool { return tool.IsCallCause(cause, target) }) {
 		// The model reads the reason alone; the operation stays in diagnostics.
 		failure, err := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: diagnostic, Output: tool.NewTextOutput(cause.Error())})
 		if err != nil {

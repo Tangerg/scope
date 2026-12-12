@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/samber/lo"
+
+	"github.com/Tangerg/scope/core/internal/errscope"
 )
 
 var ErrInvalidCallError = errors.New("tool: invalid call error")
@@ -68,4 +70,20 @@ func (c *CallError) Evidence() Output {
 		return Output{}
 	}
 	return c.evidence.Clone()
+}
+
+// ClassifyCallError returns evidence attached to this invocation. A child of
+// a multi-cause error cannot supply evidence for the enclosing call.
+func ClassifyCallError(err error) (*CallError, bool) {
+	observation, found := errscope.Find[*CallError](err)
+	if !found || observation.Validate() != nil {
+		return nil, false
+	}
+	return observation, true
+}
+
+// IsCallCause matches a backend sentinel only when the error has a single
+// cause. One rejected operation cannot settle a batch with unknown siblings.
+func IsCallCause(err, target error) bool {
+	return errscope.Is(err, target)
 }

@@ -10,7 +10,7 @@ type scopedError struct{ name string }
 
 func (s *scopedError) Error() string { return s.name }
 
-func TestFindFollowsOneScope(t *testing.T) {
+func TestClassificationFollowsOneScope(t *testing.T) {
 	target := &scopedError{name: "target"}
 	other := errors.New("other")
 	for name, test := range map[string]struct {
@@ -28,10 +28,26 @@ func TestFindFollowsOneScope(t *testing.T) {
 		"wrapped unrelated join": {err: fmt.Errorf("outer: %w", errors.Join(other, target))},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if Is(test.err, target) != test.found {
+				t.Fatalf("sentinel match across %s, want %t", name, test.found)
+			}
 			got, found := Find[*scopedError](test.err)
 			if found != test.found || (found && got != target) {
 				t.Fatalf("Find() = %v, %t; want found %t", got, found, test.found)
 			}
 		})
+	}
+}
+
+type classified struct{ error }
+
+func (c classified) Is(target error) bool { return target == errors.ErrUnsupported }
+func (c classified) Unwrap() error        { return c.error }
+
+func TestOuterClassificationSurvivesIndependentCauses(t *testing.T) {
+	inner := errors.New("inner")
+	err := classified{errors.Join(inner, errors.New("unknown"))}
+	if !Is(err, errors.ErrUnsupported) || Is(err, inner) || Is(err, nil) {
+		t.Fatal("sentinel classification escaped its scope")
 	}
 }

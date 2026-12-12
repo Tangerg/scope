@@ -51,7 +51,9 @@ type rejectedMutation struct{ cause error }
 
 func (r rejectedMutation) Error() string { return r.cause.Error() + "; no file was changed" }
 
-func (r rejectedMutation) Unwrap() []error { return []error{ErrMutationRejected, r.cause} }
+func (r rejectedMutation) Is(target error) bool { return target == ErrMutationRejected }
+
+func (r rejectedMutation) Unwrap() error { return r.cause }
 
 type lineLimitError struct {
 	path  string

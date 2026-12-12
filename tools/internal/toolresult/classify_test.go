@@ -24,9 +24,28 @@ func TestClassifyPreservesAmbiguousFailureAndResponse(t *testing.T) {
 	if _, definite := tool.ClassifyFailure(got); definite || !errors.Is(got, unknown) || !errors.Is(got, failure) {
 		t.Fatalf("joined outcomes became definite: %v", got)
 	}
-	evidence, ok := errors.AsType[*tool.CallError](got)
+	evidence, ok := tool.ClassifyCallError(got)
 	if !ok || string(evidence.Evidence().Details) != `{"completed":2}` {
 		t.Fatalf("acknowledged progress was lost: %v", got)
+	}
+}
+
+func TestJoinedChildDoesNotSpeakForBatch(t *testing.T) {
+	invalid := errors.New("invalid input")
+	unknown := errors.New("other outcome unknown")
+	child, err := tool.NewCallError(tool.CallErrorConfig{Cause: unknown, Evidence: tool.NewTextOutput("child")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cause := range []error{errors.Join(invalid, unknown), errors.Join(child, invalid), errors.Join(unknown, child)} {
+		got := toolresult.Classify("batch", "batch", cause, invalid)
+		if _, definite := tool.ClassifyFailure(got); definite {
+			t.Fatalf("a child settled the batch: %v", got)
+		}
+		evidence, ok := tool.ClassifyCallError(got)
+		if !ok || string(evidence.Evidence().Details) != `"batch"` || !errors.Is(got, cause) {
+			t.Fatalf("batch evidence lost for %v: %v", cause, got)
+		}
 	}
 }
 
@@ -45,7 +64,7 @@ func TestClassifyPreservesExistingOutcomeAndObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = toolresult.Classify("call", struct{}{}, observation)
-	if retained, ok := errors.AsType[*tool.CallError](got); !ok || retained != observation {
+	if retained, ok := tool.ClassifyCallError(got); !ok || retained != observation {
 		t.Fatalf("observation owner replaced: %v", got)
 	}
 	got = toolresult.Classify("call", make(chan int), unknown)
@@ -69,7 +88,7 @@ func TestClassifySettlesOnlyAnUnclassifiedCorrectableError(t *testing.T) {
 	if _, definite := tool.ClassifyFailure(got); definite {
 		t.Fatalf("a correctable error joined with an outcome became definite: %v", got)
 	}
-	if _, ok := errors.AsType[*tool.CallError](got); !ok {
+	if _, ok := tool.ClassifyCallError(got); !ok {
 		t.Fatalf("joined outcomes lost their evidence: %v", got)
 	}
 }
