@@ -257,13 +257,13 @@ func (r *ResponseDelta) Text() string {
 	if r == nil {
 		return ""
 	}
-	var text strings.Builder
+	text := make([]string, 0, len(r.Parts))
 	for index := range r.Parts {
 		if r.Parts[index].Kind == PartDeltaText {
-			text.WriteString(r.Parts[index].Text)
+			text = append(text, r.Parts[index].Text)
 		}
 	}
-	return text.String()
+	return strings.Join(text, "")
 }
 
 func (r *ResponseDelta) Validate() error {

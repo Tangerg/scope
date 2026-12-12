@@ -3,9 +3,12 @@ package outputlimit
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -82,14 +85,14 @@ func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Resul
 	if result.InputRequest != nil {
 		return result, nil
 	}
-	encoded, err := jsonv2.Marshal(result.Output)
+	size, err := encodedSize(result.Output)
 	if err != nil {
 		return tool.Result{}, tool.FailureFromCause(tool.FailureKindFailed, err)
 	}
-	if len(encoded) <= t.max {
+	if size <= t.max {
 		return result, nil
 	}
-	marker := fmt.Sprintf("Tool result truncated (%d original bytes).", len(encoded))
+	marker := fmt.Sprintf("Tool result truncated (%d original bytes).", size)
 	if t.store != nil {
 		reference, storageErr := t.store.Save(ctx, admission.IdempotencyKey, result.Output.Clone())
 		if storageErr != nil {
@@ -112,13 +115,9 @@ func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Resul
 	if !ok {
 		return tool.Result{Output: tool.NewTextOutput(marker)}, nil
 	}
-	// JSON escaping can expand the preview by up to six bytes per input byte.
-	size := min(len(text), max(0, (t.max-len(header)-2)/6))
-	for size > 0 && size < len(text) && !utf8.RuneStart(text[size]) {
-		size--
-	}
-	if size > 0 {
-		marker += "\n" + text[:size]
+	preview, _ := textSpan(text, t.max-len(header)-asciiWidth['\n'])
+	if preview != "" {
+		marker += "\n" + preview
 	}
 	return tool.Result{Output: tool.NewTextOutput(marker)}, nil
 }
@@ -128,16 +127,67 @@ func (t *Tool) limitFailure(cause error) error {
 	if !known {
 		return cause
 	}
-	wire, err := jsonv2.Marshal(failure.Output())
-	if err != nil || len(wire) <= t.max {
+	size, err := encodedSize(failure.Output())
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	if size <= t.max {
 		return cause
 	}
 	bounded, err := tool.NewFailure(tool.FailureConfig{
 		Kind: failure.Kind(), Cause: failure.Cause(),
-		Output: tool.NewTextOutput(fmt.Sprintf("Tool error output truncated (%d original bytes).", len(wire))),
+		Output: tool.NewTextOutput(fmt.Sprintf("Tool error output truncated (%d original bytes).", size)),
 	})
 	if err != nil {
 		return errors.Join(cause, err)
 	}
 	return bounded
+}
+
+// Measure text separately so the JSON encoder never needs a second full copy
+// of a long report. Non-empty placeholders preserve field presence, citations,
+// metadata and the rest of the real wire representation.
+func encodedSize(output tool.Output) (int, error) {
+	output.Content = slices.Clone(output.Content)
+	extra := 0
+	for i := range output.Content {
+		block := &output.Content[i]
+		if block.Text != "" {
+			_, size := textSpan(block.Text, math.MaxInt)
+			block.Text = "x"
+			extra += size - len(block.Text)
+		}
+	}
+	encoded, err := jsonv2.Marshal(output)
+	return len(encoded) + extra, err
+}
+
+// Minimal JSON quoting preserves every non-ASCII rune. Derive the ASCII widths
+// from the encoder, including the short escapes for newline and tab.
+var asciiWidth = func() [utf8.RuneSelf]int {
+	var widths [utf8.RuneSelf]int
+	var buf [8]byte
+	for i := range widths {
+		quoted, err := jsontext.AppendQuote(buf[:0], string(rune(i)))
+		if err != nil {
+			panic(err)
+		}
+		widths[i] = len(quoted) - 2
+	}
+	return widths
+}()
+
+func textSpan(text string, budget int) (string, int) {
+	size := 0
+	for offset, r := range text {
+		width := utf8.RuneLen(r)
+		if r < utf8.RuneSelf {
+			width = asciiWidth[r]
+		}
+		if width > budget-size {
+			return text[:offset], size
+		}
+		size += width
+	}
+	return text, size
 }

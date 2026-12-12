@@ -4,9 +4,12 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/tools/outputlimit"
 )
@@ -138,5 +141,78 @@ func TestLongErrorOutputRemainsADefiniteFailure(t *testing.T) {
 	text, _ := failure.Output().Text()
 	if !strings.Contains(text, "truncated") || len(text) > 256 {
 		t.Fatalf("unexpected bounded error %q", text)
+	}
+}
+
+func TestPreviewFitsTheLongestWholeTextPrefixOnTheWire(t *testing.T) {
+	var ascii strings.Builder
+	for r := rune(0); r < utf8.RuneSelf; r++ {
+		ascii.WriteRune(r)
+	}
+	for name, sample := range map[string]string{
+		"plain":   "a",
+		"unicode": "记録😀\u2028\u2029",
+		"escaped": "\n\t\x00\\\"<>&",
+		"ascii":   ascii.String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.Repeat(sample, 600)
+			original := tool.Output{
+				Content: []content.Block{{Kind: content.Text, Text: "start "}, {Kind: content.Text, Text: body}},
+				Details: []byte(`{"count":18446744073709551615}`),
+			}
+			wire, err := jsonv2.Marshal(original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inner, err := tool.NewFunc(tool.FuncConfig{Name: "report"}, func(context.Context, struct{}) (tool.Output, error) {
+				return original, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, limit := range []int{256, 257, 258, 512, len(wire) - 1, len(wire)} {
+				wrapper, wrapErr := outputlimit.New(outputlimit.Config{Tool: inner, MaxBytes: limit})
+				if wrapErr != nil {
+					t.Fatal(wrapErr)
+				}
+				bound, bindErr := tool.Bind(wrapper)
+				if bindErr != nil {
+					t.Fatal(bindErr)
+				}
+				call, prepareErr := bound.Contract().Prepare(tool.Request{Name: "report"}, tool.Admission{})
+				if prepareErr != nil {
+					t.Fatal(prepareErr)
+				}
+				result, callErr := bound.Call(t.Context(), call)
+				if callErr != nil {
+					t.Fatal(callErr)
+				}
+				actual, encodeErr := jsonv2.Marshal(result.Output)
+				if encodeErr != nil || len(actual) > limit {
+					t.Fatalf("encoded bytes=%d, limit=%d, error=%v", len(actual), limit, encodeErr)
+				}
+				if limit == len(wire) {
+					if string(actual) != string(wire) {
+						t.Fatal("exact fit changed the original output")
+					}
+					continue
+				}
+				text, ok := result.Output.Text()
+				header := fmt.Sprintf("Tool result truncated (%d original bytes).\n", len(wire))
+				preview, found := strings.CutPrefix(text, header)
+				full := "start " + body
+				if !ok || !found || !strings.HasPrefix(full, preview) || !utf8.ValidString(preview) {
+					t.Fatalf("limit %d: invalid marker or preview", limit)
+				}
+				if len(preview) < len(full) {
+					_, width := utf8.DecodeRuneInString(full[len(preview):])
+					next, nextErr := jsonv2.Marshal(tool.NewTextOutput(header + full[:len(preview)+width]))
+					if nextErr != nil || len(next) <= limit {
+						t.Fatalf("limit %d: a longer prefix uses %d bytes, error=%v", limit, len(next), nextErr)
+					}
+				}
+			}
+		})
 	}
 }

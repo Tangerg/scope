@@ -115,16 +115,14 @@ func (f Format[T]) decodeResponse(response *chat.Response) (T, error) {
 }
 
 func (f Format[T]) completedText(output *chat.Output) (string, error) {
-	var text, refusal strings.Builder
+	var refusal strings.Builder
 	var unsupported chat.PartKind
 	if output.Message != nil {
 		for _, part := range output.Message.Parts {
 			switch part.Kind {
-			case chat.PartText:
-				text.WriteString(part.Text)
 			case chat.PartRefusal:
 				refusal.WriteString(part.Text)
-			case chat.PartReasoning:
+			case chat.PartText, chat.PartReasoning:
 			default:
 				unsupported = part.Kind
 			}
@@ -136,10 +134,11 @@ func (f Format[T]) completedText(output *chat.Output) (string, error) {
 	if unsupported != "" {
 		return "", fmt.Errorf("%w: typed output cannot contain %q parts", ErrInvalidOutput, unsupported)
 	}
-	if text.Len() == 0 {
+	text := output.Text()
+	if text == "" {
 		return "", fmt.Errorf("%w: completed output contains no text", ErrInvalidOutput)
 	}
-	return text.String(), nil
+	return text, nil
 }
 
 func (f Format[T]) decodeText(text string) (T, error) {

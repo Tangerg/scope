@@ -91,14 +91,14 @@ func (o Output) Text() (string, bool) {
 	if len(o.Content) == 0 {
 		return string(o.Details), true
 	}
-	var projected strings.Builder
+	projected := make([]string, 0, len(o.Content))
 	for index := range o.Content {
 		if o.Content[index].Kind != corecontent.Text {
 			return "", false
 		}
-		projected.WriteString(o.Content[index].Text)
+		projected = append(projected, o.Content[index].Text)
 	}
-	return projected.String(), true
+	return strings.Join(projected, ""), true
 }
 
 type wireOutput Output

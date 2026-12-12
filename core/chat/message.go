@@ -103,13 +103,13 @@ func (m *Message) Text() string {
 	if m == nil {
 		return ""
 	}
-	var text strings.Builder
+	text := make([]string, 0, len(m.Parts))
 	for i := range m.Parts {
 		if m.Parts[i].Kind == PartText {
-			text.WriteString(m.Parts[i].Text)
+			text = append(text, m.Parts[i].Text)
 		}
 	}
-	return text.String()
+	return strings.Join(text, "")
 }
 
 // ToolCalls returns the calls an assistant message proposes, in order.
