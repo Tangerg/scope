@@ -198,7 +198,7 @@ func TestStoreSearchPreservesCosineAcrossEmbeddingScales(t *testing.T) {
 				t.Fatal(upsertErr)
 			}
 			got, err := search(store, t.Context(), &vectorstore.Query{
-				Space: testSpace, Values: coords, Options: vectorstore.SearchOptions{MinScore: 0.9},
+				Space: testSpace, Values: coords, Options: vectorstore.SearchOptions{MinScore: 1},
 			})
 			if err != nil {
 				t.Fatal(err)

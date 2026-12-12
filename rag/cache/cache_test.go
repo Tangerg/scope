@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,12 +32,12 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 			FinishReason: chat.FinishReasonStop,
 		}, &chat.ResponseMetadata{ID: fmt.Sprint(generations), Usage: &chat.Usage{InputTokens: 4}})
 	})
-	newModel := func(scope, revision string, encoderRevision vectorstore.SpaceID) *cache.Model {
+	newModel := func(scope, revision string, encoderRevision vectorstore.SpaceID, minimum float64) *cache.Model {
 		t.Helper()
 		encoder := embedding.ModelFunc(func(_ context.Context, request *embedding.Request) (*embedding.Response, error) {
-			coordinates := []float64{1, 0}
+			coordinates := []float64{1, 1}
 			if strings.Contains(request.Texts[0], "shipping") != (encoderRevision == "second") {
-				coordinates = []float64{0, 1}
+				coordinates = []float64{-1, 1}
 			}
 			return embedding.NewResponse([]*embedding.Output{{Embedding: coordinates}}, nil)
 		})
@@ -43,7 +45,7 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 			Model: model, Index: index, Embedding: embeddingclient.Config{Model: encoder},
 			EmbeddingSpace: encoderRevision,
 			SharingScope:   scope, Binding: "fixture-chat", PolicyRevision: "faq", EvidenceRevision: revision,
-			MinimumSimilarity: .9, TTL: time.Minute, Admit: func(*chat.Request) bool { return true },
+			MinimumSimilarity: minimum, TTL: time.Minute, Admit: func(*chat.Request) bool { return true },
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -55,14 +57,14 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 		query, rules string
 		hit          bool
 	}{
-		{newModel("a", "1", "first"), "Refund policy?", "public", false},
-		{newModel("a", "1", "first"), "Can I return an order?", "public", true},
-		{newModel("a", "1", "first"), "shipping status?", "public", false},
-		{newModel("b", "1", "first"), "Can I return an order?", "public", false},
-		{newModel("a", "2", "first"), "Can I return an order?", "public", false},
-		{newModel("a", "1", "first"), "Can I return an order?", "different prompt", false},
-		{newModel("a", "1", "second"), "shipping status?", "public", false},
-		{newModel("a", "1", "second"), "shipping status?", "public", true},
+		{newModel("a", "1", "first", .9), "Refund policy?", "public", false},
+		{newModel("a", "1", "first", .9), "Can I return an order?", "public", true},
+		{newModel("a", "1", "first", .9), "shipping status?", "public", false},
+		{newModel("b", "1", "first", .9), "Can I return an order?", "public", false},
+		{newModel("a", "2", "first", .9), "Can I return an order?", "public", false},
+		{newModel("a", "1", "first", .9), "Can I return an order?", "different prompt", false},
+		{newModel("a", "1", "second", 1), "shipping status?", "public", false},
+		{newModel("a", "1", "second", 1), "shipping status?", "public", true},
 	} {
 		request, err := chat.NewRequest(chat.NewSystemMessage(trial.rules), chat.NewUserMessage(chat.NewTextPart(trial.query)))
 		if err != nil {
@@ -270,5 +272,112 @@ func TestMemoryCacheCapacityAndEmbeddingSpace(t *testing.T) {
 	}
 	if _, score, found, findErr := index.Nearest(t.Context(), "replacement", entry.Vector, now); !found || score != 1 || findErr != nil {
 		t.Fatalf("replacement = %g, %t, %v", score, found, findErr)
+	}
+}
+
+func TestMemoryRequiresCapacity(t *testing.T) {
+	var store cache.Memory
+	entry := cache.Entry{Scope: "scope", Text: []string{"answer"}, Vector: []float64{1}, ExpiresAt: time.Unix(10, 0)}
+	if err := store.Put(t.Context(), entry); err == nil {
+		t.Fatal("uninitialized memory accepted an entry")
+	}
+	if _, _, _, err := store.Nearest(t.Context(), "scope", entry.Vector, time.Unix(0, 0)); err == nil {
+		t.Fatal("uninitialized memory reported a miss")
+	}
+}
+
+func TestMemoryEvictsInGlobalOrderAndBreaksTiesWithinScope(t *testing.T) {
+	store, err := cache.NewMemory(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1234, 0)
+	put := func(scope, answer string, values ...float64) {
+		t.Helper()
+		entry := cache.Entry{Scope: scope, Vector: values, Text: []string{answer}, ExpiresAt: now.Add(time.Minute)}
+		if err := store.Put(t.Context(), entry); err != nil {
+			t.Fatal(err)
+		}
+		entry.Text[0] = "changed"
+		entry.Vector[0] = 0
+	}
+	lookup := func(scope, want string, query ...float64) {
+		t.Helper()
+		got, score, found, err := store.Nearest(t.Context(), scope, query, now)
+		if err != nil || found != (want != "") {
+			t.Fatalf("%s: found=%v err=%v", scope, found, err)
+		}
+		if !found {
+			return
+		}
+		if got.Scope != scope || got.Text[0] != want || score != 1 {
+			t.Fatalf("%s: got %q at %.17g, want %q at 1", scope, got.Text, score, want)
+		}
+		got.Text[0] = "changed"
+		got.Vector[0] = 0
+	}
+	put("a", "first", 1, 1)
+	put("b", "second", 1)
+	put("a", "third", math.MaxFloat64, math.MaxFloat64)
+	lookup("a", "third", 2, 2)
+	put("c", "fourth", 1, 1, 1)
+	lookup("a", "third", math.SmallestNonzeroFloat64, math.SmallestNonzeroFloat64)
+	lookup("b", "second", 1)
+	put("a", "fifth", 4, 4)
+	lookup("b", "", 1)
+	lookup("a", "fifth", 1, 1)
+	put("b", "sixth", 3, 3)
+	lookup("b", "sixth", 1, 1)
+	lookup("a", "fifth", 1, 1)
+	put("c", "seventh", 4, 4, 4)
+	lookup("c", "seventh", 1, 1, 1)
+}
+
+func BenchmarkScopedMemory(b *testing.B) {
+	const capacity = 4096
+	for _, n := range []int{1, 256} {
+		b.Run(fmt.Sprintf("scopes_%d", n), func(b *testing.B) {
+			store, err := cache.NewMemory(capacity)
+			if err != nil {
+				b.Fatal(err)
+			}
+			now := time.Unix(1000, 0)
+			entry := cache.Entry{Vector: []float64{1, 2, 3, 4, 5, 6, 7, 8}, Text: []string{"answer"}, ExpiresAt: now.Add(time.Hour)}
+			scopes := make([]string, n)
+			for i := range scopes {
+				scopes[i] = strconv.Itoa(i)
+			}
+			for i := range capacity {
+				entry.Scope = scopes[i%n]
+				if err := store.Put(b.Context(), entry); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.Run("nearest", func(b *testing.B) {
+				query := []float64{8, 7, 6, 5, 4, 3, 2, 1}
+				for b.Loop() {
+					if _, _, ok, err := store.Nearest(b.Context(), entry.Scope, query, now); !ok || err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+			b.Run("exact", func(b *testing.B) {
+				for b.Loop() {
+					if _, _, ok, err := store.Nearest(b.Context(), entry.Scope, entry.Vector, now); !ok || err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+			b.Run("write", func(b *testing.B) {
+				i := 0
+				for b.Loop() {
+					entry.Scope = scopes[i%n]
+					i++
+					if err := store.Put(b.Context(), entry); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		})
 	}
 }

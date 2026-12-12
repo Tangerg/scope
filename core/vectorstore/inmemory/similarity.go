@@ -48,7 +48,9 @@ func CosineSimilarity(left, right []float64) vectorstore.Score {
 		magA += a * a
 		magB += b * b
 	}
-	return vectorstore.ScoreFromCosineSimilarity(dot / (math.Sqrt(magA) * math.Sqrt(magB)))
+	// Scaled squared norms are bounded by the dimension. Taking one square
+	// root keeps an exact self match at the inclusive maximum score.
+	return vectorstore.ScoreFromCosineSimilarity(dot / math.Sqrt(magA*magB))
 }
 
 // DotProductSimilarity maps the unbounded inner product monotonically into
