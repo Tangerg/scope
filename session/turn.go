@@ -66,11 +66,29 @@ func (t TurnRequest) Validate() error {
 	return t.Options.Validate()
 }
 
-func (t TurnRequest) cloneIntent() TurnRequest {
+func (t TurnRequest) Clone() TurnRequest {
 	t.System = historyMessages(t.System).clone()
 	t.User = t.User.Clone()
 	t.Options = t.Options.Clone()
 	return t
+}
+
+func (t TurnRequest) Matches(request TurnRequest) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	want, err := canonicalWire(request)
+	if err != nil {
+		return err
+	}
+	got, err := canonicalWire(t)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(got, want) {
+		return ErrTurnConflict
+	}
+	return nil
 }
 
 // Turn freezes the admitted intent and selected history before any run effects.
@@ -82,7 +100,7 @@ type Turn struct {
 }
 
 func AcceptTurn(request TurnRequest, view ContextView) (Turn, error) {
-	turn := Turn{TurnRequest: request.cloneIntent(), History: view.Prompt()}
+	turn := Turn{TurnRequest: request.Clone(), History: view.Prompt()}
 	if err := turn.Validate(); err != nil {
 		return Turn{}, err
 	}
@@ -115,26 +133,8 @@ func (t Turn) Input() *chat.Request {
 	return &chat.Request{Messages: append(messages, t.User.Clone()), Options: t.Options.Clone()}
 }
 
-func (t Turn) Matches(request TurnRequest) error {
-	if err := request.Validate(); err != nil {
-		return err
-	}
-	want, err := canonicalWire(request)
-	if err != nil {
-		return err
-	}
-	got, err := canonicalWire(t.TurnRequest)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(got, want) {
-		return ErrTurnConflict
-	}
-	return nil
-}
-
 func (t Turn) Clone() Turn {
-	t.TurnRequest = t.cloneIntent()
+	t.TurnRequest = t.TurnRequest.Clone()
 	t.History = historyMessages(t.History).clone()
 	return t
 }

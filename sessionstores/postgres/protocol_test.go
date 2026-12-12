@@ -131,11 +131,11 @@ func protocolPool(t *testing.T, steps ...protocolStep) *pgxpool.Pool {
 	return pool
 }
 
-const schemaQuery = `SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.acceptance, t.completion_digest FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) LEFT JOIN "public"."chat_history_turns" AS t USING (conversation_id) LIMIT 0`
+const schemaQuery = `SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.intent, t.history_head, t.history_covered, t.history_summary, t.completion_digest FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) LEFT JOIN "public"."chat_history_turns" AS t USING (conversation_id) LIMIT 0`
 
 func schemaDescription(messageOID uint32) []pgproto3.BackendMessage {
-	names := []string{"messages", "message_end", "append_id", "digest", "closed", "covered", "summary", "turn_id", "acceptance", "completion_digest"}
-	oids := []uint32{messageOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.ByteaOID, pgtype.TextOID}
+	names := []string{"messages", "message_end", "append_id", "digest", "closed", "covered", "summary", "turn_id", "intent", "history_head", "history_covered", "history_summary", "completion_digest"}
+	oids := []uint32{messageOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.ByteaOID, pgtype.Int8OID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID}
 	fields := make([]pgproto3.FieldDescription, len(names))
 	for i, name := range names {
 		fields[i] = pgproto3.FieldDescription{Name: []byte(name), DataTypeOID: oids[i], DataTypeSize: -1, TypeModifier: -1}

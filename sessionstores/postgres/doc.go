@@ -18,5 +18,7 @@
 // InitializeSchema creates the conversation, append and turn tables together.
 // The append primary key orders batches by their ending message position within
 // each conversation. Direct appends and managed turns acquire the same lock.
+// A turn stores its intent, the range of original messages it used and the
+// summary at admission. Later compactions do not change a replayed input.
 // The caller owns the pgx pool.
 package postgres

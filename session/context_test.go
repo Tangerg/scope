@@ -246,3 +246,33 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 		t.Fatalf("committed view changed: %+v, %v", active, err)
 	}
 }
+
+func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
+	request := session.TurnRequest{Conversation: "c", ID: "turn", RunRef: "run", Binding: "program",
+		System: []chat.Message{chat.NewSystemMessage("policy")}, User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	view := session.ContextView{Revision: session.ViewRevision{Head: 1}, Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("history"))}}
+	turn, err := session.AcceptTurn(request, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.System[0].Parts[0].Text = "new policy"
+	view.Messages[0].Parts[0].Text = "different history"
+	copyOfTurn := turn.Clone()
+	copyOfTurn.User.Parts[0].Text = "different question"
+	input := turn.Input()
+	if len(input.Messages) != 3 || input.Messages[0].Text() != "policy" || input.Messages[1].Text() != "history" || input.Messages[2].Text() != "question" {
+		t.Fatalf("accepted input changed: %v", input.Messages)
+	}
+	for _, tc := range []struct {
+		message chat.Message
+		want    error
+	}{
+		{chat.NewSystemMessage("another policy"), session.ErrSystemMessage},
+		{chat.Message{}, chat.ErrInvalidRequest},
+	} {
+		view.Messages[0] = tc.message
+		if _, err = session.AcceptTurn(request, view); !errors.Is(err, tc.want) {
+			t.Fatalf("history %v: %v", tc.message, err)
+		}
+	}
+}

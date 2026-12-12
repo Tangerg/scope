@@ -67,7 +67,12 @@ func (c ContextView) Prompt() []chat.Message {
 	if c.Summary == "" {
 		return historyMessages(c.Messages).clone()
 	}
-	return append([]chat.Message{chat.NewAssistantMessage(chat.NewTextPart("Summary of earlier conversation:\n" + c.Summary))}, historyMessages(c.Messages).clone()...)
+	messages := make([]chat.Message, 1, len(c.Messages)+1)
+	messages[0] = chat.NewAssistantMessage(chat.NewTextPart("Summary of earlier conversation:\n" + c.Summary))
+	for _, message := range c.Messages {
+		messages = append(messages, message.Clone())
+	}
+	return messages
 }
 
 const maxSummaryBytes = 64 << 10

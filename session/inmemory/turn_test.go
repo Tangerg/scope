@@ -153,3 +153,53 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
+	ctx := t.Context()
+	store := new(inmemory.Store)
+	question := func(text string) chat.Message { return chat.NewUserMessage(chat.NewTextPart(text)) }
+	batch, err := session.NewBatch("c", "seed", question("first"), question("second"), question("third"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Append(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Compact(ctx, "c", session.Compaction{Expected: session.ViewRevision{Head: 3}, Covered: 1, Summary: "first summary"}); err != nil {
+		t.Fatal(err)
+	}
+	request := session.TurnRequest{Conversation: "c", ID: "turn", RunRef: "run", Binding: "model", User: question("fourth")}
+	original, err := store.BeginTurn(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(original.History) != 3 {
+		t.Fatalf("history = %v", original.History)
+	}
+	summary := original.History[0].Text()
+	original.History[1].Parts[0].Text = "changed"
+	original.User.Parts[0].Text = "changed"
+	if err = store.Compact(ctx, "c", session.Compaction{Expected: session.ViewRevision{Head: 3, Covered: 1}, Covered: 2, Summary: "second summary"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.CompleteTurn(ctx, session.TurnCompletion{Conversation: "c", ID: request.ID, RunRef: request.RunRef}); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := store.BeginTurn(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry.History[2].Parts[0].Text = "changed"
+	loaded, err := store.LoadTurn(ctx, "c", request.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []session.Turn{retry, loaded} {
+		if turn.CompletionDigest == "" || turn.User.Text() != "fourth" || len(turn.History) != 3 || turn.History[0].Text() != summary || turn.History[1].Text() != "second" {
+			t.Fatalf("replayed turn = %+v", turn)
+		}
+	}
+	if loaded.History[2].Text() != "third" {
+		t.Fatalf("retry mutation leaked into history: %v", loaded.History)
+	}
+}

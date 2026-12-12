@@ -113,13 +113,13 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		ORDER BY message_end`, qualified),
 		appendSQL:        fmt.Sprintf("INSERT INTO %s (conversation_id, append_id, digest, messages, message_end) SELECT $1, $2, $3, $4::bytea, COALESCE(MAX(message_end), 0) + $5 FROM %s WHERE conversation_id = $1", qualified, qualified),
 		updateSummarySQL: fmt.Sprintf("UPDATE %s SET covered = $2, summary = $3 WHERE conversation_id = $1", conversations),
-		loadTurnSQL:      fmt.Sprintf("SELECT acceptance, completion_digest FROM %s WHERE conversation_id = $1 AND turn_id = $2", turns),
+		loadTurnSQL:      fmt.Sprintf("SELECT intent, history_head, history_covered, history_summary, completion_digest FROM %s WHERE conversation_id = $1 AND turn_id = $2", turns),
 		activeTurnSQL:    fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s WHERE conversation_id = $1 AND completion_digest IS NULL)", turns),
-		insertTurnSQL:    fmt.Sprintf("INSERT INTO %s (conversation_id, turn_id, acceptance) VALUES ($1, $2, $3::bytea)", turns),
+		insertTurnSQL:    fmt.Sprintf("INSERT INTO %s (conversation_id, turn_id, intent, history_head, history_covered, history_summary) VALUES ($1, $2, $3::bytea, $4, $5, $6)", turns),
 		finishTurnSQL:    fmt.Sprintf("UPDATE %s SET completion_digest = $3 WHERE conversation_id = $1 AND turn_id = $2 AND completion_digest IS NULL", turns),
 		discardTurnsSQL:  fmt.Sprintf("DELETE FROM %s WHERE conversation_id = $1", turns),
 	}
-	schemaQuery := fmt.Sprintf("SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.acceptance, t.completion_digest FROM %s AS a JOIN %s AS c USING (conversation_id) LEFT JOIN %s AS t USING (conversation_id) LIMIT 0", qualified, conversations, turns)
+	schemaQuery := fmt.Sprintf("SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.intent, t.history_head, t.history_covered, t.history_summary, t.completion_digest FROM %s AS a JOIN %s AS c USING (conversation_id) LEFT JOIN %s AS t USING (conversation_id) LIMIT 0", qualified, conversations, turns)
 	verify := func(rows pgx.Rows, err error) error {
 		if err != nil {
 			return fmt.Errorf("postgres: verify session schema: %w", err)
@@ -129,7 +129,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		want := [...]uint32{pgtype.ByteaOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.ByteaOID, pgtype.TextOID}
+		want := [...]uint32{pgtype.ByteaOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.ByteaOID, pgtype.Int8OID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID}
 		if len(fields) != len(want) {
 			return errors.New("postgres: session schema is missing required columns")
 		}
@@ -151,7 +151,17 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 			fmt.Sprintf("CREATE SCHEMA IF NOT EXISTS %s", pgx.Identifier{config.SchemaName}.Sanitize()),
 			fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (conversation_id TEXT PRIMARY KEY, closed BOOLEAN NOT NULL, covered BIGINT NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '')", conversations),
 			fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (conversation_id TEXT NOT NULL REFERENCES %s (conversation_id), message_end BIGINT NOT NULL CHECK (message_end > 0), append_id TEXT, digest TEXT NOT NULL, messages BYTEA, PRIMARY KEY (conversation_id, message_end), UNIQUE (conversation_id, append_id))", qualified, conversations),
-			fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (conversation_id TEXT NOT NULL REFERENCES %s (conversation_id), turn_id TEXT NOT NULL, acceptance BYTEA NOT NULL, completion_digest TEXT, PRIMARY KEY (conversation_id, turn_id))", turns, conversations),
+			fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+				conversation_id TEXT NOT NULL REFERENCES %s (conversation_id),
+				turn_id TEXT NOT NULL, intent BYTEA NOT NULL,
+				history_head BIGINT NOT NULL CHECK (history_head >= 0),
+				history_covered BIGINT NOT NULL CHECK (history_covered >= 0),
+				history_summary TEXT NOT NULL,
+				completion_digest TEXT CHECK (completion_digest <> ''),
+				PRIMARY KEY (conversation_id, turn_id),
+				CHECK ((history_covered = 0 AND history_summary = '') OR
+				       (history_covered > 0 AND history_covered < history_head AND history_summary <> ''))
+			)`, turns, conversations),
 			fmt.Sprintf("CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s (conversation_id) WHERE completion_digest IS NULL", pgx.Identifier{config.TableName + activeIndexSuffix}.Sanitize(), turns),
 		} {
 			if _, err := tx.Exec(ctx, statement); err != nil {
@@ -491,30 +501,48 @@ func (s *Store) assertIdle(ctx context.Context, tx pgx.Tx, id session.Conversati
 	return nil
 }
 
-func (s *Store) loadTurn(ctx context.Context, tx pgx.Tx, id session.ConversationID, key session.TurnID) (session.Turn, error) {
+// A turn pins its original range and summary. Completion needs only the
+// intent, even when the conversation has grown since admission.
+type turnRow struct {
+	intent   session.TurnRequest
+	revision session.ViewRevision
+	summary  string
+	digest   string
+}
+
+func (s *Store) readTurn(ctx context.Context, tx pgx.Tx, id session.ConversationID, key session.TurnID) (turnRow, error) {
+	var row turnRow
 	var wire []byte
 	var digest *string
-	err := tx.QueryRow(ctx, s.loadTurnSQL, id, key).Scan(&wire, &digest)
+	err := tx.QueryRow(ctx, s.loadTurnSQL, id, key).Scan(&wire, &row.revision.Head, &row.revision.Covered, &row.summary, &digest)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return session.Turn{}, session.ErrTurnNotFound
+		return turnRow{}, session.ErrTurnNotFound
 	}
+	if err != nil {
+		return turnRow{}, err
+	}
+	if err := jsonv2.Unmarshal(wire, &row.intent, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return turnRow{}, err
+	}
+	if row.intent.Conversation != id || row.intent.ID != key {
+		return turnRow{}, session.ErrTurnConflict
+	}
+	if err := row.intent.Validate(); err != nil {
+		return turnRow{}, err
+	}
+	if digest != nil {
+		row.digest = *digest
+	}
+	return row, nil
+}
+
+func (s *Store) replay(ctx context.Context, tx pgx.Tx, row turnRow) (session.Turn, error) {
+	messages, err := s.readMessages(ctx, tx, row.intent.Conversation, row.revision.Covered, row.revision.Head)
 	if err != nil {
 		return session.Turn{}, err
 	}
-	var turn session.Turn
-	if err := jsonv2.Unmarshal(wire, &turn, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return session.Turn{}, err
-	}
-	if turn.Conversation != id || turn.ID != key {
-		return session.Turn{}, session.ErrTurnConflict
-	}
-	if err := turn.Validate(); err != nil {
-		return session.Turn{}, err
-	}
-	if digest != nil {
-		turn.CompletionDigest = *digest
-	}
-	return turn, nil
+	view := session.ContextView{Revision: row.revision, Summary: row.summary, Messages: messages}
+	return session.Turn{TurnRequest: row.intent, History: view.Prompt(), CompletionDigest: row.digest}, nil
 }
 
 func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, key session.TurnID) (_ session.Turn, err error) {
@@ -532,7 +560,11 @@ func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, key ses
 	if _, checkErr := s.revision(ctx, tx, id); checkErr != nil {
 		return session.Turn{}, checkErr
 	}
-	return s.loadTurn(ctx, tx, id, key)
+	row, err := s.readTurn(ctx, tx, id, key)
+	if err != nil {
+		return session.Turn{}, err
+	}
+	return s.replay(ctx, tx, row)
 }
 
 func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (_ session.Turn, err error) {
@@ -547,12 +579,12 @@ func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (_ s
 	if storageErr := s.lock(ctx, tx, request.Conversation); storageErr != nil {
 		return session.Turn{}, storageErr
 	}
-	previous, err := s.loadTurn(ctx, tx, request.Conversation, request.ID)
+	previous, err := s.readTurn(ctx, tx, request.Conversation, request.ID)
 	if err == nil {
-		if checkErr := previous.Matches(request); checkErr != nil {
+		if checkErr := (session.Turn{TurnRequest: previous.intent}).Matches(request); checkErr != nil {
 			return session.Turn{}, checkErr
 		}
-		return previous, nil
+		return s.replay(ctx, tx, previous)
 	}
 	if !errors.Is(err, session.ErrTurnNotFound) {
 		return session.Turn{}, err
@@ -568,11 +600,11 @@ func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (_ s
 	if err != nil {
 		return session.Turn{}, err
 	}
-	wire, err := jsonv2.Marshal(turn, jsonv2.Deterministic(true))
+	wire, err := jsonv2.Marshal(turn.TurnRequest, jsonv2.Deterministic(true))
 	if err != nil {
 		return session.Turn{}, err
 	}
-	tag, err := tx.Exec(ctx, s.insertTurnSQL, request.Conversation, request.ID, wire)
+	tag, err := tx.Exec(ctx, s.insertTurnSQL, request.Conversation, request.ID, wire, int64(view.Revision.Head), int64(view.Revision.Covered), view.Summary)
 	if err != nil {
 		return session.Turn{}, err
 	}
@@ -597,16 +629,16 @@ func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnComplet
 	if storageErr := s.lock(ctx, tx, completion.Conversation); storageErr != nil {
 		return storageErr
 	}
-	turn, err := s.loadTurn(ctx, tx, completion.Conversation, completion.ID)
+	row, err := s.readTurn(ctx, tx, completion.Conversation, completion.ID)
 	if err != nil {
 		return err
 	}
-	batch, err := completion.BatchFor(turn)
+	batch, err := completion.BatchFor(session.Turn{TurnRequest: row.intent})
 	if err != nil {
 		return err
 	}
-	if turn.CompletionDigest != "" {
-		if turn.CompletionDigest != batch.Digest() {
+	if row.digest != "" {
+		if row.digest != batch.Digest() {
 			return session.ErrTurnConflict
 		}
 		return nil
@@ -614,7 +646,7 @@ func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnComplet
 	if err = s.appendBatch(ctx, tx, batch, nil); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, s.finishTurnSQL, turn.Conversation, turn.ID, batch.Digest())
+	tag, err := tx.Exec(ctx, s.finishTurnSQL, completion.Conversation, completion.ID, batch.Digest())
 	if err != nil {
 		return err
 	}

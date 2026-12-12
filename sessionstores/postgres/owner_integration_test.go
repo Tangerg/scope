@@ -132,6 +132,26 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 	if err != nil || view.Revision != (session.ViewRevision{Head: 6, Covered: 2}) || len(view.Messages) != 4 || view.Messages[2].Text() != intent.User.Text() {
 		t.Fatalf("committed context = %+v, %v", view, err)
 	}
+	if err = peer.Compact(t.Context(), id, session.Compaction{Expected: view.Revision, Covered: 4, Summary: "Updated summary"}); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := store.BeginTurn(t.Context(), intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool, TableName: table})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := reopened.LoadTurn(t.Context(), id, intent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range []session.Turn{retry, replay} {
+		if turn.CompletionDigest == "" || !reflect.DeepEqual(turn.Input(), loaded.Input()) {
+			t.Fatalf("turn changed after compaction: %+v", turn)
+		}
+	}
 	if err := peer.Clear(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
