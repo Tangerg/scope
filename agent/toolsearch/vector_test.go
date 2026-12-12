@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/toolsearch"
@@ -145,4 +146,39 @@ func TestVectorIndexBuildWaitHonorsCancellation(t *testing.T) {
 	if firstErr := <-done; firstErr != nil || !errors.Is(err, context.Canceled) || encoder.batches != 1 {
 		t.Fatalf("index owner %v, canceled waiter %v, builds %d", firstErr, err, encoder.batches)
 	}
+}
+
+func TestClearIndexDetachesAnInFlightBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		encoder := &catalogEncoder{started: make(chan struct{}), release: make(chan struct{})}
+		search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder}))
+		candidates := []interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}
+		done := make(chan error, 1)
+		go func() {
+			_, err := search.Search(t.Context(), "rain", candidates)
+			done <- err
+		}()
+		<-encoder.started
+		cleared := make(chan struct{})
+		go func() {
+			search.ClearIndex()
+			close(cleared)
+		}()
+		synctest.Wait()
+		select {
+		case <-cleared:
+		default:
+			t.Error("index eviction waited for the encoder")
+		}
+		close(encoder.release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		<-cleared
+		encoder.started = nil
+		got, err := search.Search(t.Context(), "rain", candidates)
+		if err != nil || !slices.Equal(got, []string{"weather"}) || encoder.batches != 2 {
+			t.Fatalf("hits=%v batches=%d err=%v", got, encoder.batches, err)
+		}
+	})
 }

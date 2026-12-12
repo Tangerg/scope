@@ -24,7 +24,7 @@ type KeywordConfig struct {
 // description matches. Equal scores are ordered by exact tool name.
 type Keyword struct {
 	limit int
-	cache *directoryIndex[[]indexedCandidate]
+	cache *directoryIndex[keywordIndex]
 }
 
 func NewKeyword(config KeywordConfig) (Keyword, error) {
@@ -33,7 +33,7 @@ func NewKeyword(config KeywordConfig) (Keyword, error) {
 	}
 	searcher := Keyword{limit: config.Limit}
 	if config.CacheIndex {
-		searcher.cache = newDirectoryIndex[[]indexedCandidate]()
+		searcher.cache = newDirectoryIndex[keywordIndex]()
 	}
 	return searcher, nil
 }
@@ -44,37 +44,24 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	terms := words(query)
-	results := make([]keywordHit, 0, len(candidates))
-	indexed, err := k.cache.load(ctx, candidates, indexKeywords)
+	terms := make(map[string]struct{})
+	for term := range strings.FieldsFuncSeq(strings.ToLower(query), wordSeparator) {
+		terms[term] = struct{}{}
+	}
+	index, err := k.cache.load(ctx, candidates, func(ctx context.Context, candidates []interaction.ToolCandidate) (keywordIndex, error) {
+		// A one-shot search only needs postings for the requested terms.
+		var filter map[string]struct{}
+		if k.cache == nil {
+			filter = terms
+		}
+		return indexKeywords(ctx, candidates, filter)
+	})
 	if err != nil {
 		return nil, err
 	}
-	for _, candidate := range indexed {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		score := 0
-		for term := range terms {
-			if _, found := candidate.names[term]; found {
-				score += 2
-			} else if _, found := candidate.descriptions[term]; found {
-				score++
-			}
-		}
-		if score > 0 {
-			results = append(results, keywordHit{name: candidate.name, score: score})
-		}
-	}
-	slices.SortFunc(results, func(a, b keywordHit) int {
-		if order := cmp.Compare(b.score, a.score); order != 0 {
-			return order
-		}
-		return strings.Compare(a.name, b.name)
-	})
-	names := make([]string, min(len(results), cmp.Or(k.limit, defaultSearchLimit)))
-	for i := range names {
-		names[i] = results[i].name
+	names, err := index.rank(ctx, candidates, terms, cmp.Or(k.limit, defaultSearchLimit))
+	if err != nil {
+		return nil, err
 	}
 	return names, metering.Record(ctx, metering.Receipt{ID: rand.Text(), Source: metering.ToolSearch, Tokens: &chat.Usage{}})
 }
@@ -85,33 +72,78 @@ func (k Keyword) ClearIndex() {
 	k.cache.clear()
 }
 
-type indexedCandidate struct {
-	name                string
-	names, descriptions map[string]struct{}
+type posting struct {
+	candidate int
+	weight    int
 }
 
-func indexKeywords(ctx context.Context, candidates []interaction.ToolCandidate) ([]indexedCandidate, error) {
-	index := make([]indexedCandidate, len(candidates))
+type keywordIndex map[string][]posting
+
+func indexKeywords(ctx context.Context, candidates []interaction.ToolCandidate, filter map[string]struct{}) (keywordIndex, error) {
+	const nameWeight, descriptionWeight = 2, 1
+	index := make(keywordIndex)
 	for i, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		index[i] = indexedCandidate{name: candidate.Name, names: words(candidate.Name), descriptions: words(candidate.Description)}
+		index.add(i, candidate.Name, nameWeight, filter)
+		index.add(i, candidate.Description, descriptionWeight, filter)
 	}
 	return index, nil
 }
 
-type keywordHit struct {
-	name  string
-	score int
+// Each tool contributes at most once per term. Visit its name first so a
+// description containing the same word cannot boost or replace that weight.
+func (k keywordIndex) add(candidate int, text string, weight int, filter map[string]struct{}) {
+	for word := range strings.FieldsFuncSeq(strings.ToLower(text), wordSeparator) {
+		if _, wanted := filter[word]; filter != nil && !wanted {
+			continue
+		}
+		hits := k[word]
+		if len(hits) > 0 && hits[len(hits)-1].candidate == candidate {
+			continue
+		}
+		k[word] = append(hits, posting{candidate: candidate, weight: weight})
+	}
 }
 
-func words(text string) map[string]struct{} {
-	words := make(map[string]struct{})
-	for _, term := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
-	}) {
-		words[term] = struct{}{}
+func (k keywordIndex) rank(ctx context.Context, candidates []interaction.ToolCandidate, terms map[string]struct{}, limit int) ([]string, error) {
+	var scores, matches []int
+	for term := range terms {
+		hits := k[term]
+		if len(hits) == 0 {
+			continue
+		}
+		if scores == nil {
+			scores = make([]int, len(candidates))
+			matches = make([]int, 0, len(hits))
+		}
+		for _, hit := range hits {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if scores[hit.candidate] == 0 {
+				matches = append(matches, hit.candidate)
+			}
+			scores[hit.candidate] += hit.weight
+		}
 	}
-	return words
+	slices.SortFunc(matches, func(a, b int) int {
+		if order := cmp.Compare(scores[b], scores[a]); order != 0 {
+			return order
+		}
+		return strings.Compare(candidates[a].Name, candidates[b].Name)
+	})
+	names := make([]string, min(len(matches), limit))
+	for i := range names {
+		names[i] = candidates[matches[i]].Name
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+func wordSeparator(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsNumber(r)
 }

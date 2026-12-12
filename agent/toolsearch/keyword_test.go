@@ -117,3 +117,21 @@ func exampleValue[T any](value T, err error) T {
 	}
 	return value
 }
+
+func TestKeywordRanksEachWordOncePerTool(t *testing.T) {
+	candidates := []interaction.ToolCandidate{
+		{Name: "z_rain_rain", Description: "rain RAIN"},
+		{Name: "b_rain", Description: "Météo"},
+		{Name: "a", Description: "rain rain MÉTÉO"},
+		{Name: "c", Description: "rain"},
+	}
+	for _, cached := range []bool{false, true} {
+		search := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: cached}))
+		for _, query := range []string{"rain Météo", "rain RAIN, météo météo"} {
+			got, err := search.Search(t.Context(), query, candidates)
+			if err != nil || !slices.Equal(got, []string{"b_rain", "a", "z_rain_rain", "c"}) {
+				t.Fatalf("cache=%v query=%q hits=%v err=%v", cached, query, got, err)
+			}
+		}
+	}
+}

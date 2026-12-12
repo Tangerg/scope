@@ -3,31 +3,40 @@ package toolsearch
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 
 	"github.com/Tangerg/scope/agent/interaction"
 )
 
 const defaultSearchLimit = 8
 
-// A snapshot belongs to its exact candidate projection. Only one caller pays
-// for a rebuild, and other callers can abandon the wait independently.
+// Invalidation detaches the entire snapshot, including its build gate. A slow
+// encoder can finish for its caller without blocking ClearIndex or publishing
+// into the next snapshot.
 type directoryIndex[T any] struct {
+	current atomic.Pointer[directorySnapshot[T]]
+}
+
+type directorySnapshot[T any] struct {
 	gate       chan struct{}
 	candidates []interaction.ToolCandidate
 	value      T
 }
 
 func newDirectoryIndex[T any]() *directoryIndex[T] {
-	return &directoryIndex[T]{gate: make(chan struct{}, 1)}
+	d := new(directoryIndex[T])
+	d.clear()
+	return d
 }
 
 func (d *directoryIndex[T]) load(ctx context.Context, candidates []interaction.ToolCandidate, build func(context.Context, []interaction.ToolCandidate) (T, error)) (T, error) {
 	if d == nil {
 		return build(ctx, candidates)
 	}
+	snapshot := d.current.Load()
 	select {
-	case d.gate <- struct{}{}:
-		defer func() { <-d.gate }()
+	case snapshot.gate <- struct{}{}:
+		defer func() { <-snapshot.gate }()
 	case <-ctx.Done():
 		var zero T
 		return zero, ctx.Err()
@@ -36,21 +45,18 @@ func (d *directoryIndex[T]) load(ctx context.Context, candidates []interaction.T
 		var zero T
 		return zero, err
 	}
-	if d.candidates != nil && slices.Equal(candidates, d.candidates) {
-		return d.value, nil
+	if snapshot.candidates != nil && slices.Equal(candidates, snapshot.candidates) {
+		return snapshot.value, nil
 	}
 	value, err := build(ctx, candidates)
 	if err == nil {
-		d.candidates, d.value = slices.Clone(candidates), value
+		snapshot.candidates, snapshot.value = slices.Clone(candidates), value
 	}
 	return value, err
 }
 
 func (d *directoryIndex[T]) clear() {
 	if d != nil {
-		d.gate <- struct{}{}
-		var zero T
-		d.candidates, d.value = nil, zero
-		<-d.gate
+		d.current.Store(&directorySnapshot[T]{gate: make(chan struct{}, 1)})
 	}
 }

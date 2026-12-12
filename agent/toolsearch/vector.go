@@ -121,6 +121,8 @@ func (v *Vector) build(ctx context.Context, candidates []interaction.ToolCandida
 	return index, nil
 }
 
+// ClearIndex detaches the current directory immediately. In-flight callers
+// can finish with their own snapshot without repopulating the cleared index.
 func (v *Vector) ClearIndex() {
 	v.cache.clear()
 }
