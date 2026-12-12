@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/vectorstores/chroma
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
 	github.com/amikos-tech/chroma-go v0.4.1
 	github.com/samber/lo v1.53.0
 )

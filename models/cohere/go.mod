@@ -3,13 +3,13 @@ module github.com/Tangerg/scope/models/cohere
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
-	github.com/Tangerg/scope/httpguard v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
+	github.com/Tangerg/scope/httpguard v0.70.0
 	github.com/cohere-ai/cohere-go/v2 v2.20.1
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.69.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.70.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect

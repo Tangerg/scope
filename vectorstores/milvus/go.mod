@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/vectorstores/milvus
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
 	github.com/milvus-io/milvus-proto/go-api/v3 v3.0.7
 	github.com/milvus-io/milvus/client/v3 v3.0.1
 	github.com/samber/lo v1.53.0

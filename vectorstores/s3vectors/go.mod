@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/vectorstores/s3vectors
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/s3vectors v1.18.3

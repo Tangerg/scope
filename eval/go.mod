@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/eval
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.69.0
-	github.com/Tangerg/scope/jsonschema v0.69.0
+	github.com/Tangerg/scope/core v0.70.0
+	github.com/Tangerg/scope/jsonschema v0.70.0
 	github.com/samber/lo v1.53.0
 	golang.org/x/sync v0.25.0
 )
