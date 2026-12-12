@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/safeguard"
 )
 
@@ -145,5 +146,70 @@ func BenchmarkOutputScreening(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestStreamScreensInterleavedTextInMessageOrder(t *testing.T) {
+	part := func(index int, text string) chat.PartDelta {
+		delta := chat.NewTextDelta(text)
+		delta.Index = index
+		return delta
+	}
+	citation := chat.NewCitationDelta(content.Citation{Source: content.CitationSource{Kind: content.CitationSourceReference, Value: "document"}})
+	citation.Index = 5
+	for _, tc := range []struct {
+		name    string
+		deltas  [][]chat.PartDelta
+		text    string
+		blocked bool
+	}{
+		{"revisit", [][]chat.PartDelta{{part(5, "se")}, {part(2, "!")}, {part(5, "cret")}}, "secret!", true},
+		{"one chunk", [][]chat.PartDelta{{part(5, "se"), part(2, "!"), part(5, "cret")}}, "secret!", true},
+		{"later append", [][]chat.PartDelta{{part(5, "s")}, {part(2, "cr")}, {part(5, "e")}, {part(2, "et")}}, "secret", true},
+		{"citation opens text", [][]chat.PartDelta{{citation}, {part(2, "cret")}, {part(5, "se")}}, "secret", true},
+		{"arrival order", [][]chat.PartDelta{{part(5, "se")}, {part(2, "cr")}, {part(5, "et")}}, "seetcr", true},
+		{"allowed", [][]chat.PartDelta{{part(5, "a")}, {part(2, "c")}, {part(5, "b")}}, "abc", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+				return func(yield func(*chat.ResponseDelta, error) bool) {
+					for _, parts := range tc.deltas {
+						if !yield(&chat.ResponseDelta{Parts: parts}, nil) {
+							return
+						}
+					}
+					yield(&chat.ResponseDelta{FinishReason: chat.FinishReasonStop}, nil)
+				}
+			})
+			response, err := chat.Collect(source.Stream(t.Context(), nil))
+			if err != nil || response.Text() != tc.text {
+				t.Fatalf("unwrapped response = %v, %v", response, err)
+			}
+			blocks := 0
+			guard := mustMiddleware(t, mustSubstring(t, "secret"), safeguard.MiddlewareConfig{Scope: safeguard.ScopeOutput, OnBlock: func(context.Context, safeguard.Block) { blocks++ }})
+			var visible chat.ResponseAccumulator
+			var fragments strings.Builder
+			var failure error
+			for delta, streamErr := range guard.Stream(source).Stream(t.Context(), nil) {
+				if streamErr != nil {
+					failure = streamErr
+					continue
+				}
+				if err := visible.Add(delta); err != nil {
+					t.Fatal(err)
+				}
+				fragments.WriteString(delta.Text())
+				if strings.Contains(visible.Text(), "secret") || strings.Contains(fragments.String(), "secret") {
+					t.Fatalf("rejected text already visible: %q", visible.Text())
+				}
+			}
+			if tc.blocked {
+				if !errors.Is(failure, safeguard.ErrUnsafeContent) || blocks != 1 {
+					t.Fatalf("failure=%v blocks=%d", failure, blocks)
+				}
+			} else if result, completeErr := visible.Response(); failure != nil || completeErr != nil || result.Text() != tc.text || blocks != 0 {
+				t.Fatalf("safe output=%v err=%v/%v blocks=%d", result, failure, completeErr, blocks)
+			}
+		})
 	}
 }

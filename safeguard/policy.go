@@ -65,10 +65,10 @@ type Matcher interface {
 	Match(ctx context.Context, text string) (Match, error)
 }
 
-// StreamMatcher optionally supplies incremental decisions. Each scan owns one
-// stream's state; accepting a fragment must include matches across all earlier
-// fragment boundaries. Matchers without this capability are screened once after
-// buffering the complete output, before any output is exposed.
+// StreamMatcher supplies independent scans for append-only text. Interleaved
+// parts can require a new scan of the assembled projection while the fragment
+// scan continues. Each scan must match across earlier fragment boundaries.
+// Other matchers screen the buffered output once before it is exposed.
 type StreamMatcher interface {
 	NewScan() Scan
 }

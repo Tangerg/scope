@@ -132,10 +132,11 @@ func (m *Middleware) outputFailure(cause, screeningErr error) error {
 	return &invocation.Failure{Kind: kind, Cause: errors.Join(cause, screeningErr)}
 }
 
-// Stream is a [chat.StreamMiddleware]. Incremental matchers screen each fragment
-// before yielding its chunk. Other matchers screen the complete buffered output
-// once. A completed, safe generation survives a later provider error; incomplete
-// or rejected output is discarded. A chunk paired with an error is never exposed.
+// Stream is a [chat.StreamMiddleware]. Incremental matchers screen both the
+// delivered fragments and the assembled text before yielding each chunk.
+// Other matchers screen the complete buffered output once. A safe, completed
+// generation survives a later provider error. A chunk paired with an error is
+// never exposed.
 func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 	return chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {
@@ -147,102 +148,132 @@ func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 			deliver := func(delta *chat.ResponseDelta, err error) bool {
 				return yield(delta, afterInputScreening(external, err))
 			}
-			stream := safeguardStream{ctx: ctx, middleware: m, yield: deliver}
-			if matcher, ok := m.config.Matcher.(StreamMatcher); ok && m.config.Scope.inspects(DirectionOutput) {
-				stream.scan = matcher.NewScan()
-				if lo.IsNil(stream.scan) {
-					deliver(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: matcher returned a nil scan", ErrInvalidMiddlewareConfig)})
+			output := m.config.Scope.inspects(DirectionOutput)
+			var scan *outputScan
+			if matcher, ok := m.config.Matcher.(StreamMatcher); ok && output {
+				fragments, scanErr := startScan(matcher)
+				if scanErr != nil {
+					deliver(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: scanErr})
 					return
 				}
+				scan = &outputScan{matcher: matcher, fragments: fragments, opened: make(map[int]struct{})}
 			}
 			sequence := next.Stream(ctx, request)
-			if sequence == nil {
-				yield(nil, chat.ErrNilStream)
-				return
-			}
-			if !m.config.Scope.inspects(DirectionOutput) {
+			switch {
+			case sequence == nil:
+				deliver(nil, chat.ErrNilStream)
+			case !output:
 				sequence(deliver)
-				return
+			case scan != nil:
+				m.incremental(ctx, sequence, scan, deliver)
+			default:
+				m.buffered(ctx, sequence, deliver)
 			}
-			sequence(stream.consume)
-			stream.finish(nil)
 		}
 	})
 }
 
-type safeguardStream struct {
-	ctx         context.Context
-	middleware  *Middleware
-	yield       func(*chat.ResponseDelta, error) bool
-	accumulator chat.ResponseAccumulator
-	scan        Scan
-	buffer      []*chat.ResponseDelta
-	stopped     bool
-}
-
-func (s *safeguardStream) consume(chunk *chat.ResponseDelta, streamErr error) bool {
-	if s.stopped {
-		return false
-	}
-	if streamErr != nil {
-		if s.scan == nil {
-			s.finish(streamErr)
-			return false
+func (m *Middleware) incremental(ctx context.Context, sequence iter.Seq2[*chat.ResponseDelta, error], scan *outputScan, yield func(*chat.ResponseDelta, error) bool) {
+	var response chat.ResponseAccumulator
+	for delta, err := range sequence {
+		if err != nil {
+			yield(nil, err)
+			return
 		}
-		return s.stop(streamErr)
-	}
-	if err := s.accumulator.Add(chunk); err != nil {
-		return s.stop(fmt.Errorf("safeguard: accumulate stream: %w", err))
-	}
-	if s.scan == nil {
-		s.buffer = append(s.buffer, chunk.Clone())
-		return true
-	}
-	match, matchErr := s.scan.Add(s.ctx, chunk.Text())
-	if screeningErr := s.middleware.decision(s.ctx, DirectionOutput, match, matchErr); screeningErr != nil {
-		return s.stop(s.middleware.outputFailure(nil, screeningErr))
-	}
-	if !s.yield(chunk, nil) {
-		s.stopped = true
-		return false
-	}
-	return true
-}
-
-func (s *safeguardStream) finish(streamErr error) {
-	if s.stopped {
-		return
-	}
-	response, completionErr := s.accumulator.Response()
-	if completionErr != nil {
-		if streamErr == nil {
-			streamErr = fmt.Errorf("safeguard: complete stream: %w", completionErr)
+		if err := response.Add(delta); err != nil {
+			yield(nil, err)
+			return
 		}
-		s.stop(streamErr)
-		return
-	}
-	if s.scan != nil {
-		return
-	}
-	if screeningErr := s.middleware.screenOutput(s.ctx, response); screeningErr != nil {
-		s.stop(s.middleware.outputFailure(streamErr, screeningErr))
-		return
-	}
-	for _, chunk := range s.buffer {
-		if !s.yield(chunk, nil) {
-			s.stopped = true
+		match, err := scan.screen(ctx, delta, &response)
+		if failure := m.decision(ctx, DirectionOutput, match, err); failure != nil {
+			yield(nil, m.outputFailure(nil, failure))
+			return
+		}
+		if !yield(delta, nil) {
 			return
 		}
 	}
-	if streamErr != nil {
-		s.stop(streamErr)
-		return
+	if _, err := response.Response(); err != nil {
+		yield(nil, err)
 	}
-	s.stopped = true
 }
 
-func (s *safeguardStream) stop(err error) bool {
-	s.stopped = true
-	s.yield(nil, err)
-	return false
+func (m *Middleware) buffered(ctx context.Context, sequence iter.Seq2[*chat.ResponseDelta, error], yield func(*chat.ResponseDelta, error) bool) {
+	var buffer []*chat.ResponseDelta
+	// Collect owns completion and failure evidence, including provider errors
+	// after a finish reason. Only deltas it accepted belong to the replay.
+	response, err := chat.Collect(func(admit func(*chat.ResponseDelta, error) bool) {
+		for delta, streamErr := range sequence {
+			if !admit(delta, streamErr) {
+				return
+			}
+			buffer = append(buffer, delta.Clone())
+		}
+	})
+	if response != nil {
+		if failure := m.screenOutput(ctx, response); failure != nil {
+			yield(nil, m.outputFailure(err, failure))
+			return
+		}
+		for _, delta := range buffer {
+			if !yield(delta, nil) {
+				return
+			}
+		}
+	}
+	if err != nil {
+		yield(nil, err)
+	}
+}
+
+// The fragment scan also covers the message until text is inserted before an
+// earlier fragment. Only the accumulator knows how to render that new prefix.
+type outputScan struct {
+	matcher   StreamMatcher
+	fragments Scan
+	message   Scan
+	opened    map[int]struct{}
+	last      int
+}
+
+func startScan(matcher StreamMatcher) (Scan, error) {
+	scan := matcher.NewScan()
+	if lo.IsNil(scan) {
+		return nil, fmt.Errorf("%w: matcher returned a nil scan", ErrInvalidMiddlewareConfig)
+	}
+	return scan, nil
+}
+
+func (o *outputScan) screen(ctx context.Context, delta *chat.ResponseDelta, response *chat.ResponseAccumulator) (Match, error) {
+	text := delta.Text()
+	result, err := o.fragments.Add(ctx, text)
+	if err != nil || result.Found {
+		return result, err
+	}
+
+	inserted := false
+	for i := range delta.Parts {
+		part := &delta.Parts[i]
+		// Citations can open a text part before its first visible bytes.
+		if part.Kind != chat.PartDeltaText && part.Kind != chat.PartDeltaCitation {
+			continue
+		}
+		if _, ok := o.opened[part.Index]; !ok {
+			o.opened[part.Index] = struct{}{}
+			o.last = part.Index
+		} else if part.Kind == chat.PartDeltaText && part.Index != o.last {
+			inserted = true
+		}
+	}
+	if inserted {
+		o.message, err = startScan(o.matcher)
+		if err != nil {
+			return Match{}, err
+		}
+		return o.message.Add(ctx, response.Text())
+	}
+	if o.message != nil && text != "" {
+		return o.message.Add(ctx, text)
+	}
+	return result, nil
 }

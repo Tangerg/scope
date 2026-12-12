@@ -125,3 +125,23 @@ func TestBufferedCompletionPreservesRejectionAndConsumerStop(t *testing.T) {
 		}
 	}
 }
+
+func TestBufferedPartialOutputRetainsExecutionEvidence(t *testing.T) {
+	failure := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	source := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+		return func(yield func(*chat.ResponseDelta, error) bool) {
+			if yield(chunk("partial"), nil) {
+				yield(nil, failure)
+			}
+		}
+	})
+	matcher := safeguard.MatcherFunc(func(context.Context, string) (safeguard.Match, error) {
+		t.Fatal("screened incomplete generation")
+		return safeguard.Match{}, nil
+	})
+	guard := mustMiddleware(t, matcher, safeguard.MiddlewareConfig{Scope: safeguard.ScopeOutput})
+	response, err := chat.Collect(guard.Stream(source).Stream(t.Context(), nil))
+	if response != nil || !errors.Is(err, failure) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+		t.Fatalf("response = %v, error = %v, kind = %v", response, err, invocation.ClassifyFailure(err))
+	}
+}
