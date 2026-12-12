@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 type Config struct {
@@ -21,18 +24,19 @@ type Config struct {
 
 type Tool struct {
 	next   tool.Tool
-	bound  tool.Binding
+	bound  toolinput.Binding
 	prompt string
 	answer jsonschema.Schema
 }
 
 func New(config Config) (*Tool, error) {
-	bound, err := tool.Bind(config.Tool)
+	const maxPromptBytes = 1024
+	if len(config.Prompt) > maxPromptBytes || !utf8.ValidString(config.Prompt) || strings.TrimSpace(config.Prompt) == "" {
+		return nil, fmt.Errorf("approval: a non-blank UTF-8 prompt of at most %d bytes is required", maxPromptBytes)
+	}
+	bound, err := toolinput.Bind(config.Tool)
 	if err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(config.Prompt) == "" || len(config.Prompt) > 1024 {
-		return nil, errors.New("approval: a bounded prompt is required")
 	}
 	answer, err := jsonschema.For[bool]()
 	if err != nil {
@@ -42,6 +46,8 @@ func New(config Config) (*Tool, error) {
 }
 
 func (t *Tool) Definition() tool.Definition { return t.bound.Contract().Definition() }
+
+func (t *Tool) InputValidator() func([]byte) error { return t.bound.InputValidator() }
 
 func (t *Tool) Unwrap() tool.Tool { return t.next }
 

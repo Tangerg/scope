@@ -86,6 +86,9 @@ func TestSmallResultPreservesItsOutputWithoutArchiving(t *testing.T) {
 	if _, configErr := outputlimit.New(outputlimit.Config{MaxBytes: 256}); configErr == nil {
 		t.Fatal("missing tool was accepted")
 	}
+	if _, configErr := outputlimit.New(outputlimit.Config{Tool: inner, MaxBytes: 256, Store: (*archive)(nil)}); configErr == nil {
+		t.Fatal("typed nil archive was accepted")
+	}
 	saved := &archive{err: errors.New("archive should not be called")}
 	bounded, err := outputlimit.New(outputlimit.Config{Tool: inner, MaxBytes: 256, Store: saved})
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 // Store archives an immutable original output. It returns a reference the
@@ -31,16 +32,20 @@ type Config struct {
 }
 
 type Tool struct {
-	bound tool.Binding
+	bound toolinput.Binding
 	max   int
 	store Store
 }
 
 func New(config Config) (*Tool, error) {
-	if config.MaxBytes < 256 || config.Store != nil && lo.IsNil(config.Store) {
-		return nil, errors.New("outputlimit: requires at least 256 bytes and a valid optional archive store")
+	const minOutputBytes = 256
+	if config.MaxBytes < minOutputBytes {
+		return nil, fmt.Errorf("outputlimit: requires at least %d bytes", minOutputBytes)
 	}
-	bound, err := tool.Bind(config.Tool)
+	if config.Store != nil && lo.IsNil(config.Store) {
+		return nil, errors.New("outputlimit: nil archive store")
+	}
+	bound, err := toolinput.Bind(config.Tool)
 	if err != nil {
 		return nil, err
 	}
@@ -58,13 +63,7 @@ func (t *Tool) Definition() tool.Definition {
 	return definition
 }
 
-func (t *Tool) InputValidator() func([]byte) error {
-	contract := t.bound.Contract()
-	return func(input []byte) error {
-		_, err := contract.Prepare(tool.Request{Name: contract.Name(), Arguments: string(input)}, tool.Admission{})
-		return err
-	}
-}
+func (t *Tool) InputValidator() func([]byte) error { return t.bound.InputValidator() }
 
 func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 	admission := tool.Admission{IdempotencyKey: invocation.IdempotencyKey()}

@@ -10,13 +10,11 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
-
-const purposeLimit = 240
 
 type Annotation struct {
 	Tool    string
@@ -32,7 +30,7 @@ type Config struct {
 }
 
 type Tool struct {
-	bound      tool.Binding
+	bound      toolinput.Binding
 	definition tool.Definition
 	observe    func(context.Context, Annotation)
 }
@@ -56,7 +54,7 @@ func New(config Config) (*Tool, error) {
 	if config.Observe == nil {
 		return nil, errors.New("annotation: an observer is required")
 	}
-	bound, err := tool.Bind(config.Tool)
+	bound, err := toolinput.Bind(config.Tool)
 	if err != nil {
 		return nil, err
 	}
@@ -84,14 +82,16 @@ func New(config Config) (*Tool, error) {
 func (t *Tool) Definition() tool.Definition { return t.definition }
 
 func (t *Tool) InputValidator() func([]byte) error {
-	business := t.bound.Contract()
+	validate := t.bound.InputValidator()
 	return func(input []byte) error {
 		described, err := decodeProposal(input)
 		if err != nil {
 			return err
 		}
-		_, err = business.Prepare(tool.Request{Name: business.Name(), Arguments: string(described.Arguments)}, tool.Admission{})
-		return err
+		if validate != nil {
+			return validate(described.Arguments)
+		}
+		return nil
 	}
 }
 
@@ -118,12 +118,8 @@ func decodeProposal(input []byte) (proposal, error) {
 		return proposal{}, err
 	}
 	p.Purpose = strings.TrimSpace(p.Purpose)
-	if p.Purpose == "" || utf8.RuneCountInString(p.Purpose) > purposeLimit {
-		rejection, err := tool.NewInputRejection(tool.InputRejectionConfig{Message: "purpose must be nonempty and at most 240 characters"})
-		if err != nil {
-			return proposal{}, err
-		}
-		return proposal{}, rejection
+	if p.Purpose == "" {
+		return proposal{}, toolinput.Rejection(errors.New("purpose must contain non-whitespace text"))
 	}
 	return p, nil
 }
