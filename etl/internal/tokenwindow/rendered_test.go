@@ -74,9 +74,7 @@ func TestSplittersMeasureFinalTextAfterTrimmingAndRendering(t *testing.T) {
 				prefix = "# H\n\n"
 				input = prefix + source
 			}
-			var splitter interface {
-				SplitText(context.Context, string) ([]string, error)
-			}
+			var splitter etl.TextSplitter
 			var err error
 			if name == "plain" {
 				splitter, err = etl.NewTokenSplitter(etl.TokenSplitterConfig{Tokenizer: codec, MaxTokensPerChunk: limit})

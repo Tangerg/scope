@@ -108,6 +108,7 @@ func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, e
 	}
 
 	var chunks []string
+	var window tokenwindow.Window
 	for text != "" {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -115,7 +116,14 @@ func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, e
 		if len(chunks) == t.maxChunks {
 			return nil, fmt.Errorf("%w: maximum is %d", ErrChunkLimitExceeded, t.maxChunks)
 		}
-		selected, err := t.nextChunk(ctx, text)
+		candidate, err := window.Prefix(ctx, t.tokenizer, text, t.maxTokensPerChunk, t.maxSearchWork, strings.TrimSpace)
+		if err != nil {
+			return nil, fmt.Errorf("etl: select token window: %w", err)
+		}
+		if candidate == "" {
+			return nil, fmt.Errorf("%w: maximum is %d", ErrChunkBudgetTooSmall, t.maxTokensPerChunk)
+		}
+		selected, err := t.preferSentenceBoundary(ctx, candidate)
 		if err != nil {
 			return nil, err
 		}
@@ -125,14 +133,7 @@ func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, e
 	return chunks, nil
 }
 
-func (t *TokenSplitter) nextChunk(ctx context.Context, source string) (string, error) {
-	window, err := tokenwindow.Prefix(ctx, t.tokenizer, source, t.maxTokensPerChunk, t.maxSearchWork, strings.TrimSpace)
-	if err != nil {
-		return "", fmt.Errorf("etl: select token window: %w", err)
-	}
-	if window == "" {
-		return "", fmt.Errorf("%w: maximum is %d", ErrChunkBudgetTooSmall, t.maxTokensPerChunk)
-	}
+func (t *TokenSplitter) preferSentenceBoundary(ctx context.Context, window string) (string, error) {
 	boundary := t.lastSentenceBoundary(window)
 	if boundary <= 0 || boundary >= len(window) {
 		return window, nil
@@ -141,6 +142,9 @@ func (t *TokenSplitter) nextChunk(ctx context.Context, source string) (string, e
 	tokens, err := t.tokenizer.Encode(ctx, strings.TrimSpace(prefix))
 	if err != nil {
 		return "", fmt.Errorf("etl: measure sentence boundary: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	if len(tokens) < t.minTokensPerChunk || len(tokens) > t.maxTokensPerChunk {
 		return window, nil

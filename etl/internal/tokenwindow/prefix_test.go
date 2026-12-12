@@ -75,11 +75,11 @@ func (m *measuredTokenizer) Encode(ctx context.Context, text string) ([]int, err
 func TestPrefixKeepsSuccessfulProbeWorkBounded(t *testing.T) {
 	codec := &measuredTokenizer{}
 	source := strings.Repeat("a", 1<<20)
-	prefix, err := tokenwindow.Prefix(t.Context(), codec, source, 32, etl.DefaultMaxSearchWork, strings.TrimSpace)
+	prefix, err := new(tokenwindow.Window).Prefix(t.Context(), codec, source, 32, etl.DefaultMaxSearchWork, strings.TrimSpace)
 	if err != nil || len(prefix) != 32 {
 		t.Fatalf("Prefix() length = %d, error = %v", len(prefix), err)
 	}
-	if codec.encodedBytes > 8192 {
+	if codec.encodedBytes > 256 {
 		t.Fatalf("one small chunk encoded %d bytes of a long document", codec.encodedBytes)
 	}
 }
@@ -87,7 +87,7 @@ func TestPrefixKeepsSuccessfulProbeWorkBounded(t *testing.T) {
 func TestPrefixCancelsSourceBoundarySearch(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	_, err := tokenwindow.Prefix(ctx, boundaryTokenizer{}, "éx", 1, etl.DefaultMaxSearchWork, func(string) string {
+	_, err := new(tokenwindow.Window).Prefix(ctx, boundaryTokenizer{}, "éx", 1, etl.DefaultMaxSearchWork, func(string) string {
 		cancel()
 		return "over budget"
 	})
@@ -115,7 +115,7 @@ func TestPrefixSearchesSourceBoundaries(t *testing.T) {
 		{name: "all rendering empty", source: "abc", render: func(string) string { return "" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := tokenwindow.Prefix(t.Context(), boundaryTokenizer{}, test.source, test.limit, etl.DefaultMaxSearchWork, test.render)
+			got, err := new(tokenwindow.Window).Prefix(t.Context(), boundaryTokenizer{}, test.source, test.limit, etl.DefaultMaxSearchWork, test.render)
 			if err != nil || got != test.want {
 				t.Fatalf("Prefix() = %q, %v; want %q", got, err, test.want)
 			}
@@ -140,9 +140,10 @@ func TestTokenWindowsGrowWithoutSplittingSourceCharacters(t *testing.T) {
 	codec := utf8Tokenizer{}
 	for _, limit := range []int{256, 8192} {
 		remaining := source
+		var window tokenwindow.Window
 		var chunks []string
 		for remaining != "" {
-			prefix, err := tokenwindow.Prefix(t.Context(), codec, remaining, limit, etl.DefaultMaxSearchWork, strings.TrimSpace)
+			prefix, err := window.Prefix(t.Context(), codec, remaining, limit, etl.DefaultMaxSearchWork, strings.TrimSpace)
 			if err != nil || prefix == "" || !strings.HasPrefix(remaining, prefix) {
 				t.Fatalf("lossless prefix = %q, err=%v", prefix, err)
 			}
@@ -195,9 +196,7 @@ func TestSplittersPreserveCharactersAcrossVocabularyTokens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, splitter := range []interface {
-				SplitText(context.Context, string) ([]string, error)
-			}{plain, structured} {
+			for _, splitter := range []etl.TextSplitter{plain, structured} {
 				chunks, splitErr := splitter.SplitText(t.Context(), "A世B")
 				if limit < 3 {
 					wantErr := etl.ErrChunkBudgetTooSmall
@@ -228,7 +227,7 @@ func TestPrefixSearchBudgetBoundsInfeasibleSearch(t *testing.T) {
 	} {
 		codec := &measuredTokenizer{}
 		const maxWork = 4096
-		prefix, err := tokenwindow.Prefix(t.Context(), codec, strings.Repeat("x", 512), 1, maxWork, render)
+		prefix, err := new(tokenwindow.Window).Prefix(t.Context(), codec, strings.Repeat("x", 512), 1, maxWork, render)
 		if !errors.Is(err, tokenwindow.ErrSearchBudgetExceeded) || prefix != "" {
 			t.Fatalf("Prefix = %q, %v", prefix, err)
 		}
@@ -247,9 +246,7 @@ func TestSplittersDistinguishSearchExhaustionFromImpossibleChunk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, splitter := range []interface {
-		SplitText(context.Context, string) ([]string, error)
-	}{plain, structured} {
+	for _, splitter := range []etl.TextSplitter{plain, structured} {
 		chunks, splitErr := splitter.SplitText(t.Context(), strings.Repeat("世", 128))
 		if chunks != nil || !errors.Is(splitErr, etl.ErrSearchBudgetExceeded) {
 			t.Fatalf("%T: chunks=%v error=%v", splitter, chunks, splitErr)
@@ -263,5 +260,57 @@ func TestSplittersDistinguishSearchExhaustionFromImpossibleChunk(t *testing.T) {
 	}
 	if _, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{Tokenizer: byteTokenizer{}, MaxSearchWork: -1}); err == nil {
 		t.Fatal("negative search budget accepted")
+	}
+}
+
+func TestExactWindowFitsTheCostOfOneEncodeAndRender(t *testing.T) {
+	const limit = 32
+	source := strings.Repeat("x", limit*32)
+	plain, err := etl.NewTokenSplitter(etl.TokenSplitterConfig{
+		Tokenizer: byteTokenizer{}, MaxTokensPerChunk: limit, MaxSearchWork: 2 * limit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	structured, err := markdown.NewTextSplitter(markdown.TextSplitterConfig{
+		Tokenizer: byteTokenizer{}, MaxTokensPerChunk: limit, MaxSearchWork: 2 * limit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, splitter := range []etl.TextSplitter{plain, structured} {
+		chunks, err := splitter.SplitText(t.Context(), source)
+		if err != nil || len(chunks) != len(source)/limit || strings.Join(chunks, "") != source {
+			t.Fatalf("%T: got %d chunks, err=%v", splitter, len(chunks), err)
+		}
+	}
+}
+
+func TestPrefixChecksEveryBoundaryAtMostOnce(t *testing.T) {
+	// The decoder suggests "ab", but rendering vetoes every possible prefix.
+	seen := make(map[string]int)
+	_, err := new(tokenwindow.Window).Prefix(t.Context(), byteTokenizer{}, "abcd", 2, etl.DefaultMaxSearchWork, func(s string) string {
+		seen[s]++
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"a", "ab", "abc", "abcd"} {
+		if seen[prefix] != 1 {
+			t.Fatalf("rendered %q %d times", prefix, seen[prefix])
+		}
+	}
+}
+
+func TestUnchangedRenderingStillObservesCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	prefix, err := new(tokenwindow.Window).Prefix(ctx, byteTokenizer{}, "abc", 3, 6, func(text string) string {
+		cancel()
+		return text
+	})
+	if prefix != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled render returned %q, %v", prefix, err)
 	}
 }
