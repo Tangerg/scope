@@ -184,3 +184,34 @@ func TestFilterRoundTripPreservesEvaluationErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDeduplicationPreservesBoundedDepth(t *testing.T) {
+	var group func(int, int) string
+	group = func(first, count int) string {
+		if count == 1 {
+			return "n == " + strconv.Itoa(first)
+		}
+		half := count / 2
+		return "(" + group(first, half) + " or " + group(first+half, count-half) + ")"
+	}
+	predicate, err := filter.Parse(group(0, 1025) + " or n == 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := predicate.Validate(); err != nil {
+		t.Fatalf("normalization produced an invalid predicate: %v", err)
+	}
+	if again, err := filter.Parse(predicate.String()); err != nil || !again.Equal(predicate) {
+		t.Fatalf("normalized filter did not round trip: %v", err)
+	}
+}
+
+func TestParseDeduplicatesExposedTermsInSourceOrder(t *testing.T) {
+	predicate, err := filter.Parse(`a == 1 and b == 2 and c == 3 and ((a == 1 and d == 4) or (a == 1 and d == 4)) and c == 3`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := predicate.String(); got != "a == 1 and b == 2 and c == 3 and d == 4" {
+		t.Fatalf("normalized predicate = %q", got)
+	}
+}

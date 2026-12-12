@@ -49,6 +49,42 @@ func equalExpr(left, right Expr) bool {
 	return left.Equal(right)
 }
 
+// The same expression may occur on several paths in either graph. Equality
+// compares the pair once, independent of whether both graphs share its nodes.
+type expressionPair struct{ left, right Expr }
+
+func equalPredicates(left, right Expr, seen map[expressionPair]bool) bool {
+	switch node := left.(type) {
+	case *BinaryExpr:
+		other, ok := right.(*BinaryExpr)
+		if !ok || node == nil || other == nil || node.operator != other.operator {
+			return false
+		}
+		if !node.operator.IsLogicalOperator() {
+			return equalExpr(node.left, other.left) && equalExpr(node.right, other.right)
+		}
+		pair := expressionPair{node, other}
+		if seen[pair] {
+			return true
+		}
+		seen[pair] = true
+		return equalPredicates(node.left, other.left, seen) && equalPredicates(node.right, other.right, seen)
+	case *UnaryExpr:
+		other, ok := right.(*UnaryExpr)
+		if !ok || node == nil || other == nil || node.operator != other.operator {
+			return false
+		}
+		pair := expressionPair{node, other}
+		if seen[pair] {
+			return true
+		}
+		seen[pair] = true
+		return equalPredicates(node.right, other.right, seen)
+	default:
+		return equalExpr(left, right)
+	}
+}
+
 // maxPredicateDepth bounds how deeply predicates nest, counting both
 // parentheses and the left-deep chains that AND and OR build. Formatting,
 // comparison, optimization, matching and backend compilers recurse over the
@@ -57,56 +93,61 @@ func equalExpr(left, right Expr) bool {
 const maxPredicateDepth = 1024
 
 func validatePredicate(root Predicate) error {
-	type frame struct {
-		node   Predicate
-		depth  int
-		finish bool
+	_, err := make(predicateHeights).measure(root, maxPredicateDepth)
+	return err
+}
+
+// A shared branch has one height but may be reached with different remaining
+// depths. Zero marks a node on the current path, so only a back edge is cyclic.
+type predicateHeights map[Predicate]int
+
+func (p predicateHeights) measure(predicate Predicate, remaining int) (int, error) {
+	switch predicate.(type) {
+	case *BinaryExpr, *UnaryExpr:
+	default:
+		return 0, fmt.Errorf("filter: unsupported predicate %T", predicate)
 	}
-	// Reusing a predicate in two branches is valid. Only an edge back into
-	// the current path is a cycle.
-	finished := make(map[Predicate]bool)
-	stack := []frame{{node: root, depth: 1}}
-	for len(stack) > 0 {
-		last := len(stack) - 1
-		current := stack[last]
-		stack = stack[:last]
-		switch current.node.(type) {
-		case *BinaryExpr, *UnaryExpr:
-		default:
-			return fmt.Errorf("filter: unsupported predicate %T", current.node)
-		}
-		if current.depth > maxPredicateDepth {
-			return fmt.Errorf("filter: predicate nests deeper than %d levels", maxPredicateDepth)
-		}
-		if current.finish {
-			finished[current.node] = true
-			continue
-		}
-		if done, seen := finished[current.node]; seen {
-			if !done {
-				return errors.New("filter: cyclic predicate")
-			}
-			continue
-		}
-		finished[current.node] = false
-		stack = append(stack, frame{node: current.node, finish: true})
-		switch node := current.node.(type) {
-		case *BinaryExpr:
-			if err := node.validateNode(); err != nil {
-				return err
-			}
-			if node.operator.IsLogicalOperator() {
-				child := current.depth + 1
-				stack = append(stack, frame{node: node.right.(Predicate), depth: child}, frame{node: node.left.(Predicate), depth: child})
-			}
-		case *UnaryExpr:
-			if err := node.validateNode(); err != nil {
-				return err
-			}
-			stack = append(stack, frame{node: node.right, depth: current.depth + 1})
-		}
+	height, seen := p[predicate]
+	if remaining == 0 || height > remaining {
+		return 0, fmt.Errorf("filter: predicate nests deeper than %d levels", maxPredicateDepth)
 	}
-	return nil
+	if seen {
+		if height == 0 {
+			return 0, errors.New("filter: cyclic predicate")
+		}
+		return height, nil
+	}
+
+	p[predicate] = 0
+	height = 1
+	switch node := predicate.(type) {
+	case *BinaryExpr:
+		if err := node.validateNode(); err != nil {
+			return 0, err
+		}
+		if node.operator.IsLogicalOperator() {
+			left, err := p.measure(node.left.(Predicate), remaining-1)
+			if err != nil {
+				return 0, err
+			}
+			right, err := p.measure(node.right.(Predicate), remaining-1)
+			if err != nil {
+				return 0, err
+			}
+			height += max(left, right)
+		}
+	case *UnaryExpr:
+		if err := node.validateNode(); err != nil {
+			return 0, err
+		}
+		right, err := p.measure(node.right, remaining-1)
+		if err != nil {
+			return 0, err
+		}
+		height += right
+	}
+	p[predicate] = height
+	return height, nil
 }
 
 func validateSelector(expr Expr) error {

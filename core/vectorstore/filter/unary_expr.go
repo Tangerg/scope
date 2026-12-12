@@ -47,8 +47,7 @@ func (u *UnaryExpr) End() Position {
 }
 
 func (u *UnaryExpr) Equal(other Expr) bool {
-	o, ok := other.(*UnaryExpr)
-	return ok && u != nil && o != nil && u.operator == o.operator && equalExpr(u.right, o.right)
+	return equalPredicates(u, other, make(map[expressionPair]bool))
 }
 
 func (u *UnaryExpr) Validate() error { return validatePredicate(u) }

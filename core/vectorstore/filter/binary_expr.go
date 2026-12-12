@@ -177,8 +177,7 @@ func (b *BinaryExpr) End() Position {
 }
 
 func (b *BinaryExpr) Equal(other Expr) bool {
-	o, ok := other.(*BinaryExpr)
-	return ok && b != nil && o != nil && b.operator == o.operator && equalExpr(b.left, o.left) && equalExpr(b.right, o.right)
+	return equalPredicates(b, other, make(map[expressionPair]bool))
 }
 
 func (b *BinaryExpr) Validate() error { return validatePredicate(b) }

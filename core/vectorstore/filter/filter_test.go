@@ -270,3 +270,20 @@ func TestValidate_RejectsProgrammaticTreesBeyondTheDepthBound(t *testing.T) {
 		t.Fatalf("Validate() error = %v, want depth bound", err)
 	}
 }
+
+func TestValidateCountsSharedSubtreeAtEveryDepth(t *testing.T) {
+	var shared filter.Predicate = filter.EQ("a", 1)
+	for range 511 {
+		shared = filter.Not(shared)
+	}
+	deep := shared
+	for range 511 {
+		deep = filter.Not(deep)
+	}
+	if err := filter.And(shared, deep).Validate(); err != nil {
+		t.Fatalf("predicate at depth limit: %v", err)
+	}
+	if err := filter.And(shared, filter.Not(deep)).Validate(); err == nil {
+		t.Fatal("shared subtree exceeded the depth limit on its second path")
+	}
+}

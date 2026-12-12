@@ -201,4 +201,13 @@ func TestPredicateGraphRejectsCyclesAndRetainsSharedBranches(t *testing.T) {
 	if err := cloned.Validate(); err != nil || cloned.Left() != cloned.Right() || cloned.Left() == shared.(*filter.BinaryExpr).Left() {
 		t.Fatalf("copy lost shared-branch identity or isolation: %v", err)
 	}
+	if !shared.Equal(cloned) || cloned.String() != leaf.String() {
+		t.Fatal("sharing changed the meaning of the repeated comparison")
+	}
+	for _, tenant := range []string{"red", "blue"} {
+		matched, err := filter.Match(cloned, facts(t, map[string]any{"tenant": tenant}))
+		if err != nil || matched != (tenant == "red") {
+			t.Fatalf("shared predicate for %q = %v, %v", tenant, matched, err)
+		}
+	}
 }

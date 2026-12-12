@@ -25,14 +25,27 @@ func Match(expr Predicate, facts metadata.Map) (bool, error) {
 	if err := validatePredicate(expr); err != nil {
 		return false, err
 	}
-	return matchPredicate(expr, values)
+	return make(predicateMatches).match(expr, values)
 }
 
-// validatePredicate admits only NOT, logical pairs, and selector predicates.
-// The walk can therefore return a boolean directly at every predicate node.
-func matchPredicate(predicate Predicate, values map[string]any) (bool, error) {
+// Results belong to one document. A shared predicate can otherwise be
+// evaluated exponentially many times even on a small, validated graph.
+type predicateMatches map[Predicate]bool
+
+func (p predicateMatches) match(predicate Predicate, values map[string]any) (bool, error) {
+	if result, found := p[predicate]; found {
+		return result, nil
+	}
+	result, err := p.evaluate(predicate, values)
+	if err == nil {
+		p[predicate] = result
+	}
+	return result, err
+}
+
+func (p predicateMatches) evaluate(predicate Predicate, values map[string]any) (bool, error) {
 	if negation, ok := predicate.(*UnaryExpr); ok {
-		matched, err := matchPredicate(negation.right, values)
+		matched, err := p.match(negation.right, values)
 		if err != nil {
 			return false, err
 		}
@@ -40,14 +53,14 @@ func matchPredicate(predicate Predicate, values map[string]any) (bool, error) {
 	}
 	binary := predicate.(*BinaryExpr)
 	if binary.operator.IsLogicalOperator() {
-		left, err := matchPredicate(binary.left.(Predicate), values)
+		left, err := p.match(binary.left.(Predicate), values)
 		if err != nil {
 			return false, err
 		}
 		if (binary.operator == OpAnd && !left) || (binary.operator == OpOr && left) {
 			return left, nil
 		}
-		return matchPredicate(binary.right.(Predicate), values)
+		return p.match(binary.right.(Predicate), values)
 	}
 	path, err := binary.Path()
 	if err != nil {

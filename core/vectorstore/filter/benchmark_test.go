@@ -30,7 +30,7 @@ func BenchmarkParse(b *testing.B) {
 }
 
 // longConjunction builds a flat chain of n distinct comparisons joined by AND.
-// Parse normalizes it, so this exercises the optimizer's flatten-and-dedup path
+// Parse normalizes it, so this exercises the optimizer's deduplication path
 // on the left-deep tree the parser produces.
 func longConjunction(n int) string {
 	var source strings.Builder
@@ -83,10 +83,8 @@ func nestedDoubleNegationChain(n int) string {
 	return source.String()
 }
 
-// BenchmarkParseNestedDoubleNegationChain measures the same per-atom cost on the
-// double-negation-nested chain. Its per-atom cost tracking the flat chain's is
-// what confirms the quadratic flatten rather than a cubic one. Each link adds
-// three recursive levels, so the cases stay below the parser's depth bound.
+// Each link adds three recursive levels, so the cases stay below the parser's
+// depth bound while exercising deduplication through nested negations.
 func BenchmarkParseNestedDoubleNegationChain(b *testing.B) {
 	for _, n := range []int{64, 128, 256} {
 		source := nestedDoubleNegationChain(n)
@@ -99,4 +97,27 @@ func BenchmarkParseNestedDoubleNegationChain(b *testing.B) {
 			}
 		})
 	}
+}
+
+func BenchmarkSharedPredicate(b *testing.B) {
+	var predicate filter.Predicate = filter.EQ("tenant", "red")
+	for range 14 {
+		predicate = filter.And(predicate, predicate)
+	}
+	clone := filter.Clone(predicate)
+	values := facts(b, map[string]any{"tenant": "red"})
+	b.Run("Match", func(b *testing.B) {
+		for b.Loop() {
+			if ok, err := filter.Match(predicate, values); !ok || err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Equal", func(b *testing.B) {
+		for b.Loop() {
+			if !predicate.Equal(clone) {
+				b.Fatal("clone differs")
+			}
+		}
+	})
 }
