@@ -35,7 +35,7 @@ func TestComparisonRejectsUnrepresentableMeasurementDeltas(t *testing.T) {
 				t.Fatal(err)
 			}
 			delta := comparison.Metrics[0].MeasurementDelta
-			if !delta.Present || delta.Mean != testCase.want {
+			if delta.Matched == 0 || delta.Mean != testCase.want {
 				t.Errorf("measurement delta = %#v, want %g", delta, testCase.want)
 			}
 			if _, err := jsonv2.Marshal(comparison); err != nil {

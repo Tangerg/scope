@@ -138,7 +138,8 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 			t.Fatal(compareErr)
 		}
 		for _, metric := range comparison.Metrics {
-			if metric.ScoreDelta.Mean != 0 || metric.MeasurementDelta.Mean != 0 || metric.EvaluatedDelta != 0 {
+			if metric.Baseline == nil || metric.Candidate == nil || metric.Baseline.Evaluated != metric.Candidate.Evaluated ||
+				metric.ScoreDelta.Mean != 0 || metric.MeasurementDelta.Mean != 0 {
 				t.Fatalf("retained evidence changed its grade: %+v", metric)
 			}
 		}
@@ -149,7 +150,12 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, metric := range comparison.Metrics {
-		if metric.AssessmentID == "quality" && (metric.ScoreDelta != (eval.DistributionDelta{Present: true, Matched: len(tasks)}) || metric.DecisionDelta != (eval.DecisionDelta{Matched: len(tasks)})) {
+		if metric.AssessmentID != "quality" {
+			continue
+		}
+		score := metric.ScoreDelta
+		if score.Matched != len(tasks) || score.Mean != 0 || score.BaselineOnly != 0 || score.CandidateOnly != 0 ||
+			metric.DecisionDelta != (eval.DecisionDelta{Matched: len(tasks)}) {
 			t.Fatalf("quality exceeded the zero-degradation boundary: %+v", metric)
 		}
 	}

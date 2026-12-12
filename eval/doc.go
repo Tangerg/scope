@@ -53,10 +53,11 @@
 // and aggregates only completed, explicitly declared assessments.
 //
 // ExperimentReport.Compare requires the same FixtureID and set of Case IDs.
-// Numeric differences pair case, AssessmentID, and full Metric identity rather
-// than subtracting means over different successful subsets. Matched and missing
-// observation counts remain explicit. Decision differences additionally require
-// identical policy identity; no significance or repeat-at-k estimate is implied.
+// Numeric differences pair cases by ID, AssessmentID, and full Metric identity.
+// Only the final paired mean is rounded. A [DistributionDelta] with zero matches
+// has no mean. [Comparison] derives coverage changes from both summaries.
+// Decision differences additionally require identical policy identity.
+// No significance or repeat-at-k estimate is implied.
 // JSON decoding rejects unknown Report, Decision, and Metric members, including
 // nested details, while metadata and identity parameters retain open JSON values.
 // Owned identities, feedback, policies, and execution reasons must be valid

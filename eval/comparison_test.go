@@ -60,12 +60,12 @@ func TestComparisonRetainsExecutionFailuresAndMissingMetrics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if comparison.ErrorDelta != test.errors || comparison.EvaluatedDelta != -test.errors || len(comparison.Metrics) != 1 {
+			if comparison.ErrorDelta() != test.errors || comparison.EvaluatedDelta() != -test.errors || len(comparison.Metrics) != 1 {
 				t.Fatalf("comparison = %#v", comparison)
 			}
 			metric := comparison.Metrics[0]
 			if (metric.Baseline != nil) != test.baselinePresent || (metric.Candidate != nil) == test.baselinePresent ||
-				metric.ScoreDelta.Present || metric.MeasurementDelta.Present || metric.EvaluatedDelta != -test.errors {
+				metric.ScoreDelta.Matched != 0 || metric.MeasurementDelta.Matched != 0 || metric.EvaluatedDelta() != -test.errors {
 				t.Fatalf("missing metric comparison = %#v", metric)
 			}
 			missingScore := eval.DistributionDelta{CandidateOnly: 1}
@@ -113,7 +113,7 @@ func TestComparisonRetainsUnjudgedMetricsWithoutNumericObservations(t *testing.T
 	compared := comparison.Metrics[0]
 	if compared.Baseline == nil || compared.Candidate == nil ||
 		compared.Baseline.Unjudged != 1 || compared.Candidate.Unjudged != 1 ||
-		compared.ScoreDelta.Present || compared.MeasurementDelta.Present {
+		compared.ScoreDelta.Matched != 0 || compared.MeasurementDelta.Matched != 0 {
 		t.Fatalf("unjudged metric = %#v", compared)
 	}
 }
@@ -134,7 +134,7 @@ func TestMetricIdentityIgnoresJSONPresentationWithoutRoundingNumbers(t *testing.
 				t.Fatal(err)
 			}
 			if test.shared {
-				if len(comparison.Metrics) != 1 || !comparison.Metrics[0].ScoreDelta.Present || comparison.Metrics[0].ScoreDelta.Mean != 0 {
+				if len(comparison.Metrics) != 1 || comparison.Metrics[0].ScoreDelta.Matched == 0 || comparison.Metrics[0].ScoreDelta.Mean != 0 {
 					t.Fatalf("equivalent metric identity split: %#v", comparison.Metrics)
 				}
 			} else if len(comparison.Metrics) != 2 || comparison.Metrics[0].Candidate != nil || comparison.Metrics[1].Baseline != nil {
@@ -227,13 +227,13 @@ func TestComparisonPairsCasesWhenSuccessfulCoverageChanges(t *testing.T) {
 		{
 			name: "coverage loss", candidateFailure: "A", baselineMean: 0.5, candidateMean: 1,
 			baselineCount: 2, candidateCount: 1, errorDelta: 1,
-			delta:     eval.DistributionDelta{Present: true, Matched: 1, BaselineOnly: 1},
+			delta:     eval.DistributionDelta{Matched: 1, BaselineOnly: 1},
 			decisions: eval.DecisionDelta{Matched: 1, BaselineOnly: 1},
 		},
 		{
 			name: "coverage recovery", baselineFailure: "A", baselineMean: 1, candidateMean: 0.5,
 			baselineCount: 1, candidateCount: 2, errorDelta: -1,
-			delta:     eval.DistributionDelta{Present: true, Matched: 1, CandidateOnly: 1},
+			delta:     eval.DistributionDelta{Matched: 1, CandidateOnly: 1},
 			decisions: eval.DecisionDelta{Matched: 1, CandidateOnly: 1},
 		},
 		{
@@ -250,8 +250,8 @@ func TestComparisonPairsCasesWhenSuccessfulCoverageChanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if comparison.Baseline.Total != 2 || comparison.Candidate.Total != 2 || comparison.ErrorDelta != test.errorDelta ||
-				comparison.EvaluatedDelta != -test.errorDelta || len(comparison.Metrics) != 1 {
+			if comparison.Baseline.Total != 2 || comparison.Candidate.Total != 2 || comparison.ErrorDelta() != test.errorDelta ||
+				comparison.EvaluatedDelta() != -test.errorDelta || len(comparison.Metrics) != 1 {
 				t.Fatalf("execution coverage = %+v", comparison)
 			}
 			compared := comparison.Metrics[0]
@@ -303,7 +303,7 @@ func TestComparisonSeparatesDecisionPolicyFromNumericMeasurement(t *testing.T) {
 		t.Fatalf("changed threshold erased original outcomes: %+v", comparison)
 	}
 	compared := comparison.Metrics[0]
-	if compared.ScoreDelta != (eval.DistributionDelta{Present: true, Matched: 1}) ||
+	if compared.ScoreDelta != (eval.DistributionDelta{Matched: 1}) ||
 		compared.DecisionDelta != (eval.DecisionDelta{Incompatible: 1}) {
 		t.Fatalf("threshold comparison = %+v", compared)
 	}
@@ -418,6 +418,13 @@ func TestSummaryDoesNotAliasTheReport(t *testing.T) {
 	if err != nil || len(comparison.Metrics) != 1 || comparison.Metrics[0].ScoreDelta.Matched != 1 {
 		t.Fatalf("self comparison = %+v, %v", comparison, err)
 	}
+	comparison.Metrics[0].Baseline.Details[0].Metric = metric("changed_baseline")
+	comparison.Metrics[0].Candidate.Details[0].Details[0].Metric = metric("changed_candidate")
+	again, err := report.Compare(report)
+	if err != nil || len(again.Metrics) != 1 || again.Metrics[0].Details[0].Metric.Name() != "middle" ||
+		again.Metrics[0].Details[0].Details[0].Metric.Name() != "inner" {
+		t.Fatalf("comparison changed the report: %+v, %v", again, err)
+	}
 }
 
 func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
@@ -452,7 +459,7 @@ func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
 		cutoff string
 		delta  eval.DistributionDelta
 	}{
-		{"5", eval.DistributionDelta{Present: true, Matched: 1, Mean: 0.5, BaselineOnly: 1}},
+		{"5", eval.DistributionDelta{Matched: 1, Mean: 0.5, BaselineOnly: 1}},
 		{"10", eval.DistributionDelta{BaselineOnly: 1, CandidateOnly: 1}},
 		{"20", eval.DistributionDelta{CandidateOnly: 1}},
 	} {
@@ -460,5 +467,46 @@ func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
 		if string(got.Metric.Parameters()["cutoff"]) != want.cutoff || got.ScoreDelta != want.delta {
 			t.Errorf("metric %d = %+v, want cutoff %s and %+v", index, got, want.cutoff, want.delta)
 		}
+	}
+}
+
+func BenchmarkCompareMetricGroups(b *testing.B) {
+	const size = 512
+	for _, metrics := range []int{1, size} {
+		b.Run(strconv.Itoa(metrics), func(b *testing.B) {
+			cases := make([]eval.CaseResult, size)
+			for i := range cases {
+				metric, err := eval.NewMetric(eval.MetricConfig{Name: eval.MetricName("metric_" + strconv.Itoa(i%metrics))})
+				if err != nil {
+					b.Fatal(err)
+				}
+				value := float64(i)
+				cases[i] = eval.CaseResult{
+					ID: eval.CaseID("case_" + strconv.Itoa(i)),
+					Result: eval.SuiteResult{Results: []eval.AssessmentResult{{
+						ID: "quality", Report: &eval.Report{Metric: metric, Measurement: &value},
+					}}},
+				}
+			}
+			baseline, err := eval.NewExperimentReport("queries", cases)
+			if err != nil {
+				b.Fatal(err)
+			}
+			for i := range cases {
+				value := float64(i + 1)
+				cases[i].Result.Results[0].Report.Measurement = &value
+			}
+			candidate, err := eval.NewExperimentReport("queries", cases)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				comparison, err := baseline.Compare(candidate)
+				if err != nil || len(comparison.Metrics) != metrics || comparison.Metrics[0].MeasurementDelta.Mean != 1 {
+					b.Fatalf("unexpected comparison: %v", err)
+				}
+			}
+		})
 	}
 }

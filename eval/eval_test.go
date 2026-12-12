@@ -677,11 +677,11 @@ func TestCompareReportsExactDeltasWithoutInventingSignificance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if comparison.Metrics[0].DecisionDelta.PassedDelta != 1 || comparison.Metrics[0].DecisionDelta.FailedDelta != -1 || len(comparison.Metrics) != 1 {
+	if len(comparison.Metrics) != 1 || comparison.Metrics[0].DecisionDelta.PassedDelta != 1 || comparison.Metrics[0].DecisionDelta.FailedDelta() != -1 {
 		t.Fatalf("Comparison = %#v", comparison)
 	}
 	delta := comparison.Metrics[0].ScoreDelta
-	if !delta.Present || math.Abs(delta.Mean-0.4) > 1e-12 || comparison.Metrics[0].MeasurementDelta.Present {
+	if delta.Matched == 0 || math.Abs(delta.Mean-0.4) > 1e-12 || comparison.Metrics[0].MeasurementDelta.Matched != 0 {
 		t.Fatalf("Metric delta = %#v", comparison.Metrics[0])
 	}
 

@@ -65,7 +65,7 @@ func TestComparisonSeparatesDifferentRubrics(t *testing.T) {
 		t.Fatalf("different rubrics were paired: %#v", comparison.Metrics)
 	}
 	for _, metric := range comparison.Metrics {
-		if metric.ScoreDelta.Present || metric.MeasurementDelta.Present {
+		if metric.ScoreDelta.Matched != 0 || metric.MeasurementDelta.Matched != 0 {
 			t.Fatalf("different rubrics produced numeric deltas: %#v", metric)
 		}
 	}

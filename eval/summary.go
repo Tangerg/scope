@@ -91,13 +91,19 @@ type ExperimentReport struct {
 	fixtureID string
 	cases     []CaseResult
 	summary   ExperimentSummary
+	groups    []metricGroup
 }
 
 func NewExperimentReport(fixtureID string, results []CaseResult) (ExperimentReport, error) {
 	if err := validateFixtureID(fixtureID); err != nil {
 		return ExperimentReport{}, fmt.Errorf("%w: %w", ErrInvalidExperiment, err)
 	}
-	owned := make([]CaseResult, len(results))
+	report := ExperimentReport{fixtureID: fixtureID, cases: make([]CaseResult, len(results))}
+	builder := summaryBuilder{
+		summary:     ExperimentSummary{Total: len(results)},
+		assessments: make(map[AssessmentID]int),
+		metrics:     make(map[observationKey]*metricSamples),
+	}
 	seen := make(map[CaseID]struct{}, len(results))
 	for index, result := range results {
 		if err := result.Validate(); err != nil {
@@ -107,13 +113,13 @@ func NewExperimentReport(fixtureID string, results []CaseResult) (ExperimentRepo
 			return ExperimentReport{}, fmt.Errorf("%w: duplicate case %q", ErrInvalidExperiment, result.ID)
 		}
 		seen[result.ID] = struct{}{}
-		owned[index] = result.clone()
+		report.cases[index] = result.clone()
+		if err := builder.add(report.cases[index]); err != nil {
+			return ExperimentReport{}, err
+		}
 	}
-	summary, err := summarize(owned)
-	if err != nil {
-		return ExperimentReport{}, err
-	}
-	return ExperimentReport{fixtureID: fixtureID, cases: owned, summary: summary}, nil
+	report.summary, report.groups = builder.build()
+	return report, nil
 }
 
 func (e ExperimentReport) FixtureID() string { return e.fixtureID }
@@ -145,24 +151,11 @@ func (e ExperimentReport) Compare(candidate ExperimentReport) (Comparison, error
 	if err := comparableCases(e.cases, candidate.cases); err != nil {
 		return Comparison{}, err
 	}
-	baselineSummary, candidateSummary := e.Summary(), candidate.Summary()
-	baselineGroups, err := groupObservations(e.cases, baselineSummary.Metrics)
-	if err != nil {
-		return Comparison{}, err
-	}
-	candidateGroups, err := groupObservations(candidate.cases, candidateSummary.Metrics)
-	if err != nil {
-		return Comparison{}, err
-	}
-	metricPairs := pairMetrics(baselineGroups, candidateGroups)
-	comparison := Comparison{
-		Baseline: baselineSummary, Candidate: candidateSummary,
-		EvaluatedDelta: candidateSummary.Evaluated - baselineSummary.Evaluated,
-		ErrorDelta:     candidateSummary.Errors - baselineSummary.Errors,
-		Metrics:        make([]MetricComparison, len(metricPairs)),
-	}
+	comparison := Comparison{Baseline: e.Summary(), Candidate: candidate.Summary()}
+	metricPairs := comparison.pairMetrics(e.groups, candidate.groups)
+	comparison.Metrics = make([]MetricComparison, len(metricPairs))
 	for index, pair := range metricPairs {
-		compared, err := pair.compare(e.cases)
+		compared, err := pair.compare()
 		if err != nil {
 			return Comparison{}, err
 		}
@@ -171,28 +164,22 @@ func (e ExperimentReport) Compare(candidate ExperimentReport) (Comparison, error
 	return comparison, nil
 }
 
-func summarize(results []CaseResult) (ExperimentSummary, error) {
-	builder := summaryBuilder{
-		summary:     ExperimentSummary{Total: len(results)},
-		assessments: make(map[AssessmentID]int),
-		metrics:     make(map[observationKey]*metricSamples),
-	}
-	for _, result := range results {
-		if err := builder.add(result); err != nil {
-			return ExperimentSummary{}, err
-		}
-	}
-	return builder.build(), nil
-}
-
 type summaryBuilder struct {
 	summary     ExperimentSummary
 	assessments map[AssessmentID]int
 	metrics     map[observationKey]*metricSamples
 }
 
+// Each observation refers to the owned snapshot. Its group is
+// fixed at admission, even if the caller later changes the source cases.
+type caseObservation struct {
+	id     CaseID
+	report *Report
+}
+
 type metricSamples struct {
 	index        int
+	cases        []caseObservation
 	scores       []float64
 	measurements []float64
 }
@@ -200,11 +187,12 @@ type metricSamples struct {
 func (s *summaryBuilder) add(result CaseResult) error {
 	s.countCase(result.Result)
 	for _, assessment := range result.Result.Results {
-		s.assessment(assessment.ID).count(assessment.Status())
-		if assessment.Status() != AssessmentCompleted {
+		status := assessment.Status()
+		s.assessment(assessment.ID).count(status)
+		if status != AssessmentCompleted {
 			continue
 		}
-		if err := s.observe(assessment.ID, *assessment.Report); err != nil {
+		if err := s.observe(result.ID, assessment.ID, assessment.Report); err != nil {
 			return fmt.Errorf("eval: summarize case %q assessment %q: %w", result.ID, assessment.ID, err)
 		}
 	}
@@ -235,7 +223,7 @@ func (s *summaryBuilder) assessment(id AssessmentID) *AssessmentSummary {
 	return &s.summary.Assessments[index]
 }
 
-func (s *summaryBuilder) observe(id AssessmentID, report Report) error {
+func (s *summaryBuilder) observe(caseID CaseID, id AssessmentID, report *Report) error {
 	details := detailMetricsOf(report.Details)
 	key, err := newObservationKey(id, report.Metric, details)
 	if err != nil {
@@ -247,8 +235,8 @@ func (s *summaryBuilder) observe(id AssessmentID, report Report) error {
 		s.metrics[key] = samples
 		s.summary.Metrics = append(s.summary.Metrics, MetricSummary{AssessmentID: id, Metric: report.Metric, Details: details})
 	}
+	samples.cases = append(samples.cases, caseObservation{id: caseID, report: report})
 	metric := &s.summary.Metrics[samples.index]
-	metric.Evaluated++
 	tallyVerdict(report.Verdict(), &metric.Passed, &metric.Failed, &metric.Unjudged)
 	if report.Score != nil {
 		samples.scores = append(samples.scores, report.Score.Float64())
@@ -259,13 +247,16 @@ func (s *summaryBuilder) observe(id AssessmentID, report Report) error {
 	return nil
 }
 
-func (s *summaryBuilder) build() ExperimentSummary {
-	for _, samples := range s.metrics {
+func (s *summaryBuilder) build() (ExperimentSummary, []metricGroup) {
+	groups := make([]metricGroup, len(s.metrics))
+	for key, samples := range s.metrics {
 		metric := &s.summary.Metrics[samples.index]
+		metric.Evaluated = len(samples.cases)
 		metric.Scores = distribution(samples.scores)
 		metric.Measurements = distribution(samples.measurements)
+		groups[samples.index] = metricGroup{key: key, cases: samples.cases}
 	}
-	return s.summary
+	return s.summary, groups
 }
 
 func (a *AssessmentSummary) count(status AssessmentStatus) {
@@ -301,15 +292,46 @@ func distribution(values []float64) Distribution {
 		Count: len(values), Minimum: values[0], Maximum: values[len(values)-1],
 		P10: percentile(values, 0.10), P50: percentile(values, 0.50), P90: percentile(values, 0.90),
 	}
-	// Scaling or rounding intermediate sums can erase a representable residual
-	// after cancellation. Only the final mean is rounded back to float64.
-	var sum, sample big.Rat
+	var mean exactMean
 	for _, value := range values {
-		sum.Add(&sum, sample.SetFloat64(value))
+		mean.add(value)
 	}
-	sum.Quo(&sum, big.NewRat(int64(len(values)), 1))
-	result.Mean, _ = sum.Float64()
+	result.Mean = mean.value()
 	return result
+}
+
+// Rounding even a single difference before summing can erase a representable
+// residual after cancellation. Round only the final quotient.
+type exactMean struct {
+	sum, operand big.Rat
+	count        int
+}
+
+func (e *exactMean) add(value float64) {
+	e.sum.Add(&e.sum, e.operand.SetFloat64(value))
+	e.count++
+}
+
+func (e *exactMean) addDifference(left, right float64) {
+	e.sum.Sub(&e.sum, e.operand.SetFloat64(left))
+	e.add(right)
+}
+
+func (e *exactMean) value() float64 {
+	if e.count == 0 {
+		return 0
+	}
+	var mean big.Rat
+	mean.Quo(&e.sum, big.NewRat(int64(e.count), 1))
+	value, _ := mean.Float64()
+	return value
+}
+
+func (e *exactMean) delta(baseline, candidate int) DistributionDelta {
+	return DistributionDelta{
+		Matched: e.count, Mean: e.value(),
+		BaselineOnly: baseline - e.count, CandidateOnly: candidate - e.count,
+	}
 }
 
 func percentile(sorted []float64, quantile float64) float64 {

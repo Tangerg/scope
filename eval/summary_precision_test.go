@@ -37,7 +37,7 @@ func TestSummaryAndComparisonPreserveRepresentableMeans(t *testing.T) {
 				t.Fatal(err)
 			}
 			delta := comparison.Metrics[0].MeasurementDelta
-			if !delta.Present || delta.Matched != len(test.values) || delta.Mean != test.mean {
+			if delta.Matched != len(test.values) || delta.Mean != test.mean {
 				t.Errorf("paired measurements=%+v; want matched=%d mean=%.17g", delta, len(test.values), test.mean)
 			}
 		})
@@ -61,4 +61,23 @@ func reportMeasurements(t *testing.T, measurements ...float64) eval.ExperimentRe
 		t.Fatal(err)
 	}
 	return report
+}
+
+func TestComparisonRetainsResidualAcrossRoundedPairs(t *testing.T) {
+	large := math.Ldexp(1, 54)
+	baseline := reportMeasurements(t, 1, 0)
+	candidate := reportMeasurements(t, large, -large)
+	for _, pair := range []struct {
+		left, right eval.ExperimentReport
+		want        float64
+	}{{baseline, candidate, -0.5}, {candidate, baseline, 0.5}} {
+		comparison, err := pair.left.Compare(pair.right)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delta := comparison.Metrics[0].MeasurementDelta
+		if delta.Matched != 2 || delta.Mean != pair.want {
+			t.Errorf("got %+v, want paired mean %v", delta, pair.want)
+		}
+	}
 }
