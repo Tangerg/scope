@@ -144,7 +144,7 @@ func eagerEntries(tools []tool.Tool) []ToolEntry {
 	return entries
 }
 
-func startInteraction(t *testing.T, runtime *run.Runtime, program run.Program[Input, Output]) *run.Handle[Output] {
+func startInteraction(t testing.TB, runtime *run.Runtime, program run.Program[Input, Output]) *run.Handle[Output] {
 	t.Helper()
 	handle, err := runtime.Start(t.Context(), program, run.StartRequest[Input]{ID: run.StartID{Scope: "test", Key: strings.ReplaceAll(t.Name(), "/", "-")}, Input: testInput()})
 	if err != nil {
@@ -153,7 +153,7 @@ func startInteraction(t *testing.T, runtime *run.Runtime, program run.Program[In
 	return handle
 }
 
-func awaitOutput(t *testing.T, handle *run.Handle[Output]) Output {
+func awaitOutput(t testing.TB, handle *run.Handle[Output]) Output {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), interactionTestTimeout)
 	defer cancel()

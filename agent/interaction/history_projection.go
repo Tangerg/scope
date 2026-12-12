@@ -23,8 +23,6 @@ type HistoryProjection struct {
 	program    run.ProgramRef
 	definition *definition
 	mu         sync.Mutex
-	root       run.ProcessID
-	fold       run.Fold
 	projector  *historyProjector
 }
 
@@ -47,13 +45,17 @@ func (h *HistoryProjection) SettledResults(log run.Log) ([]RoundResults, error) 
 	return project(h, log, func(projection *interactionProjection) ([]RoundResults, error) {
 		var result []RoundResults
 		for _, round := range projection.rounds {
-			sealed, err := round.seal()
+			snapshot, err := round.snapshot()
 			if err != nil {
 				return nil, err
 			}
-			if sealed {
-				result = append(result, round.clone())
+			if snapshot.data == nil {
+				continue
 			}
+			if result == nil {
+				result = make([]RoundResults, 0, len(projection.rounds))
+			}
+			result = append(result, snapshot)
 		}
 		return result, nil
 	})
@@ -136,64 +138,16 @@ func project[T any](h *HistoryProjection, log run.Log, read func(*interactionPro
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.extends(log) {
-		h.fold, h.projector = run.Fold{}, nil
+	// Complete histories start at position one. A shorter read or a different
+	// root needs a new fold and all of its derived state together.
+	if h.projector == nil || h.projector.root != log.Root || h.projector.fold.Head() > run.LSN(len(log.Entries)) {
+		h.projector = newHistoryProjector(log.Root, h.program, h.definition)
 	}
-	if h.projector == nil {
-		h.root, h.projector = log.Root, newHistoryProjector(h.program, h.definition)
-	}
-	if err := h.fold.Advance(log, h.projector.apply); err != nil {
+	if err := h.projector.fold.Advance(log, h.projector.apply); err != nil {
 		h.projector = nil
 		return zero, err
 	}
 	return read(&h.projector.projection)
-}
-
-// extends reports whether log continues the history already projected.
-func (h *HistoryProjection) extends(log run.Log) bool {
-	head := h.fold.Head()
-	return h.projector != nil && log.Root == h.root && log.Head() >= head && len(log.Entries) > 0 && log.Entries[0].LSN <= head
-}
-
-// decodedDispatch is what later records need from one strictly decoded
-// dispatcher Effect.
-type decodedDispatch struct {
-	payload           run.Payload
-	operation         operation
-	modelCallSequence uint64
-	offeredToolNames  toolNames
-	visibleNames      toolNames
-	native            bool
-	toolCall          toolDispatchRequest
-}
-
-func decodeDispatch(payload run.Payload, tools toolManifest) (decodedDispatch, error) {
-	envelope, err := decodeEffect(payload)
-	if err != nil {
-		return decodedDispatch{}, err
-	}
-	dispatch := decodedDispatch{payload: payload, operation: envelope.operation()}
-	switch dispatch.operation {
-	case operationModelCall:
-		dispatch.modelCallSequence = envelope.ModelCall.ModelCallSequence
-		dispatch.visibleNames, err = tools.visibleTools(envelope.ModelCall.Request.Messages)
-		if err != nil {
-			return decodedDispatch{}, err
-		}
-		dispatch.offeredToolNames = make(toolNames, len(envelope.ModelCall.Tools))
-		for _, offered := range envelope.ModelCall.Tools {
-			dispatch.offeredToolNames[offered.Name] = true
-		}
-		if discovery := envelope.ModelCall.Discovery; discovery != nil {
-			dispatch.native = true
-			for _, deferred := range discovery.Deferred {
-				dispatch.offeredToolNames[deferred.Name] = true
-			}
-		}
-	case operationToolCall:
-		dispatch.toolCall = *envelope.ToolCall
-	}
-	return dispatch, nil
 }
 
 type interactionProjection struct {
@@ -208,24 +162,66 @@ type interactionProjection struct {
 // and delegate attributions. Each method owns one record kind, so the rules
 // pairing a settlement with its intent have a single home.
 type historyProjector struct {
+	root       run.ProcessID
+	fold       run.Fold
 	program    run.ProgramRef
 	definition *definition
 	projection interactionProjection
-	// members marks the processes that run this Program; others are skipped.
-	members    map[run.ProcessID]bool
-	dispatches map[run.EffectID]decodedDispatch
-	rounds     map[run.ProcessID]*RoundResults
+	processes  map[run.ProcessID]*projectedProcess
 	delegates  map[run.ProcessID]*projectedCall
 }
 
-func newHistoryProjector(program run.ProgramRef, definition *definition) *historyProjector {
+// A process needs its dispatches until a definite settlement, and the current
+// model offering until the first claim. Only the public facts survive Exit.
+type projectedProcess struct {
+	pending map[run.EffectID]projectedDispatch
+	round   *RoundResults
+	offer   projectedDispatch
+}
+
+type projectedDispatch struct {
+	intent  effectEnvelope
+	visible toolNames
+}
+
+// A refused proposal may legitimately appear in history. Its first external
+// Effect requires every sibling to have been offered and admitted.
+func (p projectedDispatch) admitProposal(d *definition, round *RoundResults) error {
+	model := p.intent.ModelCall
+	if (model.Discovery != nil) != (d.tools.discovery != nil) {
+		return fmt.Errorf("%w: request discovery differs from the bound tool manifest", ErrInvalidResult)
+	}
+	offered := make(toolNames, len(model.Tools))
+	for _, item := range model.Tools {
+		offered[item.Name] = true
+	}
+	if model.Discovery != nil {
+		for _, deferred := range model.Discovery.Deferred {
+			offered[deferred.Name] = true
+		}
+	}
+	for _, call := range round.calls {
+		if !offered[call.Name] {
+			return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
+		}
+	}
+	rejection, err := d.admitOrderedProposal(context.Background(), round.proposal, p.visible)
+	if err != nil {
+		return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
+	}
+	if rejection != "" {
+		return fmt.Errorf("%w: %s", ErrInvalidResult, rejection)
+	}
+	return nil
+}
+
+func newHistoryProjector(root run.ProcessID, program run.ProgramRef, definition *definition) *historyProjector {
 	return &historyProjector{
+		root:       root,
 		program:    program,
 		definition: definition,
 		projection: interactionProjection{calls: make(map[run.EffectID]*projectedCall)},
-		members:    make(map[run.ProcessID]bool),
-		dispatches: make(map[run.EffectID]decodedDispatch),
-		rounds:     make(map[run.ProcessID]*RoundResults),
+		processes:  make(map[run.ProcessID]*projectedProcess),
 		delegates:  make(map[run.ProcessID]*projectedCall),
 	}
 }
@@ -233,56 +229,58 @@ func newHistoryProjector(program run.ProgramRef, definition *definition) *histor
 func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
 	switch record := entry.Record.(type) {
 	case run.Started:
-		h.members[record.Process] = record.Program == h.program
-		return nil
+		if record.Program == h.program {
+			h.processes[record.Process] = &projectedProcess{pending: make(map[run.EffectID]projectedDispatch)}
+		}
 	case run.Stepped:
+		process := h.processes[record.Process]
+		if process == nil {
+			return nil
+		}
 		for _, intent := range record.Intents() {
-			if err := h.intended(intent, consumed); err != nil {
+			if err := h.intended(process, intent, consumed); err != nil {
 				return err
 			}
 		}
-		return nil
 	case run.EffectSettled:
 		return h.settled(record)
 	case run.Exited:
+		delete(h.processes, record.Process)
 		return h.exited(record)
-	default:
-		return nil
-	}
-}
-
-func (h *historyProjector) intended(intent run.EffectIntent, consumed run.Inbox) error {
-	if !h.members[intent.ID.Process] {
-		return nil
-	}
-	if intent.Effect.Target() == run.EffectTargetDispatcher {
-		return h.intendedDispatch(intent, consumed)
-	}
-	return h.intendedDelegate(intent)
-}
-
-func (h *historyProjector) intendedDispatch(intent run.EffectIntent, consumed run.Inbox) error {
-	dispatch, err := decodeDispatch(intent.Effect.Payload(), h.definition.tools)
-	if err != nil {
-		return err
-	}
-	h.dispatches[intent.ID] = dispatch
-	switch dispatch.operation {
-	case operationModelCall:
-		delete(h.rounds, intent.ID.Process)
-	case operationToolCall:
-		return h.intendedToolCall(intent, dispatch.toolCall, consumed)
 	}
 	return nil
 }
 
-func (h *historyProjector) intendedToolCall(intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
+func (h *historyProjector) intended(process *projectedProcess, intent run.EffectIntent, consumed run.Inbox) error {
+	if intent.Effect.Target() == run.EffectTargetFramework {
+		return h.intendedDelegate(process, intent)
+	}
+	envelope, err := decodeEffect(intent.Effect.Payload())
+	if err != nil {
+		return err
+	}
+	dispatch := projectedDispatch{intent: envelope}
+	if model := envelope.ModelCall; model != nil {
+		process.round, process.offer = nil, projectedDispatch{}
+		dispatch.visible, err = h.definition.tools.visibleTools(model.Request.Messages)
+		if err != nil {
+			return err
+		}
+	}
+	process.pending[intent.ID] = dispatch
+	if envelope.ToolCall != nil {
+		return h.intendedToolCall(process, intent, *envelope.ToolCall, consumed)
+	}
+	return nil
+}
+
+func (h *historyProjector) intendedToolCall(process *projectedProcess, intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
 	if _, bound := h.definition.tools.entries[request.Call.Name]; !bound {
 		return fmt.Errorf("%w: dispatcher intent for unbound Tool %q", ErrInvalidResult, request.Call.Name)
 	}
 	if request.Resume != nil {
 		previous, found := h.projection.calls[request.Resume.Reference]
-		if !found || previous.round != h.rounds[intent.ID.Process] || !request.Resume.precedes(intent.ID) {
+		if !found || previous.round != process.round || !request.Resume.precedes(intent.ID) {
 			return ErrInvalidResult
 		}
 		if err := previous.resume(intent.Effect, consumed, h.definition.tools); err != nil {
@@ -291,20 +289,20 @@ func (h *historyProjector) intendedToolCall(intent run.EffectIntent, request too
 		h.projection.calls[intent.ID] = previous
 		return nil
 	}
-	round := h.rounds[intent.ID.Process]
+	round := process.round
 	expected, found := round.nextCall()
 	if !found || expected != request.Call || !intent.Effect.Policy().Equal(h.definition.tools.effectPolicy(expected.Name)) {
 		return ErrInvalidResult
 	}
-	return h.claim(round, intent.ID)
+	return h.claim(process, intent.ID)
 }
 
-func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
+func (h *historyProjector) intendedDelegate(process *projectedProcess, intent run.EffectIntent) error {
 	spec, ok := intent.Effect.ChildStart()
 	if !ok {
 		return run.ErrInvalidChildStart
 	}
-	round := h.rounds[intent.ID.Process]
+	round := process.round
 	call, found := round.nextCall()
 	if !found {
 		return ErrInvalidResult
@@ -316,30 +314,16 @@ func (h *historyProjector) intendedDelegate(intent run.EffectIntent) error {
 	if err := delegate.validateChild(spec, round.sequence, call); err != nil {
 		return fmt.Errorf("%w: delegate intent: %w", ErrInvalidResult, err)
 	}
-	return h.claim(round, intent.ID)
+	return h.claim(process, intent.ID)
 }
 
-func (h *historyProjector) claim(round *RoundResults, effect run.EffectID) error {
-	// A refused proposal may legitimately appear in history. Its first external
-	// Effect is what requires admission of every sibling against the actual request.
+func (h *historyProjector) claim(process *projectedProcess, effect run.EffectID) error {
+	round := process.round
 	if len(round.claims) == 0 {
-		dispatch := h.dispatches[round.model]
-		offered := dispatch.offeredToolNames
-		for _, call := range round.calls {
-			if !offered[call.Name] {
-				return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
-			}
+		if err := process.offer.admitProposal(h.definition, round); err != nil {
+			return err
 		}
-		if dispatch.native != (h.definition.tools.discovery != nil) {
-			return fmt.Errorf("%w: request discovery differs from the bound tool manifest", ErrInvalidResult)
-		}
-		rejection, err := h.definition.admitOrderedProposal(context.Background(), round.proposal, dispatch.visibleNames)
-		if err != nil {
-			return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
-		}
-		if rejection != "" {
-			return fmt.Errorf("%w: %s", ErrInvalidResult, rejection)
-		}
+		process.offer = projectedDispatch{}
 	}
 	index := uint32(len(round.claims))
 	round.claims = append(round.claims, roundClaim{reference: effect})
@@ -350,29 +334,28 @@ func (h *historyProjector) claim(round *RoundResults, effect run.EffectID) error
 // A settlement carrying a runtime Failure records no outcome of the operation
 // itself, so it neither opens a round nor completes a call.
 func (h *historyProjector) settled(settled run.EffectSettled) error {
-	if !h.members[settled.ID.Process] || settled.Failure != nil {
+	process := h.processes[settled.ID.Process]
+	if process == nil || settled.Failure != nil {
 		return nil
 	}
-	dispatch, found := h.dispatches[settled.ID]
+	dispatch, found := process.pending[settled.ID]
 	if !found {
 		// The validated Log pairs each settlement with an earlier intent.
 		// Every admitted framework intent already claimed its delegate call.
 		return h.settledDelegateStart(settled, h.projection.calls[settled.ID])
 	}
+	op := dispatch.intent.operation()
 	if settled.Outcome.Status() == run.SettlementStatusUnknown {
-		return h.definition.validateSettlementSize(dispatch.operation, settled.Outcome)
+		return h.definition.validateSettlementSize(op, settled.Outcome)
 	}
-	envelope, failure, err := h.definition.decodeSettlement(dispatch.operation, settled.Outcome)
+	delete(process.pending, settled.ID)
+	envelope, failure, err := h.definition.decodeSettlement(op, settled.Outcome)
 	if err != nil || failure.Valid() {
 		return err
 	}
-	switch dispatch.operation {
+	switch op {
 	case operationPrepare:
-		intent, err := decodeEffect(dispatch.payload)
-		if err != nil {
-			return err
-		}
-		_, err = intent.Preparation.prepared(h.definition, *envelope.Prepared)
+		_, err = dispatch.intent.Preparation.prepared(h.definition, *envelope.Prepared)
 		return err
 	case operationModelCall:
 		response := envelope.ModelResult.Response
@@ -380,8 +363,8 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		if len(calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.modelCallSequence, calls: calls, proposal: response.Output.Message}
-		h.rounds[settled.ID.Process] = round
+		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, calls: calls, proposal: response.Output.Message}
+		process.round, process.offer = round, dispatch
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:
 		call := h.projection.calls[settled.ID]
@@ -413,6 +396,7 @@ func (h *historyProjector) exited(exited run.Exited) error {
 	if !found {
 		return nil
 	}
+	delete(h.delegates, exited.Process)
 	result, err := delegateCallResult(exited.Termination)
 	if err != nil {
 		return err

@@ -59,12 +59,6 @@ func (r RoundResults) Complete() bool {
 	return len(r.calls) > 0 && len(r.claims) == len(r.calls) && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
 }
 
-// clone detaches the claims a later settlement of the same round fills in.
-func (r RoundResults) clone() RoundResults {
-	r.claims = slices.Clone(r.claims)
-	return r
-}
-
 func (r RoundResults) JSON() json.RawMessage { return bytes.Clone(r.data) }
 func (r RoundResults) Digest() run.Digest    { return run.ComputeDigest(r.data) }
 
@@ -91,18 +85,29 @@ func (r RoundResults) entries() []ResultEntry {
 	return entries
 }
 
-func (r *RoundResults) seal() (bool, error) {
+// Once every call has settled, neither a new claim nor another outcome is
+// legal. Only partial reads need to detach claims from future settlements.
+func (r *RoundResults) snapshot() (RoundResults, error) {
+	if r.data != nil {
+		return *r, nil
+	}
 	entries := r.entries()
 	if len(entries) == 0 {
-		return false, nil
+		return RoundResults{}, nil
 	}
 	wire := roundResultsWire{Model: r.model, Sequence: r.sequence, CallCount: r.CallCount(), Entries: entries}
 	data, err := jsonv2.Marshal(wire, jsonv2.Deterministic(true))
 	if err != nil {
-		return false, err
+		return RoundResults{}, err
 	}
-	r.data = data
-	return true, nil
+	if r.Complete() {
+		r.data = data
+		return *r, nil
+	}
+	partial := *r
+	partial.claims = slices.Clone(r.claims)
+	partial.data = data
+	return partial, nil
 }
 
 // Declarations follow proposal order even when their settlements arrive out of order.

@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-func toolRoundHistory(t *testing.T, rounds int) (run.Program[Input, Output], run.Log) {
+func toolRoundHistory(t testing.TB, rounds int) (run.Program[Input, Output], run.Log) {
 	t.Helper()
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
@@ -122,5 +122,21 @@ func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
 	entry := mustValue(projection.SettledResults(log))[0].Entries()[0]
 	if entry.Call != *want[0].Parts[0].ToolCall || !reflect.DeepEqual(entry.Result, *want[1].Parts[0].ToolResult) {
 		t.Fatal("snapshot and transcript disagree on the committed exchange")
+	}
+}
+
+func BenchmarkSettledResultsReread(b *testing.B) {
+	const rounds = 16
+	program, log := toolRoundHistory(b, rounds)
+	projection := mustValue(NewHistoryProjection(program))
+	if got := mustValue(projection.SettledResults(log)); len(got) != rounds {
+		b.Fatalf("got %d rounds, want %d", len(got), rounds)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		results, err := projection.SettledResults(log)
+		if err != nil || len(results) != rounds {
+			b.Fatalf("reread returned %d rounds, error %v", len(results), err)
+		}
 	}
 }

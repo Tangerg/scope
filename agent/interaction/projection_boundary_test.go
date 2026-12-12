@@ -198,7 +198,8 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		}
 		return false
 	})
-	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+	projection := mustValue(NewHistoryProjection(program))
+	rounds := mustValue(projection.SettledResults(log))
 	if len(rounds) != 1 || rounds[0].Complete() || rounds[0].CallCount() != 2 || len(rounds[0].Entries()) != 1 || rounds[0].Entries()[0].ToolCallIndex != 0 {
 		t.Fatal("missing outcome changed provider indexes or fabricated completion")
 	}
@@ -227,8 +228,17 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		t.Fatal(err)
 	}
 	awaitOutput(t, handle)
-	completed := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(mustValue(runtime.History(t.Context(), handle.ID()))))
-	if len(completed) != 1 || !completed[0].Complete() || completed[0].Entries()[1].Call.ID != "uncertain" || completed[0].Entries()[1].Reference != request.ID() {
+	before := rounds[0].Digest()
+	history := mustValue(runtime.History(t.Context(), handle.ID()))
+	completed := mustValue(projection.SettledResults(history))
+	fresh := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(history))
+	if rounds[0].Complete() || len(rounds[0].Entries()) != 1 || rounds[0].Digest() != before {
+		t.Fatal("resolution changed a previously returned sparse round")
+	}
+	if len(fresh) != 1 || len(completed) != 1 || completed[0].Digest() == before || completed[0].Digest() != fresh[0].Digest() {
+		t.Fatal("resolution did not publish the complete round encoding")
+	}
+	if !completed[0].Complete() || completed[0].Entries()[1].Call.ID != "uncertain" || completed[0].Entries()[1].Reference != request.ID() {
 		t.Fatal("resolution created a second logical call or changed provider order")
 	}
 }
