@@ -124,13 +124,34 @@ type Schema struct {
 	compiled *validation.Schema
 }
 
-// Only statically instantiated For types populate these indexes. Repeated
-// wire projections can reuse their compiled contracts without retaining
-// arbitrary schema documents supplied by callers.
+// Only For can publish documents. Parse may reuse a type-derived contract,
+// but arbitrary caller-supplied schemas must not become permanent cache keys.
 var (
-	derivedByType sync.Map // reflect.Type -> Schema
-	derivedByJSON sync.Map // canonical document string -> Schema
+	derivedByType    sync.Map // reflect.Type -> func() (Schema, error)
+	derivedDocuments = documents{byJSON: make(map[string]Schema)}
 )
+
+type documents struct {
+	mu     sync.RWMutex
+	byJSON map[string]Schema
+}
+
+func (d *documents) lookup(raw []byte) (Schema, bool) {
+	d.mu.RLock()
+	schema, ok := d.byJSON[string(raw)]
+	d.mu.RUnlock()
+	return schema, ok
+}
+
+func (d *documents) publish(schema Schema) Schema {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if shared, ok := d.byJSON[string(schema.raw)]; ok {
+		return shared
+	}
+	d.byJSON[string(schema.raw)] = schema
+	return schema
+}
 
 // For derives and compiles the JSON Schema contract for T. It follows
 // encoding/json/v2 field names and options and the invopop/jsonschema tag dialect.
@@ -159,9 +180,20 @@ var (
 // Unsupported layouts fail before publishing a contract.
 func For[T any]() (Schema, error) {
 	typeOf := reflect.TypeFor[T]()
-	if schema, ok := derivedByType.Load(typeOf); ok {
-		return schema.(Schema), nil
+	load, ok := derivedByType.Load(typeOf)
+	if !ok {
+		load, _ = derivedByType.LoadOrStore(typeOf, sync.OnceValues(func() (Schema, error) {
+			schema, err := deriveSchema(typeOf)
+			if err != nil {
+				derivedByType.Delete(typeOf)
+			}
+			return schema, err
+		}))
 	}
+	return load.(func() (Schema, error))()
+}
+
+func deriveSchema(typeOf reflect.Type) (Schema, error) {
 	definition, err := reflectType(typeOf)
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: derive %v: %w", ErrInvalid, typeOf, err)
@@ -174,9 +206,7 @@ func For[T any]() (Schema, error) {
 	if err != nil {
 		return Schema{}, err
 	}
-	shared, _ := derivedByJSON.LoadOrStore(string(schema.raw), schema)
-	derivedByType.Store(typeOf, shared)
-	return shared.(Schema), nil
+	return derivedDocuments.publish(schema), nil
 }
 
 // Parse validates, compiles, and takes ownership of one self-contained JSON Schema
@@ -186,13 +216,16 @@ func Parse(raw []byte) (Schema, error) {
 	if len(raw) > maxDocumentBytes {
 		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
 	}
-	if schema, ok := derivedByJSON.Load(string(raw)); ok {
-		return schema.(Schema), nil
+	if schema, ok := derivedDocuments.lookup(raw); ok {
+		return schema, nil
 	}
 	// Minimal formatting and object ordering never expand the input.
 	normalized, err := jsontext.AppendFormat(nil, raw, jsontext.ReorderRawObjects(true))
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
+	}
+	if schema, ok := derivedDocuments.lookup(normalized); ok {
+		return schema, nil
 	}
 	document, err := decodeInstance(normalized)
 	if err != nil {
