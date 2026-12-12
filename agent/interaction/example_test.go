@@ -2,6 +2,7 @@ package interaction_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/interaction"
@@ -44,8 +45,12 @@ func ExampleContextPreparer() {
 	summaries := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		return reply(fmt.Sprintf("summary of %d messages", len(request.Messages))), nil
 	})
-	assistant := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
-		return reply(fmt.Sprintf("answered from %d messages, the first %q", len(request.Messages), request.Messages[0].Text())), nil
+	assistant := chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+		current, ok := interaction.ModelInvocationFromContext(ctx)
+		if !ok {
+			return nil, errors.New("missing model dispatch")
+		}
+		return reply(fmt.Sprintf("call %d answered from %d messages, the first %q", current.Intent().Sequence, len(request.Messages), request.Messages[0].Text())), nil
 	})
 	memory := make(map[run.EffectID]string)
 	program := exampleValue(interaction.Compile(runtime.Compiler(), interaction.Config{
@@ -64,7 +69,7 @@ func ExampleContextPreparer() {
 	fmt.Println(output.ModelResponse.Text())
 	fmt.Println(len(memory), "summary kept")
 	// Output:
-	// answered from 2 messages, the first "summary of 3 messages"
+	// call 1 answered from 2 messages, the first "summary of 3 messages"
 	// 1 summary kept
 }
 

@@ -1,8 +1,6 @@
 package interaction
 
 import (
-	"slices"
-
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
@@ -121,11 +119,7 @@ func ModelCallFromEffect(effect run.Effect) (ModelCallIntent, bool, error) {
 	if envelope.operation() != operationModelCall {
 		return ModelCallIntent{}, false, nil
 	}
-	call := envelope.ModelCall
-	return ModelCallIntent{
-		Sequence: call.ModelCallSequence, Request: call.sentRequest(),
-		AppliedSteerSignalIDs: slices.Clone(call.AppliedSteerSignalIDs), Annotation: call.Annotation,
-	}, true, nil
+	return envelope.ModelCall.intent(), true, nil
 }
 
 // ToolCallIntent is the call a committed tool Effect dispatches.

@@ -60,6 +60,13 @@ func (m modelCall) request() *chat.Request {
 	return request
 }
 
+func (m modelCall) intent() ModelCallIntent {
+	return ModelCallIntent{
+		Sequence: m.ModelCallSequence, Request: m.sentRequest(),
+		AppliedSteerSignalIDs: slices.Clone(m.AppliedSteerSignalIDs), Annotation: m.Annotation,
+	}
+}
+
 func (m modelCall) sentRequest() *chat.Request {
 	if m.Sent == nil {
 		return m.request()

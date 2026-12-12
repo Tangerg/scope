@@ -69,6 +69,7 @@ func (d *dispatcher) Dispatch(
 		}
 		return outcome, nil
 	case operationModelCall:
+		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, call: envelope.ModelCall})
 		return d.dispatchModel(ctx, envelope.ModelCall, emit)
 	case operationToolCall:
 		if !d.tools.Valid() {
@@ -78,6 +79,7 @@ func (d *dispatcher) Dispatch(
 		if err != nil {
 			return failedSettlement(err)
 		}
+		ctx = context.WithValue(ctx, invocationKey{}, invocation)
 		return d.tools.execute(ctx, invocation, emit)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
@@ -97,6 +99,7 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	}
 	ctx, usage := recordAuxiliary(ctx)
 	invocation := ContextInvocation{Effect: req, Sequence: call.ModelCallSequence, preparation: call, definition: d.definition}
+	ctx = context.WithValue(ctx, invocationKey{}, invocation)
 	prepared, err := d.contextPreparer.PrepareContext(ctx, invocation, call.request())
 	receipts := usage.receipts()
 	if err != nil {

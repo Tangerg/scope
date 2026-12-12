@@ -8,6 +8,9 @@
 // retains immutable tool declarations, validators, and classifiers; only the
 // dispatcher holds executable models and tools. Every model request, including
 // its advertised tools, is frozen in an Effect before external work starts.
+// Model and Tool decorators can inspect the enclosing dispatch through
+// [ModelInvocationFromContext] and [ToolInvocationFromContext]. These values
+// identify the enclosing Effect even when a callback makes auxiliary calls.
 // [ModelCallFromEffect] and [ToolCallFromEffect] decode committed intent;
 // [ModelSettlementFromRecord] and [ToolSettlementFromRecord] decode its settlement.
 // Transient streaming deltas do not establish durable results. A model call

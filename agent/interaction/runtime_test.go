@@ -197,13 +197,26 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
 	var calls []tool.IdempotencyKey
-	executable := scriptTool{name: "echo", invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
+	var observed []run.EffectID
+	executable := scriptTool{name: "echo", invoke: func(ctx context.Context, input tool.Invocation) (tool.Result, error) {
+		current, ok := ToolInvocationFromContext(ctx)
+		_, model := ModelInvocationFromContext(ctx)
+		if !ok || model || current.IdempotencyKey() != input.IdempotencyKey() {
+			return tool.Result{}, errors.New("missing or mismatched tool invocation")
+		}
+		observed = append(observed, current.EffectID())
 		calls = append(calls, input.IdempotencyKey())
 		return tool.Result{Output: tool.NewTextOutput(requestedCall(input))}, nil
 	}}
 	models := 0
 	model := chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		models++
+		current, ok := ModelInvocationFromContext(ctx)
+		_, bound := ToolInvocationFromContext(ctx)
+		if !ok || bound || current.Intent().Sequence != uint64(models) || !reflect.DeepEqual(current.Intent().Request, request) {
+			return nil, errors.New("missing or mismatched model invocation")
+		}
+		observed = append(observed, current.Effect.ID())
 		if models == 1 {
 			return callResponse(requested("echo", "first"), requested("echo", "second")), nil
 		}
@@ -240,6 +253,9 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	}
 	if starts != 1 || len(intents) != 4 {
 		t.Fatalf("starts=%d intents=%d", starts, len(intents))
+	}
+	if !slices.Equal(observed, intents) {
+		t.Fatalf("observed dispatches %v do not match committed Effects %v", observed, intents)
 	}
 	if !slices.Equal(calls, []tool.IdempotencyKey{idempotencyKey(intents[1]), idempotencyKey(intents[2])}) {
 		t.Fatalf("idempotency keys %v are not the committed tool intents %v", calls, intents)

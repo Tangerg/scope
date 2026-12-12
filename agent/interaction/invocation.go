@@ -1,12 +1,45 @@
 package interaction
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
+
+// Each dispatch masks the enclosing interaction, including during preparation.
+type invocationKey struct{}
+
+// ModelInvocation identifies the committed Effect behind a model call.
+type ModelInvocation struct {
+	Effect run.EffectRequest
+	call   *modelCall
+}
+
+// ModelInvocationFromContext returns the interaction dispatch enclosing a model
+// call or stream. The context carries provenance, never authority to settle it.
+func ModelInvocationFromContext(ctx context.Context) (ModelInvocation, bool) {
+	current, ok := ctx.Value(invocationKey{}).(ModelInvocation)
+	return current, ok
+}
+
+// Intent projects the committed request independently of changes a model
+// decorator makes to its own input.
+func (m ModelInvocation) Intent() ModelCallIntent {
+	if m.call == nil {
+		return ModelCallIntent{}
+	}
+	return m.call.intent()
+}
+
+// ToolInvocationFromContext returns the enclosing interaction Tool dispatch.
+// For reconciliation outside the callback, use [ToolInvocationFromRequest].
+func ToolInvocationFromContext(ctx context.Context) (ToolInvocation, bool) {
+	current, ok := ctx.Value(invocationKey{}).(ToolInvocation)
+	return current, ok
+}
 
 // ToolInvocation is the durable identity of one tool call Effect. A resumed
 // call keeps the identity of the Effect that first requested input, so every
