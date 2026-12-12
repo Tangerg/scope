@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestOutputFormatConstructorsAndJSON(t *testing.T) {
@@ -38,7 +39,7 @@ func TestOutputFormatConstructorsAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema[0] = '['
-	if format.Schema[0] != '{' {
+	if format.Schema.JSON()[0] != '{' {
 		t.Fatal("NewJSONSchemaOutputFormat retained caller-owned schema bytes")
 	}
 	if err := format.Validate(); err != nil {
@@ -75,18 +76,18 @@ func TestOutputFormatSchemaAs(t *testing.T) {
 }
 
 func TestOutputFormatRejectsInvalidContracts(t *testing.T) {
+	empty := jsonschema.MustParse([]byte(`{}`))
 	tests := []chat.OutputFormat{
 		{},
 		{Type: "xml"},
-		{Type: chat.OutputFormatText, Schema: json.RawMessage(`{}`)},
-		{Type: chat.OutputFormatText, Schema: json.RawMessage{}},
+		{Type: chat.OutputFormatText, Schema: empty},
 		{Type: chat.OutputFormatJSON, Name: "answer"},
-		{Type: chat.OutputFormatJSONSchema, Schema: json.RawMessage(`{}`)},
-		{Type: chat.OutputFormatJSONSchema, Name: " answer ", Schema: json.RawMessage(`{}`)},
-		{Type: chat.OutputFormatJSONSchema, Name: "answer", Description: " description ", Schema: json.RawMessage(`{}`)},
-		{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: json.RawMessage(`[]`)},
-		{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: json.RawMessage(`{`)},
-		{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: json.RawMessage(`{"type":"object","type":"array"}`)},
+		{Type: chat.OutputFormatJSONSchema, Schema: empty},
+		{Type: chat.OutputFormatJSONSchema, Name: " answer ", Schema: empty},
+		{Type: chat.OutputFormatJSONSchema, Name: "answer", Description: " description ", Schema: empty},
+		{Type: chat.OutputFormatJSONSchema, Name: "answer"},
+		{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: jsonschema.MustParse([]byte("true"))},
+		{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: jsonschema.MustParse([]byte("false"))},
 	}
 	for _, format := range tests {
 		if err := format.Validate(); !errors.Is(err, chat.ErrInvalidOutputFormat) {
@@ -98,6 +99,51 @@ func TestOutputFormatRejectsInvalidContracts(t *testing.T) {
 	}
 }
 
+func TestOutputFormatAdmitsOnlySchemaDocumentsEncodedAsObjects(t *testing.T) {
+	for _, input := range []string{"", "null", "[]", "{", "true", "false", `{"type":"object","type":"array"}`} {
+		_, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "value", Schema: json.RawMessage(input)})
+		if !errors.Is(err, chat.ErrInvalidOutputFormat) {
+			t.Errorf("schema %q: got %v, want ErrInvalidOutputFormat", input, err)
+		}
+	}
+	for _, data := range []string{
+		`{"type":"text","schema":null}`,
+		`{"type":"json","schema":{}}`,
+		`{"type":"json_schema","name":"value","schema":false}`,
+		`{"type":"json_schema","name":"value"}`,
+	} {
+		var format chat.OutputFormat
+		if err := jsonv2.Unmarshal([]byte(data), &format); !errors.Is(err, chat.ErrInvalidOutputFormat) {
+			t.Errorf("unmarshal %s: got %v, want ErrInvalidOutputFormat", data, err)
+		}
+	}
+}
+
+func TestOutputSchemaWireProjectionIsIndependent(t *testing.T) {
+	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
+		Name: "count", Schema: json.RawMessage(`{"type":"integer","maximum":18446744073709551615}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := format.SchemaAs[json.RawMessage]()
+	if err != nil || string(raw) != `{"maximum":18446744073709551615,"type":"integer"}` {
+		t.Fatalf("schema = %s, %v", raw, err)
+	}
+	raw[0] = '['
+	if validationErr := format.Schema.Validate([]byte("18446744073709551616")); !errors.Is(validationErr, jsonschema.ErrValidation) {
+		t.Fatalf("expected maximum to be enforced: %v", validationErr)
+	}
+	data, err := jsonv2.Marshal(format)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored chat.OutputFormat
+	if err := jsonv2.Unmarshal(data, &restored); err != nil || !format.Schema.Equal(restored.Schema) {
+		t.Fatalf("round trip = %s, %v", data, err)
+	}
+}
+
 func TestOutputFormatCloneAndAtomicUnmarshal(t *testing.T) {
 	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
 		Name: "answer", Schema: json.RawMessage(`{"type":"object"}`),
@@ -106,9 +152,9 @@ func TestOutputFormatCloneAndAtomicUnmarshal(t *testing.T) {
 		t.Fatal(err)
 	}
 	clone := format.Clone()
-	clone.Schema[0] = '['
-	if format.Schema[0] != '{' {
-		t.Fatal("OutputFormat.Clone aliases schema bytes")
+	clone.Schema = jsonschema.MustParse([]byte(`{"type":"array"}`))
+	if format.Schema.Type() != "object" || clone.Schema.Type() != "array" {
+		t.Fatal("OutputFormat.Clone changed the original schema")
 	}
 
 	before := format.Clone()
@@ -144,7 +190,7 @@ func TestEmptyOutputSchemaRoundTrip(t *testing.T) {
 	if err := jsonv2.Unmarshal(data, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if string(restored.Schema) != `{}` {
-		t.Fatalf("schema = %s", restored.Schema)
+	if string(restored.Schema.JSON()) != `{}` {
+		t.Fatalf("schema = %s", restored.Schema.JSON())
 	}
 }

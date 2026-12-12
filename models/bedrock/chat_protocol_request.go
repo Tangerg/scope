@@ -1,6 +1,7 @@
 package bedrock
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -20,7 +21,7 @@ type preparedChatRequest struct {
 	messages     []types.Message
 	inference    *types.InferenceConfiguration
 	tools        *types.ToolConfiguration
-	outputFormat *corechat.OutputFormat
+	outputConfig *types.OutputConfig
 	native       ChatRequestOptions
 }
 
@@ -51,19 +52,22 @@ func mapGuardrailOptions(options *GuardrailOptions) *types.GuardrailStreamConfig
 	}
 }
 
-func mapOutputFormat(format *corechat.OutputFormat) *types.OutputConfig {
+func mapOutputFormat(format *corechat.OutputFormat) (*types.OutputConfig, error) {
 	if format == nil || format.Type != corechat.OutputFormatJSONSchema {
-		return nil
+		return nil, nil
 	}
-	schema := string(format.Schema)
+	schema, err := format.SchemaAs[json.RawMessage]()
+	if err != nil {
+		return nil, err
+	}
 	return &types.OutputConfig{TextFormat: &types.OutputFormat{
 		Type: types.OutputFormatTypeJsonSchema,
 		Structure: &types.OutputFormatStructureMemberJsonSchema{Value: types.JsonSchemaDefinition{
 			Name:        aws.String(format.Name),
 			Description: aws.String(format.Description),
-			Schema:      aws.String(schema),
+			Schema:      aws.String(string(schema)),
 		}},
-	}}
+	}}, nil
 }
 
 func mapPerformanceOptions(latency string) *types.PerformanceConfiguration {

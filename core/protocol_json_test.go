@@ -18,6 +18,7 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestProtocolJSONRejectsUnknownMembersWithoutChangingReceiver(t *testing.T) {
@@ -107,7 +108,7 @@ func TestProtocolJSONPreservesExplicitEmptyValues(t *testing.T) {
 		member string
 		want   string
 	}{
-		{"empty schema", chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: json.RawMessage(`{}`)}, "schema", `{}`},
+		{"empty schema", chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: "answer", Schema: jsonschema.MustParse([]byte(`{}`))}, "schema", `{}`},
 		{"empty stop override", chat.Options{Stop: []string{}}, "stop", `[]`},
 		{"zero temperature override", chat.Options{Temperature: new(float64)}, "temperature", `0`},
 		{"zero seed override", image.Options{Seed: new(int64)}, "seed", `0`},

@@ -131,10 +131,10 @@ func TestClientOutputSnapshotsSchema(t *testing.T) {
 	}
 	client, err := New(callOnly{call: func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		got := request.Options.OutputFormat
-		if got == nil || got.Type != chat.OutputFormatJSONSchema || got.Name != "recipe" || got.Schema[0] != '{' {
+		if got == nil || got.Type != chat.OutputFormatJSONSchema || got.Name != "recipe" || !got.Schema.Valid() {
 			t.Fatalf("output format = %#v", got)
 		}
-		got.Schema[0] = '['
+		*got = chat.OutputFormat{Type: chat.OutputFormatJSON}
 		return responseWithText(t, `{"name":"tea","steps":[]}`), nil
 	}})
 	if err != nil {
@@ -144,7 +144,7 @@ func TestClientOutputSnapshotsSchema(t *testing.T) {
 	if _, err := client.Output(t.Context(), textRequest("tea"), format); err != nil {
 		t.Fatal(err)
 	}
-	if format.Contract().Schema[0] != '{' {
+	if !format.Contract().Schema.Valid() {
 		t.Fatal("provider mutation escaped the output format snapshot")
 	}
 }

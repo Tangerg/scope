@@ -31,3 +31,33 @@ func BenchmarkRequestJSONHistory(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkRequestWithOutputSchema(b *testing.B) {
+	format, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
+		Name:   "trip",
+		Schema: []byte(`{"type":"object","properties":{"title":{"type":"string","minLength":1},"nights":{"type":"integer","minimum":1},"items":{"type":"array","items":{"type":"string"}}},"required":["title","nights","items"],"additionalProperties":false}`),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("plan a trip"))},
+		Options:  chat.Options{OutputFormat: &format},
+	}
+	b.Run("CloneAndValidate", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := request.Clone().Validate(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Marshal", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := jsonv2.Marshal(request); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}

@@ -94,7 +94,7 @@ func TestOptionsClone(t *testing.T) {
 	}
 	clone := options.Clone()
 
-	clone.OutputFormat.Schema[0] = '['
+	*clone.OutputFormat = chat.OutputFormat{Type: chat.OutputFormatText}
 	*clone.FrequencyPenalty = 1
 	*clone.MaxOutputTokens = 20
 	*clone.PresencePenalty = 1
@@ -107,7 +107,7 @@ func TestOptionsClone(t *testing.T) {
 	}
 
 	if *options.FrequencyPenalty != 0.1 ||
-		options.OutputFormat.Schema[0] != '{' ||
+		options.OutputFormat.Schema.Type() != "object" ||
 		*options.MaxOutputTokens != 10 ||
 		*options.PresencePenalty != 0.2 ||
 		options.Stop[0] != "END" ||

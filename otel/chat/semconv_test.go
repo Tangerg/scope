@@ -156,11 +156,15 @@ func TestCallRecordsRequestedOutputTypeWithoutGuessingResponseModel(t *testing.T
 		t.Run(string(test.format), func(t *testing.T) {
 			middleware, rig := newRig(t, "openai")
 			input := request("model-alias")
-			input.Options.OutputFormat = &chat.OutputFormat{Type: test.format}
+			format := chat.OutputFormat{Type: test.format}
 			if test.format == chat.OutputFormatJSONSchema {
-				input.Options.OutputFormat.Name = "result"
-				input.Options.OutputFormat.Schema = []byte(`{"type":"object"}`)
+				var err error
+				format, err = chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{Name: "result", Schema: []byte(`{"type":"object"}`)})
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
+			input.Options.OutputFormat = &format
 			output := response("done", chat.FinishReasonStop, 4, 2)
 			output.Metadata.Model = ""
 			_, err := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {

@@ -1,7 +1,6 @@
 package ollama
 
 import (
-	"bytes"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -157,7 +156,7 @@ func mapProtocolOutputFormat(format *corechat.OutputFormat) (json.RawMessage, er
 	case corechat.OutputFormatJSON:
 		return json.RawMessage(`"json"`), nil
 	case corechat.OutputFormatJSONSchema:
-		return bytes.Clone(format.Schema), nil
+		return format.SchemaAs[json.RawMessage]()
 	default:
 		return nil, fmt.Errorf("ollama: unsupported output format %q", format.Type)
 	}

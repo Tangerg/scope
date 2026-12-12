@@ -48,18 +48,19 @@ func nativeOutputSchema(format *corechat.OutputFormat) (map[string]any, error) {
 	if format.Type != corechat.OutputFormatJSONSchema {
 		return nil, fmt.Errorf("%w: anthropic requires an explicit closed JSON schema", corechat.ErrUnsupportedOutputFormat)
 	}
-	if err := format.Validate(); err != nil {
+	raw, err := format.SchemaAs[json.RawMessage]()
+	if err != nil {
 		return nil, err
 	}
 	var schema outputSchema
-	if err := jsonv2.Unmarshal(format.Schema, &schema, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := jsonv2.Unmarshal(raw, &schema, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("%w: anthropic output schema: %w", corechat.ErrUnsupportedOutputFormat, err)
 	}
-	if err := schema.validate(format.Schema, make(map[string]bool), false); err != nil {
+	if err := schema.validate(raw, make(map[string]bool), false); err != nil {
 		return nil, fmt.Errorf("%w: anthropic output schema: %w", corechat.ErrUnsupportedOutputFormat, err)
 	}
 	var fields metadata.Map
-	if err := jsonv2.Unmarshal(format.Schema, &fields); err != nil {
+	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
 		return nil, err
 	}
 	native := make(map[string]any, len(fields))

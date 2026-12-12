@@ -220,7 +220,7 @@ func (c *Chat) buildConverseStreamInput(req *corechat.Request) (*bedrockruntime.
 		GuardrailConfig:                   mapGuardrailOptions(prepared.native.Guardrail),
 		InferenceConfig:                   prepared.inference,
 		Messages:                          prepared.messages,
-		OutputConfig:                      mapOutputFormat(prepared.outputFormat),
+		OutputConfig:                      prepared.outputConfig,
 		PerformanceConfig:                 mapPerformanceOptions(prepared.native.PerformanceLatency),
 		RequestMetadata:                   maps.Clone(prepared.native.RequestMetadata),
 		ServiceTier:                       mapServiceTier(prepared.native.ServiceTier),
@@ -271,13 +271,17 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if err != nil {
 		return nil, err
 	}
+	output, err := mapOutputFormat(options.OutputFormat)
+	if err != nil {
+		return nil, err
+	}
 	prepared := &preparedChatRequest{
 		model:        options.Model,
 		system:       system,
 		messages:     messages,
 		inference:    mapInferenceOptions(options),
 		tools:        tools,
-		outputFormat: options.OutputFormat,
+		outputConfig: output,
 		native:       native,
 	}
 	if err := prepared.validate(); err != nil {

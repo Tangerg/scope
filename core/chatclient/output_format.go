@@ -37,18 +37,15 @@ var (
 // for its complete response. Pass one to [Client.Output], or call its Decode on
 // a response obtained elsewhere so every caller shares one decode rule.
 type Format[T any] struct {
-	formatType        chat.OutputFormatType
-	schemaName        string
-	schemaDescription string
-	schema            corejsonschema.Schema
-	decoder           func([]byte) (T, error)
+	contract chat.OutputFormat
+	decoder  func([]byte) (T, error)
 }
 
 // Text selects provider-native text output without post-processing.
 func Text() Format[string] {
 	return Format[string]{
-		formatType: chat.OutputFormatText,
-		decoder:    func(raw []byte) (string, error) { return string(raw), nil },
+		contract: chat.OutputFormat{Type: chat.OutputFormatText},
+		decoder:  func(raw []byte) (string, error) { return string(raw), nil },
 	}
 }
 
@@ -56,8 +53,8 @@ func Text() Format[string] {
 // when decoding T.
 func JSON[T any]() Format[T] {
 	return Format[T]{
-		formatType: chat.OutputFormatJSON,
-		decoder:    decodeJSON[T],
+		contract: chat.OutputFormat{Type: chat.OutputFormatJSON},
+		decoder:  decodeJSON[T],
 	}
 }
 
@@ -71,37 +68,21 @@ func JSONSchema[T any](config JSONSchemaConfig) (Format[T], error) {
 	if err != nil {
 		return Format[T]{}, fmt.Errorf("%w: derive schema: %w", ErrInvalidOutputFormat, err)
 	}
-	contract, err := chat.NewJSONSchemaOutputFormat(chat.JSONSchemaConfig{
+	contract := chat.OutputFormat{
+		Type:        chat.OutputFormatJSONSchema,
 		Name:        config.Name,
 		Description: config.Description,
-		Schema:      schema.JSON(),
-	})
-	if err != nil {
+		Schema:      schema,
+	}
+	if err := contract.Validate(); err != nil {
 		return Format[T]{}, fmt.Errorf("%w: %w", ErrInvalidOutputFormat, err)
 	}
-	return Format[T]{
-		formatType:        contract.Type,
-		schemaName:        contract.Name,
-		schemaDescription: contract.Description,
-		schema:            schema,
-		decoder:           decodeJSON[T],
-	}, nil
+	return Format[T]{contract: contract, decoder: decodeJSON[T]}, nil
 }
 
-// The compiled schema owns both request bytes and response admission; a
-// retained wire copy could drift from the decoder's contract.
-func (f Format[T]) Contract() chat.OutputFormat {
-	return chat.OutputFormat{
-		Type: f.formatType, Name: f.schemaName, Description: f.schemaDescription, Schema: f.schema.JSON(),
-	}
-}
+// Contract returns a copy of the request contract used by Decode.
+func (f Format[T]) Contract() chat.OutputFormat { return f.contract }
 
-// validate guards against a zero-value format that skipped the constructors.
-// The constructors freeze a valid contract at construction (Text and JSON are
-// fixed valid literals; JSONSchema derives, compiles, and validates its schema),
-// and the fields are private, so there is no other way to hold a contract.
-// Re-validating it here would recompile the JSON Schema on every call and
-// discard the result.
 func (f Format[T]) validate() error {
 	if f.decoder == nil {
 		return fmt.Errorf("%w: nil decoder", ErrInvalidOutputFormat)
@@ -163,8 +144,8 @@ func (f Format[T]) completedText(output *chat.Output) (string, error) {
 
 func (f Format[T]) decodeText(text string) (T, error) {
 	raw := []byte(text)
-	if f.schema.Valid() {
-		if err := f.schema.Validate(raw); err != nil {
+	if f.contract.Type == chat.OutputFormatJSONSchema {
+		if err := f.contract.Schema.Validate(raw); err != nil {
 			var zero T
 			return zero, fmt.Errorf("%w: decode: %w", ErrInvalidOutput, err)
 		}

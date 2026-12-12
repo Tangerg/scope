@@ -1,7 +1,6 @@
 package mistral
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -28,11 +27,15 @@ func newResponseFormat(format *corechat.OutputFormat) (*responseFormat, error) {
 	case corechat.OutputFormatJSON:
 		return &responseFormat{Type: outputFormatTypeJSONObject}, nil
 	case corechat.OutputFormatJSONSchema:
+		schema, err := format.SchemaAs[json.RawMessage]()
+		if err != nil {
+			return nil, err
+		}
 		return &responseFormat{
 			Type: outputFormatTypeJSONSchema,
 			JSONSchema: &jsonSchemaDefinition{
 				Name: format.Name, Description: format.Description,
-				Schema: bytes.Clone(format.Schema), Strict: true,
+				Schema: schema, Strict: true,
 			},
 		}, nil
 	default:

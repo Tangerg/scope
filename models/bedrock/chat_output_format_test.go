@@ -14,14 +14,14 @@ func TestMapOutputFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mapOutputFormat(&format); got == nil || got.TextFormat == nil {
-		t.Fatalf("mapOutputFormat(json_schema) = %#v", got)
+	if got, mapErr := mapOutputFormat(&format); mapErr != nil || got == nil || got.TextFormat == nil {
+		t.Fatalf("mapOutputFormat(json_schema) = %#v, %v", got, mapErr)
 	}
 	jsonFormat, err := corechat.NewOutputFormat(corechat.OutputFormatJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := mapOutputFormat(&jsonFormat); got != nil {
-		t.Fatalf("mapOutputFormat(json) = %#v, want prompt fallback", got)
+	if got, mapErr := mapOutputFormat(&jsonFormat); mapErr != nil || got != nil {
+		t.Fatalf("mapOutputFormat(json) = %#v, %v, want no native schema", got, mapErr)
 	}
 }

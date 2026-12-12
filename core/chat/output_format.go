@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"bytes"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/ptr"
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	corejsonschema "github.com/Tangerg/scope/jsonschema"
 )
@@ -28,13 +28,14 @@ const (
 	OutputFormatJSONSchema OutputFormatType = "json_schema"
 )
 
-// OutputFormat is the requested representation. Name, Description, and Schema
-// belong only to OutputFormatJSONSchema. Construction and cloning snapshot Schema.
+// OutputFormat is the requested representation. Only OutputFormatJSONSchema
+// carries a name, optional description and immutable compiled schema. Its schema
+// document must be an object, even if the requested output is a scalar.
 type OutputFormat struct {
-	Type        OutputFormatType `json:"type"`
-	Name        string           `json:"name,omitempty"`
-	Description string           `json:"description,omitempty"`
-	Schema      json.RawMessage  `json:"schema,omitzero"`
+	Type        OutputFormatType      `json:"type"`
+	Name        string                `json:"name,omitempty"`
+	Description string                `json:"description,omitempty"`
+	Schema      corejsonschema.Schema `json:"schema,omitzero"`
 }
 
 func NewOutputFormat(formatType OutputFormatType) (OutputFormat, error) {
@@ -51,12 +52,17 @@ type JSONSchemaConfig struct {
 	Schema      json.RawMessage
 }
 
+// NewJSONSchemaOutputFormat compiles a caller-supplied schema document once.
 func NewJSONSchemaOutputFormat(config JSONSchemaConfig) (OutputFormat, error) {
+	schema, err := corejsonschema.Parse(config.Schema)
+	if err != nil {
+		return OutputFormat{}, fmt.Errorf("%w: json_schema schema: %w", ErrInvalidOutputFormat, err)
+	}
 	format := OutputFormat{
 		Type:        OutputFormatJSONSchema,
 		Name:        config.Name,
 		Description: config.Description,
-		Schema:      bytes.Clone(config.Schema),
+		Schema:      schema,
 	}
 	if err := format.Validate(); err != nil {
 		return OutputFormat{}, fmt.Errorf("chat: create JSON Schema output format: %w", err)
@@ -65,14 +71,10 @@ func NewJSONSchemaOutputFormat(config JSONSchemaConfig) (OutputFormat, error) {
 }
 
 func (o *OutputFormat) Clone() *OutputFormat {
-	if o == nil {
-		return nil
-	}
-	clone := *o
-	clone.Schema = bytes.Clone(o.Schema)
-	return &clone
+	return ptr.Clone(o)
 }
 
+// SchemaAs projects the schema document into an independently owned provider value.
 func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 	var zero T
 	if o == nil {
@@ -85,7 +87,12 @@ func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 		return zero, fmt.Errorf("%w: %s output has no schema", ErrInvalidOutputFormat, o.Type)
 	}
 	var schema T
-	if err := jsonv2.Unmarshal(o.Schema, &schema); err != nil {
+	raw := o.Schema.JSON()
+	if result, ok := any(&schema).(*json.RawMessage); ok {
+		*result = raw
+		return schema, nil
+	}
+	if err := jsonv2.Unmarshal(raw, &schema); err != nil {
 		return zero, fmt.Errorf("chat: decode output schema: %w", err)
 	}
 	return schema, nil
@@ -94,7 +101,7 @@ func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 func (o OutputFormat) Validate() error {
 	switch o.Type {
 	case OutputFormatText, OutputFormatJSON:
-		if o.Name != "" || o.Description != "" || o.Schema != nil {
+		if o.Name != "" || o.Description != "" || o.Schema.Valid() {
 			return fmt.Errorf("%w: %s output must not define schema fields", ErrInvalidOutputFormat, o.Type)
 		}
 		return nil
@@ -104,6 +111,13 @@ func (o OutputFormat) Validate() error {
 		return fmt.Errorf("%w: unsupported type %q", ErrInvalidOutputFormat, o.Type)
 	}
 }
+
+// The only valid schema documents other than objects are the two booleans.
+// A document's "type" keyword describes instances, not the document itself.
+var (
+	trueSchema  = corejsonschema.MustParse([]byte("true"))
+	falseSchema = corejsonschema.MustParse([]byte("false"))
+)
 
 func (o OutputFormat) validateJSONSchema() error {
 	if !utf8.ValidString(o.Name) || !utf8.ValidString(o.Description) {
@@ -118,12 +132,10 @@ func (o OutputFormat) validateJSONSchema() error {
 	if strings.TrimSpace(o.Description) != o.Description {
 		return fmt.Errorf("%w: json_schema description must not have surrounding whitespace", ErrInvalidOutputFormat)
 	}
-	schema, err := corejsonschema.Parse(o.Schema)
-	if err != nil {
-		return fmt.Errorf("%w: json_schema schema: %w", ErrInvalidOutputFormat, err)
+	if !o.Schema.Valid() {
+		return fmt.Errorf("%w: json_schema schema: %w", ErrInvalidOutputFormat, corejsonschema.ErrInvalid)
 	}
-	var object map[string]json.RawMessage
-	if jsonv2.Unmarshal(schema.JSON(), &object) != nil || object == nil {
+	if o.Schema.Equal(trueSchema) || o.Schema.Equal(falseSchema) {
 		return fmt.Errorf("%w: json_schema schema must be an object", ErrInvalidOutputFormat)
 	}
 	return nil

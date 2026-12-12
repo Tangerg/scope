@@ -27,11 +27,11 @@ func TestOutputFormatContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := schemaFormat.Contract()
-	if contract.Type != chat.OutputFormatJSONSchema || contract.Name != "recipe" || contract.Schema[0] != '{' {
+	if contract.Type != chat.OutputFormatJSONSchema || contract.Name != "recipe" || !contract.Schema.Valid() {
 		t.Fatalf("JSONSchema contract = %#v", contract)
 	}
-	contract.Schema[0] = '['
-	if schemaFormat.Contract().Schema[0] != '{' {
+	contract.Schema.JSON()[0] = '['
+	if schemaFormat.Contract().Schema.JSON()[0] != '{' {
 		t.Fatal("Contract returned aliased schema bytes")
 	}
 	if _, err := JSONSchema[recipe](JSONSchemaConfig{}); !errors.Is(err, ErrInvalidOutputFormat) {
@@ -84,7 +84,9 @@ func TestJSONSchemaOutputEnforcesTheProjectedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contract := format.Contract()
-	contract.Schema[0] = '['
+	if err := contract.Schema.UnmarshalJSON([]byte("true")); err != nil {
+		t.Fatal(err)
+	}
 	for _, value := range []string{`{"value":0}`, `{"value":4}`, `{}`, `{"value":2,"extra":true}`} {
 		if got, err := format.Decode(responseWithText(t, value)); !errors.Is(err, ErrInvalidOutput) || got != (score{}) {
 			t.Fatalf("Decode(%s) = %+v, %v; want rejected output", value, got, err)

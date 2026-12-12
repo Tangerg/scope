@@ -78,7 +78,11 @@ func TestNativeSchemaPreservesDerivedIntegerAndDomainBounds(t *testing.T) {
 			}
 		})
 	}
-	if !bytes.Equal(format.Schema, original) {
+	after, projectionErr := format.SchemaAs[json.RawMessage]()
+	if projectionErr != nil {
+		t.Fatal(projectionErr)
+	}
+	if !bytes.Equal(after, original) {
 		t.Fatal("provider projection mutated the canonical schema")
 	}
 }

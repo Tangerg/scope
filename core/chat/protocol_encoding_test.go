@@ -8,6 +8,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type validatedProtocolValue interface {
@@ -51,10 +52,10 @@ func TestProtocolValidationRejectsUnencodableStrings(t *testing.T) {
 			return corecontent.Citation{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source"}, Quote: text}
 		}, corecontent.ErrInvalidCitation},
 		{"chat.OutputFormat.Name", func(text string) validatedProtocolValue {
-			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: text, Schema: []byte(`{"type":"object"}`)}
+			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: text, Schema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 		}, chat.ErrInvalidOutputFormat},
 		{"chat.OutputFormat.Description", func(text string) validatedProtocolValue {
-			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: "output", Description: text, Schema: []byte(`{"type":"object"}`)}
+			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: "output", Description: text, Schema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 		}, chat.ErrInvalidOutputFormat},
 		{"chat.Response.ID", func(text string) validatedProtocolValue {
 			return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{ID: text}}
