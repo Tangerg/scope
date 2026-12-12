@@ -49,20 +49,41 @@ func (m *Middleware) decision(ctx context.Context, direction Direction, match Ma
 	return &UnsafeError{Block: block}
 }
 
-func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (bool, error) {
+type observedWork uint8
+
+const (
+	noExternalWork observedWork = iota
+	inputScreened
+	modelOutput
+)
+
+// A declined generation after an external check is a failed composite call.
+// Once the model produced output, a claim of non-execution is contradictory.
+func (o observedWork) failure(err error) error {
+	if err == nil || o == noExternalWork || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
+		return err
+	}
+	kind := invocation.FailureFailed
+	if o == modelOutput {
+		kind = invocation.FailureUnknown
+	}
+	return &invocation.Failure{Kind: kind, Cause: err}
+}
+
+func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (observedWork, error) {
 	if !m.config.Scope.inspects(DirectionInput) {
-		return false, nil
+		return noExternalWork, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return false, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return noExternalWork, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if err := request.Validate(); err != nil {
-		return false, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return noExternalWork, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	// Only the built-in substring check guarantees that a successful match
 	// stayed local. An arbitrary Matcher may have called a policy service.
 	_, local := m.config.Matcher.(*SubstringMatcher)
-	external := false
+	work := noExternalWork
 	for index := range request.Messages {
 		message := &request.Messages[index]
 		if message.Role != chat.RoleSystem && message.Role != chat.RoleUser {
@@ -81,18 +102,13 @@ func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (bo
 			case matchErr == nil:
 				kind = invocation.FailureFailed
 			}
-			return false, afterInputScreening(external, &invocation.Failure{Kind: kind, Cause: err})
+			return work, work.failure(&invocation.Failure{Kind: kind, Cause: err})
 		}
-		external = !local
+		if !local {
+			work = inputScreened
+		}
 	}
-	return external, nil
-}
-
-func afterInputScreening(external bool, err error) error {
-	if external && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
-		return &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
-	}
-	return err
+	return work, nil
 }
 
 func (m *Middleware) screenOutput(ctx context.Context, response *chat.Response) error {
@@ -111,7 +127,7 @@ func (m *Middleware) screenOutput(ctx context.Context, response *chat.Response) 
 // output is screened before a response becomes visible to the caller.
 func (m *Middleware) Call(next chat.Model) chat.Model {
 	return chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
-		external, err := m.screenInput(ctx, request)
+		work, err := m.screenInput(ctx, request)
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +136,10 @@ func (m *Middleware) Call(next chat.Model) chat.Model {
 		if screeningErr := m.screenOutput(ctx, response); screeningErr != nil {
 			return nil, m.outputFailure(err, screeningErr)
 		}
-		return response, afterInputScreening(external, err)
+		if response != nil {
+			work = modelOutput
+		}
+		return response, work.failure(err)
 	})
 }
 
@@ -140,13 +159,20 @@ func (m *Middleware) outputFailure(cause, screeningErr error) error {
 func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 	return chat.StreamerFunc(func(ctx context.Context, request *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {
-			external, err := m.screenInput(ctx, request)
+			work, err := m.screenInput(ctx, request)
 			if err != nil {
 				yield(nil, err)
 				return
 			}
 			deliver := func(delta *chat.ResponseDelta, err error) bool {
-				return yield(delta, afterInputScreening(external, err))
+				if err != nil {
+					yield(nil, work.failure(err))
+					return false
+				}
+				if delta != nil {
+					work = modelOutput
+				}
+				return yield(delta, nil)
 			}
 			output := m.config.Scope.inspects(DirectionOutput)
 			var scan *outputScan

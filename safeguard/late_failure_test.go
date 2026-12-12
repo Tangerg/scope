@@ -145,3 +145,49 @@ func TestBufferedPartialOutputRetainsExecutionEvidence(t *testing.T) {
 		t.Fatalf("response = %v, error = %v, kind = %v", response, err, invocation.ClassifyFailure(err))
 	}
 }
+
+func TestObservedOutputContradictsNonExecutionAcrossScreeningScopes(t *testing.T) {
+	failure := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	request := mustRequest(t, chat.NewUserMessage(chat.NewTextPart("hello")))
+	source := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+		return func(yield func(*chat.ResponseDelta, error) bool) {
+			if yield(chunk("partial"), nil) {
+				yield(chunk("unadmitted"), failure)
+			}
+		}
+	})
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		return response("complete"), failure
+	})
+	type customMatcher struct{ *safeguard.SubstringMatcher }
+	matcher := customMatcher{mustSubstring(t, "blocked")}
+	for _, scope := range []safeguard.Scope{safeguard.ScopeInput, safeguard.ScopeOutput, safeguard.ScopeBoth} {
+		guard := mustMiddleware(t, matcher, safeguard.MiddlewareConfig{Scope: scope})
+		check := func(path string, err error) {
+			t.Helper()
+			if !errors.Is(err, failure) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+				t.Errorf("%s scope %q: %v, want unknown with original cause", path, scope, err)
+			}
+		}
+		result, err := guard.Call(model).Call(t.Context(), request)
+		check("call", err)
+		if result == nil || result.Output.Text() != "complete" {
+			t.Fatalf("scope %q lost the completed response", scope)
+		}
+		output := guard.Stream(source)
+		var text string
+		var terminal error
+		for delta, streamErr := range output.Stream(t.Context(), request) {
+			if delta != nil {
+				text += delta.Text()
+			}
+			terminal = streamErr
+		}
+		if text != "partial" {
+			t.Errorf("scope %q exposed %q", scope, text)
+		}
+		check("stream", terminal)
+		_, collectedErr := chat.Collect(output.Stream(t.Context(), request))
+		check("collect", collectedErr)
+	}
+}
