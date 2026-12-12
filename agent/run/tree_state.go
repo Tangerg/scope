@@ -462,6 +462,24 @@ func (t *treeState) validateBoundary() error {
 	return nil
 }
 
+func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) (*treeState, error) {
+	for _, entry := range entries {
+		consumed, err := t.apply(entry)
+		if err != nil {
+			return nil, err
+		}
+		if visit != nil {
+			if err := visit(entry, consumed); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := t.validateBoundary(); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
 // advanceSnapshot folds a complete Store.Read tail. A view must never
 // publish the middle of an atomic batch, even if an invalid tail ends there.
 func (t *treeState) advanceSnapshot(entries []Entry) error {

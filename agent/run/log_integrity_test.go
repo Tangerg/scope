@@ -100,6 +100,31 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	}
 }
 
+func TestFoldRequiresTheActualOverlapEntry(t *testing.T) {
+	log := integrityAppend(integrityInitialLog(t), Activated{Epoch: 2})
+	misplaced := log.Entries[2]
+	misplaced.LSN++
+	for _, test := range []struct {
+		name    string
+		entries []Entry
+	}{
+		{"wrong position in the same epoch", []Entry{log.Entries[0], log.Entries[1], misplaced}},
+		{"missing activation", []Entry{log.Entries[0], log.Entries[2]}},
+		{"no start or checkpoint", log.Entries[1:]},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var fold Fold
+			if err := fold.Advance(log, nil); err != nil {
+				t.Fatal(err)
+			}
+			err := fold.Advance(Log{Root: log.Root, Entries: test.entries}, nil)
+			if !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
+				t.Fatalf("invalid overlap returned %v at position %d", err, fold.Head())
+			}
+		})
+	}
+}
+
 func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)

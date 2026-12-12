@@ -79,10 +79,17 @@ func (l Log) rootStarted() (Started, error) {
 // base is the state a Log starts from: the tree its leading Checkpoint
 // materialized, or an empty tree when the Log begins with the tree's Start.
 func (l Log) base() (*treeState, []Entry, error) {
-	if err := l.validateEnvelope(); err != nil {
+	started, err := l.rootStarted()
+	if err != nil {
 		return nil, nil, err
 	}
 	first := l.Entries[0]
+	if _, isStart := first.Record.(Started); isStart && len(l.Entries) < 2 {
+		return nil, nil, ErrInvalidLog
+	}
+	if err := l.validateEntries(first.LSN, first.Epoch, started.Limits); err != nil {
+		return nil, nil, err
+	}
 	if checkpoint, ok := first.Record.(Checkpoint); ok {
 		state, err := checkpoint.tree(l.Root, first)
 		return state, l.Entries[1:], err
@@ -90,27 +97,15 @@ func (l Log) base() (*treeState, []Entry, error) {
 	return newTreeState(l.Root), l.Entries, nil
 }
 
-// validateEnvelope checks the coordinates every segment shares: contiguous
-// positions, monotonic epochs, one root, and resolved record limits. A segment
-// begins either at the tree's Start or at a Checkpoint.
-func (l Log) validateEnvelope() error {
-	started, err := l.rootStarted()
-	if err != nil {
-		return err
-	}
-	first := l.Entries[0]
-	if _, isStart := first.Record.(Started); isStart && len(l.Entries) < 2 {
-		return ErrInvalidLog
-	}
-	epoch := first.Epoch
+func (l Log) validateEntries(first LSN, epoch Epoch, limits TreeLimits) error {
 	for index, entry := range l.Entries {
 		if err := entry.ValidateFor(l.Root); err != nil {
 			return err
 		}
-		if entry.LSN != first.LSN+LSN(index) {
+		if entry.LSN != first+LSN(index) {
 			return ErrInvalidLog
 		}
-		if err := entry.admitAfter(epoch, started.Limits); err != nil {
+		if err := entry.admitAfter(epoch, limits); err != nil {
 			return err
 		}
 		epoch = entry.Epoch
@@ -152,21 +147,7 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 			return nil, err
 		}
 	}
-	for _, entry := range rest {
-		consumed, err := state.apply(entry)
-		if err != nil {
-			return nil, err
-		}
-		if visit != nil {
-			if err := visit(entry, consumed); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := state.validateBoundary(); err != nil {
-		return nil, err
-	}
-	return state, nil
+	return state.walk(rest, visit)
 }
 
 // Fold is one tree's log folded through its head. Advance applies only the
@@ -193,34 +174,27 @@ func (f *Fold) advance(log Log, visit func(Entry, Inbox) error) (*treeState, err
 		return log.fold(visit)
 	}
 	state := f.state
-	if log.Root != state.root || len(log.Entries) == 0 {
-		return nil, ErrInvalidLog
-	}
-	first := log.Entries[0].LSN
-	if first > state.head || log.Head() < state.head || log.Entries[state.head-first].Epoch != state.epoch {
-		return nil, ErrInvalidLog
-	}
-	for _, entry := range log.Entries[state.head-first+1:] {
-		if err := entry.ValidateFor(log.Root); err != nil {
-			return nil, err
-		}
-		if err := entry.admitAfter(state.epoch, state.limits); err != nil {
-			return nil, err
-		}
-		consumed, err := state.apply(entry)
-		if err != nil {
-			return nil, err
-		}
-		if visit != nil {
-			if err := visit(entry, consumed); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := state.validateBoundary(); err != nil {
+	if _, err := log.rootStarted(); err != nil {
 		return nil, err
 	}
-	return state, nil
+	first := log.Entries[0]
+	if log.Root != state.root || !first.validPosition(state.root) || first.LSN > state.head {
+		return nil, ErrInvalidLog
+	}
+	// The last entry's LSN cannot prove that the intervening entries exist.
+	index := state.head - first.LSN
+	if index >= LSN(len(log.Entries)) {
+		return nil, ErrInvalidLog
+	}
+	overlap := log.Entries[index]
+	if overlap.LSN != state.head || overlap.Epoch != state.epoch {
+		return nil, ErrInvalidLog
+	}
+	log.Entries = log.Entries[index+1:]
+	if err := log.validateEntries(state.head+1, state.epoch, state.limits); err != nil {
+		return nil, err
+	}
+	return state.walk(log.Entries, visit)
 }
 
 // Head is the position of the last applied entry, zero for an empty Fold.
