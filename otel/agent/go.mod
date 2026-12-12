@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/otel/agent
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Tangerg/scope/agent v0.69.0

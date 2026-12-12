@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/mcp/managed
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Tangerg/go-sdk v1.9.1-scope.1.0.20261207193639-e15fd6d43cb1
@@ -32,7 +32,7 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

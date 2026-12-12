@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/session/managed
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Tangerg/scope/agent v0.69.0

@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/core
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Tangerg/scope/httpguard v0.69.0
@@ -15,6 +15,6 @@ require (
 	github.com/pb33f/go-yaml v0.2.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

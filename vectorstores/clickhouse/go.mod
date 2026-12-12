@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/vectorstores/clickhouse
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.52.0

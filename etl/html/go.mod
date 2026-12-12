@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/etl/html
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
@@ -8,7 +8,7 @@ require (
 	github.com/Tangerg/scope/etl v0.69.0
 	github.com/andybalholm/cascadia v1.3.5
 	github.com/samber/lo v1.53.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 )
 
 require (

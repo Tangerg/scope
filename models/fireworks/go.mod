@@ -1,6 +1,6 @@
 module github.com/Tangerg/scope/models/fireworks
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Tangerg/scope/core v0.69.0
@@ -23,6 +23,6 @@ require (
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.1 // indirect
 	github.com/tidwall/sjson v1.2.11 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
