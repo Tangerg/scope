@@ -246,7 +246,7 @@ type remoteQuestion struct {
 
 // freeTextAnswerSchema is the contract of a question with no remote wait
 // binding: any non-empty text answers it.
-const freeTextAnswerSchema = `{"type":"string","minLength":1}`
+var freeTextAnswerSchema = corejsonschema.MustParse([]byte(`{"type":"string","minLength":1}`))
 
 // parseRemoteQuestion requires the wait address and answer schema to arrive
 // together; without them the question is free text.
@@ -273,11 +273,7 @@ func parseRemoteQuestion(msg *sdka2a.Message) (remoteQuestion, error) {
 	if err != nil {
 		return remoteQuestion{}, err
 	}
-	schema, err := corejsonschema.Parse([]byte(freeTextAnswerSchema))
-	if err != nil {
-		return remoteQuestion{}, err
-	}
-	return remoteQuestion{prompt: encoded, schema: schema}, nil
+	return remoteQuestion{prompt: encoded, schema: freeTextAnswerSchema}, nil
 }
 
 // parseBoundQuestion reads a question the remote bound to a wait: exactly one

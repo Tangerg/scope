@@ -124,11 +124,11 @@ type Schema struct {
 	compiled *validation.Schema
 }
 
-// Only For can publish documents. Parse may reuse a type-derived contract,
-// but arbitrary caller-supplied schemas must not become permanent cache keys.
+// Only type-derived contracts and the two boolean schemas have bounded
+// cardinality. Never retain arbitrary caller-supplied object schemas.
 var (
-	derivedByType    sync.Map // reflect.Type -> func() (Schema, error)
-	derivedDocuments = documents{byJSON: make(map[string]Schema)}
+	derivedByType   sync.Map // reflect.Type -> func() (Schema, error)
+	sharedDocuments = documents{byJSON: make(map[string]Schema)}
 )
 
 type documents struct {
@@ -206,7 +206,7 @@ func deriveSchema(typeOf reflect.Type) (Schema, error) {
 	if err != nil {
 		return Schema{}, err
 	}
-	return derivedDocuments.publish(schema), nil
+	return sharedDocuments.publish(schema), nil
 }
 
 // Parse validates, compiles, and takes ownership of one self-contained JSON Schema
@@ -216,7 +216,7 @@ func Parse(raw []byte) (Schema, error) {
 	if len(raw) > maxDocumentBytes {
 		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
 	}
-	if schema, ok := derivedDocuments.lookup(raw); ok {
+	if schema, ok := sharedDocuments.lookup(raw); ok {
 		return schema, nil
 	}
 	// Minimal formatting and object ordering never expand the input.
@@ -224,7 +224,7 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
 	}
-	if schema, ok := derivedDocuments.lookup(normalized); ok {
+	if schema, ok := sharedDocuments.lookup(normalized); ok {
 		return schema, nil
 	}
 	document, err := decodeInstance(normalized)
@@ -242,9 +242,13 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: compile: %w", ErrInvalid, err)
 	}
+	schema := Schema{raw: normalized, compiled: compiled}
+	if _, boolean := document.(bool); boolean {
+		return sharedDocuments.publish(schema), nil
+	}
 	root, _ := document.(map[string]any)
-	rootType, _ := root["type"].(string)
-	return Schema{raw: normalized, rootType: rootType, compiled: compiled}, nil
+	schema.rootType, _ = root["type"].(string)
+	return schema, nil
 }
 
 // MustParse is Parse for documents fixed at compile time; it panics on error.

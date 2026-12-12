@@ -139,3 +139,39 @@ func TestInputRequestEqualityComparesNormalizedMembers(t *testing.T) {
 		t.Fatal("different requests compared equal")
 	}
 }
+
+func TestContinuationIsolatedFromRequestAndCallerWrites(t *testing.T) {
+	config := tool.InputRequestConfig{
+		Prompt:            []byte(`"Approve?"`),
+		ResponseSchema:    jsonschema.MustParse([]byte(`{"type":"boolean"}`)),
+		ContinuationState: []byte(`{"step":1}`),
+	}
+	request, err := tool.NewInputRequest(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Prompt[0] = '['
+	config.ContinuationState[0] = '['
+	accepted := []byte("true")
+	answer, err := request.Continuation(accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted[0] = 'n'
+	request.State()[0] = '['
+	answer.State()[0] = '['
+	answer.Response()[0] = '['
+	if string(request.Prompt()) != `"Approve?"` || string(request.State()) != `{"step":1}` {
+		t.Fatal("caller mutation escaped into the request")
+	}
+	replacement := []byte(`{"prompt":null,"response_schema":false,"continuation_state":{"step":2}}`)
+	if err := jsonv2.Unmarshal(replacement, &request); err != nil {
+		t.Fatal(err)
+	}
+	if string(answer.State()) != `{"step":1}` || string(answer.Response()) != "true" {
+		t.Fatal("the admitted answer or checkpoint changed after replacement")
+	}
+	if _, err := request.Continuation([]byte("true")); !errors.Is(err, tool.ErrInvalidInputRequest) {
+		t.Fatalf("replacement schema was not enforced: %v", err)
+	}
+}

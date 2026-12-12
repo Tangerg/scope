@@ -137,18 +137,14 @@ type toolConfigurationEntry struct {
 // category crosses into the run's failure.
 var errToolInputValidatorDefect = errors.New("interaction: tool input validation failed")
 
-func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, emit run.DeltaEmitter) (run.Settlement, error) {
-	admission, err := invocation.admission()
-	if err != nil {
-		return failedSettlement(err)
-	}
+func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer *tool.Continuation, emit run.DeltaEmitter) (run.Settlement, error) {
 	call := invocation.ToolCall()
 	manifest := t.bindings.manifest
 	entry, found := manifest.entries[call.Name]
 	if !found {
 		return toolDispatchResult{Completion: new(rejectedCallResult(manifest.unavailable(call.Name)))}.settlement()
 	}
-	input, err := entry.prepare(call, admission)
+	input, err := entry.prepare(call, tool.Admission{IdempotencyKey: invocation.IdempotencyKey(), Continuation: answer})
 	if err != nil {
 		rejection, public := tool.ClassifyInputRejection(err)
 		if !public {

@@ -54,7 +54,7 @@ func (d *dispatcher) Dispatch(
 	request run.EffectRequest,
 	emit run.DeltaEmitter,
 ) (run.Settlement, error) {
-	envelope, err := decodeEffect(request.Effect().Payload())
+	envelope, answer, err := decodeDispatch(request.Effect().Payload())
 	if err != nil {
 		return failedSettlement(err)
 	}
@@ -80,7 +80,7 @@ func (d *dispatcher) Dispatch(
 			return failedSettlement(err)
 		}
 		ctx = context.WithValue(ctx, invocationKey{}, invocation)
-		return d.tools.execute(ctx, invocation, emit)
+		return d.tools.execute(ctx, invocation, answer, emit)
 	default:
 		return failedSettlement(errors.New("interaction: unsupported dispatcher operation"))
 	}

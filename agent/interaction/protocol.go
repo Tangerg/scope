@@ -131,20 +131,21 @@ type toolDispatchRequest struct {
 	Resume *toolResume   `json:"resume,omitzero"`
 }
 
-func (t toolDispatchRequest) validate() error {
+func (t toolDispatchRequest) admit() (*tool.Continuation, error) {
 	if err := t.Call.Validate(); err != nil {
-		return fmt.Errorf("%w: tool_call: %w", ErrInvalidProtocol, err)
+		return nil, fmt.Errorf("%w: tool_call: %w", ErrInvalidProtocol, err)
 	}
 	if t.Resume == nil {
-		return nil
+		return nil, nil
 	}
-	if !t.Resume.Reference.Valid() || !t.Resume.InputRequest.Valid() {
-		return fmt.Errorf("%w: tool resume input: %w", ErrInvalidProtocol, tool.ErrInvalidInputRequest)
+	if !t.Resume.Reference.Valid() {
+		return nil, fmt.Errorf("%w: tool resume input: %w", ErrInvalidProtocol, tool.ErrInvalidInputRequest)
 	}
-	if _, err := t.Resume.InputRequest.Continuation(t.Resume.InputResponse); err != nil {
-		return fmt.Errorf("%w: tool resume input: %w", ErrInvalidProtocol, err)
+	answer, err := t.Resume.InputRequest.Continuation(t.Resume.InputResponse)
+	if err != nil {
+		return nil, fmt.Errorf("%w: tool resume input: %w", ErrInvalidProtocol, err)
 	}
-	return nil
+	return &answer, nil
 }
 
 // effect declares the call under the policy of the Tool it names.
@@ -239,16 +240,16 @@ type toolDispatchResult struct {
 	AdvertisementFailure string `json:"advertisement_failure,omitzero"`
 }
 
-func (e effectEnvelope) validate() error {
+func (e effectEnvelope) admit() (*tool.Continuation, error) {
 	switch e.operation() {
 	case operationPrepare:
-		return e.Preparation.validate()
+		return nil, e.Preparation.validate()
 	case operationModelCall:
-		return e.ModelCall.validate()
+		return nil, e.ModelCall.validate()
 	case operationToolCall:
-		return e.ToolCall.validate()
+		return e.ToolCall.admit()
 	default:
-		return fmt.Errorf("%w: effect requires exactly one operation request", ErrInvalidProtocol)
+		return nil, fmt.Errorf("%w: effect requires exactly one operation request", ErrInvalidProtocol)
 	}
 }
 
@@ -259,7 +260,7 @@ var unrepeatable = run.EffectPolicy{Replay: run.ReplayPolicyNever}
 // effect admits an envelope by the rule set the decode path also enforces, so
 // the Execution can never emit an Effect its Dispatcher would reject.
 func (e effectEnvelope) effect(policy run.EffectPolicy) (run.Effect, error) {
-	if err := e.validate(); err != nil {
+	if _, err := e.admit(); err != nil {
 		return run.Effect{}, err
 	}
 	payload, err := run.EncodePayload(e)
@@ -320,21 +321,33 @@ func (t toolDispatchResult) validate() error {
 }
 
 func decodeEffect(payload run.Payload) (effectEnvelope, error) {
-	return decodeEnvelope[effectEnvelope](payload, "effect")
+	envelope, _, err := decodeDispatch(payload)
+	return envelope, err
 }
 
-// decodeEnvelope admits one protocol envelope: strict decoding and then the
-// envelope's own validation, which already classifies its violations.
-func decodeEnvelope[E interface{ validate() error }](payload run.Payload, role string) (E, error) {
-	var zero E
-	envelope, err := payload.Decode[E]()
+// Dispatch consumes the validated continuation directly. Observers must
+// reject the same invalid answers even when they need only the call identity.
+func decodeDispatch(payload run.Payload) (effectEnvelope, *tool.Continuation, error) {
+	envelope, err := payload.Decode[effectEnvelope]()
 	if err != nil {
-		return zero, fmt.Errorf("%w: decode %s: %w", ErrInvalidProtocol, role, err)
+		return effectEnvelope{}, nil, fmt.Errorf("%w: decode effect: %w", ErrInvalidProtocol, err)
 	}
-	if err := envelope.validate(); err != nil {
-		return zero, err
+	answer, err := envelope.admit()
+	if err != nil {
+		return effectEnvelope{}, nil, err
 	}
-	return envelope, nil
+	return envelope, answer, nil
+}
+
+func decodeResultEnvelope(payload run.Payload) (resultEnvelope, error) {
+	result, err := payload.Decode[resultEnvelope]()
+	if err != nil {
+		return resultEnvelope{}, fmt.Errorf("%w: decode result: %w", ErrInvalidProtocol, err)
+	}
+	if err := result.validate(); err != nil {
+		return resultEnvelope{}, err
+	}
+	return result, nil
 }
 
 // failedSettlement settles a dispatcher Effect the Interaction protocol
@@ -416,7 +429,7 @@ func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, erro
 
 // decodeResult admits a successful result only for the operation that issued it.
 func (o operation) decodeResult(payload run.Payload) (resultEnvelope, error) {
-	result, err := decodeEnvelope[resultEnvelope](payload, "result")
+	result, err := decodeResultEnvelope(payload)
 	if err != nil {
 		return resultEnvelope{}, err
 	}

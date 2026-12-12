@@ -111,7 +111,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 		if err != nil {
 			return
 		}
-		result, err := decodeEnvelope[resultEnvelope](payload, "result")
+		result, err := decodeResultEnvelope(payload)
 		if err != nil {
 			return
 		}

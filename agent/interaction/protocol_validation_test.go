@@ -46,11 +46,30 @@ func TestToolEffectConstructionRequiresItsExactContinuationContract(t *testing.T
 	for _, invocation := range []toolDispatchRequest{
 		{},
 		{Call: call, Resume: &toolResume{InputResponse: []byte(`true`)}},
-		{Call: call, Resume: &toolResume{InputRequest: request, InputResponse: []byte(`"yes"`)}},
+		{Call: call, Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputResponse: []byte(`true`)}},
+		{Call: call, Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: request, InputResponse: []byte(`"yes"`)}},
 	} {
 		if _, err := invocation.effect(toolManifest{}); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid continuation admitted: %+v", invocation)
 		}
+	}
+}
+
+func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
+	question := mustValue(newInputRequest([]byte(`"confirm"`), []byte(`{"type":"boolean"}`), []byte(`{"step":2}`)))
+	resume := &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`"yes"`)}
+	envelope := effectEnvelope{ToolCall: &toolDispatchRequest{Call: requested("inspect", "one"), Resume: resume}}
+	invalid := mustValue(run.EncodePayload(envelope))
+	if _, answer, err := decodeDispatch(invalid); answer != nil || !errors.Is(err, tool.ErrInvalidInputRequest) {
+		t.Fatalf("invalid answer reached dispatch: %v", err)
+	}
+	if _, err := decodeEffect(invalid); !errors.Is(err, ErrInvalidProtocol) || !errors.Is(err, tool.ErrInvalidInputRequest) {
+		t.Fatalf("observer lost the answer error: %v", err)
+	}
+	resume.InputResponse = []byte("false")
+	_, answer, err := decodeDispatch(mustValue(run.EncodePayload(envelope)))
+	if err != nil || answer == nil || string(answer.State()) != `{"step":2}` || string(answer.Response()) != "false" {
+		t.Fatalf("valid continuation changed at dispatch: %v", err)
 	}
 }
 

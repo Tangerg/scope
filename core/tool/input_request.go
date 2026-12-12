@@ -18,68 +18,51 @@ const MaxInputBytes = 1 << 20
 // InputRequest freezes the prompt, answer contract, and Tool-owned checkpoint.
 // The driving runtime binds it to one logical call and owns its wait identity.
 type InputRequest struct {
-	prompt            json.RawMessage
-	responseSchema    jsonschema.Schema
-	continuationState json.RawMessage
+	config InputRequestConfig
 }
 
+// InputRequestConfig is the complete wire contract of a checkpoint.
 type InputRequestConfig struct {
-	Prompt            json.RawMessage
-	ResponseSchema    jsonschema.Schema
-	ContinuationState json.RawMessage
+	Prompt            json.RawMessage   `json:"prompt"`
+	ResponseSchema    jsonschema.Schema `json:"response_schema"`
+	ContinuationState json.RawMessage   `json:"continuation_state"`
 }
 
 // NewInputRequest validates and freezes a re-entry checkpoint. A Tool must
 // request input before external effects, or retain enough state for safe re-entry.
 func NewInputRequest(config InputRequestConfig) (InputRequest, error) {
-	prompt, continuationState := config.Prompt, config.ContinuationState
-	parsedPrompt, err := parseInputJSON(prompt)
+	var err error
+	config.Prompt, err = parseInputJSON(config.Prompt)
 	if err != nil {
 		return InputRequest{}, fmt.Errorf("%w: prompt: %w", ErrInvalidInputRequest, err)
 	}
-	schema := config.ResponseSchema
-	if !schema.Valid() {
-		return InputRequest{}, fmt.Errorf("%w: response schema is invalid", ErrInvalidInputRequest)
+	if !config.ResponseSchema.Valid() {
+		return InputRequest{}, fmt.Errorf("%w: response schema: %w", ErrInvalidInputRequest, jsonschema.ErrInvalid)
 	}
-	continuation, err := parseInputJSON(continuationState)
+	config.ContinuationState, err = parseInputJSON(config.ContinuationState)
 	if err != nil {
 		return InputRequest{}, fmt.Errorf("%w: continuation state: %w", ErrInvalidInputRequest, err)
 	}
-	return InputRequest{
-		prompt: parsedPrompt, responseSchema: schema, continuationState: continuation,
-	}, nil
+	return InputRequest{config: config}, nil
 }
 
 func (i InputRequest) Valid() bool {
-	return len(i.prompt) > 0 && i.responseSchema.Valid() && len(i.continuationState) > 0
-}
-
-type inputRequestWire struct {
-	Prompt            json.RawMessage `json:"prompt"`
-	ResponseSchema    json.RawMessage `json:"response_schema"`
-	ContinuationState json.RawMessage `json:"continuation_state"`
+	return i.config.ResponseSchema.Valid()
 }
 
 func (i InputRequest) MarshalJSON() ([]byte, error) {
 	if !i.Valid() {
 		return nil, ErrInvalidInputRequest
 	}
-	return jsonv2.Marshal(inputRequestWire{
-		Prompt: i.prompt, ResponseSchema: i.responseSchema.JSON(), ContinuationState: i.continuationState,
-	})
+	return jsonv2.Marshal(i.config)
 }
 
 func (i *InputRequest) UnmarshalJSON(data []byte) error {
-	var wire inputRequestWire
-	err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true))
-	if err != nil {
+	var config InputRequestConfig
+	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidInputRequest, err)
 	}
-	schema, err := jsonschema.Parse(wire.ResponseSchema)
-	if err != nil {
-		return fmt.Errorf("%w: response schema: %w", ErrInvalidInputRequest, err)
-	}
-	request, err := NewInputRequest(InputRequestConfig{Prompt: wire.Prompt, ResponseSchema: schema, ContinuationState: wire.ContinuationState})
+	request, err := NewInputRequest(config)
 	if err != nil {
 		return err
 	}
@@ -93,25 +76,30 @@ func (i InputRequest) Continuation(response json.RawMessage) (Continuation, erro
 	if !i.Valid() {
 		return Continuation{}, ErrInvalidInputRequest
 	}
-	validated, err := validateInputResponse(i.responseSchema, response)
+	input, err := parseInputJSON(response)
 	if err != nil {
-		return Continuation{}, err
+		return Continuation{}, fmt.Errorf("%w: response: %w", ErrInvalidInputRequest, err)
 	}
-	return Continuation{state: bytes.Clone(i.continuationState), response: validated}, nil
+	if err := i.config.ResponseSchema.Validate(input); err != nil {
+		return Continuation{}, fmt.Errorf("%w: response: %w", ErrInvalidInputRequest, err)
+	}
+	// The checkpoint was frozen on admission and both State methods return copies.
+	return Continuation{state: i.config.ContinuationState, response: input}, nil
 }
 
 // Equal reports whether both requests ask the same question of the same call.
 // Construction normalizes every member, so equal requests have equal bytes.
 func (i InputRequest) Equal(other InputRequest) bool {
-	return i.responseSchema.Equal(other.responseSchema) && bytes.Equal(i.prompt, other.prompt) &&
-		bytes.Equal(i.continuationState, other.continuationState)
+	return i.config.ResponseSchema.Equal(other.config.ResponseSchema) &&
+		bytes.Equal(i.config.Prompt, other.config.Prompt) &&
+		bytes.Equal(i.config.ContinuationState, other.config.ContinuationState)
 }
 
-func (i InputRequest) Prompt() json.RawMessage           { return bytes.Clone(i.prompt) }
-func (i InputRequest) ResponseSchema() jsonschema.Schema { return i.responseSchema }
-func (i InputRequest) State() json.RawMessage            { return bytes.Clone(i.continuationState) }
+func (i InputRequest) Prompt() json.RawMessage           { return bytes.Clone(i.config.Prompt) }
+func (i InputRequest) ResponseSchema() jsonschema.Schema { return i.config.ResponseSchema }
+func (i InputRequest) State() json.RawMessage            { return bytes.Clone(i.config.ContinuationState) }
 
-func (InputRequest) JSONSchemaModel() any { return inputRequestWire{} }
+func (InputRequest) JSONSchemaModel() any { return InputRequestConfig{} }
 
 // Continuation is the immutable checkpoint and validated answer for one logical
 // call. Passing a context does not pass this business input.
@@ -123,17 +111,6 @@ type Continuation struct {
 func (c Continuation) State() json.RawMessage    { return bytes.Clone(c.state) }
 func (c Continuation) Response() json.RawMessage { return bytes.Clone(c.response) }
 func (c Continuation) valid() bool               { return len(c.state) > 0 && len(c.response) > 0 }
-
-func validateInputResponse(schema jsonschema.Schema, response json.RawMessage) (json.RawMessage, error) {
-	input, err := parseInputJSON(response)
-	if err != nil {
-		return nil, fmt.Errorf("%w: response: %w", ErrInvalidInputRequest, err)
-	}
-	if err := schema.Validate(input); err != nil {
-		return nil, fmt.Errorf("%w: response: %w", ErrInvalidInputRequest, err)
-	}
-	return input, nil
-}
 
 func parseInputJSON(data json.RawMessage) (json.RawMessage, error) {
 	if len(data) == 0 || len(data) > MaxInputBytes {

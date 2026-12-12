@@ -1,7 +1,6 @@
 package run
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,7 +11,7 @@ import (
 
 // rejectEverySchema is the JSON Schema no value satisfies; a Definition that
 // declares no Signal schema accepts no unaddressed input.
-const rejectEverySchema = "false"
+var rejectEverySchema = jsonschema.MustParse([]byte("false"))
 
 const MaxDescriptionBytes = 4096
 
@@ -26,83 +25,66 @@ var ErrInvalidDescriptor = errors.New("run: invalid descriptor")
 // Executable implementation and frozen configuration identity belong to a
 // Program, not this contract.
 type DescriptorConfig struct {
-	Name string
-
-	Description string
-
-	InputSchema jsonschema.Schema
-
-	OutputSchema jsonschema.Schema
+	Name         string            `json:"name"`
+	Description  string            `json:"description"`
+	InputSchema  jsonschema.Schema `json:"input_schema"`
+	OutputSchema jsonschema.Schema `json:"output_schema"`
 
 	// SignalSchema declares unaddressed Host input. The zero value rejects all
 	// unaddressed Signals. Addressed replies belong to their external wait;
 	// Runtime-owned protocol frames never pass through this schema.
-	SignalSchema jsonschema.Schema
+	SignalSchema jsonschema.Schema `json:"signal_schema"`
 }
 
-func (d DescriptorConfig) validate() error {
+func (d DescriptorConfig) freeze() (Descriptor, error) {
 	if !QualifiedName(d.Name).Valid() {
-		return fmt.Errorf("%w: name must start with a lowercase letter and contain only lowercase letters, digits, '.', '_' or '-'", ErrInvalidDescriptor)
+		return Descriptor{}, fmt.Errorf("%w: name must start with a lowercase letter and contain only lowercase letters, digits, '.', '_' or '-'", ErrInvalidDescriptor)
 	}
 	if !ValidDescription(d.Description) {
-		return fmt.Errorf("%w: description must be non-empty, trimmed UTF-8, and at most %d bytes", ErrInvalidDescriptor, MaxDescriptionBytes)
+		return Descriptor{}, fmt.Errorf("%w: description must be non-empty, trimmed UTF-8, and at most %d bytes", ErrInvalidDescriptor, MaxDescriptionBytes)
 	}
 	if !d.InputSchema.Valid() {
-		return fmt.Errorf("%w: input schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
+		return Descriptor{}, fmt.Errorf("%w: input schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
 	}
 	if !d.OutputSchema.Valid() {
-		return fmt.Errorf("%w: output schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
+		return Descriptor{}, fmt.Errorf("%w: output schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
 	}
-	return nil
+	if !d.SignalSchema.Valid() {
+		return Descriptor{}, fmt.Errorf("%w: signal schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
+	}
+	data, err := jsonv2.Marshal(d, jsonv2.Deterministic(true))
+	if err != nil {
+		return Descriptor{}, fmt.Errorf("%w: digest: %w", ErrInvalidDescriptor, err)
+	}
+	return Descriptor{contract: d, digest: ComputeDigest(data)}, nil
 }
 
 // Descriptor is an immutable Definition contract. It contains no executable
 // behavior or Program configuration.
 type Descriptor struct {
-	name         string
-	description  string
-	inputSchema  jsonschema.Schema
-	outputSchema jsonschema.Schema
-	signalSchema jsonschema.Schema
-	digest       Digest
+	contract DescriptorConfig
+	digest   Digest
 }
 
+// NewDescriptor supplies the default only for a local declaration. A persisted
+// descriptor must carry the exact signal policy its digest was computed from.
 func NewDescriptor(config DescriptorConfig) (Descriptor, error) {
-	if err := config.validate(); err != nil {
-		return Descriptor{}, err
-	}
 	if !config.SignalSchema.Valid() {
-		var err error
-		config.SignalSchema, err = jsonschema.Parse([]byte(rejectEverySchema))
-		if err != nil {
-			return Descriptor{}, fmt.Errorf("%w: rejecting signal schema: %w", ErrInvalidDescriptor, err)
-		}
+		config.SignalSchema = rejectEverySchema
 	}
-	descriptor := Descriptor{
-		name:         config.Name,
-		description:  config.Description,
-		inputSchema:  config.InputSchema,
-		outputSchema: config.OutputSchema,
-		signalSchema: config.SignalSchema,
-	}
-	digest, err := descriptor.computeDigest()
-	if err != nil {
-		return Descriptor{}, fmt.Errorf("%w: digest: %w", ErrInvalidDescriptor, err)
-	}
-	descriptor.digest = digest
-	return descriptor, nil
+	return config.freeze()
 }
 
-func (d Descriptor) Name() string { return d.name }
+func (d Descriptor) Name() string { return d.contract.Name }
 
-func (d Descriptor) Description() string { return d.description }
+func (d Descriptor) Description() string { return d.contract.Description }
 
-func (d Descriptor) InputSchema() jsonschema.Schema { return d.inputSchema }
+func (d Descriptor) InputSchema() jsonschema.Schema { return d.contract.InputSchema }
 
-func (d Descriptor) OutputSchema() jsonschema.Schema { return d.outputSchema }
+func (d Descriptor) OutputSchema() jsonschema.Schema { return d.contract.OutputSchema }
 
 // SignalSchema returns the unaddressed input contract; false rejects all input.
-func (d Descriptor) SignalSchema() jsonschema.Schema { return d.signalSchema }
+func (d Descriptor) SignalSchema() jsonschema.Schema { return d.contract.SignalSchema }
 
 func (d Descriptor) Digest() Digest { return d.digest }
 
@@ -112,7 +94,7 @@ func (d Descriptor) ValidateInput(input Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.inputSchema.Validate(input.data); err != nil {
+	if err := d.contract.InputSchema.Validate(input.data); err != nil {
 		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
 	}
 	return nil
@@ -122,7 +104,7 @@ func (d Descriptor) ValidateSignal(input Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.signalSchema.Validate(input.data); err != nil {
+	if err := d.contract.SignalSchema.Validate(input.data); err != nil {
 		return fmt.Errorf("%w: unaddressed input: %w", ErrSignalRejected, err)
 	}
 	return nil
@@ -132,7 +114,7 @@ func (d Descriptor) ValidateOutput(output Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.outputSchema.Validate(output.data); err != nil {
+	if err := d.contract.OutputSchema.Validate(output.data); err != nil {
 		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
 	}
 	return nil
@@ -167,33 +149,15 @@ func (d Descriptor) MarshalJSON() ([]byte, error) {
 	if !d.Valid() {
 		return nil, ErrInvalidDescriptor
 	}
-	return jsonv2.Marshal(d.contractWire())
+	return jsonv2.Marshal(d.contract)
 }
 
 func (d *Descriptor) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[descriptorContractWire](data)
+	contract, err := jsonwire.Decode[DescriptorConfig](data)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidDescriptor, err)
 	}
-	inputSchema, err := jsonschema.Parse(wire.InputSchema)
-	if err != nil {
-		return fmt.Errorf("%w: input schema: %w", ErrInvalidDescriptor, err)
-	}
-	outputSchema, err := jsonschema.Parse(wire.OutputSchema)
-	if err != nil {
-		return fmt.Errorf("%w: output schema: %w", ErrInvalidDescriptor, err)
-	}
-	signalSchema, err := jsonschema.Parse(wire.SignalSchema)
-	if err != nil {
-		return fmt.Errorf("%w: signal schema: %w", ErrInvalidDescriptor, err)
-	}
-	value, err := NewDescriptor(DescriptorConfig{
-		Name:         wire.Name,
-		Description:  wire.Description,
-		InputSchema:  inputSchema,
-		OutputSchema: outputSchema,
-		SignalSchema: signalSchema,
-	})
+	value, err := contract.freeze()
 	if err != nil {
 		return err
 	}
@@ -201,32 +165,4 @@ func (d *Descriptor) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (Descriptor) JSONSchemaModel() any { return descriptorContractWire{} }
-
-// descriptorContractWire carries the contract a Descriptor digest is computed
-// from; the digest itself is never encoded.
-type descriptorContractWire struct {
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	InputSchema  json.RawMessage `json:"input_schema"`
-	OutputSchema json.RawMessage `json:"output_schema"`
-	SignalSchema json.RawMessage `json:"signal_schema"`
-}
-
-func (d Descriptor) contractWire() descriptorContractWire {
-	return descriptorContractWire{
-		Name:         d.name,
-		Description:  d.description,
-		InputSchema:  d.inputSchema.JSON(),
-		OutputSchema: d.outputSchema.JSON(),
-		SignalSchema: d.signalSchema.JSON(),
-	}
-}
-
-func (d Descriptor) computeDigest() (Digest, error) {
-	data, err := jsonv2.Marshal(d.contractWire(), jsonv2.Deterministic(true))
-	if err != nil {
-		return Digest{}, err
-	}
-	return ComputeDigest(data), nil
-}
+func (Descriptor) JSONSchemaModel() any { return DescriptorConfig{} }

@@ -80,20 +80,17 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 	if !descriptor.SignalSchema().Equal(descriptor.InputSchema()) || descriptor.ValidateSignal(controlValue(EncodePayload(1))) != nil {
 		t.Fatal("the advertised signal schema differs from its admitted contract")
 	}
-	for _, test := range []struct {
-		name   string
-		change func(*descriptorContractWire)
-	}{
-		{"input", func(w *descriptorContractWire) { w.InputSchema = json.RawMessage(`{"type":"unknown"}`) }},
-		{"output", func(w *descriptorContractWire) { w.OutputSchema = json.RawMessage(`{"type":"unknown"}`) }},
-		{"signal", func(w *descriptorContractWire) { w.SignalSchema = json.RawMessage(`{"type":"unknown"}`) }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			wire := descriptor.contractWire()
-			test.change(&wire)
+	for _, member := range []string{"input_schema", "output_schema", "signal_schema"} {
+		t.Run(member, func(t *testing.T) {
+			var wire map[string]json.RawMessage
+			if err := jsonv2.Unmarshal(encoded, &wire); err != nil {
+				t.Fatal(err)
+			}
+			wire[member] = json.RawMessage(`{"type":"unknown"}`)
 			decoded := descriptor
-			if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(wire)), &decoded); !errors.Is(err, ErrInvalidDescriptor) || decoded.Digest() != descriptor.Digest() {
-				t.Fatalf("invalid schema changed the accepted contract: %v", err)
+			err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(wire)), &decoded)
+			if !errors.Is(err, ErrInvalidDescriptor) || !errors.Is(err, jsonschema.ErrInvalid) || decoded.Digest() != descriptor.Digest() {
+				t.Fatalf("invalid schema changed the accepted contract or lost its cause: %v", err)
 			}
 		})
 	}

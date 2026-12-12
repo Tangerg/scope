@@ -166,7 +166,8 @@ func descriptorConfig(t *testing.T) DescriptorConfig {
 func TestDescriptorDecodingEnforcesConstructionRules(t *testing.T) {
 	descriptor := controlValue(NewDescriptor(descriptorConfig(t)))
 	for _, description := range []string{" leading", "", "trailing "} {
-		wire := descriptor.contractWire()
+		wire := descriptorConfig(t)
+		wire.SignalSchema = descriptor.SignalSchema()
 		wire.Description = description
 		data, err := jsonv2.Marshal(wire)
 		if err != nil {
@@ -204,6 +205,9 @@ func TestDescriptorSignalContractIsFrozenAndRequiredOnWire(t *testing.T) {
 		t.Fatalf("invalid Signal admission=%v", err)
 	}
 	data := controlValue(jsonv2.Marshal(accepting))
+	if accepting.Digest() != ComputeDigest(data) {
+		t.Fatal("descriptor identity differs from its wire contract")
+	}
 	var restored Descriptor
 	if err := jsonv2.Unmarshal(data, &restored); err != nil {
 		t.Fatal(err)
