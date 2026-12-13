@@ -282,6 +282,11 @@ func newScriptFailureFixture(t *testing.T, script string) scriptFailureFixture {
 	if script == "affected-modules.sh" || script == "release.sh" {
 		copyWorkspaceCommand(t, root)
 		if script == "release.sh" {
+			helper, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "verified-release.sh"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture.write(t, "scripts/verified-release.sh", string(helper))
 			realGo, err := exec.LookPath("go")
 			if err != nil {
 				t.Fatal(err)
@@ -376,7 +381,7 @@ esac
 `)
 	s.write(t, "bin/go", `#!/usr/bin/env bash
 printf 'go %s\n' "$*" >> "$SCRIPT_CALLS"
-if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-plan ]]; then
+if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-* ]]; then
   exec env GOPROXY=off "$SCRIPT_REAL_GO" "$@"
 fi
 case "$*" in
@@ -403,7 +408,7 @@ case "$*" in
     if [[ "$SCRIPT_FAILURE" == "status-$count" ]]; then echo "metadata-failed:$SCRIPT_FAILURE" >&2; exit 23; fi
     ;;
   'fetch --prune --tags origin'|'ls-remote --tags origin'|'merge-base --is-ancestor '*) ;;
-  'rev-parse origin/main') echo remote-head ;;
+  'rev-parse HEAD'|'rev-parse origin/main') echo remote-head ;;
   'tag --list '*)
     echo consumer/v0.0.1
     if [[ "$SCRIPT_FAILURE" == tags ]]; then echo metadata-failed:tags >&2; exit 23; fi

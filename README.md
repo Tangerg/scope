@@ -150,6 +150,21 @@ Candidate success does not establish that published dependency pins contain the
 change. Publishing the modules and advancing those pins remain a separate release
 step.
 
+### Release all modules
+
+Run `scripts/release.sh vMAJOR.MINOR.PATCH` from a clean `main`. The release
+uses a successful main push of the same commit in GitHub CI or a complete
+`scripts/check.sh` run on that clean checkout. Scoped, filtered and fast
+development checks cannot certify a release. Missing evidence or any change
+beyond internal pins and their checksums triggers the full checks.
+
+Each dependency layer finishes before the next one starts. Before the atomic
+push, the fast path resolves imports and tests against the actual pins with
+`GOWORK=off` and runs the examples. CI uses that path only for a tagged push
+from a verified main commit. The GitHub release waits for every public
+module archive and manifest to match its tag. Rerun the same command after
+an interrupted publication to verify existing tags and finish the release.
+
 ## Evolution
 
 Every release tags all modules with one shared semantic version, so a version names one workspace snapshot that passed the repository gates together. Before version 1, a minor release may replace a wrong public design without retaining aliases or compatibility shims. Consumers should pin the module versions they adopt and review minor upgrades.

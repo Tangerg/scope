@@ -177,6 +177,7 @@ func TestReleaseDoesNotPublishUnverifiedNotes(t *testing.T) {
 		{mode: "new", boundary: "public-download-json", message: "public-download-json-failed"},
 		{mode: "resume", boundary: "public-download", message: "published-download-failed"},
 		{mode: "resume", boundary: "archive-mismatch", message: "published archive differs from its tagged source"},
+		{mode: "new", boundary: "manifest-mismatch", message: "consumer/v0.0.2 published archive differs"},
 		{mode: "resume", boundary: "release-list", message: "release-list-failed"},
 		{mode: "resume", boundary: "invalid-list", message: "invalid GitHub release list"},
 		{mode: "resume", boundary: "different-push-repository", message: "fetch and push repositories differ"},
@@ -191,6 +192,79 @@ func TestReleaseDoesNotPublishUnverifiedNotes(t *testing.T) {
 				t.Fatalf("%s must stop before release publication: %v\n%s\ncalls:\n%s", test.boundary, err, output, fixture.calls(t))
 			}
 		})
+	}
+}
+
+func TestReleaseRequiresVerifiedSourceAndOnlyInternalPins(t *testing.T) {
+	t.Parallel()
+	fixture := newScriptFailureFixture(t, "release.sh")
+	fixture.env = append(fixture.env, "GOPROXY=off", "GOFLAGS=")
+	fixture.writeWorkspace(t, "core", "consumer")
+	fixture.write(t, "bin/gh", `#!/usr/bin/env bash
+[[ "$*" == "api --hostname github.com repos/fixture/scope/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$BASE&per_page=1" ]] || exit 17
+printf '{"workflow_runs":[{"path":".github/workflows/ci.yml","repository":{"full_name":"fixture/scope"},"event":"push","head_branch":"main","head_sha":"%s","status":"completed","conclusion":"%s"}]}' "$RUN_SHA" "$RESULT"
+`)
+	const peer = "module github.com/Tangerg/scope/consumer\n\nrequire github.com/Tangerg/scope/core "
+	fixture.write(t, "consumer/go.mod", peer+"v0.0.1\n")
+	fixture.write(t, "consumer/go.sum", "github.com/Tangerg/scope/core v0.0.1 h1:old\n")
+	fixture.git(t, "init", "-q", "-b", "main")
+	fixture.git(t, "add", ".")
+	fixture.git(t, "commit", "-qm", "source")
+	base, err := exec.Command("git", "-C", fixture.root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.TrimSpace(string(base))
+	fixture.write(t, "consumer/go.mod", peer+"v0.0.2\n")
+	fixture.write(t, "consumer/go.sum", "github.com/Tangerg/scope/core v0.0.2 h1:new\n")
+	fixture.git(t, "commit", "-qam", "pins")
+	verify := func(run, result string, want bool) {
+		t.Helper()
+		f := fixture
+		f.env = append(f.env, "BASE="+sha, "RUN_SHA="+run, "RESULT="+result)
+		output, err := f.run(t, "verified-release.sh", "fixture/scope", sha)
+		if (err == nil) != want || (want && !strings.HasSuffix(output, "v0.0.2\n")) {
+			t.Fatalf("reuse=%t: %v\n%s", want, err, output)
+		}
+	}
+	verify(sha, "success", true)
+	verify(sha, "failure", false)
+	verify(strings.Repeat("a", 40), "success", false)
+	fixture.write(t, ".git/scope-full-check", sha+"\n")
+	verify("", "", true)
+	for _, change := range []struct{ file, content string }{
+		{"consumer/go.mod", peer + "v0.0.2\n\nrequire example.org/external v1.0.0\n"},
+		{"consumer/go.sum", "example.org/external v1.0.0 h1:other\n"},
+		{"core/value.go", "package core\n"},
+		{"scripts/check.sh", "exit 0\n"},
+	} {
+		fixture.write(t, change.file, change.content)
+		fixture.git(t, "add", change.file)
+		fixture.git(t, "commit", "-qm", "change "+change.file)
+		verify(sha, "success", false)
+		fixture.git(t, "revert", "--no-edit", "HEAD")
+	}
+}
+
+func TestReleaseReusesChecksButNeverSkipsTheFinalPins(t *testing.T) {
+	t.Parallel()
+	for _, failed := range []bool{false, true} {
+		fixture := newReleasePublicationFixture(t, "new", "")
+		fixture.write(t, "scripts/verified-release.sh", "#!/usr/bin/env bash\necho v0.0.2\n")
+		fixture.write(t, "scripts/check.sh", `#!/usr/bin/env bash
+[[ "$CHECK_SCOPE" == release && -z "${FAST+x}${MODULE+x}${GOFLAGS}" ]] || exit 15
+echo final-pins >> "$SCRIPT_CALLS"
+[[ -z "$SCRIPT_FAILURE" ]]
+`)
+		if failed {
+			fixture.env = append(fixture.env, "SCRIPT_FAILURE=pins")
+		}
+		output, err := fixture.run(t, "release.sh", "v0.0.2")
+		calls := fixture.calls(t)
+		if (err != nil) != failed || strings.Count(calls, "final-pins\n") != 1 ||
+			strings.Contains(calls, "git push") == failed || strings.Contains(calls, "gh release ") == failed {
+			t.Fatalf("pin gate failure=%t: %v\n%s\n%s", failed, err, output, calls)
+		}
 	}
 }
 
@@ -454,7 +528,7 @@ fi
 	fixture.write(t, "bin/go", `#!/usr/bin/env bash
 set -euo pipefail
 printf 'go %s\n' "$*" >> "$SCRIPT_CALLS"
-if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-plan ]]; then
+if [[ "$1" == -C && "${3:-}" == run && "${5:-}" == release-* ]]; then
   exec env GOPROXY=off "$SCRIPT_REAL_GO" "$@"
 fi
 case "$*" in
@@ -467,6 +541,7 @@ case "$*" in
   'clean -modcache') printf 'cleanup-cache %s\n' "$GOMODCACHE" >> "$SCRIPT_CALLS" ;;
   'mod download -json '*)
     sum=fixture
+    manifest=fixture
     mkdir -p "$GOMODCACHE"
     if [[ "$GOMODCACHE" == */published-modcache ]]; then
       [[ -z "${GIT_CONFIG_VALUE_0:-}" ]] || { echo published-download-used-local-source >&2; exit 42; }
@@ -480,10 +555,11 @@ case "$*" in
         exit 23
       fi
       if [[ "$SCRIPT_FAILURE" == archive-mismatch ]]; then sum=different; fi
+      if [[ "$SCRIPT_FAILURE" == manifest-mismatch && "$4" == */consumer@* ]]; then manifest=different; fi
     else
       printf 'staged-cache %s\n' "$GOMODCACHE" >> "$SCRIPT_CALLS"
     fi
-    printf '{"Path":"%s","Version":"%s","Sum":"%s","GoModSum":"fixture"}\n' "${4%@*}" "${4##*@}" "$sum"
+    printf '{"Path":"%s","Version":"%s","Sum":"%s","GoModSum":"%s"}\n' "${4%@*}" "${4##*@}" "$sum" "$manifest"
     ;;
   *) echo "unexpected-go:$*" >&2; exit 42 ;;
 esac

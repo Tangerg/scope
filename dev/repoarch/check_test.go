@@ -47,6 +47,7 @@ func TestCheckSelectionRunsRequiredCommands(t *testing.T) {
 		{name: "default", fast: "0", calls: defaultCalls},
 		{name: "module scope", fast: "0", scope: "module", calls: defaultCalls[1:]},
 		{name: "workspace scope", fast: "0", scope: "workspace", calls: defaultCalls[:1]},
+		{name: "release pins", scope: "release", calls: []string{"off:go list -mod=readonly -deps -test ./..."}},
 		{
 			name: "subset", fast: "0", args: []string{"isolate", "race"},
 			calls: []string{
@@ -101,6 +102,54 @@ printf '%s:go %s\n' "${GOWORK:-workspace}" "$*" >> "$CHECK_CALLS"
 			}
 		})
 	}
+}
+
+func TestOnlyCompleteCleanChecksCanBeReused(t *testing.T) {
+	t.Parallel()
+	f := newScriptFailureFixture(t, "check.sh")
+	f.writeWorkspace(t, "core", "consumer")
+	f.write(t, "scripts/workspace-modules.sh", "#!/bin/sh\nprintf 'core\\nconsumer\\n'\n")
+	f.write(t, "scripts/module-packages.sh", "#!/bin/sh\necho ./...\n")
+	for _, name := range []string{"scripts/check-candidate.sh", "scripts/check-coverage.sh", "scripts/check-vulnerabilities.sh", "bin/golangci-lint"} {
+		f.write(t, name, "#!/bin/sh\nexit 0\n")
+	}
+	f.write(t, "bin/go", `#!/usr/bin/env bash
+case "$*" in
+  'env GOWORK') echo "$SCRIPT_ROOT/go.work" ;;
+  'env GOFLAGS') echo "$GOFLAGS" ;;
+  'vet '*) [[ "$PWD" != */consumer || -z "$FAIL_CONSUMER" ]] ;;
+esac
+`)
+	f.git(t, "init", "-q", "-b", "main")
+	f.git(t, "add", ".")
+	f.git(t, "commit", "-qm", "check fixture")
+	sha, err := exec.Command("git", "-C", f.root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(selector string, success, reusable bool) {
+		t.Helper()
+		run := f
+		run.env = append(run.env, "GOFLAGS=", selector)
+		output, err := run.run(t, "check.sh")
+		if (err == nil) != success || (!success && !strings.Contains(output, "consumer/vet")) {
+			t.Fatalf("checks %q: %v\n%s", selector, err, output)
+		}
+		receipt, err := os.ReadFile(filepath.Join(f.root, ".git", "scope-full-check"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if bytes.Equal(receipt, sha) != reusable {
+			t.Fatalf("checks %q: reusable=%t, result=%q\n%s", selector, reusable, receipt, output)
+		}
+	}
+	check("FAIL_CONSUMER=", true, true)
+	check("FAIL_CONSUMER=yes", false, false)
+	for _, selector := range []string{"GOFLAGS=-run=^$", "FAST=1", "MODULE=consumer", "CHECK_SCOPE=workspace", "CHECK_SCOPE=release"} {
+		check(selector, true, false)
+	}
+	f.write(t, "core/other.go", "package core\n")
+	check("FAIL_CONSUMER=", true, false)
 }
 
 // CI names no checks so that the default set in scripts/check.sh is the only

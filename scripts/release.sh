@@ -71,6 +71,7 @@ release_repository=$(gh repo view "https://github.com/$release_repository" --jso
   fail "$release_remote did not resolve to a GitHub repository"
 
 git fetch --prune --tags "$release_remote"
+release_source=$(git rev-parse HEAD)
 release_remote_head=$(git rev-parse "$release_remote/$release_branch")
 git merge-base --is-ancestor "$release_remote_head" HEAD ||
   fail "$release_remote/$release_branch is ahead of or diverged from local $release_branch"
@@ -80,6 +81,12 @@ release_plan=$release_temporary_dir/plan.tsv
 release_remote_tags=$release_temporary_dir/remote-tags.tsv
 release_staged_modcache=$release_temporary_dir/staged-modcache
 release_existing_proxy=$(go env GOPROXY)
+# Use the local download cache as a read-only proxy for third parties.
+# Scope itself always comes from the tagged checkout or the public proxy.
+release_cache=$(go env GOMODCACHE)
+if [[ "$release_existing_proxy" != off && -d "$release_cache/cache/download" ]]; then
+  release_existing_proxy="file://$release_cache/cache/download,$release_existing_proxy"
+fi
 release_published_modcache=$release_temporary_dir/published-modcache
 
 git ls-remote --tags "$release_remote" >"$release_remote_tags"
@@ -158,12 +165,89 @@ release_go() {
   release_env env GOWORK=off go "$@"
 }
 
+# Git writes stay ordered. Independent modules share neither manifests nor
+# result files. Drain every worker on failure before the cache can be removed.
+run_modules() {
+  local task=$1 limit=$2 selected=${3:-}
+  local layer module dir requires pid failed=0
+  local pids=()
+  while IFS=$'\t' read -r layer module dir requires; do
+    [[ -z "$selected" || "$selected" == "$layer" ]] || continue
+    "$task" "$module" "$dir" "$requires" </dev/null &
+    pids+=("$!")
+    if (( ${#pids[@]} >= limit )); then
+      wait "${pids[0]}" || failed=1
+      pids=("${pids[@]:1}")
+      (( failed == 0 )) || break
+    fi
+  done <"$release_plan"
+  if (( ${#pids[@]} > 0 )); then
+    for pid in "${pids[@]}"; do
+      wait "$pid" || failed=1
+    done
+  fi
+  (( failed == 0 ))
+}
+
+pin_module() {
+  local dir=$2 dependency tag
+  local edits=()
+  while IFS= read -r dependency; do
+    [[ -n "$dependency" ]] && edits+=("-require=$dependency@$release_version")
+  done <<< "${3// /$'\n'}"
+  if (( ${#edits[@]} )); then
+    release_go -C "$dir" mod edit "${edits[@]}"
+  fi
+  release_go -C "$dir" mod tidy
+  release_go -C "$dir" mod tidy -diff
+
+  tag=$(tag_for "$dir")
+  if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+    git diff --quiet "$tag" -- "$dir/go.mod" "$dir/go.sum" ||
+      fail "$tag is immutable but its module metadata changed"
+  fi
+}
+
+download_tag() {
+  local module=$1 tag file
+  tag=$(tag_for "$2")
+  file="$release_temporary_dir/archives/$tag"
+  mkdir -p "${file%/*}"
+  if ! release_go mod download -json "$module@$release_version" >"$file"; then
+    cat "$file" >&2
+    fail "$tag tagged archive download failed"
+  fi
+  jq -e '.Error == null and .Sum != null and .GoModSum != null' "$file" >/dev/null ||
+    fail "$tag did not produce a complete Go module archive"
+}
+
+verify_archive() {
+  local module=$1 tag file
+  tag=$(tag_for "$2")
+  file="$release_temporary_dir/archives/$tag"
+  # A resumed publication has no staging downloads in this process.
+  [[ -f "$file" ]] || download_tag "$module" "$2"
+  if ! env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 \
+    GOENV=off GOFLAGS= GOWORK=off GOMODCACHE="$release_published_modcache" \
+    GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
+    GONOPROXY= GONOSUMDB= GOPRIVATE= \
+    go mod download -json "$module@$release_version" >"$file.public"; then
+    cat "$file.public" >&2
+    fail "$tag public archive download failed"
+  fi
+  jq -e --arg module "$module" --arg version "$release_version" --slurpfile local "$file" '
+    .Error == null and .Path == $module and .Version == $version and
+    (.Sum | type == "string" and length > 0) and (.GoModSum | type == "string" and length > 0) and
+    ($local | length == 1) and $local[0].Error == null and
+    .Sum == $local[0].Sum and .GoModSum == $local[0].GoModSum
+  ' "$file.public" >/dev/null || fail "$tag published archive differs from its tagged source"
+  printf 'release: verified public archive %s\n' "$tag"
+}
+
 publish_release() {
   local tag commit module_path module_dir layer
   local anchor=core/$release_version
   local notes=$release_temporary_dir/notes.md
-  local local_download=$release_temporary_dir/local-download.json
-  local published_download=$release_temporary_dir/published-download.json
   local releases=$release_temporary_dir/releases.json
   local existing
 
@@ -176,28 +260,12 @@ publish_release() {
       "$(remote_tag_commit "$tag")" == "$commit" ]] ||
       fail "remote verification failed for $tag"
 
-    release_go mod download -json "$module_path@$release_version" >"$local_download"
-    if ! env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 \
-      GOWORK=off GOMODCACHE="$release_published_modcache" \
-      GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
-      GONOPROXY= GONOSUMDB= GOPRIVATE= \
-      go mod download -json "$module_path@$release_version" >"$published_download"; then
-      cat "$published_download" >&2
-      fail "$tag public archive download failed"
-    fi
-    jq -e --arg module "$module_path" --arg version "$release_version" --slurpfile local "$local_download" '
-      .Error == null and .Path == $module and .Version == $version and
-      (.Sum | type == "string" and length > 0) and (.GoModSum | type == "string" and length > 0) and
-      ($local | length == 1) and $local[0].Error == null and
-      .Sum == $local[0].Sum and .GoModSum == $local[0].GoModSum
-    ' "$published_download" >/dev/null || fail "$tag published archive differs from its tagged source"
-    printf 'release: verified public archive %s\n' "$tag"
-
     printf '| `%s` | [%s](https://github.com/%s/tree/%s) | [%s](https://github.com/%s/commit/%s) |\n' \
       "$module_path" "$tag" "$release_repository" "$tag" "$commit" "$release_repository" "$commit" >>"$notes"
   done <"$release_plan"
 
   [[ -n "$(remote_tag_object "$anchor")" ]] || fail "release anchor $anchor is not published"
+  run_modules verify_archive 12
   gh api --hostname github.com --paginate "repos/$release_repository/releases?per_page=100" >"$releases"
   existing=$(jq -ser --arg tag "$anchor" '
     if length > 0 and all(.[]; type == "array") then
@@ -302,22 +370,10 @@ release_status=$(git status --porcelain)
 
 release_max_layer=$(awk -F '\t' 'END { print $1 }' "$release_plan")
 for ((release_layer = 0; release_layer <= release_max_layer; release_layer++)); do
+  run_modules pin_module 4 "$release_layer"
   release_stage_paths=()
-  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir release_requirements; do
+  while IFS=$'\t' read -r release_planned_layer _ release_module_dir _; do
     [[ "$release_planned_layer" == "$release_layer" ]] || continue
-    while IFS= read -r release_dependency; do
-      [[ -n "$release_dependency" ]] || continue
-      env GOWORK=off go -C "$release_module_dir" mod edit -require="$release_dependency@$release_version"
-    done <<< "${release_requirements// /$'\n'}"
-
-    release_go -C "$release_module_dir" mod tidy
-    release_go -C "$release_module_dir" mod tidy -diff
-
-    release_tag=$(tag_for "$release_module_dir")
-    if git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
-      git diff --quiet "$release_tag" -- "$release_module_dir/go.mod" "$release_module_dir/go.sum" ||
-        fail "$release_tag is immutable but its module metadata changed"
-    fi
     release_stage_paths+=("$release_module_dir/go.mod")
     [[ -f "$release_module_dir/go.sum" ]] && release_stage_paths+=("$release_module_dir/go.sum")
   done <"$release_plan"
@@ -338,20 +394,28 @@ for ((release_layer = 0; release_layer <= release_max_layer; release_layer++)); 
     if ! git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
       git tag -a "$release_tag" -m "Release $release_module_path $release_version"
     fi
-    release_download=$release_temporary_dir/download.json
-    release_go mod download -json "$release_module_path@$release_version" >"$release_download"
-    jq -e '.Error == null and .Sum != null and .GoModSum != null' "$release_download" >/dev/null ||
-      fail "$release_tag did not produce a complete Go module archive"
   done <"$release_plan"
+  run_modules download_tag 4 "$release_layer"
 done
 
 release_status=$(git status --porcelain)
 [[ -z "$release_status" ]] || fail "release staging left uncommitted changes"
 
-# The final requirements must pass the same gates as consumers without making
-# unpublished tags depend on a public proxy. Only Scope resolves from local Git.
-printf 'release: running complete repository gates for %s\n' "$release_version"
-release_env scripts/check.sh
+release_commit=$(git rev-parse HEAD)
+# When resuming unpublished tags, HEAD may already contain one or more
+# layer commits. Compare the whole change with the last remote source.
+if [[ -n "$release_first_existing_tag" ]]; then
+  release_source=$release_remote_head
+fi
+if verified_version=$(scripts/verified-release.sh "$release_repository" "$release_source") &&
+  [[ "$verified_version" == "$release_version" ]]; then
+  printf 'release: checking final module pins for %s\n' "$release_version"
+  release_env env CHECK_SCOPE=release scripts/check.sh
+else
+  printf 'release: running complete repository gates for %s\n' "$release_version"
+  release_env scripts/check.sh
+fi
+[[ $(git rev-parse HEAD) == "$release_commit" ]] || fail "HEAD changed during release verification"
 release_status=$(git status --porcelain)
 [[ -z "$release_status" ]] || fail "release verification changed the working tree"
 
