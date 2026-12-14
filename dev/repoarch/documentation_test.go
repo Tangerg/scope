@@ -37,11 +37,12 @@ func TestWorkspaceModulesKeepDocumentationEntryPoints(t *testing.T) {
 				t.Fatalf("module %s has no readable content in doc.go", module.path)
 			}
 			assertPackageOverview(t, path)
-			for _, retired := range []string{"README.md", "ARCHITECTURE.md"} {
-				retiredPath := filepath.Join(root, filepath.FromSlash(module.dir), retired)
-				if _, err := os.Stat(retiredPath); !os.IsNotExist(err) {
-					t.Errorf("module %s keeps retired parallel documentation %s", module.path, retired)
-				}
+			markdown, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(module.dir), "*.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, parallel := range markdown {
+				t.Errorf("module %s keeps parallel Markdown documentation %s", module.path, filepath.Base(parallel))
 			}
 		})
 	}
@@ -65,9 +66,15 @@ func TestNamespaceDirectoriesKeepOneDocumentationEntry(t *testing.T) {
 			if !info.Mode().IsRegular() || info.Size() == 0 {
 				t.Fatalf("namespace %s has no readable content in README.md", namespace)
 			}
-			for _, retired := range []string{"ARCHITECTURE.md", "doc.go"} {
-				if _, err := os.Stat(filepath.Join(dir, retired)); !os.IsNotExist(err) {
-					t.Errorf("namespace %s keeps a second documentation entry %s", namespace, retired)
+			for _, pattern := range []string{"*.md", "*.go"} {
+				entries, err := filepath.Glob(filepath.Join(dir, pattern))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range entries {
+					if filepath.Base(entry) != "README.md" {
+						t.Errorf("namespace %s keeps a second documentation entry %s", namespace, filepath.Base(entry))
+					}
 				}
 			}
 		})

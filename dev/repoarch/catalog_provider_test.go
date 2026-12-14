@@ -29,8 +29,8 @@ func TestCatalogProviderKeysMatchTheirAdapterConstants(t *testing.T) {
 	}
 }
 
-// Model constants recommend catalog entries; retired rows remain only for
-// historical attribution and must not be recommended.
+// Model constants recommend catalog entries; deprecated rows stay only to
+// attribute past usage and must not be recommended.
 func TestModelConstantsNameCatalogedModels(t *testing.T) {
 	t.Parallel()
 

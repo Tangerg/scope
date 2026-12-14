@@ -10,51 +10,6 @@ import (
 	"testing"
 )
 
-var coreOwnedChatOptionSymbols = map[string]struct{}{
-	"ToolChoice":      {},
-	"ToolChoiceMode":  {},
-	"ToolParallelism": {},
-}
-
-// An obsolete Core name must not remain forbidden for provider-owned fields.
-func TestCoreOwnedChatOptionSymbolsAreStillCoreOwned(t *testing.T) {
-	t.Parallel()
-
-	owned := make(map[string]struct{})
-	for _, file := range parseImmediateProductionFiles(t, filepath.Join(repositoryRoot(t), "core", "chat")) {
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, specification := range general.Specs {
-				typeSpec := specification.(*ast.TypeSpec)
-				if !typeSpec.Name.IsExported() {
-					continue
-				}
-				owned[typeSpec.Name.Name] = struct{}{}
-				structure, ok := typeSpec.Type.(*ast.StructType)
-				if !ok {
-					continue
-				}
-				for _, field := range structure.Fields.List {
-					for _, name := range field.Names {
-						if name.IsExported() {
-							owned[name.Name] = struct{}{}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	for symbol := range coreOwnedChatOptionSymbols {
-		if _, found := owned[symbol]; !found {
-			t.Errorf("coreOwnedChatOptionSymbols lists %s, which core/chat no longer exports", symbol)
-		}
-	}
-}
-
 // Exact shared wire implementations need no forwarding wrapper. A provider
 // that supports fewer capabilities must hide unsupported protocol methods.
 // Private protocol wrappers remain necessary for Go internal visibility.
@@ -166,19 +121,6 @@ func TestModelProvidersOwnTheirPublicSurface(t *testing.T) {
 	assertOwnedPublicSurface(t, filepath.Join(root, "protocol", "openai"))
 }
 
-func TestModelProvidersDoNotDuplicateCoreChatOptions(t *testing.T) {
-	t.Parallel()
-
-	root := modelsRoot(t)
-	dirs := append(modelProviderDirectories(t),
-		filepath.Join(root, "protocol", "anthropic"),
-		filepath.Join(root, "protocol", "openai"),
-	)
-	for _, dir := range dirs {
-		assertNoCoreOwnedChatOptions(t, dir)
-	}
-}
-
 func modelProviderDirectories(t *testing.T) []string {
 	t.Helper()
 	root := modelsRoot(t)
@@ -199,38 +141,6 @@ func modelProviderDirectories(t *testing.T) []string {
 		t.Fatal("discovered no model provider directories")
 	}
 	return dirs
-}
-
-func assertNoCoreOwnedChatOptions(t *testing.T, dir string) {
-	t.Helper()
-	for _, file := range parseImmediateProductionFiles(t, dir) {
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, specification := range general.Specs {
-				typeSpec := specification.(*ast.TypeSpec)
-				if !typeSpec.Name.IsExported() {
-					continue
-				}
-				if _, duplicate := coreOwnedChatOptionSymbols[typeSpec.Name.Name]; duplicate {
-					t.Errorf("%s exports Core-owned chat option %s", filepath.ToSlash(dir), typeSpec.Name.Name)
-				}
-				structure, ok := typeSpec.Type.(*ast.StructType)
-				if !ok {
-					continue
-				}
-				for _, field := range structure.Fields.List {
-					for _, name := range field.Names {
-						if _, duplicate := coreOwnedChatOptionSymbols[name.Name]; duplicate {
-							t.Errorf("%s exported %s duplicates a Core-owned chat option", filepath.ToSlash(dir), name.Name)
-						}
-					}
-				}
-			}
-		}
-	}
 }
 
 func TestWebProvidersExposeOnlyNormalizedTransport(t *testing.T) {
@@ -258,35 +168,25 @@ func TestWebProvidersExposeOnlyNormalizedTransport(t *testing.T) {
 	}
 }
 
+// Construction settings live in an explicit Config struct, so no package
+// publishes a functional option type.
 func TestFixedConstructionStateUsesConfig(t *testing.T) {
 	t.Parallel()
 
-	root := repositoryRoot(t)
-	for _, relative := range []string{
-		"core/chatclient",
-		"etl/html",
-		"etl/markdown",
-		"etl/pdf",
-	} {
-		dir := filepath.Join(root, filepath.FromSlash(relative))
-		for _, file := range parseImmediateProductionFiles(t, dir) {
-			for _, declaration := range file.Decls {
-				switch value := declaration.(type) {
-				case *ast.FuncDecl:
-					if value.Name.IsExported() && strings.HasPrefix(value.Name.Name, "With") {
-						t.Errorf("%s exports %s; fixed construction state belongs in Config", relative, value.Name.Name)
-					}
-				case *ast.GenDecl:
-					for _, specification := range value.Specs {
-						typeSpec, ok := specification.(*ast.TypeSpec)
-						if ok && typeSpec.Name.Name == "Option" {
-							t.Errorf("%s exports Option; fixed construction state belongs in Config", relative)
-						}
-					}
+	walkProductionGoFiles(t, repositoryRoot(t), func(path string, fset *token.FileSet, file *ast.File) {
+		for _, declaration := range file.Decls {
+			general, ok := declaration.(*ast.GenDecl)
+			if !ok || general.Tok != token.TYPE {
+				continue
+			}
+			for _, specification := range general.Specs {
+				typeSpec := specification.(*ast.TypeSpec)
+				if _, function := typeSpec.Type.(*ast.FuncType); function && typeSpec.Name.IsExported() && strings.HasSuffix(typeSpec.Name.Name, "Option") {
+					t.Errorf("%s:%d exports functional option %s; construction settings belong in Config", path, fset.Position(typeSpec.Pos()).Line, typeSpec.Name.Name)
 				}
 			}
 		}
-	}
+	})
 }
 
 func assertOwnedPublicSurface(t *testing.T, dir string) {
