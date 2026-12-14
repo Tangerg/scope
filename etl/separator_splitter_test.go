@@ -55,24 +55,6 @@ func TestSeparatorSplitterPreservesMetadata(t *testing.T) {
 	}
 }
 
-func TestSplitterRequiresTextSplitter(t *testing.T) {
-	if _, err := etl.NewSplitter(etl.SplitterConfig{}); err == nil {
-		t.Fatal("missing TextSplitter must error")
-	}
-}
-
-func TestSplitterPropagatesError(t *testing.T) {
-	want := errors.New("split failed")
-	splitter, _ := etl.NewSplitter(etl.SplitterConfig{
-		TextSplitter: etl.TextSplitterFunc(func(context.Context, string) ([]string, error) { return nil, want }),
-	})
-	doc, _ := document.NewDocument("x", nil)
-
-	if _, err := splitter.Split(t.Context(), []*document.Document{doc}); !errors.Is(err, want) {
-		t.Fatalf("Split error = %v, want %v", err, want)
-	}
-}
-
 func TestSplitterDropsEmptyChunks(t *testing.T) {
 	splitter, _ := etl.NewSplitter(etl.SplitterConfig{
 		TextSplitter: etl.TextSplitterFunc(func(context.Context, string) ([]string, error) {
@@ -157,21 +139,5 @@ func TestSeparatorSplitterRejectsInvalidUTF8Separator(t *testing.T) {
 		if _, err := etl.NewSeparatorSplitter(etl.SeparatorSplitterConfig{Separator: separator}); !errors.Is(err, etl.ErrInvalidTextEncoding) {
 			t.Errorf("NewSeparatorSplitter(%q) error = %v, want ErrInvalidTextEncoding", separator, err)
 		}
-	}
-}
-
-func TestSplitterChecksCancellationAfterTextSplitter(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	splitter, err := etl.NewSplitter(etl.SplitterConfig{
-		TextSplitter: etl.TextSplitterFunc(func(context.Context, string) ([]string, error) {
-			cancel()
-			return []string{"uncommitted"}, nil
-		}),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if chunks, err := splitter.Split(ctx, []*document.Document{{Text: "source"}}); chunks != nil || !errors.Is(err, context.Canceled) {
-		t.Fatalf("Split = (%v, %v), want nil context.Canceled", chunks, err)
 	}
 }

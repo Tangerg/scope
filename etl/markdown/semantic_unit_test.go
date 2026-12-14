@@ -46,17 +46,3 @@ func TestSplitterNamesTheIndivisibleUnit(t *testing.T) {
 		})
 	}
 }
-
-func TestSplitterSplitsAParagraphRatherThanFailing(t *testing.T) {
-	splitter := newSplitter(t, 25, 0)
-	chunks, err := splitter.SplitText(t.Context(), strings.Repeat("word ", 40))
-	if err != nil {
-		t.Fatalf("a long paragraph failed instead of splitting: %v", err)
-	}
-	if len(chunks) < 2 {
-		t.Fatalf("a long paragraph produced %d chunk(s)", len(chunks))
-	}
-	for _, chunk := range chunks {
-		assertWithinLimit(t, chunk, 25)
-	}
-}

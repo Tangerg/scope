@@ -3,6 +3,7 @@ package json_test
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -31,15 +32,15 @@ func read(t *testing.T, source string, config etljson.ReaderConfig) ([]string, e
 func TestReaderSplitsOnlyTopLevelArrays(t *testing.T) {
 	cases := map[string]struct {
 		source string
-		want   int
+		want   []string
 	}{
-		"array":                {source: `[{"a":1},{"a":2},{"a":3}]`, want: 3},
-		"empty array":          {source: `[]`, want: 0},
-		"object":               {source: `{"a":1,"nested":[1,2,3]}`, want: 1},
-		"string":               {source: `"just a string"`, want: 1},
-		"number":               {source: `42`, want: 1},
-		"boolean":              {source: `true`, want: 1},
-		"array behind padding": {source: "  \n\t[1,2]", want: 2},
+		"array":                {source: `[{"a":1},{"a":2},{"a":3}]`, want: []string{`{"a":1}`, `{"a":2}`, `{"a":3}`}},
+		"empty array":          {source: `[]`, want: []string{}},
+		"object":               {source: `{"a":1,"nested":[1,2,3]}`, want: []string{`{"a":1,"nested":[1,2,3]}`}},
+		"string":               {source: `"just a string"`, want: []string{`"just a string"`}},
+		"number":               {source: `42`, want: []string{`42`}},
+		"null":                 {source: `null`, want: []string{`null`}},
+		"array behind padding": {source: "  \n\t[1,2]", want: []string{`1`, `2`}},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -47,8 +48,8 @@ func TestReaderSplitsOnlyTopLevelArrays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(documents) != testCase.want {
-				t.Fatalf("produced %d documents, want %d: %#v", len(documents), testCase.want, documents)
+			if !slices.Equal(documents, testCase.want) {
+				t.Fatalf("documents = %q, want %q", documents, testCase.want)
 			}
 		})
 	}
@@ -129,8 +130,14 @@ func TestReaderObservesCancellation(t *testing.T) {
 	}
 }
 
+type pointerReader struct{}
+
+func (*pointerReader) Read([]byte) (int, error) { return 0, io.EOF }
+
 func TestNewReaderRejectsANilSource(t *testing.T) {
-	if _, err := etljson.NewReader(nil, etljson.ReaderConfig{}); err == nil {
-		t.Fatal("NewReader accepted a nil source")
+	for _, source := range []io.Reader{nil, (*pointerReader)(nil)} {
+		if _, err := etljson.NewReader(source, etljson.ReaderConfig{}); err == nil {
+			t.Fatalf("NewReader accepted a nil source %#v", source)
+		}
 	}
 }

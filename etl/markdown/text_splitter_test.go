@@ -197,19 +197,6 @@ func TestSplitterFallsBackToTokenWindowsForLongParagraph(t *testing.T) {
 	}
 }
 
-func TestSplitterRejectsIndivisibleSemanticUnit(t *testing.T) {
-	const source = "| Name | Value |\n| --- | --- |\n| impossibly-long-row | value |"
-	splitter := newSplitter(t, 25, 0)
-
-	_, err := splitter.SplitText(t.Context(), source)
-	if !errors.Is(err, markdownsplitter.ErrSemanticUnitTooLarge) {
-		t.Fatalf("SplitText() error = %v, want ErrSemanticUnitTooLarge", err)
-	}
-	if !strings.Contains(err.Error(), "table row requires") {
-		t.Fatalf("error does not identify failing semantic unit: %v", err)
-	}
-}
-
 func TestSplitterEnforcesChunkLimit(t *testing.T) {
 	splitter := newSplitter(t, 3, 2)
 	_, err := splitter.SplitText(t.Context(), "abcdefghij")

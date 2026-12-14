@@ -111,6 +111,12 @@ func TestSHA256GeneratorSaltSeparatesStreams(t *testing.T) {
 	if len(plain) != 64 || len(salted) != 64 || len(otherSalt) != 64 {
 		t.Fatal("SHA-256 identifiers must contain 64 hex characters")
 	}
+	salt := []byte("tenant-A")
+	generator := etl.NewSHA256IDGenerator(salt)
+	salt[0] = 'X'
+	if retained, err := generator.Generate(doc); err != nil || retained != salted {
+		t.Fatalf("generator retained caller-owned salt storage: %v", err)
+	}
 }
 
 func TestSHA256GeneratorRejectsInvalidDocument(t *testing.T) {
@@ -129,25 +135,6 @@ func TestUUIDGeneratorRejectsInvalidDocument(t *testing.T) {
 	doc.Metadata["invalid"] = json.RawMessage(`{`)
 	if _, err := (etl.UUIDGenerator{}).Generate(doc); err == nil {
 		t.Fatal("invalid document produced a UUID")
-	}
-}
-
-func TestSHA256GeneratorCopiesSalt(t *testing.T) {
-	salt := []byte("tenant-A")
-	generator := etl.NewSHA256IDGenerator(salt)
-	salt[0] = 'X'
-	doc := newDocument(t, "doc")
-
-	got, err := generator.Generate(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := etl.NewSHA256IDGenerator([]byte("tenant-A")).Generate(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatal("generator retained caller-owned salt storage")
 	}
 }
 
