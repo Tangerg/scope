@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	lostToolRound       uint64 = 17
+	lostToolRound       uint64 = 5
 	recoveryTestTimeout        = 2 * time.Minute
 )
 

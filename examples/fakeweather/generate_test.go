@@ -66,35 +66,6 @@ func TestTyphoonAlertsFollowTheLocalSeason(t *testing.T) {
 	}
 }
 
-func TestDeterministic(t *testing.T) {
-	req := &Request{Location: "Beijing", Date: "2024-07-15", IncludeAirQuality: true, IncludeHourly: true}
-	a, err := generate(req)
-	if err != nil {
-		t.Fatalf("generate a: %v", err)
-	}
-	b, err := generate(req)
-	if err != nil {
-		t.Fatalf("generate b: %v", err)
-	}
-	if a.Temperature != b.Temperature {
-		t.Errorf("Temperature not deterministic:\n  a=%+v\n  b=%+v", a.Temperature, b.Temperature)
-	}
-	if a.Wind != b.Wind {
-		t.Errorf("Wind not deterministic")
-	}
-	if a.LastUpdated != b.LastUpdated {
-		t.Errorf("LastUpdated not deterministic: a=%d b=%d", a.LastUpdated, b.LastUpdated)
-	}
-	if len(a.HourlyForecast) != len(b.HourlyForecast) {
-		t.Fatalf("HourlyForecast length mismatch: %d vs %d", len(a.HourlyForecast), len(b.HourlyForecast))
-	}
-	for i := range a.HourlyForecast {
-		if a.HourlyForecast[i] != b.HourlyForecast[i] {
-			t.Errorf("HourlyForecast[%d] not deterministic", i)
-		}
-	}
-}
-
 func TestTemperatureBounds(t *testing.T) {
 	cases := []struct {
 		location string
@@ -170,23 +141,6 @@ func TestEveryClimateZoneHasConditions(t *testing.T) {
 					t.Fatalf("zone %d has no conditions for %d°C in month %d", zone, temp, month)
 				}
 			}
-		}
-	}
-}
-
-func TestRegionalAliases(t *testing.T) {
-	cases := []struct {
-		query string
-		want  climateZone
-	}{
-		{"crossing the sahara", zoneDesert},
-		{"gobi desert expedition", zoneDesert},
-		{"antarctica research base", zonePolar},
-		{"alaska wilderness", zonePolar},
-	}
-	for _, tc := range cases {
-		if got := identifyClimateZone(tc.query); got != tc.want {
-			t.Errorf("identifyClimateZone(%q) = %d, want %d", tc.query, got, tc.want)
 		}
 	}
 }

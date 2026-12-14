@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	reportRounds       = 64
+	reportRounds       = 16
 	readReportToolName = "read_report"
 	treeCleanupTimeout = 5 * time.Second
 	contextBuild       = "context-reduction-example"

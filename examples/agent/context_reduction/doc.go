@@ -1,5 +1,5 @@
 // Command context_reduction compares a deterministic context reduction with the
-// unchanged context on 64-round report-reading tasks, using Interaction's
+// unchanged context on 16-round report-reading tasks, using Interaction's
 // ContextPreparer. Run go run ./examples/agent/context_reduction from the
 // repository root.
 //

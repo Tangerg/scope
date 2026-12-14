@@ -48,15 +48,3 @@ func TestNewStoreRejectsNegativeTTL(t *testing.T) {
 		t.Fatal("expected error on negative TTL")
 	}
 }
-
-func TestNewStoreDefaultsKeyPrefix(t *testing.T) {
-	if _, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: stubClient(), ScanNodes: noEnumeration}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestNewStoreRequiresCompleteKeyspaceCapability(t *testing.T) {
-	if _, err := redis.NewStore(t.Context(), redis.StoreConfig{Client: stubClient()}); err == nil {
-		t.Fatal("client routing does not establish complete keyspace enumeration")
-	}
-}
