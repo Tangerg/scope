@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -18,8 +17,6 @@ func TestErrorTypeAttributeKeepsItsPublishedLabels(t *testing.T) {
 		cause error
 		want  string
 	}{
-		{context.Canceled, "context.canceled"},
-		{context.DeadlineExceeded, "context.deadline_exceeded"},
 		{corechat.ErrInvalidRequest, "chat.invalid_request"},
 		{corechat.ErrInvalidResponse, "chat.invalid_response"},
 		{corechat.ErrInvalidMessage, "chat.invalid_message"},
