@@ -1,12 +1,5 @@
-// Package gladia wraps Gladia's speech-to-text API.
-//
-// [NewTranscriptionModel] orchestrates Gladia's async pipeline
-// (upload → /v2/pre-recorded submit → poll → fetch). Gladia
-// supports the official Solaria-3 and Solaria-1 models. Solaria-1 provides
-// broad multilingual coverage and code switching; Solaria-3 targets one
-// configured European language. Speaker diarization and add-ons like
-// summarization, translation, named-entity recognition, and audio
-// intelligence use official JSON names under [RequestExtensionKey].
-//
-// See https://docs.gladia.io/ for the full reference.
+// Package gladia binds Gladia's asynchronous pre-recorded transcription through
+// [NewTranscriptionModel] with the Solaria-1 and Solaria-3 models. Diarization,
+// summarization, translation, and other add-ons use official JSON names under
+// [RequestExtensionKey].
 package gladia

@@ -1,36 +1,18 @@
-// Package replicate implements Replicate's official prediction-job protocol
-// and schema-bound image and speech adapters.
+// Package replicate implements Replicate's prediction-job protocol and
+// schema-bound image and speech adapters.
 //
-// Replicate is not a modality API with one shared image or TTS request shape.
-// Every model version publishes an independent OpenAPI input/output schema.
-// Accordingly, ImageModel and SpeechModel require an explicit schema binding
-// at construction and reject model overrides. Provider-specific fields remain
-// in the input object under ImageRequestExtensionKey or
-// SpeechRequestExtensionKey; Core fields are mapped only through the declared
-// binding. This prevents a field named "seed", "voice", or "width" on one
-// model from being guessed for an unrelated model.
+// Every Replicate model version publishes its own input and output schema, so
+// ImageModel and SpeechModel require an explicit schema binding at construction
+// and reject model overrides. Core fields map only through that binding, and
+// provider fields stay in the input object under ImageRequestExtensionKey or
+// SpeechRequestExtensionKey; a field named "seed" on one model is never guessed
+// for another.
 //
-// Model references use owner/name, owner/name:64-character-version, or a bare
-// 64-character version. Every form uses POST /v1/predictions with version in
-// the body, so a model reference cannot change the request URL.
-//
-// Predictions run asynchronously. The high-level adapters submit, poll to a
-// terminal state, validate the configured output schema, and copy ephemeral
-// output files before Replicate removes API prediction data.
-// Downloads allow the configured endpoint origin and HTTPS replicate.delivery
-// hosts on the standard port. The final transport checks the URL and explicit
-// Host authority after the supplied redirect policy. Delivery requests carry
-// no credentials. A supplied HTTP client is copied; the host retains ownership
-// of its transport and cookie jar, and a typed-nil transport uses the default.
-//
-// Polling waits only on the two statuses the prediction lifecycle documents as
-// still running, "starting" and "processing". Every other status ends the call,
-// including "aborted", which means the prediction exceeded its deadline before
-// it could start and so will never advance. Waiting one out would report a
-// permanent provider verdict as this call's own timeout, and the remedies a
-// timeout invites — retry, a longer deadline — would both be wrong.
-//
-// See https://replicate.com/docs/reference/http,
-// https://replicate.com/docs/topics/predictions/lifecycle, and each model's
-// API schema.
+// A model reference is owner/name, owner/name:version, or a bare 64-character
+// version, always sent to POST /v1/predictions. The adapters submit, poll while
+// the status is "starting" or "processing", validate the output against the
+// schema, and copy output files before Replicate deletes them. Any other status,
+// including "aborted", ends the call with the provider's verdict. Downloads
+// accept only the endpoint origin and HTTPS replicate.delivery hosts and carry no
+// credentials.
 package replicate

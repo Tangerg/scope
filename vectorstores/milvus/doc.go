@@ -1,13 +1,9 @@
-// Package milvus writes precalculated vectors and searches a provisioned
-// Milvus collection. Set the schema description to SpaceID.StorageKey().
-// The adapter verifies the actual collection, exact field policy and active
-// vector index metric. The Host owns collection provisioning and the client.
+// Package milvus stores and ranks precomputed vectors in a Milvus collection
+// whose schema description is SpaceID.StorageKey(); NewStore verifies the field
+// policy and the active index metric.
 //
-// Query performs native ranking without enumerating the collection. A metadata
-// predicate on opaque Core JSON needs an explicitly authorized QueryByScan and a
-// ScanBudget. QueryByScan validates every visited record and rechecks returned
-// membership; pagination and native ranking do not form a global snapshot.
-//
-// Upsert validates all columns before the RPC, never scans unrelated records,
-// and does not confuse a lost or inconsistent mutation receipt with success.
+// Query ranks natively and supports no metadata filter. QueryByScan re-checks the
+// membership of every returned record, but its pages and the native ranking do
+// not form a snapshot. A lost or inconsistent mutation receipt is never taken
+// as success.
 package milvus

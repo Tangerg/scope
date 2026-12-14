@@ -1,37 +1,17 @@
 // Package postgres owns the pgwire vector store shared by the pgvector and
-// cockroachdb backends. Store owns execution, transaction lifetime, and
-// conversion to the Core contracts; each backend's NewStore provisions its
-// native schema and returns that one Store.
+// cockroachdb backends: execution, transactions, and conversion to the Core
+// contracts. Each backend's NewStore provisions its native schema and returns
+// this Store.
 //
-// The strict table has exactly four non-null columns with no defaults:
-// binary id as the sole primary key, text content, binary metadata, and a fixed
-// width native vector embedding. Binary identity preserves Core ID bytes without
-// SQL collation or NUL limitations. Binary metadata contains the complete Core
-// JSON encoding; null, an empty object, exact numeric spelling, arbitrary keys,
-// and large exponents survive unchanged. PostgreSQL uses BYTEA; CockroachDB uses
-// BYTES. Content uses native text and cannot contain NUL; Index rejects it before
-// I/O. Metadata may contain encoded NUL values.
+// The table has exactly four non-null columns without defaults: a binary id
+// primary key (BYTEA or BYTES), text content, binary metadata holding the exact
+// Core JSON, and a fixed-width vector embedding. A named CHECK constraint carries
+// the bound space ID, and the deployed vector width is the only width. Content
+// cannot contain NUL.
 //
-// NewStore validates the deployed column types, constraints, and vector width.
-// A positive CreateDimensions provisions the schema when it is missing,
-// never alters an existing table, and requires an existing table to declare
-// that width. The deployed width is the only width; no Scope override
-// advances that fact.
-//
-// Ordinary Query ranks the supplied vector with native distance and TopK,
-// without enumerating source rows. Opaque binary metadata has no equivalent
-// native predicate here: filters return vectorstore.ErrUnsupportedFilter and
-// FilterDeleter is deliberately not implemented. DeleteIDs is explicit.
-// Host-authorized Scan accepts explicit record, payload-byte, and time budgets.
-// It checks completeness in one read-only transaction before loading records;
-// a budget failure returns no partial matches or invented empty result.
-//
-// The table carries a named CHECK constraint derived from the bound space ID.
-// Opening an existing table with a different ID is rejected; a missing marker
-// requires rebuilding the table, not labeling its unknown vectors. Reusing
-// an ID for different preprocessing or a different model violates that contract.
-// Validate width and float32 conversion against the native schema before
-// publication. Upsert batches use one transaction and no model I/O. Loss of a
-// commit acknowledgment leaves all submitted IDs unconfirmed. The Host owns
-// provisioning, the pgx pool, and any decision to reconcile an unknown outcome.
+// Query ranks with native distance and TopK and supports no metadata filter, so
+// Store does not implement FilterDeleter. Scan checks completeness in one
+// read-only transaction before loading records. Upsert writes each batch in one
+// transaction; a lost commit acknowledgment leaves every submitted ID
+// unconfirmed.
 package postgres

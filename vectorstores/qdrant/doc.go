@@ -1,20 +1,11 @@
-// Package qdrant stores and ranks precomputed coordinates in one concrete native
-// collection. Provision one unnamed dense float32 vector and place its immutable
-// encoder space ID in the collection metadata under SpaceMetadataKey. NewStore
-// checks width, metric and space against the native collection.
+// Package qdrant stores and ranks precomputed coordinates in one Qdrant
+// collection with a single unnamed dense float32 vector and its encoder space ID
+// in collection metadata under SpaceMetadataKey.
 //
-// A complete point owns its native ID, text and lossless metadata_json. The
-// metadata_terms keyword array is derived in the same write and has no independent
-// write API. Provision a keyword payload index on metadata_terms when required by
-// native indexing policy. Previously stored two-field payloads need reindexing.
-//
-// Top-level string equality/inequality, null tests and their Boolean combinations
-// are compiled into native conditions before global TopK. Scalar strings remain
-// distinct from arrays, missing keys and null. Other expressions (including
-// numeric ordering and positional array access) return vectorstore.ErrUnsupportedFilter;
-// neither Query nor DeleteWhere enumerates the collection. Returned rows are
-// checked against canonical metadata rather than filtered after TopK. Writes
-// validate the entire batch, request native wait-for-application and preserve
-// unconfirmed identities if a definitive acknowledgment is lost. The Host owns
-// the client and controls direct access to this physical collection.
+// A point holds its text, the exact metadata_json, and a derived metadata_terms
+// keyword array; index metadata_terms as a keyword payload when native policy
+// requires it. Top-level string equality and inequality, null tests, and their
+// Boolean combinations compile to native conditions applied before TopK; other
+// predicates are unsupported. Writes wait for native application, and a lost
+// acknowledgment leaves its IDs unconfirmed.
 package qdrant

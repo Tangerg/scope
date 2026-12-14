@@ -1,6 +1,11 @@
 # Vector-store adapters
 
-Each directory below is an independently versioned leaf module that binds one storage service to Core's provider-neutral vector-store contracts; [`retrievers`](../retrievers/README.md) holds the managed retrieval services. Native stores keep typed source identity and location apart from searchable business metadata. Adapters that share one physical JSON field use the [document storage codec](../core/document/stored_metadata.go), and only business metadata feeds search indexes, predicates, and the returned metadata view. A store reads its native binding (space marker, width, metric) once, at construction; reprovisioning the native resource requires a new store.
+Each directory below is an independently versioned leaf module that binds one storage service to Core's provider-neutral vector-store contracts; [`retrievers`](../retrievers/README.md) holds the managed retrieval services. Every adapter keeps these rules, so its `doc.go` states only what differs:
+
+- The Host provisions the native resource and owns the client, credentials, topology, retries, and timeouts. An adapter never alters an existing resource; a positive `CreateDimensions`, where offered, only provisions a missing one.
+- A store binds its encoder space, width, and metric once, at construction, from a space marker in the native schema. A resource without the marker is rebuilt, never relabeled; reprovisioning requires a new store.
+- Native stores keep typed source identity and location apart from business metadata, which they store as exact Core JSON. Adapters that share one physical JSON field use the [document storage codec](../core/document/stored_metadata.go), and only business metadata feeds search indexes, predicates, and the returned metadata view.
+- `Upsert` validates and encodes the complete batch before the first native write and never invokes a model.
 
 ## Provider catalog
 

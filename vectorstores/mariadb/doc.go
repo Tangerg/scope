@@ -1,31 +1,15 @@
-// Package mariadb indexes precomputed vectors in a Host-provisioned SQL table.
-// NewStore binds the durable space marker and native fixed vector dimension.
-// The Host opens a new Store when reprovisioning the table.
-// A positive CreateDimensions provisions a missing table, and an existing
-// table must already declare that width; no model, tokenization or embedding call occurs inside the adapter.
-// Configured schema, table and column names are native names, not SQL fragments;
-// SQL quotes each name so reserved words retain the same catalog identity.
-// Content and metadata require utf8mb4 TEXT-family columns; MariaDB's JSON alias
-// is LONGTEXT. CheckDocuments and Upsert read both native byte capacities and
-// reject the complete batch before writes, including JSON encoding expansion
-// and stored provenance. The default content TEXT permits 65,535 UTF-8 bytes.
-// Write and query coordinates must have a finite squared norm accumulated in
-// float32, as required by MariaDB's native VECTOR type. Cosine additionally
-// requires a positive norm because zero and squared-norm underflow make its
-// distance undefined. Euclidean vectors may have a zero norm.
+// Package mariadb stores precomputed vectors in a Host-provisioned MariaDB table
+// with a durable space marker and a fixed native VECTOR width.
 //
-// Query performs native nearest-neighbor ranking without enumerating metadata.
-// The stored metadata representation cannot implement exact Core predicates
-// natively, so a filtered Query fails with vectorstore.ErrUnsupportedFilter.
-// A Host authorized for the whole table can explicitly QueryByScan or DeleteMatching
-// using a finite vectorstore.ScanBudget. In the scan transaction, the adapter
-// bounds source records and stored ID/metadata bytes. Both operations read the
-// metadata once. Deletion retains matched IDs
-// until the whole snapshot has passed validation. Native ranking, protocol
-// overhead and server work fall outside the payload bound.
+// Configured schema, table, and column names are quoted native identifiers.
+// Content and metadata require utf8mb4 TEXT-family columns (JSON is LONGTEXT),
+// whose byte capacities are checked for the whole batch, including JSON
+// expansion, before writes. Vectors need a finite float32 squared norm, and
+// cosine a positive one.
 //
-// Upsert prepares every vector before issuing writes. One failed row reports
-// prior native acknowledgments, its unknown status and subsequent unattempted
-// rows. The Host owns the DB handle and any decision to reconcile or retry.
-// Rebuild unmarked tables; do not label previously unverified coordinates.
+// Query ranks natively and supports no metadata filter. QueryByScan and
+// DeleteMatching read metadata once in one scan transaction, charging stored ID
+// and metadata bytes, and DeleteMatching keeps its matched IDs until the whole
+// selection is validated. A failed Upsert row reports the acknowledged rows
+// before it, its own unknown status, and the unattempted rows after it.
 package mariadb

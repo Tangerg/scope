@@ -1,18 +1,11 @@
-// Package openrouter exposes OpenRouter chat adapters. [NewChatCompletions] targets its
-// OpenAI-compatible endpoint; [NewMessages] targets its
-// Anthropic-compatible endpoint.
+// Package openrouter binds OpenRouter chat through [NewChatCompletions] on its
+// OpenAI-compatible endpoint and [NewMessages] on its Anthropic-compatible
+// endpoint.
 //
-// Set chat.Options.ReasoningEffort for the chat reasoning effort. The raw
-// OpenAI request extension cannot set reasoning.effort or reasoning.enabled.
-// Native reasoning.max_tokens can select a token budget only when Core effort
-// is absent; reasoning.exclude remains independently available.
-// Core Options.TopK exclusively owns top-k sampling for Chat Completions;
-// the raw request extension cannot set top_k even when Core leaves it unset.
-// Structured reasoning keeps each native detail as a separate Core Part:
-// Part.Text owns visible text, while ReasoningState retains native replay fields.
-// An explicit empty reasoning_details array retains an opaque reasoning Part so
-// [] survives message storage and replay; absent or null arrays create no state.
-// Replay state contains native arrays with zero or one detail and rejects object
-// frames or duplicate Core text. Preserve signed reasoning content and native
-// fields when replaying provider history.
+// chat.Options.ReasoningEffort and TopK own reasoning effort and top-k sampling;
+// the raw request extension cannot set reasoning.effort, reasoning.enabled, or
+// top_k. Native reasoning.max_tokens applies only when Core effort is absent.
+// Each native reasoning detail becomes its own Core Part, with text in Part.Text
+// and replay fields in ReasoningState, including an explicit empty
+// reasoning_details array.
 package openrouter

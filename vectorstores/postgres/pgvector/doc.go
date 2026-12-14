@@ -1,5 +1,3 @@
-// Package pgvector stores and ranks precomputed vectors for an explicitly Host-bound
-// vector space. It does not own an embedding model or the connection pool.
-// Metadata is preserved as opaque bytes; filtered native queries return
-// vectorstore.ErrUnsupportedFilter before querying rows.
+// Package pgvector provisions the PostgreSQL pgvector schema and returns the
+// shared [postgres.Store].
 package pgvector

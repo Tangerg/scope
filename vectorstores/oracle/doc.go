@@ -1,31 +1,17 @@
-// Package oracle indexes precomputed vectors in a Host-provisioned SQL table.
-// NewStore binds the durable space marker and native fixed vector dimension.
-// The Host opens a new Store when reprovisioning the table.
-// A positive CreateDimensions provisions a missing table, and an existing
-// table must already declare that width; no model, tokenization or embedding call occurs inside the adapter.
-// Configured schema, table and column names use Oracle's uppercase identity;
-// SQL quotes that canonical name so reserved words remain valid identifiers.
-// Each document field must map to a distinct native column.
-// Content requires a non-null CLOB in an AL32UTF8 database. Construction checks
-// the character set before optional schema creation because driver conversion
-// can silently replace unsupported Unicode characters. Metadata retains exact
-// encoded bytes in BLOB.
-// With go-ora v3.0.1 and Oracle Database Free 23, cached fast login can
-// return EOF on the second connection. The Host can select standard login
-// with FAST LOGIN=false in its DSN.
+// Package oracle stores precomputed vectors in a Host-provisioned Oracle table
+// with a durable space marker and a fixed native vector width.
 //
-// Query performs native nearest-neighbor ranking without enumerating metadata.
-// The stored metadata representation cannot implement exact Core predicates
-// natively, so a filtered Query fails with vectorstore.ErrUnsupportedFilter.
-// A Host authorized for the whole table can explicitly QueryByScan or DeleteMatching
-// using a finite vectorstore.ScanBudget. In the scan transaction, the adapter
-// bounds source records and stored ID/metadata bytes. Both operations read the
-// metadata once. Deletion retains matched IDs
-// until the whole snapshot has passed validation. Native ranking, protocol
-// overhead and server work fall outside the payload bound.
+// Configured schema, table, and column names use Oracle's uppercase identity, and
+// each document field maps to its own column. Content requires a non-null CLOB
+// in an AL32UTF8 database, checked before schema creation because driver
+// conversion can silently replace unsupported characters; metadata keeps exact
+// bytes in a BLOB. With go-ora v3.0.1 against Oracle Database Free 23, cached
+// fast login can return EOF on the second connection; set FAST LOGIN=false in the
+// DSN.
 //
-// Upsert prepares every vector before issuing writes. One failed row reports
-// prior native acknowledgments, its unknown status and subsequent unattempted
-// rows. The Host owns the DB handle and any decision to reconcile or retry.
-// Rebuild unmarked tables; do not label previously unverified coordinates.
+// Query ranks natively and supports no metadata filter. QueryByScan and
+// DeleteMatching read metadata once in one scan transaction, charging stored ID
+// and metadata bytes, and DeleteMatching keeps its matched IDs until the whole
+// selection is validated. A failed Upsert row reports the acknowledged rows
+// before it, its own unknown status, and the unattempted rows after it.
 package oracle

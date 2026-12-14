@@ -1,11 +1,6 @@
-// Package zhipu exposes Zhipu AI chat and embedding adapters. [NewChatCompletions]
-// targets its OpenAI-compatible endpoint; [NewMessages] targets its
-// Anthropic-compatible endpoint.
-//
-// GLM's OpenAI-compatible endpoint documents a narrower temperature range than
-// OpenAI's: "temperature 参数的区间为 (0,1)，do_sample = False (temperature = 0)
-// 在 OpenAI 调用中并不适用". The endpoint is not documented as clamping an
-// out-of-range value, so nothing is refused here on its behalf — but Core's
-// wider range is not all usable there, and 0 in particular does not mean what
-// it means on OpenAI.
+// Package zhipu binds Zhipu AI GLM chat and embedding through
+// [NewChatCompletions] on its OpenAI-compatible endpoint and [NewMessages] on its
+// Anthropic-compatible endpoint. GLM documents temperature in (0, 1) and does not
+// treat 0 as greedy decoding; values outside that range are passed through for
+// the service to judge.
 package zhipu

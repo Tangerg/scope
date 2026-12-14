@@ -1,15 +1,6 @@
-// Package revai wraps Rev AI's speech-to-text API.
-//
-// [NewTranscriptionModel] orchestrates Rev AI's async /v1/jobs
-// flow (submit → poll → fetch). Rev AI's strength is enterprise-
-// grade accuracy on English / multilingual content plus rich
-// metadata (speaker channels, custom vocabularies, profanity
-// filter, language ID).
-//
-// Set language through transcription.Options.Language and select machine or
-// human transcription through transcription.Options.Model. Provider extras
-// such as speaker_channels_count, custom_vocabulary_id, and remove_disfluencies
-// belong in Options.Extensions under RequestExtensionKey.
-//
-// See https://docs.rev.ai/ for the full reference.
+// Package revai binds Rev AI's asynchronous transcription jobs through
+// [NewTranscriptionModel], which submits, polls, and fetches.
+// transcription.Options sets the language and chooses machine or human
+// transcription through Model; speaker channels, custom vocabularies, and other
+// options use RequestExtensionKey.
 package revai

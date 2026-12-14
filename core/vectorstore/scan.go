@@ -30,8 +30,10 @@ func (s ScanRequest) Validate() error {
 }
 
 // ScanBudget is an explicit Host grant for a complete source read. Native query
-// must never infer this grant from a filter. Each adapter documents what it
-// measures as source bytes and the consistency of its scan.
+// must never infer this grant from a filter. Every observed record counts,
+// including nonmatches, and a scan that exhausts its grant or fails returns no
+// partial result. Each adapter documents what it measures as source bytes and
+// the consistency of its scan.
 type ScanBudget struct {
 	MaxRecords int
 	MaxBytes   int64

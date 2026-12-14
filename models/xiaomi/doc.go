@@ -1,26 +1,13 @@
-// Package xiaomi exposes Xiaomi MiMo chat adapters. [NewChatCompletions] targets its
-// OpenAI-compatible endpoint; [NewMessages] targets its
-// Anthropic-compatible endpoint.
+// Package xiaomi binds Xiaomi MiMo chat through [NewChatCompletions] on its
+// OpenAI-compatible endpoint and [NewMessages] on its Anthropic-compatible
+// endpoint, which authenticates with api-key.
 //
-// On the OpenAI-compatible endpoint Core's MaxOutputTokens travels as
-// max_completion_tokens, the only output-limit field MiMo documents there and
-// the one it defines as bounding visible output and reasoning tokens together.
-// The Anthropic-compatible endpoint keeps that protocol's own max_tokens.
-//
-// MiMo publishes what it discards, and both adapters refuse those settings rather
-// than let them vanish. "When tool_choice passes non-auto values, backend
-// defaults to removing the field, model response behavior remains equal to auto
-// mode", so a request asking for a named or required tool would silently get
-// free choice. In thinking mode the models "do not support custom temperature
-// and top_p parameters. Even if passed, actual values forced to defaults 1.0
-// and 0.95" -- and thinking is the documented default, so that is the ordinary
-// case rather than an opt-in one. Disabling thinking through
-// [ChatRequestOptions] under [RequestExtensionKey] restores both. This shared
-// extension is the sole thinking control for either protocol; raw native
-// thinking fields are rejected. [NewMessages] authenticates with api-key.
-//
-// Temperature is additionally bounded at the documented 1.5, and TopP must
-// be at least 0.01.
-//
-// See https://mimo.mi.com/docs for the reference.
+// MiMo documents settings it silently discards, and both adapters refuse them
+// instead: a tool_choice other than auto, and temperature or top_p while
+// thinking, which is the default mode. Disabling thinking through
+// [ChatRequestOptions] under [RequestExtensionKey], the only thinking control
+// for either protocol, restores sampling. Temperature is bounded at 1.5 and TopP
+// must be at least 0.01. On the OpenAI-compatible endpoint MaxOutputTokens is
+// sent as max_completion_tokens, which bounds visible and reasoning tokens
+// together.
 package xiaomi
