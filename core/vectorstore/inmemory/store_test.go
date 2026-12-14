@@ -74,6 +74,9 @@ func mustDoc(t *testing.T, id, text string, metadata map[string]any) *document.D
 func TestStore_IndexAndSearchBasics(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
+	if got, err := search(store, ctx, queryFor("anything")); err != nil || len(got) != 0 {
+		t.Fatalf("empty store search = %v, %v", got, err)
+	}
 
 	docs := []*document.Document{
 		mustDoc(t, "1", "the quick brown fox", map[string]any{"animal": "fox"}),
@@ -100,6 +103,17 @@ func TestStore_IndexAndSearchBasics(t *testing.T) {
 	}
 	if got[0].Document.ID != "1" {
 		t.Fatalf("top result = %q, want %q", got[0].Document.ID, "1")
+	}
+
+	if err = store.Upsert(ctx, batch([]*document.Document{mustDoc(t, "1", "the quick brown cat", nil)})); err != nil {
+		t.Fatalf("Upsert existing ID: %v", err)
+	}
+	if got := store.Len(); got != 3 {
+		t.Fatalf("Len after upsert = %d, want 3", got)
+	}
+	got, err = search(store, ctx, queryFor("the quick brown cat"))
+	if err != nil || len(got) == 0 || got[0].Document.ID != "1" || got[0].Document.Text != "the quick brown cat" {
+		t.Fatalf("upserted document = %v, %v", got, err)
 	}
 }
 
@@ -345,51 +359,6 @@ func TestStore_SearchMinScoreFilters(t *testing.T) {
 	}
 }
 
-func TestStore_SearchOnEmpty(t *testing.T) {
-	store := newStore(t)
-	retrieveReq := &vectorstore.Query{Space: testSpace, Values: vectorFor("anything"), Options: vectorstore.SearchOptions{TopK: vectorstore.DefaultTopK}}
-	got, err := search(store, t.Context(), retrieveReq)
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("got %d, want 0", len(got))
-	}
-}
-
-func TestStore_IndexUpsertsExistingID(t *testing.T) {
-	store := newStore(t)
-	ctx := t.Context()
-
-	first := []*document.Document{mustDoc(t, "1", "original", map[string]any{"v": 1})}
-	createReq := first
-	_ = store.Upsert(ctx, batch(createReq))
-
-	second := []*document.Document{mustDoc(t, "1", "updated", map[string]any{"v": 2})}
-	updateReq := second
-	if err := store.Upsert(ctx, batch(updateReq)); err != nil {
-		t.Fatalf("Index upsert: %v", err)
-	}
-
-	if got := store.Len(); got != 1 {
-		t.Fatalf("Len = %d, want 1 (upsert)", got)
-	}
-}
-
-func TestSimilarity_CosineSelfIsOne(t *testing.T) {
-	v := []float64{1, 2, 3, 4}
-	if got := inmemory.CosineSimilarity(v, v); got < 0.999 {
-		t.Fatalf("CosineSimilarity(v, v) = %v, want ≈1", got)
-	}
-}
-
-func TestSimilarity_EuclideanSelfIsOne(t *testing.T) {
-	v := []float64{1, 2, 3}
-	if got := inmemory.EuclideanSimilarity(v, v); got < 0.999 {
-		t.Fatalf("EuclideanSimilarity(v, v) = %v, want 1", got)
-	}
-}
-
 func TestStore_SearchIsNull(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
@@ -571,6 +540,10 @@ func TestStoreBindsSpaceAndDimensionsEvenAfterClear(t *testing.T) {
 	rec.Records[0].Values = []float64{1, 2, 3}
 	if err := st.Upsert(t.Context(), rec); !errors.Is(err, vectorstore.ErrIncompatibleSpace) || st.Len() != 0 {
 		t.Fatal(err)
+	}
+	indexDocuments(t, st, mustDoc(t, "b", "beta", nil))
+	if st.Len() != 1 {
+		t.Fatalf("cleared store Len = %d, want 1", st.Len())
 	}
 }
 

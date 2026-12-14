@@ -11,32 +11,20 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 )
 
-func TestIndexSnapshot(t *testing.T) {
+func TestStoreSnapshotsIndexedAndReturnedDocuments(t *testing.T) {
 	s := newStore(t)
 	d := &document.Document{ID: "one", Text: "original"}
 	if err := s.Upsert(t.Context(), batch([]*document.Document{d})); err != nil {
 		t.Fatal(err)
 	}
 	d.Text = "changed by caller"
-	r, err := s.Query(t.Context(), &vectorstore.Query{Space: testSpace, Values: vectorFor("original")})
+	q := &vectorstore.Query{Space: testSpace, Values: vectorFor("original")}
+	r, err := s.Query(t.Context(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Results[0].Document.Text != "original" {
 		t.Fatalf("stored text changed without Index: %q", r.Results[0].Document.Text)
-	}
-}
-
-func TestSearchSnapshot(t *testing.T) {
-	s := newStore(t)
-	d := &document.Document{ID: "one", Text: "original"}
-	if err := s.Upsert(t.Context(), batch([]*document.Document{d})); err != nil {
-		t.Fatal(err)
-	}
-	q := &vectorstore.Query{Space: testSpace, Values: vectorFor("original")}
-	r, err := s.Query(t.Context(), q)
-	if err != nil {
-		t.Fatal(err)
 	}
 	r.Results[0].Document.Text = "changed through search result"
 	next, err := s.Query(t.Context(), q)

@@ -30,23 +30,13 @@ func TestSimilarityFunctionsShareTheNormalizedContract(t *testing.T) {
 				if err := score.Validate(); err != nil {
 					t.Fatalf("%v vs %v scored %v: %v", pair[0], pair[1], score, err)
 				}
+				if reversed := strategy(pair[1], pair[0]); reversed != score {
+					t.Fatalf("%v vs %v is not symmetric: %v != %v", pair[0], pair[1], score, reversed)
+				}
 			}
-		})
-	}
-}
-
-func TestSimilarityIsSymmetric(t *testing.T) {
-	left := []float64{0.1, -0.4, 0.9}
-	right := []float64{0.7, 0.2, -0.3}
-	strategies := map[string]inmemory.Similarity{
-		"cosine":      inmemory.CosineSimilarity,
-		"dot product": inmemory.DotProductSimilarity,
-		"euclidean":   inmemory.EuclideanSimilarity,
-	}
-	for name, strategy := range strategies {
-		t.Run(name, func(t *testing.T) {
-			if strategy(left, right) != strategy(right, left) {
-				t.Fatalf("%s is not symmetric", name)
+			query, near, far := []float64{1, 0}, []float64{0.9, 0.1}, []float64{-1, 0}
+			if strategy(query, near) <= strategy(query, far) {
+				t.Fatal("the closer vector did not rank higher")
 			}
 		})
 	}
@@ -76,37 +66,6 @@ func TestSimilarityRetainsEmptyVectorIdentities(t *testing.T) {
 	}
 	if score := inmemory.EuclideanSimilarity(nil, nil); score != vectorstore.ScoreFromDistance(0) {
 		t.Fatalf("empty Euclidean distance score = %v", score)
-	}
-}
-
-func TestCosineSimilarityHandlesZeroMagnitude(t *testing.T) {
-	score := inmemory.CosineSimilarity([]float64{0, 0}, []float64{1, 1})
-	if err := score.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if score != vectorstore.ScoreFromCosineSimilarity(0) {
-		t.Fatalf("zero-magnitude score = %v, want the no-information midpoint", score)
-	}
-	if math.IsNaN(float64(score)) {
-		t.Fatal("zero-magnitude vectors produced NaN")
-	}
-}
-
-func TestSimilarityOrdersByCloseness(t *testing.T) {
-	query := []float64{1, 0}
-	near := []float64{0.9, 0.1}
-	far := []float64{-1, 0}
-	strategies := map[string]inmemory.Similarity{
-		"cosine":      inmemory.CosineSimilarity,
-		"dot product": inmemory.DotProductSimilarity,
-		"euclidean":   inmemory.EuclideanSimilarity,
-	}
-	for name, strategy := range strategies {
-		t.Run(name, func(t *testing.T) {
-			if strategy(query, near) <= strategy(query, far) {
-				t.Fatalf("%s did not rank the closer vector higher", name)
-			}
-		})
 	}
 }
 
@@ -150,6 +109,7 @@ func TestEuclideanSimilarityPreservesRepresentableScores(t *testing.T) {
 			left: []float64{math.MaxFloat64, 1}, right: []float64{math.MaxFloat64, 0}, want: 0.5,
 		},
 		"small distance": {left: []float64{1e-200}, right: []float64{0}, want: 1},
+		"same vector":    {left: []float64{1, 2, 3}, right: []float64{1, 2, 3}, want: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := inmemory.EuclideanSimilarity(testCase.left, testCase.right)

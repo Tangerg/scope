@@ -48,16 +48,6 @@ func TestStoreClearRemovesEveryRecord(t *testing.T) {
 	}
 }
 
-func TestStoreClearKeepsTheStoreUsable(t *testing.T) {
-	store := newStore(t)
-	indexDocuments(t, store, mustDoc(t, "1", "alpha", nil))
-	store.Clear()
-	indexDocuments(t, store, mustDoc(t, "2", "beta", nil))
-	if store.Len() != 1 {
-		t.Fatalf("Len = %d, want 1", store.Len())
-	}
-}
-
 func TestNewStoreRejectsAMissingSpace(t *testing.T) {
 	if _, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
 		t.Fatalf("NewStore error = %v, want vectorstore.ErrIncompatibleSpace", err)
