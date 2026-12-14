@@ -47,12 +47,15 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	}
 	invalid := &transcription.Request{Audio: audio}
 	invalid.Options = transcription.Options{Model: " model "}
-	if err := invalid.Validate(); err == nil {
-		t.Fatal("Validate accepted model with surrounding whitespace")
+	if err := invalid.Validate(); !errors.Is(err, transcription.ErrInvalidRequest) {
+		t.Fatalf("Validate accepted model with surrounding whitespace: %v", err)
 	}
 	invalid.Options = transcription.Options{Language: " en "}
-	if err := invalid.Validate(); err == nil {
-		t.Fatal("Validate accepted language with surrounding whitespace")
+	if err := invalid.Validate(); !errors.Is(err, transcription.ErrInvalidRequest) {
+		t.Fatalf("Validate accepted language with surrounding whitespace: %v", err)
+	}
+	if _, err := (transcription.Options{}).Resolve(transcription.Options{Language: " en "}); !errors.Is(err, transcription.ErrInvalidOptions) {
+		t.Fatalf("Resolve accepted an invalid override: %v", err)
 	}
 	options := new(transcription.Options)
 	if err := options.Extensions.Set("provider/value", func() {}); err == nil || !options.Extensions.IsZero() {

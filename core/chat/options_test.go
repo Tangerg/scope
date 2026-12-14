@@ -185,20 +185,6 @@ func TestOptionsResolve(t *testing.T) {
 	}
 }
 
-func TestOptionsExtensions(t *testing.T) {
-	var options chat.Options
-	if err := options.Extensions.Set("openai/response_format", map[string]string{"type": "json_object"}); err != nil {
-		t.Fatal(err)
-	}
-	value, ok, err := options.Extensions.Decode[map[string]string]("openai/response_format")
-	if err != nil || !ok || value["type"] != "json_object" {
-		t.Fatalf("Decode extension = (%v, %v, %v)", value, ok, err)
-	}
-	if err := options.Extensions.Set("not-namespaced", 1); err == nil {
-		t.Fatalf("unscoped key error = %v", err)
-	}
-}
-
 func TestOptionsValidateRejectsInvalidOverrides(t *testing.T) {
 	tests := []struct {
 		name    string

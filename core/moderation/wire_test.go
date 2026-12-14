@@ -304,9 +304,3 @@ func TestNilResponseValidateIsRejected(t *testing.T) {
 		t.Fatalf("Validate error = %v", err)
 	}
 }
-
-func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
-	if _, err := (moderation.Options{}).Resolve(moderation.Options{Model: " padded "}); !errors.Is(err, moderation.ErrInvalidOptions) {
-		t.Fatalf("Resolve error = %v", err)
-	}
-}

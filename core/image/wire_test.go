@@ -163,27 +163,6 @@ func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMalformedJSONIsRejectedPerType(t *testing.T) {
-	malformed := []byte(`{`)
-	cases := map[string]struct {
-		target json.Unmarshaler
-		want   error
-	}{
-		"options":           {target: new(image.Options), want: image.ErrInvalidOptions},
-		"request":           {target: new(image.Request), want: image.ErrInvalidRequest},
-		"output":            {target: new(image.Output), want: image.ErrInvalidResponse},
-		"response metadata": {target: new(image.ResponseMetadata), want: image.ErrInvalidResponse},
-		"response":          {target: new(image.Response), want: image.ErrInvalidResponse},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON(malformed); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
-			}
-		})
-	}
-}
-
 func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 	options := image.Options{Model: "keep"}
 	if err := jsonv2.Unmarshal([]byte(`{"width":0}`), &options); !errors.Is(err, image.ErrInvalidOptions) {

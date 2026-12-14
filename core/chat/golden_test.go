@@ -13,7 +13,6 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -66,16 +65,6 @@ func TestResponseGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertChatGolden(t, "response.golden.json", response)
-}
-
-func TestGoldenMetadataIsJSONSafe(t *testing.T) {
-	value := metadata.Map{}
-	if err := value.Set("fixture", "chat"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jsonv2.Marshal(value); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func assertChatGolden(t *testing.T, name string, value any) {

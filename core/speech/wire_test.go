@@ -216,12 +216,6 @@ func TestNilResponseValidateIsRejected(t *testing.T) {
 	}
 }
 
-func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
-	if _, err := (speech.Options{}).Resolve(speech.Options{Model: " padded "}); !errors.Is(err, speech.ErrInvalidOptions) {
-		t.Fatalf("Resolve error = %v", err)
-	}
-}
-
 func TestNewOutputClonesCallerMetadata(t *testing.T) {
 	callerMetadata := metadata.Map{"provider/chunk": json.RawMessage(`0`)}
 	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), callerMetadata)

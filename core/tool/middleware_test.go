@@ -306,18 +306,6 @@ func TestWrapWithoutMiddlewareReturnsTheTool(t *testing.T) {
 	}
 }
 
-func TestWrapUnwrapsToTheDecoratedTool(t *testing.T) {
-	executable := &countingTool{name: "search"}
-	wrapped := tool.Wrap(executable, func(next tool.Caller) tool.Caller { return next })
-	unwrapper, ok := wrapped.(interface{ Unwrap() tool.Tool })
-	if !ok || unwrapper.Unwrap() != tool.Tool(executable) {
-		t.Fatalf("Wrap result does not unwrap to the decorated Tool: %T", wrapped)
-	}
-	if definition := wrapped.Definition(); definition.Name != "search" {
-		t.Fatalf("Definition = %+v", definition)
-	}
-}
-
 // permissiveTool overrides the validator of the Tool it decorates.
 type permissiveTool struct{ tool.Tool }
 

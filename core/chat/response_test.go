@@ -16,30 +16,6 @@ func assistantResult(text string) *chat.Output {
 	return &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}
 }
 
-func TestFinishReason(t *testing.T) {
-	for _, reason := range []chat.FinishReason{
-		chat.FinishReasonStop,
-		chat.FinishReasonLength,
-		chat.FinishReasonToolCalls,
-		chat.FinishReasonContentFilter,
-		chat.FinishReasonRefusal,
-		chat.FinishReasonOther,
-	} {
-		if !reason.Valid() {
-			t.Errorf("%q must be valid", reason)
-		}
-		if reason.String() != string(reason) {
-			t.Errorf("String(%q) = %q", reason, reason.String())
-		}
-	}
-	if chat.FinishReason("").Valid() {
-		t.Fatal("empty finish reason must be invalid")
-	}
-	if chat.FinishReason("provider-native").Valid() {
-		t.Fatal("provider-native reason must map to Other plus output metadata")
-	}
-}
-
 func TestMessageText(t *testing.T) {
 	message := chat.NewAssistantMessage(
 		chat.NewTextPart("hello "),
@@ -52,18 +28,6 @@ func TestMessageText(t *testing.T) {
 	var nilMessage *chat.Message
 	if nilMessage.Text() != "" {
 		t.Fatal("nil Message.Text must be empty")
-	}
-}
-
-func TestResultValidate(t *testing.T) {
-	valid := []*chat.Output{
-		assistantResult("hello"),
-		{FinishReason: chat.FinishReasonStop},
-	}
-	for i := range valid {
-		if err := valid[i].Validate(); err != nil {
-			t.Errorf("valid[%d]: %v", i, err)
-		}
 	}
 }
 

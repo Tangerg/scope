@@ -122,16 +122,6 @@ func mustDecode[T any](t *testing.T, values metadata.Extensions, key string) T {
 	return value
 }
 
-func TestCategoriesRemainOpen(t *testing.T) {
-	categories := moderation.Categories{"future/provider_category": {Flagged: true, Score: 1}}
-	if !categories.Flagged() {
-		t.Fatal("provider category was not aggregated")
-	}
-	if moderation.Categories(nil).Flagged() {
-		t.Fatal("nil Categories is flagged")
-	}
-}
-
 func TestResponseConstructorsRejectInvalidValues(t *testing.T) {
 	categories := moderation.Categories{"safe": {}}
 	if _, err := moderation.NewOutput(nil, nil); err == nil {

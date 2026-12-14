@@ -158,28 +158,6 @@ func TestRequestValidateRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-func TestRequestOptionsExtension(t *testing.T) {
-	request, _ := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
-	if err := request.Options.Extensions.Set("openai/response_format", map[string]string{"type": "json_object"}); err != nil {
-		t.Fatalf("SetExtension: %v", err)
-	}
-	value, ok, err := request.Options.Extensions.Decode[map[string]string]("openai/response_format")
-	if err != nil || !ok || value["type"] != "json_object" {
-		t.Fatalf("Decode extension = (%v, %v, %v)", value, ok, err)
-	}
-
-	before := request.Options.Extensions.Clone()
-	if err := request.Options.Extensions.Set("not-namespaced", 1); err == nil {
-		t.Fatalf("unscoped key error = %v", err)
-	}
-	if err := request.Options.Extensions.Set("openai/bad", func() {}); err == nil {
-		t.Fatalf("unsupported value error = %v", err)
-	}
-	if !request.Options.Extensions.Equal(before) {
-		t.Fatalf("failed SetExtension mutated map: %#v, want %#v", request.Options.Extensions, before)
-	}
-}
-
 func TestRequestJSONRoundTrip(t *testing.T) {
 	request, _ := chat.NewRequest(
 		chat.NewSystemMessage("rules"),

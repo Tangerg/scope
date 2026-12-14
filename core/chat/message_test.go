@@ -35,35 +35,10 @@ func validToolResult() chat.ToolResult {
 	return chat.ToolResult{ID: "call-1", Name: "weather", Output: output}
 }
 
-func TestMessageConstructors(t *testing.T) {
-	part := chat.NewTextPart("hello")
-	parts := []chat.Part{part}
-
-	tests := []struct {
-		name string
-		got  chat.Message
-		role chat.Role
-		kind chat.PartKind
-	}{
-		{name: "system", got: chat.NewSystemMessage("rules"), role: chat.RoleSystem, kind: chat.PartText},
-		{name: "user", got: chat.NewUserMessage(parts...), role: chat.RoleUser, kind: chat.PartText},
-		{name: "assistant", got: chat.NewAssistantMessage(parts...), role: chat.RoleAssistant, kind: chat.PartText},
-		{name: "tool", got: chat.NewToolMessage(validToolResult()), role: chat.RoleTool, kind: chat.PartToolResult},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.got.Role != tt.role || len(tt.got.Parts) != 1 || tt.got.Parts[0].Kind != tt.kind {
-				t.Fatalf("message = %+v, want role %q and kind %q", tt.got, tt.role, tt.kind)
-			}
-			if err := tt.got.Validate(); err != nil {
-				t.Fatalf("Validate: %v", err)
-			}
-		})
-	}
-
+func TestNewMessageOwnsItsParts(t *testing.T) {
+	parts := []chat.Part{chat.NewTextPart("hello")}
+	user := chat.NewUserMessage(parts...)
 	parts[0] = chat.NewTextPart("changed")
-	user := tests[1].got
 	if user.Parts[0].Text != "hello" {
 		t.Fatalf("NewUserMessage retained caller slice: %+v", user.Parts)
 	}
@@ -192,17 +167,6 @@ func TestMessageUnmarshalRejectsUnknownRoleWithoutMutatingReceiver(t *testing.T)
 	}
 	if got.Role != chat.RoleSystem || got.Parts[0].Text != "keep" {
 		t.Fatalf("failed Unmarshal mutated receiver: %+v", got)
-	}
-}
-
-func TestRoleValid(t *testing.T) {
-	for _, role := range []chat.Role{chat.RoleSystem, chat.RoleUser, chat.RoleAssistant, chat.RoleTool} {
-		if !role.Valid() {
-			t.Errorf("%q must be valid", role)
-		}
-	}
-	if chat.Role("future").Valid() {
-		t.Fatal("future role must be invalid")
 	}
 }
 

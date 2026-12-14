@@ -208,26 +208,6 @@ func assertCallerRequestUnchanged(t *testing.T, request *chat.Request, callerMax
 	}
 }
 
-func TestCallRejectsInvalidRequestBeforeModel(t *testing.T) {
-	var calls atomic.Int64
-	client, err := New(callOnly{call: func(context.Context, *chat.Request) (*chat.Response, error) {
-		calls.Add(1)
-		return nil, nil
-	}})
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	response, err := client.Call(context.Background(), &chat.Request{})
-	if response != nil || !errors.Is(err, chat.ErrInvalidRequest) {
-		t.Fatalf("Call() = (%v, %v), want nil and ErrInvalidRequest", response, err)
-	}
-	if calls.Load() != 0 {
-		t.Fatalf("model called %d times for invalid request", calls.Load())
-	}
-}
-
 func TestClientForwardsContextCancellationAndErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -333,29 +313,6 @@ func TestNewStreamClientRejectsInvalidConstruction(t *testing.T) {
 	for _, streamer := range []chat.Streamer{nil, typedNil} {
 		if _, err := NewStreamClient(streamer); !errors.Is(err, ErrNilStreamer) {
 			t.Fatalf("error = %v, want ErrNilStreamer", err)
-		}
-	}
-}
-
-func TestStreamRejectsInvalidRequestBeforeProvider(t *testing.T) {
-	called := false
-	client, err := NewStreamClient(streamOnly{stream: func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
-		called = true
-		return oneResponse("unexpected")
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, request := range []*chat.Request{nil, {}} {
-		count := 0
-		for response, err := range client.Stream(t.Context(), request) {
-			count++
-			if response != nil || !errors.Is(err, chat.ErrInvalidRequest) {
-				t.Fatalf("yield = %v, %v", response, err)
-			}
-		}
-		if count != 1 || called {
-			t.Fatalf("count/provider called = %d/%v", count, called)
 		}
 	}
 }

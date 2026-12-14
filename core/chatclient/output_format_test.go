@@ -45,18 +45,6 @@ func TestOutputFormatContracts(t *testing.T) {
 	}
 }
 
-func TestOutputFormatDecodesCompleteLifecycle(t *testing.T) {
-	format := JSON[recipe]()
-	want := recipe{Name: "tea", Steps: []string{"boil", "steep"}}
-
-	complete := responseWithText(t, `{"name":"tea","steps":["boil","steep"]}`)
-	got, err := format.decodeResponse(complete)
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Decode complete = (%#v, %v), want %#v", got, err, want)
-	}
-
-}
-
 func TestOutputFormatDecodeStrictJSON(t *testing.T) {
 	tests := []struct {
 		name string
@@ -64,6 +52,7 @@ func TestOutputFormatDecodeStrictJSON(t *testing.T) {
 		want recipe
 	}{
 		{name: "plain", raw: `{"name":"tea","steps":[]}`, want: recipe{Name: "tea", Steps: []string{}}},
+		{name: "complete", raw: `{"name":"tea","steps":["boil","steep"]}`, want: recipe{Name: "tea", Steps: []string{"boil", "steep"}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

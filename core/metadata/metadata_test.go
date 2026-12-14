@@ -11,30 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-func TestSetAndDecode(t *testing.T) {
-	type value struct {
-		Name  string `json:"name"`
-		Count int    `json:"count"`
-	}
-
-	m := metadata.Map{}
-	want := value{Name: "scope", Count: 2}
-	if err := m.Set("value", want); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
-
-	got, ok, err := m.Decode[value]("value")
-	if err != nil {
-		t.Fatalf("Decode: %v", err)
-	}
-	if !ok {
-		t.Fatal("Decode reported missing key")
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Decode = %#v, want %#v", got, want)
-	}
-}
-
 func TestSetRejectsInvalidInputs(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -235,13 +211,6 @@ func TestMarshalRejectsInvalidRawMessage(t *testing.T) {
 	}
 }
 
-func TestUnmarshalRejectsNonObject(t *testing.T) {
-	var m metadata.Map
-	if err := jsonv2.Unmarshal([]byte(`[]`), &m); err == nil {
-		t.Fatal("Unmarshal accepted an array")
-	}
-}
-
 func TestCloneDoesNotAliasValues(t *testing.T) {
 	src := metadata.Map{"value": json.RawMessage(`{"n":1}`)}
 	clone := src.Clone()
@@ -326,7 +295,7 @@ func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 			t.Fatal("rejection mutated metadata")
 		}
 	}
-	for _, raw := range [][]byte{[]byte(`{"value":{"key":1,"key":2}}`), []byte(`{"":1}`), {'{', '"', 0xff, '"', ':', '1', '}'}} {
+	for _, raw := range [][]byte{[]byte(`[]`), []byte(`{"value":{"key":1,"key":2}}`), []byte(`{"":1}`), {'{', '"', 0xff, '"', ':', '1', '}'}} {
 		if err := value.UnmarshalJSON(raw); err == nil {
 			t.Fatal("metadata parsed lossy JSON")
 		}

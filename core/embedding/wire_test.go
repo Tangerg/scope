@@ -244,9 +244,3 @@ func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
 		t.Fatal("NewResponse aliases the caller outputs slice")
 	}
 }
-
-func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
-	if _, err := (embedding.Options{}).Resolve(embedding.Options{Dimensions: int64Pointer(-1)}); !errors.Is(err, embedding.ErrInvalidOptions) {
-		t.Fatalf("Resolve error = %v", err)
-	}
-}

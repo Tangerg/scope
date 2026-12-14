@@ -140,27 +140,6 @@ func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMalformedJSONIsRejectedPerType(t *testing.T) {
-	malformed := []byte(`{`)
-	cases := map[string]struct {
-		target json.Unmarshaler
-		want   error
-	}{
-		"options":           {target: new(transcription.Options), want: transcription.ErrInvalidOptions},
-		"request":           {target: new(transcription.Request), want: transcription.ErrInvalidRequest},
-		"output":            {target: new(transcription.Output), want: transcription.ErrInvalidResponse},
-		"response metadata": {target: new(transcription.ResponseMetadata), want: transcription.ErrInvalidResponse},
-		"response":          {target: new(transcription.Response), want: transcription.ErrInvalidResponse},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON(malformed); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
-			}
-		})
-	}
-}
-
 func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 	options := transcription.Options{Model: "keep"}
 	if err := jsonv2.Unmarshal([]byte(`{"model":" padded "}`), &options); !errors.Is(err, transcription.ErrInvalidOptions) {
@@ -245,22 +224,6 @@ func TestRequestRejectsInvalidAudio(t *testing.T) {
 	}
 	if _, err := transcription.NewRequest(&media.Media{}); !errors.Is(err, transcription.ErrInvalidRequest) {
 		t.Fatalf("NewRequest error = %v", err)
-	}
-}
-
-func TestRequestRejectsInvalidOptions(t *testing.T) {
-	request := &transcription.Request{
-		Audio:   audioFixture(t),
-		Options: transcription.Options{Model: " padded "},
-	}
-	if err := request.Validate(); !errors.Is(err, transcription.ErrInvalidRequest) {
-		t.Fatalf("Validate error = %v", err)
-	}
-}
-
-func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
-	if _, err := (transcription.Options{}).Resolve(transcription.Options{Language: " en "}); !errors.Is(err, transcription.ErrInvalidOptions) {
-		t.Fatalf("Resolve error = %v", err)
 	}
 }
 

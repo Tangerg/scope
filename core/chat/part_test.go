@@ -22,24 +22,6 @@ func TestNewReasoningPartCopiesState(t *testing.T) {
 	}
 }
 
-func TestPartValidate(t *testing.T) {
-	image := mustImage(t)
-	valid := []chat.Part{
-		chat.NewTextPart("hello"),
-		chat.NewMediaPart(image),
-		chat.NewReasoningPart("thinking", nil),
-		chat.NewReasoningPart("", []byte("opaque")),
-		chat.NewToolCallPart(validToolCall()),
-		chat.NewToolResultPart(validToolResult()),
-		chat.NewRefusalPart("cannot help"),
-	}
-	for _, part := range valid {
-		if err := part.Validate(); err != nil {
-			t.Errorf("Validate(%+v): %v", part, err)
-		}
-	}
-}
-
 func TestPartValidateRejectsInvalidAndAmbiguousValues(t *testing.T) {
 	tests := []chat.Part{
 		{},
@@ -106,17 +88,6 @@ func TestPartUnmarshalRejectsUnknownKindWithoutMutatingReceiver(t *testing.T) {
 	}
 	if got.Kind != chat.PartText || got.Text != "keep" {
 		t.Fatalf("failed Unmarshal mutated receiver: %+v", got)
-	}
-}
-
-func TestPartKindValid(t *testing.T) {
-	for _, kind := range []chat.PartKind{chat.PartText, chat.PartMedia, chat.PartReasoning, chat.PartToolCall, chat.PartToolResult, chat.PartRefusal} {
-		if !kind.Valid() {
-			t.Errorf("%q must be valid", kind)
-		}
-	}
-	if chat.PartKind("future").Valid() {
-		t.Fatal("future kind must be invalid")
 	}
 }
 

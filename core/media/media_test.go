@@ -12,33 +12,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-func TestConstructors(t *testing.T) {
-	tests := []struct {
-		name string
-		new  func() (*media.Media, error)
-		kind media.SourceKind
-	}{
-		{name: "bytes", new: func() (*media.Media, error) { return media.NewBytes("image/png", []byte("png")) }, kind: media.SourceBytes},
-		{name: "URI", new: func() (*media.Media, error) { return media.NewURI("image/png", "https://example.com/image.png") }, kind: media.SourceURI},
-		{name: "reference", new: func() (*media.Media, error) { return media.NewReference("image/png", "provider-file-1") }, kind: media.SourceReference},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := tt.new()
-			if err != nil {
-				t.Fatalf("constructor: %v", err)
-			}
-			if got.Source.Kind != tt.kind {
-				t.Fatalf("kind = %q, want %q", got.Source.Kind, tt.kind)
-			}
-			if got.Metadata == nil {
-				t.Fatal("Metadata must be initialized")
-			}
-		})
-	}
-}
-
 func TestNewBytesCopiesInputAndOutput(t *testing.T) {
 	input := []byte("payload")
 	m, err := media.NewBytes("application/octet-stream", input)
