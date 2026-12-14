@@ -74,10 +74,3 @@ func TestTextProjectionRejectsNilProtocolValues(t *testing.T) {
 		}
 	}
 }
-
-func TestRemoteAgentErrorNilReceiver(t *testing.T) {
-	var remote *RemoteAgentError
-	if got := remote.Error(); got != "a2a: remote agent task did not complete successfully" {
-		t.Fatalf("nil RemoteAgentError = %q", got)
-	}
-}

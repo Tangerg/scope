@@ -121,9 +121,12 @@ func TestRepositoryRequiresDefiniteAbsence(t *testing.T) {
 				return nil, fmt.Errorf("source: %w", cause)
 			}))
 			ctx := t.Context()
-			_, err := repo.List(ctx)
+			listed, err := repo.List(ctx)
 			if (failurePath == ".") != errors.Is(err, fs.ErrPermission) {
 				t.Fatalf("root access error: %v", err)
+			}
+			if failurePath != "." && len(listed) != 0 {
+				t.Fatalf("missing root listed %v", listed)
 			}
 			_, err = repo.Load(ctx, "demo")
 			denied := failurePath == "demo" || failurePath == "demo/SKILL.md"

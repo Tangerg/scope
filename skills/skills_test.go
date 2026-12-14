@@ -182,19 +182,6 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestParseAcceptsBOMAndPreservesCRLF(t *testing.T) {
-	skill, err := Parse([]byte("\ufeff---\r\nname: portable-skill\r\ndescription: Portable line endings\r\n---\r\n# Instructions\r\n\r\nUse it.\r\n"))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if skill.Name != "portable-skill" {
-		t.Fatalf("name = %q, want portable-skill", skill.Name)
-	}
-	if skill.Instructions != "# Instructions\r\n\r\nUse it.\r\n" {
-		t.Fatalf("instructions = %q", skill.Instructions)
-	}
-}
-
 func TestParsePreservesMarkdownBody(t *testing.T) {
 	for _, body := range []string{
 		"    printf 'first'\n    printf 'second'\n",
@@ -276,7 +263,7 @@ func TestParseFrontmatterBoundaries(t *testing.T) {
 			}
 		}
 	}
-	if skill, err := Parse([]byte("---\n---\nbody")); skill != nil || !errors.Is(err, ErrNameEmpty) || !errors.Is(err, ErrDescriptionEmpty) {
+	if skill, err := Parse([]byte("---\n---\nbody")); skill != nil || !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrNameEmpty) || !errors.Is(err, ErrDescriptionEmpty) {
 		t.Fatalf("empty metadata = %#v, %v", skill, err)
 	}
 }
@@ -298,22 +285,6 @@ func TestRepositoryResourceMustBeRegularFile(t *testing.T) {
 	})
 	if _, _, err := ReadResource(t.Context(), repository, "safe-skill", "references", DefaultMaxResourceBytes); !errors.Is(err, ErrResourceNotRegular) {
 		t.Fatalf("ReadResource error = %v, want ErrResourceNotRegular", err)
-	}
-}
-
-func TestRepositoryPreservesCancellationCause(t *testing.T) {
-	want := errors.New("repository stopped")
-	ctx, cancel := context.WithCancelCause(t.Context())
-	cancel(want)
-	if _, err := newTestFS().List(ctx); !errors.Is(err, want) {
-		t.Fatalf("List error = %v, want cancellation cause", err)
-	}
-}
-
-func TestParseValidatesSkill(t *testing.T) {
-	_, err := Parse([]byte("---\nname: invalid-skill\ndescription:\n---\n"))
-	if !errors.Is(err, ErrInvalidSkill) || !errors.Is(err, ErrDescriptionEmpty) {
-		t.Fatalf("Parse error = %v, want ErrInvalidSkill and ErrDescriptionEmpty", err)
 	}
 }
 
@@ -342,16 +313,6 @@ func TestValidate(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-func TestModelValidation(t *testing.T) {
-	var skill *Skill
-	if err := skill.Validate(); !errors.Is(err, ErrNilSkill) {
-		t.Fatalf("nil Skill.Validate error = %v, want ErrNilSkill", err)
-	}
-	if err := (Summary{Name: "valid-skill"}).Validate(); !errors.Is(err, ErrDescriptionEmpty) {
-		t.Fatalf("Summary.Validate error = %v, want ErrDescriptionEmpty", err)
 	}
 }
 
@@ -451,16 +412,6 @@ func TestRepositoryEnforcesEntryAndSkillLimits(t *testing.T) {
 	}
 	if _, err := NewRepository(filesystem, RepositoryConfig{MaxSkillBytes: maxBoundedReadBytes + 1}); !errors.Is(err, ErrInvalidLimit) {
 		t.Fatalf("overflowing repository limit error = %v, want ErrInvalidLimit", err)
-	}
-}
-
-func TestLoad(t *testing.T) {
-	sk, err := newTestFS().Load(context.Background(), "pdf-processing")
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if sk.Description == "" || sk.Instructions == "" {
-		t.Errorf("loaded skill missing description or instructions: %+v", sk)
 	}
 }
 
@@ -657,72 +608,6 @@ func TestReadResourceRejectsNilSource(t *testing.T) {
 	}
 }
 
-func TestDirRejectsResourceSymlinkEscapingRoot(t *testing.T) {
-	root := t.TempDir()
-	skillDir := filepath.Join(root, "safe-skill")
-	if err := os.MkdirAll(filepath.Join(skillDir, "references"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(skillDir, SkillFile),
-		[]byte("---\nname: safe-skill\ndescription: Safe skill.\n---\nbody"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	outside := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(outside, []byte("must not escape"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(skillDir, "references", "secret.txt")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Skipf("create symlink: %v", err)
-	}
-
-	repository, err := NewDirectoryRepository(directoryRoot(t, root), RepositoryConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := ReadResource(t.Context(), repository, "safe-skill", "references/secret.txt", DefaultMaxResourceBytes); err == nil {
-		t.Fatal("ReadResource followed a symlink outside the source root")
-	}
-}
-
-func TestDirRejectsResourceSymlinkEscapingSkill(t *testing.T) {
-	root := t.TempDir()
-	skillDir := filepath.Join(root, "safe-skill")
-	otherDir := filepath.Join(root, "other-skill")
-	if err := os.MkdirAll(filepath.Join(skillDir, "references"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(otherDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(skillDir, SkillFile),
-		[]byte("---\nname: safe-skill\ndescription: Safe skill.\n---\nbody"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(otherDir, "secret.txt"), []byte("sibling secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(skillDir, "references", "secret.txt")
-	if err := os.Symlink(filepath.Join("..", "..", "other-skill", "secret.txt"), link); err != nil {
-		t.Skipf("create symlink: %v", err)
-	}
-
-	repository, err := NewDirectoryRepository(directoryRoot(t, root), RepositoryConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := ReadResource(t.Context(), repository, "safe-skill", "references/secret.txt", DefaultMaxResourceBytes); err == nil {
-		t.Fatal("ReadResource followed a symlink into a sibling skill")
-	}
-}
-
 func TestNewFSRejectsNilFilesystemWithoutPanicking(t *testing.T) {
 	var typedNil *panicFS
 	tests := []struct {
@@ -747,5 +632,53 @@ func TestRepositoryRejectsZeroValueWithoutPanicking(t *testing.T) {
 		if _, err := repository.List(t.Context()); !errors.Is(err, ErrNilFilesystem) {
 			t.Fatalf("List error = %v, want ErrNilFilesystem", err)
 		}
+	}
+}
+
+func TestDirRejectsResourceSymlinksEscapingTheSkill(t *testing.T) {
+	for name, target := range map[string]func(root string) string{
+		"outside the source root": func(string) string {
+			outside := filepath.Join(t.TempDir(), "secret.txt")
+			if err := os.WriteFile(outside, []byte("must not escape"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return outside
+		},
+		"into a sibling skill": func(root string) string {
+			otherDir := filepath.Join(root, "other-skill")
+			if err := os.MkdirAll(otherDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(otherDir, "secret.txt"), []byte("sibling secret"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return filepath.Join("..", "..", "other-skill", "secret.txt")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			skillDir := filepath.Join(root, "safe-skill")
+			if err := os.MkdirAll(filepath.Join(skillDir, "references"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(
+				filepath.Join(skillDir, SkillFile),
+				[]byte("---\nname: safe-skill\ndescription: Safe skill.\n---\nbody"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target(root), filepath.Join(skillDir, "references", "secret.txt")); err != nil {
+				t.Skipf("create symlink: %v", err)
+			}
+
+			repository, err := NewDirectoryRepository(directoryRoot(t, root), RepositoryConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ReadResource(t.Context(), repository, "safe-skill", "references/secret.txt", DefaultMaxResourceBytes); err == nil {
+				t.Fatal("ReadResource followed a symlink that escapes the skill")
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package a2a_test
 
 import (
+	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -120,6 +121,12 @@ func TestNewHTTPHandlerSnapshotsAgentCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The served bytes are the one JSON v2 encoding frozen at construction,
+	// never a second encoding through the SDK's JSON v1 path.
+	want, err := jsonv2.Marshal(card)
+	if err != nil {
+		t.Fatal(err)
+	}
 	card.Name = "mutated"
 	card.Skills[0].Name = "Mutated"
 
@@ -128,12 +135,8 @@ func TestNewHTTPHandlerSnapshotsAgentCard(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("AgentCard status = %d, want 200", recorder.Code)
 	}
-	var served sdka2a.AgentCard
-	if err := jsonv2.Unmarshal(recorder.Body.Bytes(), &served); err != nil {
-		t.Fatalf("decode served AgentCard: %v", err)
-	}
-	if served.Name != "original" || len(served.Skills) != 1 || served.Skills[0].Name != "Read" {
-		t.Fatalf("served AgentCard = %#v, want construction snapshot", served)
+	if !bytes.Equal(recorder.Body.Bytes(), want) {
+		t.Fatalf("served AgentCard = %s, want the construction snapshot %s", recorder.Body.Bytes(), want)
 	}
 }
 

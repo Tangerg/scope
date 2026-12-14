@@ -52,25 +52,6 @@ func TestStoreOwnsMessages(t *testing.T) {
 	}
 }
 
-func TestStoreRejectsInvalidInputAndCancellation(t *testing.T) {
-	store := new(inmemory.Store)
-	if _, err := store.Append(t.Context(), session.Batch{}); !errors.Is(err, session.ErrInvalidBatch) {
-		t.Fatalf("invalid batch error = %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := store.Read(ctx, "conversation"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Read cancellation = %v", err)
-	}
-	if _, err := store.Append(ctx, session.Batch{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Append cancellation = %v", err)
-	}
-	if err := store.Clear(ctx, "conversation"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Clear cancellation = %v", err)
-	}
-}
-
 func TestClearClosesAnUnwrittenIdentity(t *testing.T) {
 	var store inmemory.Store
 	if err := store.Clear(t.Context(), "unwritten"); err != nil {

@@ -9,23 +9,19 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-func TestToolConcurrencyPolicyDefaultsToExclusive(t *testing.T) {
-	client := new(a2aclient.Client)
-	tool, err := newRemoteTool(remoteToolConfig{
-		client: client,
+func TestToolConcurrencyPolicyComesOnlyFromTheHost(t *testing.T) {
+	exclusive, err := newRemoteTool(remoteToolConfig{
+		client: new(a2aclient.Client),
 		card:   &sdka2a.AgentCard{Name: "Remote Agent"},
 		name:   "remote_agent",
 	})
 	if err != nil {
-		t.Fatalf("newRemoteTool: %v", err)
+		t.Fatal(err)
+	}
+	if exclusive.ConcurrencyPolicy() != nil {
+		t.Fatal("a tool without a host policy must not declare parallel execution")
 	}
 
-	if tool.ConcurrencyPolicy() != nil {
-		t.Fatal("default tool must not declare parallel execution")
-	}
-}
-
-func TestToolConcurrencyPolicyUsesHostPolicy(t *testing.T) {
 	var received toolcontract.Invocation
 	remote, err := newRemoteTool(remoteToolConfig{
 		client: new(a2aclient.Client),

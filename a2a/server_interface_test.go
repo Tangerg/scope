@@ -108,32 +108,6 @@ func TestServerFreezesExtensionAdmissionAgainstCallerMutation(t *testing.T) {
 	}
 }
 
-func TestServerServesCardAsItsV2Encoding(t *testing.T) {
-	card := &sdka2a.AgentCard{
-		Name:                "echo",
-		SupportedInterfaces: []*sdka2a.AgentInterface{sdka2a.NewAgentInterface("https://agent.example/rpc", sdka2a.TransportProtocolJSONRPC)},
-		Capabilities:        sdka2a.AgentCapabilities{Streaming: true},
-	}
-	handler, err := a2a.NewHTTPHandler(a2a.ServerConfig{Agent: echoAgent{}, Card: card, TaskStore: testTaskStore(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The served bytes must be the one v2 encoding frozen at construction, never
-	// a second encoding through the SDK's JSON v1 path.
-	want, err := jsonv2.Marshal(card)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, a2asrv.WellKnownAgentCardPath, nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("card status = %d", recorder.Code)
-	}
-	if !bytes.Equal(recorder.Body.Bytes(), want) {
-		t.Fatalf("served card = %s, want its JSON v2 encoding %s", recorder.Body.Bytes(), want)
-	}
-}
-
 func TestServerRejectsInterfacesItCannotServe(t *testing.T) {
 	jsonRPC := func(endpoint string) *sdka2a.AgentInterface {
 		return sdka2a.NewAgentInterface(endpoint, sdka2a.TransportProtocolJSONRPC)

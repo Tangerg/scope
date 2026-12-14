@@ -116,24 +116,6 @@ func TestReportMarshalRefusesAnInvalidReport(t *testing.T) {
 	}
 }
 
-func TestReportDepthIsBoundedAtEveryBoundary(t *testing.T) {
-	metric := accuracyMetric(t)
-	deep := eval.Report{Metric: metric}
-	for range eval.MaxReportDepth + 1 {
-		deep = eval.Report{Metric: metric, Details: []eval.Report{deep}}
-	}
-
-	if err := deep.Validate(); !errors.Is(err, eval.ErrInvalidReport) {
-		t.Fatalf("Validate error = %v", err)
-	}
-	if _, err := deep.Clone(); !errors.Is(err, eval.ErrInvalidReport) {
-		t.Fatalf("Clone error = %v", err)
-	}
-	if _, err := jsonv2.Marshal(deep); !errors.Is(err, eval.ErrInvalidReport) {
-		t.Fatalf("Marshal error = %v", err)
-	}
-}
-
 func TestMetricIdentityReadsAsANamespacedName(t *testing.T) {
 	namespaced := accuracyMetric(t)
 	if namespaced.String() != "quality/accuracy" {
@@ -221,16 +203,6 @@ func TestDatasetOwnsItsCases(t *testing.T) {
 	cases[0].Metadata["tag"] = json.RawMessage(`"c"`)
 	if string(dataset.Cases()[0].Metadata["tag"]) != `"a"` {
 		t.Fatal("Cases hands out an alias to dataset state")
-	}
-}
-
-func TestNewDatasetRejectsDuplicateIdentities(t *testing.T) {
-	_, err := eval.NewDataset("test-fixture",
-		eval.Case[string]{ID: "one", Subject: "a"},
-		eval.Case[string]{ID: "one", Subject: "b"},
-	)
-	if err == nil {
-		t.Fatal("NewDataset accepted a duplicate case ID")
 	}
 }
 

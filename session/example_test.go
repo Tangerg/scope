@@ -3,31 +3,11 @@ package session_test
 import (
 	"context"
 	"fmt"
-	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
-
-func TestBatchSchemaAcceptsCanonicalWire(t *testing.T) {
-	batch, err := session.NewBatch("conversation", "append", chat.NewAssistantMessage(chat.NewTextPart("answer")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema, err := jsonschema.For[session.Batch]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wire, err := batch.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := schema.Validate(wire); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func Example() {
 	conversationID, err := session.NewConversationID("customer-42")

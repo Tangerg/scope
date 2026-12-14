@@ -228,22 +228,6 @@ func TestOverlayRejectsInvalidSourceModels(t *testing.T) {
 	})
 }
 
-func TestListMissingDir(t *testing.T) {
-	repository, err := NewRepository(failedOpenFS(func(name string) (fs.File, error) {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-	}), RepositoryConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := repository.List(context.Background())
-	if err != nil {
-		t.Fatalf("List of a missing dir should not error, got %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("want empty list, got %v", got)
-	}
-}
-
 func TestOverlayReadResource(t *testing.T) {
 	project := mustNewFS(testfs.FS{
 		"shared/SKILL.md":           skillFile("shared", "project shared", "x"),
