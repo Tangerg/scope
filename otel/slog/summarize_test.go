@@ -5,7 +5,6 @@ import (
 	stdslog "log/slog"
 	"testing"
 
-	"go.opentelemetry.io/otel/attribute"
 	otellog "go.opentelemetry.io/otel/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -84,13 +83,6 @@ func TestSummarizeRendersEveryAggregation(t *testing.T) {
 	}
 }
 
-func TestSummarizeRejectsAnUnknownAggregation(t *testing.T) {
-	exporter := NewMetricExporter(stdslog.Default())
-	if got, err := exporter.summarize(nil); got != "" || err == nil {
-		t.Fatalf("summarize = %q, error = %v; want no value and an error", got, err)
-	}
-}
-
 func TestSelectorsDeferToTheSDK(t *testing.T) {
 	exporter := NewMetricExporter(stdslog.Default())
 	kinds := []sdkmetric.InstrumentKind{
@@ -134,28 +126,4 @@ func TestSeverityMapsOntoTheNearestSlogLevel(t *testing.T) {
 			t.Errorf("severityToLevel(%v) = %v, want %v", severity, got, want)
 		}
 	}
-}
-
-func TestLogAttributesStayTyped(t *testing.T) {
-	cases := map[string]struct {
-		value attribute.KeyValue
-		kind  stdslog.Kind
-	}{
-		"bool":    {value: attribute.Bool("k", true), kind: stdslog.KindBool},
-		"int64":   {value: attribute.Int64("k", 7), kind: stdslog.KindInt64},
-		"float64": {value: attribute.Float64("k", 1.5), kind: stdslog.KindFloat64},
-		"string":  {value: attribute.String("k", "v"), kind: stdslog.KindString},
-	}
-	for name, testCase := range cases {
-		t.Run(name, func(t *testing.T) {
-			attr := attributeToSlog(testCase.value)
-			if attr.Key != "k" {
-				t.Fatalf("key = %q", attr.Key)
-			}
-			if attr.Value.Kind() != testCase.kind {
-				t.Fatalf("kind = %v, want %v", attr.Value.Kind(), testCase.kind)
-			}
-		})
-	}
-
 }

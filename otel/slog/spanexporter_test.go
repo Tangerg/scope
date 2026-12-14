@@ -188,13 +188,6 @@ func TestExporter_NilLogger_UsesDefault(t *testing.T) {
 	span.End()
 }
 
-func TestExporter_Shutdown_ReturnsNil(t *testing.T) {
-	exp := slog.NewSpanExporter(stdslog.Default())
-	if err := exp.Shutdown(t.Context()); err != nil {
-		t.Errorf("Shutdown: %v", err)
-	}
-}
-
 func TestSpanExporterLifecycle(t *testing.T) {
 	capture := &captureHandler{}
 	exporter := slog.NewSpanExporter(stdslog.New(capture))

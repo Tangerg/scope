@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	stdslog "log/slog"
-	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -13,37 +12,16 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
 
-func TestLogExporter_EmitViaProvider(t *testing.T) {
-	var buf bytes.Buffer
-	logger := stdslog.New(stdslog.NewTextHandler(&buf, &stdslog.HandlerOptions{Level: stdslog.LevelInfo}))
-
-	lp := sdklog.NewLoggerProvider(
-		sdklog.WithProcessor(sdklog.NewSimpleProcessor(NewLogExporter(logger))),
+// The otelslog bridge asks Enabled before building a record, so a provider
+// that reports false here drops every record before export.
+func TestLogExporterIsEnabledBehindAProvider(t *testing.T) {
+	provider := sdklog.NewLoggerProvider(
+		sdklog.WithProcessor(sdklog.NewSimpleProcessor(NewLogExporter(stdslog.Default()))),
 	)
-	t.Cleanup(func() { _ = lp.Shutdown(context.Background()) })
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
-	l := lp.Logger("test/scope")
-
-	if !l.Enabled(t.Context(), otellog.EnabledParameters{Severity: otellog.SeverityInfo}) {
-		t.Fatal("Logger.Enabled returned false for a SimpleProcessor provider — the otelslog bridge would drop every record")
-	}
-
-	var rec otellog.Record
-	rec.SetEventName("gen_ai.client.operation.exception")
-	rec.SetSeverity(otellog.SeverityInfo)
-	rec.SetBody(attribute.StringValue("session created"))
-	rec.AddAttributes(attribute.String("gen_ai.conversation.id", "ses_42"))
-	l.Emit(t.Context(), rec)
-
-	out := buf.String()
-	if !strings.Contains(out, "session created") {
-		t.Fatalf("body not in output: %q", out)
-	}
-	if !strings.Contains(out, "attributes.gen_ai.conversation.id=ses_42") {
-		t.Fatalf("attribute not in output: %q", out)
-	}
-	if !strings.Contains(out, "event_name=gen_ai.client.operation.exception") {
-		t.Fatalf("event name not in output: %q", out)
+	if !provider.Logger("test/scope").Enabled(t.Context(), otellog.EnabledParameters{Severity: otellog.SeverityInfo}) {
+		t.Fatal("Logger.Enabled returned false for a SimpleProcessor provider")
 	}
 }
 

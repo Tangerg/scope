@@ -29,6 +29,10 @@ func TestExportersPreserveStructuredAttributeValues(t *testing.T) {
 		{Key: "bytes", Value: attribute.ByteSliceValue([]byte{0, 1, 255})},
 		{Key: "empty", Value: attribute.Value{}},
 		attribute.Float64("nonfinite", math.NaN()),
+		attribute.Bool("bool", true),
+		attribute.Int64("int", 7),
+		attribute.Float64("float", 1.5),
+		attribute.String("string", "v"),
 	}
 	want := map[string]any{
 		"strings": []any{"a", "b"}, "booleans": []any{true, false},
@@ -36,6 +40,7 @@ func TestExportersPreserveStructuredAttributeValues(t *testing.T) {
 		"map":    map[string]any{"field": "value"},
 		"nested": []any{map[string]any{"n": float64(3)}, nil},
 		"bytes":  "AAH/", "empty": nil, "nonfinite": "NaN",
+		"bool": true, "int": float64(7), "float": 1.5, "string": "v",
 	}
 	for _, signal := range []string{"span", "log"} {
 		t.Run(signal, func(t *testing.T) {
