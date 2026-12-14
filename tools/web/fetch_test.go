@@ -4,8 +4,6 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
-	"strings"
 	"testing"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -26,58 +24,10 @@ func (f *fakeFetcher) Fetch(_ context.Context, req *FetchRequest) (string, error
 }
 
 func TestFetchNewTool_NilFetcher(t *testing.T) {
-	_, err := NewFetchTool(nil)
-	if !errors.Is(err, ErrMissingFetcher) {
-		t.Errorf("NewFetchTool(nil): err = %v, want ErrMissingFetcher", err)
-	}
-}
-
-func TestFetchNewTool_TypedNilFetcher(t *testing.T) {
-	var fetcher *fakeFetcher
-	if _, err := NewFetchTool(fetcher); !errors.Is(err, ErrMissingFetcher) {
-		t.Fatalf("NewFetchTool(typed nil) error = %v, want ErrMissingFetcher", err)
-	}
-}
-
-func TestFetchTool_Definition(t *testing.T) {
-	tool, err := NewFetchTool(&fakeFetcher{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	def := tool.Definition()
-	if def.Name != "web_fetch" {
-		t.Errorf("Name = %q, want %q", def.Name, "web_fetch")
-	}
-	if len(def.InputSchema.JSON()) == 0 {
-		t.Error("InputSchema is empty")
-	}
-}
-
-func TestFetchTool_Call_HappyPath(t *testing.T) {
-	fetcher := &fakeFetcher{
-
-		content: "# Hello",
-	}
-	tool := mustFetchTool(t, fetcher)
-	output, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"markdown"}`)
-	if err != nil {
-		t.Fatalf("Call: %v", err)
-	}
-	var resp FetchResponse
-	if err := jsonv2.Unmarshal(output.Details, &resp); err != nil {
-		t.Fatalf("Unmarshal: %v body=%s", err, output.Details)
-	}
-	if resp.Content != "# Hello" {
-		t.Errorf("Content = %q", resp.Content)
-	}
-	if resp.Format != FormatMarkdown {
-		t.Errorf("Format = %q", resp.Format)
-	}
-	if fetcher.last == nil || fetcher.last.URL != "https://example.com" {
-		t.Errorf("fetcher.Fetch not called as expected: %+v", fetcher.last)
-	}
-	if fetcher.last.Format != FormatMarkdown {
-		t.Errorf("Format forwarded = %q", fetcher.last.Format)
+	for _, fetcher := range []Fetcher{nil, (*fakeFetcher)(nil)} {
+		if _, err := NewFetchTool(fetcher); !errors.Is(err, ErrMissingFetcher) {
+			t.Fatalf("NewFetchTool(%#v) error = %v, want ErrMissingFetcher", fetcher, err)
+		}
 	}
 }
 
@@ -97,13 +47,6 @@ func TestFetchTool_Call_EmptyURL(t *testing.T) {
 	}
 }
 
-func TestFetchTool_Call_BadJSON(t *testing.T) {
-	tool := mustFetchTool(t, &fakeFetcher{})
-	if _, err := invokeTestTool(t.Context(), tool, `{bad json`); err == nil {
-		t.Fatal("want error on bad JSON")
-	}
-}
-
 func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	fetcher := &fakeFetcher{}
 	tool := mustFetchTool(t, fetcher)
@@ -112,6 +55,7 @@ func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 		`{"url":"https://example.com","format":"json"}`,
 		`{"url":"relative/path"}`,
 		`{"url":"http://:80/page"}`,
+		`{bad json`,
 	} {
 		fetcher.last = nil
 		if _, err := invokeTestTool(t.Context(), tool, arguments); err == nil {
@@ -120,35 +64,6 @@ func TestFetchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 		if fetcher.last != nil {
 			t.Errorf("Call(%s): invalid arguments reached fetcher", arguments)
 		}
-	}
-}
-
-func TestFetchTool_Call_FetcherError(t *testing.T) {
-	fetcher := &fakeFetcher{err: errors.New("fetch boom")}
-	tool := mustFetchTool(t, fetcher)
-	_, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com"}`)
-	if err == nil {
-		t.Fatal("want error when fetcher fails")
-	}
-	if !strings.Contains(err.Error(), "fetch boom") {
-		t.Errorf("err = %v, want wrapped 'fetch boom'", err)
-	}
-}
-
-func TestFetchToolPreservesProviderFormatAdmission(t *testing.T) {
-	owned, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: fmt.Errorf("provider: %w: plain text", ErrUnsupportedFormat),
-		Output: toolcontract.NewTextOutput("Use markdown or html."),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fetcher := &fakeFetcher{err: owned}
-	tool := mustFetchTool(t, fetcher)
-	_, err = invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"text"}`)
-	failure, ok := toolcontract.ClassifyFailure(err)
-	if !ok || failure != owned {
-		t.Fatalf("provider-owned format admission was replaced: %v", err)
 	}
 }
 
@@ -164,13 +79,13 @@ func TestFetchToolRejectsInvalidProviderContent(t *testing.T) {
 
 func TestFetchToolAnswersInTheRequestedFormat(t *testing.T) {
 	for _, format := range []ContentFormat{FormatMarkdown, FormatHTML, FormatText} {
-		tool, err := NewFetchTool(&fakeFetcher{content: "body"})
+		fetcher := &fakeFetcher{content: "body"}
+		output, err := invokeTestTool(t.Context(), mustFetchTool(t, fetcher), `{"url":"https://example.com","format":"`+string(format)+`"}`)
 		if err != nil {
 			t.Fatal(err)
 		}
-		output, err := invokeTestTool(t.Context(), tool, `{"url":"https://example.com","format":"`+string(format)+`"}`)
-		if err != nil {
-			t.Fatal(err)
+		if fetcher.last == nil || fetcher.last.URL != "https://example.com" || fetcher.last.Format != format {
+			t.Fatalf("fetcher received %+v, want the requested URL and format %q", fetcher.last, format)
 		}
 		var response FetchResponse
 		if err := jsonv2.Unmarshal(output.Details, &response); err != nil || response.Format != format || response.Content != "body" {

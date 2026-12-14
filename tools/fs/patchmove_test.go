@@ -123,17 +123,3 @@ func TestApplyPatchRejectsAbsoluteAndRelativeAliasesBeforeMutation(t *testing.T)
 		t.Fatalf("content=%q error=%v, want unchanged source", content, err)
 	}
 }
-
-func TestApplyPatchReportsResolvedPaths(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "file.txt", "one\n")
-	patch := fmt.Sprintf("--- %s\n+++ %s\n@@ -1 +1 @@\n-one\n+ONE\n", path, path)
-	response, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err != nil || len(response.Files) != 1 || response.Files[0].Path != "file.txt" || response.Hunks != 1 {
-		t.Fatalf("response=%+v error=%v, want one root-relative target", response, err)
-	}
-	content, err := os.ReadFile(path)
-	if err != nil || string(content) != "ONE\n" {
-		t.Fatalf("content=%q error=%v, want committed content", content, err)
-	}
-}

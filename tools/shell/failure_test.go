@@ -109,21 +109,6 @@ func TestToolPreservesBackendEvidenceOwner(t *testing.T) {
 	}
 }
 
-func TestToolNonzeroExitRemainsACompletedResult(t *testing.T) {
-	executable := mustTool(t, outputExecutor{output: Output{ExitCode: 7, Stderr: []byte("test failure")}})
-	output, err := invokeTestTool(t.Context(), executable, `{"command":"test"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var response Response
-	if err := jsonv2.Unmarshal(output.Details, &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.ExitCode != 7 || string(response.Stderr.Bytes()) != "test failure" {
-		t.Fatalf("completed command result = %+v", response)
-	}
-}
-
 func TestLocalExecutorDoesNotInventExitCodeForSpawnFailure(t *testing.T) {
 	skipWithoutShell(t)
 	executor := mustLocalExecutor(t, LocalExecutorConfig{Directory: t.TempDir(), Shell: filepath.Join(t.TempDir(), "missing-shell")})

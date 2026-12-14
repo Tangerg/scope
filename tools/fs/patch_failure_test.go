@@ -105,10 +105,11 @@ func TestApplyPatchCommitFailurePreservesAcknowledgedChanges(t *testing.T) {
 	}
 }
 
-// A plain text hunk can carry a NUL, which is a different fact from a binary
-// diff. Every patch shape must reject such a candidate before any file commits,
-// matching Write and Edit, so a text file never receives binary content.
-func TestApplyPatchRejectsNULInTextHunkBeforeMutation(t *testing.T) {
+// A plain text hunk can carry a NUL or invalid UTF-8, which is a different fact
+// from a binary diff. Every patch shape must reject such a candidate before any
+// file commits, matching Write and Edit, so a text file never receives binary
+// content.
+func TestApplyPatchRejectsBinaryTextHunksBeforeMutation(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		setup     func(t *testing.T, root string)
@@ -138,6 +139,12 @@ func TestApplyPatchRejectsNULInTextHunkBeforeMutation(t *testing.T) {
 				"--- /dev/null\n+++ newdir/dirty\n@@ -0,0 +1 @@\n+bad\x00content\n",
 			unchanged: []patchPathExpectation{{path: "clean"}, {path: "newdir"}},
 		},
+		{
+			name: "multi-file last invalid UTF-8",
+			patch: "--- /dev/null\n+++ first.txt\n@@ -0,0 +1 @@\n+legal\n" +
+				"--- /dev/null\n+++ second.txt\n@@ -0,0 +1 @@\n+bad\xff\n",
+			unchanged: []patchPathExpectation{{path: "first.txt"}, {path: "second.txt"}},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -146,7 +153,7 @@ func TestApplyPatchRejectsNULInTextHunkBeforeMutation(t *testing.T) {
 			}
 			out, err := mustLocalExecutor(t, root).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: test.patch})
 			if !errors.Is(err, ErrBinaryFile) || !errors.Is(err, ErrMutationRejected) || len(out.Files) != 0 {
-				t.Fatalf("NUL hunk = %#v, %v; want ErrMutationRejected wrapping ErrBinaryFile", out, err)
+				t.Fatalf("binary hunk = %#v, %v; want ErrMutationRejected wrapping ErrBinaryFile", out, err)
 			}
 			for _, expected := range test.unchanged {
 				expected.assertUnchanged(t, root)

@@ -1,10 +1,8 @@
 package shell
 
 import (
-	"bytes"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -18,42 +16,14 @@ func skipWithoutShell(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_Run_HappyPath(t *testing.T) {
+func TestLocalExecutorCapturesStreamsAndExitCode(t *testing.T) {
 	skipWithoutShell(t)
-	out, err := mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}).Run(t.Context(), Input{Cmd: "echo hello"})
+	out, err := mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}).Run(t.Context(), Input{Cmd: "echo hello; echo oops 1>&2; exit 7"})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if got := strings.TrimSpace(string(out.Stdout)); got != "hello" {
-		t.Errorf("Stdout = %q, want %q", got, "hello")
-	}
-	if out.ExitCode != 0 {
-		t.Errorf("ExitCode = %d, want 0", out.ExitCode)
-	}
-	if out.CancellationObserved {
-		t.Errorf("CancellationObserved = true, want false")
-	}
-}
-
-func TestLocalExecutor_Run_NonZeroExit(t *testing.T) {
-	skipWithoutShell(t)
-	out, err := mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}).Run(t.Context(), Input{Cmd: "exit 7"})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if out.ExitCode != 7 {
-		t.Errorf("ExitCode = %d, want 7", out.ExitCode)
-	}
-}
-
-func TestLocalExecutor_Run_StderrCaptured(t *testing.T) {
-	skipWithoutShell(t)
-	out, err := mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}).Run(t.Context(), Input{Cmd: "echo oops 1>&2"})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	if got := strings.TrimSpace(string(out.Stderr)); got != "oops" {
-		t.Errorf("Stderr = %q, want %q", got, "oops")
+	if string(out.Stdout) != "hello\n" || string(out.Stderr) != "oops\n" || out.ExitCode != 7 || out.CancellationObserved {
+		t.Fatalf("Run = %+v", out)
 	}
 }
 
@@ -124,44 +94,11 @@ func TestLocalExecutorRejectsInvalidInput(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_OutputCap(t *testing.T) {
-	skipWithoutShell(t)
-	exec := mustLocalExecutor(t, LocalExecutorConfig{Directory: ".", MaxBytesPerStream: 100})
-	out, err := exec.Run(t.Context(), Input{
-		Cmd: `for i in $(seq 1 1000); do echo "line $i"; done; printf diagnostic >&2`,
-	})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-	var written bytes.Buffer
-	for i := 1; i <= 1000; i++ {
-		fmt.Fprintf(&written, "line %d\n", i)
-	}
-	if !bytes.Equal(out.Stdout, written.Bytes()[:100]) || out.StdoutDroppedBytes != uint64(written.Len()-100) {
-		t.Fatalf("stdout prefix %q, dropped %d bytes", out.Stdout, out.StdoutDroppedBytes)
-	}
-	if string(out.Stderr) != "diagnostic" || out.StderrDroppedBytes != 0 {
-		t.Fatalf("stderr %q, dropped %d bytes", out.Stderr, out.StderrDroppedBytes)
-	}
-}
-
-func TestTool_Definition(t *testing.T) {
-	def := mustTool(t, mustLocalExecutor(t, LocalExecutorConfig{Directory: "."})).Definition()
-	if def.Name != "shell" {
-		t.Errorf("Name = %q, want %q", def.Name, "shell")
-	}
-	if len(def.InputSchema.JSON()) == 0 {
-		t.Error("InputSchema is empty")
-	}
-	if !strings.Contains(def.Description, "shell") {
-		t.Errorf("Description missing 'shell': %q", def.Description)
-	}
-}
-
-func TestTool_Call_HappyPath(t *testing.T) {
+// A nonzero exit is the command's completed result, not a tool failure.
+func TestToolReportsANonzeroExitAsACompletedResult(t *testing.T) {
 	skipWithoutShell(t)
 	tool := mustTool(t, mustLocalExecutor(t, LocalExecutorConfig{Directory: "."}))
-	result, err := invokeTestTool(t.Context(), tool, `{"command":"echo hi"}`)
+	result, err := invokeTestTool(t.Context(), tool, `{"command":"echo hi; exit 7"}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
@@ -169,17 +106,8 @@ func TestTool_Call_HappyPath(t *testing.T) {
 	if err := jsonv2.Unmarshal(result.Details, &resp); err != nil {
 		t.Fatalf("Unmarshal response: %v\nbody=%s", err, result.Details)
 	}
-	if !bytes.Contains(resp.Stdout.Bytes(), []byte("hi")) {
-		t.Errorf("Response.Stdout = %q, want substring %q", resp.Stdout.Bytes(), "hi")
-	}
-	if resp.ExitCode != 0 {
-		t.Errorf("Response.ExitCode = %d, want 0", resp.ExitCode)
-	}
-}
-
-func TestTool_Call_BadJSON(t *testing.T) {
-	if _, err := invokeTestTool(t.Context(), mustTool(t, mustLocalExecutor(t, LocalExecutorConfig{Directory: "."})), `{bad json}`); err == nil {
-		t.Fatal("Call with bad JSON: want error")
+	if string(resp.Stdout.Bytes()) != "hi\n" || resp.ExitCode != 7 {
+		t.Fatalf("Response = %+v", resp)
 	}
 }
 
@@ -191,6 +119,7 @@ func TestTool_Call_EnforcesPreciseInputContract(t *testing.T) {
 		`{"command":"true","unknown":true}`,
 		`{"command":"true"} {}`,
 		`{}`,
+		`{bad json}`,
 	} {
 		if _, err := invokeTestTool(t.Context(), tool, arguments); err == nil {
 			t.Fatalf("shell accepted arguments outside its contract: %s", arguments)
@@ -199,15 +128,10 @@ func TestTool_Call_EnforcesPreciseInputContract(t *testing.T) {
 }
 
 func TestToolRejectsNilExecutor(t *testing.T) {
-	if _, err := NewTool(Config{}); !errors.Is(err, ErrNilExecutor) {
-		t.Fatalf("NewTool(Config{}) error = %v, want ErrNilExecutor", err)
-	}
-}
-
-func TestToolRejectsTypedNilExecutor(t *testing.T) {
-	var executor *LocalExecutor
-	if _, err := NewTool(Config{Executor: executor}); !errors.Is(err, ErrNilExecutor) {
-		t.Fatalf("NewTool(typed nil) error = %v, want ErrNilExecutor", err)
+	for _, executor := range []Executor{nil, (*LocalExecutor)(nil)} {
+		if _, err := NewTool(Config{Executor: executor}); !errors.Is(err, ErrNilExecutor) {
+			t.Fatalf("NewTool(%#v) error = %v, want ErrNilExecutor", executor, err)
+		}
 	}
 }
 

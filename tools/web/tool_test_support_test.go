@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 
@@ -54,6 +55,31 @@ func TestBackendDiagnosticSentinelsDoNotDetermineToolOutcomes(t *testing.T) {
 		_, err = executable.Call(t.Context(), invocation)
 		if _, definite := toolcontract.ClassifyFailure(err); definite || !errors.Is(err, cause) {
 			t.Errorf("%v established an outcome: %v", test.sentinel, err)
+		}
+	}
+}
+
+// A definite failure the provider owns is the tool's outcome, unchanged.
+func TestProviderOwnedFailuresPassThrough(t *testing.T) {
+	for _, test := range []struct {
+		sentinel  error
+		makeTool  func(error) toolcontract.Tool
+		arguments string
+	}{
+		{ErrUnsupportedFilter, func(err error) toolcontract.Tool { return mustSearchTool(t, &fakeSearcher{err: err}) }, `{"query":"hello","recency":"hour"}`},
+		{ErrInvalidQuery, func(err error) toolcontract.Tool { return mustSearchTool(t, &fakeSearcher{err: err}) }, `{"query":"query"}`},
+		{ErrUnsupportedFormat, func(err error) toolcontract.Tool { return mustFetchTool(t, &fakeFetcher{err: err}) }, `{"url":"https://example.com","format":"text"}`},
+	} {
+		owned, err := toolcontract.NewFailure(toolcontract.FailureConfig{
+			Kind: toolcontract.FailureKindFailed, Cause: fmt.Errorf("provider: %w", test.sentinel),
+			Output: toolcontract.NewTextOutput("Adjust the request."),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = invokeTestTool(t.Context(), test.makeTool(owned), test.arguments)
+		if failure, ok := toolcontract.ClassifyFailure(err); !ok || failure != owned {
+			t.Errorf("provider-owned %v was replaced: %v", test.sentinel, err)
 		}
 	}
 }

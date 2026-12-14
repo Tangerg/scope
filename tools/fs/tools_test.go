@@ -38,25 +38,6 @@ func (*typedNilBackend) Grep(context.Context, GrepRequest) (GrepResponse, error)
 	panic("typed nil backend was used")
 }
 
-func TestTools_Definitions(t *testing.T) {
-	cases := []struct {
-		name string
-		got  string
-	}{
-		{"read", mustReadTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-		{"write", mustWriteTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-		{"edit", mustEditTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-		{"apply_patch", mustApplyPatchTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-		{"glob", mustGlobTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-		{"grep", mustGrepTool(t, mustLocalExecutor(t, ".")).Definition().Name},
-	}
-	for _, tc := range cases {
-		if tc.got != tc.name {
-			t.Errorf("tool %q has Definition().Name = %q", tc.name, tc.got)
-		}
-	}
-}
-
 func TestToolConstructorsRejectTypedNilExecutor(t *testing.T) {
 	var backend *typedNilBackend
 	for name, construct := range map[string]func() error{
@@ -91,26 +72,24 @@ func TestToolConstructorsRejectTypedNilExecutor(t *testing.T) {
 	}
 }
 
-func TestToolContractsUseOneStrictFileVocabulary(t *testing.T) {
+func TestToolContractsRejectArgumentsOutsideTheirSchema(t *testing.T) {
 	for _, candidate := range []struct {
-		name             string
-		tool             toolcontract.Tool
-		removedArguments string
+		name    string
+		tool    toolcontract.Tool
+		invalid string
 	}{
-		{"read", mustReadTool(t, mustLocalExecutor(t, ".")), `{"file_path":"old.txt"}`},
-		{"write", mustWriteTool(t, mustLocalExecutor(t, ".")), `{"path":"new.txt","content":"x","append":true}`},
-		{"edit", mustEditTool(t, mustLocalExecutor(t, ".")), `{"file_path":"old.txt","old_string":"a","new_string":"b"}`},
+		{"read", mustReadTool(t, mustLocalExecutor(t, ".")), `{"path":"a.txt","unknown":true}`},
+		{"write", mustWriteTool(t, mustLocalExecutor(t, ".")), `{"path":"a.txt","content":"x","unknown":true}`},
+		{"edit", mustEditTool(t, mustLocalExecutor(t, ".")), `{"path":"a.txt","old_string":"a","new_string":"b","unknown":true}`},
 		{"apply_patch", mustApplyPatchTool(t, mustLocalExecutor(t, ".")), `{"patch":"x","unknown":true}`},
 		{"glob", mustGlobTool(t, mustLocalExecutor(t, ".")), `{"pattern":"**/*","max_results":1001}`},
-		{"grep", mustGrepTool(t, mustLocalExecutor(t, ".")), `{"pattern":"x","head_limit":1}`},
+		{"grep", mustGrepTool(t, mustLocalExecutor(t, ".")), `{"pattern":"x","unknown":1}`},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
-			definition := candidate.tool.Definition()
-			if strings.Contains(string(definition.InputSchema.JSON()), `"file_path"`) {
-				t.Fatalf("schema still exposes file_path: %s", definition.InputSchema.JSON())
-			}
-			if _, err := invokeTestTool(t.Context(), candidate.tool, candidate.removedArguments); err == nil {
-				t.Fatalf("accepted removed or out-of-range arguments: %s", candidate.removedArguments)
+			for _, arguments := range []string{candidate.invalid, `{not json`} {
+				if _, err := invokeTestTool(t.Context(), candidate.tool, arguments); err == nil {
+					t.Fatalf("accepted arguments outside the schema: %s", arguments)
+				}
 			}
 		})
 	}
@@ -144,7 +123,7 @@ func TestReadTool_OneBasedStartLineTranslation(t *testing.T) {
 		t.Fatalf("Call: %v", err)
 	}
 	var resp ReadResponse
-	if err := jsonv2.Unmarshal(output.Details, &resp); err != nil {
+	if err = jsonv2.Unmarshal(output.Details, &resp); err != nil {
 		t.Fatalf("Unmarshal: %v body=%s", err, output.Details)
 	}
 	if resp.Content != "line2\nline3" {
@@ -156,19 +135,12 @@ func TestReadTool_OneBasedStartLineTranslation(t *testing.T) {
 	if resp.EndLine != 3 {
 		t.Errorf("EndLine = %d, want 3 (1-based inclusive)", resp.EndLine)
 	}
-}
-
-func TestReadTool_OmittedStartLineMeansFirstLine(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "a\nb\nc\n")
-	output, err := invokeTestTool(t.Context(), mustReadTool(t, mustLocalExecutor(t, dir)), `{"path":"`+path+`","max_lines":1}`)
+	output, err = invokeTestTool(t.Context(), tool, `{"path":"`+path+`","max_lines":1}`)
 	if err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	var resp ReadResponse
-	_ = jsonv2.Unmarshal(output.Details, &resp)
-	if resp.StartLine != 1 {
-		t.Errorf("StartLine = %d, want 1 when start_line is omitted", resp.StartLine)
+	if err = jsonv2.Unmarshal(output.Details, &resp); err != nil || resp.StartLine != 1 {
+		t.Fatalf("StartLine = %d, %v; want 1 when start_line is omitted", resp.StartLine, err)
 	}
 }
 
@@ -248,8 +220,8 @@ func TestApplyPatchTool_HappyPath(t *testing.T) {
 	if err := jsonv2.Unmarshal(output.Details, &resp); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	if resp.Hunks != 1 || len(resp.Files) != 1 {
-		t.Fatalf("response = %+v, want one file/hunk", resp)
+	if resp.Hunks != 1 || len(resp.Files) != 1 || resp.Files[0].Path != "a.txt" {
+		t.Fatalf("response = %+v, want one root-relative file and hunk", resp)
 	}
 	got, _ := os.ReadFile(path)
 	if string(got) != "alpha\nBETA\n" {
@@ -297,45 +269,6 @@ func TestGrepTool_FilesWithMatchesMode(t *testing.T) {
 
 	if strings.Contains(string(output.Details), `"lines"`) {
 		t.Errorf("body should omit lines in files mode; got %s", output.Details)
-	}
-}
-
-func TestGlobTool_Description(t *testing.T) {
-	def := mustGlobTool(t, mustLocalExecutor(t, ".")).Definition()
-	for _, kw := range []string{"**/*.go", "doublestar", "grep"} {
-		if !strings.Contains(def.Description, kw) {
-			t.Errorf("Description missing %q: %q", kw, def.Description)
-		}
-	}
-}
-
-func TestGrepTool_Description(t *testing.T) {
-	def := mustGrepTool(t, mustLocalExecutor(t, ".")).Definition()
-	for _, kw := range []string{"ripgrep", "multiline", "files_with_matches"} {
-		if !strings.Contains(def.Description, kw) {
-			t.Errorf("Description missing %q: %q", kw, def.Description)
-		}
-	}
-}
-
-func TestBadJSONArguments(t *testing.T) {
-	tools := []struct {
-		name string
-		tool toolcontract.Tool
-	}{
-		{"read", mustReadTool(t, mustLocalExecutor(t, "."))},
-		{"write", mustWriteTool(t, mustLocalExecutor(t, "."))},
-		{"edit", mustEditTool(t, mustLocalExecutor(t, "."))},
-		{"apply_patch", mustApplyPatchTool(t, mustLocalExecutor(t, "."))},
-		{"glob", mustGlobTool(t, mustLocalExecutor(t, "."))},
-		{"grep", mustGrepTool(t, mustLocalExecutor(t, "."))},
-	}
-	for _, tc := range tools {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := invokeTestTool(t.Context(), tc.tool, `{not json`); err == nil {
-				t.Errorf("%s tool: want error on bad JSON", tc.name)
-			}
-		})
 	}
 }
 

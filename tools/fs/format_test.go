@@ -6,68 +6,31 @@ import (
 	"testing"
 )
 
-func TestNormalizeText_StripsBOM(t *testing.T) {
-	in := []byte("\xEF\xBB\xBFhello\n")
-	text, hadBOM, hadCRLF := normalizeText(in)
-	if !hadBOM {
-		t.Error("hadBOM = false, want true")
-	}
-	if hadCRLF {
-		t.Error("hadCRLF = true, want false")
-	}
-	if text != "hello\n" {
-		t.Errorf("text = %q, want %q", text, "hello\n")
-	}
-}
-
-func TestNormalizeText_ConvertsCRLF(t *testing.T) {
-	in := []byte("a\r\nb\r\nc\n")
-	text, hadBOM, hadCRLF := normalizeText(in)
-	if hadBOM {
-		t.Error("hadBOM = true, want false")
-	}
-	if !hadCRLF {
-		t.Error("hadCRLF = false, want true")
-	}
-	if text != "a\nb\nc\n" {
-		t.Errorf("text = %q, want %q", text, "a\nb\nc\n")
-	}
-}
-
-func TestNormalizeText_BOMAndCRLF(t *testing.T) {
-	in := []byte("\xEF\xBB\xBFa\r\nb\r\n")
-	text, hadBOM, hadCRLF := normalizeText(in)
-	if !hadBOM || !hadCRLF {
-		t.Errorf("hadBOM=%v hadCRLF=%v, want both true", hadBOM, hadCRLF)
-	}
-	if text != "a\nb\n" {
-		t.Errorf("text = %q, want %q", text, "a\nb\n")
-	}
-}
-
 func TestRestoreFormat_Roundtrip(t *testing.T) {
 	cases := []struct {
 		name    string
 		input   []byte
-		want    []byte
 		hadBOM  bool
 		hadCRLF bool
 	}{
-		{"plain", []byte("a\nb\n"), []byte("a\nb\n"), false, false},
-		{"crlf only", []byte("a\r\nb\r\n"), []byte("a\r\nb\r\n"), false, true},
-		{"bom only", []byte("\xEF\xBB\xBFa\nb\n"), []byte("\xEF\xBB\xBFa\nb\n"), true, false},
-		{"bom + crlf", []byte("\xEF\xBB\xBFa\r\nb\r\n"), []byte("\xEF\xBB\xBFa\r\nb\r\n"), true, true},
+		{"plain", []byte("a\nb\n"), false, false},
+		{"crlf only", []byte("a\r\nb\r\n"), false, true},
+		{"bom only", []byte("\xEF\xBB\xBFa\nb\n"), true, false},
+		{"bom + crlf", []byte("\xEF\xBB\xBFa\r\nb\r\n"), true, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			text, hadBOM, hadCRLF := normalizeText(tc.input)
+			if text != "a\nb\n" {
+				t.Errorf("normalized text = %q, want %q", text, "a\nb\n")
+			}
 			if hadBOM != tc.hadBOM || hadCRLF != tc.hadCRLF {
 				t.Errorf("flags: hadBOM=%v hadCRLF=%v; want hadBOM=%v hadCRLF=%v",
 					hadBOM, hadCRLF, tc.hadBOM, tc.hadCRLF)
 			}
 			got := restoreFormat(text, hadBOM, hadCRLF)
-			if string(got) != string(tc.want) {
-				t.Errorf("restore = %q, want %q", got, tc.want)
+			if string(got) != string(tc.input) {
+				t.Errorf("restore = %q, want %q", got, tc.input)
 			}
 		})
 	}
@@ -99,27 +62,7 @@ func TestAtomicWriteFile_WritesAndPreservesMode(t *testing.T) {
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Errorf("mode = %o, want %o", got, 0o600)
 	}
-}
-
-func TestAtomicWriteFile_NoLeftoverTemp(t *testing.T) {
-	dir := t.TempDir()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	if writeErr := atomicWriteRootFile(root, "file.txt", []byte("x"), nil); writeErr != nil {
-		t.Fatalf("atomicWriteRootFile: %v", writeErr)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("ReadDir: %v", err)
-	}
-	if len(entries) != 1 {
-		var names []string
-		for _, e := range entries {
-			names = append(names, e.Name())
-		}
-		t.Errorf("dir has %d entries, want 1: %v", len(entries), names)
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("directory kept a temporary file: %v, %v", entries, err)
 	}
 }

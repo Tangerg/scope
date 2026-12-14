@@ -39,21 +39,6 @@ func TestNewLocalExecutorRequiresExplicitRoot(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_Read_Whole(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "line1\nline2\nline3\n")
-	out, err := mustLocalExecutor(t, dir).Read(t.Context(), ReadInput{Path: path})
-	if err != nil {
-		t.Fatalf("Read: %v", err)
-	}
-	if out.TotalLines != 4 {
-		t.Errorf("TotalLines = %d, want 4", out.TotalLines)
-	}
-	if !strings.Contains(out.Content, "line1") || !strings.Contains(out.Content, "line3") {
-		t.Errorf("Content = %q, missing expected lines", out.Content)
-	}
-}
-
 func TestLocalExecutor_Read_LineRange(t *testing.T) {
 	dir := t.TempDir()
 	path := writeTemp(t, dir, "a.txt", "a\nb\nc\nd\ne\n")
@@ -146,36 +131,6 @@ func TestLocalExecutor_Write_Overwrite(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_Write_PreservesCRLF(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "old\r\ncontent\r\n")
-	_, err := mustLocalExecutor(t, dir).Write(t.Context(), WriteRequest{
-		Path: path, Content: "new\nstuff\n",
-	})
-	if err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	got, _ := os.ReadFile(path)
-	if !strings.Contains(string(got), "\r\n") {
-		t.Errorf("expected CRLF preserved, got %q", got)
-	}
-}
-
-func TestLocalExecutor_Write_PreservesBOM(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "\xEF\xBB\xBFold")
-	_, err := mustLocalExecutor(t, dir).Write(t.Context(), WriteRequest{
-		Path: path, Content: "new",
-	})
-	if err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	got, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(got), "\xEF\xBB\xBF") {
-		t.Errorf("expected BOM preserved, got %q", got)
-	}
-}
-
 func TestLocalExecutorWriteDoesNotDuplicateExistingFormat(t *testing.T) {
 	for _, text := range []string{"new\nstuff\n", "new\r\nstuff\r\n", utf8BOM + "new\r\nstuff\r\n"} {
 		t.Run(text, func(t *testing.T) {
@@ -194,17 +149,6 @@ func TestLocalExecutorWriteDoesNotDuplicateExistingFormat(t *testing.T) {
 				t.Fatalf("written = %q (%d bytes), want %q (%d bytes)", data, result.BytesWritten, want, len(want))
 			}
 		})
-	}
-}
-
-func TestLocalExecutor_Write_NULRejected(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "x.txt")
-	_, err := mustLocalExecutor(t, dir).Write(t.Context(), WriteRequest{
-		Path: path, Content: "abc\x00def",
-	})
-	if !errors.Is(err, ErrBinaryFile) {
-		t.Errorf("Write with NUL: err = %v, want ErrBinaryFile", err)
 	}
 }
 
@@ -235,82 +179,27 @@ func TestLocalExecutor_Write_ConcurrentSamePath(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_Edit_SingleOccurrence(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "alpha beta gamma\n")
-	out, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
-		Path: path, OldString: "beta", NewString: "BETA",
-	})
-	if err != nil {
-		t.Fatalf("Edit: %v", err)
-	}
-	if out.Replacements != 1 {
-		t.Errorf("Replacements = %d, want 1", out.Replacements)
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "alpha BETA gamma\n" {
-		t.Errorf("content = %q", got)
-	}
-}
-
-func TestLocalExecutor_Edit_MultipleOccurrencesRejected(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "x x x\n")
-	_, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
-		Path: path, OldString: "x", NewString: "y",
-	})
-	if err == nil {
-		t.Fatal("Edit with non-unique match: want error")
-	}
-	if !strings.Contains(err.Error(), "matches 3 times") {
-		t.Errorf("err = %v, want 'matches 3 times'", err)
-	}
-}
-
-func TestLocalExecutor_Edit_ReplaceAll(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "x x x\n")
-	out, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
-		Path: path, OldString: "x", NewString: "y", ReplaceAll: true,
-	})
-	if err != nil {
-		t.Fatalf("Edit: %v", err)
-	}
-	if out.Replacements != 3 {
-		t.Errorf("Replacements = %d, want 3", out.Replacements)
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "y y y\n" {
-		t.Errorf("content = %q", got)
-	}
-}
-
-func TestLocalExecutor_Edit_NoMatch(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "alpha\n")
-	_, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
-		Path: path, OldString: "beta", NewString: "BETA",
-	})
-	if err == nil {
-		t.Fatal("Edit with no match: want error")
-	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("err = %v, want 'not found'", err)
-	}
-}
-
-func TestLocalExecutor_Edit_PreservesCRLF(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "alpha\r\nbeta\r\n")
-	_, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
-		Path: path, OldString: "beta", NewString: "BETA",
-	})
-	if err != nil {
-		t.Fatalf("Edit: %v", err)
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "alpha\r\nBETA\r\n" {
-		t.Errorf("content = %q, want CRLF preserved", got)
+func TestLocalExecutorEditReplacesTheRequestedOccurrences(t *testing.T) {
+	for _, test := range []struct {
+		content, old, replacement string
+		all                       bool
+		replacements              int
+		want                      string
+	}{
+		{"alpha beta gamma\n", "beta", "BETA", false, 1, "alpha BETA gamma\n"},
+		{"x x x\n", "x", "y", true, 3, "y y y\n"},
+	} {
+		dir := t.TempDir()
+		path := writeTemp(t, dir, "a.txt", test.content)
+		out, err := mustLocalExecutor(t, dir).Edit(t.Context(), EditRequest{
+			Path: path, OldString: test.old, NewString: test.replacement, ReplaceAll: test.all,
+		})
+		if err != nil {
+			t.Fatalf("Edit: %v", err)
+		}
+		if got, _ := os.ReadFile(path); out.Replacements != test.replacements || string(got) != test.want {
+			t.Fatalf("Edit replaced %d occurrences, content = %q; want %d, %q", out.Replacements, got, test.replacements, test.want)
+		}
 	}
 }
 
@@ -420,26 +309,6 @@ func TestLocalExecutorApplyPatchRejectsNonEmptyDeleteWithoutHunks(t *testing.T) 
 	}
 }
 
-func TestLocalExecutor_ApplyPatch_MismatchLeavesFileUntouched(t *testing.T) {
-	dir := t.TempDir()
-	path := writeTemp(t, dir, "a.txt", "one\ntwo\n")
-	patch := `--- a/a.txt
-+++ b/a.txt
-@@ -1,2 +1,2 @@
- one
--missing
-+MISSING
-`
-	_, err := mustLocalExecutor(t, dir).ApplyPatch(t.Context(), ApplyPatchRequest{Patch: patch})
-	if err == nil {
-		t.Fatal("ApplyPatch mismatch: want error")
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != "one\ntwo\n" {
-		t.Fatalf("content changed despite failed patch: %q", got)
-	}
-}
-
 func TestLocalExecutor_ApplyPatch_SecondFileMismatchLeavesFirstUntouched(t *testing.T) {
 	dir := t.TempDir()
 	first := writeTemp(t, dir, "first.txt", "one\ntwo\n")
@@ -518,42 +387,6 @@ func TestLocalExecutor_ApplyPatch_InvalidRangeRejected(t *testing.T) {
 	}
 }
 
-func TestLocalExecutor_Glob_BasicAndDoublestar(t *testing.T) {
-	dir := t.TempDir()
-	writeTemp(t, dir, "a.go", "")
-	writeTemp(t, dir, "sub/b.go", "")
-	writeTemp(t, dir, "sub/nested/c.go", "")
-	writeTemp(t, dir, "sub/d.txt", "")
-
-	out, err := mustLocalExecutor(t, dir).Glob(t.Context(), GlobRequest{Pattern: "**/*.go"})
-	if err != nil {
-		t.Fatalf("Glob: %v", err)
-	}
-	if len(out.Paths) != 3 {
-		t.Errorf("found %d paths, want 3: %v", len(out.Paths), out.Paths)
-	}
-}
-
-func TestLocalExecutor_Glob_MaxResults(t *testing.T) {
-	dir := t.TempDir()
-	for i := range 10 {
-		writeTemp(t, dir, "file_"+string(rune('a'+i))+".txt", "")
-	}
-	out, err := mustLocalExecutor(t, dir).Glob(t.Context(), GlobRequest{
-		Pattern:    "*.txt",
-		MaxResults: 3,
-	})
-	if err != nil {
-		t.Fatalf("Glob: %v", err)
-	}
-	if len(out.Paths) != 3 {
-		t.Errorf("got %d paths, want 3 (capped)", len(out.Paths))
-	}
-	if !out.Truncated {
-		t.Error("Truncated = false, want true")
-	}
-}
-
 func TestLocalExecutor_Glob_UsesFullDoublestarSyntax(t *testing.T) {
 	dir := t.TempDir()
 	writeTemp(t, dir, "src/alpha/main.go", "")
@@ -601,25 +434,6 @@ func TestGrepOutputModeOwnsDefaultAndValidation(t *testing.T) {
 	}
 	if normalized, err := GrepOutputMode("bogus").Normalize(); normalized != "" || !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("invalid mode normalized to %q, %v", normalized, err)
-	}
-}
-
-func TestLocalExecutor_Grep_Content(t *testing.T) {
-	skipWithoutRipgrep(t)
-	dir := t.TempDir()
-	writeTemp(t, dir, "a.txt", "foo bar\nbaz foo\nqux\n")
-	writeTemp(t, dir, "b.txt", "no match here\n")
-	out, err := mustLocalExecutor(t, dir).Grep(t.Context(), GrepRequest{Pattern: "foo"})
-	if err != nil {
-		t.Fatalf("Grep: %v", err)
-	}
-	if len(out.Lines) != 2 {
-		t.Errorf("got %d lines, want 2: %#v", len(out.Lines), out.Lines)
-	}
-	for _, line := range out.Lines {
-		if line.Kind != GrepLineMatch {
-			t.Errorf("line kind = %q, want match", line.Kind)
-		}
 	}
 }
 

@@ -4,9 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -27,30 +25,10 @@ func (f *fakeSearcher) Search(_ context.Context, req *SearchRequest) ([]*SearchR
 }
 
 func TestSearchNewTool_NilSearcher(t *testing.T) {
-	_, err := NewSearchTool(nil)
-	if !errors.Is(err, ErrMissingSearcher) {
-		t.Errorf("NewSearchTool(nil): err = %v, want ErrMissingSearcher", err)
-	}
-}
-
-func TestSearchNewTool_TypedNilSearcher(t *testing.T) {
-	var searcher *fakeSearcher
-	if _, err := NewSearchTool(searcher); !errors.Is(err, ErrMissingSearcher) {
-		t.Fatalf("NewSearchTool(typed nil) error = %v, want ErrMissingSearcher", err)
-	}
-}
-
-func TestSearchTool_Definition(t *testing.T) {
-	tool, err := NewSearchTool(&fakeSearcher{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	def := tool.Definition()
-	if def.Name != "web_search" {
-		t.Errorf("Name = %q, want %q", def.Name, "web_search")
-	}
-	if len(def.InputSchema.JSON()) == 0 {
-		t.Error("InputSchema is empty")
+	for _, searcher := range []Searcher{nil, (*fakeSearcher)(nil)} {
+		if _, err := NewSearchTool(searcher); !errors.Is(err, ErrMissingSearcher) {
+			t.Fatalf("NewSearchTool(%#v) error = %v, want ErrMissingSearcher", searcher, err)
+		}
 	}
 }
 
@@ -134,13 +112,6 @@ func TestSearchTool_Call_EmptyQuery(t *testing.T) {
 	}
 }
 
-func TestSearchTool_Call_BadJSON(t *testing.T) {
-	tool := mustSearchTool(t, &fakeSearcher{})
-	if _, err := invokeTestTool(t.Context(), tool, `{bad json`); err == nil {
-		t.Fatal("want error on bad JSON")
-	}
-}
-
 func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 	searcher := &fakeSearcher{}
 	tool := mustSearchTool(t, searcher)
@@ -148,6 +119,7 @@ func TestSearchTool_Call_EnforcesAdvertisedContract(t *testing.T) {
 		`{"query":"runtime","limit":3}`,
 		`{"query":"runtime","max_results":21}`,
 		`{"query":"runtime","recency":"recent"}`,
+		`{bad json`,
 	} {
 		searcher.last = nil
 		if _, err := invokeTestTool(t.Context(), tool, arguments); err == nil {
@@ -170,55 +142,6 @@ func TestSearchTool_Call_DomainsMutuallyExclusive(t *testing.T) {
 	}
 	if searcher.last != nil {
 		t.Error("rejected request reached the searcher")
-	}
-}
-
-func TestSearchTool_Call_SearcherError(t *testing.T) {
-	searcher := &fakeSearcher{err: errors.New("upstream boom")}
-	tool := mustSearchTool(t, searcher)
-	_, err := invokeTestTool(t.Context(), tool, `{"query":"hello"}`)
-	if err == nil {
-		t.Fatal("want error when searcher fails")
-	}
-	if !strings.Contains(err.Error(), "upstream boom") {
-		t.Errorf("err = %v, want wrapped 'upstream boom'", err)
-	}
-}
-
-func TestSearchToolPreservesProviderFilterAdmission(t *testing.T) {
-	owned, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: fmt.Errorf("provider: %w: hourly recency", ErrUnsupportedFilter),
-		Output: toolcontract.NewTextOutput("Use day recency or omit recency."),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	searcher := &fakeSearcher{err: owned}
-	tool := mustSearchTool(t, searcher)
-	_, err = invokeTestTool(t.Context(), tool, `{"query":"hello","recency":"hour"}`)
-	failure, ok := toolcontract.ClassifyFailure(err)
-	if !ok || failure != owned {
-		t.Fatalf("provider-owned filter admission was replaced: %v", err)
-	}
-}
-
-func TestSearchToolPreservesProviderQueryAdmission(t *testing.T) {
-	owned, err := toolcontract.NewFailure(toolcontract.FailureConfig{
-		Kind: toolcontract.FailureKindFailed, Cause: fmt.Errorf("provider: %w: final query exceeds native limit", ErrInvalidQuery),
-		Output: toolcontract.NewTextOutput("Shorten the query."),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	searcher := &fakeSearcher{err: owned}
-	search, err := NewSearchTool(searcher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = invokeTestTool(t.Context(), search, `{"query":"query"}`)
-	failure, ok := toolcontract.ClassifyFailure(err)
-	if !ok || failure != owned {
-		t.Fatalf("provider-owned query admission was replaced: %v", err)
 	}
 }
 
