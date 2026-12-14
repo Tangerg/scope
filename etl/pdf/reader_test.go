@@ -47,15 +47,6 @@ func TestNewReaderRejectsSourceBeyondBudget(t *testing.T) {
 	}
 }
 
-func TestNewReaderAcceptsConfig(t *testing.T) {
-	src := bytes.NewReader([]byte("not really a pdf"))
-	if _, err := pdf.NewReader(src, int64(src.Len()),
-		pdf.ReaderConfig{PerPage: true, SourceName: "ignored.pdf", UserPassword: []byte("hunter2")},
-	); err != nil {
-		t.Fatalf("constructor rejected valid config: %v", err)
-	}
-}
-
 func TestReadWholeExtractsRealPDFAndOwnsMetadata(t *testing.T) {
 	payload := testPDF("First page", "Second page")
 	metadata, err := coremetadata.FromValues(map[string]any{

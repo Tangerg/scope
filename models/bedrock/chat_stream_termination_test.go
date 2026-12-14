@@ -84,24 +84,11 @@ func TestCompleteRefusesAStreamThatNeverFinished(t *testing.T) {
 	}
 }
 
-// Two messageStop events would leave the finish reason ambiguous.
-func TestChunkAccumulatorRejectsSecondTerminalEvent(t *testing.T) {
-	t.Parallel()
-
-	accumulator := newStartedConverseStream(t, "model")
-	if _, _, err := accumulator.add(messageStopEvent(types.StopReasonEndTurn)); err != nil {
-		t.Fatalf("add(messageStop) = %v, want nil", err)
-	}
-	_, _, err := accumulator.add(messageStopEvent(types.StopReasonMaxTokens))
-	if !errors.Is(err, corechat.ErrInvalidResponse) {
-		t.Fatalf("add(second messageStop) = %v, want a duplicate-terminal error", err)
-	}
-}
-
 func TestChunkAccumulatorRejectsContentAfterMessageStop(t *testing.T) {
 	for name, event := range map[string]types.ConverseStreamOutput{
 		"start": &types.ConverseStreamOutputMemberContentBlockStart{Value: types.ContentBlockStartEvent{}},
 		"delta": textDeltaEvent("late content"),
+		"stop":  messageStopEvent(types.StopReasonMaxTokens),
 	} {
 		t.Run(name, func(t *testing.T) {
 			accumulator := newStartedConverseStream(t, "model")
@@ -109,7 +96,7 @@ func TestChunkAccumulatorRejectsContentAfterMessageStop(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, _, err := accumulator.add(event); !errors.Is(err, corechat.ErrInvalidResponse) {
-				t.Fatalf("content after messageStop = %v, want ErrInvalidResponse", err)
+				t.Fatalf("%s after messageStop = %v, want ErrInvalidResponse", name, err)
 			}
 		})
 	}

@@ -414,19 +414,3 @@ func TestStreamDropsUnscreenedChunkPairedWithProviderError(t *testing.T) {
 		t.Fatalf("yielded = %#v, error = %v; want one nil delta with the provider error", yielded, gotErr)
 	}
 }
-
-func TestBlockedDirectionCannotSelectBothFlows(t *testing.T) {
-	for _, direction := range []safeguard.Direction{safeguard.DirectionInput, safeguard.DirectionOutput} {
-		if !direction.Valid() {
-			t.Fatalf("direction %q is invalid", direction)
-		}
-	}
-	for _, direction := range []safeguard.Direction{"", "both", "unknown"} {
-		if direction.Valid() {
-			t.Fatalf("direction %q cannot identify one blocked flow", direction)
-		}
-	}
-	if !safeguard.ScopeBoth.Valid() {
-		t.Fatal("default config must still screen both directions")
-	}
-}

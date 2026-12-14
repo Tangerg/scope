@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -432,43 +433,32 @@ func TestEvaluatorCancellationAndInvalidArgumentsRemainErrors(t *testing.T) {
 	}
 }
 
-func TestLimitsJSONPreservesNanoseconds(t *testing.T) {
-	for _, elapsed := range []time.Duration{0, 9007199254740993} {
-		limits := trajectory.Limits{Elapsed: &elapsed}
-		encoded, err := jsonv2.Marshal(limits)
+func TestLimitsJSONKeepsEachCountUnderItsOwnKey(t *testing.T) {
+	steps, effects, messages, tokens := uint64(1), uint64(2), uint64(3), int64(4)
+	elapsed, zero := time.Duration(9007199254740993), time.Duration(0)
+	for _, test := range []struct {
+		limits trajectory.Limits
+		want   string
+	}{
+		{
+			limits: trajectory.Limits{CommittedSteps: &steps, PreparedEffects: &effects, AcceptedMessages: &messages, TotalTokens: &tokens, Elapsed: &elapsed},
+			want:   `{"committed_steps":1,"prepared_effects":2,"accepted_messages":3,"total_tokens":4,"elapsed_ns":9007199254740993}`,
+		},
+		{limits: trajectory.Limits{Elapsed: &zero}, want: `{"elapsed_ns":0}`},
+	} {
+		encoded, err := jsonv2.Marshal(test.limits)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := fmt.Sprintf(`{"elapsed_ns":%d}`, elapsed)
-		if string(encoded) != want {
-			t.Fatalf("limits = %s, want %s", encoded, want)
+		if string(encoded) != test.want {
+			t.Fatalf("limits = %s, want %s", encoded, test.want)
 		}
 		var restored trajectory.Limits
 		if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
 			t.Fatal(err)
 		}
-		if restored.Elapsed == nil || *restored.Elapsed != elapsed {
-			t.Fatalf("restored = %+v", restored)
+		if !reflect.DeepEqual(restored, test.limits) {
+			t.Fatalf("restored = %+v, want %+v", restored, test.limits)
 		}
-	}
-}
-
-func TestLimitsJSONKeepsEachCountUnderItsOwnKey(t *testing.T) {
-	steps, effects, messages, tokens, elapsed := uint64(1), uint64(2), uint64(3), int64(4), time.Duration(5)
-	limits := trajectory.Limits{CommittedSteps: &steps, PreparedEffects: &effects, AcceptedMessages: &messages, TotalTokens: &tokens, Elapsed: &elapsed}
-	encoded, err := jsonv2.Marshal(limits)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const want = `{"committed_steps":1,"prepared_effects":2,"accepted_messages":3,"total_tokens":4,"elapsed_ns":5}`
-	if string(encoded) != want {
-		t.Fatalf("limits = %s, want %s", encoded, want)
-	}
-	var restored trajectory.Limits
-	if err := jsonv2.Unmarshal(encoded, &restored); err != nil {
-		t.Fatal(err)
-	}
-	if *restored.CommittedSteps != steps || *restored.PreparedEffects != effects || *restored.AcceptedMessages != messages || *restored.TotalTokens != tokens || *restored.Elapsed != elapsed {
-		t.Fatalf("restored = %+v", restored)
 	}
 }

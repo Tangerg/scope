@@ -62,16 +62,8 @@ func TestUsageTotalsTheDisjointInputCounters(t *testing.T) {
 	}
 }
 
-func TestUsageHandlesAMissingReport(t *testing.T) {
-	t.Parallel()
-
-	if usage := mapProtocolUsage(nil); usage != nil {
-		t.Fatalf("mapProtocolUsage(nil) = %#v, want absent accounting", usage)
-	}
-}
-
 func TestUsageRequiresBothReportedTotals(t *testing.T) {
-	for _, report := range []*types.TokenUsage{{}, {InputTokens: aws.Int32(1)}, {OutputTokens: aws.Int32(1)}} {
+	for _, report := range []*types.TokenUsage{nil, {}, {InputTokens: aws.Int32(1)}, {OutputTokens: aws.Int32(1)}} {
 		if usage := mapProtocolUsage(report); usage != nil {
 			t.Fatalf("partial report = %#v, want absent accounting", usage)
 		}

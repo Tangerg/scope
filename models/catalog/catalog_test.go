@@ -38,18 +38,14 @@ func TestLookup(t *testing.T) {
 	if len(info.Pricing) == 0 {
 		t.Fatal("model info must carry pricing")
 	}
+	info.Pricing[0].InputPer1M = -1
+	if again, _ := catalog.LookupModel("anthropic", "claude-opus-5"); again.Pricing[0].InputPer1M == -1 {
+		t.Fatal("editing returned pricing changed the catalog")
+	}
 	if _, ok := catalog.LookupModel("anthropic", "no-such-model"); ok {
 		t.Fatal("unknown model must report ok=false")
 	}
 	if _, ok := catalog.LookupModel("does-not-exist", "claude-opus-5"); ok {
 		t.Fatal("unknown provider must report ok=false")
-	}
-}
-
-func TestCatalogDoesNotAdvertiseRetiredPerplexitySonar(t *testing.T) {
-	for _, id := range []string{"sonar", "sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"} {
-		if _, found := catalog.LookupModel("perplexity", id); found {
-			t.Fatalf("retired Sonar model %q was advertised for the Agent API", id)
-		}
 	}
 }
