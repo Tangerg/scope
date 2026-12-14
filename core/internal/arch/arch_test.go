@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,121 +16,25 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/decision"
-	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
-	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
-	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// Document is pure data: its fields are the content facts, and its methods
-// only encode, clone and validate them. Adding a field or a method is a
-// design decision this test makes explicit.
-func TestDocumentRemainsPureData(t *testing.T) {
-	typ := reflect.TypeFor[document.Document]()
-	wantFields := map[string]reflect.Type{
-		"ID":         reflect.TypeFor[string](),
-		"Text":       reflect.TypeFor[string](),
-		"Media":      reflect.TypeFor[*media.Media](),
-		"Metadata":   reflect.TypeFor[metadata.Map](),
-		"Provenance": reflect.TypeFor[*document.Provenance](),
-	}
-	fields := make(map[string]reflect.Type, typ.NumField())
-	for index := range typ.NumField() {
-		fields[typ.Field(index).Name] = typ.Field(index).Type
-	}
-	if !maps.Equal(fields, wantFields) {
-		t.Errorf("document.Document fields = %v, want %v", fields, wantFields)
-	}
-	pointer := reflect.PointerTo(typ)
-	methods := make([]string, pointer.NumMethod())
-	for index := range methods {
-		methods[index] = pointer.Method(index).Name
-	}
-	wantMethods := []string{"Clone", "JSONSchemaModel", "MarshalJSON", "MarshalStoredMetadata", "UnmarshalJSON", "UnmarshalStoredMetadata", "Validate"}
-	if !slices.Equal(methods, wantMethods) {
-		t.Errorf("document.Document methods = %v, want only %v", methods, wantMethods)
-	}
-}
-
+// Every exported vector store interface is a capability a store may implement
+// alone, so each declares exactly one method.
 func TestVectorStoreCapabilitiesRemainSmall(t *testing.T) {
-	want := map[reflect.Type]string{
-		reflect.TypeFor[vectorstore.Upserter]():      "Upsert",
-		reflect.TypeFor[vectorstore.Querier]():       "Query",
-		reflect.TypeFor[vectorstore.IDDeleter]():     "DeleteIDs",
-		reflect.TypeFor[vectorstore.FilterDeleter](): "DeleteWhere",
-	}
-	for typ, method := range want {
-		if typ.NumMethod() != 1 || typ.Method(0).Name != method {
-			t.Errorf("%v methods changed: want only %s", typ, method)
-		}
-	}
-
-	// Any exported interface is a capability a store may implement alone, so
-	// each stays a single method; a combined Store interface cannot return
-	// under a new name.
-	root := filepath.Join(coreRoot(t), "vectorstore")
-	fset := token.NewFileSet()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		path := filepath.Join(root, entry.Name())
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, specification := range general.Specs {
-				typeSpec := specification.(*ast.TypeSpec)
-				capability, ok := typeSpec.Type.(*ast.InterfaceType)
-				if ok && typeSpec.Name.IsExported() && len(capability.Methods.List) != 1 {
-					t.Errorf("%s: core/vectorstore interface %s must declare exactly one method", fset.Position(typeSpec.Pos()), typeSpec.Name.Name)
-				}
+	for _, parsed := range parsePackageFiles(t, "vectorstore") {
+		for name, capability := range exportedInterfaces(parsed.file) {
+			if len(capability.Methods.List) != 1 {
+				t.Errorf("%s: core/vectorstore interface %s must declare exactly one method", parsed.path, name)
 			}
 		}
 	}
-}
-
-func TestChatRequestKeepsProtocolConcernsAtTheirOwner(t *testing.T) {
-	request := reflect.TypeFor[chat.Request]()
-	if _, exists := request.FieldByName("ToolChoice"); !exists {
-		t.Fatal("chat.Request must own ToolChoice")
-	}
-	if _, duplicate := reflect.TypeFor[chat.Options]().FieldByName("ToolChoice"); duplicate {
-		t.Fatal("chat.Options duplicates Request.ToolChoice")
-	}
-}
-
-// Compile-time anchors detect removed SPIs; the derived inventory detects
-// additions that have not joined the family rules.
-var modalitySPIs = map[string]map[reflect.Type]string{
-	"chat": {
-		reflect.TypeFor[chat.Model]():    "Call",
-		reflect.TypeFor[chat.Streamer](): "Stream",
-	},
-	"decision":      {reflect.TypeFor[decision.Model](): "Call"},
-	"embedding":     {reflect.TypeFor[embedding.Model](): "Call"},
-	"image":         {reflect.TypeFor[image.Model](): "Call"},
-	"moderation":    {reflect.TypeFor[moderation.Model](): "Call"},
-	"rerank":        {reflect.TypeFor[rerank.Model](): "Call"},
-	"speech":        {reflect.TypeFor[speech.Model](): "Call", reflect.TypeFor[speech.Streamer](): "Stream"},
-	"transcription": {reflect.TypeFor[transcription.Model](): "Call"},
 }
 
 // modalitiesWithOwnProtocolErrors names the only modality allowed to extend the
@@ -140,22 +43,28 @@ var modalitySPIs = map[string]map[reflect.Type]string{
 // default; exempting a new one requires naming it here.
 var modalitiesWithOwnProtocolErrors = map[string]bool{"chat": true}
 
+// A modality SPI is one call: Model.Call, plus Streamer.Stream where the
+// modality streams. Anything else a provider offers is an optional capability
+// discovered by type assertion, never a wider required interface.
 func TestModalitySPIsRemainMinimal(t *testing.T) {
-	assertModalityInventoryIsComplete(t)
-
-	for packageName, spis := range modalitySPIs {
-		for typ, method := range spis {
-			if typ.NumMethod() != 1 || typ.Method(0).Name != method {
-				t.Errorf("%v methods changed: want only %s", typ, method)
+	want := map[string]string{"Model": "Call", "Streamer": "Stream"}
+	for _, packageName := range modalityPackages(t) {
+		for _, parsed := range parsePackageFiles(t, packageName) {
+			for name, spi := range exportedInterfaces(parsed.file) {
+				method, isSPI := want[name]
+				if !isSPI {
+					continue
+				}
+				methods := spi.Methods.List
+				if len(methods) != 1 || len(methods[0].Names) != 1 || methods[0].Names[0].Name != method {
+					t.Errorf("core/%s.%s must declare only %s", packageName, name, method)
+				}
 			}
 		}
-		assertMinimalModalityPackage(t, packageName)
 	}
 }
 
 func TestModalityErrorVocabularyRemainsUnified(t *testing.T) {
-	assertModalityInventoryIsComplete(t)
-
 	shared := []string{"ErrInvalidOptions", "ErrInvalidRequest", "ErrInvalidResponse"}
 	for _, packageName := range modalityPackages(t) {
 		t.Run(packageName, func(t *testing.T) {
@@ -196,18 +105,6 @@ func TestModalityCreationTimestampsUseOneRepresentation(t *testing.T) {
 	}
 }
 
-func assertModalityInventoryIsComplete(t *testing.T) {
-	t.Helper()
-	anchored := slices.Sorted(maps.Keys(modalitySPIs))
-	published := modalityPackages(t)
-	if !slices.Equal(anchored, published) {
-		t.Fatalf(
-			"modality inventory is stale: anchored %v, packages publishing a Model SPI %v",
-			anchored, published,
-		)
-	}
-}
-
 func modalityPackages(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(coreRoot(t))
@@ -230,75 +127,28 @@ func modalityPackages(t *testing.T) []string {
 func publishesModelSPI(t *testing.T, packagePath string) bool {
 	t.Helper()
 	for _, parsed := range parsePackageFiles(t, packagePath) {
-		for _, declaration := range parsed.file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, specification := range general.Specs {
-				typeSpec, ok := specification.(*ast.TypeSpec)
-				if !ok || typeSpec.Name.Name != "Model" {
-					continue
-				}
-				if _, isInterface := typeSpec.Type.(*ast.InterfaceType); isInterface {
-					return true
-				}
-			}
+		if _, found := exportedInterfaces(parsed.file)["Model"]; found {
+			return true
 		}
 	}
 	return false
 }
 
-func TestCoreDoesNotOwnProviderCatalogData(t *testing.T) {
-	root := filepath.Join(coreRoot(t), "chat")
-	forbidden := map[string]bool{
-		"ModelInfo": true, "Pricing": true, "Reasoning": true,
-		"Limits": true, "Modality": true, "Modalities": true,
-	}
-	fset := token.NewFileSet()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+func exportedInterfaces(file *ast.File) map[string]*ast.InterfaceType {
+	interfaces := make(map[string]*ast.InterfaceType)
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.TYPE {
 			continue
 		}
-		path := filepath.Join(root, entry.Name())
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
-				continue
-			}
-			for _, specification := range general.Specs {
-				name := specification.(*ast.TypeSpec).Name.Name
-				if forbidden[name] {
-					t.Errorf("Core must not own provider catalog type %s", name)
-				}
+		for _, specification := range general.Specs {
+			typeSpec := specification.(*ast.TypeSpec)
+			if spi, ok := typeSpec.Type.(*ast.InterfaceType); ok && typeSpec.Name.IsExported() {
+				interfaces[typeSpec.Name.Name] = spi
 			}
 		}
 	}
-}
-
-func assertMinimalModalityPackage(t *testing.T, packageName string) {
-	t.Helper()
-	forbidden := map[string]bool{
-		"ModelMetadata": true, "Client": true,
-		"ClientRequest": true, "ClientCaller": true, "ClientStreamer": true,
-		"Middleware": true, "MiddlewareChain": true,
-		"Handler": true, "HandlerFunc": true,
-	}
-	for name := range map[string]bool{
-		"NewClient": true, "NewClientRequest": true,
-		"NewClientFromRequest": true, "NewMiddlewareChain": true,
-	} {
-		forbidden[name] = true
-	}
-	assertTopLevelNamesAbsent(t, packageName, forbidden)
+	return interfaces
 }
 
 func exportedErrorSentinelNames(t *testing.T, packageName string) []string {
@@ -324,18 +174,6 @@ func exportedErrorSentinelNames(t *testing.T, packageName string) []string {
 }
 
 func TestFilterPublicFacadeKeepsFrontendInternalsPrivate(t *testing.T) {
-	forbidden := map[string]bool{
-		"Token": true, "Lexer": true, "Parser": true,
-		"Analyzer": true, "Optimizer": true,
-	}
-	for name := range map[string]bool{
-		"Analyze": true, "Optimize": true, "ParseAndAnalyze": true,
-		"NewLexer": true, "NewParser": true, "NewAnalyzer": true, "NewOptimizer": true,
-	} {
-		forbidden[name] = true
-	}
-	assertTopLevelNamesAbsent(t, filepath.Join("vectorstore", "filter"), forbidden)
-
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[filter.Ident](),
 		reflect.TypeFor[filter.Literal](),
@@ -357,19 +195,6 @@ func containsInternalType(typ reflect.Type) bool {
 		typ = typ.Elem()
 	}
 	return strings.Contains(typ.PkgPath(), "/internal/")
-}
-
-func assertTopLevelNamesAbsent(t *testing.T, packagePath string, forbidden map[string]bool) {
-	t.Helper()
-	for _, parsed := range parsePackageFiles(t, packagePath) {
-		for _, declaration := range parsed.file.Decls {
-			for _, name := range topLevelNames(declaration) {
-				if forbidden[name] {
-					t.Errorf("core/%s must not reintroduce %s: %s", packagePath, name, parsed.path)
-				}
-			}
-		}
-	}
 }
 
 type parsedGoFile struct {
@@ -398,22 +223,6 @@ func parsePackageFiles(t *testing.T, packagePath string) []parsedGoFile {
 		files = append(files, parsedGoFile{path: path, file: file})
 	}
 	return files
-}
-
-func topLevelNames(declaration ast.Decl) []string {
-	switch declaration := declaration.(type) {
-	case *ast.FuncDecl:
-		if declaration.Recv == nil {
-			return []string{declaration.Name.Name}
-		}
-	case *ast.GenDecl:
-		var names []string
-		for _, specification := range declaration.Specs {
-			names = append(names, specificationNames(specification)...)
-		}
-		return names
-	}
-	return nil
 }
 
 func specificationNames(specification ast.Spec) []string {

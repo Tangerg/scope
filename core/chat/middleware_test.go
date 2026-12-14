@@ -99,3 +99,12 @@ func TestWrapWithNoMiddlewareReturnsEndpoint(t *testing.T) {
 		t.Fatalf("Wrap without middleware returned %T, want original endpoint", got)
 	}
 }
+
+type callOnlyModel struct{}
+
+func (callOnlyModel) Call(_ context.Context, request *chat.Request) (*chat.Response, error) {
+	if err := request.Validate(); err != nil {
+		return nil, err
+	}
+	return &chat.Response{Output: assistantResult("ok")}, nil
+}

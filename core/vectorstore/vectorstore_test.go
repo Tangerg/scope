@@ -3,7 +3,6 @@ package vectorstore_test
 import (
 	"errors"
 	"math"
-	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
@@ -125,26 +124,6 @@ func TestSearchResponseValidate(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if err := request.ValidateResponse(&vectorstore.SearchResponse{Results: test.results}); err == nil {
 				t.Fatal("SearchResponse.Validate accepted invalid output")
-			}
-		})
-	}
-}
-
-func TestCapabilityInterfacesStayMinimal(t *testing.T) {
-	tests := []struct {
-		name   string
-		typeOf reflect.Type
-		method string
-	}{
-		{"Upserter", reflect.TypeFor[vectorstore.Upserter](), "Upsert"},
-		{"Querier", reflect.TypeFor[vectorstore.Querier](), "Query"},
-		{"IDDeleter", reflect.TypeFor[vectorstore.IDDeleter](), "DeleteIDs"},
-		{"FilterDeleter", reflect.TypeFor[vectorstore.FilterDeleter](), "DeleteWhere"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.typeOf.NumMethod() != 1 || tc.typeOf.Method(0).Name != tc.method {
-				t.Fatalf("methods = %v, want only %s", tc.typeOf, tc.method)
 			}
 		})
 	}

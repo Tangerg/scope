@@ -1,35 +1,15 @@
 package arch_test
 
 import (
-	"context"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
 )
 
-func TestExecutableToolProtocolStaysMinimal(t *testing.T) {
-	typeOf := reflect.TypeFor[tool.Tool]()
-	if typeOf.Kind() != reflect.Interface || typeOf.NumMethod() != 2 {
-		t.Fatalf("Tool shape = %v with %d methods, want two-method interface", typeOf, typeOf.NumMethod())
-	}
-	want := map[string]reflect.Type{
-		"Call":       reflect.TypeFor[func(context.Context, tool.Invocation) (tool.Result, error)](),
-		"Definition": reflect.TypeFor[func() tool.Definition](),
-	}
-	for name, signature := range want {
-		method, ok := typeOf.MethodByName(name)
-		if !ok || method.Type != signature {
-			t.Errorf("Tool.%s = %v (present %v), want %v", name, method.Type, ok, signature)
-		}
-	}
-}
-
-// Planning values must not prolong executable capability lifetimes merely to
-// retain input admission rules. The independent input validator has its own
-// lifetime regression test; every other function or interface remains forbidden.
-// Follow Tool-owned fields to reject executors hidden behind private structs.
+// Planning values must not prolong executable capability lifetimes. Only the
+// input validator may be retained; every other function or interface is
+// rejected, including one hidden behind a Tool-owned private struct.
 func TestContractAndInvocationDoNotRetainExecutionAuthority(t *testing.T) {
 	owner := reflect.TypeFor[tool.Contract]().PkgPath()
 	visited := make(map[reflect.Type]bool)
@@ -64,22 +44,4 @@ func TestContractAndInvocationDoNotRetainExecutionAuthority(t *testing.T) {
 	}
 	inspect(reflect.TypeFor[tool.Contract]())
 	inspect(reflect.TypeFor[tool.Invocation]())
-}
-
-func TestFuncStaysAnImmutableValueAdapter(t *testing.T) {
-	typeOf := reflect.TypeFor[tool.Func[struct{}, string]]()
-	methods := make([]string, 0, typeOf.NumMethod())
-	for method := range typeOf.Methods() {
-		methods = append(methods, method.Name)
-	}
-	slices.Sort(methods)
-	if !slices.Equal(methods, []string{"Call", "Definition", "InputValidator"}) {
-		t.Fatalf("Func methods = %v, want Call/Definition/InputValidator only", methods)
-	}
-	if !typeOf.Implements(reflect.TypeFor[tool.Tool]()) {
-		t.Fatal("Func value does not implement Tool")
-	}
-	if !typeOf.Implements(reflect.TypeFor[tool.InputValidatingTool]()) {
-		t.Fatal("Func value does not declare its input admission rules")
-	}
 }

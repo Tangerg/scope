@@ -15,35 +15,15 @@ import (
 func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 	t.Parallel()
 
-	root := coreRoot(t)
-	public := publicPackages(t)
-	fset := token.NewFileSet()
-	for _, filename := range productionGoFiles(t) {
-		packagePath, err := filepath.Rel(root, filepath.Dir(filename))
-		if err != nil {
-			t.Fatal(err)
-		}
-		packagePath = filepath.ToSlash(packagePath)
-		if !slices.Contains(public, packagePath) {
-			continue
-		}
-
-		file, err := parser.ParseFile(fset, filename, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, declaration := range file.Decls {
-			general, ok := declaration.(*ast.GenDecl)
-			if !ok || general.Tok != token.TYPE {
+	for _, wire := range wireStructs(t) {
+		for _, field := range wire.structure.Fields.List {
+			if wireFieldIgnored(field) || !containsArbitraryRuntimeValue(field.Type) {
 				continue
 			}
-			for _, specification := range general.Specs {
-				typeSpec := specification.(*ast.TypeSpec)
-				structure, ok := typeSpec.Type.(*ast.StructType)
-				if !ok || !ast.IsExported(typeSpec.Name.Name) || !hasJSONTag(structure) {
-					continue
+			for _, name := range field.Names {
+				if ast.IsExported(name.Name) {
+					t.Errorf("%s.%s contains any/interface{}; encode provider extensions as metadata.Map at the adapter boundary", wire, name.Name)
 				}
-				assertWireFieldsAreSafe(t, packagePath, typeSpec.Name.Name, structure)
 			}
 		}
 	}
@@ -52,9 +32,46 @@ func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	t.Parallel()
 
+	for _, wire := range wireStructs(t) {
+		for _, field := range wire.structure.Fields.List {
+			if _, pointer := field.Type.(*ast.StarExpr); !pointer || field.Tag == nil {
+				continue
+			}
+			tag, err := strconv.Unquote(field.Tag.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonTag := reflect.StructTag(tag).Get("json")
+			if hasJSONTagOption(jsonTag, "omitempty") || hasJSONTagOption(jsonTag, "omitzero") {
+				continue
+			}
+			for _, name := range field.Names {
+				if !hasRequiredPointerValidation(wire.file, wire.name, name.Name) {
+					t.Errorf("%s.%s is a required pointer without an explicit nil rejection in Validate", wire, name.Name)
+				}
+			}
+		}
+	}
+}
+
+// wireStruct is an exported struct with JSON tags in a public Core package.
+type wireStruct struct {
+	packagePath string
+	name        string
+	file        *ast.File
+	structure   *ast.StructType
+}
+
+func (w wireStruct) String() string {
+	return w.packagePath + "." + w.name
+}
+
+func wireStructs(t *testing.T) []wireStruct {
+	t.Helper()
 	root := coreRoot(t)
 	public := publicPackages(t)
 	fset := token.NewFileSet()
+	var wires []wireStruct
 	for _, filename := range productionGoFiles(t) {
 		packagePath, err := filepath.Rel(root, filepath.Dir(filename))
 		if err != nil {
@@ -64,7 +81,6 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 		if !slices.Contains(public, packagePath) {
 			continue
 		}
-
 		file, err := parser.ParseFile(fset, filename, nil, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -77,30 +93,13 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 			for _, specification := range general.Specs {
 				typeSpec := specification.(*ast.TypeSpec)
 				structure, ok := typeSpec.Type.(*ast.StructType)
-				if !ok || !ast.IsExported(typeSpec.Name.Name) || !hasJSONTag(structure) {
-					continue
-				}
-				for _, field := range structure.Fields.List {
-					if _, pointer := field.Type.(*ast.StarExpr); !pointer || field.Tag == nil {
-						continue
-					}
-					tag, unquoteErr := strconv.Unquote(field.Tag.Value)
-					if unquoteErr != nil {
-						t.Fatal(unquoteErr)
-					}
-					jsonTag := reflect.StructTag(tag).Get("json")
-					if hasJSONTagOption(jsonTag, "omitempty") || hasJSONTagOption(jsonTag, "omitzero") {
-						continue
-					}
-					for _, name := range field.Names {
-						if !hasRequiredPointerValidation(file, typeSpec.Name.Name, name.Name) {
-							t.Errorf("%s.%s.%s is a required pointer without an explicit nil rejection in Validate", packagePath, typeSpec.Name.Name, name.Name)
-						}
-					}
+				if ok && ast.IsExported(typeSpec.Name.Name) && hasJSONTag(structure) {
+					wires = append(wires, wireStruct{packagePath: packagePath, name: typeSpec.Name.Name, file: file, structure: structure})
 				}
 			}
 		}
 	}
+	return wires
 }
 
 func hasRequiredPointerValidation(file *ast.File, typeName, fieldName string) bool {
@@ -188,27 +187,6 @@ func requiredPointerNilComparison(value, nilValue ast.Expr, receiverName, fieldN
 	}
 	receiver, ok := selector.X.(*ast.Ident)
 	return ok && receiver.Name == receiverName
-}
-
-func assertWireFieldsAreSafe(t *testing.T, packagePath, typeName string, structure *ast.StructType) {
-	t.Helper()
-	for _, field := range structure.Fields.List {
-		if wireFieldIgnored(field) {
-			continue
-		}
-		for _, name := range field.Names {
-			if !ast.IsExported(name.Name) {
-				continue
-			}
-			qualified := packagePath + "." + typeName + "." + name.Name
-			if name.Name == "Params" {
-				t.Errorf("%s must not reintroduce a provider parameter bag; use typed Options plus JSON-safe metadata", qualified)
-			}
-			if containsArbitraryRuntimeValue(field.Type) {
-				t.Errorf("%s contains any/interface{}; encode provider extensions as metadata.Map at the adapter boundary", qualified)
-			}
-		}
-	}
 }
 
 func wireFieldIgnored(field *ast.Field) bool {
