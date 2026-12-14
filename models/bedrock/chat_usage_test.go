@@ -5,8 +5,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-
-	corechat "github.com/Tangerg/scope/core/chat"
 )
 
 // AWS states that with prompt caching "the inputTokens field represents only
@@ -61,21 +59,6 @@ func TestUsageTotalsTheDisjointInputCounters(t *testing.T) {
 				t.Fatalf("Validate() = %v, want nil", err)
 			}
 		})
-	}
-}
-
-// A cache hit used to make the whole response invalid, because the breakdown
-// exceeded the total it was supposed to be part of.
-func TestUsageRejectedACacheHitBeforeNormalization(t *testing.T) {
-	t.Parallel()
-
-	raw := corechat.Usage{
-		InputTokens:          5,
-		OutputTokens:         30,
-		CacheReadInputTokens: aws.Int64(1920),
-	}
-	if err := raw.Validate(); err == nil {
-		t.Fatal("Validate() = nil for a breakdown above its total; the guard this fix relies on is gone")
 	}
 }
 

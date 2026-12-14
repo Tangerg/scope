@@ -25,10 +25,8 @@ func TestWriteRequestsWaitForApplication(t *testing.T) {
 
 }
 
-// Asking to wait is only half of it: the answer used to be discarded, so a
-// wait that expired or an update Qdrant rejected reported success. The client's
-// own proto names the four outcomes, and only one of them means the change is
-// in effect.
+// A write succeeds only when Qdrant reports the update applied; an expired
+// wait or a rejected update is a failure.
 func TestWriteRequiresTheUpdateToBeApplied(t *testing.T) {
 	t.Parallel()
 

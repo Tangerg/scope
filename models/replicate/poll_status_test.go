@@ -15,15 +15,9 @@ import (
 	"github.com/Tangerg/scope/models/replicate"
 )
 
-// Replicate's prediction lifecycle documents six statuses, and only starting
-// and processing are still running. A terminal status the poll loop does not
-// recognize used to fall through to "keep waiting", so the call spent the whole
-// poll timeout on a prediction the provider had already finished with and then
-// reported context.DeadlineExceeded — a permanent verdict arriving as local
-// slowness, whose obvious remedies (retry, raise the timeout) are both wrong.
-//
-// aborted is the case that was actually missing: "the prediction exceeded its
-// deadline before it could start running".
+// Only starting and processing are still running. A terminal or unrecognized
+// status ends the poll with that status instead of expiring as this call's own
+// timeout, which would invite a retry or a longer deadline.
 func TestPollReportsTerminalStatusInsteadOfWaiting(t *testing.T) {
 	t.Parallel()
 

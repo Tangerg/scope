@@ -18,9 +18,8 @@ import (
 // models "do not support custom temperature and top_p parameters. Even if
 // passed, actual values forced to defaults 1.0 and 0.95."
 //
-// Thinking defaults to enabled, so the override is what happens when a caller
-// sets nothing -- the case the adapter used to skip by returning early on an
-// absent extension.
+// Thinking defaults to enabled, so the refusal also applies when a caller sets
+// no thinking extension.
 func TestChatRefusesSettingsMiMoDiscards(t *testing.T) {
 	t.Parallel()
 

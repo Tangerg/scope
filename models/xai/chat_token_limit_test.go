@@ -11,14 +11,9 @@ import (
 	"github.com/Tangerg/scope/models/xai"
 )
 
-// xAI's OpenAPI document marks max_tokens "[DEPRECATED] ... Deprecated in
-// favor of max_completion_tokens". Its guide examples still pass the old field,
-// which is what this adapter followed until the machine-readable spec was
-// found — so the check reads the spec's answer, not the guide's.
-//
-// The check reads the request body rather than the dialect value, because the
-// wire field is what the provider acts on and the dialect is only how this
-// adapter spells it.
+// xAI's OpenAPI document deprecates max_tokens in favor of
+// max_completion_tokens; its guide examples lag behind the spec. The request
+// body is checked because the wire field is what the provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 

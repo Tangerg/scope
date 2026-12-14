@@ -13,13 +13,9 @@ import (
 )
 
 // A Core tool-call delta cannot carry arguments without an id and a name, so
-// an index is buffered until Mistral sends both. Nothing used to flush or
-// report a buffer still held when the finish reason arrived: the terminal
-// chunk went out with a normal finish reason and the tool call simply absent,
-// its arguments discarded.
-//
-// The refusal happens before the terminal chunk is yielded, because after that
-// the caller has already been told the response is complete.
+// an index is buffered until Mistral sends both. A buffer still held at the
+// finish reason fails the stream before the terminal chunk is yielded, because
+// after that the caller has already been told the response is complete.
 func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	t.Parallel()
 

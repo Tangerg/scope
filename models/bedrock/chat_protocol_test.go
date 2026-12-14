@@ -159,10 +159,8 @@ func TestProtocolChunkAccumulatorRejectsCompetingToolIdentities(t *testing.T) {
 }
 
 // A toolUse block start is the only place Converse names a tool call, so one
-// that opens without an index, id, or name leaves nothing to attach its input
-// deltas to. Ignoring it used to be indistinguishable from ignoring the start
-// of a text block: with input deltas the stream then failed on an "unknown
-// content block", and with none the call disappeared entirely.
+// that opens without an index, id, or name is rejected rather than ignored;
+// otherwise its input deltas have no owner or the call silently disappears.
 func TestProtocolChunkAccumulatorRejectsAnUnidentifiedToolBlockStart(t *testing.T) {
 	index := int32(0)
 	tests := map[string]types.ContentBlockStartEvent{

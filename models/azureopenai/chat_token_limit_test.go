@@ -11,15 +11,9 @@ import (
 	"github.com/Tangerg/scope/models/azureopenai"
 )
 
-// Azure documents that reasoning models "will only work with the
-// max_completion_tokens parameter when using the Chat Completions API", and
-// lists max_tokens among the parameters those models do not support. This
-// adapter sent max_tokens, so a caller's MaxOutputTokens could not survive on
-// a GPT-5 or o-series deployment, and nothing checked.
-//
-// The check reads the request body rather than the dialect value, because the
-// wire field is what the provider acts on and the dialect is only how this
-// adapter spells it.
+// Azure reasoning deployments accept only max_completion_tokens and reject
+// max_tokens. The request body is checked because the wire field is what the
+// provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 

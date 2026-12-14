@@ -46,10 +46,8 @@ func TestChunkAccumulatorTracksTerminalEvent(t *testing.T) {
 	if err != nil || !include {
 		t.Fatalf("add(messageStop) = (%v, %t), want (nil, true)", err, include)
 	}
-	// messageStop no longer carries the reason. ConverseStream sends its
-	// usage-carrying metadata event afterwards, so reporting the end here put a
-	// delta after a finished stream — which a corechat.ResponseAccumulator
-	// rejects. complete stamps the reason onto whichever delta is last.
+	// ConverseStream sends its usage-carrying metadata event after messageStop,
+	// so the finish reason waits for whichever delta is last.
 	if response.FinishReason != "" {
 		t.Fatalf("FinishReason = %q on the messageStop delta, want it held for the terminal delta",
 			response.FinishReason)

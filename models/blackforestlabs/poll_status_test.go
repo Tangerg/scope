@@ -15,13 +15,10 @@ import (
 	"github.com/Tangerg/scope/models/blackforestlabs"
 )
 
-// BFL's get_result reference declares eight statuses, and only Pending,
-// Reasoning and Generating are still running -- the last two were added after
-// this adapter was written, which is how the loop's old "anything else means
-// keep waiting" default happened to stay correct. It no longer relies on luck:
-// continuing to poll is safe only for a state known to advance, so an
-// unrecognized one is reported rather than left to expire as this call's own
-// timeout, whose obvious remedies -- retry, a longer deadline -- are both wrong.
+// Only Pending, Reasoning and Generating are still running. Polling continues
+// only for a state known to advance, so an unrecognized status is reported
+// instead of expiring as this call's own timeout, which would invite a retry
+// or a longer deadline.
 func TestPollReportsAnUnrecognizedStatus(t *testing.T) {
 	t.Parallel()
 

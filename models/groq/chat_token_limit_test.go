@@ -11,14 +11,9 @@ import (
 	"github.com/Tangerg/scope/models/groq"
 )
 
-// Groq's API reference marks max_tokens "Deprecated in favor of
-// max_completion_tokens", and its own text-generation guide passes the
-// replacement. The shared reasoning dialect defaults to the legacy field, so
-// this adapter overrides it — and nothing checked which field left the process.
-//
-// The check reads the request body rather than the dialect value, because the
-// wire field is what the provider acts on and the dialect is only how this
-// adapter spells it.
+// Groq documents max_completion_tokens and deprecates max_tokens, which the
+// shared reasoning dialect defaults to. The request body is checked because the
+// wire field is what the provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 

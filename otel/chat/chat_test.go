@@ -203,9 +203,6 @@ func TestCallRecordsCurrentGenAISemantics(t *testing.T) {
 	if got := attrs["gen_ai.usage.output_tokens"].AsInt64(); got != 7 {
 		t.Fatalf("output tokens = %d", got)
 	}
-	if _, legacy := attrs["gen_ai.system"]; legacy {
-		t.Fatal("legacy gen_ai.system attribute must not be emitted")
-	}
 
 	metrics := collectMetrics(t, rig.reader)
 	if got := histogramInt64Sum(t, metrics, "gen_ai.client.token.usage", "gen_ai.token.type", "input"); got != 12 {

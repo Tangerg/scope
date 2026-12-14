@@ -13,10 +13,8 @@ import (
 )
 
 // A Core tool-call delta cannot carry arguments without an id and a name, so
-// the adapter buffers an index until OpenAI sends both -- which it does on the
-// first delta at that index. Nothing used to flush or report a buffer still
-// held when the stream ended: the terminal response came back with a normal
-// finish reason and the tool call simply absent, its arguments discarded.
+// the adapter buffers an index until OpenAI sends both. A buffer still held
+// when the stream ends fails the stream instead of dropping the call.
 func TestStreamRefusesAToolCallItNeverIdentified(t *testing.T) {
 	t.Parallel()
 

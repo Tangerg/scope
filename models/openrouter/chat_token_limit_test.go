@@ -11,14 +11,9 @@ import (
 	"github.com/Tangerg/scope/models/openrouter"
 )
 
-// OpenRouter's API reference calls max_tokens "deprecated, use
-// max_completion_tokens". The shared reasoning-details dialect defaults to the
-// legacy field, so this adapter overrides it — the same override its sibling
-// minimax already carried, which is how the omission here went unnoticed.
-//
-// The check reads the request body rather than the dialect value, because the
-// wire field is what the provider acts on and the dialect is only how this
-// adapter spells it.
+// OpenRouter documents max_completion_tokens and deprecates max_tokens, which
+// the shared reasoning-details dialect defaults to. The request body is checked
+// because the wire field is what the provider acts on.
 func TestChatSendsTheDocumentedTokenLimitField(t *testing.T) {
 	t.Parallel()
 
