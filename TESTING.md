@@ -12,7 +12,7 @@ Scope ships Go libraries, provider adapters, and independently consumable module
 
 ## Review an existing test
 
-Name a concrete defect that would make the test fail. Identify the public path and the assertion that detects it. Remove checks whose only failure is a renamed local, a moved method, a particular sequence of private helpers, or an assignment the compiler already checks at real call sites. When another test covers the same defect, keep the one closest to the observable consequence.
+Name a concrete defect that would make the test fail. Identify the public path and the assertion that detects it. Remove checks whose only failure is a renamed local, a moved method, a particular sequence of private helpers, a list of retired names, or an assignment the compiler already checks at real call sites. When another test covers the same defect, keep the one closest to the observable consequence. A test comment states the guarantee, not the history of the bug that motivated it.
 
 For example, a provider that sends an invalid request can incur a charge. Exercise its public call, count transport attempts, and check the failure classification. A generator that changes an existing catalog after rejecting its input can publish bad data. Run generation against a directory containing a known catalog and compare the file contents after the error. These checks survive changes to control flow and helper names.
 

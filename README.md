@@ -25,14 +25,7 @@ Each capability has one owning package and one public representation. Scope avoi
 | Revision-bound RAG citations | Named ETL input, shared query encoding and prompt-admitted evidence | [Offline citation example](examples/rag/citations/main.go) |
 | External input and observation | `Handle.Inspect`, `Handle.Answer`, `Handle.Observe` | [Typed programs](agent/interaction/doc.go) |
 
-Start with ordinary calls when you only need model I/O. The first consumer and
-its tests use Core's chat API, which depends on the JSON Schema foundation.
-Managed execution records progress in an
-append-only log; `MemoryStore` retains facts only for that instance's lifetime.
-Persistent storage and business transactions stay with the Host. A Process
-publishes its terminal result only after its descendants exit and its in-flight
-work drains. An uncertain external outcome stays Unknown in the log; once the
-Process has exited, the Host reconciles it outside the run.
+Start with ordinary calls when you only need model I/O. Managed execution records progress in an append-only log; `MemoryStore` keeps it only for the instance's lifetime, and durable storage and business transactions stay with the Host.
 
 ## Ordinary structured call
 
@@ -99,7 +92,7 @@ func (arithmeticModel) Call(ctx context.Context, request *chat.Request) (*chat.R
 
 ## Run and verify the consumers
 
-From the repository root, run the same examples against workspace sources:
+From the repository root, run the examples against workspace sources:
 
 ```sh
 go run ./examples/chat
@@ -107,77 +100,20 @@ go run ./examples/agent/direct_vs_managed
 go run ./examples/agent/reconciliation
 ```
 
-The dependency versions have one declaration in [examples/go.mod](examples/go.mod).
-The [workspace](go.work) selects the toolchain. To inspect the published version
-combination and run without workspace sources, change into `examples`:
+[examples/go.mod](examples/go.mod) declares the published dependency versions and the [workspace](go.work) selects the toolchain. Inside `examples`, `GOWORK=off go run ./chat` runs against those published versions instead.
 
-```sh
-GOWORK=off go list -m github.com/Tangerg/scope/core github.com/Tangerg/scope/agent
-GOWORK=off go run ./chat
-GOWORK=off go run ./agent/direct_vs_managed
-GOWORK=off go run ./agent/reconciliation
-```
-
-The examples module has no local replacements. From the repository root,
-`MODULE=examples scripts/check.sh isolate` checks module hygiene and every
-consumer's behavior against those published dependencies. The full default
-`scripts/check.sh` also checks workspace behavior, unpublished candidate consumers,
-race detection, integration compilation, benchmarks, lint, statement-coverage budgets,
-and reachable vulnerabilities.
-
-The offline recovery example uses memory storage and a simulated remote ledger.
-For real PostgreSQL transactions and independent-process failure, run
-`scripts/check-postgres.sh` with Docker available. It provisions an isolated
-container and verifies session admission, compaction, append-log conformance,
-writer fencing, and crash recovery with workspace and candidate dependencies.
-
-### Verify an unpublished change
-
-To verify that ordinary consumers can resolve current sources before any tags
-exist, run:
-
-```sh
-./scripts/check-candidate.sh examples mcp agent/run/postgres rag
-```
-
-The script snapshots current tracked files and non-ignored new files through a
-temporary index, builds a temporary Go module proxy, substitutes one candidate
-version in a disposable copy, and tests with `GOWORK=off`. Unstaged changes are
-included; the checkout, real index, and published dependency declarations are
-unchanged. The default `scripts/check.sh` runs this candidate check once for its
-selected modules and retains `isolate` against their declared published versions.
-Candidate success does not establish that published dependency pins contain the
-change. Publishing the modules and advancing those pins remain a separate release
-step.
-
-### Release all modules
-
-Run `scripts/release.sh vMAJOR.MINOR.PATCH` from a clean `main`. The release
-uses a successful main push of the same commit in GitHub CI or a complete
-`scripts/check.sh` run on that clean checkout. Scoped, filtered and fast
-development checks cannot certify a release. Missing evidence or any change
-beyond internal pins and their checksums triggers the full checks.
-
-Each dependency layer finishes before the next one starts. Before the atomic
-push, the fast path resolves imports and tests against the actual pins with
-`GOWORK=off` and runs the examples. CI uses that path only for a tagged push
-from a verified main commit. The GitHub release waits for every public
-module archive and manifest to match its tag. Rerun the same command after
-an interrupted publication to verify existing tags and finish the release.
+| Command | Proves |
+| --- | --- |
+| `scripts/check.sh` | The full gate: build, vet, workspace and isolated tests, race, candidate consumers, integration compilation, benchmarks, lint, coverage budgets, and reachable vulnerabilities. `MODULE=core` or a check list narrows it. |
+| `scripts/check-candidate.sh examples rag` | Ordinary consumers resolve the current, unpublished sources through a temporary module proxy; the checkout is not modified. |
+| `scripts/check-postgres.sh` | With Docker, session admission and compaction, append-log conformance, writer fencing, and crash recovery against real PostgreSQL ([run store](agent/run/postgres/doc.go)). |
+| `scripts/release.sh vX.Y.Z` | From a clean, verified `main`, tags every module with one version, layer by layer, and rerun after an interruption finishes the same release. |
 
 ## Evolution
 
-Every release tags all modules with one shared semantic version, so a version names one workspace snapshot that passed the repository gates together. Before version 1, a minor release may replace a wrong public design without retaining aliases or compatibility shims. Consumers should pin the module versions they adopt and review minor upgrades.
+Every release tags all modules with one shared semantic version. Before version 1, a minor release may replace a wrong public design without aliases or shims, so pin the versions you adopt and review minor upgrades.
 
-When replacing a storage or execution contract, stop admission on the old Host
-and drain active trees or retain their receipts for reconciliation. A tool may
-have acted even when its result is unknown; never replay it on the new runtime
-from chat history alone. Provision the current store schema separately and
-restore only exact program bindings. Reuse vectors only when their space and
-source revisions are established; otherwise rebuild from the authoritative
-documents before switching the read binding. Keep old business receipts until
-unknown external effects are settled. Rolling back a binary neither reverses
-those effects nor makes an incompatible log readable.
+When replacing a storage or execution contract, drain active trees or keep their receipts for reconciliation first. A tool may have acted even when its result is Unknown; never replay it on the new runtime from chat history alone, and keep old business receipts until those effects are settled.
 
 ## License
 

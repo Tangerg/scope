@@ -1,31 +1,10 @@
 # Vector-store adapters
 
-Scope's vector-store adapters connect storage services to Core's
-provider-neutral vector-store contracts. This directory is a namespace, not a
-module: every adapter below it is an independently versioned leaf with its own
-`doc.go`.
-
-Native stores preserve typed source identity and location separately from the
-searchable business metadata. Adapters that share one physical JSON field use
-the [document storage codec](../core/document/stored_metadata.go); only business
-metadata may feed search indexes, predicates and the returned metadata view.
+Each directory below is an independently versioned leaf module that binds one storage service to Core's provider-neutral vector-store contracts; [`retrievers`](../retrievers/README.md) holds the managed retrieval services. Native stores keep typed source identity and location apart from searchable business metadata. Adapters that share one physical JSON field use the [document storage codec](../core/document/stored_metadata.go), and only business metadata feeds search indexes, predicates, and the returned metadata view. A store reads its native binding (space marker, width, metric) once, at construction; reprovisioning the native resource requires a new store.
 
 ## Provider catalog
 
-This table is generated from Go method signatures in the provider modules.
-Native vector stores accept prepared records and coordinates. Managed retrievers
-expose the hosted service's actual operation. Follow the contract owner for
-space binding, supported predicates, confirmation granularity and consistency:
-a method name alone cannot establish those guarantees.
-
-Live-service evidence is **not established for any row by this catalog**.
-Checked examples, offline HTTP/gRPC/SQL peers, race tests, and a successful
-integration-tag compilation do not prove a live backend. A PostgreSQL run
-store test does not exercise the pgvector extension. Record service versions
-and actual test reports separately for any production release.
-
-Regenerate with `go run ./dev/repoarch/cmd/vectorstorematrix -write` from the workspace
-root. Use `-check` to detect drift or omit flags to print the current matrix.
+`go run ./dev/repoarch/cmd/vectorstorematrix -write` regenerates this table from the modules' Go method signatures; `-check` detects drift. A method name cannot establish space binding, supported predicates, confirmation granularity, or consistency: follow the contract owner. No row is backed by a live-service run; offline peers and integration-tag compilation do not prove a live backend.
 
 <!-- vectorstore-catalog:begin -->
 
@@ -58,53 +37,12 @@ root. Use `-check` to detect drift or omit flags to print the current matrix.
 
 <!-- vectorstore-catalog:end -->
 
-## Ownership
-
-- Each leaf owns only its external boundary, configuration, and translation.
-- Core owns portable semantics and the contract test suites.
-- The family owns backend translation, not retrieval semantics, embedding
-  policy, or product search.
-
-## Dependencies
-
-- A leaf may depend on Core and the external service it adapts.
-- Leaves do not import sibling adapters or higher-level capability modules.
-
-## Invariants
-
-- External details do not alter or leak through shared contracts.
-- Construction, authority, and unsupported capabilities are explicit.
-- Runtime policy and product workflows remain outside adapter modules.
-- A store reads its native binding (space marker, width, metric) once, at
-  construction. Operations do not re-read it; reprovisioning the native
-  resource requires a new store.
-
 ## A successful call is not a completed operation
 
-Storage services routinely report an incomplete operation inside a successful
-response, so an adapter states what its evidence actually proves. Three
-questions decide it, and each adapter answers them in its own `doc.go`:
+Storage services routinely report an incomplete operation inside a successful response, so each adapter's `doc.go` states what its evidence proves:
 
-- **Did every item apply?** A batch endpoint that answers 200 with per-item
-  results has not acknowledged anything until those results are read. Require
-  one successful result per item sent, and treat a missing, extra, or repeated
-  result as an unaccounted item rather than a success.
-- **Is this result complete?** Timeouts, lost shards, and degraded coverage
-  return partial data with a successful status. A page shorter than the
-  requested limit, or an empty page, proves exhaustion only when the service
-  says so — read the continuation token or the reported totals instead of
-  inferring the end from a page's length.
-- **Does the primitive answer the question asked?** An approximate
-  nearest-neighbor query returns up to *k* candidates, never every match, so it
-  cannot enumerate a filter. A native adapter must reject a predicate it cannot lower exactly.
-  If the Host explicitly authorizes a full source scan, it supplies finite
-  record, byte, and time limits; [`filter.Match`](../core/vectorstore/filter/match.go)
-  defines membership. Exhausting a budget yields no partial ranking.
+- **Did every item apply?** A batch endpoint that answers 200 with per-item results has acknowledged nothing until those results are read. Require one successful result per item sent; a missing, extra, or repeated result is an unaccounted item.
+- **Is this result complete?** Timeouts, lost shards, and degraded coverage return partial data with a successful status. A short or empty page proves exhaustion only when the service says so through a continuation token or reported totals.
+- **Does the primitive answer the question?** An approximate nearest-neighbor query returns up to *k* candidates, never every match, so it cannot enumerate a filter. A native adapter rejects a predicate it cannot lower exactly. A full source scan needs the Host's explicit finite record, byte, and time limits; [`filter.Match`](../core/vectorstore/filter/match.go) defines membership, and an exhausted budget yields no partial ranking.
 
-Where a service genuinely cannot offer atomicity, say what state a failure
-leaves behind instead of implying a rollback. Adapters keep their provider
-dependency narrow — an interface naming the operations they call — so this
-accounting is checkable without a live backend.
-
-Each adapter's own boundary, public API, and executable usage live in its
-`doc.go`, GoDoc, and checked examples.
+Where a service cannot offer atomicity, the adapter states what a failure leaves behind instead of implying a rollback. Each adapter depends on a narrow interface naming the operations it calls, so this accounting is checkable without a live backend.
