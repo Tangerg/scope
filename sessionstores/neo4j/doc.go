@@ -1,21 +1,10 @@
-// Package neo4j stores history through the official Neo4j driver.
+// Package neo4j stores history through the official Neo4j driver, which it does
+// not close.
 //
-// Each append node stores the canonical bytes and digest of one [session.Batch].
-// A unique conversation node owns closure and the last allocated append sequence.
-// Append, Clear, and Read acquire a native write lock on that gate before reading
-// dependent state; Neo4j's default read-committed isolation alone cannot prevent
-// a read followed by a competing append or closure.
-//
-// NewStore verifies the required node uniqueness constraints even when the Host
-// provisions them. InitializeSchema creates those constraints and the read
-// index. Append executes as one native transaction. Repeated batch
-// identities return the existing receipt only when the digest matches and the
-// conversation is still open. Clear commits permanent closure before removing
-// message payloads in a separate transaction. Cleanup failures leave the gate
-// closed and a later Clear resumes removal. Retained digests do not authorize
-// a retry after closure.
-//
-// Driver-managed retries reuse the same immutable Batch. A missing commit
-// acknowledgment never produces a receipt, and a later identical Append safely
-// reconciles it. Store does not own or close the supplied Driver.
+// Each append node holds the canonical bytes and digest of one [session.Batch],
+// and a unique conversation node owns closure and the last append sequence.
+// Append, Clear, and Read take a write lock on that node before reading
+// dependent state, since read-committed isolation alone cannot prevent a
+// competing append or closure. NewStore verifies the uniqueness constraints that
+// InitializeSchema creates, and each Append is one transaction.
 package neo4j

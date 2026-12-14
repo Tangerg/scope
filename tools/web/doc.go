@@ -1,21 +1,12 @@
 // Package web defines provider-neutral web search and page-fetching tools.
 //
-// [Searcher] and [Fetcher] are independent capabilities because not every
-// provider supports both. A provider client may implement either or both;
-// each provider owns one package and one transport client. [NewSearchTool]
-// and [NewFetchTool] adapt those capabilities to the core tool contract.
-// Searchers return results and Fetchers return content; each tool composes its
-// response from the prepared request and validates the provider's payload
-// once. Requests and responses reject invalid UTF-8, and published times use
-// Core's lossless timestamp admission. Provider clients reject null records and
-// missing required payloads while decoding; an explicit empty search result
-// remains valid, and requested fetched content must be present even when empty.
+// [Searcher] and [Fetcher] are independent because not every provider supports
+// both; each provider package owns one transport client implementing either or
+// both. [NewSearchTool] and [NewFetchTool] adapt them to the core tool contract
+// and validate the provider's payload once. An explicit empty search result is
+// valid, while requested fetched content must be present.
 //
-// Provider clients establish model-correctable input failures before I/O with
-// core/tool.Failure. Its Cause retains the validation diagnostic. Transport and
-// response-reading errors expose their original cause through Cause() error,
-// without unwrapping it into a Tool outcome. The current request's cancellation
-// remains observable through errors.Is; received HTTP status and request ID
-// retain their structured interfaces. [NewSearchTool] and [NewFetchTool] consume explicit
-// provider outcomes without inferring them from diagnostic sentinels.
+// Provider clients report model-correctable input failures as core/tool.Failure
+// before I/O. Transport and decoding errors keep their cause, including the
+// request's cancellation and the HTTP status, without becoming a tool outcome.
 package web

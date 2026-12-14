@@ -1,27 +1,15 @@
-// Package azurecosmos stores history in an Azure Cosmos DB for NoSQL container.
+// Package azurecosmos stores history in an Azure Cosmos DB for NoSQL container,
+// which it does not close.
 //
 // The container must use /conversation_id as its hash partition key and its
-// account must support Strong consistency. NewStore verifies both conditions
-// through read-only SDK requests. Every read, query, and transaction requests
-// Strong consistency; the service rejects accounts that cannot supply it.
-// Multi-region writes with asynchronous conflict resolution cannot establish
-// this Store's single-owner append and permanent-closure guarantees.
+// account must support Strong consistency, which NewStore verifies and every
+// request asks for. Multi-region writes with asynchronous conflict resolution
+// cannot provide the single-owner append and permanent closure this Store needs.
 //
 // A permanent conversation document owns closure and append order. Append
-// compares its ETag and creates one immutable batch item in the same partition
-// transaction. Batch owns encoding and digest; the backend never rehashes it.
-// The same append identity and digest receives the original receipt, while
-// changed content conflicts. Failed transport acknowledgment remains unknown;
-// only a confirmed conditional rollback is retried internally. The service's
-// transactional payload limit applies to the complete append; a batch is never
-// split across commits. Receipt and gate items explicitly disable TTL.
-//
-// Clear first closes the permanent gate atomically, immediately hiding all
-// messages and rejecting every append, including old retries. It then removes
-// payload items while retaining that gate. If cleanup fails, Clear returns the
-// error and a later Clear resumes deletion; closure is never undone. This keeps
-// closure atomic even when a conversation exceeds Cosmos's transaction limit.
-// Reads pin the initial sequence and recheck closure, so concurrent appends or
-// cleanup cannot expose a partial batch or a partially cleared conversation.
-// The Store does not close its caller-owned ContainerClient.
+// compares its ETag and creates one batch item in the same partition
+// transaction, so the service's transactional payload limit applies to a whole
+// batch. Clear closes that document atomically before removing payload items
+// across several transactions, and reads recheck closure so they never expose a
+// partially cleared conversation. Receipt and gate items disable TTL.
 package azurecosmos

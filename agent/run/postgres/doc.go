@@ -1,21 +1,15 @@
-// Package postgres atomically appends run records and optional Host writes in
-// one PostgreSQL transaction. The append-only log is the only durable fact:
-// its last entry is the head an append compares against, under a per-root
-// advisory lock that serializes creation and every later append.
+// Package postgres appends run records and optional Host writes in one PostgreSQL
+// transaction. The append-only log is the only durable fact, and a per-root
+// advisory lock serializes creation and every append against its head.
 //
-// Install SchemaSQL in a dedicated Host-owned namespace before calling New.
-// The Host owns pool lifetime, authorizes namespace creation, and joins its
-// runtimes before closing a Store or pool. Load finds the newest checkpoint
-// through a partial index, so recovery reads never scan the history before it;
-// Read streams history from one snapshot.
+// Install SchemaSQL in a dedicated Host-owned namespace before calling New. The
+// Host owns the pool and joins its runtimes before closing a Store. Load finds
+// the newest checkpoint through a partial index, and Read streams history from
+// one snapshot.
 //
-// Config.Prepare must derive its mutation solely from the exact Batch. It runs
-// only for a new append, inside the root's serialized transaction. A byte-exact
-// retry is acknowledged without repeating Host writes. Prepare and Apply must
-// not contact remote services or commit their own transaction; those effects
-// cannot participate in PostgreSQL rollback.
-//
-// Store satisfies run.Store and is exercised by runtest.RunStoreConformance.
-// Run scripts/check-postgres.sh for the isolated database and process-crash
-// checks; no credentials or shared database are used by the default tests.
+// Config.Prepare derives its mutation solely from the exact Batch and runs only
+// for a new append, inside the root's transaction; a byte-exact retry is
+// acknowledged without repeating it. Prepare and Apply must not contact remote
+// services or commit, because those effects cannot roll back. Run
+// scripts/check-postgres.sh for the database and process-crash checks.
 package postgres

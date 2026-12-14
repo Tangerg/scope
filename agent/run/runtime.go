@@ -414,6 +414,8 @@ func (r *Runtime) Close(ctx context.Context) error {
 	}
 }
 
+// ReleaseTree joins an exited root's local writer before relinquishing it. A
+// writer already stopped by Close can be released without a root Exit.
 func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 	if r == nil {
 		return ErrInvalidConfig

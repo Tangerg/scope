@@ -261,9 +261,10 @@ func (h *Handle[O]) awaitCommitted(ctx context.Context) (Result[O], error) {
 	return result, err
 }
 
-// A terminal tree may acquire later writer epochs without another Exit. The
-// first pull fixes its committed head as this observation's endpoint; further
-// recovery cannot extend it. An active observation ends after the snapshot
+// Observe yields committed history after the given LSN and remains valid
+// across recovery. A terminal tree may acquire later writer epochs without
+// another Exit, so the first pull fixes its committed head as this
+// observation's endpoint; further recovery cannot extend it. An active observation ends after the snapshot
 // containing the root's exit. Local commits wake readers; other writers are
 // polled, with each read starting after the last delivered position.
 func (h *Handle[O]) Observe(ctx context.Context, after LSN) iter.Seq2[Entry, error] {

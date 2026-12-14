@@ -1,31 +1,17 @@
-// Package agent instruments Agent runtimes with the official OpenTelemetry APIs
-// without giving instrumentation control over execution or persistence.
+// Package agent instruments Agent runtimes through the official OpenTelemetry
+// APIs without letting instrumentation control execution or persistence.
 //
-// Two values divide the work. Middleware decorates the Runtime's physical I/O
-// from the outside, as every otel module decorates its protocol boundary:
-// Middleware.Store wraps the run.Store, and Middleware.Dispatch is a
-// run.DispatchMiddleware for Config.DispatchMiddlewares, so the Effects of
-// every Program, built-in strategies included, are spanned. Observer projects
-// the committed log into logical spans and metrics.
+// Middleware decorates physical I/O from the outside: Middleware.Store wraps the
+// run.Store, measuring Append, Load, and Read, and Middleware.Dispatch spans each
+// physical dispatch of every Program, including repeats under the same EffectID,
+// and propagates the span to downstream calls. Observer projects the committed
+// log into logical spans and metrics: Observer.Consume reads Handle.Observe and
+// returns the last projected LSN, whose persistence the Host owns, so a resumed
+// reader continues without re-exporting or fabricating earlier spans.
 //
-// Observer.Consume reads Handle.Observe and returns the last projected LSN.
-// The Host owns reader scheduling and cursor persistence. Recovery preserves
-// the log position, so a new reader can continue without inventing another
-// activation identity or replaying observations already exported. A resumed
-// reader never fabricates the start or duration of an earlier Process or Effect.
-//
-// Invocation and Effect spans use acknowledged record timestamps. They describe
-// logical durable work, including recovery delays. Middleware.Dispatch
-// separately spans each physical dispatch, including one repeated under the
-// same EffectID, and propagates its span to downstream SDK calls.
-// Middleware.Store preserves Append, Load and Read exactly while measuring
-// their duration and proposed batch size; a failed acknowledgment is never
-// classified as rollback. An unconstructed Middleware decorates into values
-// whose every call fails with ErrInvalidConfig.
-//
-// Prompts, questions, outputs, credentials and failure diagnostics never become
-// telemetry attributes. IDs occur only on spans, not metric dimensions. A
+// Logical spans use acknowledged record timestamps and so include recovery
+// delays. Prompts, questions, outputs, credentials, and diagnostics never become
+// attributes, and IDs appear only on spans, never as metric dimensions. A
 // canceled consumer ends unmatched spans as incomplete without claiming that
-// the underlying Process or Effect failed. Close cancels and joins active
-// consumers; the Host closes the runtime independently.
+// the work failed.
 package agent

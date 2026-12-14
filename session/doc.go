@@ -1,46 +1,34 @@
 // Package session defines provider-neutral conversation context contracts and
-// model middleware. Persistent backends live in independent sessionstores
-// modules; the reference implementation lives in session/inmemory.
+// model middleware. Persistent backends are separate sessionstores modules, and
+// session/inmemory is the reference implementation.
 //
-// Each Batch owns an immutable append identity and canonical message snapshot.
-// Writer atomically accepts the complete batch, including its deduplication
-// evidence, and returns a Receipt. A retry submits the same Batch: identical
-// content returns the same receipt, while different content conflicts. Missing
-// acknowledgment never authorizes a new append identity. Message retention in
-// an open conversation must not discard receipt evidence. Clear permanently
-// closes a ConversationID, so
-// delayed appends cannot resurrect a deleted conversation. A new conversation needs a
-// new identity.
+// # Appends
+//
+// A Batch owns an immutable append identity and message snapshot. Writer accepts
+// it atomically and returns a Receipt; a retry submits the same Batch, which
+// returns the same receipt or conflicts if its content differs. A missing
+// acknowledgment never justifies a new identity. Clear permanently closes a
+// ConversationID, so delayed appends cannot resurrect it.
+//
+// # Middleware
 //
 // Middleware binds one ConversationID to explicit Reader and Writer
-// capabilities. Requests supply a current system prefix and one user-led open
-// turn. Stored history excludes system messages: Batch and DecodeMessages reject
-// them with ErrSystemMessage, so a stored prompt cannot compete with the
-// request's. Tool follow-ups resubmit that turn's user message, assistant tool
-// calls, and tool results. The stored history supplies prior completed turns;
-// a completed invocation appends its final assistant and open turn in one
-// Batch. Configure MiddlewareConfig.Budget to check the assembled request
-// before generation. A context-limit rejection leaves the turn uncommitted,
-// so the host can compact the active view before resubmitting it.
-// Callers supplying a complete transcript use the undecorated model.
+// capabilities. A request supplies the current system prefix and one user-led
+// open turn, and stored history supplies prior completed turns; system messages
+// are never stored (ErrSystemMessage). A completed invocation appends its final
+// assistant message and open turn in one Batch. MiddlewareConfig.Budget checks
+// the assembled request before generation, and a context-limit rejection leaves
+// the turn uncommitted for the Host to compact. When persistence fails after
+// generation, CommitError keeps the Batch and any Receipt so the Host can retry
+// without generating again. The Host orders turns; store methods do not isolate a
+// whole read, generate, and append sequence.
 //
-// CommitError preserves the Batch and any confirmed Receipt after generation
-// succeeds but persistence fails. A host can retry that Batch without repeating
-// model generation. The completed response and usage remain available to the
-// caller. Invalid input fails before store or provider I/O.
+// # Projections and stores
 //
-// WindowReader is a read projection that retains complete user-led turns,
-// including their tool exchanges. Compose it with an explicit Writer; a read
-// projection does not acquire write authority. The host owns conversation turn
-// ordering: concurrent-safe store methods do not isolate the entire
-// Read/model/Append sequence across calls or host instances.
-//
-// ContextStore owns the active summary boundary over original messages.
-// Compactor publishes a summary only against the revision it observed. Recall
-// reads original messages through RangeReader, including covered messages.
-//
-// TurnStore serializes managed admission and publishes immutable replay
-// messages associated with a run reference. The run log owns model and tool
-// execution, waiting, and recovery. Host applications own product session
-// identity, access, routing, and presentation.
+// WindowReader is a read projection of complete user-led turns and grants no
+// write authority. ContextStore owns the active summary boundary; Compactor
+// publishes a summary only against the revision it observed, and Recall reads
+// originals through RangeReader. TurnStore serializes managed admission and
+// publishes replay messages bound to a run reference, while the run log owns
+// execution and recovery.
 package session

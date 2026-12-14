@@ -1,16 +1,9 @@
-// Package cassandra persists history through a caller-owned native gocql
-// session. The host owns keyspace replication and the session lifetime.
-//
-// Each conversation is one partition. A permanent gate and immutable append
-// rows share the same table, allowing a conditional batch to advance the gate
-// sequence and publish one canonical message batch with its append receipt.
-// SERIAL Paxos reads and QUORUM commits override session defaults; a timed-out
-// call is retried with the same session.Batch, never a newly generated ID.
-//
-// Clear closes the gate before removing append rows. The gate remains forever,
-// including when no message was previously written. Cleanup failure leaves the
-// conversation closed and another Clear retries cleanup. Every write explicitly
-// disables TTL so a table default cannot expire append identity or closure.
-//
+// Package cassandra stores history through a caller-owned gocql session.
 // InitializeSchema creates the table in an existing keyspace.
+//
+// Each conversation is one partition holding a permanent gate and immutable
+// append rows, so a conditional batch advances the gate and publishes a message
+// batch with its receipt together. Writes use SERIAL Paxos and QUORUM commits
+// regardless of session defaults and disable TTL, so a table default cannot
+// expire append identity or closure.
 package cassandra
