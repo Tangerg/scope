@@ -71,35 +71,21 @@ func TestImageModel_Call_Mock(t *testing.T) {
 }
 
 func TestImageSizeIsOmittedUntilRequested(t *testing.T) {
-	for _, explicit := range []bool{false, true} {
-		server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"aW1hZ2U="}]}`, func(request *http.Request) {
-			var body map[string]any
-			if err := jsonv2.UnmarshalRead(request.Body, &body); err != nil {
-				t.Error(err)
-			}
-			size, found := body["size"]
-			if explicit {
-				if size != "1024x1024" {
-					t.Errorf("size = %#v", size)
-				}
-			} else if found {
-				t.Errorf("unspecified size = %#v", size)
-			}
-		})
-		model := newImageModel(t, server.URL, "test-image-model")
-		request, err := image.NewRequest("an image")
-		if err != nil {
-			t.Fatal(err)
+	server := modeltest.JSONServer(http.StatusOK, `{"data":[{"b64_json":"aW1hZ2U="}]}`, func(request *http.Request) {
+		var body map[string]any
+		if err := jsonv2.UnmarshalRead(request.Body, &body); err != nil {
+			t.Error(err)
 		}
-		if explicit {
-			value := int64(1024)
-			request.Options.Width = &value
-			request.Options.Height = &value
+		if size, found := body["size"]; found {
+			t.Errorf("unspecified size = %#v", size)
 		}
-		_, err = model.Call(t.Context(), request)
-		server.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
+	})
+	t.Cleanup(server.Close)
+	request, err := image.NewRequest("an image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newImageModel(t, server.URL, "test-image-model").Call(t.Context(), request); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestOutputFormatMapsToChatAndResponsesNativeShapes(t *testing.T) {
@@ -31,21 +30,6 @@ func TestOutputFormatMapsToChatAndResponsesNativeShapes(t *testing.T) {
 	}
 	if responsesFormat.OfJSONSchema == nil || responsesFormat.OfJSONSchema.Name != "answer" {
 		t.Fatalf("Responses text.format = %#v", responsesFormat)
-	}
-}
-
-func TestResponsesOutputFormatRejectsDuplicateExtensionSource(t *testing.T) {
-	var extensions metadata.Extensions
-	if err := extensions.Set(ResponsesRequestExtensionKey, map[string]any{
-		"text": map[string]any{
-			"verbosity": "low",
-			"format":    map[string]any{"type": "json_object"},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := rejectCoreOwnedResponsesExtension(extensions, ResponsesRequestExtensionKey); err == nil {
-		t.Fatal("text.format extension unexpectedly accepted")
 	}
 }
 

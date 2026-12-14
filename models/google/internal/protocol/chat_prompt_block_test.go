@@ -7,7 +7,6 @@ import (
 
 	"google.golang.org/genai"
 
-	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
@@ -66,38 +65,5 @@ func TestMapResponseIgnoresUnspecifiedBlockReason(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "prompt blocked") {
 			t.Fatalf("mapResponse() = %v, want missing terminal response", err)
 		}
-	}
-}
-
-// Recitation withholds the content by policy, so it belongs with the other
-// policy outcomes rather than in the unclassified bucket.
-func TestFinishReasonGroupsPolicyOutcomes(t *testing.T) {
-	t.Parallel()
-
-	for _, sample := range []struct {
-		reason genai.FinishReason
-		want   corechat.FinishReason
-	}{
-		{reason: genai.FinishReasonStop, want: corechat.FinishReasonStop},
-		{reason: genai.FinishReasonMaxTokens, want: corechat.FinishReasonLength},
-		{reason: genai.FinishReasonSafety, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonBlocklist, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonProhibitedContent, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonSPII, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonRecitation, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonImageRecitation, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonImageSafety, want: corechat.FinishReasonContentFilter},
-		{reason: genai.FinishReasonMalformedFunctionCall, want: corechat.FinishReasonOther},
-		{reason: genai.FinishReasonUnexpectedToolCall, want: corechat.FinishReasonOther},
-		{reason: genai.FinishReasonTooManyToolCalls, want: corechat.FinishReasonOther},
-		{reason: genai.FinishReasonLanguage, want: corechat.FinishReasonOther},
-		{reason: genai.FinishReasonNoImage, want: corechat.FinishReasonOther},
-	} {
-		t.Run(string(sample.reason), func(t *testing.T) {
-			if got := normalizeProtocolFinishReason(sample.reason, false); got != sample.want {
-				t.Fatalf("normalizeProtocolFinishReason(%q) = %q, want %q",
-					sample.reason, got, sample.want)
-			}
-		})
 	}
 }

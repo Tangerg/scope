@@ -76,15 +76,3 @@ func TestSpeechRejectsNullNativeObjectsBeforeSDKConversion(t *testing.T) {
 		}
 	}
 }
-
-func TestTextCounterRejectsNegativeNativeCount(t *testing.T) {
-	server := modeltest.JSONServer(http.StatusOK, `{"totalTokens":-1}`)
-	defer server.Close()
-	counter, err := protocol.NewTextCounter(t.Context(), protocol.TextCounterConfig{Model: "model", Client: protocol.ClientConfig{APIKey: "test", BaseURL: server.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count, err := counter.CountText(t.Context(), "text"); err == nil {
-		t.Fatalf("negative count=%d", count)
-	}
-}

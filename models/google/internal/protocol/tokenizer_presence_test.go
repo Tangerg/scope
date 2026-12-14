@@ -9,7 +9,7 @@ import (
 )
 
 func TestTokenCounterRequiresReportedCount(t *testing.T) {
-	for _, body := range []string{`{}`, `{"totalTokens":null}`, `{"totalTokens":0}`} {
+	for _, body := range []string{`{}`, `{"totalTokens":null}`, `{"totalTokens":-1}`, `{"totalTokens":0}`} {
 		t.Run(body, func(t *testing.T) {
 			calls := 0
 			server := modeltest.JSONServer(http.StatusOK, body, func(*http.Request) { calls++ })
