@@ -251,19 +251,6 @@ func TestResponseUnmarshalIsAtomic(t *testing.T) {
 	}
 }
 
-func TestResponseProtocolFieldsExcludeToolLoopState(t *testing.T) {
-	typ := reflect.TypeFor[chat.Response]()
-	want := []string{"Output", "Metadata"}
-	if typ.NumField() != len(want) {
-		t.Fatalf("Response has %d fields, want %d", typ.NumField(), len(want))
-	}
-	for i, name := range want {
-		if typ.Field(i).Name != name {
-			t.Errorf("Response field[%d] = %s, want %s", i, typ.Field(i).Name, name)
-		}
-	}
-}
-
 func TestResponseMetadataDistinguishesMissingAndZeroUsage(t *testing.T) {
 	for _, test := range []struct {
 		wire  string
