@@ -103,22 +103,25 @@ func TestPlannerPreservesDeclarationOrderForEqualCostRoutes(t *testing.T) {
 func TestPlannerDistinguishesSatisfiedUnreachableAndBoundedSearch(t *testing.T) {
 	done := condition(t, "world.done", planning.TruthTrue)
 	key := condition(t, "world.key", planning.TruthTrue)
-	t.Run("already satisfied", func(t *testing.T) {
-		problem := mustProblem(t, world(t, done), goal(t, done))
-		plan, found, err := goap.New(goap.Config{}).Plan(t.Context(), problem)
-		if err != nil || !found || len(plan.Actions()) != 0 || evaluatedCost(t, problem, plan) != 0 {
-			t.Fatalf("plan=%v found=%t error=%v", plan, found, err)
-		}
-	})
-	t.Run("unreachable", func(t *testing.T) {
-		problem := mustProblem(t, planning.WorldState{}, goal(t, done),
-			action(t, "action.finish", []planning.Condition{key}, []planning.Condition{done}, 1),
-		)
-		_, found, err := goap.New(goap.Config{}).Plan(t.Context(), problem)
-		if err != nil || found {
-			t.Fatalf("found=%t error=%v", found, err)
-		}
-	})
+	// A one-node budget still answers both questions that need no expansion.
+	for _, config := range []goap.Config{{}, {MaxGeneratedNodes: run.NewQuota(1)}} {
+		t.Run("already satisfied", func(t *testing.T) {
+			problem := mustProblem(t, world(t, done), goal(t, done))
+			plan, found, err := goap.New(config).Plan(t.Context(), problem)
+			if err != nil || !found || len(plan.Actions()) != 0 || evaluatedCost(t, problem, plan) != 0 {
+				t.Fatalf("plan=%v found=%t error=%v", plan, found, err)
+			}
+		})
+		t.Run("unreachable", func(t *testing.T) {
+			problem := mustProblem(t, planning.WorldState{}, goal(t, done),
+				action(t, "action.finish", []planning.Condition{key}, []planning.Condition{done}, 1),
+			)
+			_, found, err := goap.New(config).Plan(t.Context(), problem)
+			if err != nil || found {
+				t.Fatalf("found=%t error=%v", found, err)
+			}
+		})
+	}
 	t.Run("expansion limit", func(t *testing.T) {
 		ready := condition(t, "world.ready", planning.TruthTrue)
 		problem := mustProblem(t, planning.WorldState{}, goal(t, done),
@@ -215,21 +218,6 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 		} else if err != nil || !found || evaluatedCost(t, problem, plan) != 1 || !slices.Equal(plan.Actions(), []string{"action.cheapest"}) {
 			t.Fatalf("limit=%d plan=%v found=%t error=%v", limit, plan, found, err)
 		}
-	}
-}
-
-func TestPlannerNodeBudgetPreservesSatisfiedAndUnreachableResults(t *testing.T) {
-	done := condition(t, "world.done", planning.TruthTrue)
-	key := condition(t, "world.key", planning.TruthTrue)
-	planner := goap.New(goap.Config{MaxGeneratedNodes: run.NewQuota(1)})
-	satisfied := mustProblem(t, world(t, done), goal(t, done))
-	if plan, found, err := planner.Plan(t.Context(), satisfied); err != nil || !found || len(plan.Actions()) != 0 {
-		t.Fatalf("satisfied plan=%v found=%t error=%v", plan, found, err)
-	}
-	unreachable := mustProblem(t, planning.WorldState{}, goal(t, done),
-		action(t, "action.blocked", []planning.Condition{key}, []planning.Condition{done}, 1))
-	if _, found, err := planner.Plan(t.Context(), unreachable); err != nil || found {
-		t.Fatalf("unreachable found=%t error=%v", found, err)
 	}
 }
 

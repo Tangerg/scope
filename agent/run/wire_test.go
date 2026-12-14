@@ -45,14 +45,6 @@ func TestPayloadOwnsNormalizedJSON(t *testing.T) {
 	}
 }
 
-func TestPayloadRejectsMalformedMultipleAndDuplicateValues(t *testing.T) {
-	for _, data := range []json.RawMessage{nil, []byte(`{"message":`), []byte(`{} {}`), []byte(`{"message":"first","message":"second"}`)} {
-		if _, err := ParsePayload(data); !errors.Is(err, ErrInvalidPayload) {
-			t.Fatalf("ParsePayload(%q) error = %v, want ErrInvalidPayload", data, err)
-		}
-	}
-}
-
 func TestTypedPayloadRejectsUnknownFields(t *testing.T) {
 	input, err := ParsePayload([]byte(`{"message":"hello","unknown":true}`))
 	if err != nil {
@@ -60,30 +52,6 @@ func TestTypedPayloadRejectsUnknownFields(t *testing.T) {
 	}
 	if _, err := input.Decode[wireFixture](); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("DecodePayload error = %v, want ErrInvalidPayload", err)
-	}
-}
-
-func TestPayloadTypedRoundTrip(t *testing.T) {
-	want := wireFixture{Message: "done"}
-	output, err := EncodePayload(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := output.Decode[wireFixture]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Fatalf("Payload.Decode() = %+v, want %+v", got, want)
-	}
-}
-
-func TestWireZeroValuesAreInvalid(t *testing.T) {
-	if (Payload{}).Valid() {
-		t.Fatal("zero wire values reported valid")
-	}
-	if _, err := jsonv2.Marshal(Payload{}); !errors.Is(err, ErrInvalidPayload) {
-		t.Fatalf("marshal Payload error = %v, want ErrInvalidPayload", err)
 	}
 }
 
@@ -170,7 +138,7 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 			t.Fatalf("canonical(%s) = %s, %v; want %s", test.source, input.JSON(), err, test.canonical)
 		}
 	}
-	for _, source := range [][]byte{[]byte(`{"a":1,"\u0061":2}`), []byte(`"\ud800"`), {'"', 0xff, '"'}, []byte(`{} []`)} {
+	for _, source := range [][]byte{nil, []byte(`{"message":`), []byte(`{} {}`), []byte(`{"a":1,"a":2}`), []byte(`{"a":1,"\u0061":2}`), []byte(`"\ud800"`), {'"', 0xff, '"'}, []byte(`{} []`)} {
 		if _, err := ParsePayload(source); !errors.Is(err, ErrInvalidPayload) {
 			t.Fatalf("invalid JSON accepted: %q: %v", source, err)
 		}

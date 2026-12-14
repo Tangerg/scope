@@ -1,9 +1,7 @@
 package run
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -16,18 +14,6 @@ func ExampleQuota() {
 	zero := NewQuota(0)
 	fmt.Println(unlimited.Allows(10001), finite.Allows(2, 1), finite.Allows(3, 1), zero.Allows(1))
 	// Output: true true false false
-}
-
-func TestTreeQuotaMustAdmitRoot(t *testing.T) {
-	if _, err := New(t.Context(), Config{Build: "quota-tests", Store: NewMemoryStore(), TreeLimits: TreeLimits{MaxTreeProcesses: NewQuota(0)}}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("empty tree allowance accepted: %v", err)
-	}
-}
-
-func TestMailboxCapacityFitsTransitionConsumption(t *testing.T) {
-	if _, err := New(t.Context(), Config{Build: "quota-tests", Store: NewMemoryStore(), TreeLimits: TreeLimits{MaxPendingMessages: uint64(^uint32(0)) + 1}}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("unrepresentable mailbox capacity accepted: %v", err)
-	}
 }
 
 func TestQuotaPreservesUnlimitedFiniteAndZero(t *testing.T) {
@@ -103,19 +89,17 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 
 func TestBudgetUsesOneStrictRepresentation(t *testing.T) {
 	budget := Budget{Steps: NewQuota(5), Effects: NewQuota(7), Messages: NewQuota(9)}
-	encoded := controlValue(jsonv2.Marshal(budget))
 	var decoded Budget
-	if err := jsonv2.Unmarshal(encoded, &decoded); err != nil || decoded != budget {
+	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(budget)), &decoded); err != nil || decoded != budget {
 		t.Fatalf("budget round trip=%+v, %v", decoded, err)
 	}
-	for _, field := range []string{"max_steps", "max_effects", "max_messages"} {
-		var fields map[string]json.RawMessage
-		if err := jsonv2.Unmarshal(encoded, &fields); err != nil {
-			t.Fatal(err)
-		}
-		fields[field] = controlValue(jsonv2.Marshal(NewQuota(1)))
-		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(fields)), &decoded); err == nil {
-			t.Fatalf("retired quota field %s accepted", field)
+	unlimited := `{"maximum":null}`
+	for _, data := range []string{
+		`{"steps":` + unlimited + `,"effects":` + unlimited + `}`,
+		`{"steps":` + unlimited + `,"effects":` + unlimited + `,"messages":` + unlimited + `,"extra":1}`,
+	} {
+		if err := jsonv2.Unmarshal([]byte(data), &decoded); err == nil {
+			t.Fatalf("incomplete or competing budget accepted: %s", data)
 		}
 	}
 }

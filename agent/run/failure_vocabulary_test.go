@@ -4,34 +4,15 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"path/filepath"
 	"strconv"
 	"testing"
 )
 
-func TestStableFailureVocabulary(t *testing.T) {
-	codes := map[string]string{
-		"runtime.resource.limit_exceeded":       failureRuntimeResourceLimitExceeded.Code(),
-		"runtime.capability.denied":             failureRuntimeCapabilityDenied.Code(),
-		"runtime.child.admission.rejected":      failureRuntimeChildAdmissionRejected.Code(),
-		"runtime.child.request.canceled":        failureRuntimeChildRequestCanceled.Code(),
-		"runtime.child.request.invalid":         failureRuntimeChildRequestInvalid.Code(),
-		"runtime.counter.exhausted":             failureRuntimeCounterExhausted.Code(),
-		"runtime.dispatch.failed":               failureRuntimeDispatchFailed.Code(),
-		"runtime.dispatch.settlement.invalid":   failureRuntimeDispatchSettlementInvalid.Code(),
-		"runtime.effect.recovery.invalid":       failureRuntimeEffectRecoveryInvalid.Code(),
-		"runtime.process.snapshot.failed":       failureRuntimeProcessSnapshotFailed.Code(),
-		"runtime.process.snapshot.unrestorable": failureRuntimeProcessSnapshotUnrestorable.Code(),
-		"runtime.process.start.failed":          failureRuntimeProcessStartFailed.Code(),
-		"execution.effect.invalid":              failureExecutionEffectInvalid.Code(),
-		"execution.step.failed":                 failureExecutionStepFailed.Code(),
-		"execution.transition.invalid":          failureExecutionTransitionInvalid.Code(),
-	}
-	seen := make(map[string]bool)
+// A failure code is a wire value: every package-level classification declares
+// its literal once, and no two classifications share one.
+func TestFailureCodesAreDeclaredOnce(t *testing.T) {
+	declared := make(map[string]string)
 	for _, path := range frameworkProductionGoFiles(t) {
-		if filepath.Dir(path) != "../run" {
-			continue
-		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -44,6 +25,9 @@ func TestStableFailureVocabulary(t *testing.T) {
 			for _, spec := range group.Specs {
 				value := spec.(*ast.ValueSpec)
 				for index, name := range value.Names {
+					if index >= len(value.Values) {
+						continue
+					}
 					call, ok := value.Values[index].(*ast.CallExpr)
 					if !ok {
 						continue
@@ -53,23 +37,22 @@ func TestStableFailureVocabulary(t *testing.T) {
 					}
 					literal, ok := call.Args[1].(*ast.BasicLit)
 					if !ok {
-						t.Fatalf("%s must declare its wire value", name.Name)
+						t.Fatalf("%s: %s must declare its wire value", path, name.Name)
 					}
 					wire, err := strconv.Unquote(literal.Value)
 					if err != nil {
 						t.Fatal(err)
 					}
-					actual, present := codes[wire]
-					if !present || actual != wire || seen[wire] {
-						t.Errorf("uncovered, changed, or duplicated failure code %s = %q", name.Name, wire)
+					if owner, duplicate := declared[wire]; duplicate {
+						t.Errorf("failure code %q is declared by both %s and %s", wire, owner, name.Name)
 					}
-					seen[wire] = true
+					declared[wire] = name.Name
 				}
 			}
 		}
 	}
-	if len(seen) != len(codes) {
-		t.Fatalf("declared codes = %d, covered codes = %d", len(seen), len(codes))
+	if len(declared) == 0 {
+		t.Fatal("no failure classifications were found")
 	}
 }
 

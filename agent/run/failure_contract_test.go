@@ -7,38 +7,6 @@ import (
 	"testing"
 )
 
-func TestInitializationFailureDiagnosticsSurviveJSON(t *testing.T) {
-	tests := []struct {
-		name    string
-		message string
-		want    string
-	}{
-		{name: "split rune", message: strings.Repeat("a", 4094) + "界", want: strings.Repeat("a", 4094)},
-		{name: "space at limit", message: strings.Repeat("a", 4095) + " z", want: strings.Repeat("a", 4095)},
-		{name: "invalid encoding", message: "failure: \xff", want: "failure: \ufffd"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			cause := errors.New(test.message)
-			failure := newRuntimeFailure(failureRuntimeProcessStartFailed, cause)
-			if failure.Kind() != FailureKindExecution || failure.Code() != "runtime.process.start.failed" || failure.Message() != test.want {
-				t.Errorf("failure kind/code = %s/%s, diagnostic matches = %t", failure.Kind(), failure.Code(), failure.Message() == test.want)
-			}
-			data, err := jsonv2.Marshal(failure)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var restored Failure
-			if restoreErr := jsonv2.Unmarshal(data, &restored); restoreErr != nil {
-				t.Fatal(restoreErr)
-			}
-			if restored != failure {
-				t.Fatal("failure changed during JSON round trip")
-			}
-		})
-	}
-}
-
 func TestFailureNormalizesDynamicTextButDecodesStrictly(t *testing.T) {
 	failure, err := NewFailure(FailureKindExecution, "step.failed", " failure: \xff\n")
 	if err != nil || failure.Message() != "failure: \ufffd" {

@@ -61,34 +61,6 @@ func TestDefiniteModelFailureTerminatesWithoutAnotherModelCall(t *testing.T) {
 	}
 }
 
-func TestUnadmittedToolArgumentsRejectTheWholeModelProposal(t *testing.T) {
-	for _, invalid := range []chat.ToolCall{
-		{ID: "wrong-shape", Name: "write", Arguments: `{"unexpected":true}`},
-		{ID: "broken-json", Name: "write", Arguments: `{"partial":`},
-	} {
-		runtime := conformancetest.Runtime(t, run.Config{})
-		models := 0
-		program := compileTest(t, runtime, Config{Tools: toolSetTest(t, scriptTool{name: "write", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
-			t.Error("valid prefix ran before admission of its sibling")
-			return tool.Result{}, nil
-		}}), Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
-			models++
-			if models == 1 {
-				return callResponse(requested("write", "prefix"), invalid), nil
-			}
-			for _, part := range request.Messages[len(request.Messages)-1].Parts {
-				if part.ToolResult == nil || !part.ToolResult.IsError {
-					return nil, errors.New("proposal admission dropped a rejection")
-				}
-			}
-			return finalResponse("rejected"), nil
-		}))})
-		if output := awaitOutput(t, startInteraction(t, runtime, program)); output.ModelCalls != 2 || output.ModelResponse.Text() != "rejected" {
-			t.Fatal("invalid arguments did not produce bounded model correction")
-		}
-	}
-}
-
 func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) {
 	response := finalResponse(strings.Repeat("<>&\u2028\u2029", 20))
 	encoded := mustValue((modelCallResult{Response: response}).settlement())

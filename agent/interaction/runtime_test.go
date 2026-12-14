@@ -446,40 +446,6 @@ func TestConcurrentResultsPreserveProposalOrder(t *testing.T) {
 	}
 }
 
-func TestAdmissionRejectsWholeProposalBeforeAnyToolEffect(t *testing.T) {
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	var called atomic.Bool
-	executable := scriptTool{name: "known", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
-		called.Store(true)
-		return tool.Result{}, nil
-	}}
-	models := 0
-	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, executable), Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
-		models++
-		if models == 1 {
-			return callResponse(requested("known", "first"), requested("absent", "second")), nil
-		}
-		for _, part := range request.Messages[len(request.Messages)-1].Parts {
-			if part.ToolResult == nil || !part.ToolResult.IsError {
-				return nil, errors.New("proposal rejection missing")
-			}
-		}
-		return finalResponse("corrected"), nil
-	}))})
-	handle := startInteraction(t, runtime, program)
-	awaitOutput(t, handle)
-	if called.Load() {
-		t.Fatal("valid prefix executed before later invalid proposal")
-	}
-	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-		_, toolCall, err := ToolCallFromEffect(intent.Effect)
-		if err != nil || toolCall {
-			t.Fatalf("rejected proposal emitted tool intent: %v", err)
-		}
-	}
-}
-
 func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})

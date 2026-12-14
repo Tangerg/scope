@@ -7,35 +7,6 @@ import (
 	"testing"
 )
 
-func TestExecutionStateCarriesItsCanonicalPayload(t *testing.T) {
-	payload := controlValue(ParsePayload(json.RawMessage(` { "round": 2 } `)))
-	state, err := NewExecutionState("interaction", payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(state.Payload().JSON()); got != `{"round":2}` || !state.Payload().Equal(payload) {
-		t.Fatalf("ExecutionState.Payload() = %s", got)
-	}
-}
-
-func TestEncodeExecutionStatePreservesTypedState(t *testing.T) {
-	type progress struct {
-		Round     int      `json:"round"`
-		Remaining []string `json:"remaining"`
-	}
-	state, err := EncodeExecutionState("strategy.progress", progress{Round: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(state.Payload().JSON()); got != `{"remaining":[],"round":2}` {
-		t.Fatalf("payload = %s", got)
-	}
-	decoded, err := state.Decode[progress]("strategy.progress")
-	if err != nil || decoded.Round != 2 || decoded.Remaining == nil || len(decoded.Remaining) != 0 {
-		t.Fatalf("decoded = %+v, error = %v", decoded, err)
-	}
-}
-
 func TestEncodeExecutionStateRejectsLossyOrAmbiguousValues(t *testing.T) {
 	for _, value := range []any{
 		"bad\xfftext",
@@ -46,27 +17,6 @@ func TestEncodeExecutionStateRejectsLossyOrAmbiguousValues(t *testing.T) {
 		if state, err := EncodeExecutionState("strategy.progress", value); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
 			t.Fatalf("EncodeExecutionState(%T) = %+v, error = %v", value, state, err)
 		}
-	}
-}
-
-func TestExecutionStateStrictJSONRoundTrip(t *testing.T) {
-	state, err := EncodeExecutionState("planning.goap", map[string]string{"phase": "observe"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := jsonv2.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded ExecutionState
-	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Kind() != state.Kind() || !decoded.Payload().Equal(state.Payload()) {
-		t.Fatalf("decoded state = %+v, want %+v", decoded, state)
-	}
-	if err := jsonv2.Unmarshal([]byte(`{"kind":"planning","payload":{},"unknown":true}`), &decoded); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatalf("unknown field error = %v, want ErrInvalidExecutionState", err)
 	}
 }
 
@@ -107,14 +57,18 @@ func FuzzExecutionStateJSONRoundTrip(f *testing.F) {
 
 func TestExecutionStateDecodeEnforcesKindAndPayload(t *testing.T) {
 	type progress struct {
-		Round int `json:"round"`
+		Round     int      `json:"round"`
+		Remaining []string `json:"remaining"`
 	}
 	state, err := EncodeExecutionState("strategy.progress", progress{Round: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := string(state.Payload().JSON()); got != `{"remaining":[],"round":2}` {
+		t.Fatalf("payload = %s", got)
+	}
 	value, err := state.Decode[progress]("strategy.progress")
-	if err != nil || value.Round != 2 {
+	if err != nil || value.Round != 2 || value.Remaining == nil {
 		t.Fatalf("decode=%+v error=%v", value, err)
 	}
 	for _, test := range []struct {
@@ -139,9 +93,14 @@ func TestExecutionStateDecodeEnforcesKindAndPayload(t *testing.T) {
 	}
 }
 
-func TestExecutionStateRejectsAMissingPayload(t *testing.T) {
-	var state ExecutionState
-	if err := state.UnmarshalJSON([]byte(`{"kind":"strategy.progress"}`)); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
-		t.Fatalf("state without payload admitted: %v", err)
+func TestExecutionStateWireRejectsUnknownOrMissingMembers(t *testing.T) {
+	for _, data := range []string{
+		`{"kind":"planning","payload":{},"unknown":true}`,
+		`{"kind":"strategy.progress"}`,
+	} {
+		var state ExecutionState
+		if err := jsonv2.Unmarshal([]byte(data), &state); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
+			t.Fatalf("Unmarshal(%s) error = %v, want ErrInvalidExecutionState", data, err)
+		}
 	}
 }

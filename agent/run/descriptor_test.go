@@ -10,81 +10,21 @@ import (
 )
 
 func TestDescriptorOwnsContractAndValidatesValues(t *testing.T) {
-	inputSchema, err := jsonschema.For[wireFixture]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	outputSchema, err := jsonschema.For[wireFixture]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor, err := NewDescriptor(DescriptorConfig{
-		Name:         "interaction.chat",
-		Description:  "Runs one model and tool interaction.",
-		InputSchema:  inputSchema,
-		OutputSchema: outputSchema,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	descriptor := testDescriptor(t)
 	if !descriptor.Valid() || !descriptor.Digest().Valid() {
 		t.Fatalf("descriptor is not valid: %+v", descriptor)
 	}
-	input, err := EncodePayload(wireFixture{Message: "hello"})
-	if err != nil {
+	if err := descriptor.ValidateInput(controlValue(EncodePayload(wireFixture{Message: "hello"}))); err != nil {
 		t.Fatal(err)
 	}
-	if validateInputErr := descriptor.ValidateInput(input); validateInputErr != nil {
-		t.Fatal(validateInputErr)
-	}
-	output, err := ParsePayload([]byte(`{"message":false}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := descriptor.ValidateOutput(output); !errors.Is(err, ErrInvalidPayload) {
+	if err := descriptor.ValidateOutput(controlValue(ParsePayload([]byte(`{"message":false}`)))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("ValidateOutput error = %v, want ErrInvalidPayload", err)
 	}
-}
-
-func TestDescriptorDigestChangesWithContract(t *testing.T) {
-	inputSchema, err := jsonschema.For[wireFixture]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	outputSchema, err := jsonschema.For[wireFixture]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := DescriptorConfig{
-		Name:         "interaction.chat",
-		Description:  "Runs one model and tool interaction.",
-		InputSchema:  inputSchema,
-		OutputSchema: outputSchema,
-	}
-	first, err := NewDescriptor(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base.Description = "Runs one changed model and tool interaction."
-	second, err := NewDescriptor(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Digest() == second.Digest() {
-		t.Fatal("descriptor digest did not change with description")
-	}
-	countSchema, err := jsonschema.For[struct {
+	config := descriptorConfig(t)
+	config.OutputSchema = controlValue(jsonschema.For[struct {
 		Count int `json:"count"`
-	}]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	base.OutputSchema = countSchema
-	third, err := NewDescriptor(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Digest() == third.Digest() {
+	}]())
+	if controlValue(NewDescriptor(config)).Digest() == descriptor.Digest() {
 		t.Fatal("descriptor digest did not change with output schema")
 	}
 }

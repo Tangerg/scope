@@ -76,6 +76,12 @@ func TestWorkflowRejectsInvalidDefinitions(t *testing.T) {
 	if definition, err := newDefinition(Config{Name: "invalid name", Description: "Run a ", Stages: []Stage{stage}}); definition != nil || !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("invalid definition identity = %v, %v", definition, err)
 	}
+	if _, err := Transform("Invalid ID", func(value int) (int, error) { return value, nil }); !errors.Is(err, ErrInvalidStage) {
+		t.Fatalf("invalid Transform ID error = %v", err)
+	}
+	if _, err := Transform("nil", TransformFunc[int, int](nil)); !errors.Is(err, ErrInvalidStage) {
+		t.Fatalf("nil Transform error = %v", err)
+	}
 }
 
 func TestMapCompilesWithOnlyItsChildIdentity(t *testing.T) {

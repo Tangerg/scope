@@ -31,28 +31,18 @@ func TestTruthWireContractMatchesSchema(t *testing.T) {
 }
 
 // TruthUnknown stays a valid in-memory three-valued state but has no wire form,
-// so both directions of the codec must reject the "unknown" token.
+// so both directions of the codec reject the "unknown" token, and the rejected
+// decode leaves the receiver's known value in place.
 func TestTruthUnknownHasNoWireForm(t *testing.T) {
 	if !TruthUnknown.Valid() {
 		t.Fatal("TruthUnknown must remain a valid in-memory truth")
 	}
-	if got := TruthUnknown.String(); got != "unknown" {
-		t.Fatalf("TruthUnknown.String() = %q, want %q", got, "unknown")
-	}
 	if _, err := jsonv2.Marshal(TruthUnknown); err == nil {
 		t.Fatal("marshaling TruthUnknown must fail: unknown is absence, not a token")
 	}
-	var decoded Truth
-	if err := jsonv2.Unmarshal([]byte(`"unknown"`), &decoded); err == nil {
-		t.Fatal("decoding the \"unknown\" token must fail")
-	}
-}
-
-// A rejected token must not overwrite a receiver that already holds a known value.
-func TestTruthDecodeFailurePreservesReceiver(t *testing.T) {
 	decoded := TruthTrue
 	if err := jsonv2.Unmarshal([]byte(`"unknown"`), &decoded); err == nil {
-		t.Fatal("decoding \"unknown\" must fail")
+		t.Fatal("decoding the \"unknown\" token must fail")
 	}
 	if decoded != TruthTrue {
 		t.Fatalf("receiver mutated to %q after a failed decode", decoded)

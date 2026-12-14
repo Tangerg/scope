@@ -103,7 +103,7 @@ func TestPlanningValuesUseStrictPortableJSON(t *testing.T) {
 	}
 }
 
-func TestGoalAndActionOwnConstructionInputs(t *testing.T) {
+func TestGoalAndActionOwnTheirConditions(t *testing.T) {
 	required := []Condition{mustCondition(t, "world.done", TruthTrue)}
 	goal, err := NewGoal(GoalConfig{
 		Name: "goal.done", Description: "Make the world done.", Conditions: required,
@@ -112,8 +112,13 @@ func TestGoalAndActionOwnConstructionInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	required[0] = mustCondition(t, "world.changed", TruthTrue)
+	goal.Conditions()[0] = Condition{}
 	if goal.Conditions()[0].Key() != "world.done" {
-		t.Fatal("Goal retained caller slice")
+		t.Fatal("Goal shares its conditions with a caller")
+	}
+	if !goal.SatisfiedBy(mustWorldState(t, mustCondition(t, "world.done", TruthTrue))) ||
+		goal.SatisfiedBy(mustWorldState(t, mustCondition(t, "world.done", TruthFalse))) {
+		t.Fatal("goal satisfaction does not follow its conditions")
 	}
 
 	preconditions := []Condition{mustCondition(t, "world.ready", TruthTrue)}
@@ -124,8 +129,10 @@ func TestGoalAndActionOwnConstructionInputs(t *testing.T) {
 	})
 	preconditions[0] = mustCondition(t, "world.changed", TruthTrue)
 	effects[0] = mustCondition(t, "world.changed", TruthFalse)
+	action.Preconditions()[0] = Condition{}
+	action.Effects()[0] = Condition{}
 	if action.Preconditions()[0].Key() != "world.ready" || action.Effects()[0].Key() != "world.done" {
-		t.Fatal("Action retained caller slices")
+		t.Fatal("Action shares its conditions with a caller")
 	}
 	cost, err := action.Cost(mustWorldState(t, mustCondition(t, "world.ready", TruthTrue)))
 	if err != nil || cost != 1 {

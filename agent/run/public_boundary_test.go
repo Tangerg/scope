@@ -107,8 +107,16 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 			t.Fatalf("missing contract accepted a payload: %v", err)
 		}
 	}
-	if _, err := descriptor.EncodeInput(make(chan int)); !errors.Is(err, ErrInvalidPayload) {
-		t.Fatalf("unsupported typed input: %v", err)
+	for _, input := range []any{make(chan int), "wrong schema"} {
+		if _, err := descriptor.EncodeInput(input); !errors.Is(err, ErrInvalidPayload) {
+			t.Fatalf("typed input %T: %v", input, err)
+		}
+	}
+	if _, err := (Descriptor{}).EncodeInput(1); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Fatalf("missing contract encoded input: %v", err)
+	}
+	if _, err := (Descriptor{}).DecodeOutput[int](controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Fatalf("missing contract decoded output: %v", err)
 	}
 	if _, err := descriptor.DecodeOutput[int](controlValue(EncodePayload("wrong schema"))); !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("output schema mismatch: %v", err)

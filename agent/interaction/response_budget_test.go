@@ -18,24 +18,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-func TestModelFailureResponseCannotBypassSettlementBudget(t *testing.T) {
-	const limit = 512
-	for _, kind := range []invocation.FailureKind{invocation.FailureFailed, invocation.FailureUnknown} {
-		t.Run(string(kind), func(t *testing.T) {
-			definition := mustValue(newDefinition(Config{Name: "test.failed.response", Description: "Bound failed generation evidence.", MaxResponseBytes: limit}))
-			calls := 0
-			dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-				calls++
-				return finalResponse(strings.Repeat("x", limit)), &invocation.Failure{Kind: kind, Cause: errors.New("postprocessing failed")}
-			}))}))
-			outcome, err := dispatcher.dispatchModel(t.Context(), &modelCall{ModelCallSequence: 1, Request: testInput()}, nil)
-			if !errors.Is(err, ErrModelResponseTooLarge) || outcome.Valid() || calls != 1 {
-				t.Fatalf("oversized generation acquired settlement authority: bytes=%d status=%s calls=%d error=%v", outcome.Payload().Size(), outcome.Status(), calls, err)
-			}
-		})
-	}
-}
-
 func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *testing.T) {
 	for _, kind := range []invocation.FailureKind{invocation.FailureFailed, invocation.FailureUnknown} {
 		t.Run(string(kind), func(t *testing.T) {

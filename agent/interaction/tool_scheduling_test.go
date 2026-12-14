@@ -206,39 +206,49 @@ func (rejectingAdmissionTool) InputValidator() func([]byte) error {
 	}
 }
 
-func TestInputValidatorRejectsTheWholeBatchBeforeAnyWrite(t *testing.T) {
-	store := run.NewMemoryStore()
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	var writes atomic.Int32
-	write := scriptTool{name: "write", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
-		writes.Add(1)
-		return tool.Result{}, nil
-	}}
-	rejected := rejectingAdmissionTool{scriptTool: scriptTool{name: "checked", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
-		t.Error("rejected input reached execution")
-		return tool.Result{}, nil
-	}}}
-	models := 0
-	program := compileTest(t, runtime, Config{Tools: toolSetTest(t, write, rejected), Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
-		models++
-		if models == 1 {
-			return callResponse(requested("write", "first"), requested("checked", "second")), nil
-		}
-		for _, part := range request.Messages[len(request.Messages)-1].Parts {
-			if part.ToolResult == nil || !part.ToolResult.IsError {
-				return nil, errors.New("input rejection did not reject the whole proposal")
+// One inadmissible call rejects the whole proposal: no valid sibling runs and no
+// tool intent is committed, whatever the reason for the rejection.
+func TestProposalAdmissionRejectsTheWholeBatchBeforeAnyToolEffect(t *testing.T) {
+	for name, invalid := range map[string]chat.ToolCall{
+		"arguments outside the schema": {ID: "second", Name: "write", Arguments: `{"unexpected":true}`},
+		"malformed arguments":          {ID: "second", Name: "write", Arguments: `{"partial":`},
+		"unknown tool":                 requested("absent", "second"),
+		"input validator rejection":    requested("checked", "second"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			runtime := conformancetest.Runtime(t, run.Config{})
+			var writes atomic.Int32
+			write := scriptTool{name: "write", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+				writes.Add(1)
+				return tool.Result{}, nil
+			}}
+			checked := rejectingAdmissionTool{scriptTool: scriptTool{name: "checked", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
+				t.Error("rejected input reached execution")
+				return tool.Result{}, nil
+			}}}
+			models := 0
+			program := compileTest(t, runtime, Config{Tools: toolSetTest(t, write, checked), Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+				models++
+				if models == 1 {
+					return callResponse(requested("write", "first"), invalid), nil
+				}
+				for _, part := range request.Messages[len(request.Messages)-1].Parts {
+					if part.ToolResult == nil || !part.ToolResult.IsError {
+						return nil, errors.New("admission did not reject the whole proposal")
+					}
+				}
+				return finalResponse("corrected"), nil
+			}))})
+			handle := startInteraction(t, runtime, program)
+			if output := awaitOutput(t, handle); writes.Load() != 0 || models != 2 || output.ModelResponse.Text() != "corrected" {
+				t.Fatalf("admission ran a valid prefix: writes=%d models=%d", writes.Load(), models)
 			}
-		}
-		return finalResponse("corrected"), nil
-	}))})
-	handle := startInteraction(t, runtime, program)
-	if output := awaitOutput(t, handle); writes.Load() != 0 || models != 2 || output.ModelResponse.Text() != "corrected" {
-		t.Fatalf("batch admission ran a valid prefix: writes=%d models=%d", writes.Load(), models)
-	}
-	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-		if _, isTool, err := ToolCallFromEffect(intent.Effect); err != nil || isTool {
-			t.Fatalf("rejected batch committed a tool intent: %v", err)
-		}
+			for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
+				if _, isTool, err := ToolCallFromEffect(intent.Effect); err != nil || isTool {
+					t.Fatalf("rejected proposal committed a tool intent: %v", err)
+				}
+			}
+		})
 	}
 }
 

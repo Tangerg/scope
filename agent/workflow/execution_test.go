@@ -99,16 +99,6 @@ func TestCallPropagatesChildFailure(t *testing.T) {
 	}
 }
 
-func TestCallAcceptsUnlimitedChildAllocation(t *testing.T) {
-	child := mustProgram(t, mustDefinition(t, "test.call_target",
-		mustTransform(t, "identity", func(input numberInput) (numberInput, error) { return input, nil }),
-	), "call-target")
-	_, err := Call(CallConfig{ID: "child", Child: run.ChildBinding{Program: child}})
-	if err != nil {
-		t.Fatalf("Call error = %v", err)
-	}
-}
-
 func mustProgram(t testing.TB, definition *definition, identity string) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{

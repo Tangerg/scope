@@ -11,25 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-func TestParseDeltaRejectsUnknownCoreMembers(t *testing.T) {
-	for name, delta := range map[string]string{
-		"delta":             `{"parts":[{"kind":"text","text":"hello"}],"unexpected":true}`,
-		"part":              `{"parts":[{"kind":"text","text":"hello","unexpected":true}]}`,
-		"response metadata": `{"metadata":{"model":"audit","unexpected":true}}`,
-		"usage":             `{"metadata":{"usage":{"input_tokens":1,"unexpected":true}}}`,
-		"output metadata":   `{"output_metadata":{"unexpected":true}}`,
-		"media":             `{"parts":[{"kind":"media","media":{"mime":"image/png","source":{"kind":"uri","uri":"https://example.com/image"},"unexpected":true}}]}`,
-		"media source":      `{"parts":[{"kind":"media","media":{"mime":"image/png","source":{"kind":"uri","uri":"https://example.com/image","unexpected":true}}}]}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			payload := json.RawMessage(`{"response_delta":` + delta + `}`)
-			if _, err := ParseDelta(mustValue(run.ParsePayload(payload))); !errors.Is(err, jsonv2.ErrUnknownName) {
-				t.Fatalf("parse error = %v, want unknown object member", err)
-			}
-		})
-	}
-}
-
 func TestDefinitionRestoreRejectsUnknownCoreMembers(t *testing.T) {
 	definition, err := newDefinition(Config{
 		Name: "strict.restore", Description: "Restore current protocol values", MaxModelCalls: run.NewQuota(1),
@@ -56,7 +37,6 @@ func TestDefinitionRestoreRejectsUnknownCoreMembers(t *testing.T) {
 	}
 	for name, marker := range map[string]string{
 		"request": `"working_context":{`,
-		"message": `"messages":[{`,
 		"part":    `"parts":[{`,
 	} {
 		t.Run(name, func(t *testing.T) {

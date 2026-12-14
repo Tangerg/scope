@@ -129,6 +129,8 @@ func TestRuntimeConfigurationRejectsUnusableBoundaries(t *testing.T) {
 		{Store: NewMemoryStore(), Build: " padded "},
 		{Store: NewMemoryStore(), Build: kernelTestBuild, ProcessAdmitter: nilAdmitter},
 		{Store: NewMemoryStore(), Build: kernelTestBuild, StoreTimeout: -time.Second},
+		{Store: NewMemoryStore(), Build: kernelTestBuild, TreeLimits: TreeLimits{MaxTreeProcesses: NewQuota(0)}},
+		{Store: NewMemoryStore(), Build: kernelTestBuild, TreeLimits: TreeLimits{MaxPendingMessages: uint64(^uint32(0)) + 1}},
 	} {
 		if _, err := New(t.Context(), config); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatalf("unusable config admitted: %+v error=%v", config, err)
@@ -172,6 +174,9 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{}); !errors.Is(err, ErrInvalidStart) || handle != nil {
 		t.Fatalf("absent start identity acquired a writer: %v", err)
+	}
+	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: foregroundStartID()}); !errors.Is(err, ErrInvalidStart) || handle != nil {
+		t.Fatalf("host start claimed the foreground scope: %v", err)
 	}
 	floating := controlValue(Bind[float64, float64](runtime.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))
 	id := hostStartID()
@@ -242,17 +247,5 @@ func TestRecoveryCannotReplaceTheAcceptedProgram(t *testing.T) {
 	unavailable := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, load: func(context.Context, ProcessID) (Log, bool, error) { return Log{}, false, failure }}})
 	if _, err := unavailable.Recover(ctx, program, id.Root()); !errors.Is(err, failure) {
 		t.Fatalf("recovery discarded its load failure: %v", err)
-	}
-}
-
-func TestHostStartCannotClaimTheForegroundScope(t *testing.T) {
-	runtime := kernelRuntime(t, Config{})
-	program := lifecycleEchoProgram(t, runtime, "test.reserved_scope")
-	reserved := foregroundStartID()
-	if reserved.Valid() || !reserved.Root().Valid() {
-		t.Fatal("foreground identity must name a root without being submittable")
-	}
-	if _, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: reserved}); !errors.Is(err, ErrInvalidStart) {
-		t.Fatalf("host start claimed the foreground scope: %v", err)
 	}
 }

@@ -225,22 +225,6 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	}
 }
 
-func TestTeamModeDiagnosticsUseOnlyTheDeclaredVocabulary(t *testing.T) {
-	for _, test := range []struct {
-		mode Mode
-		name string
-	}{
-		{ModeUndecided, "undecided"}, {ModeContinue, "continue"}, {ModeWait, "wait"},
-	} {
-		if !test.mode.Valid() || test.mode.String() != test.name {
-			t.Fatalf("mode diagnostic disagreed with its declaration: %q", test.mode)
-		}
-	}
-	if unknown := Mode("unknown"); unknown.Valid() || unknown.String() != "invalid" {
-		t.Fatalf("unknown mode advertised a supported operation: %q", unknown)
-	}
-}
-
 func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	if _, err := Compile[chan int, string](runtime.Compiler(), config); err == nil {

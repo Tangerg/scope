@@ -41,6 +41,8 @@ func TestParseDeltaAdmitsExactlyOneInteractionVariant(t *testing.T) {
 		"both variants":         `{"response_delta":{"parts":[{"kind":"text","text":"hi"}]},"progress":{"completed":1,"total":2}}`,
 		"neither variant":       `{}`,
 		"foreign dispatcher":    `{"elapsed":"1s"}`,
+		"unknown delta member":  `{"response_delta":{"parts":[{"kind":"text","text":"hi"}],"unexpected":true}}`,
+		"unknown part member":   `{"response_delta":{"parts":[{"kind":"text","text":"hi","unexpected":true}]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if parsed, err := ParseDelta(mustValue(run.ParsePayload([]byte(raw)))); err == nil {

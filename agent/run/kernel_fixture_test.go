@@ -155,3 +155,47 @@ var (
 
 // hostStartID gives each test start a fresh identity in a Host-owned scope.
 func hostStartID() StartID { return StartID{Scope: "test", Key: rand.Text()} }
+
+type typedFixtureDefinition struct {
+	descriptor Descriptor
+	starts     int
+}
+
+func (t *typedFixtureDefinition) Descriptor() Descriptor { return t.descriptor }
+
+func (t *typedFixtureDefinition) Start(input Payload) (Execution, error) {
+	t.starts++
+	return &typedFixtureExecution{state: input}, nil
+}
+
+func (t *typedFixtureDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
+	return &typedFixtureExecution{state: state.Payload()}, nil
+}
+
+type typedFixtureExecution struct {
+	state Payload
+}
+
+func (t *typedFixtureExecution) Step(context.Context, Turn) (Transition, error) {
+	return Complete(0, t.state)
+}
+
+func (t *typedFixtureExecution) Snapshot() (ExecutionState, error) {
+	return NewExecutionState("fixture", t.state)
+}
+
+func newTypedFixtureDefinition[T any](t *testing.T, name string) *typedFixtureDefinition {
+	t.Helper()
+	schema, err := jsonschema.For[T]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := NewDescriptor(DescriptorConfig{
+		Name: name, Description: "A typed edge contract test fixture.",
+		InputSchema: schema, OutputSchema: schema,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &typedFixtureDefinition{descriptor: descriptor}
+}

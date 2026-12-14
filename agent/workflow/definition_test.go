@@ -51,24 +51,6 @@ func TestDefinitionRequiresUniqueConnectedStages(t *testing.T) {
 	}
 }
 
-func TestStageConstructorsExposeAccurateImmutableContracts(t *testing.T) {
-	transform := mustTransform(t, "increment", func(input numberInput) (numberOutput, error) {
-		return numberOutput{Value: input.Value + 1}, nil
-	})
-	if !transform.Valid() {
-		t.Fatalf("Transform Stage = %#v", transform)
-	}
-	if _, err := Transform("Invalid ID", func(input numberInput) (numberOutput, error) {
-		return numberOutput(input), nil
-	}); !errors.Is(err, ErrInvalidStage) {
-		t.Fatalf("invalid Transform error = %v", err)
-	}
-	var nilTransform TransformFunc[numberInput, numberOutput]
-	if _, err := Transform("nil", nilTransform); !errors.Is(err, ErrInvalidStage) {
-		t.Fatalf("nil Transform error = %v", err)
-	}
-}
-
 func TestRuntimeOwnsExactRestoreBindingForCompatibleWorkflows(t *testing.T) {
 	stage := mustTransform(t, "identity", func(input numberInput) (numberInput, error) {
 		return input, nil

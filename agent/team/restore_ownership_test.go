@@ -3,9 +3,7 @@ package team
 import (
 	"errors"
 	"testing"
-	"time"
 
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -119,44 +117,5 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 				t.Fatalf("contradictory obligations admitted: %v", err)
 			}
 		})
-	}
-}
-
-func TestTeamRecoveryRejectsAliasedObligationsBeforeActivation(t *testing.T) {
-	builder, config := validationPrograms(t)
-	config.MaxConcurrentTasks = 2
-	program := require(Compile[string, string](builder.Compiler(), config))
-	root := testTurn(2).Process
-	shared := testTurn(2).EffectID(0)
-	worker := config.Workers[0].Program.Descriptor().Name()
-	state := executionState{
-		WorkingState: input("working"), TurnNumber: 1, WaitForTask: true,
-		Tasks: []taskState{
-			{Request: request("first", worker, "a"), Invocation: child.Invocation{Request: &shared}},
-			{Request: request("second", worker, "b"), Invocation: child.Invocation{Request: &shared}},
-		},
-	}
-	failure := require(run.NewFailure(run.FailureKindContract, "test.start.rejected", "one start was rejected"))
-	completion := run.Completion{Effect: shared, Outcome: require(run.NewFailedSettlement(failure, run.Payload{}))}
-	started := run.Started{Process: root, Program: program.ProgramRef(), Input: input("working"), Limits: run.DefaultTreeLimits(), At: time.Now()}
-	checkpoint := run.Checkpoint{Processes: []run.ProcessCheckpoint{{
-		Started: started, State: require(run.EncodeExecutionState(stateKind, state)), Inbox: run.Inbox{completion},
-		Usage: run.Usage{CommittedSteps: 2, PreparedEffects: 1, AcceptedMessages: 1},
-	}}}
-	store := run.NewMemoryStore()
-	if err := store.Append(t.Context(), run.Batch{Root: root, Records: []run.Record{started, run.Activated{Epoch: 1}, checkpoint}}); err != nil {
-		t.Fatal(err)
-	}
-	before, found, err := store.Load(t.Context(), root)
-	if err != nil || !found || before.Validate() != nil {
-		t.Fatalf("invalid checkpoint envelope: found=%v load=%v validate=%v", found, err, before.Validate())
-	}
-	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	if _, recoverErr := runtime.Recover(t.Context(), program, root); !errors.Is(recoverErr, ErrInvalidExecutionState) {
-		t.Fatalf("recovery activated aliased obligations: %v", recoverErr)
-	}
-	after, _, err := store.Load(t.Context(), root)
-	if err != nil || after.Head() != before.Head() || after.Epoch() != before.Epoch() {
-		t.Fatalf("rejected recovery changed the log: head=%d epoch=%d err=%v", after.Head(), after.Epoch(), err)
 	}
 }

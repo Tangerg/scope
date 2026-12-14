@@ -6,29 +6,15 @@ import (
 	"testing"
 )
 
-func TestDigestStrictRoundTrip(t *testing.T) {
+func TestDigestHasOneCanonicalText(t *testing.T) {
 	want := ComputeDigest([]byte("program content"))
-	parsed, err := ParseDigest(want.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if parsed != want {
-		t.Fatalf("ParseDigest() = %q, want %q", parsed, want)
-	}
-	data, err := jsonv2.Marshal(want)
-	if err != nil {
-		t.Fatal(err)
+	if parsed, err := ParseDigest(want.String()); err != nil || parsed != want {
+		t.Fatalf("ParseDigest() = %q, %v; want %q", parsed, err, want)
 	}
 	var decoded Digest
-	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
+	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(want)), &decoded); err != nil || decoded != want {
+		t.Fatalf("decoded Digest = %q, %v; want %q", decoded, err, want)
 	}
-	if decoded != want {
-		t.Fatalf("decoded Digest = %q, want %q", decoded, want)
-	}
-}
-
-func TestDigestRejectsNoncanonicalValues(t *testing.T) {
 	for _, value := range []string{"", "sha256:abc", "SHA256:abc", "sha256:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"} {
 		if _, err := ParseDigest(value); !errors.Is(err, ErrInvalidDigest) {
 			t.Fatalf("ParseDigest(%q) error = %v, want ErrInvalidDigest", value, err)
