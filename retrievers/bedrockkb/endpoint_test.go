@@ -2,17 +2,6 @@ package bedrockkb
 
 import "testing"
 
-func TestEndpointRejectsEmptyQueryAndFragment(t *testing.T) {
-	fixture := newProtocolFixture(t)
-	for _, suffix := range []string{"?", "#", "/?", "/#"} {
-		config := fixture.config()
-		config.BaseURL += suffix
-		if err := config.Validate(); err == nil {
-			t.Fatalf("endpoint %q can absorb the retrieval resource path", config.BaseURL)
-		}
-	}
-}
-
 func TestEndpointRequiresAHostAndAnUnqualifiedServiceOrigin(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	for _, sample := range []struct {
@@ -26,6 +15,10 @@ func TestEndpointRequiresAHostAndAnUnqualifiedServiceOrigin(t *testing.T) {
 		{endpoint: "https://service.example/base"},
 		{endpoint: "https://service.example?scope=a"},
 		{endpoint: "https://service.example#fragment"},
+		{endpoint: "https://service.example?"},
+		{endpoint: "https://service.example#"},
+		{endpoint: "https://service.example/?"},
+		{endpoint: "https://service.example/#"},
 		{endpoint: "https://user@service.example"},
 	} {
 		t.Run(sample.endpoint, func(t *testing.T) {

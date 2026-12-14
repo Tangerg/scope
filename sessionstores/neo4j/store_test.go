@@ -39,10 +39,3 @@ func TestNewStoreRejectsBadLabel(t *testing.T) {
 		t.Fatal("expected error on label with hyphen")
 	}
 }
-
-func TestNewStoreAcceptsDefaults(t *testing.T) {
-	err := (neo4jstore.StoreConfig{Driver: stubDriver()}).Validate()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}

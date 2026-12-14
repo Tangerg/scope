@@ -55,6 +55,7 @@ func TestChatBindingPreservesRequestAndTerminalResponse(t *testing.T) {
 
 func TestChatConstructionRejectsInvalidConfiguration(t *testing.T) {
 	for _, config := range []huggingface.ChatCompletionsConfig{
+		{},
 		{APIKey: "test", DefaultOptions: chat.Options{MaxOutputTokens: new(int64(-1))}},
 		{APIKey: "test", BaseURL: "://"},
 	} {

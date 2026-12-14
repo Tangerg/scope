@@ -8,25 +8,13 @@ import (
 	corechat "github.com/Tangerg/scope/core/chat"
 )
 
-// Which Core reason each native finish reason becomes
-// is a decision a caller acts on: content-filter tells them the policy withheld
-// the output, length tells them to continue, other tells them nothing portable
-// is known. The sibling adapters each pin their provider's enum this way; this
-// mapping was the one left unpinned, so a bucket could be moved without any
-// test noticing.
-//
-// Each expectation below is the SDK's own description of the value, which is
-// generated from Google's API surface:
-//
-//   - LANGUAGE is "stopped because of using an unsupported language" — a
-//     capability limit, not a policy withholding, so it is not content-filter.
-//   - OTHER is "all other reasons" and IMAGE_OTHER is "for a reason not
-//     otherwise specified", which is what Core's Other already means.
-//   - The malformed, missing-signature and tool-count reasons are generation
-//     faults.
-//   - ESCALATION ("filtered by an escalation rule"), PUP_LIMITED_DISABLED
-//     (stopped for Prohibited Use Policy violations) and MODEL_ARMOR ("blocked
-//     by Model Armor") are policy stops, which Core's Other must not hide.
+// Each native finish reason maps to the Core reason a caller acts on:
+// content-filter means policy withheld output, length means continue, and other
+// means nothing portable is known. The rows follow the SDK's generated value
+// descriptions: LANGUAGE is a capability limit, not a policy stop; OTHER and
+// IMAGE_OTHER are unspecified; the malformed, missing-signature, and tool-count
+// reasons are generation faults; ESCALATION, PUP_LIMITED_DISABLED, and
+// MODEL_ARMOR are policy stops that Other must not hide.
 func TestNormalizeFinishReasonCoversTheSDKEnum(t *testing.T) {
 	t.Parallel()
 

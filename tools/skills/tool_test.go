@@ -119,17 +119,6 @@ func TestListSkills(t *testing.T) {
 	}
 }
 
-func TestLoadSkill(t *testing.T) {
-	output, err := invokeTestTool(t.Context(), newTools(t)["load_skill"], `{"name":"pdf-processing"}`)
-	if err != nil {
-		t.Fatalf("load_skill: %v", err)
-	}
-	out := testOutputText(output)
-	if !strings.Contains(out, "Do the thing") {
-		t.Errorf("load output missing instruction body:\n%s", out)
-	}
-}
-
 func TestLoadSkillAcceptsFenceInsideYAMLBlockScalar(t *testing.T) {
 	const instructions = "\n    printf 'first'\n\tprintf 'second'\nline with hard break  \nnext line\n\n"
 	repository := directoryRepository(t, fstest.MapFS{

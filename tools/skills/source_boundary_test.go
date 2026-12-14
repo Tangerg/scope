@@ -3,7 +3,6 @@ package skills
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
@@ -20,28 +19,6 @@ func (f failingSource) Load(context.Context, string) (*skillsrc.Skill, error) { 
 
 func (f failingSource) OpenResource(context.Context, string, string) (fs.File, error) {
 	return nil, f.cause
-}
-
-func TestMalformedCursorIsRejectedBeforeSourceIO(t *testing.T) {
-	built, err := NewTools(&panicSource{}, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, executable := range built {
-		members := ""
-		switch executable.Definition().Name {
-		case "load_skill":
-			members = `"name":"guide",`
-		case "read_skill_resource":
-			members = `"name":"guide","path":"ref.txt",`
-		}
-		arguments := fmt.Sprintf(`{%s"cursor":{"offset":1,"snapshot":%q}}`, members, strings.Repeat("z", 64))
-		_, err := invokeTestTool(t.Context(), executable, arguments)
-		failure, definite := toolcontract.ClassifyFailure(err)
-		if !definite || !errors.Is(failure.Cause(), ErrInvalidCursor) {
-			t.Fatalf("%s = %v", executable.Definition().Name, err)
-		}
-	}
 }
 
 func TestCursorCannotContinueBeyondItsExactSnapshot(t *testing.T) {

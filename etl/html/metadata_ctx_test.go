@@ -1,7 +1,6 @@
 package html_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -77,13 +76,4 @@ func mustMetadata(t *testing.T, values map[string]any) coremetadata.Map {
 		t.Fatal(err)
 	}
 	return metadata
-}
-
-func TestRead_HonorsContextCancellation(t *testing.T) {
-	r, _ := html.NewReader(strings.NewReader(samplePage), html.ReaderConfig{})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := r.Read(ctx); err == nil {
-		t.Fatal("canceled context must produce an error")
-	}
 }

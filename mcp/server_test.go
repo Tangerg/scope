@@ -250,12 +250,6 @@ func TestRegister_RejectsNilArgs(t *testing.T) {
 	}
 }
 
-func TestRegister_RejectsInvalidSchema(t *testing.T) {
-	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "x"}, nil)
-	err := registerTestTools(srv, missingSchemaTypeTool{})
-	require.ErrorContains(t, err, `input schema type must be "object"`)
-}
-
 // The SDK panics on non-object schemas; the Core validator must reject them first.
 func TestRegister_RefusesEverySchemaShapeTheServerCannotHold(t *testing.T) {
 	for _, test := range []struct {

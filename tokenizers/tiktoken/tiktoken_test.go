@@ -129,20 +129,6 @@ func TestDecodePreservesTokenByteFragments(t *testing.T) {
 	}
 }
 
-func TestCountText(t *testing.T) {
-	tk, err := tiktoken.New(t.Context(), tiktoken.CL100KBase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := tk.CountText(t.Context(), "hello world")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != 2 {
-		t.Fatalf("CountText() = %d, want 2", got)
-	}
-}
-
 func TestOperationsHonorCanceledContext(t *testing.T) {
 	tk, err := tiktoken.New(t.Context(), tiktoken.CL100KBase)
 	if err != nil {

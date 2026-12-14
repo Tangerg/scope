@@ -284,22 +284,20 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		})
 	}
 
-	request := &corechat.Request{
-		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
-	}
-	if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, map[string]any{"reasoning_effort": "high"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
-		t.Fatalf("duplicate reasoning effort owner error = %v", err)
-	}
-
-	request.Options = corechat.Options{}
-	if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, map[string]any{"tool_choice": "auto"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
-		t.Fatalf("duplicate tool choice owner error = %v", err)
+	for _, field := range []map[string]any{
+		{"reasoning_effort": "high"},
+		{"tool_choice": "auto"},
+		{"thinking": map[string]any{"type": "disabled"}},
+	} {
+		request := &corechat.Request{
+			Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
+		}
+		if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, field); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
+			t.Fatalf("core-owned extension %v error = %v", field, err)
+		}
 	}
 }
 

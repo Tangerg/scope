@@ -45,6 +45,8 @@ func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
 	}
 }
 
+type nilDriver struct{ native.Driver }
+
 func TestConfigDefaultsAndValidation(t *testing.T) {
 	valid := StoreConfig{Driver: &testDriver{}, Space: fixtureSpace, Dimensions: 2}
 	if err := valid.Validate(); err != nil {
@@ -65,11 +67,12 @@ func TestConfigDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("accepted colliding %s", name)
 		}
 	}
-	invalid := []StoreConfig{valid, valid, valid, valid}
+	invalid := []StoreConfig{valid, valid, valid, valid, valid}
 	invalid[0].Driver = nil
 	invalid[1].Space = ""
 	invalid[2].Dimensions = 0
 	invalid[3].Similarity = "wrong"
+	invalid[4].Driver = (*nilDriver)(nil)
 	for _, config := range invalid {
 		if err := config.Validate(); err == nil {
 			t.Fatal("accepted invalid config")

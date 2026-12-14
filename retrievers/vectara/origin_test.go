@@ -36,15 +36,6 @@ func TestCorpusBindingCannotRedirectTheAPIKey(t *testing.T) {
 	}
 }
 
-func TestEndpointRejectsEmptyQueryAndFragment(t *testing.T) {
-	for _, endpoint := range []string{"https://api.example?", "https://api.example#", "https://api.example/base?", "https://api.example/base#"} {
-		config := Config{BaseURL: endpoint, APIKey: "credential", CorpusKey: "corpus"}
-		if err := config.Validate(); err == nil {
-			t.Fatalf("endpoint %q can absorb the corpus resource path", endpoint)
-		}
-	}
-}
-
 // A redirect within the service origin could still change corpus membership.
 func TestCorpusBindingRejectsSameOriginRedirect(t *testing.T) {
 	var paths []string
@@ -71,6 +62,10 @@ func TestEndpointRequiresAHostButAllowsTheConfiguredBasePath(t *testing.T) {
 		{endpoint: "http://[]:80"},
 		{endpoint: "https://service.example/base?scope=a"},
 		{endpoint: "https://service.example/base#fragment"},
+		{endpoint: "https://service.example?"},
+		{endpoint: "https://service.example#"},
+		{endpoint: "https://service.example/base?"},
+		{endpoint: "https://service.example/base#"},
 		{endpoint: "https://user@service.example/base"},
 	} {
 		t.Run(sample.endpoint, func(t *testing.T) {

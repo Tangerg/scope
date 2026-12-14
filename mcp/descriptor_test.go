@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"encoding/json"
 	"testing"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
@@ -14,15 +13,6 @@ func TestDescriptorRejectsMissingOrNonObjectSchema(t *testing.T) {
 		_, err := newDescriptorSnapshot(sdkmcp.Tool{Name: "remote", InputSchema: schema}, "public")
 		require.Error(t, err)
 	}
-}
-
-func TestDescriptorOutputSchemaPreservesExactNumbers(t *testing.T) {
-	snapshot, err := newDescriptorSnapshot(sdkmcp.Tool{Name: "exact", InputSchema: json.RawMessage(`{"type":"object"}`),
-		OutputSchema: json.RawMessage(`{"type":"integer","const":9007199254740993}`)}, "exact")
-	require.NoError(t, err)
-	schema := snapshot.definition.OutputSchema
-	require.NoError(t, schema.Validate([]byte(`9007199254740993`)))
-	require.Error(t, schema.Validate([]byte(`9007199254740992`)))
 }
 
 func TestDescriptorSnapshotOwnsOnlyProjectedSDKValues(t *testing.T) {

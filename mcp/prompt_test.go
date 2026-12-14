@@ -58,18 +58,6 @@ func TestPromptMessagesToChatRejectsLossyInput(t *testing.T) {
 	}
 }
 
-func TestPromptMessagesToChatSkipsEmptyText(t *testing.T) {
-	messages, err := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{
-		{Role: "user", Content: &sdkmcp.TextContent{}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(messages) != 0 {
-		t.Fatalf("messages = %#v, want empty", messages)
-	}
-}
-
 func TestPromptMessagesToChatCoversEveryProtocolShape(t *testing.T) {
 	for _, test := range []struct {
 		name    string

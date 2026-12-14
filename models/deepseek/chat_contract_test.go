@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/deepseek"
 )
@@ -91,19 +89,5 @@ func TestThinkingUsesEffectiveCoreOptions(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestChatRejectsObsoleteThinkingExtension(t *testing.T) {
-	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
-	if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, map[string]any{"thinking": map[string]any{"type": "disabled"}}); err != nil {
-		t.Fatal(err)
-	}
-	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{APIKey: "test", BaseURL: "http://127.0.0.1:1", DefaultOptions: chat.Options{Model: deepseek.ModelFlash}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
-		t.Fatalf("Call = %v", err)
 	}
 }

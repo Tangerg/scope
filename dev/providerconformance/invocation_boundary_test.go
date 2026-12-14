@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
@@ -264,46 +265,51 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 	}
 }
 
+// SDK retry backoff waits on real timers; each case runs in a synctest bubble,
+// with its bindings built from the bubble's context, so backoff is instant.
 func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 	t.Setenv("AWS_MAX_ATTEMPTS", "1")
-	for _, binding := range invocationBoundaryBindings(t) {
+	for index, binding := range invocationBoundaryBindings(t) {
 		t.Run(binding.name, func(t *testing.T) {
 			for _, phase := range []string{"local admission", "transport failure", "response body failure", "ordinary body failure", "HTTP error body failure"} {
 				t.Run(phase, func(t *testing.T) {
-					attempts := 0
-					sentinel := errors.New("nested operation refused")
-					cause := error(&invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: sentinel})
-					if phase == "ordinary body failure" {
-						sentinel = io.ErrUnexpectedEOF
-						cause = sentinel
-					}
-					call := binding.create(&http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
-						attempts++
-						if phase == "local admission" || phase == "transport failure" {
-							return nil, cause
+					synctest.Test(t, func(t *testing.T) {
+						binding := invocationBoundaryBindings(t)[index]
+						attempts := 0
+						sentinel := errors.New("nested operation refused")
+						cause := error(&invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: sentinel})
+						if phase == "ordinary body failure" {
+							sentinel = io.ErrUnexpectedEOF
+							cause = sentinel
 						}
-						status := http.StatusOK
-						if phase == "HTTP error body failure" {
-							status = http.StatusBadRequest
+						call := binding.create(&http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
+							attempts++
+							if phase == "local admission" || phase == "transport failure" {
+								return nil, cause
+							}
+							status := http.StatusOK
+							if phase == "HTTP error body failure" {
+								status = http.StatusBadRequest
+							}
+							return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: invocationBoundaryBody{cause: cause}, Request: request}, nil
+						})})
+						err := call(phase == "local admission")
+						expected := invocation.FailureUnknown
+						if phase == "local admission" {
+							expected = invocation.FailureNotExecuted
+							if attempts != 0 {
+								t.Fatalf("invalid input reached provider %d times", attempts)
+							}
+						} else if attempts == 0 {
+							t.Fatal("valid input never reached external execution")
 						}
-						return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: invocationBoundaryBody{cause: cause}, Request: request}, nil
-					})})
-					err := call(phase == "local admission")
-					expected := invocation.FailureUnknown
-					if phase == "local admission" {
-						expected = invocation.FailureNotExecuted
-						if attempts != 0 {
-							t.Fatalf("invalid input reached provider %d times", attempts)
+						if err == nil || invocation.ClassifyFailure(err) != expected {
+							t.Fatalf("attempts=%d classification=%s error=%v; want %s", attempts, invocation.ClassifyFailure(err), err, expected)
 						}
-					} else if attempts == 0 {
-						t.Fatal("valid input never reached external execution")
-					}
-					if err == nil || invocation.ClassifyFailure(err) != expected {
-						t.Fatalf("attempts=%d classification=%s error=%v; want %s", attempts, invocation.ClassifyFailure(err), err, expected)
-					}
-					if (phase == "transport failure" || phase == "response body failure") && !errors.Is(err, sentinel) {
-						t.Fatalf("cause was lost: %v", err)
-					}
+						if (phase == "transport failure" || phase == "response body failure") && !errors.Is(err, sentinel) {
+							t.Fatalf("cause was lost: %v", err)
+						}
+					})
 				})
 			}
 		})
@@ -311,24 +317,27 @@ func TestInvocationBoundaryOwnsExecutionEvidence(t *testing.T) {
 }
 
 func TestSDKRetryCannotBorrowLastAttemptEvidence(t *testing.T) {
-	for _, binding := range invocationBoundaryBindings(t) {
+	for index, binding := range invocationBoundaryBindings(t) {
 		if !binding.retry {
 			continue
 		}
 		t.Run(binding.name, func(t *testing.T) {
-			attempts := 0
-			cause := errors.New("host refused later SDK attempt")
-			call := binding.create(&http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
-				attempts++
-				if attempts == 1 {
-					return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{"Content-Type": {"application/json"}, "Retry-After-Ms": {"1"}, "Retry-After": {"0"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"first provider outcome unknown","type":"server_error"},"message":"first provider outcome unknown"}`)), Request: request}, nil
+			synctest.Test(t, func(t *testing.T) {
+				binding := invocationBoundaryBindings(t)[index]
+				attempts := 0
+				cause := errors.New("host refused later SDK attempt")
+				call := binding.create(&http.Client{Transport: invocationBoundaryTransport(func(request *http.Request) (*http.Response, error) {
+					attempts++
+					if attempts == 1 {
+						return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{"Content-Type": {"application/json"}, "Retry-After-Ms": {"1"}, "Retry-After": {"0"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"first provider outcome unknown","type":"server_error"},"message":"first provider outcome unknown"}`)), Request: request}, nil
+					}
+					return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
+				})})
+				err := call(false)
+				if attempts < 2 || invocation.ClassifyFailure(err) != invocation.FailureUnknown || !errors.Is(err, cause) {
+					t.Fatalf("attempts=%d classification=%s error=%v", attempts, invocation.ClassifyFailure(err), err)
 				}
-				return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
-			})})
-			err := call(false)
-			if attempts < 2 || invocation.ClassifyFailure(err) != invocation.FailureUnknown || !errors.Is(err, cause) {
-				t.Fatalf("attempts=%d classification=%s error=%v", attempts, invocation.ClassifyFailure(err), err)
-			}
+			})
 		})
 	}
 }

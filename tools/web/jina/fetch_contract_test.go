@@ -60,6 +60,7 @@ func TestFetchUsesTheRequestedNativeResponseField(t *testing.T) {
 		{name: "empty markdown", format: web.FormatMarkdown, body: `{"data":{"content":""}}`},
 		{name: "empty html", format: web.FormatHTML, body: `{"data":{"html":""}}`},
 		{name: "empty text", format: web.FormatText, body: `{"data":{"text":""}}`},
+		{name: "missing data", body: `{}`, wantError: true},
 		{name: "missing markdown", format: web.FormatMarkdown, body: `{"data":{"html":"wrong","text":"wrong"}}`, wantError: true},
 		{name: "missing html", format: web.FormatHTML, body: `{"data":{"content":"wrong","text":"wrong"}}`, wantError: true},
 		{name: "missing text", format: web.FormatText, body: `{"data":{"content":"wrong","html":"wrong"}}`, wantError: true},
