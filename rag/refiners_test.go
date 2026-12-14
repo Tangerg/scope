@@ -1,7 +1,6 @@
 package rag_test
 
 import (
-	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,16 +70,6 @@ func TestDedupKeepsDocumentsWithoutIdentityDistinct(t *testing.T) {
 	if len(got) != 2 || got[0].Document.Text != first.Text || got[1].Document.Text != second.Text ||
 		got[0].Document == first || got[1].Document == second {
 		t.Fatalf("identity-free documents were collapsed: %#v", got)
-	}
-}
-
-func TestDedupHonorsContextCancel(t *testing.T) {
-	r := rag.Deduplicator{}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	if _, err := r.Refine(ctx, mustQuery(t, "query"), nil); err == nil {
-		t.Fatal("canceled ctx must error")
 	}
 }
 

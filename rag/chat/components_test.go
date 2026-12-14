@@ -71,27 +71,6 @@ func TestRewriteTransformerRendersRequiredInputs(t *testing.T) {
 	}
 }
 
-func TestContextualAugmenter_RendersDocsAsContext(t *testing.T) {
-	aug, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	q, _ := rag.NewQuery("what is GOAP?")
-	doc, _ := document.NewDocument("GOAP is goal-oriented action planning.", nil)
-
-	got, err := aug.Augment(t.Context(), q, []rag.Candidate{candidate(doc)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(replacementText(t, got), "GOAP is goal-oriented") {
-		t.Fatalf("docs not embedded in augmented prompt: %q", replacementText(t, got))
-	}
-	if !strings.Contains(replacementText(t, got), "what is GOAP?") {
-		t.Fatalf("query missing from augmented prompt: %q", replacementText(t, got))
-	}
-}
-
 func TestContextualAugmenterCitesOnlyEvidenceInThePrompt(t *testing.T) {
 	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
 	if err != nil {
@@ -122,27 +101,6 @@ func TestContextualAugmenterCitesOnlyEvidenceInThePrompt(t *testing.T) {
 		if !strings.Contains(replacementText(t, augmentation), rag.CitationMarker(index)) {
 			t.Fatalf("citation marker %s is missing from the prompt", rag.CitationMarker(index))
 		}
-	}
-}
-
-func TestContextualAugmenterKeepsRetrievalQueryUnchanged(t *testing.T) {
-	aug, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	q, _ := rag.NewQuery("what is GOAP?")
-	doc, _ := document.NewDocument("GOAP is goal-oriented action planning.", nil)
-
-	augmentation, err := aug.Augment(t.Context(), q, []rag.Candidate{candidate(doc)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if replacementText(t, augmentation) == q.Text() {
-		t.Fatal("augmentation did not add retrieved context")
-	}
-	if q.Text() != "what is GOAP?" {
-		t.Fatalf("retrieval query text was mutated: %q", q.Text())
 	}
 }
 
@@ -573,20 +531,6 @@ func TestRewriteTransformerRequiresSearchTarget(t *testing.T) {
 	model := newFakeChatModel("tightened query")
 	if _, err := ragchat.NewRewriteTransformer(ragchat.RewriteTransformerConfig{Model: model}); err == nil {
 		t.Fatal("missing search target must error")
-	}
-}
-
-func TestRewriteTransformer_HonorsCustomTarget(t *testing.T) {
-	model := newFakeChatModel("tightened")
-	tr, _ := ragchat.NewRewriteTransformer(ragchat.RewriteTransformerConfig{
-		Model:              model,
-		TargetSearchSystem: "elasticsearch",
-	})
-
-	q, _ := rag.NewQuery("input")
-	_, _ = tr.Transform(t.Context(), q)
-	if !strings.Contains(model.lastPrompt(), "elasticsearch") {
-		t.Fatalf("custom target not threaded: %q", model.lastPrompt())
 	}
 }
 

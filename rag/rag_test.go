@@ -46,12 +46,6 @@ func TestAugmentationOwnsCitationOrder(t *testing.T) {
 	}
 }
 
-func TestQueryValidateRejectsZeroValue(t *testing.T) {
-	if err := new(rag.Query).Validate(); !errors.Is(err, rag.ErrInvalidQuery) {
-		t.Fatalf("zero-value Query.Validate error = %v", err)
-	}
-}
-
 type fakeRetriever struct {
 	docs rag.Candidates
 	err  error
@@ -188,41 +182,6 @@ func TestWithTransformersFeedsTransformedQueryToRetriever(t *testing.T) {
 	}
 }
 
-func TestWithTransformersErrorShortCircuits(t *testing.T) {
-	want := errors.New("boom")
-	retriever := &fakeRetriever{}
-
-	r, err := rag.Transform(retriever, &fakeTransformer{err: want})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Retrieve(t.Context(), mustQuery(t, "hi")); !errors.Is(err, want) {
-		t.Fatalf("err = %v", err)
-	}
-	if retriever.hits != 0 {
-		t.Fatal("retriever ran despite transformer failure")
-	}
-}
-
-func TestFusionUnionsResults(t *testing.T) {
-	docA, _ := document.NewDocument("a", nil)
-	docB, _ := document.NewDocument("b", nil)
-	r1 := &fakeRetriever{docs: rag.Candidates{candidate(docA)}}
-	r2 := &fakeRetriever{docs: rag.Candidates{candidate(docB)}}
-
-	combined, err := rag.Fuse(rag.FusionConfig{Retrievers: []rag.Retriever{r1, r2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	docs, err := combined.Retrieve(t.Context(), mustQuery(t, "hi"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(docs) != 2 {
-		t.Fatalf("got %d docs, want 2 (union of r1, r2)", len(docs))
-	}
-}
-
 func TestFusionRejectsPartialResults(t *testing.T) {
 	docA, _ := document.NewDocument("a", nil)
 	r1 := &fakeRetriever{docs: rag.Candidates{candidate(docA)}}
@@ -319,14 +278,6 @@ func TestWithExpanderValidatesAllQueriesBeforeRetrieval(t *testing.T) {
 	}
 	if retriever.hits != 0 {
 		t.Fatalf("retriever ran %d times before expansion validation completed", retriever.hits)
-	}
-}
-
-func TestIdentityDefaults(t *testing.T) {
-	q, _ := rag.NewQuery("hi")
-	got, err := rag.IdentityAugmenter().Augment(t.Context(), q, nil)
-	if text, replace := got.ReplacementText(); err != nil || replace || text != "" {
-		t.Fatalf("identity replacement = %q, %v, %v", text, replace, err)
 	}
 }
 

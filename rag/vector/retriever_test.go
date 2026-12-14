@@ -73,6 +73,9 @@ func TestRetrieverAppliesTopKAndMinScore(t *testing.T) {
 	if store.got.Options.MinScore != 0.42 {
 		t.Fatalf("MinScore = %f, want 0.42", store.got.Options.MinScore)
 	}
+	if store.got.Options.Filter != nil {
+		t.Fatalf("filter = %v, want none without a filter func", store.got.Options.Filter)
+	}
 }
 
 func TestRetrieverForwardsHybridMode(t *testing.T) {
@@ -89,22 +92,6 @@ func TestRetrieverForwardsHybridMode(t *testing.T) {
 	}
 	if store.got.Options.Mode != vectorstore.SearchModeHybrid {
 		t.Fatalf("search mode = %q, want hybrid", store.got.Options.Mode)
-	}
-}
-
-func TestRetrieverWithoutFilterFuncSearchesUnfiltered(t *testing.T) {
-	store := &fakeVectorSearcher{}
-	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{Encoder: demoEncoder(), VectorStore: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	q, _ := rag.NewQuery("hi")
-	if _, err := r.Retrieve(t.Context(), q); err != nil {
-		t.Fatal(err)
-	}
-	if store.got.Options.Filter != nil {
-		t.Fatalf("filter = %v, want none", store.got.Options.Filter)
 	}
 }
 

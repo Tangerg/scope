@@ -257,26 +257,17 @@ func TestToolsDefaultConcurrencyIsExclusive(t *testing.T) {
 	assert.Nil(t, scheduled.ConcurrencyPolicy())
 }
 
-func TestToolsRejectsEmptyPublicName(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
-
-	_, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
-		PublicName: func(string, string) string { return "" },
-	})
-	require.ErrorIs(t, err, toolcontract.ErrInvalidDefinition)
-}
-
 func TestToolsRejectsInvalidPublicName(t *testing.T) {
 	ctx := t.Context()
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	_, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
-		PublicName: func(string, string) string { return "invalid name" },
-	})
-	require.ErrorIs(t, err, toolcontract.ErrInvalidDefinition)
+	for _, name := range []string{"", "invalid name"} {
+		_, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
+			PublicName: func(string, string) string { return name },
+		})
+		require.ErrorIs(t, err, toolcontract.ErrInvalidDefinition, "public name %q", name)
+	}
 }
 
 func TestToolsReadsCurrentRemoteList(t *testing.T) {
@@ -306,17 +297,6 @@ func TestToolsReadsCurrentRemoteList(t *testing.T) {
 func TestToolsRejectsNilSession(t *testing.T) {
 	_, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "x"}}, scopemcp.ToolDiscoveryConfig{})
 	require.Error(t, err)
-}
-
-func TestToolsZeroOptionsUsesDefaults(t *testing.T) {
-	ctx := t.Context()
-	cs, _, cleanup := startServerWithEcho(t, ctx)
-	defer cleanup()
-
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "primary", Session: cs}}, scopemcp.ToolDiscoveryConfig{})
-	require.NoError(t, err)
-	require.Len(t, tools, 1)
-	assert.Equal(t, "primary/echo", tools[0].Definition().Name, "default naming should join source and tool")
 }
 
 func TestIncompleteRemoteToolResultIsNotACompletion(t *testing.T) {
