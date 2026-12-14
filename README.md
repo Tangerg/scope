@@ -104,10 +104,10 @@ go run ./examples/agent/reconciliation
 
 | Command | Proves |
 | --- | --- |
-| `scripts/check.sh` | The full gate: build, vet, workspace and isolated tests, race, candidate consumers, integration compilation, benchmarks, lint, coverage budgets, and reachable vulnerabilities. `MODULE=core` or a check list narrows it. |
-| `scripts/check-candidate.sh examples rag` | Ordinary consumers resolve the current, unpublished sources through a temporary module proxy; the checkout is not modified. |
+| `scripts/check.sh` | The full gate: build, vet (including integration tests), workspace and race tests, tidy manifests, isolated module tests, lint, and reachable vulnerabilities. `MODULE=core` or a check list narrows it. |
+| `scripts/check-candidate.sh examples rag` | The isolation check alone: modules resolve the current, unpublished sources of their peers through a temporary module proxy, without `go.work`; the checkout is not modified. |
 | `scripts/check-postgres.sh` | With Docker, session admission and compaction, append-log conformance, writer fencing, and crash recovery against real PostgreSQL ([run store](agent/run/postgres/doc.go)). |
-| `scripts/release.sh vX.Y.Z` | From a clean, verified `main`, tags every module with one version, layer by layer, and rerun after an interruption finishes the same release. |
+| `scripts/release.sh vX.Y.Z` | From a clean `main` whose CI passed, pins and tags every module with one version, layer by layer, and pushes the branch and all tags atomically. Rerunning a pushed version republishes its GitHub release. |
 
 ## Evolution
 

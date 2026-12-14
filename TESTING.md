@@ -16,4 +16,4 @@ Name a concrete defect that would make the test fail. Identify the public path a
 
 For example, a provider that sends an invalid request can incur a charge. Exercise its public call, count transport attempts, and check the failure classification. A generator that changes an existing catalog after rejecting its input can publish bad data. Run generation against a directory containing a known catalog and compare the file contents after the error. These checks survive changes to control flow and helper names.
 
-When replacing a regression guard, temporarily break the protected behavior and verify that the retained test fails for the expected reason. Restore the implementation and run the affected checks. The workspace check runner owns the module and release gates. [Check runner](scripts/check.sh)
+When replacing a regression guard, temporarily break the protected behavior and verify that the retained test fails for the expected reason. Restore the implementation and run the affected checks. The workspace check runner owns the module gates. [Check runner](scripts/check.sh)

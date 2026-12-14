@@ -1,16 +1,13 @@
-// Command workspace reads the checked-in module graph for CI, candidate
-// archives, and releases. Run it with the repoarch module's Go dependencies.
+// Command workspace reads the checked-in module graph for candidate archives
+// and releases. Run it with the repoarch module's Go dependencies.
 package main
 
 import (
-	"bytes"
 	"cmp"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +40,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: workspace {affected ROOT BASE HEAD | release-plan ROOT | release-pins ROOT BASE | stage TREE PROXY VERSION}")
+		return errors.New("usage: workspace {release-plan ROOT | stage TREE PROXY VERSION}")
 	}
 	root, err := os.OpenRoot(args[1])
 	if err != nil {
@@ -55,12 +52,8 @@ func run(args []string) error {
 		return err
 	}
 	switch {
-	case args[0] == "affected" && len(args) == 4:
-		return graph.affected(root.Name(), args[2], args[3])
 	case args[0] == "release-plan" && len(args) == 2:
-		return graph.releasePlan(root.Name())
-	case args[0] == "release-pins" && len(args) == 3:
-		return graph.releasePins(root, args[2])
+		return graph.releasePlan()
 	case args[0] == "stage" && len(args) == 4:
 		return graph.stage(root, args[2], args[3])
 	default:
@@ -122,61 +115,7 @@ func loadWorkspace(root *os.Root) (workspace, error) {
 	return graph, nil
 }
 
-func (w workspace) affected(root, base, head string) error {
-	// NUL separators preserve unquoted path bytes, and treating a rename as
-	// deletion plus addition includes consumers on both sides of the move.
-	command := exec.Command("git", "-C", root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACDMTUXB", base+"..."+head, "--")
-	command.Stderr = os.Stderr
-	changed, err := command.Output()
-	if err != nil {
-		return fmt.Errorf("list changed files: %w", err)
-	}
-	selected := make(map[*member]bool)
-	var queue []*member
-	selectAll := false
-	for filename := range strings.SplitSeq(string(changed), "\x00") {
-		switch {
-		case filename == "go.work", filename == "go.work.sum", filename == ".golangci.yml",
-			strings.HasPrefix(filename, ".github/"), strings.HasPrefix(filename, "scripts/"),
-			strings.HasPrefix(filename, "dev/repoarch/cmd/"):
-			selectAll = true
-		default:
-			for dir := filename; dir != "."; dir = path.Dir(dir) {
-				if owner := w.byPath[modulePrefix+dir]; owner != nil {
-					if !selected[owner] {
-						selected[owner] = true
-						queue = append(queue, owner)
-					}
-					break
-				}
-			}
-		}
-	}
-	consumers := make(map[*member][]*member)
-	for _, m := range w.members {
-		for _, peer := range m.peers {
-			consumers[peer] = append(consumers[peer], m)
-		}
-	}
-	for i := 0; i < len(queue); i++ {
-		for _, consumer := range consumers[queue[i]] {
-			if !selected[consumer] {
-				selected[consumer] = true
-				queue = append(queue, consumer)
-			}
-		}
-	}
-	for _, m := range w.members {
-		if selectAll || selected[m] {
-			if _, err := fmt.Println(m.dir); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (w workspace) releasePlan(root string) error {
+func (w workspace) releasePlan() error {
 	layers := make(map[*member]int, len(w.members))
 	visiting := make(map[*member]bool)
 	var layerOf func(*member) (int, error)
@@ -214,81 +153,11 @@ func (w workspace) releasePlan(root string) error {
 		for _, peer := range m.peers {
 			peers = append(peers, peer.manifest.Module.Mod.Path)
 		}
-		if _, err := fmt.Printf("%d\t%s\t%s\t%s\n", layers[m], m.manifest.Module.Mod.Path, filepath.Join(root, m.dir), strings.Join(peers, " ")); err != nil {
+		if _, err := fmt.Printf("%d\t%s\t%s\t%s\n", layers[m], m.manifest.Module.Mod.Path, filepath.ToSlash(m.dir), strings.Join(peers, " ")); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// A successful candidate run already exercised every peer at the same source
-// revision. Only the internal version and its two hashes can be substituted.
-// Any other input change needs the normal checks, including changes to go.work.
-func (w workspace) releasePins(root *os.Root, base string) error {
-	changed, diffErr := exec.Command("git", "-C", root.Name(), "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--").Output()
-	if diffErr != nil {
-		return fmt.Errorf("inspect release changes: %w", diffErr)
-	}
-	var version string
-	for _, m := range w.members {
-		for _, req := range m.manifest.Require {
-			if w.byPath[req.Mod.Path] == nil {
-				continue
-			}
-			if version == "" {
-				version = req.Mod.Version
-			}
-			if req.Mod.Version != version {
-				return nil
-			}
-		}
-	}
-	if version == "" || len(changed) == 0 {
-		return nil
-	}
-	for filename := range strings.SplitSeq(string(changed[:len(changed)-1]), "\x00") {
-		if w.byPath[modulePrefix+path.Dir(filename)] == nil || (path.Base(filename) != "go.mod" && path.Base(filename) != "go.sum") {
-			return nil
-		}
-		previous, err := exec.Command("git", "-C", root.Name(), "show", base+":"+filename).Output()
-		if err != nil {
-			return fmt.Errorf("read original %s: %w", filename, err)
-		}
-		current, err := root.ReadFile(filename)
-		if err != nil {
-			return err
-		}
-		if path.Base(filename) == "go.sum" {
-			if w.externalSums(previous) != w.externalSums(current) {
-				return nil
-			}
-			continue
-		}
-		manifest, err := modfile.Parse(filename, previous, nil)
-		if err != nil {
-			return err
-		}
-		expected, err := w.pin(manifest, version)
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(expected, current) {
-			return nil
-		}
-	}
-	_, err := fmt.Println(version)
-	return err
-}
-
-func (w workspace) externalSums(data []byte) string {
-	var external strings.Builder
-	for line := range strings.Lines(string(data)) {
-		name, _, _ := strings.Cut(line, " ")
-		if w.byPath[name] == nil {
-			external.WriteString(line)
-		}
-	}
-	return external.String()
 }
 
 func (w workspace) pin(manifest *modfile.File, version string) ([]byte, error) {

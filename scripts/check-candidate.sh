@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Test the current, unpublished workspace through ordinary module downloads.
-# No tags, replacements, GitHub writes or edits to the checkout are needed.
+# The isolation check: test modules outside the workspace, each resolving its
+# peers as ordinary module downloads of the current, unpublished sources. This
+# is the graph a release publishes. No tags, replacements, GitHub writes or
+# edits to the checkout are needed.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 tmp_root=${TMPDIR:-/tmp}
 tmp=$(mktemp -d "${tmp_root%/}/scope-candidate.XXXXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
+trap 'chmod -R u+w "$tmp"; rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/tree" "$tmp/proxy"
 # A separate index captures current file contents without staging the user's work.
 GIT_INDEX_FILE="$tmp/index" git -C "$root" read-tree --empty
@@ -31,7 +33,12 @@ git -C "$tmp/tree" init -q
 git -C "$tmp/tree" add -f -- .
 # Generated module versions do not describe a published repository commit.
 export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
-export GOPROXY="file://$tmp/proxy,$(go env GOPROXY)"
+# Candidate versions are unique per source tree, so they get a private module
+# cache; third parties still come from the developer's download cache. Running
+# the selected toolchain directly keeps it from being downloaded again there.
+export GOPROXY="file://$tmp/proxy,file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
+export PATH="$(go env GOROOT)/bin:$PATH" GOTOOLCHAIN=local
+export GOMODCACHE="$tmp/modcache" GOFLAGS="$GOFLAGS -modcacherw"
 export GONOSUMDB="github.com/Tangerg/scope,$(go env GONOSUMDB)" GONOPROXY=none GOWORK=off
 # Peers are consumed from the staged proxy. Only the test roots need tidy
 # manifests, except repoarch, whose tests read consumers across the workspace.

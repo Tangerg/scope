@@ -48,16 +48,8 @@ if [[ ! "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
   exit 1
 fi
 export SCOPE_RUN_POSTGRES_DSN="postgres://scope_test:scope_test@$address/scope_run_store_test?sslmode=disable"
-docker exec "$container" postgres --version
 export SCOPE_SESSION_POSTGRES_DSN="$SCOPE_RUN_POSTGRES_DSN"
-modules=(agent/run/postgres sessionstores/postgres)
-for module in "${modules[@]}"; do
-  (
-    cd "$root/$module"
-    go vet -tags=integration ./...
-    golangci-lint run --build-tags=integration --allow-parallel-runners --config="$root/.golangci.yml" ./...
-    govulncheck -tags=integration -test ./...
-    go test -tags=integration -race -count=1 -timeout=3m -v ./...
-  )
+docker exec "$container" postgres --version
+for module in agent/run/postgres sessionstores/postgres; do
+  (cd "$root/$module" && go test -tags=integration -race -count=1 -timeout=3m -v ./...)
 done
-GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=integration -race" "$root/scripts/check-candidate.sh" "${modules[@]}"

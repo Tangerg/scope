@@ -94,4 +94,4 @@ MODULE=agent scripts/check.sh build vet test race tidy isolate lint
 MODULE=dev/repoarch scripts/check.sh build vet test race tidy isolate lint
 ```
 
-Add the touched modules' coverage gates from `scripts`. Run `scripts/check.sh` with no arguments for the full workspace gate. `isolate` runs each module without `go.work` against its declared dependencies; workspace tests exercise local sources.
+Run `scripts/check.sh` with no arguments for every check on every module. Workspace tests exercise local sources; `isolate` tests each module without `go.work`, resolving its peers as ordinary downloads of the current, unpublished sources, which is the graph a release publishes.

@@ -1,6 +1,8 @@
 package repoarch
 
 import (
+	"bufio"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -94,5 +96,59 @@ func TestExternalMCPExpertHasNoScopeDependency(t *testing.T) {
 	}
 	if !seenSDK {
 		t.Fatal("external MCP expert does not consume the native SDK")
+	}
+}
+
+type moduleChecksum struct {
+	hash   string
+	source string
+}
+
+func TestInternalModuleChecksumsAreConsistent(t *testing.T) {
+	t.Parallel()
+	root := repositoryRoot(t)
+	checksums := make(map[string]moduleChecksum)
+	for _, module := range discoverModules(t, root) {
+		path := filepath.Join(root, filepath.FromSlash(module.dir), "go.sum")
+		file, err := os.Open(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			t.Fatal(err)
+		}
+		scanModuleChecksums(t, file, path, checksums)
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func scanModuleChecksums(
+	t *testing.T,
+	file *os.File,
+	path string,
+	checksums map[string]moduleChecksum,
+) {
+	t.Helper()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) != 3 || !isRepositoryImport(fields[0]) {
+			continue
+		}
+		identity := fields[0] + " " + fields[1]
+		previous, present := checksums[identity]
+		if present && previous.hash != fields[2] {
+			t.Errorf(
+				"%s has checksum %s in %s and %s in %s",
+				identity, previous.hash, previous.source, fields[2], path,
+			)
+			continue
+		}
+		checksums[identity] = moduleChecksum{hash: fields[2], source: path}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Errorf("scan %s: %v", path, err)
 	}
 }

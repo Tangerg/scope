@@ -11,9 +11,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  modules:
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.modules.outputs.modules }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - name: List workspace modules
+        id: modules
+        run: |
+          modules=$(scripts/workspace-modules.sh)
+          echo "modules=$(jq -Rsc 'split("\n") | map(select(length > 0))' <<< "$modules")" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: modules
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.modules) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: |
+            go.work.sum
+            **/go.sum
+      - name: Install check tools
+        run: scripts/install-check-tools.sh
+      - name: Install ripgrep
+        if: matrix.module == 'tools'
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Checks
+        env:
+          MODULE: ${{ matrix.module }}
+        run: scripts/check.sh
+      - name: Embedding response indices on 32-bit Go
+        if: matrix.module == 'models/jina' || matrix.module == 'models/voyage'
+        working-directory: ${{ matrix.module }}
+        env:
+          GOARCH: "386"
+          CGO_ENABLED: "0"
+        run: go test -count=1 ./...
+
   darwin-tools:
-    needs: discover
-    if: needs.discover.outputs.release != 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,15 +79,12 @@ jobs:
       - name: Process, filesystem, and shell contracts
         env:
           MODULE: tools
-          CHECK_SCOPE: module
         run: scripts/check.sh
       - name: Darwin completed process-group cancellation
         working-directory: tools
         run: go test -race -v -count=10 -run '^TestProcessGroupCancellationKeepsItsCompletedResult$' ./process
 
   postgres:
-    needs: discover
-    if: needs.discover.outputs.release != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,132 +95,5 @@ jobs:
           cache-dependency-path: |
             go.work.sum
             **/go.sum
-      - name: Install check tools
-        run: scripts/install-check-tools.sh
       - name: PostgreSQL session admission and run recovery
         run: scripts/check-postgres.sh
-
-  discover:
-    permissions:
-      actions: read
-      contents: read
-    runs-on: ubuntu-latest
-    outputs:
-      release: ${{ steps.pins.outputs.release }}
-      modules: ${{ steps.modules.outputs.modules }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache: false
-
-      - name: Identify a verified release
-        id: pins
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.before }}
-        run: |
-          tags=$(git tag --list --points-at HEAD '*/v*' | sed 's|.*/||')
-          if [[ -n "$tags" ]] && version=$(scripts/verified-release.sh "$GITHUB_REPOSITORY" "$BASE_SHA") &&
-             grep -Fxq "$version" <<< "$tags"; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check published dependencies outside the workspace
-        if: steps.pins.outputs.release == 'true'
-        env:
-          CHECK_SCOPE: release
-        run: scripts/check.sh
-
-      - name: Repository topology
-        if: steps.pins.outputs.release != 'true'
-        working-directory: dev/repoarch
-        env:
-          GOWORK: "off"
-        run: go test -count=1 ./...
-
-      - name: Discover modules to check
-        id: modules
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [[ "${{ steps.pins.outputs.release }}" == true ]]; then
-            echo 'modules=[]' >> "$GITHUB_OUTPUT"
-            exit 0
-          elif [[ "$EVENT_NAME" == "pull_request" ]]; then
-            selected=$(scripts/affected-modules.sh "$BASE_SHA" "$HEAD_SHA")
-          else
-            selected=$(scripts/workspace-modules.sh)
-          fi
-          modules=$(printf '%s\n' "$selected" | jq -Rsc 'split("\n") | map(select(length > 0))')
-          echo "modules=$modules" >> "$GITHUB_OUTPUT"
-
-  check:
-    needs: discover
-    name: ${{ matrix.module }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        module: ${{ fromJSON(needs.discover.outputs.modules) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache: true
-          cache-dependency-path: |
-            go.work.sum
-            **/go.sum
-
-      - name: Install check tools
-        run: scripts/install-check-tools.sh
-
-      - name: Install ripgrep
-        if: matrix.module == 'tools'
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Checks
-        env:
-          MODULE: ${{ matrix.module }}
-          CHECK_SCOPE: module
-        run: scripts/check.sh
-
-      - name: Embedding response indices on 32-bit Go
-        if: matrix.module == 'models/jina' || matrix.module == 'models/voyage'
-        working-directory: ${{ matrix.module }}
-        env:
-          GOARCH: "386"
-          CGO_ENABLED: "0"
-        run: go test -count=1 ./...
-
-  # Workspace checks prepare the unpublished candidate graph once and test
-  # every module the matrix checks as its consumer.
-  workspace:
-    needs: discover
-    if: needs.discover.outputs.modules != '[]'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache: true
-          cache-dependency-path: |
-            go.work.sum
-            **/go.sum
-
-      - name: Checks
-        env:
-          SELECTED: ${{ needs.discover.outputs.modules }}
-          CHECK_SCOPE: workspace
-        run: MODULE="$(jq -r '.[]' <<< "$SELECTED")" scripts/check.sh

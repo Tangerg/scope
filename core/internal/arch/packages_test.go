@@ -10,10 +10,6 @@ import (
 	"testing"
 )
 
-// publicPackages discovers Core's importable packages from its production
-// files. The exhaustive coverage inventory in scripts/check-coverage.sh is the
-// one hand-maintained list of Core packages, so a new package is still an
-// explicit decision without a second list to keep in step.
 func publicPackages(t *testing.T) []string {
 	t.Helper()
 	root := coreRoot(t)

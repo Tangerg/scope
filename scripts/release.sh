@@ -1,432 +1,174 @@
 #!/usr/bin/env bash
+# Release every workspace module at one shared version. The source is the
+# pushed main commit whose CI passed, so the candidate isolation check has
+# already tested this exact source as independent modules. The release pins
+# internal requirements layer by layer, tags each layer's commit, pushes the
+# branch and every tag in one atomic push, and publishes the GitHub release.
+# Rerunning a pushed version republishes only the GitHub release.
 set -euo pipefail
-
-release_root=$(cd "$(dirname "$0")/.." && pwd)
-release_remote=origin
-release_branch=main
 
 fail() {
   printf 'release: %s\n' "$*" >&2
   exit 1
 }
 
-usage() {
+if [[ $# -ne 1 || ! "$1" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   printf 'usage: scripts/release.sh vMAJOR.MINOR.PATCH\n' >&2
   exit 2
-}
-
-cleanup() {
-  if [[ -n "${release_temporary_dir:-}" &&
-    "$release_temporary_dir" == /tmp/scope-release.* &&
-    -d "$release_temporary_dir" ]]; then
-    local cache
-    for cache in "$release_temporary_dir/staged-modcache" "$release_temporary_dir/published-modcache"; do
-      [[ ! -d "$cache" ]] || env GOWORK=off GOMODCACHE="$cache" go clean -modcache
-    done
-    rm -rf -- "$release_temporary_dir"
-  fi
-}
-
-trap cleanup EXIT
-
-[[ $# -eq 1 ]] || usage
-release_version=$1
-[[ "$release_version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || usage
-
-for release_command in go git gh jq awk; do
-  command -v "$release_command" >/dev/null || fail "$release_command is required"
-done
-
-cd "$release_root"
-[[ $(git branch --show-current) == "$release_branch" ]] || fail "run from branch $release_branch"
-release_status=$(git status --porcelain)
-[[ -z "$release_status" ]] || fail "working tree must be clean"
-
-github_repository() {
-  local url=$1
-  local repository
-  case "$url" in
-    https://github.com/*) repository=${url#https://github.com/} ;;
-    git@github.com:*) repository=${url#git@github.com:} ;;
-    ssh://git@github.com/*) repository=${url#ssh://git@github.com/} ;;
-    *) fail "$release_remote must use a GitHub repository URL" ;;
-  esac
-  repository=${repository%/}
-  repository=${repository%.git}
-  [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
-    fail "$release_remote has an invalid GitHub repository path"
-  printf '%s\n' "$repository" | tr '[:upper:]' '[:lower:]'
-}
-
-release_remote_url=$(git remote get-url --all "$release_remote")
-[[ "$release_remote_url" != *$'\n'* ]] || fail "$release_remote must have exactly one fetch URL"
-release_repository=$(github_repository "$release_remote_url")
-release_push_url=$(git remote get-url --push --all "$release_remote")
-[[ "$release_push_url" != *$'\n'* ]] || fail "$release_remote must have exactly one push URL"
-release_push_repository=$(github_repository "$release_push_url")
-[[ "$release_repository" == "$release_push_repository" ]] ||
-  fail "$release_remote fetch and push repositories differ"
-release_repository=$(gh repo view "https://github.com/$release_repository" --json nameWithOwner | jq -er '.nameWithOwner')
-[[ "$release_repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
-  fail "$release_remote did not resolve to a GitHub repository"
-
-git fetch --prune --tags "$release_remote"
-release_source=$(git rev-parse HEAD)
-release_remote_head=$(git rev-parse "$release_remote/$release_branch")
-git merge-base --is-ancestor "$release_remote_head" HEAD ||
-  fail "$release_remote/$release_branch is ahead of or diverged from local $release_branch"
-
-release_temporary_dir=$(mktemp -d /tmp/scope-release.XXXXXX)
-release_plan=$release_temporary_dir/plan.tsv
-release_remote_tags=$release_temporary_dir/remote-tags.tsv
-release_staged_modcache=$release_temporary_dir/staged-modcache
-release_existing_proxy=$(go env GOPROXY)
-# Use the local download cache as a read-only proxy for third parties.
-# Scope itself always comes from the tagged checkout or the public proxy.
-release_cache=$(go env GOMODCACHE)
-if [[ "$release_existing_proxy" != off && -d "$release_cache/cache/download" ]]; then
-  release_existing_proxy="file://$release_cache/cache/download,$release_existing_proxy"
 fi
-release_published_modcache=$release_temporary_dir/published-modcache
+version=$1
+anchor=core/$version
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
 
-git ls-remote --tags "$release_remote" >"$release_remote_tags"
+for command in go git gh; do
+  command -v "$command" >/dev/null || fail "$command is required"
+done
+[[ $(git branch --show-current) == main ]] || fail "run from branch main"
+status=$(git status --porcelain)
+[[ -z "$status" ]] || fail "working tree must be clean"
 
-env GOENV=off GOFLAGS= GOWORK=off \
-  go -C "$release_root/dev/repoarch" run ./cmd/workspace release-plan "$release_root" >"$release_plan"
+git fetch --tags origin
+# Each line: layer, module path, module directory, internal requirements.
+plan=$(env GOENV=off GOFLAGS= GOWORK=off go -C dev/repoarch run ./cmd/workspace release-plan "$root")
+remote_tags=$(git ls-remote --tags --refs origin)
 
-version_greater_than() {
-  local candidate=${1#v}
-  local reference=${2#v}
-  local candidate_major candidate_minor candidate_patch
-  local reference_major reference_minor reference_patch
-  IFS=. read -r candidate_major candidate_minor candidate_patch <<<"$candidate"
-  IFS=. read -r reference_major reference_minor reference_patch <<<"$reference"
-  if ((candidate_major != reference_major)); then
-    ((candidate_major > reference_major))
-    return
+publish() {
+  local notes="Every module is tagged \`<module directory>/$version\`."$'\n\n' module
+  while IFS=$'\t' read -r _ module _ _; do
+    notes+="- \`$module\`"$'\n'
+  done <<< "$plan"
+  if gh release view "$anchor" >/dev/null 2>&1; then
+    gh release edit "$anchor" --verify-tag --title "Scope $version" --notes "$notes" \
+      --latest --draft=false --prerelease=false
+  else
+    gh release create "$anchor" --verify-tag --title "Scope $version" --notes "$notes" --latest
   fi
-  if ((candidate_minor != reference_minor)); then
-    ((candidate_minor > reference_minor))
-    return
+}
+
+modules=0
+published=0
+unpublished=()
+while IFS=$'\t' read -r _ _ dir _; do
+  modules=$((modules + 1))
+  if [[ $'\n'"$remote_tags"$'\n' == *$'\trefs/tags/'"$dir/$version"$'\n'* ]]; then
+    published=$((published + 1))
+  elif git rev-parse -q --verify "refs/tags/$dir/$version" >/dev/null; then
+    unpublished+=("$dir/$version")
   fi
-  ((candidate_patch > reference_patch))
-}
+done <<< "$plan"
 
-tag_for() {
-  local module_dir=$1
-  printf '%s/%s\n' "${module_dir#"$release_root"/}" "$release_version"
-}
+if (( published == modules )); then
+  publish
+  printf 'release: republished %s for %d modules\n' "$version" "$modules"
+  exit 0
+fi
+(( published == 0 )) || fail "only $published of $modules module tags for $version are published"
+(( ${#unpublished[@]} == 0 )) ||
+  fail "an unfinished release left local tags (${unpublished[*]}); delete them, reset main to origin/main, and rerun"
 
-module_boundary_is_regular() {
-  local reference=$1
-  local directory=$2
-  local regular_file_mode=100644
-  local executable_file_mode=100755
-  local mode
-  mode=$(git ls-tree --format='%(objectmode)' "$reference" -- "$directory/go.mod") ||
-    fail "cannot read module boundary $directory at $reference"
-  [[ "$mode" == "$regular_file_mode" || "$mode" == "$executable_file_mode" ]]
-}
+source=$(git rev-parse HEAD)
+[[ "$source" == "$(git rev-parse origin/main)" ]] || fail "main must equal origin/main"
+passed=$(gh run list --workflow ci.yml --branch main --event push --commit "$source" \
+  --status success --limit 1 --json databaseId --jq length)
+[[ "$passed" == 1 ]] || fail "CI has not passed on $source"
 
-remote_tag_object() {
-  local tag=$1
-  awk -v reference="refs/tags/$tag" '$2 == reference { print $1; exit }' "$release_remote_tags"
+newer() {
+  local candidate reference i
+  IFS=. read -r -a candidate <<< "${1#v}"
+  IFS=. read -r -a reference <<< "${2#v}"
+  for i in 0 1 2; do
+    if (( candidate[i] != reference[i] )); then
+      (( candidate[i] > reference[i] ))
+      return
+    fi
+  done
+  return 1
 }
+latest=$(git for-each-ref --sort=-version:refname --count=1 --format='%(refname:strip=3)' 'refs/tags/core/v*')
+[[ -z "$latest" ]] || newer "$version" "$latest" || fail "$version must be greater than $latest"
 
-remote_tag_commit() {
-  local tag=$1
-  local peeled
-  peeled=$(awk -v reference="refs/tags/$tag^{}" '$2 == reference { print $1; exit }' "$release_remote_tags")
-  if [[ -n "$peeled" ]]; then
-    printf '%s\n' "$peeled"
-    return
-  fi
-  remote_tag_object "$tag"
-}
+temporary=$(mktemp -d "${TMPDIR:-/tmp}/scope-release.XXXXXX")
+trap 'chmod -R u+w "$temporary"; rm -rf -- "$temporary"' EXIT
+proxy="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
+goroot=$(go env GOROOT)
 
+# Scope modules resolve from the local tags; a private module cache keeps an
+# unpublished version out of the developer's cache, where an aborted release
+# could otherwise leave content the published tag does not have. Running the
+# selected toolchain directly keeps it from being downloaded into that cache.
 release_env() {
-  # Empty GOFLAGS alone reactivates defaults saved with go env -w. Release
-  # gates own their complete build/test scope, including the Go environment file.
-  env -u MODULE -u FAST -u CHECK_SCOPE \
-    GOENV=off \
-    GOFLAGS= \
-    GOWORK="$release_root/go.work" \
-    GOMODCACHE="$release_staged_modcache" \
-    GONOPROXY=github.com/Tangerg/scope \
-    GONOSUMDB=github.com/Tangerg/scope \
-    GOPROXY="$release_existing_proxy" \
+  env PATH="$goroot/bin:$PATH" GOTOOLCHAIN=local \
+    GOENV=off GOFLAGS=-modcacherw GOMODCACHE="$temporary/modcache" GOPROXY="$proxy" \
+    GONOPROXY=github.com/Tangerg/scope GONOSUMDB=github.com/Tangerg/scope \
     GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0="url.file://$release_root/.insteadOf" \
+    GIT_CONFIG_KEY_0="url.file://$root/.insteadOf" \
     GIT_CONFIG_VALUE_0=https://github.com/Tangerg/scope \
     "$@"
 }
 
-release_go() {
-  release_env env GOWORK=off go "$@"
+pin() {
+  local dir=$1 peer
+  local edits=()
+  for peer in $2; do
+    edits+=("-require=$peer@$version")
+  done
+  if (( ${#edits[@]} )); then
+    release_env GOWORK=off go -C "$dir" mod edit "${edits[@]}"
+  fi
+  release_env GOWORK=off go -C "$dir" mod tidy
 }
 
-# Git writes stay ordered. Independent modules share neither manifests nor
-# result files. Drain every worker on failure before the cache can be removed.
-run_modules() {
-  local task=$1 limit=$2 selected=${3:-}
-  local layer module dir requires pid failed=0
-  local pids=()
-  while IFS=$'\t' read -r layer module dir requires; do
-    [[ -z "$selected" || "$selected" == "$layer" ]] || continue
-    "$task" "$module" "$dir" "$requires" </dev/null &
+layers=$(awk -F '\t' 'END { print $1 }' <<< "$plan")
+for ((layer = 0; layer <= layers; layer++)); do
+  printf 'release: pinning layer %d to %s\n' "$layer" "$version"
+  pids=()
+  failed=0
+  while IFS=$'\t' read -r planned _ dir requires; do
+    [[ "$planned" == "$layer" ]] || continue
+    pin "$dir" "$requires" </dev/null &
     pids+=("$!")
-    if (( ${#pids[@]} >= limit )); then
+    if (( ${#pids[@]} == 8 )); then
       wait "${pids[0]}" || failed=1
       pids=("${pids[@]:1}")
-      (( failed == 0 )) || break
     fi
-  done <"$release_plan"
-  if (( ${#pids[@]} > 0 )); then
-    for pid in "${pids[@]}"; do
-      wait "$pid" || failed=1
-    done
-  fi
-  (( failed == 0 ))
-}
+  done <<< "$plan"
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  (( failed == 0 )) || fail "pinning layer $layer failed"
 
-pin_module() {
-  local dir=$2 dependency tag
-  local edits=()
-  while IFS= read -r dependency; do
-    [[ -n "$dependency" ]] && edits+=("-require=$dependency@$release_version")
-  done <<< "${3// /$'\n'}"
-  if (( ${#edits[@]} )); then
-    release_go -C "$dir" mod edit "${edits[@]}"
-  fi
-  release_go -C "$dir" mod tidy
-  release_go -C "$dir" mod tidy -diff
-
-  tag=$(tag_for "$dir")
-  if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-    git diff --quiet "$tag" -- "$dir/go.mod" "$dir/go.sum" ||
-      fail "$tag is immutable but its module metadata changed"
-  fi
-}
-
-download_tag() {
-  local module=$1 tag file
-  tag=$(tag_for "$2")
-  file="$release_temporary_dir/archives/$tag"
-  mkdir -p "${file%/*}"
-  if ! release_go mod download -json "$module@$release_version" >"$file"; then
-    cat "$file" >&2
-    fail "$tag tagged archive download failed"
-  fi
-  jq -e '.Error == null and .Sum != null and .GoModSum != null' "$file" >/dev/null ||
-    fail "$tag did not produce a complete Go module archive"
-}
-
-verify_archive() {
-  local module=$1 tag file
-  tag=$(tag_for "$2")
-  file="$release_temporary_dir/archives/$tag"
-  # A resumed publication has no staging downloads in this process.
-  [[ -f "$file" ]] || download_tag "$module" "$2"
-  if ! env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 \
-    GOENV=off GOFLAGS= GOWORK=off GOMODCACHE="$release_published_modcache" \
-    GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
-    GONOPROXY= GONOSUMDB= GOPRIVATE= \
-    go mod download -json "$module@$release_version" >"$file.public"; then
-    cat "$file.public" >&2
-    fail "$tag public archive download failed"
-  fi
-  jq -e --arg module "$module" --arg version "$release_version" --slurpfile local "$file" '
-    .Error == null and .Path == $module and .Version == $version and
-    (.Sum | type == "string" and length > 0) and (.GoModSum | type == "string" and length > 0) and
-    ($local | length == 1) and $local[0].Error == null and
-    .Sum == $local[0].Sum and .GoModSum == $local[0].GoModSum
-  ' "$file.public" >/dev/null || fail "$tag published archive differs from its tagged source"
-  printf 'release: verified public archive %s\n' "$tag"
-}
-
-publish_release() {
-  local tag commit module_path module_dir layer
-  local anchor=core/$release_version
-  local notes=$release_temporary_dir/notes.md
-  local releases=$release_temporary_dir/releases.json
-  local existing
-
-  git ls-remote --tags "$release_remote" >"$release_remote_tags"
-  printf '## Modules\n\n| Module | Tag | Commit |\n| --- | --- | --- |\n' >"$notes"
-  while IFS=$'\t' read -r layer module_path module_dir _; do
-    tag=$(tag_for "$module_dir")
-    commit=$(git rev-list -n 1 "$tag")
-    [[ "$(remote_tag_object "$tag")" == "$(git rev-parse "$tag")" &&
-      "$(remote_tag_commit "$tag")" == "$commit" ]] ||
-      fail "remote verification failed for $tag"
-
-    printf '| `%s` | [%s](https://github.com/%s/tree/%s) | [%s](https://github.com/%s/commit/%s) |\n' \
-      "$module_path" "$tag" "$release_repository" "$tag" "$commit" "$release_repository" "$commit" >>"$notes"
-  done <"$release_plan"
-
-  [[ -n "$(remote_tag_object "$anchor")" ]] || fail "release anchor $anchor is not published"
-  run_modules verify_archive 12
-  gh api --hostname github.com --paginate "repos/$release_repository/releases?per_page=100" >"$releases"
-  existing=$(jq -ser --arg tag "$anchor" '
-    if length > 0 and all(.[]; type == "array") then
-      [.[][] | select(.tag_name == $tag)] | length
-    else error("invalid GitHub release list") end
-  ' "$releases")
-  case "$existing" in
-    0) gh release create "$anchor" --repo "github.com/$release_repository" \
-      --verify-tag --notes-file "$notes" --title "Scope $release_version" --latest ;;
-    1) gh release edit "$anchor" --repo "github.com/$release_repository" \
-      --verify-tag --notes-file "$notes" --title "Scope $release_version" --latest --draft=false --prerelease=false ;;
-    *) fail "multiple GitHub releases reference $anchor" ;;
-  esac
-}
-
-release_module_count=0
-release_remote_count=0
-release_first_existing_tag=
-while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
-  release_module_count=$((release_module_count + 1))
-  release_tag=$(tag_for "$release_module_dir")
-  release_latest=
-  release_candidate_tags=$(git tag --list "${release_tag%/*}/v*" --sort=-version:refname)
-  while IFS= read -r release_candidate_tag; do
-    [[ "$release_candidate_tag" == "$release_tag" ]] && continue
-    if [[ "$release_candidate_tag" =~ /v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-      release_latest=${release_candidate_tag##*/}
-      break
-    fi
-  done <<< "$release_candidate_tags"
-  if [[ -n "$release_latest" ]] && ! version_greater_than "$release_version" "$release_latest"; then
-    fail "$release_tag must be greater than ${release_tag%/*}/$release_latest"
-  fi
-
-  release_remote_object=$(remote_tag_object "$release_tag")
-  if git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
-    [[ $(git cat-file -t "$release_tag") == tag ]] || fail "$release_tag is not annotated"
-    release_first_existing_tag=${release_first_existing_tag:-$release_tag}
-    if [[ -n "$release_remote_object" ]]; then
-      [[ "$release_remote_object" == "$(git rev-parse "$release_tag")" ]] ||
-        fail "local and remote $release_tag objects differ"
-      [[ "$(remote_tag_commit "$release_tag")" == "$(git rev-list -n 1 "$release_tag")" ]] ||
-        fail "local and remote $release_tag commits differ"
-      release_remote_count=$((release_remote_count + 1))
-    fi
-  elif [[ -n "$release_remote_object" ]]; then
-    fail "remote $release_tag exists but was not fetched locally"
-  fi
-done <"$release_plan"
-
-if ((release_remote_count == release_module_count)); then
-  publish_release
-  printf 'release: refreshed %s for %d published modules\n' "$release_version" "$release_module_count"
-  exit 0
-fi
-
-if [[ -n "$release_first_existing_tag" ]]; then
-  release_existing_commit=$(git rev-list -n 1 "$release_first_existing_tag")
-  git merge-base --is-ancestor "$release_existing_commit" HEAD ||
-    fail "$release_first_existing_tag is not an ancestor of HEAD"
-  release_changed_paths=$(git diff --name-only "$release_existing_commit" HEAD)
-  while IFS= read -r release_changed_path; do
-    [[ -z "$release_changed_path" ]] && continue
-    case "$release_changed_path" in
-      go.work.sum | */go.mod | */go.sum) ;;
-      *) fail "source changed after $release_first_existing_tag; use a new version" ;;
-    esac
-  done <<< "$release_changed_paths"
-
-  # Each tag publishes its own archive; the first tag cannot attest to other
-  # tags, and nested modules publish their source in separate archives.
-  while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
-    release_tag=$(tag_for "$release_module_dir")
-    git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null || continue
-    release_relative_module_dir=${release_module_dir#"$release_root"/}
-    if ! module_boundary_is_regular "$release_tag" "$release_relative_module_dir" ||
-      ! module_boundary_is_regular HEAD "$release_relative_module_dir"; then
-      fail "$release_tag is immutable but its module boundary changed"
-    fi
-    release_source_paths=("$release_module_dir" ':(exclude,glob)**/go.mod' ':(exclude,glob)**/go.sum')
-    release_boundary_paths=(":(top,glob)$release_relative_module_dir/**/go.mod")
-    while IFS=$'\t' read -r _ _ release_nested_module_dir _; do
-      [[ "$release_nested_module_dir" == "$release_module_dir"/* ]] || continue
-      release_relative_nested_dir=${release_nested_module_dir#"$release_root"/}
-      if module_boundary_is_regular "$release_tag" "$release_relative_nested_dir" &&
-        module_boundary_is_regular HEAD "$release_relative_nested_dir"; then
-        release_nested_exclusion=":(top,exclude,literal)$release_relative_nested_dir"
-        release_source_paths+=("$release_nested_exclusion")
-        release_boundary_paths+=("$release_nested_exclusion")
-      fi
-    done <"$release_plan"
-    git diff --quiet --no-renames --diff-filter=ADT "$release_tag" HEAD -- "${release_boundary_paths[@]}" ||
-      fail "$release_tag is immutable but its module boundary changed"
-    git diff --quiet "$release_tag" HEAD -- "${release_source_paths[@]}" ||
-      fail "$release_tag is immutable but its module source changed"
-  done <"$release_plan"
-fi
-
-printf 'release: preparing dependency layers for %s\n' "$release_version"
-release_status=$(git status --porcelain)
-[[ -z "$release_status" ]] || fail "release planning changed the working tree"
-
-release_max_layer=$(awk -F '\t' 'END { print $1 }' "$release_plan")
-for ((release_layer = 0; release_layer <= release_max_layer; release_layer++)); do
-  run_modules pin_module 4 "$release_layer"
-  release_stage_paths=()
-  while IFS=$'\t' read -r release_planned_layer _ release_module_dir _; do
-    [[ "$release_planned_layer" == "$release_layer" ]] || continue
-    release_stage_paths+=("$release_module_dir/go.mod")
-    [[ -f "$release_module_dir/go.sum" ]] && release_stage_paths+=("$release_module_dir/go.sum")
-  done <"$release_plan"
-
-  ((${#release_stage_paths[@]} > 0)) || fail "release plan has no modules in layer $release_layer"
   # go.work.sum projects the pinned graph minus the sums member go.sum files
   # already record, so a pin that changes either must carry the projection.
-  release_env go list -m all >/dev/null
-  [[ ! -f "$release_root/go.work.sum" ]] || release_stage_paths+=("$release_root/go.work.sum")
-  git add -- "${release_stage_paths[@]}"
-  if ! git diff --cached --quiet; then
-    git commit -m "chore(release): pin layer $release_layer modules to $release_version"
+  release_env GOWORK="$root/go.work" go list -m all >/dev/null
+  paths=()
+  if [[ -f go.work.sum ]]; then
+    paths+=(go.work.sum)
   fi
-
-  while IFS=$'\t' read -r release_planned_layer release_module_path release_module_dir _; do
-    [[ "$release_planned_layer" == "$release_layer" ]] || continue
-    release_tag=$(tag_for "$release_module_dir")
-    if ! git rev-parse -q --verify "refs/tags/$release_tag" >/dev/null; then
-      git tag -a "$release_tag" -m "Release $release_module_path $release_version"
+  while IFS=$'\t' read -r planned _ dir _; do
+    [[ "$planned" == "$layer" ]] || continue
+    paths+=("$dir/go.mod")
+    if [[ -f "$dir/go.sum" ]]; then
+      paths+=("$dir/go.sum")
     fi
-  done <"$release_plan"
-  run_modules download_tag 4 "$release_layer"
+  done <<< "$plan"
+  git add -- "${paths[@]}"
+  if ! git diff --cached --quiet; then
+    git commit -q -m "chore(release): pin layer $layer modules to $version"
+  fi
+  while IFS=$'\t' read -r planned module dir _; do
+    [[ "$planned" != "$layer" ]] || git tag -a "$dir/$version" -m "Release $module $version"
+  done <<< "$plan"
 done
+status=$(git status --porcelain)
+[[ -z "$status" ]] || fail "pinning left uncommitted changes"
 
-release_status=$(git status --porcelain)
-[[ -z "$release_status" ]] || fail "release staging left uncommitted changes"
-
-release_commit=$(git rev-parse HEAD)
-# When resuming unpublished tags, HEAD may already contain one or more
-# layer commits. Compare the whole change with the last remote source.
-if [[ -n "$release_first_existing_tag" ]]; then
-  release_source=$release_remote_head
-fi
-if verified_version=$(scripts/verified-release.sh "$release_repository" "$release_source") &&
-  [[ "$verified_version" == "$release_version" ]]; then
-  printf 'release: checking final module pins for %s\n' "$release_version"
-  release_env env CHECK_SCOPE=release scripts/check.sh
-else
-  printf 'release: running complete repository gates for %s\n' "$release_version"
-  release_env scripts/check.sh
-fi
-[[ $(git rev-parse HEAD) == "$release_commit" ]] || fail "HEAD changed during release verification"
-release_status=$(git status --porcelain)
-[[ -z "$release_status" ]] || fail "release verification changed the working tree"
-
-# CI starts on the branch update and resolves the pinned requirements of the
-# pushed commits, so the branch and every new tag must become visible together.
-release_push_refs=("refs/heads/$release_branch:refs/heads/$release_branch")
-while IFS=$'\t' read -r release_layer release_module_path release_module_dir _; do
-  release_tag=$(tag_for "$release_module_dir")
-  [[ -n "$(remote_tag_object "$release_tag")" ]] ||
-    release_push_refs+=("refs/tags/$release_tag:refs/tags/$release_tag")
-done <"$release_plan"
-git push --atomic "$release_remote" "${release_push_refs[@]}"
-publish_release
-printf 'release: published %s for %d modules\n' "$release_version" "$release_module_count"
+# CI starts on the branch update and resolves the pinned requirements, so the
+# branch and every tag must become visible together.
+refs=(refs/heads/main:refs/heads/main)
+while IFS=$'\t' read -r _ _ dir _; do
+  refs+=("refs/tags/$dir/$version:refs/tags/$dir/$version")
+done <<< "$plan"
+git push --atomic origin "${refs[@]}"
+publish
+printf 'release: published %s for %d modules\n' "$version" "$modules"
