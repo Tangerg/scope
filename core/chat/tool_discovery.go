@@ -21,6 +21,10 @@ const (
 	ToolSearchName = "tool_search"
 )
 
+func (ToolDiscoveryMode) JSONSchemaEnum() []string {
+	return []string{string(ToolDiscoveryHosted), string(ToolDiscoveryClient)}
+}
+
 // ToolDiscoverySupport is an optional declaration of a binding's native tool
 // discovery protocol. Each binding still validates an individual request.
 type ToolDiscoverySupport interface {
@@ -31,14 +35,14 @@ type ToolDiscoverySupport interface {
 // definitions remain in Request.Tools. Groups refer to either loading policy.
 type ToolDiscovery struct {
 	Mode     ToolDiscoveryMode `json:"mode"`
-	Deferred []tool.Definition `json:"deferred"`
+	Deferred []tool.Definition `json:"deferred" jsonschema:"minItems=1"`
 	Groups   []ToolGroup       `json:"groups,omitzero"`
 }
 
 type ToolGroup struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
-	Tools       []string `json:"tools"`
+	Tools       []string `json:"tools" jsonschema:"minItems=1"`
 	// Aliases maps bound names to names within this provider namespace.
 	Aliases map[string]string `json:"aliases,omitzero"`
 }
@@ -150,6 +154,10 @@ const (
 	ToolDiscoveryCall   ToolDiscoveryItemKind = "call"
 	ToolDiscoveryOutput ToolDiscoveryItemKind = "output"
 )
+
+func (ToolDiscoveryItemKind) JSONSchemaEnum() []string {
+	return []string{string(ToolDiscoveryCall), string(ToolDiscoveryOutput)}
+}
 
 func (t *ToolDiscoveryItem) Clone() *ToolDiscoveryItem {
 	if t == nil {

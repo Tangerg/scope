@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
 	"testing"
@@ -11,6 +12,21 @@ import (
 )
 
 func approximately(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+func TestModelWireAdmission(t *testing.T) {
+	model := catalog.Model{ID: "original"}
+	for _, wire := range []string{`{}`, `{"id":""}`, `{"id":"a","limits":{"context_window":-1}}`, `{"id":"a","modalities":{"input":["other"]}}`, `{"id":"a","unknown":true}`} {
+		if err := jsonv2.Unmarshal([]byte(wire), &model); err == nil || model.ID != "original" {
+			t.Fatalf("model after %s = %+v, %v", wire, model, err)
+		}
+	}
+	if _, err := jsonv2.Marshal(catalog.Model{}); err == nil {
+		t.Error("encoded a model without an ID")
+	}
+	if err := jsonv2.Unmarshal([]byte(`{"id":"next"}`), &model); err != nil || model.ID != "next" {
+		t.Fatalf("model = %+v, %v", model, err)
+	}
+}
 
 func TestPricingCost(t *testing.T) {
 	pricing := catalog.Pricing{InputPer1M: 3, OutputPer1M: 15, CacheReadPer1M: new(0.3), CacheWritePer1M: new(3.75)}

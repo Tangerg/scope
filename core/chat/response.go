@@ -102,7 +102,7 @@ func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
 }
 
 type Response struct {
-	Output   *Output           `json:"output,omitzero"`
+	Output   *Output           `json:"output"`
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`
 }
 

@@ -3,6 +3,7 @@ package content
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,9 +21,11 @@ const (
 	CitationSourceReference CitationSourceKind = "reference"
 )
 
-func (c CitationSourceKind) Valid() bool {
-	return c == CitationSourceURI || c == CitationSourceReference
+func (CitationSourceKind) JSONSchemaEnum() []string {
+	return []string{string(CitationSourceURI), string(CitationSourceReference)}
 }
+
+func (c CitationSourceKind) Valid() bool { return slices.Contains(c.JSONSchemaEnum(), string(c)) }
 
 // CitationSource identifies cited material without adopting a provider's
 // location taxonomy. Provider-native page, block, and character coordinates

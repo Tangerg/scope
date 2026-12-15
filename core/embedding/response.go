@@ -58,7 +58,7 @@ func (o *Output) UnmarshalJSON(data []byte) error {
 // JSON requires input_tokens even when zero; unreported usage belongs to a nil
 // ResponseMetadata.Usage.
 type Usage struct {
-	InputTokens int64 `json:"input_tokens"`
+	InputTokens int64 `json:"input_tokens" jsonschema:"minimum=0"`
 }
 
 func (u Usage) validate() error {
@@ -140,7 +140,7 @@ func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
 
 type Response struct {
 	// Outputs holds one entry per input text, in the same order.
-	Outputs []*Output `json:"outputs,omitzero"`
+	Outputs []*Output `json:"outputs" jsonschema:"minItems=1"`
 
 	Metadata *ResponseMetadata `json:"metadata,omitzero"`
 }

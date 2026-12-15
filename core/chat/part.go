@@ -24,14 +24,19 @@ const (
 	PartRefusal    PartKind = "refusal"
 )
 
-func (p PartKind) Valid() bool {
-	switch p {
-	case PartText, PartMedia, PartReasoning, PartToolCall, PartToolResult, PartDiscovery, PartRefusal:
-		return true
-	default:
-		return false
+func (PartKind) JSONSchemaEnum() []string {
+	return []string{
+		string(PartText),
+		string(PartMedia),
+		string(PartReasoning),
+		string(PartToolCall),
+		string(PartToolResult),
+		string(PartDiscovery),
+		string(PartRefusal),
 	}
 }
+
+func (p PartKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), string(p)) }
 
 // Part is a tagged protocol value. Kind selects exactly one payload shape:
 // Text, Media, reasoning Text/ReasoningState, ToolCall, or ToolResult. Citations

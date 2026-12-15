@@ -17,11 +17,11 @@ var ErrInvalidUsage = errors.New("chat: invalid usage")
 type Usage struct {
 	// InputTokens is the total processed input count. Provider cache-read and
 	// cache-write counts, when reported, are disjoint partitions within this total.
-	InputTokens           int64  `json:"input_tokens,omitzero"`
-	OutputTokens          int64  `json:"output_tokens,omitzero"`
-	ReasoningTokens       *int64 `json:"reasoning_tokens,omitzero"`
-	CacheReadInputTokens  *int64 `json:"cache_read_input_tokens,omitzero"`
-	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitzero"`
+	InputTokens           int64  `json:"input_tokens,omitzero" jsonschema:"minimum=0"`
+	OutputTokens          int64  `json:"output_tokens,omitzero" jsonschema:"minimum=0"`
+	ReasoningTokens       *int64 `json:"reasoning_tokens,omitzero" jsonschema:"minimum=0"`
+	CacheReadInputTokens  *int64 `json:"cache_read_input_tokens,omitzero" jsonschema:"minimum=0"`
+	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitzero" jsonschema:"minimum=0"`
 }
 
 // TotalTokens returns the provider-reported input and output totals without

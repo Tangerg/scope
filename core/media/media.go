@@ -28,6 +28,10 @@ const (
 	SourceReference SourceKind = "reference"
 )
 
+func (SourceKind) JSONSchemaEnum() []string {
+	return []string{string(SourceBytes), string(SourceURI), string(SourceReference)}
+}
+
 // Source is a tagged union. Kind selects exactly one of Bytes, URI, or
 // Ref; all other fields must be empty.
 type Source struct {

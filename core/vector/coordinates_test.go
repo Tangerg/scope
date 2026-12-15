@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestCoordinatesRequireMeasuredNumericComponents(t *testing.T) {
@@ -17,6 +18,14 @@ func TestCoordinatesRequireMeasuredNumericComponents(t *testing.T) {
 
 func testCoordinateJSON[T float32 | float64](t *testing.T) {
 	t.Helper()
+	schema, schemaErr := jsonschema.For[vector.Coordinates[T]]()
+	if schemaErr != nil {
+		t.Fatal(schemaErr)
+	}
+	if schema.Validate([]byte("[]")) == nil || schema.Validate([]byte("[0]")) != nil {
+		t.Fatalf("unexpected vector schema: %s", schema.JSON())
+	}
+
 	for _, raw := range []string{`null`, `[]`, `[1,null]`, `["1"]`, `[true]`, `[1e1000]`} {
 		coordinates := vector.Coordinates[T]{3, 4}
 		if err := jsonv2.Unmarshal([]byte(raw), &coordinates); !errors.Is(err, vector.ErrInvalidCoordinates) {

@@ -27,6 +27,18 @@ const (
 	PartDeltaRefusal   PartDeltaKind = "refusal"
 )
 
+func (PartDeltaKind) JSONSchemaEnum() []string {
+	return []string{
+		string(PartDeltaText),
+		string(PartDeltaMedia),
+		string(PartDeltaReasoning),
+		string(PartDeltaToolCall),
+		string(PartDeltaDiscovery),
+		string(PartDeltaCitation),
+		string(PartDeltaRefusal),
+	}
+}
+
 type deltaPayload uint8
 
 const (

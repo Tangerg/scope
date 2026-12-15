@@ -16,7 +16,7 @@ var ErrInvalidRequest = errors.New("chat: invalid request")
 // and Clone snapshot every mutable nested value before middleware or providers
 // receive it.
 type Request struct {
-	Messages   []Message                 `json:"messages"`
+	Messages   []Message                 `json:"messages" jsonschema:"minItems=1"`
 	Tools      []toolcontract.Definition `json:"tools,omitempty"`
 	Discovery  *ToolDiscovery            `json:"tool_discovery,omitzero"`
 	ToolChoice *ToolChoice               `json:"tool_choice,omitzero"`

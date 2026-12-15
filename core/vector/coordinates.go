@@ -7,6 +7,8 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidCoordinates = errors.New("vector: invalid coordinates")
@@ -70,3 +72,7 @@ func (c *Coordinates[T]) UnmarshalJSON(data []byte) error {
 }
 
 func (Coordinates[T]) JSONSchemaModel() any { return []T{} }
+
+func (Coordinates[T]) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{MinItems: new(uint64(1))}
+}

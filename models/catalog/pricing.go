@@ -18,12 +18,12 @@ var ErrUnknownPricing = errors.New("catalog: pricing is unknown")
 // the input-token count that must be exceeded before the band reprices the
 // whole call. The first band is the base rate, including zero-token calls.
 type Pricing struct {
-	Threshold   int64   `json:"threshold,omitzero"`
-	InputPer1M  float64 `json:"input_per_1m"`
-	OutputPer1M float64 `json:"output_per_1m"`
+	Threshold   int64   `json:"threshold,omitzero" jsonschema:"minimum=0"`
+	InputPer1M  float64 `json:"input_per_1m" jsonschema:"minimum=0"`
+	OutputPer1M float64 `json:"output_per_1m" jsonschema:"minimum=0"`
 	// Missing cache rates use the input rate; a present zero rate is free.
-	CacheReadPer1M  *float64 `json:"cache_read_per_1m,omitzero"`
-	CacheWritePer1M *float64 `json:"cache_write_per_1m,omitzero"`
+	CacheReadPer1M  *float64 `json:"cache_read_per_1m,omitzero" jsonschema:"minimum=0"`
+	CacheWritePer1M *float64 `json:"cache_write_per_1m,omitzero" jsonschema:"minimum=0"`
 }
 
 type pricingJSON Pricing

@@ -27,14 +27,16 @@ const (
 	RoleTool      Role = "tool"
 )
 
-func (r Role) Valid() bool {
-	switch r {
-	case RoleSystem, RoleUser, RoleAssistant, RoleTool:
-		return true
-	default:
-		return false
+func (Role) JSONSchemaEnum() []string {
+	return []string{
+		string(RoleSystem),
+		string(RoleUser),
+		string(RoleAssistant),
+		string(RoleTool),
 	}
 }
+
+func (r Role) Valid() bool { return slices.Contains(r.JSONSchemaEnum(), string(r)) }
 
 func (r Role) allowsPart(kind PartKind) bool {
 	switch r {

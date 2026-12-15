@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/internal/ptr"
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidOptions = errors.New("chat: invalid options")
@@ -32,14 +33,24 @@ type Options struct {
 	Model            string              `json:"model,omitempty"`
 	OutputFormat     *OutputFormat       `json:"output_format,omitzero"`
 	FrequencyPenalty *float64            `json:"frequency_penalty,omitzero"`
-	MaxOutputTokens  *int64              `json:"max_output_tokens,omitzero"`
+	MaxOutputTokens  *int64              `json:"max_output_tokens,omitzero" jsonschema:"minimum=1"`
 	PresencePenalty  *float64            `json:"presence_penalty,omitzero"`
 	ReasoningEffort  ReasoningEffort     `json:"reasoning_effort,omitempty"`
 	Stop             []string            `json:"stop,omitzero"`
 	Temperature      *float64            `json:"temperature,omitzero"`
-	TopK             *int64              `json:"top_k,omitzero"`
+	TopK             *int64              `json:"top_k,omitzero" jsonschema:"minimum=1"`
 	TopP             *float64            `json:"top_p,omitzero"`
 	Extensions       metadata.Extensions `json:"extensions,omitzero"`
+}
+
+func (Options) JSONSchemaConstraints() jsonschema.Constraints {
+	penalty := jsonschema.Constraints{Minimum: new(minimumPenalty), Maximum: new(maximumPenalty)}
+	return jsonschema.Constraints{Properties: map[string]jsonschema.Constraints{
+		"frequency_penalty": penalty,
+		"presence_penalty":  penalty,
+		"temperature":       {Minimum: new(minimumTemperature), Maximum: new(maximumTemperature)},
+		"top_p":             {Minimum: new(minimumTopP), Maximum: new(maximumTopP)},
+	}}
 }
 
 func (o Options) Clone() Options {

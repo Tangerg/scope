@@ -21,6 +21,8 @@ const (
 	Media Kind = "media"
 )
 
+func (Kind) JSONSchemaEnum() []string { return []string{string(Text), string(Media)} }
+
 // Block carries content, never a control instruction, tool call, or nested result.
 type Block struct {
 	Kind      Kind         `json:"kind"`

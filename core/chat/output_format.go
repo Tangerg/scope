@@ -28,6 +28,10 @@ const (
 	OutputFormatJSONSchema OutputFormatType = "json_schema"
 )
 
+func (OutputFormatType) JSONSchemaEnum() []string {
+	return []string{string(OutputFormatText), string(OutputFormatJSON), string(OutputFormatJSONSchema)}
+}
+
 // OutputFormat is the requested representation. Only OutputFormatJSONSchema
 // carries a name, optional description and immutable compiled schema. Its schema
 // document must be an object, even if the requested output is a scalar.

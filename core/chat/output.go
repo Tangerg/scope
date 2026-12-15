@@ -3,6 +3,7 @@ package chat
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
 )
@@ -30,23 +31,27 @@ const (
 	FinishReasonOther FinishReason = "other"
 )
 
-func (f FinishReason) String() string { return string(f) }
-
-func (f FinishReason) Valid() bool {
-	switch f {
-	case FinishReasonStop, FinishReasonLength, FinishReasonToolCalls, FinishReasonContentFilter, FinishReasonRefusal, FinishReasonOther:
-		return true
-	default:
-		return false
+func (FinishReason) JSONSchemaEnum() []string {
+	return []string{
+		string(FinishReasonStop),
+		string(FinishReasonLength),
+		string(FinishReasonToolCalls),
+		string(FinishReasonContentFilter),
+		string(FinishReasonRefusal),
+		string(FinishReasonOther),
 	}
 }
+
+func (f FinishReason) String() string { return string(f) }
+
+func (f FinishReason) Valid() bool { return slices.Contains(f.JSONSchemaEnum(), string(f)) }
 
 // Output is the complete single provider generation produced by a chat call.
 // Message may be nil when the provider completed without a portable content
 // item, but FinishReason is always present.
 type Output struct {
 	Message      *Message     `json:"message,omitzero"`
-	FinishReason FinishReason `json:"finish_reason,omitempty"`
+	FinishReason FinishReason `json:"finish_reason"`
 }
 
 func NewOutput(message *Message, finishReason FinishReason) (*Output, error) {

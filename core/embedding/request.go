@@ -20,7 +20,7 @@ import (
 type Options struct {
 	Model string `json:"model"`
 
-	Dimensions *int64 `json:"dimensions,omitzero"`
+	Dimensions *int64 `json:"dimensions,omitzero" jsonschema:"minimum=1"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
 }
@@ -69,7 +69,7 @@ func (o *Options) UnmarshalJSON(data []byte) error {
 }
 
 type Request struct {
-	Texts []string `json:"texts,omitzero"`
+	Texts []string `json:"texts" jsonschema:"minItems=1"`
 
 	Options Options `json:"options,omitzero"`
 }

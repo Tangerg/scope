@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 var ErrInvalidToolChoice = errors.New("chat: invalid tool choice")
@@ -16,14 +17,16 @@ const (
 	ToolChoiceNamed    ToolChoiceMode = "named"
 )
 
-func (t ToolChoiceMode) Valid() bool {
-	switch t {
-	case ToolChoiceAuto, ToolChoiceNone, ToolChoiceRequired, ToolChoiceNamed:
-		return true
-	default:
-		return false
+func (ToolChoiceMode) JSONSchemaEnum() []string {
+	return []string{
+		string(ToolChoiceAuto),
+		string(ToolChoiceNone),
+		string(ToolChoiceRequired),
+		string(ToolChoiceNamed),
 	}
 }
+
+func (t ToolChoiceMode) Valid() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }
 
 // ToolParallelism states whether one response may request multiple calls; the
 // zero value delegates the decision to the provider.
@@ -34,9 +37,11 @@ const (
 	ToolParallelismSingle ToolParallelism = "single"
 )
 
-func (t ToolParallelism) Valid() bool {
-	return t == "" || t == ToolParallelismAllow || t == ToolParallelismSingle
+func (ToolParallelism) JSONSchemaEnum() []string {
+	return []string{"", string(ToolParallelismAllow), string(ToolParallelismSingle)}
 }
+
+func (t ToolParallelism) Valid() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }
 
 type ToolChoice struct {
 	Mode        ToolChoiceMode  `json:"mode"`

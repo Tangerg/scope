@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,7 +10,7 @@ import (
 
 // Model is one cataloged provider model and its commercial/capability data.
 type Model struct {
-	ID               string          `json:"id,omitempty"`
+	ID               string          `json:"id" jsonschema:"minLength=1"`
 	DisplayName      string          `json:"display_name,omitempty"`
 	KnowledgeCutoff  time.Time       `json:"knowledge_cutoff,omitzero"`
 	ReleaseDate      time.Time       `json:"release_date,omitzero"`
@@ -21,6 +22,30 @@ type Model struct {
 	ToolCall         bool            `json:"tool_call,omitzero"`
 	StructuredOutput bool            `json:"structured_output,omitzero"`
 	Limits           Limits          `json:"limits,omitzero"`
+}
+
+type modelJSON Model
+
+func (Model) JSONSchemaModel() any { return modelJSON{} }
+
+func (m Model) MarshalJSON() ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(modelJSON(m), jsonv2.Deterministic(true))
+}
+
+func (m *Model) UnmarshalJSON(data []byte) error {
+	var decoded modelJSON
+	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	next := Model(decoded)
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	*m = next
+	return nil
 }
 
 func (m Model) IsZero() bool {
@@ -83,9 +108,9 @@ func (r Reasoning) Validate() error {
 
 // Limits contains token limits. Zero means unknown, not unlimited.
 type Limits struct {
-	ContextWindow   int64 `json:"context_window,omitzero"`
-	MaxInputTokens  int64 `json:"max_input_tokens,omitzero"`
-	MaxOutputTokens int64 `json:"max_output_tokens,omitzero"`
+	ContextWindow   int64 `json:"context_window,omitzero" jsonschema:"minimum=0"`
+	MaxInputTokens  int64 `json:"max_input_tokens,omitzero" jsonschema:"minimum=0"`
+	MaxOutputTokens int64 `json:"max_output_tokens,omitzero" jsonschema:"minimum=0"`
 }
 
 func (l Limits) IsZero() bool { return l == Limits{} }
@@ -110,13 +135,21 @@ const (
 	ModalityPDF   Modality = "pdf"
 )
 
+func (Modality) JSONSchemaEnum() []string {
+	return []string{
+		string(ModalityText),
+		string(ModalityImage),
+		string(ModalityAudio),
+		string(ModalityVideo),
+		string(ModalityPDF),
+	}
+}
+
 func (m Modality) Validate() error {
-	switch m {
-	case ModalityText, ModalityImage, ModalityAudio, ModalityVideo, ModalityPDF:
-		return nil
-	default:
+	if !slices.Contains(m.JSONSchemaEnum(), string(m)) {
 		return fmt.Errorf("catalog: unsupported modality %q", m)
 	}
+	return nil
 }
 
 // Modalities lists accepted input and emitted output media types.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func int64Pointer(value int64) *int64 { return &value }
@@ -242,5 +243,33 @@ func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
 	outputs[0] = nil
 	if response.First() != output {
 		t.Fatal("NewResponse aliases the caller outputs slice")
+	}
+}
+
+func TestBatchSchemaRequiresNonemptyInputsAndOutputs(t *testing.T) {
+	request, err := jsonschema.For[embedding.Request]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := jsonschema.For[embedding.Response]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		schema  jsonschema.Schema
+		valid   string
+		invalid []string
+	}{
+		{request, `{"texts":["a"]}`, []string{`{}`, `{"texts":[]}`, `{"texts":["a"],"options":{"model":"m","dimensions":0}}`}},
+		{response, `{"outputs":[{"embedding":[0]}]}`, []string{`{}`, `{"outputs":[]}`, `{"outputs":[{"embedding":[]}]}`}},
+	} {
+		if err := test.schema.Validate([]byte(test.valid)); err != nil {
+			t.Fatal(err)
+		}
+		for _, wire := range test.invalid {
+			if err := test.schema.Validate([]byte(wire)); !errors.Is(err, jsonschema.ErrValidation) {
+				t.Errorf("expected rejection of %s, got %v", wire, err)
+			}
+		}
 	}
 }
