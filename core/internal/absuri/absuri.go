@@ -15,6 +15,10 @@ func Valid(value string) bool {
 	if strings.ContainsFunc(value, unicode.IsSpace) {
 		return false
 	}
+	// url.Parse leaves escapes in the opaque part and raw query unchecked.
+	if _, err := url.PathUnescape(value); err != nil {
+		return false
+	}
 	parsed, err := url.Parse(value)
 	return err == nil && parsed.IsAbs() && (parsed.Opaque != "" || parsed.Host != "" || parsed.Path != "")
 }

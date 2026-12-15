@@ -11,12 +11,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
+	"golang.org/x/oauth2"
 
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
@@ -27,9 +30,10 @@ const wireMCPVersion = "2026-07-28"
 
 // Independent wire JSON prevents SDK encoder/decoder bugs from canceling out.
 type wireMCPPeer struct {
-	t          *testing.T
-	descriptor string
-	call       func(json.RawMessage) string
+	credentials *wireCredentials
+	t           *testing.T
+	descriptor  string
+	call        func(json.RawMessage) string
 }
 
 func (w wireMCPPeer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -75,7 +79,11 @@ func connectWireMCP(t *testing.T, peer wireMCPPeer) *sdkmcp.ClientSession {
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "scope-client", Version: "1"}, &sdkmcp.ClientOptions{MultiRoundTrip: &sdkmcp.MultiRoundTripOptions{Disabled: true}})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	session, err := client.Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: server.Client(), MaxRetries: -1, DisableStandaloneSSE: true}, nil)
+	transport := &sdkmcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: server.Client(), MaxRetries: -1, DisableStandaloneSSE: true}
+	if peer.credentials != nil {
+		transport.OAuthHandler = peer.credentials
+	}
+	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,5 +380,74 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		if orderedStructuredContent(t, got) != orderedStructuredContent(t, want) {
 			t.Fatalf("prompt metadata changed: %s", got)
 		}
+	}
+}
+
+type wireCredentials struct {
+	refusal error
+}
+
+func (w *wireCredentials) TokenSource(context.Context) (oauth2.TokenSource, error) {
+	return nil, w.refusal
+}
+
+func (w *wireCredentials) Authorize(context.Context, *http.Request, *http.Response) error {
+	return errors.New("unexpected authorization challenge")
+}
+
+func TestWireToolRefusedBeforeSend(t *testing.T) {
+	credentials := new(wireCredentials)
+	session := connectWireMCP(t, wireMCPPeer{
+		t: t, credentials: credentials,
+		descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`,
+		call:       func(json.RawMessage) string { t.Error("refused request reached server"); return `{"content":[]}` },
+	})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("discover tools: %v, %v", tools, err)
+	}
+	credentials.refusal = errors.New("private token source error")
+	_, err = invokeTestTool(t.Context(), tools[0], "{}")
+	failure, definite := tool.ClassifyFailure(err)
+	if !definite || failure.Kind() != tool.FailureKindFailed || !errors.Is(failure.Cause(), credentials.refusal) {
+		t.Fatalf("local refusal lost: %v", err)
+	}
+	text, ok := failure.Output().Text()
+	if !ok || text == "" || strings.Contains(text, credentials.refusal.Error()) {
+		t.Fatalf("unsafe failure output: %q", text)
+	}
+}
+
+func TestWireContent(t *testing.T) {
+	data, err := os.ReadFile("testdata/content.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name   string          `json:"name"`
+		Result json.RawMessage `json:"result"`
+		Valid  bool            `json:"valid"`
+	}
+	if err := jsonv2.Unmarshal(data, &cases, jsonv2.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range cases {
+		t.Run(sample.Name, func(t *testing.T) {
+			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return string(sample.Result) }})
+			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			if err != nil || len(tools) != 1 {
+				t.Fatalf("discover tools: %v, %v", tools, err)
+			}
+			out, err := invokeTestTool(t.Context(), tools[0], "{}")
+			if (err == nil) != sample.Valid {
+				t.Fatalf("accepted=%t, want %t: %v", err == nil, sample.Valid, err)
+			}
+			if err == nil {
+				encoded, err := scopemcp.EncodeToolResult(out)
+				if err != nil || len(encoded.Content) != 1 {
+					t.Fatalf("round trip: %v, %v", encoded, err)
+				}
+			}
+		})
 	}
 }

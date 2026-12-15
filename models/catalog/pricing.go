@@ -26,6 +26,17 @@ type Pricing struct {
 	CacheWritePer1M *float64 `json:"cache_write_per_1m,omitzero"`
 }
 
+type pricingJSON Pricing
+
+func (Pricing) JSONSchemaModel() any { return pricingJSON{} }
+
+func (p Pricing) MarshalJSON() ([]byte, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	return jsonv2.Marshal(pricingJSON(p))
+}
+
 func (p *Pricing) UnmarshalJSON(data []byte) error {
 	type wirePricing struct {
 		Threshold       int64    `json:"threshold,omitzero"`

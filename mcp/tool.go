@@ -82,6 +82,17 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 		}
 	}
 	result, err := r.session.CallTool(ctx, params)
+	if sdkmcp.RequestNotSent(err) {
+		failure, failureErr := toolcontract.NewFailure(toolcontract.FailureConfig{
+			Kind:   toolcontract.FailureKindFailed,
+			Cause:  err,
+			Output: toolcontract.NewTextOutput("The remote tool request could not be sent."),
+		})
+		if failureErr != nil {
+			return toolcontract.Result{}, failureErr
+		}
+		return toolcontract.Result{}, failure
+	}
 	if err != nil {
 		return toolcontract.Result{}, fmt.Errorf("mcp: call tool %q: %w", remoteName, err)
 	}

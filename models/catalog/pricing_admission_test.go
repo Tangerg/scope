@@ -19,6 +19,13 @@ func TestPricingPreservesExplicitFreeCacheRates(t *testing.T) {
 			if err := jsonv2.Unmarshal([]byte(`{"input_per_1m":2,"output_per_1m":8,"`+field+`":0}`), &pricing); err != nil {
 				t.Fatal(err)
 			}
+			encoded, err := jsonv2.Marshal(pricing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := jsonv2.Unmarshal(encoded, &pricing); err != nil {
+				t.Fatal(err)
+			}
 			usage := chat.Usage{InputTokens: 100}
 			if field == "cache_read_per_1m" {
 				usage.CacheReadInputTokens = new(usage.InputTokens)
@@ -29,6 +36,13 @@ func TestPricingPreservesExplicitFreeCacheRates(t *testing.T) {
 				t.Fatalf("explicitly free cache cost = %g", cost)
 			}
 		})
+	}
+}
+
+func TestCatalogCannotPublishInvalidRates(t *testing.T) {
+	model := catalog.Model{ID: "test", Pricing: catalog.PricingSchedule{{InputPer1M: -1}}}
+	if data, err := jsonv2.Marshal(model); err == nil {
+		t.Fatalf("published invalid model rates: %s", data)
 	}
 }
 

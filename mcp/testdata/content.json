@@ -1,0 +1,16 @@
+[
+  {"name":"doc-valid","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","text":"doc","mimeType":"text/plain"}}]},"valid":true},
+  {"name":"blob-valid","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","blob":"Zg==","mimeType":"text/plain"}}]},"valid":true},
+  {"name":"doc-parameter","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","text":"doc","mimeType":"text/plain; charset=utf-8"}}]},"valid":true},
+  {"name":"doc-missingParameterValue","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","text":"doc","mimeType":"text/plain; charset"}}]},"valid":false},
+  {"name":"blob-missingParameterValue","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","blob":"Zg==","mimeType":"text/plain; charset"}}]},"valid":false},
+  {"name":"blob-duplicateParameter","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","blob":"Zg==","mimeType":"text/plain; a=b; a=c"}}]},"valid":false},
+  {"name":"doc-brokenQuote","result":{"content":[{"type":"resource","resource":{"uri":"urn:doc","text":"doc","mimeType":"text/plain; a=\"incomplete"}}]},"valid":false},
+  {"name":"uri-query","result":{"content":[{"type":"resource","resource":{"uri":"urn:query?a=%v","text":"doc"}}]},"valid":false},
+  {"name":"uri-esc","result":{"content":[{"type":"resource","resource":{"uri":"urn:document%25","text":"doc"}}]},"valid":true},
+  {"name":"uri-pathSpace","result":{"content":[{"type":"resource","resource":{"uri":"file:///my document","text":"doc"}}]},"valid":false},
+  {"name":"image-valid","result":{"content":[{"type":"image","data":"Zg==","mimeType":"image/png"}]},"valid":true},
+  {"name":"image-malformed","result":{"content":[{"type":"image","data":"Zg==","mimeType":"image/png;encoding"}]},"valid":false},
+  {"name":"cite-valid","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":"uri","value":"urn:doc"}}]}}}]},"valid":true},
+  {"name":"cite-array","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":["uri"],"value":"urn:doc"}}]}}}]},"valid":false}
+]

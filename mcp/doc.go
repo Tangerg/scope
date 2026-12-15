@@ -5,6 +5,10 @@
 //
 // # Remote tools
 //
+// A transport refusal known to precede the write gives a definite failed
+// outcome with a private diagnostic. An interrupted exchange whose delivery
+// cannot be established remains an ordinary error.
+//
 // A remote IsError result becomes a [tool.Failure] of kind
 // [tool.FailureKindFailed] carrying every content part; MCP cannot express
 // refusal, so that kind does not imply execution began. Structured results are
