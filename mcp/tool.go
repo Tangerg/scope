@@ -19,6 +19,13 @@ import (
 	"github.com/Tangerg/scope/otel/errortelemetry"
 )
 
+// RemoteTool binds a discovered definition to its original MCP identity.
+// The public name may have been escaped or replaced by a naming policy.
+type RemoteTool interface {
+	toolcontract.Tool
+	Identity() (sourceName, remoteName string)
+}
+
 type remoteTool struct {
 	binding           string
 	session           *sdkmcp.ClientSession
@@ -28,12 +35,12 @@ type remoteTool struct {
 	concurrencyPolicy ToolConcurrencyPolicy
 }
 
-var _ toolcontract.Tool = remoteTool{}
+var _ RemoteTool = remoteTool{}
 
 func (r remoteTool) Definition() toolcontract.Definition { return r.descriptor.definition }
 
 // Sanitized provider names can collide; policy uses the original identity.
-func (r remoteTool) MCPToolIdentity() (sourceName, remoteName string) {
+func (r remoteTool) Identity() (sourceName, remoteName string) {
 	return r.sourceName, r.descriptor.remoteName
 }
 

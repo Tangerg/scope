@@ -12,6 +12,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -49,7 +50,7 @@ func TestTool_IsErrorPreservesCompleteFailure(t *testing.T) {
 	cs, cleanup := startServerWithFailing(t, ctx)
 	defer cleanup()
 
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 
@@ -71,7 +72,7 @@ func TestTool_RPCErrorIsNotToolFailure(t *testing.T) {
 
 	ctx := t.Context()
 	cs, cleanup := startServerWithFailing(t, ctx)
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 	cleanup()
@@ -87,7 +88,7 @@ func TestTool_EmptyArgumentsAreValidatedAsEmptyObject(t *testing.T) {
 	cs, _, cleanup := startServerWithEcho(t, ctx)
 	defer cleanup()
 
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "s", Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 
 	callable := tools[0]
@@ -119,11 +120,11 @@ func TestTool_MetaForwardedToServer(t *testing.T) {
 	defer cs.Close()
 
 	userID := json.RawMessage(`"u-42"`)
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Name: "src", Session: cs}}, scopemcp.ToolDiscoveryConfig{
 		RequestMeta: func(_ context.Context, invocation tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{"userId": userID, "tool": json.RawMessage(strconv.Quote(invocation.Definition().Name))}
 		},
-	})
+	}))
 	require.NoError(t, err)
 
 	out, err := invokeTestTool(ctx, tools[0], "{}")

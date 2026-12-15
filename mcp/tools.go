@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"iter"
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
@@ -64,44 +65,63 @@ func (t ToolDiscoveryConfig) publicName(sourceName, remoteName string) string {
 	return httpguard.PathSegment(sourceName) + "/" + httpguard.PathSegment(remoteName)
 }
 
-func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscoveryConfig) ([]toolcontract.Tool, error) {
-	var tools []toolcontract.Tool
-	seen := make(map[string]struct{})
-	for sourceIndex, source := range sources {
-		if source.Session == nil {
-			return nil, fmt.Errorf("mcp: tool source %d %q: %w", sourceIndex, source.Name, ErrNilSession)
-		}
-		for descriptor, err := range source.Session.Tools(ctx, nil) {
-			if err != nil {
-				return nil, fmt.Errorf("mcp: list tools from source %q: %w", source.Name, err)
+// DiscoverTools yields tools in source and page order and stops on the first
+// error or when the consumer stops. A later error can invalidate the catalog.
+// Consumers requiring a complete catalog should publish only after exhaustion.
+func DiscoverTools(ctx context.Context, sources []ToolSource, config ToolDiscoveryConfig) iter.Seq2[RemoteTool, error] {
+	return func(yield func(RemoteTool, error) bool) {
+		seen := make(map[string]struct{})
+		for index, source := range sources {
+			if source.Session == nil {
+				yield(nil, fmt.Errorf("mcp: tool source %d %q: %w", index, source.Name, ErrNilSession))
+				return
 			}
-			if descriptor == nil {
-				return nil, fmt.Errorf("mcp: source %q returned a nil tool descriptor", source.Name)
-			}
-			name := config.publicName(source.Name, descriptor.Name)
-			snapshot, err := newDescriptorSnapshot(*descriptor, name)
-			if err != nil {
-				return nil, fmt.Errorf("mcp: snapshot tool from source %q: %w", source.Name, err)
-			}
-			if config.EffectPolicy != nil {
-				snapshot.definition.Effect = config.EffectPolicy(source.Name, snapshot.remoteName, cloneToolAnnotations(snapshot.toolAnnotations))
-				if !snapshot.definition.Effect.Valid() {
-					return nil, fmt.Errorf("mcp: invalid effect declaration for %q", name)
+			for descriptor, err := range source.Session.Tools(ctx, nil) {
+				if err != nil {
+					yield(nil, fmt.Errorf("mcp: list tools from source %q: %w", source.Name, err))
+					return
+				}
+				if descriptor == nil {
+					yield(nil, fmt.Errorf("mcp: source %q returned a nil tool descriptor", source.Name))
+					return
+				}
+				executable, err := config.bind(source, *descriptor)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				name := executable.Definition().Name
+				if _, exists := seen[name]; exists {
+					yield(nil, fmt.Errorf("mcp: duplicate tool name %q after public naming", name))
+					return
+				}
+				seen[name] = struct{}{}
+				if !yield(executable, nil) {
+					return
 				}
 			}
-			if _, exists := seen[name]; exists {
-				return nil, fmt.Errorf("mcp: duplicate tool name %q after public naming", name)
-			}
-			seen[name] = struct{}{}
-			tools = append(tools, remoteTool{
-				binding:           rand.Text(),
-				session:           source.Session,
-				descriptor:        snapshot,
-				requestMeta:       config.RequestMeta,
-				sourceName:        source.Name,
-				concurrencyPolicy: config.ConcurrencyPolicy,
-			})
 		}
 	}
-	return tools, nil
+}
+
+func (t ToolDiscoveryConfig) bind(source ToolSource, descriptor sdkmcp.Tool) (RemoteTool, error) {
+	name := t.publicName(source.Name, descriptor.Name)
+	snapshot, err := newDescriptorSnapshot(descriptor, name)
+	if err != nil {
+		return nil, fmt.Errorf("mcp: snapshot tool from source %q: %w", source.Name, err)
+	}
+	if t.EffectPolicy != nil {
+		snapshot.definition.Effect = t.EffectPolicy(source.Name, snapshot.remoteName, cloneToolAnnotations(snapshot.toolAnnotations))
+		if !snapshot.definition.Effect.Valid() {
+			return nil, fmt.Errorf("mcp: invalid effect declaration for %q", name)
+		}
+	}
+	return remoteTool{
+		binding:           rand.Text(),
+		session:           source.Session,
+		descriptor:        snapshot,
+		requestMeta:       t.RequestMeta,
+		sourceName:        source.Name,
+		concurrencyPolicy: t.ConcurrencyPolicy,
+	}, nil
 }

@@ -8,12 +8,15 @@ import (
 )
 
 func ExampleDiscoverTools() {
-	tools, err := mcp.DiscoverTools(context.Background(), nil, mcp.ToolDiscoveryConfig{})
-	if err != nil {
-		panic(err)
+	count := 0
+	for remote, err := range mcp.DiscoverTools(context.Background(), nil, mcp.ToolDiscoveryConfig{}) {
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(remote.Identity())
+		count++
 	}
-
-	fmt.Println(len(tools))
+	fmt.Println(count)
 	// Output:
 	// 0
 }

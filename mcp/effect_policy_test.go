@@ -8,6 +8,7 @@ import (
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -22,12 +23,12 @@ func TestToolEffectsRequireAnExplicitHostPolicy(t *testing.T) {
 	})
 	session := connectContentServer(t, server)
 	sources := []scopemcp.ToolSource{{Name: "trusted", Session: session}}
-	untrusted, err := scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{})
+	untrusted, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Equal(t, tool.EffectUnsafe, untrusted[0].Definition().Effect)
 
 	calls := 0
-	trusted, err := scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{
+	trusted, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{
 		EffectPolicy: func(source, name string, annotations sdkmcp.ToolAnnotations) tool.Effect {
 			calls++
 			require.Equal(t, "trusted", source)
@@ -36,7 +37,7 @@ func TestToolEffectsRequireAnExplicitHostPolicy(t *testing.T) {
 			*annotations.DestructiveHint = true
 			return tool.EffectSafe
 		},
-	})
+	}))
 	require.NoError(t, err)
 	binding, err := tool.Bind(trusted[0])
 	require.NoError(t, err)
@@ -52,9 +53,9 @@ func TestToolEffectsRequireAnExplicitHostPolicy(t *testing.T) {
 	}
 	require.Equal(t, 1, calls)
 
-	_, err = scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{
+	_, err = modeltest.Collect(scopemcp.DiscoverTools(t.Context(), sources, scopemcp.ToolDiscoveryConfig{
 		EffectPolicy: func(_, _ string, _ sdkmcp.ToolAnnotations) tool.Effect { return tool.Effect("invalid") },
-	})
+	}))
 	require.Error(t, err)
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -41,7 +42,7 @@ func TestMCPPublishesOnlyOneCompleteInvocationFailure(t *testing.T) {
 			require.NoError(t, err)
 			session, cleanup := connectPair(t, t.Context(), executable)
 			defer cleanup()
-			remote, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+			remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			require.Len(t, remote, 1)
 			result, err := invokeTestTool(t.Context(), remote[0], `{}`)

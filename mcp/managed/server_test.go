@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	scopemcp "github.com/Tangerg/scope/mcp"
@@ -326,7 +327,7 @@ func TestScopeClientConsumesManagedServerForm(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	cs := s.connect(t, "dialog", true)
-	tools, err := scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: cs}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: cs}}, scopemcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discovery: %v %v", tools, err)
 	}
@@ -475,7 +476,7 @@ func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := s.connect(t, "one", true)
-			candidates := must(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+			candidates := must(modeltest.Collect(scopemcp.DiscoverTools(ctx, []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})))
 			if len(candidates) != 1 {
 				t.Fatalf("tools = %d", len(candidates))
 			}

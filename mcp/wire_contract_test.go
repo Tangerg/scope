@@ -18,6 +18,7 @@ import (
 
 	sdkmcp "github.com/Tangerg/go-sdk/mcp"
 
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -152,9 +153,9 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 					}
 					return result + `}`
 				}})
-				tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "wire", Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+				tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "wire", Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 					return sdkmcp.Meta{"n": json.RawMessage(`9007199254740993`)}
-				}})
+				}}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -196,7 +197,7 @@ func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 		}
 		return `{"content":[],"structuredContent":{"n":9007199254740993}}`
 	}})
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,9 +329,9 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		}
 		return `{"content":` + contents + `}`
 	}})
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 		return sdkmcp.Meta{"native": json.RawMessage(exact)}
-	}})
+	}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +341,7 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "proxy"}, nil)
-	if registerErr := registerTestTools(proxy, tools...); registerErr != nil {
+	if registerErr := registerTestTools(proxy, tools[0]); registerErr != nil {
 		t.Fatal(registerErr)
 	}
 	proxySession := connectContentServer(t, proxy)

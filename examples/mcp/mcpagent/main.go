@@ -132,27 +132,19 @@ type briefingConfig struct {
 	Query       string
 }
 
-type remoteToolIdentity interface {
-	MCPToolIdentity() (sourceName, remoteName string)
-}
-
 func newBriefingProgram(ctx context.Context, compiler *agentrun.Compiler, config briefingConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
-	available, err := scopemcp.DiscoverTools(ctx,
+	available := scopemcp.DiscoverTools(ctx,
 		[]scopemcp.ToolSource{{Name: researchToolSource, Session: config.Session}},
 		scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 			return sdkmcp.Meta{requestMetaKey: json.RawMessage(`"mcp-agent"`)}
 		}},
 	)
-	if err != nil {
-		return agentrun.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("discover MCP tools: %w", err)
-	}
 	var selected []tool.Tool
-	for _, candidate := range available {
-		identity, found := candidate.(remoteToolIdentity)
-		if !found {
-			return agentrun.Program[interaction.Input, interaction.Output]{}, errors.New("MCP tool has no remote identity")
+	for candidate, err := range available {
+		if err != nil {
+			return agentrun.Program[interaction.Input, interaction.Output]{}, fmt.Errorf("discover MCP tools: %w", err)
 		}
-		source, remote := identity.MCPToolIdentity()
+		source, remote := candidate.Identity()
 		if source == researchToolSource && remote == researchToolName {
 			selected = append(selected, candidate)
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -222,7 +223,7 @@ func TestToolFailureSurvivesProtocolRoundTrip(t *testing.T) {
 	}
 	session, cleanup := connectPair(t, t.Context(), executable)
 	defer cleanup()
-	remote, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	remote, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, remote, 1)
 	_, err = invokeTestTool(t.Context(), remote[0], `{}`)
@@ -488,7 +489,7 @@ func TestRegisteredToolTitleReachesDiscovery(t *testing.T) {
 	}}))
 	client, cleanup := connectServer(t, t.Context(), srv)
 	defer cleanup()
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "docs", Session: client}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Name: "docs", Session: client}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, tools, 1)
 	assert.Equal(t, "Create a document", tools[0].Definition().Title)

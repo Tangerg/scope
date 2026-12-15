@@ -16,6 +16,7 @@ import (
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -67,7 +68,7 @@ func TestRemoteOutputSchemaAdmission(t *testing.T) {
 				}
 				return result + `}`
 			}})
-			tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			output, err := invokeTestTool(t.Context(), tools[0], `{}`)
 			if test.invalid {
@@ -112,7 +113,7 @@ func TestTypedOutputSchemaSurvivesRegistrationAndDiscovery(t *testing.T) {
 	advertised, err := jsonv2.Marshal(listed.Tools[0].OutputSchema)
 	require.NoError(t, err)
 	require.JSONEq(t, string(binding.Contract().Definition().OutputSchema.JSON()), string(advertised))
-	discovered, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	discovered, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, discovered, 1)
 	require.JSONEq(t, string(advertised), string(discovered[0].Definition().OutputSchema.JSON()))
@@ -139,7 +140,7 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 		return &sdkmcp.CallToolResult{Content: contents}, nil
 	})
 	session := connectContentServer(t, server)
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	output, err := invokeTestTool(t.Context(), tools[0], `{}`)
 	require.NoError(t, err)
@@ -159,7 +160,7 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 		require.Equal(t, output.Content[index].Metadata, messages[0].Parts[0].Metadata)
 	}
 	proxy := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "proxy"}, nil)
-	require.NoError(t, registerTestTools(proxy, tools...))
+	require.NoError(t, registerTestTools(proxy, tools[0]))
 	proxySession := connectContentServer(t, proxy)
 	result, err := proxySession.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "read", Arguments: json.RawMessage(`{}`)})
 	require.NoError(t, err)
@@ -181,7 +182,7 @@ func TestCoreContentMetadataAndCitationsRoundTrip(t *testing.T) {
 	local := contentOutputTool{output: output}
 	require.NoError(t, registerTestTools(server, local))
 	session := connectContentServer(t, server)
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	got, err := invokeTestTool(t.Context(), tools[0], `{}`)
 	require.NoError(t, err)
@@ -221,7 +222,7 @@ func TestCoreMediaNamesRoundTrip(t *testing.T) {
 		{"type":"resource_link","uri":"https://example.com/a.png","name":"site","mimeType":"image/png"}
 	]`, string(wire))
 
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	got, err := invokeTestTool(t.Context(), tools[0], `{}`)
 	require.NoError(t, err)
@@ -259,7 +260,7 @@ func TestCoreMediaIdentityAndMetadataRoundTrip(t *testing.T) {
 			server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "identified-media"}, nil)
 			require.NoError(t, registerTestTools(server, local))
 			session := connectContentServer(t, server)
-			tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 			require.NoError(t, err)
 			got, err := invokeTestTool(t.Context(), tools[0], `{}`)
 			if name == "failure" {
@@ -299,7 +300,7 @@ func TestMediaReferencesDoNotCrossMCP(t *testing.T) {
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "reference-media"}, nil)
 	require.NoError(t, registerTestTools(server, contentOutputTool{output: output}))
 	session := connectContentServer(t, server)
-	tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	got, err := invokeTestTool(t.Context(), tools[0], `{}`)
 	require.Error(t, err)

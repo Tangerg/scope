@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/mcp/managed
 go 1.27.5
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.1.0.20261207193639-e15fd6d43cb1
+	github.com/Tangerg/go-sdk v1.9.1-scope.3
 	github.com/Tangerg/scope/agent v0.72.0
 	github.com/Tangerg/scope/core v0.72.0
 	github.com/Tangerg/scope/jsonschema v0.72.0

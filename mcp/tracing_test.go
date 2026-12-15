@@ -17,6 +17,7 @@ import (
 
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -45,7 +46,7 @@ func TestRoundTripErrorTelemetryExcludesContent(t *testing.T) {
 	clientSession, err := client.Connect(t.Context(), clientTransport, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, clientSession.Close()) }()
-	executables, err := DiscoverTools(t.Context(), []ToolSource{{Name: "test", Session: clientSession}}, ToolDiscoveryConfig{})
+	executables, err := modeltest.Collect(DiscoverTools(t.Context(), []ToolSource{{Name: "test", Session: clientSession}}, ToolDiscoveryConfig{}))
 	require.NoError(t, err)
 	require.Len(t, executables, 1)
 	binding, err = tool.Bind(executables[0])
@@ -140,9 +141,9 @@ func TestClientPanicTelemetryPreservesPanicWithoutContent(t *testing.T) {
 	recorder := recordTraceSpans(t)
 	session := traceSession(t, traceTool{call: func() (tool.Result, error) { return tool.Result{}, nil }})
 	privateDiagnostic := errors.New("private-request-meta-panic")
-	executables, err := DiscoverTools(t.Context(), []ToolSource{{Session: session}}, ToolDiscoveryConfig{
+	executables, err := modeltest.Collect(DiscoverTools(t.Context(), []ToolSource{{Session: session}}, ToolDiscoveryConfig{
 		RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta { panic(privateDiagnostic) },
-	})
+	}))
 	require.NoError(t, err)
 	require.Len(t, executables, 1)
 	binding, err := tool.Bind(executables[0])

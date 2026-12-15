@@ -16,6 +16,7 @@ import (
 
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	scopemcp "github.com/Tangerg/scope/mcp"
 )
@@ -47,7 +48,7 @@ func TestWireSchemaPreservesNumericConstraints(t *testing.T) {
 					}
 					return `{"content":[],"structuredContent":` + value + `}`
 				}})
-				tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+				tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -96,7 +97,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"read","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"content":[` + test.content + `]}` }})
-			tools, err := scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{})
+			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 			if err != nil {
 				t.Fatal(err)
 			}
