@@ -82,8 +82,8 @@ github.com/Tangerg/scope/tools/web/serper v0.72.0 h1:z83jWuhvSDxgKm9q8lMTiVKuDzT
 github.com/Tangerg/scope/tools/web/serper v0.72.0/go.mod h1:57FPZxnOFwS2Dq3GNZskCYEWH/nqT5cUzRtE5gFTtjM=
 github.com/Tangerg/scope/tools/web/tavily v0.72.0 h1:G0xFMxDwk/YoQO+7czUZ5xD38InBJbEtE2AlNzApbNo=
 github.com/Tangerg/scope/tools/web/tavily v0.72.0/go.mod h1:XlyoKbz7n77cXU+lOU74V0ZSCbs7E38mwRCZvIZZ1ZA=
-github.com/Tangerg/sse v0.2.0 h1:jyetcw8L97mqduqhz0UsSlZN5UrCsd4gHZ/zzghbfNg=
-github.com/Tangerg/sse v0.2.0/go.mod h1:IvejoVMEZvn/rv6lIgd5CBf7BeXRxE/Cubk+YSnh8JY=
+github.com/Tangerg/sse v0.3.0 h1:VetseGVafByPfbVHXnjncBr2oVWOU9O3sjNmKi+MrQU=
+github.com/Tangerg/sse v0.3.0/go.mod h1:IvejoVMEZvn/rv6lIgd5CBf7BeXRxE/Cubk+YSnh8JY=
 github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 h1:OO32HAdziacHi+Al+K6VNjYKiXA/HmhjEFbAEHgitVg=
 github.com/anthropics/anthropic-sdk-go/v2 v2.17.0/go.mod h1:BNnpwTpGVAmxFvpLmI8K61rZqFbzhJIYzg19qiMIN7g=
 github.com/aws/aws-sdk-go-v2 v1.49.0 h1:nfIScsXPSCz+vXIKz49IjNPHmC4oT72SLPVc8P0OBbU=
