@@ -14,10 +14,10 @@ github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAw
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
-github.com/Tangerg/scope/core v0.73.0 h1:RDu0kCobMcnsAvjbJWQQQqlX2WhUgzLBHCxy/qke1aE=
-github.com/Tangerg/scope/core v0.73.0/go.mod h1:gRSqh5cqg3QtiOVmIA8k5qL8on5/6pIbNmLIG2FPo3A=
-github.com/Tangerg/scope/jsonschema v0.73.0 h1:6uiGtNerx42e1aQ9JHkWjmpim1O8osKe7/i3ON0RxtM=
-github.com/Tangerg/scope/jsonschema v0.73.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/core v0.74.0 h1:QJ2Q2NyS4FSruT/w2v/8OvSIKltVHkE/T+4mnHWw0x4=
+github.com/Tangerg/scope/core v0.74.0/go.mod h1:TehUrlUQ6K3IKP4AVFj+lRHIMWFpIKpSn16p1TgvHpc=
+github.com/Tangerg/scope/jsonschema v0.74.0 h1:kd2uDp7GH9M+S+GCCoxsceYN3z2TCG/IyG3yP6+xwK0=
+github.com/Tangerg/scope/jsonschema v0.74.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/amikos-tech/chroma-go v0.4.1 h1:WIcFTSjRgnVTYKWhgZYKaEUOjK6+BpGfVQRqdMIAfrw=
 github.com/amikos-tech/chroma-go v0.4.1/go.mod h1:q2kwMTUpWUP7ME3d7RjmVQlmBcJx9BKrrH7UhT91DRY=
 github.com/amikos-tech/chroma-go-local v0.3.5 h1:F/vk7Nc6eC8tVFaj9O5XAkfBYGGQj5At6ccrlNxbzvU=

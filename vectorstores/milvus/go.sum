@@ -2,10 +2,10 @@ cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMT
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
 github.com/RoaringBitmap/roaring/v2 v2.32.1 h1:D/7/G5Kopw1LgX7+f2bYQqcoseESkacpb3gHwzSuIzU=
 github.com/RoaringBitmap/roaring/v2 v2.32.1/go.mod h1:BZufmFbox589n3j5eOmyTaLSGXbRLc2LmQvjKjzSEGU=
-github.com/Tangerg/scope/core v0.73.0 h1:RDu0kCobMcnsAvjbJWQQQqlX2WhUgzLBHCxy/qke1aE=
-github.com/Tangerg/scope/core v0.73.0/go.mod h1:gRSqh5cqg3QtiOVmIA8k5qL8on5/6pIbNmLIG2FPo3A=
-github.com/Tangerg/scope/jsonschema v0.73.0 h1:6uiGtNerx42e1aQ9JHkWjmpim1O8osKe7/i3ON0RxtM=
-github.com/Tangerg/scope/jsonschema v0.73.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/core v0.74.0 h1:QJ2Q2NyS4FSruT/w2v/8OvSIKltVHkE/T+4mnHWw0x4=
+github.com/Tangerg/scope/core v0.74.0/go.mod h1:TehUrlUQ6K3IKP4AVFj+lRHIMWFpIKpSn16p1TgvHpc=
+github.com/Tangerg/scope/jsonschema v0.74.0 h1:kd2uDp7GH9M+S+GCCoxsceYN3z2TCG/IyG3yP6+xwK0=
+github.com/Tangerg/scope/jsonschema v0.74.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/benbjohnson/clock v1.1.0/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
