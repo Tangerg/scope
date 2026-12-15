@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/vectorstores/oracle
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.73.0
-	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.73.0
+	github.com/Tangerg/scope/core v0.74.0
+	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.74.0
 	github.com/sijms/go-ora/v3 v3.0.1
 )
 
