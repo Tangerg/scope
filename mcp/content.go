@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/httpguard"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // MCP-only facts live here so Core remains the sole owner of payload and media fields.
@@ -225,8 +225,12 @@ func (c contentEnvelope) attach(part *corecontent.Block, nativeMeta sdkmcp.Meta)
 		return err
 	}
 	if raw, present := c.Meta[coreContentMetadataKey]; present {
-		if jsontext.Value(raw).Kind() != jsontext.KindBeginObject {
-			return errors.New("mcp: Core content metadata must be an object")
+		schema, err := jsonschema.For[coreContentEnvelope]()
+		if err != nil {
+			return fmt.Errorf("mcp: derive Core content metadata schema: %w", err)
+		}
+		if err := schema.Validate(raw); err != nil {
+			return fmt.Errorf("mcp: invalid Core content metadata: %w", err)
 		}
 		var portable coreContentEnvelope
 		if err := jsonv2.Unmarshal(raw, &portable, jsonv2.RejectUnknownMembers(true)); err != nil {

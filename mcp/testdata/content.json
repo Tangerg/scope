@@ -12,5 +12,16 @@
   {"name":"image-valid","result":{"content":[{"type":"image","data":"Zg==","mimeType":"image/png"}]},"valid":true},
   {"name":"image-malformed","result":{"content":[{"type":"image","data":"Zg==","mimeType":"image/png;encoding"}]},"valid":false},
   {"name":"cite-valid","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":"uri","value":"urn:doc"}}]}}}]},"valid":true},
-  {"name":"cite-array","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":["uri"],"value":"urn:doc"}}]}}}]},"valid":false}
+  {"name":"cite-array","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":["uri"],"value":"urn:doc"}}]}}}]},"valid":false},
+  {"name":"link-unnamed","result":{"content":[{"type":"resource_link","uri":"urn:doc","name":"","size":0}]},"valid":true},
+  {"name":"link-missing-name","result":{"content":[{"type":"resource_link","uri":"urn:doc"}]},"valid":false},
+  {"name":"link-size-fraction","result":{"content":[{"type":"resource_link","uri":"urn:doc","name":"","size":1.25}]},"valid":false},
+  {"name":"annotation-range","result":{"content":[{"type":"text","text":"ok","annotations":{"priority":2}}]},"valid":false},
+  {"name":"text-missing","result":{"content":[{"type":"text"}]},"valid":false},
+  {"name":"audio-number-array","result":{"content":[{"type":"audio","mimeType":"audio/aac","data":[78]}]},"valid":false},
+  {"name":"portable-null-name","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"name":null}}}]},"valid":false},
+  {"name":"portable-null-citations","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":null}}}]},"valid":false},
+  {"name":"portable-null-title","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"citations":[{"source":{"kind":"reference","value":"x"},"title":null}]}}}]},"valid":false},
+  {"name":"portable-null-metadata","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"metadata":null}}}]},"valid":true},
+  {"name":"portable-metadata-null-value","result":{"content":[{"type":"text","text":"doc","_meta":{"scope/content":{"metadata":{"custom":null}}}}]},"valid":true}
 ]
