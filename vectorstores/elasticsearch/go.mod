@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/vectorstores/elasticsearch
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.72.0
-	github.com/Tangerg/scope/httpguard v0.72.0
-	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.72.0
+	github.com/Tangerg/scope/core v0.73.0
+	github.com/Tangerg/scope/httpguard v0.73.0
+	github.com/Tangerg/scope/vectorstores/protocol/elastic v0.73.0
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
 	github.com/elastic/go-elasticsearch/v9 v9.5.3
 	github.com/samber/lo v1.53.0
