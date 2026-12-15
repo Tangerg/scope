@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/models/typesafe
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.74.0
-	github.com/Tangerg/scope/httpguard v0.74.0
+	github.com/Tangerg/scope/core v0.75.0
+	github.com/Tangerg/scope/httpguard v0.75.0
 	github.com/Tangerg/typesafe-sdk-go v0.1.0
 )
 
