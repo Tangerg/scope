@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/vectorstores/vespa
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.72.0
-	github.com/Tangerg/scope/httpguard v0.72.0
+	github.com/Tangerg/scope/core v0.73.0
+	github.com/Tangerg/scope/httpguard v0.73.0
 )
 
 require (
