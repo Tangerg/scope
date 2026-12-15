@@ -173,3 +173,37 @@ func TestForDerivesTextEncodedTypesAsStrings(t *testing.T) {
 		}
 	}
 }
+
+type numericSeries []float64
+
+func (numericSeries) JSONSchemaModel() any { return []float64{} }
+
+type optionalLabel struct{}
+
+func (optionalLabel) JSONSchemaModel() any { return new(string) }
+
+func TestFieldRefinementsOnReferencedModels(t *testing.T) {
+	schema, err := jsonschema.For[struct {
+		Samples numericSeries   `json:"samples" jsonschema:"minItems=1,maximum=5"`
+		Other   numericSeries   `json:"other"`
+		Name    modelChainOwner `json:"name" jsonschema:"pattern=^a"`
+		Label   optionalLabel   `json:"label" jsonschema:"minLength=2"`
+	}]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{
+		`{"samples":[],"other":[],"name":"abc","label":null}`,
+		`{"samples":[6],"other":[],"name":"abc","label":null}`,
+		`{"samples":[5],"other":[],"name":"xyz","label":null}`,
+		`{"samples":[5],"other":[],"name":"abc","label":"x"}`,
+		`{"samples":[5],"other":[],"name":"a","label":null}`,
+	} {
+		if err := schema.Validate([]byte(input)); !errors.Is(err, jsonschema.ErrValidation) {
+			t.Errorf("invalid constraints on %s: %v", input, err)
+		}
+	}
+	if err := schema.Validate([]byte(`{"samples":[5],"other":[8],"name":"abc","label":null}`)); err != nil {
+		t.Fatal(err)
+	}
+}

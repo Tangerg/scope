@@ -200,12 +200,49 @@ func (d *derivation) model(typeOf reflect.Type) *reflection.Schema {
 	})
 }
 
+// The reflector chooses field keywords from the immediate JSON type. A
+// model reference has no type of its own. Supply the wire kinds only while
+// parsing tags. Only the field's refinements belong beside its reference.
+func (d *derivation) modelTagTypes(field *reflection.Schema) bool {
+	wire := d.tagShape(field)
+	if wire == nil || wire.Type == "" || wire.Type == schemaTypeObject {
+		return false
+	}
+	field.Type = wire.Type
+	if wire.Items != nil {
+		field.Items = &reflection.Schema{}
+		if item := d.tagShape(wire.Items); item != nil {
+			field.Items.Type = item.Type
+		}
+	}
+	return true
+}
+
+func (d *derivation) tagShape(schema *reflection.Schema) *reflection.Schema {
+	var seen []*reflection.Schema
+	for {
+		wire, err := referencedShape(schema, d.definitions)
+		if err != nil {
+			panic(err)
+		}
+		if wire == nil || len(wire.OneOf) != 2 || wire.OneOf[1].Type != schemaTypeNull {
+			return wire
+		}
+		if slices.Contains(seen, wire) {
+			panic("nullable model references a cycle without a wire shape")
+		}
+		seen = append(seen, wire)
+		schema = wire.OneOf[0]
+	}
+}
+
 func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
 	return d.project(typeOf, func() *reflection.Schema {
 		projection, err := projectStructFields(typeOf)
 		if err != nil {
 			panic(err)
 		}
+		var models []*reflection.Schema
 		reflector := reflection.Reflector{
 			Anonymous: true,
 			Namer:     d.typeName,
@@ -213,10 +250,23 @@ func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
 				if candidate == projection.typeOf {
 					return nil
 				}
-				return d.mapType(candidate)
+				field := d.mapType(candidate)
+				if candidate.Implements(reflect.TypeFor[Modeler]()) && d.modelTagTypes(field) {
+					models = append(models, field)
+				}
+				return field
 			},
 		}
 		shape := d.collect(reflector.ReflectFromType(projection.typeOf))
+		for _, field := range models {
+			field.Type = ""
+			if field.Items != nil {
+				field.Items.Type = ""
+				if reflect.ValueOf(*field.Items).IsZero() {
+					field.Items = nil
+				}
+			}
+		}
 		for _, name := range projection.reflectedNullable {
 			property, exists := shape.Properties.Get(name)
 			if !exists || len(property.OneOf) != 2 || property.OneOf[1].Type != schemaTypeNull {
