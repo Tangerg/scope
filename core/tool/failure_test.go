@@ -42,12 +42,33 @@ func TestFailurePreservesCauseAndOwnedOutput(t *testing.T) {
 	}
 }
 
+func TestReportedFailureWithoutPrivateCause(t *testing.T) {
+	for _, kind := range []tool.FailureKind{tool.FailureKindFailed, tool.FailureKindRejected} {
+		f, err := tool.NewFailure(tool.FailureConfig{Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := tool.ClassifyFailure(f)
+		if !ok || got.Kind() != kind || got.Cause() != nil || got.Error() != "tool: "+string(kind) || len(got.Output().Content) != 0 {
+			t.Fatalf("reported %q = %v", kind, got)
+		}
+		for _, cause := range []error{nil, (*os.PathError)(nil)} {
+			err = tool.FailureFromCause(kind, cause)
+			if _, definite := tool.ClassifyFailure(err); definite || !errors.Is(err, tool.ErrInvalidFailure) {
+				t.Fatalf("cause %T established an outcome: %v", cause, err)
+			}
+		}
+	}
+	if _, err := tool.NewFailure(tool.FailureConfig{}); !errors.Is(err, tool.ErrInvalidFailure) {
+		t.Fatalf("missing kind: %v", err)
+	}
+}
+
 func TestFailureRejectsIncompleteConstruction(t *testing.T) {
 	for _, test := range []struct {
 		cause  error
 		output tool.Output
 	}{
-		{},
 		{cause: (*os.PathError)(nil)},
 		{cause: errors.New("failed"), output: tool.Output{Details: json.RawMessage(`{`)}},
 	} {

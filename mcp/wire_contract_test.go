@@ -188,6 +188,19 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 	}
 }
 
+func TestWireFailurePreservesEmptyOutput(t *testing.T) {
+	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"isError":true,"content":[]}` }})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("discover tools: %v, %v", tools, err)
+	}
+	_, err = invokeTestTool(t.Context(), tools[0], "{}")
+	failure, ok := tool.ClassifyFailure(err)
+	if !ok || failure.Kind() != tool.FailureKindFailed || failure.Cause() != nil || len(failure.Output().Content) != 0 || len(failure.Output().Details) != 0 {
+		t.Fatalf("unexpected remote outcome: %#v, %v", failure, err)
+	}
+}
+
 func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 	const state = "opaque-state/9007199254740993"
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(encoded json.RawMessage) string {

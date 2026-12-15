@@ -27,11 +27,7 @@ func (r remoteResult) unwrap() (tool.Output, error) {
 		return tool.Output{}, err
 	}
 	if r.value.IsError {
-		cause := fmt.Errorf("mcp: tool %q reported failure", r.remoteName)
-		if len(output.Content) == 0 && len(output.Details) == 0 {
-			output = tool.NewTextOutput(cause.Error())
-		}
-		failure, failureErr := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Cause: cause, Output: output})
+		failure, failureErr := tool.NewFailure(tool.FailureConfig{Kind: tool.FailureKindFailed, Output: output})
 		if failureErr != nil {
 			return tool.Output{}, failureErr
 		}

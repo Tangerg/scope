@@ -3,6 +3,7 @@ package tool
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/samber/lo"
 
@@ -23,6 +24,10 @@ const (
 	FailureKindRejected FailureKind = "rejected"
 )
 
+func (FailureKind) JSONSchemaEnum() []string {
+	return []string{string(FailureKindRejected), string(FailureKindFailed)}
+}
+
 // FailureConfig describes one unsuccessful invocation. NewFailure snapshots
 // Output and retains Cause only for explicit diagnostic inspection.
 type FailureConfig struct {
@@ -42,21 +47,15 @@ type Failure struct {
 	output Output
 }
 
-// NewFailure snapshots public output. Failed outcomes require a cause; rejection
-// may be a policy decision without an error. Wrapping the returned Failure with
-// %w preserves its outcome; inspect Cause explicitly for internal diagnostics.
+// NewFailure snapshots public output. A reported outcome need not disclose
+// its private cause. Wrapping the returned Failure with %w preserves its
+// outcome. Use Cause for diagnostics when available.
 func NewFailure(config FailureConfig) (*Failure, error) {
-	switch config.Kind {
-	case FailureKindFailed:
-		if lo.IsNil(config.Cause) {
-			return nil, fmt.Errorf("%w: failed outcome requires a cause", ErrInvalidFailure)
-		}
-	case FailureKindRejected:
-		if config.Cause != nil && lo.IsNil(config.Cause) {
-			return nil, fmt.Errorf("%w: rejection cause is typed nil", ErrInvalidFailure)
-		}
-	default:
+	if !slices.Contains(config.Kind.JSONSchemaEnum(), string(config.Kind)) {
 		return nil, fmt.Errorf("%w: kind %q", ErrInvalidFailure, config.Kind)
+	}
+	if config.Cause != nil && lo.IsNil(config.Cause) {
+		return nil, fmt.Errorf("%w: cause is typed nil", ErrInvalidFailure)
 	}
 	output := config.Output.Clone()
 	if err := output.Validate(); err != nil {
@@ -70,6 +69,9 @@ func NewFailure(config FailureConfig) (*Failure, error) {
 // the result is cause joined with that error, which stays an ordinary,
 // uncertain error.
 func FailureFromCause(kind FailureKind, cause error) error {
+	if lo.IsNil(cause) {
+		return fmt.Errorf("%w: cause must be non-nil", ErrInvalidFailure)
+	}
 	failure, err := NewFailure(FailureConfig{Kind: kind, Output: NewTextOutput(cause.Error()), Cause: cause})
 	if err != nil {
 		return errors.Join(cause, err)
@@ -87,8 +89,8 @@ func (f *Failure) Error() string {
 	return f.cause.Error()
 }
 
-// Cause does not participate in errors.Is or errors.As. Transparent error
-// wrapping surrounds Failure; diagnostic causes are behind the outcome boundary.
+// Cause returns nil when no diagnostic was supplied. It does not participate
+// in errors.Is or errors.As. Transparent wrapping surrounds Failure.
 func (f *Failure) Cause() error {
 	if f == nil {
 		return nil

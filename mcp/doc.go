@@ -10,8 +10,9 @@
 // cannot be established remains an ordinary error.
 //
 // A remote IsError result becomes a [tool.Failure] of kind
-// [tool.FailureKindFailed] carrying every content part; MCP cannot express
-// refusal, so that kind does not imply execution began. Structured results are
+// [tool.FailureKindFailed] carrying the reported output, even when empty.
+// The remote result supplies no private cause. MCP cannot express refusal,
+// so that kind does not imply execution began. Structured results are
 // validated against the output schema frozen at discovery. With the SDK's
 // automatic multi-round-trip disabled, a single form elicitation becomes a
 // tool.InputRequest whose answer returns through the same binding; other input
