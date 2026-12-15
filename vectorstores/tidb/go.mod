@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/vectorstores/tidb
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.71.0
-	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.71.0
+	github.com/Tangerg/scope/core v0.72.0
+	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.72.0
 	github.com/go-sql-driver/mysql v1.11.0
 )
 
