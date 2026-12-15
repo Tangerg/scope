@@ -2,8 +2,10 @@ package fs
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -138,7 +140,8 @@ func (l *LocalExecutor) Read(ctx context.Context, in ReadInput) (_ ReadOutput, e
 	if info.Size() > limits.inputBytes {
 		return ReadOutput{}, fmt.Errorf("%w: %s uses %d bytes; limit is %d", ErrFileTooLarge, in.Path, info.Size(), limits.inputBytes)
 	}
-	result, err := textread.Scan(ctx, file, textread.Options{
+	digest := sha256.New()
+	result, err := textread.Scan(ctx, io.TeeReader(file, digest), textread.Options{
 		InputBytes: limits.inputBytes, LineBytes: limits.lineBytes,
 		OutputBytes: limits.outputBytes, Offset: in.Offset, MaxLines: in.MaxLines,
 		PartialLine: in.PartialLine,
@@ -147,7 +150,8 @@ func (l *LocalExecutor) Read(ctx context.Context, in ReadInput) (_ ReadOutput, e
 		return ReadOutput{}, limits.scanError(in.Path, err)
 	}
 	return ReadOutput{
-		Content: result.Content, Offset: result.Offset, Lines: result.Lines,
+		SourceSHA256: [sha256.Size]byte(digest.Sum(nil)),
+		Content:      result.Content, Offset: result.Offset, Lines: result.Lines,
 		TotalLines: result.TotalLines, Truncated: result.Truncated(),
 	}, nil
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 type typedNilReader struct{}
@@ -181,5 +182,22 @@ func TestScanRejectsInvalidLimits(t *testing.T) {
 				t.Fatalf("Scan error = %v, want ErrInvalidLimits", err)
 			}
 		})
+	}
+}
+
+func TestVisitLinesRetainsReadFailureOnEarlyReturn(t *testing.T) {
+	failure := errors.New("storage read failed")
+	stop := errors.New("visitor stopped")
+	for _, test := range []struct {
+		input string
+		want  error
+	}{
+		{"\xff\n", ErrInvalidText}, {"long line\n", ErrLineTooLarge}, {"ok\n", stop},
+	} {
+		source := iotest.DataErrReader(io.MultiReader(strings.NewReader(test.input), iotest.ErrReader(failure)))
+		err := VisitLines(t.Context(), source, Limits{InputBytes: 32, LineBytes: 4}, func(int, []byte) error { return stop })
+		if _, ok := errors.AsType[*SourceError](err); !ok || !errors.Is(err, failure) || !errors.Is(err, test.want) || errors.Is(err, io.EOF) {
+			t.Errorf("VisitLines(%q) = %v, want %v with source failure", test.input, err, test.want)
+		}
 	}
 }

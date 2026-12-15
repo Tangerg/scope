@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"crypto/sha256"
 	"errors"
 	"os"
 	"strings"
@@ -47,5 +48,15 @@ func TestWriteAndEditRejectBinaryTextBeforeMutation(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadIdentifiesCompleteSourceBehindLineWindow(t *testing.T) {
+	root := t.TempDir()
+	const raw = "\xef\xbb\xbffirst\r\nsecond\r\nthird"
+	path := writeTemp(t, root, "sample", raw)
+	got, err := mustLocalExecutor(t, root).Read(t.Context(), ReadInput{Path: path, Offset: 1, MaxLines: 1})
+	if err != nil || got.Content != "second" || got.SourceSHA256 != sha256.Sum256([]byte(raw)) {
+		t.Fatalf("read window = %+v, %v", got, err)
 	}
 }

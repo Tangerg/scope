@@ -3,6 +3,7 @@ package fs
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"path/filepath"
@@ -122,11 +123,14 @@ func (r ReadInput) resolvedLimits() readLimits {
 // ReadOutput reports the window by counts: Offset lines precede Content, at
 // most TotalLines, and Content holds Lines lines.
 type ReadOutput struct {
-	Content    string
-	Offset     int
-	Lines      int
-	TotalLines int
-	Truncated  bool
+	// SourceSHA256 covers the complete original bytes read, before line
+	// normalization or windowing. It is not part of the model-facing response.
+	SourceSHA256 [sha256.Size]byte
+	Content      string
+	Offset       int
+	Lines        int
+	TotalLines   int
+	Truncated    bool
 }
 
 type editOperation struct {

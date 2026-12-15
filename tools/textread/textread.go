@@ -111,9 +111,11 @@ func Scan(ctx context.Context, source io.Reader, options Options) (Result, error
 // VisitLines validates and normalizes each line before calling visit with its
 // one-based number. Visits are incremental: a later input or callback error
 // does not undo earlier visits. The line slice is valid only until visit
-// returns. A trailing newline contributes a final empty line, matching Scan's
-// editor-facing line identity.
-func VisitLines(ctx context.Context, source io.Reader, limits Limits, visit func(number int, line []byte) error) error {
+// returns. If the source returned a non-EOF error with buffered data, the
+// returned error includes a [SourceError] even when a visitor or validation
+// stopped the scan first. A trailing newline contributes a final empty line,
+// matching Scan's editor-facing line identity.
+func VisitLines(ctx context.Context, source io.Reader, limits Limits, visit func(number int, line []byte) error) (err error) {
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
@@ -124,14 +126,19 @@ func VisitLines(ctx context.Context, source io.Reader, limits Limits, visit func
 	}
 
 	input := &scanInput{reader: io.LimitReader(source, limits.InputBytes+inputLimitProbeBytes)}
+	defer func() {
+		if input.failure != nil && !errors.Is(err, input.failure) {
+			err = errors.Join(err, input.failure)
+		}
+	}()
 	reader := bufio.NewReaderSize(contextreader.New(ctx, input), scanBufferBytes)
 	scanner := lineScanner{limits: limits, visit: visit, line: make([]byte, 0, scanBufferBytes)}
 	for {
-		if err := input.cancellation(ctx); err != nil {
+		if err := context.Cause(ctx); err != nil {
 			return err
 		}
 		fragment, readErr := reader.ReadSlice('\n')
-		if err := input.cancellation(ctx); err != nil {
+		if err := context.Cause(ctx); err != nil {
 			return err
 		}
 		if err := scanner.append(fragment); err != nil {
@@ -295,24 +302,26 @@ func validPrefix(line []byte, limit int) int {
 	return prefix
 }
 
-// Buffered lines can hide both cancellation and an error already returned by
-// the source. Stopping callbacks must preserve that observed read failure.
+// SourceError identifies an observed read failure independently of content
+// and visitor errors. Unwrap returns the original failure.
+type SourceError struct{ cause error }
+
+func (s *SourceError) Error() string { return "textread: read source: " + s.cause.Error() }
+func (s *SourceError) Unwrap() error { return s.cause }
+
 type scanInput struct {
-	reader io.Reader
-	bytes  int64
-	err    error
+	reader  io.Reader
+	bytes   int64
+	failure *SourceError
 }
 
 func (s *scanInput) Read(buffer []byte) (int, error) {
 	read, err := s.reader.Read(buffer)
 	s.bytes += int64(read)
-	s.err = err
-	return read, err
-}
-
-func (s *scanInput) cancellation(ctx context.Context) error {
-	if cause := context.Cause(ctx); cause != nil {
-		return errors.Join(cause, s.err)
+	//nolint:errorlint // Only a bare EOF signals clean completion.
+	if err != nil && err != io.EOF {
+		s.failure = &SourceError{cause: err}
+		return read, s.failure
 	}
-	return nil
+	return read, err
 }

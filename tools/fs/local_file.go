@@ -25,6 +25,9 @@ type readLimits struct {
 }
 
 func (r readLimits) scanError(path string, err error) error {
+	if _, failed := errors.AsType[*textread.SourceError](err); failed {
+		return fmt.Errorf("fs.LocalExecutor.Read: scan %s: %w", path, err)
+	}
 	switch {
 	case errors.Is(err, textread.ErrInputTooLarge):
 		return fmt.Errorf("%w: %s grew beyond %d bytes", ErrFileTooLarge, path, r.inputBytes)
