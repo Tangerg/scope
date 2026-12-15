@@ -75,8 +75,6 @@ func (c ClientConfig) Validate() error {
 }
 
 type api struct {
-	client     *genai.Client
-	transport  http.RoundTripper
 	generation *GenerationClient
 }
 
@@ -130,14 +128,8 @@ func newAPI(ctx context.Context, config ClientConfig) (*api, error) {
 	if err != nil {
 		return nil, err
 	}
-	*sdkClient = *boundClient
-	transport := sdkClient.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
-	sdkClient.Transport = &nativeResponseTransport{next: transport}
-
-	return &api{client: client, transport: transport, generation: &GenerationClient{config: client.ClientConfig()}}, nil
+	resolvedConfig.HTTPClient = boundClient
+	return &api{generation: &GenerationClient{config: resolvedConfig}}, nil
 }
 
 func (a *api) chatCompletion(ctx context.Context, modelName string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
@@ -148,22 +140,30 @@ func (a *api) chatCompletionStream(ctx context.Context, modelName string, conten
 	return a.wrapSequence(a.generation.GenerateContentStream(ctx, modelName, contents, config))
 }
 
-func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*nativeEmbeddingResponse, error) {
-	// Each call owns its raw response. Clone only SDK wiring; the host's HTTP
-	// policy and already-resolved authentication transport remain borrowed.
-	response := &nativeEmbeddingResponse{}
-	clientConfig := a.client.ClientConfig()
-	if err := request.configure(clientConfig.Backend); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
+// The SDK discards response headers on failure. Each operation owns its
+// response capture while sharing the already authorized HTTP transport.
+func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport) (*genai.Client, error) {
+	clientConfig := a.generation.config
 	clientConfig.HTTPOptions.Headers = clientConfig.HTTPOptions.Headers.Clone()
 	httpClient := *clientConfig.HTTPClient
-	httpClient.Transport = &nativeResponseTransport{next: a.transport, embedding: response, embeddingRequest: request}
+	capture.next = httpClient.Transport
+	if capture.next == nil {
+		capture.next = http.DefaultTransport
+	}
+	httpClient.Transport = capture
 	clientConfig.HTTPClient = &httpClient
 	if clientConfig.Backend == genai.BackendGeminiAPI {
 		clientConfig.Project, clientConfig.Location = "", ""
 	}
-	client, err := genai.NewClient(ctx, &clientConfig)
+	return genai.NewClient(ctx, &clientConfig)
+}
+
+func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*nativeEmbeddingResponse, error) {
+	if err := request.configure(a.generation.config.Backend); err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	capture := &nativeResponseTransport{embedding: &nativeEmbeddingResponse{}, embeddingRequest: request}
+	client, err := a.nativeClient(ctx, capture)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -172,20 +172,25 @@ func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*native
 		if request.dispatched {
 			kind = invocation.FailureUnknown
 		}
-		return nil, &invocation.Failure{Kind: kind, Cause: a.wrapError(err)}
+		return nil, &invocation.Failure{Kind: kind, Cause: capture.responseError(err)}
 	}
-	return response, nil
+	return capture.embedding, nil
 }
 
 func (a *api) countTokens(ctx context.Context, modelName string, contents []*genai.Content, config *genai.CountTokensConfig) (*genai.CountTokensResponse, error) {
-	response, err := a.wrapResult(a.client.Models.CountTokens(ctx, modelName, contents, config))
+	capture := &nativeResponseTransport{}
+	client, err := a.nativeClient(ctx, capture)
 	if err != nil {
 		return nil, err
+	}
+	response, err := client.Models.CountTokens(ctx, modelName, contents, config)
+	if err != nil {
+		return nil, capture.responseError(err)
 	}
 	return response, nil
 }
 
-func (*api) wrapError(err error) error {
+func wrapError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -200,13 +205,13 @@ func (*api) wrapError(err error) error {
 }
 
 func (a *api) wrapResult[T any](value *T, err error) (*T, error) {
-	return value, a.wrapError(err)
+	return value, wrapError(err)
 }
 
 func (a *api) wrapSequence[T any](sequence iter.Seq2[*T, error]) iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
 		for value, err := range sequence {
-			if !yield(value, a.wrapError(err)) {
+			if !yield(value, wrapError(err)) {
 				return
 			}
 		}

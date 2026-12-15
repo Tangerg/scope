@@ -20,6 +20,7 @@ import (
 // Keep its authentication and request projection while validating the native
 // response before that conversion. Read errors occur outside its retry loop.
 type nativeResponseTransport struct {
+	failure          *httpguard.ResponseError
 	next             http.RoundTripper
 	embedding        *nativeEmbeddingResponse
 	embeddingRequest *embeddingRequest
@@ -44,11 +45,16 @@ func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Respon
 			return httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply(request, n.next.RoundTrip)
 		}
 	}
+	n.failure = nil
 	response, err := next(request)
 	if err != nil {
 		return response, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	if response == nil || response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+	if response == nil {
+		return nil, errors.New("google: transport returned no response")
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		n.failure = httpguard.NewResponseError(response.StatusCode, response.Header)
 		return response, nil
 	}
 	if boundedJSON {
@@ -61,6 +67,13 @@ func (n *nativeResponseTransport) RoundTrip(request *http.Request) (*http.Respon
 		response.Body = &nativeResponseBody{source: response.Body, tokenCount: strings.HasSuffix(path, ":countTokens"), embedding: n.embedding}
 	}
 	return response, nil
+}
+
+func (n *nativeResponseTransport) responseError(cause error) error {
+	if n.failure != nil {
+		return fmt.Errorf("%w: %w", n.failure, cause)
+	}
+	return wrapError(cause)
 }
 
 type nativeResponseBody struct {

@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
 )
@@ -128,5 +129,57 @@ func TestVertexEmbeddingLocalSDKRejectionIsNotExecuted(t *testing.T) {
 	response, err := model.Call(t.Context(), &embedding.Request{Texts: []string{"first", "second"}})
 	if response != nil || calls != 0 || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
 		t.Fatalf("response=%#v calls=%d error=%v", response, calls, err)
+	}
+}
+
+func TestEmbeddingPreservesHTTPFailureEvidence(t *testing.T) {
+	const failure = `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"busy"}}`
+	for _, binding := range []string{"embedding", "vertex-embedding"} {
+		t.Run(binding, func(t *testing.T) {
+			// Keep one error body open across a second request on the same model.
+			first, writer := io.Pipe()
+			defer writer.Close()
+			started := make(chan struct{})
+			calls := 0
+			client := &http.Client{Transport: invocationFailureTransport(func(request *http.Request) (*http.Response, error) {
+				calls++
+				header := http.Header{"Content-Type": {"application/json"}}
+				body := io.NopCloser(strings.NewReader(failure))
+				if calls == 1 {
+					header.Set("Retry-After", "3")
+					header.Set("X-Request-Id", "first")
+					body = first
+					close(started)
+				}
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header, Body: body, Request: request}, nil
+			})}
+			call := nativeFailureCall(t, binding, client)
+			done := make(chan error, 1)
+			go func() { done <- call() }()
+			select {
+			case <-started:
+			case err := <-done:
+				t.Fatalf("first call did not reach transport: %v", err)
+			}
+			second := call()
+			if _, err := io.WriteString(writer, failure); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []struct {
+				err       error
+				delay, id string
+			}{{<-done, "3", "first"}, {second, "", ""}} {
+				evidence, ok := errors.AsType[*httpguard.ResponseError](want.err)
+				if !ok || evidence.HTTPStatus() != http.StatusTooManyRequests || evidence.HTTPHeader().Get("Retry-After") != want.delay || evidence.RequestID() != want.id {
+					t.Errorf("expected request %q, retry %q, got %v", want.id, want.delay, want.err)
+				}
+			}
+			if calls != 2 {
+				t.Fatalf("got %d HTTP attempts, want 2", calls)
+			}
+		})
 	}
 }
