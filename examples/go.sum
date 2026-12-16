@@ -8,8 +8,8 @@ github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0 h1:5H6YRLGMoC8z5aXpxqcD6Ffs
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0/go.mod h1:Sk63W6X/TElfcE2BknMYg0Q9JuCpebgjnHcbs5md4NM=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0/go.mod h1:7Ut2Qw9vcwpLW5Q4MBy43uSxXS7tK2yjs94OJ6j5thE=
-github.com/Tangerg/go-sdk v1.9.1-scope.13 h1:q7uHNSbch3lop81D/ZYAegasch1ULxvLg9eDxQQmzEw=
-github.com/Tangerg/go-sdk v1.9.1-scope.13/go.mod h1:6iISSllrgm0OOelB4PbBDq9KAnZlzzZDv2lLhOUCJzE=
+github.com/Tangerg/go-sdk v1.9.1-scope.14 h1:SYSL8RwAFEF7e17ymd5i9UrKywLHmj4af+H1HKfwTXI=
+github.com/Tangerg/go-sdk v1.9.1-scope.14/go.mod h1:6iISSllrgm0OOelB4PbBDq9KAnZlzzZDv2lLhOUCJzE=
 github.com/Tangerg/scope/agent v0.77.0 h1:za11/OKYWQXmcHALnnkJ1PsI4qPlMdI99oamZKvteQI=
 github.com/Tangerg/scope/agent v0.77.0/go.mod h1:iRYp/NaL+rv3xccsbMcXr2ecs0JcMac0pKGqFaE/MlE=
 github.com/Tangerg/scope/core v0.77.0 h1:nIK+xja+/Xo60uc7EZLJwlwWYTkmpB6fhmJKgOxrXBg=
