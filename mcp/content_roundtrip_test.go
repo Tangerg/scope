@@ -129,7 +129,7 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 		&sdkmcp.TextContent{Text: "visible text", Meta: meta, Annotations: annotations},
 		&sdkmcp.ImageContent{Data: []byte{1, 2, 3}, MIMEType: "image/png", Meta: meta, Annotations: annotations},
 		&sdkmcp.AudioContent{Data: []byte{4, 5}, MIMEType: "audio/mpeg", Meta: meta, Annotations: annotations},
-		&sdkmcp.ResourceLink{URI: "https://example.com/report.pdf", Name: "report", MIMEType: "application/pdf", Title: "A report", Description: "Report description", Size: new(int64(42)), Icons: []sdkmcp.Icon{{Source: "https://example.com/icon.png"}}, Meta: meta, Annotations: annotations},
+		&sdkmcp.ResourceLink{URI: "https://example.com/report.pdf", Name: "report", MIMEType: "application/pdf", Title: "A report", Description: "Report description", Size: new(sdkmcp.ResourceSize(42)), Icons: []sdkmcp.Icon{{Source: "https://example.com/icon.png"}}, Meta: meta, Annotations: annotations},
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///repo/example.go", MIMEType: "text/plain", Text: "source body", Meta: meta}, Meta: meta, Annotations: annotations},
 		&sdkmcp.EmbeddedResource{Resource: &sdkmcp.ResourceContents{URI: "file:///repo/image.png", MIMEType: "image/png", Blob: []byte{6, 7}, Meta: meta}, Meta: meta, Annotations: annotations},
 		&sdkmcp.ResourceLink{URI: "https://example.com/photo.JPG", Name: "photo"},
@@ -170,6 +170,23 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, orderedStructuredContent(t, want), orderedStructuredContent(t, got))
 	require.Contains(t, string(got), `"id":9007199254740993`)
+}
+
+func TestRetainedLinkSizeUsesTheProtocolIntegerContract(t *testing.T) {
+	link, err := media.NewURI("text/plain", "urn:doc")
+	require.NoError(t, err)
+	link.Name = "doc"
+	var values metadata.Map
+	require.NoError(t, values.Set(scopemcp.ContentMetadataKey, json.RawMessage(`{"type":"resource_link","size":9.007199254740993e15}`)))
+	output := tool.Output{Content: []corecontent.Block{{Kind: corecontent.Media, Media: link, Metadata: values}}}
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "retained-size"}, nil)
+	require.NoError(t, registerTestTools(server, contentOutputTool{output: output}))
+	session := connectContentServer(t, server)
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "content", Arguments: json.RawMessage(`{}`)})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Len(t, result.Content, 1)
+	require.Equal(t, new(sdkmcp.ResourceSize(9007199254740993)), result.Content[0].(*sdkmcp.ResourceLink).Size)
 }
 
 func TestCoreContentMetadataAndCitationsRoundTrip(t *testing.T) {

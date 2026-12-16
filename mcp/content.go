@@ -45,14 +45,14 @@ func (c contentKind) admits(part corecontent.Kind) bool {
 }
 
 type contentEnvelope struct {
-	Kind        contentKind         `json:"type"`
-	Meta        metadata.Map        `json:"_meta,omitzero"`
-	Annotations *sdkmcp.Annotations `json:"annotations,omitzero"`
-	Resource    *resourceEnvelope   `json:"resource,omitzero"`
-	Title       string              `json:"title,omitempty"`
-	Description string              `json:"description,omitempty"`
-	Size        *int64              `json:"size,omitzero"`
-	Icons       []sdkmcp.Icon       `json:"icons,omitempty"`
+	Kind        contentKind          `json:"type"`
+	Meta        metadata.Map         `json:"_meta,omitzero"`
+	Annotations *sdkmcp.Annotations  `json:"annotations,omitzero"`
+	Resource    *resourceEnvelope    `json:"resource,omitzero"`
+	Title       string               `json:"title,omitempty"`
+	Description string               `json:"description,omitempty"`
+	Size        *sdkmcp.ResourceSize `json:"size,omitzero"`
+	Icons       []sdkmcp.Icon        `json:"icons,omitempty"`
 }
 
 type resourceEnvelope struct {
