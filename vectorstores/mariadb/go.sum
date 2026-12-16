@@ -1,11 +1,11 @@
 filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
-github.com/Tangerg/scope/core v0.76.0 h1:WM4E5zAaFOk19IGzIjEk8aqd0QWCZB1UFK2YsKJ3Vg0=
-github.com/Tangerg/scope/core v0.76.0/go.mod h1:oAtTBC8zXCvz5ZSimyay3q5SkOvGewb5gX9FlXDpX5k=
-github.com/Tangerg/scope/jsonschema v0.76.0 h1:jDf54vwIW5LveafJf4DYNpS0T/z79LVSeCJA4cM9OIk=
-github.com/Tangerg/scope/jsonschema v0.76.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
-github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.76.0 h1:FrAP+L3dKZoxq23zI4d/P7mRufyJYxs6HgEVLDL/DkQ=
-github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.76.0/go.mod h1:deZVrxT0c9l/dFBTv+mKdM1JF2B8ZjYYpTSo56589ns=
+github.com/Tangerg/scope/core v0.77.0 h1:nIK+xja+/Xo60uc7EZLJwlwWYTkmpB6fhmJKgOxrXBg=
+github.com/Tangerg/scope/core v0.77.0/go.mod h1:Ohdktf488S2Ol2nicGAYeg2M5kBmD6TxJaKmUYPeMcM=
+github.com/Tangerg/scope/jsonschema v0.77.0 h1:8OZp2+eOK97rTldwwxfkLAo0ME5NWAPKq2i9K2HJm1A=
+github.com/Tangerg/scope/jsonschema v0.77.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.77.0 h1:NoAl6NqsMTWrAXEc633aibDhFDUIUCAVErQM9kNAwFo=
+github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.77.0/go.mod h1:OZTHf2lFG35AOCmiX7vhCRhnV7KFNqbwWOZScC2KV6Q=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=

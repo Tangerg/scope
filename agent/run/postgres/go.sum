@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/agent v0.76.0 h1:gajxNxOz0p69PZBkRaU+/MDjrWoWSH1NIV7f0YuEAZs=
-github.com/Tangerg/scope/agent v0.76.0/go.mod h1:yIl55FUpRRTdgPKWRCZGS7RO1RwT+OY4BcCFWzlEeg0=
-github.com/Tangerg/scope/core v0.76.0 h1:WM4E5zAaFOk19IGzIjEk8aqd0QWCZB1UFK2YsKJ3Vg0=
-github.com/Tangerg/scope/core v0.76.0/go.mod h1:oAtTBC8zXCvz5ZSimyay3q5SkOvGewb5gX9FlXDpX5k=
-github.com/Tangerg/scope/jsonschema v0.76.0 h1:jDf54vwIW5LveafJf4DYNpS0T/z79LVSeCJA4cM9OIk=
-github.com/Tangerg/scope/jsonschema v0.76.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/agent v0.77.0 h1:za11/OKYWQXmcHALnnkJ1PsI4qPlMdI99oamZKvteQI=
+github.com/Tangerg/scope/agent v0.77.0/go.mod h1:iRYp/NaL+rv3xccsbMcXr2ecs0JcMac0pKGqFaE/MlE=
+github.com/Tangerg/scope/core v0.77.0 h1:nIK+xja+/Xo60uc7EZLJwlwWYTkmpB6fhmJKgOxrXBg=
+github.com/Tangerg/scope/core v0.77.0/go.mod h1:Ohdktf488S2Ol2nicGAYeg2M5kBmD6TxJaKmUYPeMcM=
+github.com/Tangerg/scope/jsonschema v0.77.0 h1:8OZp2+eOK97rTldwwxfkLAo0ME5NWAPKq2i9K2HJm1A=
+github.com/Tangerg/scope/jsonschema v0.77.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
