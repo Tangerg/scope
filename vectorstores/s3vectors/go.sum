@@ -1,7 +1,7 @@
-github.com/Tangerg/scope/core v0.76.0 h1:WM4E5zAaFOk19IGzIjEk8aqd0QWCZB1UFK2YsKJ3Vg0=
-github.com/Tangerg/scope/core v0.76.0/go.mod h1:oAtTBC8zXCvz5ZSimyay3q5SkOvGewb5gX9FlXDpX5k=
-github.com/Tangerg/scope/jsonschema v0.76.0 h1:jDf54vwIW5LveafJf4DYNpS0T/z79LVSeCJA4cM9OIk=
-github.com/Tangerg/scope/jsonschema v0.76.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/core v0.77.0 h1:nIK+xja+/Xo60uc7EZLJwlwWYTkmpB6fhmJKgOxrXBg=
+github.com/Tangerg/scope/core v0.77.0/go.mod h1:Ohdktf488S2Ol2nicGAYeg2M5kBmD6TxJaKmUYPeMcM=
+github.com/Tangerg/scope/jsonschema v0.77.0 h1:8OZp2+eOK97rTldwwxfkLAo0ME5NWAPKq2i9K2HJm1A=
+github.com/Tangerg/scope/jsonschema v0.77.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/aws/aws-sdk-go-v2 v1.49.0 h1:nfIScsXPSCz+vXIKz49IjNPHmC4oT72SLPVc8P0OBbU=
 github.com/aws/aws-sdk-go-v2 v1.49.0/go.mod h1:XwfdWCjuiyYPbYF4ObLoa5I25KjV0ry6d105smVjNKY=
 github.com/aws/aws-sdk-go-v2/config v1.33.26 h1:RfJAT6wELFAAXJbFXvusmGxePPBfpnuxnCNvBo5mzB8=

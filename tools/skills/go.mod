@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/tools/skills
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.76.0
-	github.com/Tangerg/scope/jsonschema v0.76.0
-	github.com/Tangerg/scope/skills v0.76.0
+	github.com/Tangerg/scope/core v0.77.0
+	github.com/Tangerg/scope/jsonschema v0.77.0
+	github.com/Tangerg/scope/skills v0.77.0
 	github.com/samber/lo v1.53.0
 )
 
