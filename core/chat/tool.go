@@ -14,8 +14,8 @@ import (
 // remains serializable. A runtime must promote the proposal through the bound
 // Tool schema before exposing it to capabilities or execution.
 type ToolCall struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
+	ID        string `json:"id" jsonschema:"minLength=1"`
+	Name      string `json:"name" jsonschema:"minLength=1"`
 	Arguments string `json:"arguments,omitempty"`
 }
 
@@ -23,8 +23,8 @@ type ToolCall struct {
 // Request; ResponseAccumulator is the only boundary that promotes fragments to
 // a complete ToolCall.
 type ToolCallDelta struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
+	ID        string `json:"id" jsonschema:"minLength=1"`
+	Name      string `json:"name" jsonschema:"minLength=1"`
 	Arguments string `json:"arguments,omitempty"`
 }
 
@@ -53,8 +53,8 @@ func (t ToolCall) Validate() error {
 // unsuccessful result: producers write the explanation into Output, and a
 // protocol without an error flag renders the flag through MarkedOutput.
 type ToolResult struct {
-	ID        string               `json:"id"`
-	Name      string               `json:"name"`
+	ID        string               `json:"id" jsonschema:"minLength=1"`
+	Name      string               `json:"name" jsonschema:"minLength=1"`
 	Output    toolcontract.Output  `json:"output"`
 	IsError   bool                 `json:"is_error,omitzero"`
 	Discovery *ToolDiscoveryResult `json:"discovery,omitzero"`

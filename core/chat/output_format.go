@@ -28,16 +28,16 @@ const (
 	OutputFormatJSONSchema OutputFormatType = "json_schema"
 )
 
-func (OutputFormatType) JSONSchemaEnum() []string {
-	return []string{string(OutputFormatText), string(OutputFormatJSON), string(OutputFormatJSONSchema)}
-}
+var formatTypes = OutputFormat{}.JSONSchemaConstraints().Union
+
+func (OutputFormatType) JSONSchemaEnum() []string { return formatTypes.Values() }
 
 // OutputFormat is the requested representation. Only OutputFormatJSONSchema
 // carries a name, optional description and immutable compiled schema. Its schema
 // document must be an object, even if the requested output is a scalar.
 type OutputFormat struct {
 	Type        OutputFormatType      `json:"type"`
-	Name        string                `json:"name,omitempty"`
+	Name        string                `json:"name,omitempty" jsonschema:"minLength=1"`
 	Description string                `json:"description,omitempty"`
 	Schema      corejsonschema.Schema `json:"schema,omitzero"`
 }
@@ -102,18 +102,33 @@ func (o *OutputFormat) SchemaAs[T any]() (T, error) {
 	return schema, nil
 }
 
+func (OutputFormat) JSONSchemaConstraints() corejsonschema.Constraints {
+	return corejsonschema.Constraints{Union: &corejsonschema.TaggedUnion{Discriminator: "type", Variants: []corejsonschema.Variant{
+		{Value: string(OutputFormatText)},
+		{Value: string(OutputFormatJSON)},
+		{Value: string(OutputFormatJSONSchema), Required: []string{"name", "schema"}, Optional: []string{"description"}},
+	}}}
+}
+
 func (o OutputFormat) Validate() error {
-	switch o.Type {
-	case OutputFormatText, OutputFormatJSON:
-		if o.Name != "" || o.Description != "" || o.Schema.Valid() {
-			return fmt.Errorf("%w: %s output must not define schema fields", ErrInvalidOutputFormat, o.Type)
-		}
-		return nil
-	case OutputFormatJSONSchema:
-		return o.validateJSONSchema()
-	default:
-		return fmt.Errorf("%w: unsupported type %q", ErrInvalidOutputFormat, o.Type)
+	fields := make([]string, 0, 3)
+	if o.Name != "" {
+		fields = append(fields, "name")
 	}
+	if o.Schema.Valid() {
+		fields = append(fields, "schema")
+	}
+	if o.Description != "" {
+		fields = append(fields, "description")
+	}
+
+	if !formatTypes.Matches(string(o.Type), fields...) {
+		return fmt.Errorf("%w: schema fields do not match type %q", ErrInvalidOutputFormat, o.Type)
+	}
+	if o.Type == OutputFormatJSONSchema {
+		return o.validateJSONSchema()
+	}
+	return nil
 }
 
 // The only valid schema documents other than objects are the two booleans.
@@ -127,17 +142,11 @@ func (o OutputFormat) validateJSONSchema() error {
 	if !utf8.ValidString(o.Name) || !utf8.ValidString(o.Description) {
 		return fmt.Errorf("%w: json_schema name and description must be valid UTF-8", ErrInvalidOutputFormat)
 	}
-	if o.Name == "" {
-		return fmt.Errorf("%w: json_schema name must not be empty", ErrInvalidOutputFormat)
-	}
 	if strings.TrimSpace(o.Name) != o.Name {
 		return fmt.Errorf("%w: json_schema name must not have surrounding whitespace", ErrInvalidOutputFormat)
 	}
 	if strings.TrimSpace(o.Description) != o.Description {
 		return fmt.Errorf("%w: json_schema description must not have surrounding whitespace", ErrInvalidOutputFormat)
-	}
-	if !o.Schema.Valid() {
-		return fmt.Errorf("%w: json_schema schema: %w", ErrInvalidOutputFormat, corejsonschema.ErrInvalid)
 	}
 	if o.Schema.Equal(trueSchema) || o.Schema.Equal(falseSchema) {
 		return fmt.Errorf("%w: json_schema schema must be an object", ErrInvalidOutputFormat)

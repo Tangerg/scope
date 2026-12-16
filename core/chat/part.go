@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type PartKind string
@@ -24,17 +25,9 @@ const (
 	PartRefusal    PartKind = "refusal"
 )
 
-func (PartKind) JSONSchemaEnum() []string {
-	return []string{
-		string(PartText),
-		string(PartMedia),
-		string(PartReasoning),
-		string(PartToolCall),
-		string(PartToolResult),
-		string(PartDiscovery),
-		string(PartRefusal),
-	}
-}
+var partKinds = Part{}.JSONSchemaConstraints().Union
+
+func (PartKind) JSONSchemaEnum() []string { return partKinds.Values() }
 
 func (p PartKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), string(p)) }
 
@@ -44,9 +37,9 @@ func (p PartKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), stri
 // state without weakening the common semantic payload.
 type Part struct {
 	Kind           PartKind               `json:"kind"`
-	Text           string                 `json:"text,omitempty"`
+	Text           string                 `json:"text,omitempty" jsonschema:"minLength=1"`
 	Media          *media.Media           `json:"media,omitzero"`
-	ReasoningState []byte                 `json:"reasoning_state,omitempty"`
+	ReasoningState []byte                 `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
 	ToolCall       *ToolCall              `json:"tool_call,omitzero"`
 	ToolResult     *ToolResult            `json:"tool_result,omitzero"`
 	Discovery      *ToolDiscoveryItem     `json:"tool_discovery,omitzero"`
@@ -54,16 +47,18 @@ type Part struct {
 	Metadata       metadata.Map           `json:"metadata,omitzero"`
 }
 
-type partPayload uint8
-
-const (
-	payloadText partPayload = 1 << iota
-	payloadMedia
-	payloadReasoningState
-	payloadToolCall
-	payloadToolResult
-	payloadDiscovery
-)
+func (Part) JSONSchemaConstraints() jsonschema.Constraints {
+	union := corecontent.Block{}.JSONSchemaConstraints().Union
+	union.Variants = append(union.Variants,
+		jsonschema.Variant{Value: string(PartReasoning), Required: []string{"text"}, Optional: []string{"reasoning_state"}},
+		jsonschema.Variant{Value: string(PartReasoning), Required: []string{"reasoning_state"}, Optional: []string{"text"}},
+		jsonschema.Variant{Value: string(PartToolCall), Required: []string{"tool_call"}},
+		jsonschema.Variant{Value: string(PartToolResult), Required: []string{"tool_result"}},
+		jsonschema.Variant{Value: string(PartDiscovery), Required: []string{"tool_discovery"}},
+		jsonschema.Variant{Value: string(PartRefusal), Required: []string{"text"}},
+	)
+	return jsonschema.Constraints{Union: union}
+}
 
 func (p Part) Clone() Part {
 	clone := p
@@ -143,10 +138,33 @@ func (p Part) correlationID() (string, bool) {
 }
 
 func (p Part) Validate() error {
-	if block, isContent := p.Content(); isContent {
-		if len(p.ReasoningState) > 0 || p.ToolCall != nil || p.ToolResult != nil || p.Discovery != nil {
-			return fmt.Errorf("%w: content cannot carry chat control payloads", ErrInvalidPart)
-		}
+	fields := make([]string, 0, 7)
+	if p.Text != "" {
+		fields = append(fields, "text")
+	}
+	if p.Media != nil {
+		fields = append(fields, "media")
+	}
+	if len(p.ReasoningState) != 0 {
+		fields = append(fields, "reasoning_state")
+	}
+	if p.ToolCall != nil {
+		fields = append(fields, "tool_call")
+	}
+	if p.Discovery != nil {
+		fields = append(fields, "tool_discovery")
+	}
+	if p.ToolResult != nil {
+		fields = append(fields, "tool_result")
+	}
+	if len(p.Citations) != 0 {
+		fields = append(fields, "citations")
+	}
+
+	if !partKinds.Matches(string(p.Kind), fields...) {
+		return fmt.Errorf("%w: payload does not match kind %q", ErrInvalidPart, p.Kind)
+	}
+	if block, ok := p.Content(); ok {
 		if err := block.Validate(); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidPart, err)
 		}
@@ -155,66 +173,20 @@ func (p Part) Validate() error {
 	if !utf8.ValidString(p.Text) {
 		return fmt.Errorf("%w: text is not valid UTF-8", ErrInvalidPart)
 	}
-	if !p.Kind.Valid() {
-		return fmt.Errorf("%w: unknown kind %q", ErrInvalidPart, p.Kind)
-	}
-	if len(p.Citations) != 0 && p.Kind != PartText {
-		return fmt.Errorf("%w: kind %q cannot carry citations", ErrInvalidPart, p.Kind)
-	}
 	if err := p.Metadata.Validate(); err != nil {
 		return fmt.Errorf("%w: metadata: %w", ErrInvalidPart, err)
 	}
-
-	payload := p.payload()
+	var err error
 	switch p.Kind {
-	case PartReasoning:
-		return p.validateReasoningPayload(payload)
 	case PartToolCall:
-		return p.validatePayload(payload, payloadToolCall, func() error { return p.ToolCall.Validate() })
+		err = p.ToolCall.Validate()
 	case PartToolResult:
-		return p.validatePayload(payload, payloadToolResult, func() error { return p.ToolResult.Validate() })
+		err = p.ToolResult.Validate()
 	case PartDiscovery:
-		return p.validatePayload(payload, payloadDiscovery, func() error { return p.Discovery.Validate() })
-	case PartRefusal:
-		return p.validateRefusalPayload(payload)
+		err = p.Discovery.Validate()
 	}
-	return nil
-}
-
-func (p Part) payload() partPayload {
-	var payload partPayload
-	if p.Text != "" {
-		payload |= payloadText
-	}
-	if p.Media != nil {
-		payload |= payloadMedia
-	}
-	if len(p.ReasoningState) != 0 {
-		payload |= payloadReasoningState
-	}
-	if p.ToolCall != nil {
-		payload |= payloadToolCall
-	}
-	if p.ToolResult != nil {
-		payload |= payloadToolResult
-	}
-	if p.Discovery != nil {
-		payload |= payloadDiscovery
-	}
-	return payload
-}
-
-func (p Part) validateReasoningPayload(payload partPayload) error {
-	const allowed = payloadText | payloadReasoningState
-	if payload == 0 || payload&^allowed != 0 {
-		return fmt.Errorf("%w: kind %q requires text or reasoning state and no other payload", ErrInvalidPart, p.Kind)
-	}
-	return nil
-}
-
-func (p Part) validateRefusalPayload(payload partPayload) error {
-	if payload != payloadText {
-		return fmt.Errorf("%w: kind %q requires non-empty text and no other payload", ErrInvalidPart, p.Kind)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidPart, err)
 	}
 	return nil
 }
@@ -230,16 +202,6 @@ func (p *Part) UnmarshalJSON(data []byte) error {
 	return wirejson.Decode(data, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
 		return (*Part)(value).Validate()
 	})
-}
-
-func (p Part) validatePayload(actual, required partPayload, validate func() error) error {
-	if actual != required {
-		return fmt.Errorf("%w: kind %q requires its matching payload and no other payload", ErrInvalidPart, p.Kind)
-	}
-	if err := validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidPart, err)
-	}
-	return nil
 }
 
 type wirePart Part

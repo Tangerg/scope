@@ -10,6 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidBlock = errors.New("content: invalid block")
@@ -21,40 +22,56 @@ const (
 	Media Kind = "media"
 )
 
-func (Kind) JSONSchemaEnum() []string { return []string{string(Text), string(Media)} }
+var blockKinds = Block{}.JSONSchemaConstraints().Union
+
+func (Kind) JSONSchemaEnum() []string { return blockKinds.Values() }
 
 // Block carries content, never a control instruction, tool call, or nested result.
 type Block struct {
 	Kind      Kind         `json:"kind"`
-	Text      string       `json:"text,omitempty"`
+	Text      string       `json:"text,omitempty" jsonschema:"minLength=1"`
 	Media     *media.Media `json:"media,omitzero"`
 	Citations []Citation   `json:"citations,omitempty"`
 	Metadata  metadata.Map `json:"metadata,omitzero"`
+}
+
+func (Block) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "kind", Variants: []jsonschema.Variant{
+		{Value: string(Text), Required: []string{"text"}, Optional: []string{"citations"}},
+		{Value: string(Media), Required: []string{"media"}},
+	}}}
 }
 
 func (b Block) Validate() error {
 	if err := b.Metadata.Validate(); err != nil {
 		return fmt.Errorf("%w: metadata: %w", ErrInvalidBlock, err)
 	}
-	switch b.Kind {
-	case Text:
-		if b.Text == "" || !utf8.ValidString(b.Text) || b.Media != nil {
-			return fmt.Errorf("%w: text must be non-empty UTF-8 without media", ErrInvalidBlock)
+	fields := make([]string, 0, 3)
+	if b.Text != "" {
+		fields = append(fields, "text")
+	}
+	if b.Media != nil {
+		fields = append(fields, "media")
+	}
+	if len(b.Citations) > 0 {
+		fields = append(fields, "citations")
+	}
+
+	if !blockKinds.Matches(string(b.Kind), fields...) {
+		return fmt.Errorf("%w: payload does not match kind %q", ErrInvalidBlock, b.Kind)
+	}
+	if !utf8.ValidString(b.Text) {
+		return fmt.Errorf("%w: text must be valid UTF-8", ErrInvalidBlock)
+	}
+	for i := range b.Citations {
+		if err := b.Citations[i].Validate(); err != nil {
+			return fmt.Errorf("%w: citations[%d]: %w", ErrInvalidBlock, i, err)
 		}
-		for i := range b.Citations {
-			if err := b.Citations[i].Validate(); err != nil {
-				return fmt.Errorf("%w: citations[%d]: %w", ErrInvalidBlock, i, err)
-			}
-		}
-	case Media:
-		if b.Text != "" || b.Media == nil || len(b.Citations) != 0 {
-			return fmt.Errorf("%w: media cannot carry text or citations", ErrInvalidBlock)
-		}
+	}
+	if b.Media != nil {
 		if err := b.Media.Validate(); err != nil {
 			return fmt.Errorf("%w: media: %w", ErrInvalidBlock, err)
 		}
-	default:
-		return fmt.Errorf("%w: unsupported kind %q", ErrInvalidBlock, b.Kind)
 	}
 	return nil
 }

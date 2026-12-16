@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // PartDeltaKind identifies transport increments whose lifecycle differs from a
@@ -27,52 +28,11 @@ const (
 	PartDeltaRefusal   PartDeltaKind = "refusal"
 )
 
-func (PartDeltaKind) JSONSchemaEnum() []string {
-	return []string{
-		string(PartDeltaText),
-		string(PartDeltaMedia),
-		string(PartDeltaReasoning),
-		string(PartDeltaToolCall),
-		string(PartDeltaDiscovery),
-		string(PartDeltaCitation),
-		string(PartDeltaRefusal),
-	}
-}
+var deltaKinds = PartDelta{}.JSONSchemaConstraints().Union
 
-type deltaPayload uint8
+func (PartDeltaKind) JSONSchemaEnum() []string { return deltaKinds.Values() }
 
-const (
-	deltaPayloadText deltaPayload = 1 << iota
-	deltaPayloadMedia
-	deltaPayloadReasoningState
-	deltaPayloadToolCall
-	deltaPayloadCitation
-	deltaPayloadDiscovery
-)
-
-func (p PartDeltaKind) allowedPayloads() (deltaPayload, bool) {
-	switch p {
-	case PartDeltaText, PartDeltaRefusal:
-		return deltaPayloadText, true
-	case PartDeltaMedia:
-		return deltaPayloadMedia, true
-	case PartDeltaReasoning:
-		return deltaPayloadText | deltaPayloadReasoningState, true
-	case PartDeltaToolCall:
-		return deltaPayloadToolCall, true
-	case PartDeltaDiscovery:
-		return deltaPayloadDiscovery, true
-	case PartDeltaCitation:
-		return deltaPayloadCitation, true
-	default:
-		return 0, false
-	}
-}
-
-func (p PartDeltaKind) Valid() bool {
-	_, valid := p.allowedPayloads()
-	return valid
-}
+func (p PartDeltaKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), string(p)) }
 
 // partKind is the kind of the Part a delta builds; citations attach to text.
 func (p PartDeltaKind) partKind() PartKind {
@@ -103,11 +63,11 @@ type PartDelta struct {
 	// message order from their first delta. Providers forward a native block
 	// index or assign one per part, so neither adjacency nor metadata decides
 	// where one part ends and the next begins.
-	Index          int                   `json:"index,omitzero"`
+	Index          int                   `json:"index,omitzero" jsonschema:"minimum=0"`
 	Kind           PartDeltaKind         `json:"kind"`
-	Text           string                `json:"text,omitempty"`
+	Text           string                `json:"text,omitempty" jsonschema:"minLength=1"`
 	Media          *media.Media          `json:"media,omitzero"`
-	ReasoningState []byte                `json:"reasoning_state,omitempty"`
+	ReasoningState []byte                `json:"reasoning_state,omitempty" jsonschema:"minLength=1"`
 	ToolCall       *ToolCallDelta        `json:"tool_call,omitzero"`
 	Discovery      *ToolDiscoveryItem    `json:"tool_discovery,omitzero"`
 	Citation       *corecontent.Citation `json:"citation,omitzero"`
@@ -159,34 +119,20 @@ func (p PartDelta) Clone() PartDelta {
 	return clone
 }
 
-func (p PartDelta) carriedPayloads() deltaPayload {
-	var carried deltaPayload
-	if p.Text != "" {
-		carried |= deltaPayloadText
-	}
-	if p.Media != nil {
-		carried |= deltaPayloadMedia
-	}
-	if len(p.ReasoningState) != 0 {
-		carried |= deltaPayloadReasoningState
-	}
-	if p.ToolCall != nil {
-		carried |= deltaPayloadToolCall
-	}
-	if p.Citation != nil {
-		carried |= deltaPayloadCitation
-	}
-	if p.Discovery != nil {
-		carried |= deltaPayloadDiscovery
-	}
-	return carried
+func (PartDelta) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "kind", Variants: []jsonschema.Variant{
+		{Value: string(PartDeltaText), Required: []string{"text"}},
+		{Value: string(PartDeltaMedia), Required: []string{"media"}},
+		{Value: string(PartDeltaReasoning), Required: []string{"text"}, Optional: []string{"reasoning_state"}},
+		{Value: string(PartDeltaReasoning), Required: []string{"reasoning_state"}, Optional: []string{"text"}},
+		{Value: string(PartDeltaToolCall), Required: []string{"tool_call"}},
+		{Value: string(PartDeltaDiscovery), Required: []string{"tool_discovery"}},
+		{Value: string(PartDeltaCitation), Required: []string{"citation"}},
+		{Value: string(PartDeltaRefusal), Required: []string{"text"}},
+	}}}
 }
 
 func (p PartDelta) Validate() error {
-	allowed, valid := p.Kind.allowedPayloads()
-	if !valid {
-		return fmt.Errorf("%w: delta has unknown part kind %q", ErrInvalidResponse, p.Kind)
-	}
 	if p.Index < 0 {
 		return fmt.Errorf("%w: delta index %d is negative", ErrInvalidResponse, p.Index)
 	}
@@ -196,8 +142,26 @@ func (p PartDelta) Validate() error {
 	if !utf8.ValidString(p.Text) {
 		return fmt.Errorf("%w: delta text is not valid UTF-8", ErrInvalidResponse)
 	}
-	carried := p.carriedPayloads()
-	if carried == 0 || carried&^allowed != 0 {
+	fields := make([]string, 0, 6)
+	if p.Text != "" {
+		fields = append(fields, "text")
+	}
+	if p.Media != nil {
+		fields = append(fields, "media")
+	}
+	if len(p.ReasoningState) != 0 {
+		fields = append(fields, "reasoning_state")
+	}
+	if p.ToolCall != nil {
+		fields = append(fields, "tool_call")
+	}
+	if p.Discovery != nil {
+		fields = append(fields, "tool_discovery")
+	}
+	if p.Citation != nil {
+		fields = append(fields, "citation")
+	}
+	if !deltaKinds.Matches(string(p.Kind), fields...) {
 		return fmt.Errorf("%w: %s delta carries no payload or one its kind does not allow", ErrInvalidResponse, p.Kind)
 	}
 	return p.validateCarriedPayload()

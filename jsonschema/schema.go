@@ -78,6 +78,7 @@ type Constraints struct {
 	MinItems   *uint64
 	MaxItems   *uint64
 	Properties map[string]Constraints
+	Union      *TaggedUnion
 }
 
 func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Definitions) (*reflection.Schema, error) {
@@ -91,12 +92,21 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 	if c.Maximum != nil {
 		schema.Maximum = json.Number(strconv.FormatFloat(*c.Maximum, 'g', -1, 64))
 	}
-	if len(c.Properties) == 0 {
+	if len(c.Properties) == 0 && c.Union == nil {
 		return schema, nil
 	}
 	shape, err := constraintObjectShape(shape, definitions)
 	if err != nil {
 		return nil, err
+	}
+	if c.Union != nil {
+		schema.AnyOf, err = c.Union.schema(shape, definitions)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(c.Properties) == 0 {
+		return schema, nil
 	}
 	schema.Properties = reflection.NewProperties()
 	for name, constraint := range c.Properties {

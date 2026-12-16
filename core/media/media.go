@@ -12,6 +12,7 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/absuri"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var (
@@ -28,47 +29,54 @@ const (
 	SourceReference SourceKind = "reference"
 )
 
-func (SourceKind) JSONSchemaEnum() []string {
-	return []string{string(SourceBytes), string(SourceURI), string(SourceReference)}
-}
+var sourceKinds = Source{}.JSONSchemaConstraints().Union
+
+func (SourceKind) JSONSchemaEnum() []string { return sourceKinds.Values() }
 
 // Source is a tagged union. Kind selects exactly one of Bytes, URI, or
 // Ref; all other fields must be empty.
 type Source struct {
 	Kind  SourceKind `json:"kind"`
-	Bytes []byte     `json:"bytes,omitempty"`
-	URI   string     `json:"uri,omitempty"`
-	Ref   string     `json:"ref,omitempty"`
+	Bytes []byte     `json:"bytes,omitempty" jsonschema:"minLength=1"`
+	URI   string     `json:"uri,omitempty" jsonschema:"minLength=1"`
+	Ref   string     `json:"ref,omitempty" jsonschema:"minLength=1"`
+}
+
+func (Source) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "kind", Variants: []jsonschema.Variant{
+		{Value: string(SourceBytes), Required: []string{"bytes"}},
+		{Value: string(SourceURI), Required: []string{"uri"}},
+		{Value: string(SourceReference), Required: []string{"ref"}},
+	}}}
 }
 
 func (s Source) Validate() error {
 	if !utf8.ValidString(s.URI) || !utf8.ValidString(s.Ref) {
 		return fmt.Errorf("%w: URI and reference must be valid UTF-8", ErrInvalidSource)
 	}
+	fields := make([]string, 0, 3)
+	if len(s.Bytes) != 0 {
+		fields = append(fields, "bytes")
+	}
+	if s.URI != "" {
+		fields = append(fields, "uri")
+	}
+	if s.Ref != "" {
+		fields = append(fields, "ref")
+	}
+
+	if !sourceKinds.Matches(string(s.Kind), fields...) {
+		return fmt.Errorf("%w: kind %q requires its matching payload only", ErrInvalidSource, s.Kind)
+	}
 	switch s.Kind {
-	case SourceBytes:
-		if !s.carriesOnly(SourceBytes) {
-			return fmt.Errorf("%w: kind %q requires non-empty bytes and no URI or reference", ErrInvalidSource, s.Kind)
-		}
 	case SourceURI:
-		if !s.carriesOnly(SourceURI) {
-			return fmt.Errorf("%w: kind %q requires a URI and no bytes or reference", ErrInvalidSource, s.Kind)
-		}
 		return s.validateURI()
 	case SourceReference:
-		if !s.carriesOnly(SourceReference) || strings.TrimSpace(s.Ref) == "" {
-			return fmt.Errorf("%w: kind %q requires a reference and no bytes or URI", ErrInvalidSource, s.Kind)
+		if strings.TrimSpace(s.Ref) == "" {
+			return fmt.Errorf("%w: empty reference", ErrInvalidSource)
 		}
-	default:
-		return fmt.Errorf("%w: unknown kind %q", ErrInvalidSource, s.Kind)
 	}
 	return nil
-}
-
-func (s Source) carriesOnly(kind SourceKind) bool {
-	return (len(s.Bytes) != 0) == (kind == SourceBytes) &&
-		(s.URI != "") == (kind == SourceURI) &&
-		(s.Ref != "") == (kind == SourceReference)
 }
 
 func (s Source) validateURI() error {

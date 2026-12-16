@@ -185,3 +185,46 @@ func TestForDoesNotArbitrateContradictoryConstraints(t *testing.T) {
 		}
 	}
 }
+
+type taggedPair struct {
+	Tag       string `json:"tag"`
+	Primary   string `json:"primary,omitempty"`
+	Secondary string `json:"secondary,omitempty"`
+	Label     string `json:"label,omitempty"`
+}
+
+func (taggedPair) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "tag", Variants: []jsonschema.Variant{
+		{Value: "either", Required: []string{"primary"}, Optional: []string{"secondary"}},
+		{Value: "either", Required: []string{"secondary"}, Optional: []string{"primary"}},
+		{Value: "single", Required: []string{"primary"}},
+	}}}
+}
+
+func TestTaggedUnionEnforcesTheSamePayloadInNestedModels(t *testing.T) {
+	type pair struct {
+		First  taggedPair `json:"first"`
+		Second taggedPair `json:"second"`
+	}
+	schema, err := jsonschema.For[pair]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		`{"first":{"tag":"either","secondary":"b"},"second":{"tag":"single","primary":"a","label":"kept"}}`,
+		`{"first":{"tag":"either","primary":"a","secondary":"b"},"second":{"tag":"single","primary":"x"}}`,
+	} {
+		if err := schema.Validate([]byte(raw)); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"first":{"tag":"either"},"second":{"tag":"single","primary":"a"}}`,
+		`{"first":{"tag":"either","primary":"a"},"second":{"tag":"single","primary":"x","secondary":"y"}}`,
+		`{"first":{"tag":"other","primary":"a"},"second":{"tag":"single","primary":"a"}}`,
+	} {
+		if err := schema.Validate([]byte(raw)); err == nil {
+			t.Errorf("admitted %s", raw)
+		}
+	}
+}

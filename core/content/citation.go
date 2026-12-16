@@ -35,7 +35,7 @@ func (c CitationSourceKind) Valid() bool { return slices.Contains(c.JSONSchemaEn
 // resolves the URI or grants permission to access it.
 type CitationSource struct {
 	Kind  CitationSourceKind `json:"kind"`
-	Value string             `json:"value"`
+	Value string             `json:"value" jsonschema:"minLength=1"`
 }
 
 func (c CitationSource) Validate() error {

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidToolChoice = errors.New("chat: invalid tool choice")
@@ -17,14 +19,9 @@ const (
 	ToolChoiceNamed    ToolChoiceMode = "named"
 )
 
-func (ToolChoiceMode) JSONSchemaEnum() []string {
-	return []string{
-		string(ToolChoiceAuto),
-		string(ToolChoiceNone),
-		string(ToolChoiceRequired),
-		string(ToolChoiceNamed),
-	}
-}
+var choiceModes = ToolChoice{}.JSONSchemaConstraints().Union
+
+func (ToolChoiceMode) JSONSchemaEnum() []string { return choiceModes.Values() }
 
 func (t ToolChoiceMode) Valid() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }
 
@@ -45,7 +42,7 @@ func (t ToolParallelism) Valid() bool { return slices.Contains(t.JSONSchemaEnum(
 
 type ToolChoice struct {
 	Mode        ToolChoiceMode  `json:"mode"`
-	Name        string          `json:"name,omitempty"`
+	Name        string          `json:"name,omitempty" jsonschema:"minLength=1"`
 	Parallelism ToolParallelism `json:"parallelism,omitempty"`
 }
 
@@ -57,22 +54,32 @@ func (t *ToolChoice) Clone() *ToolChoice {
 	return &clone
 }
 
+func (ToolChoice) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "mode", Variants: []jsonschema.Variant{
+		{Value: string(ToolChoiceAuto), Optional: []string{"parallelism"}},
+		{Value: string(ToolChoiceNone)},
+		{Value: string(ToolChoiceRequired), Optional: []string{"parallelism"}},
+		{Value: string(ToolChoiceNamed), Required: []string{"name"}, Optional: []string{"parallelism"}},
+	}}}
+}
+
 func (t ToolChoice) Validate() error {
-	if !t.Mode.Valid() {
-		return fmt.Errorf("%w: unknown mode %q", ErrInvalidToolChoice, t.Mode)
-	}
 	if !t.Parallelism.Valid() {
 		return fmt.Errorf("%w: unknown parallelism %q", ErrInvalidToolChoice, t.Parallelism)
 	}
-	if t.Mode == ToolChoiceNamed {
-		if !toolNamePattern.MatchString(t.Name) {
-			return fmt.Errorf("%w: name must match %s", ErrInvalidToolChoice, toolNamePattern)
-		}
-	} else if t.Name != "" {
-		return fmt.Errorf("%w: mode %q cannot name a tool", ErrInvalidToolChoice, t.Mode)
+	fields := make([]string, 0, 2)
+	if t.Name != "" {
+		fields = append(fields, "name")
 	}
-	if t.Mode == ToolChoiceNone && t.Parallelism != "" {
-		return fmt.Errorf("%w: mode %q cannot set parallelism", ErrInvalidToolChoice, t.Mode)
+	if t.Parallelism != "" {
+		fields = append(fields, "parallelism")
+	}
+
+	if !choiceModes.Matches(string(t.Mode), fields...) {
+		return fmt.Errorf("%w: name or parallelism does not match mode %q", ErrInvalidToolChoice, t.Mode)
+	}
+	if t.Mode == ToolChoiceNamed && !toolNamePattern.MatchString(t.Name) {
+		return fmt.Errorf("%w: name must match %s", ErrInvalidToolChoice, toolNamePattern)
 	}
 	return nil
 }
