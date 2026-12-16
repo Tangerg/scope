@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -191,4 +192,30 @@ func TestModelerPublishesTheCompleteRootWireShape(t *testing.T) {
 	if root.Type != "object" || root.Reference != "" || len(root.Properties) != 1 || root.Properties["value"] == nil || !slices.Equal(root.Required, []string{"value"}) || root.AdditionalProperties == nil || *root.AdditionalProperties {
 		t.Fatalf("the root does not expose its complete closed object contract: %s", shape.JSON())
 	}
+}
+
+func TestConcurrentDerivationsKeepObjectsClosed(t *testing.T) {
+	type envelope[T any] struct {
+		Payload T `json:"payload,omitzero"`
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, derive := range []func() (jsonschema.Schema, error){
+		jsonschema.For[envelope[string]], jsonschema.For[envelope[int]], jsonschema.For[envelope[bool]], jsonschema.For[envelope[float64]],
+		jsonschema.For[envelope[[]string]], jsonschema.For[envelope[[]int]], jsonschema.For[envelope[[]bool]], jsonschema.For[envelope[[]float64]],
+	} {
+		wg.Go(func() {
+			<-start
+			schema, err := derive()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := schema.Validate([]byte(`{"extra":true}`)); err == nil {
+				t.Error("accepted an undeclared member")
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
 }

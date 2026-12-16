@@ -47,7 +47,9 @@ func (d *derivation) reach(root *reflection.Schema) ([]*reflection.Schema, []str
 	entered := make(map[string]struct{})
 	var visit func(*reflection.Schema)
 	visit = func(node *reflection.Schema) {
-		if node == nil {
+		// The reflector shares its boolean schemas across concurrent
+		// derivations. These leaves have no owned definitions to rewrite.
+		if node == nil || node == reflection.FalseSchema || node == reflection.TrueSchema {
 			return
 		}
 		if _, seen := visited[node]; seen {
