@@ -530,16 +530,14 @@ func constrainedWireType(typeOf reflect.Type, definition *reflection.Schema) *re
 	return definition
 }
 
-// byteStringSchema publishes base64 text. contentEncoding is an annotation, so
-// an array also asserts its exact encoded length and padding. A slice of any
-// length would need a variable-width group, which portable pattern dialects
-// refuse; its codec refuses malformed text, as time.Time's does.
+// contentEncoding is only an annotation. The format enforces the codec for
+// every length, and arrays also constrain the decoded byte count.
 func byteStringSchema(typeOf reflect.Type) *reflection.Schema {
 	const (
 		alphabet = "[A-Za-z0-9+/]"
 		quantum  = 3
 	)
-	definition := &reflection.Schema{Type: schemaTypeString, ContentEncoding: base64ContentEncoding}
+	definition := &reflection.Schema{Type: schemaTypeString, ContentEncoding: Base64Format, Format: Base64Format}
 	if typeOf.Kind() == reflect.Array {
 		length := uint64(base64.StdEncoding.EncodedLen(typeOf.Len()))
 		padding := (quantum - typeOf.Len()%quantum) % quantum

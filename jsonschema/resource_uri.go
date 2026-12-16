@@ -1,7 +1,6 @@
 package jsonschema
 
 import (
-	"errors"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -64,11 +63,4 @@ func ValidResourceURI(value string) bool {
 		return part("user") == "" && part("port") == ""
 	}
 	return true
-}
-
-func validateResourceURI(value any) error {
-	if text, ok := value.(string); ok && !ValidResourceURI(text) {
-		return errors.New("invalid resource URI")
-	}
-	return nil
 }

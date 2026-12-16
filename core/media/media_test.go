@@ -343,3 +343,33 @@ func TestSourceSchemaUsesResourceURIOnlyForURIs(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclaredMIMEAndPublishedFormatAgree(t *testing.T) {
+	schema, err := jsonschema.For[media.Media]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		declaration string
+		valid       bool
+	}{
+		{"", true},
+		{"audio/wav; rate=16000", true},
+		{"image/png; name=\"a;b\"", true},
+		{"text/plain;\u0085charset=utf-8", true},
+		{"text/plain;\ufeffcharset=utf-8", false},
+		{"image", false},
+		{"image/png; name", false},
+		{"text/plain; a=b; A=c", false},
+	} {
+		type wire media.Media
+		item := wire{MIME: test.declaration, Source: media.Source{Kind: media.SourceURI, URI: "urn:doc"}}
+		raw, err := jsonv2.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if direct, compiled := jsonv2.Unmarshal(raw, new(media.Media)) == nil, schema.Validate(raw) == nil; direct != test.valid || compiled != test.valid {
+			t.Errorf("%q: direct=%t, schema=%t, want %t", test.declaration, direct, compiled, test.valid)
+		}
+	}
+}

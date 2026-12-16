@@ -68,7 +68,7 @@ func TestByteSchemasEnforceEncodingAndArrayLength(t *testing.T) {
 		{"two bytes", jsonschema.For[[2]byte], []string{`"AQI="`, `"///="`}, []string{`"AA=="`, `"AAAA"`, `"xxxx!"`, `"AQI"`}},
 		{"three bytes", jsonschema.For[[3]byte], []string{`"AAAA"`}, []string{`"AAA="`, `"AAAAAA=="`}},
 		{"four bytes", jsonschema.For[[4]byte], []string{`"AAAAAA=="`}, []string{`"AAAAAAA="`, `"AAAA"`}},
-		{"slice", jsonschema.For[[]byte], []string{`""`, `"AA=="`, `"AAA="`, `"AAAA"`}, []string{`null`, `[1]`}},
+		{"slice", jsonschema.For[[]byte], []string{`""`, `"AA=="`, `"AAA="`, `"AAAA"`, `"Zh=="`}, []string{`null`, `[1]`, `"Zg"`, `"A=AA"`, `"===="`, `"____"`, `"Z\ng=="`, `"AAAA="`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			schema, err := test.derive()

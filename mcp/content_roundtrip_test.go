@@ -123,7 +123,7 @@ func TestTypedOutputSchemaSurvivesRegistrationAndDiscovery(t *testing.T) {
 }
 
 func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
-	annotations := &sdkmcp.Annotations{Audience: []sdkmcp.Role{"assistant"}, Priority: 0.75, LastModified: "2026-09-27T00:00:00Z"}
+	annotations := &sdkmcp.Annotations{Audience: []sdkmcp.Role{"assistant"}, Priority: "0.750000000000000000001", LastModified: "2026-09-27T00:00:00Z"}
 	meta := sdkmcp.Meta{"example/value": json.RawMessage(`{"id":9007199254740993,"fraction":0.12345678901234567890123456789,"nested":[18446744073709551615,null,{},[]]}`)}
 	contents := []sdkmcp.Content{
 		&sdkmcp.TextContent{Text: "visible text", Meta: meta, Annotations: annotations},

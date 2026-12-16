@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"mime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -120,12 +119,9 @@ func (t TopLevelType) Type(subtype string) Type {
 
 // ParseType reads the Type of a MIME declaration and discards its parameters.
 func ParseType(declaration string) (Type, error) {
-	mediaType, _, err := mime.ParseMediaType(declaration)
+	mediaType, err := jsonschema.ParseMediaType(declaration)
 	if err != nil {
 		return "", fmt.Errorf("%w: %q: %w", ErrInvalidMIME, declaration, err)
-	}
-	if _, subtype, found := strings.Cut(mediaType, typeSeparator); !found || subtype == "" {
-		return "", fmt.Errorf("%w: %q has no subtype", ErrInvalidMIME, declaration)
 	}
 	return Type(mediaType), nil
 }
@@ -144,7 +140,7 @@ func (t Type) Subtype() string {
 type Media struct {
 	// Empty means the source did not declare a media type. Adapters that require
 	// one must use RequireMIME instead of inventing a declaration from a filename.
-	MIME     string       `json:"mime,omitzero"`
+	MIME     string       `json:"mime,omitzero" jsonschema:"format=media-type"`
 	Source   Source       `json:"source"`
 	ID       string       `json:"id,omitempty"`
 	Name     string       `json:"name,omitempty"`

@@ -16,18 +16,17 @@ import (
 )
 
 const (
-	maxDocumentBytes      = 1 << 20
-	definitionPrefix      = "#/$defs/"
-	resourceURL           = "urn:scope:json-schema"
-	schemaTypeNull        = "null"
-	schemaTypeString      = "string"
-	schemaTypeNumber      = "number"
-	schemaTypeInteger     = "integer"
-	schemaTypeBoolean     = "boolean"
-	schemaTypeObject      = "object"
-	base64ContentEncoding = "base64"
-	ipv4Format            = "ipv4"
-	ipv6Format            = "ipv6"
+	maxDocumentBytes  = 1 << 20
+	definitionPrefix  = "#/$defs/"
+	resourceURL       = "urn:scope:json-schema"
+	schemaTypeNull    = "null"
+	schemaTypeString  = "string"
+	schemaTypeNumber  = "number"
+	schemaTypeInteger = "integer"
+	schemaTypeBoolean = "boolean"
+	schemaTypeObject  = "object"
+	ipv4Format        = "ipv4"
+	ipv6Format        = "ipv6"
 )
 
 var (
@@ -247,7 +246,7 @@ func Parse(raw []byte) (Schema, error) {
 	compiler.UseLoader(nil)
 	compiler.DefaultDraft(validation.Draft2020)
 	compiler.AssertFormat()
-	compiler.RegisterFormat(&validation.Format{Name: ResourceURIFormat, Validate: validateResourceURI})
+	registerFormats(compiler)
 	if err = compiler.AddResource(resourceURL, document); err != nil {
 		return Schema{}, fmt.Errorf("%w: add resource: %w", ErrInvalid, err)
 	}
