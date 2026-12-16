@@ -3,12 +3,12 @@ module github.com/Tangerg/scope/vectorstores/couchbase
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.75.0
+	github.com/Tangerg/scope/core v0.76.0
 	github.com/couchbase/gocb/v2 v2.13.0
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.75.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.76.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
