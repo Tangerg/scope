@@ -201,6 +201,20 @@ func TestWireFailurePreservesEmptyOutput(t *testing.T) {
 	}
 }
 
+func TestContradictoryToolResultIsNotAnOutcome(t *testing.T) {
+	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string {
+		return `{"resultType":"input_required","inputRequests":{},"content":[{"type":"text","text":"unfinished"}],"isError":true}`
+	}})
+	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("discover tools: %v, %v", tools, err)
+	}
+	output, err := invokeTestTool(t.Context(), tools[0], "{}")
+	if _, failure := tool.ClassifyFailure(err); err == nil || failure || errors.Is(err, scopemcp.ErrIncompleteResult) || len(output.Content) != 0 || len(output.Details) != 0 {
+		t.Fatalf("contradictory result yielded %+v, %v", output, err)
+	}
+}
+
 func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 	const state = "opaque-state/9007199254740993"
 	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(encoded json.RawMessage) string {

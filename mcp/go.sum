@@ -1,5 +1,5 @@
-github.com/Tangerg/go-sdk v1.9.1-scope.8 h1:hJv+U2Rzp8p3qp+oKz7RnMVpcNQNCg1VAboPqZo4gOw=
-github.com/Tangerg/go-sdk v1.9.1-scope.8/go.mod h1:6iISSllrgm0OOelB4PbBDq9KAnZlzzZDv2lLhOUCJzE=
+github.com/Tangerg/go-sdk v1.9.1-scope.10 h1:qq7ZDsT7fLZ3bP3jChHSvv/93n8bidiQm7mmS6vE730=
+github.com/Tangerg/go-sdk v1.9.1-scope.10/go.mod h1:6iISSllrgm0OOelB4PbBDq9KAnZlzzZDv2lLhOUCJzE=
 github.com/Tangerg/scope/core v0.75.0 h1:Pedgw/vu+4KVd/f/bugzKr28IUk3ERx2DF6399pXS5k=
 github.com/Tangerg/scope/core v0.75.0/go.mod h1:h+4FkaO//bDwhilwupbK/Hq0vQvDQN2F4QrK48DeGgw=
 github.com/Tangerg/scope/httpguard v0.75.0 h1:uVZxmfSEYiHOZXqj9sfWgSl6KZwmmN+I3n0nMSlC4H0=

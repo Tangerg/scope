@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/examples
 go 1.27.5
 
 require (
-	github.com/Tangerg/go-sdk v1.9.1-scope.8
+	github.com/Tangerg/go-sdk v1.9.1-scope.10
 	github.com/Tangerg/scope/agent v0.75.0
 	github.com/Tangerg/scope/core v0.75.0
 	github.com/Tangerg/scope/etl v0.75.0
