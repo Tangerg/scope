@@ -71,6 +71,7 @@ type Patterned interface {
 type Constrained interface{ JSONSchemaConstraints() Constraints }
 
 type Constraints struct {
+	Format     string
 	Minimum    *float64
 	Maximum    *float64
 	MinLength  *uint64
@@ -83,6 +84,7 @@ type Constraints struct {
 
 func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Definitions) (*reflection.Schema, error) {
 	schema := &reflection.Schema{
+		Format:    c.Format,
 		MinLength: c.MinLength, MaxLength: c.MaxLength,
 		MinItems: c.MinItems, MaxItems: c.MaxItems,
 	}
@@ -245,6 +247,7 @@ func Parse(raw []byte) (Schema, error) {
 	compiler.UseLoader(nil)
 	compiler.DefaultDraft(validation.Draft2020)
 	compiler.AssertFormat()
+	compiler.RegisterFormat(&validation.Format{Name: ResourceURIFormat, Validate: validateResourceURI})
 	if err = compiler.AddResource(resourceURL, document); err != nil {
 		return Schema{}, fmt.Errorf("%w: add resource: %w", ErrInvalid, err)
 	}

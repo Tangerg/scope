@@ -155,7 +155,7 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 					if string(params.Arguments.N) != "9007199254740993" || string(params.Meta.N) != "9007199254740993" {
 						t.Errorf("request numbers changed: %s", encoded)
 					}
-					result := fmt.Sprintf(`{"content":[{"type":"text","text":"visible","_meta":{"scope/content":{"metadata":{"record":9007199254740993}}}}],"isError":%t`, failed)
+					result := fmt.Sprintf(`{"resultType":"complete","content":[{"type":"text","text":"visible","_meta":{"scope/content":{"metadata":{"record":9007199254740993}}}}],"isError":%t`, failed)
 					if payload != "" {
 						result += `,"structuredContent":` + payload
 					}
@@ -189,7 +189,7 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 }
 
 func TestWireFailurePreservesEmptyOutput(t *testing.T) {
-	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"isError":true,"content":[]}` }})
+	session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","isError":true,"content":[]}` }})
 	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("discover tools: %v, %v", tools, err)
@@ -230,7 +230,7 @@ func TestWireInputRequiredIsNotACompletion(t *testing.T) {
 		if params.State != state {
 			t.Errorf("state = %q", params.State)
 		}
-		return `{"content":[],"structuredContent":{"n":9007199254740993}}`
+		return `{"resultType":"complete","content":[],"structuredContent":{"n":9007199254740993}}`
 	}})
 	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	if err != nil {
@@ -362,7 +362,7 @@ func TestWireNativeMetadataThroughDiscoveryAndRegistration(t *testing.T) {
 		if orderedStructuredContent(t, request.Meta["native"]) != orderedStructuredContent(t, []byte(exact)) {
 			t.Errorf("request metadata changed: %s", params)
 		}
-		return `{"content":` + contents + `}`
+		return `{"resultType":"complete","content":` + contents + `}`
 	}})
 	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
 		return sdkmcp.Meta{"native": json.RawMessage(exact)}
@@ -427,7 +427,10 @@ func TestWireToolRefusedBeforeSend(t *testing.T) {
 	session := connectWireMCP(t, wireMCPPeer{
 		t: t, credentials: credentials,
 		descriptor: `{"name":"probe","inputSchema":{"type":"object"}}`,
-		call:       func(json.RawMessage) string { t.Error("refused request reached server"); return `{"content":[]}` },
+		call: func(json.RawMessage) string {
+			t.Error("refused request reached server")
+			return `{"resultType":"complete","content":[]}`
+		},
 	})
 	tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 	if err != nil || len(tools) != 1 {

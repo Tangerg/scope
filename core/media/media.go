@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/absuri"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -34,7 +33,8 @@ var sourceKinds = Source{}.JSONSchemaConstraints().Union
 func (SourceKind) JSONSchemaEnum() []string { return sourceKinds.Values() }
 
 // Source is a tagged union. Kind selects exactly one of Bytes, URI, or
-// Ref; all other fields must be empty.
+// Ref; all other fields must be empty. URI values must satisfy the
+// [jsonschema.ResourceURIFormat] profile.
 type Source struct {
 	Kind  SourceKind `json:"kind"`
 	Bytes []byte     `json:"bytes,omitempty" jsonschema:"minLength=1"`
@@ -45,7 +45,10 @@ type Source struct {
 func (Source) JSONSchemaConstraints() jsonschema.Constraints {
 	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "kind", Variants: []jsonschema.Variant{
 		{Value: string(SourceBytes), Required: []string{"bytes"}},
-		{Value: string(SourceURI), Required: []string{"uri"}},
+		{
+			Value: string(SourceURI), Required: []string{"uri"},
+			Properties: map[string]jsonschema.Constraints{"uri": {Format: jsonschema.ResourceURIFormat}},
+		},
 		{Value: string(SourceReference), Required: []string{"ref"}},
 	}}}
 }
@@ -80,8 +83,8 @@ func (s Source) Validate() error {
 }
 
 func (s Source) validateURI() error {
-	if !absuri.Valid(s.URI) {
-		return fmt.Errorf("%w: %q is not an absolute URI", ErrInvalidSource, s.URI)
+	if !jsonschema.ValidResourceURI(s.URI) {
+		return fmt.Errorf("%w: %q is not a valid resource URI", ErrInvalidSource, s.URI)
 	}
 	return nil
 }

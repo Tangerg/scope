@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/absuri"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidCitation = errors.New("content: invalid citation")
@@ -21,21 +21,31 @@ const (
 	CitationSourceReference CitationSourceKind = "reference"
 )
 
-func (CitationSourceKind) JSONSchemaEnum() []string {
-	return []string{string(CitationSourceURI), string(CitationSourceReference)}
-}
+var citationSourceKinds = CitationSource{}.JSONSchemaConstraints().Union
+
+func (CitationSourceKind) JSONSchemaEnum() []string { return citationSourceKinds.Values() }
 
 func (c CitationSourceKind) Valid() bool { return slices.Contains(c.JSONSchemaEnum(), string(c)) }
 
 // CitationSource identifies cited material without adopting a provider's
 // location taxonomy. Provider-native page, block, and character coordinates
 // remain in the preserved native response. URI sources may use any scheme,
-// including file and urn, and may include a fragment. They require a non-empty
-// target and contain no whitespace. Validation identifies material; it never
+// including file and urn, and may include a fragment. They must satisfy
+// [jsonschema.ResourceURIFormat]. Validation identifies material; it never
 // resolves the URI or grants permission to access it.
 type CitationSource struct {
 	Kind  CitationSourceKind `json:"kind"`
 	Value string             `json:"value" jsonschema:"minLength=1"`
+}
+
+func (CitationSource) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "kind", Variants: []jsonschema.Variant{
+		{
+			Value: string(CitationSourceURI), Required: []string{"value"},
+			Properties: map[string]jsonschema.Constraints{"value": {Format: jsonschema.ResourceURIFormat}},
+		},
+		{Value: string(CitationSourceReference), Required: []string{"value"}},
+	}}}
 }
 
 func (c CitationSource) Validate() error {
@@ -48,8 +58,8 @@ func (c CitationSource) Validate() error {
 	if strings.TrimSpace(c.Value) == "" || strings.TrimSpace(c.Value) != c.Value {
 		return fmt.Errorf("%w: source value must be non-empty without surrounding whitespace", ErrInvalidCitation)
 	}
-	if c.Kind == CitationSourceURI && !absuri.Valid(c.Value) {
-		return fmt.Errorf("%w: source URI %q must be absolute with a non-empty target and no whitespace", ErrInvalidCitation, c.Value)
+	if c.Kind == CitationSourceURI && !jsonschema.ValidResourceURI(c.Value) {
+		return fmt.Errorf("%w: source URI %q must be a valid resource URI", ErrInvalidCitation, c.Value)
 	}
 	return nil
 }

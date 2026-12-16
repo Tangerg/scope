@@ -20,6 +20,8 @@ type Variant struct {
 	Value    string
 	Required []string
 	Optional []string
+	// Properties refines the allowed payload fields only in this branch.
+	Properties map[string]Constraints
 }
 
 // Values returns the discriminator vocabulary in declaration order.
@@ -99,6 +101,17 @@ func (t TaggedUnion) schema(shape *reflection.Schema, definitions reflection.Def
 			if !v.allows(name) {
 				branch.Properties.Set(name, reflection.FalseSchema)
 			}
+		}
+		for name, constraint := range v.Properties {
+			if !v.allows(name) {
+				return nil, fmt.Errorf("constraint on undeclared payload %q for variant %q", name, v.Value)
+			}
+			field, _ := shape.Properties.Get(name)
+			projected, err := constraint.schema(field, definitions)
+			if err != nil {
+				return nil, err
+			}
+			branch.Properties.Set(name, projected)
 		}
 		alternatives = append(alternatives, branch)
 	}

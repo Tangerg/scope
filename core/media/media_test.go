@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestNewBytesCopiesInputAndOutput(t *testing.T) {
@@ -317,5 +318,28 @@ func TestURLCarriesRemoteOrInlineMedia(t *testing.T) {
 	}
 	if _, urlErr := reference.URL(); !errors.Is(urlErr, media.ErrInvalidSource) {
 		t.Fatalf("reference URL error = %v", urlErr)
+	}
+}
+
+func TestSourceSchemaUsesResourceURIOnlyForURIs(t *testing.T) {
+	schema, err := jsonschema.For[media.Source]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		source media.Source
+		valid  bool
+	}{
+		{media.Source{Kind: media.SourceURI, URI: "urn:文档"}, true},
+		{media.Source{Kind: media.SourceURI, URI: "http://:8/doc"}, false},
+		{media.Source{Kind: media.SourceReference, Ref: "http://:8/doc"}, true},
+	} {
+		encoded, err := jsonv2.Marshal(test.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if direct, compiled := test.source.Validate() == nil, schema.Validate(encoded) == nil; direct != test.valid || compiled != test.valid {
+			t.Fatalf("%s: direct=%t, schema=%t, want %t", encoded, direct, compiled, test.valid)
+		}
 	}
 }

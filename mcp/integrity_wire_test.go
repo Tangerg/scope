@@ -46,7 +46,7 @@ func TestWireSchemaPreservesNumericConstraints(t *testing.T) {
 					if invalidOutput.Load() {
 						value = invalid
 					}
-					return `{"content":[],"structuredContent":` + value + `}`
+					return `{"resultType":"complete","content":[],"structuredContent":` + value + `}`
 				}})
 				tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 				if err != nil {
@@ -96,7 +96,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 		{name: "real link", content: `{"type":"resource_link","uri":"https://example.com/evidence","name":"evidence"}`, valid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"read","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"content":[` + test.content + `]}` }})
+			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: `{"name":"read","inputSchema":{"type":"object"}}`, call: func(json.RawMessage) string { return `{"resultType":"complete","content":[` + test.content + `]}` }})
 			tools, err := modeltest.Collect(scopemcp.DiscoverTools(t.Context(), []scopemcp.ToolSource{{Session: session}}, scopemcp.ToolDiscoveryConfig{}))
 			if err != nil {
 				t.Fatal(err)

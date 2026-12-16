@@ -62,7 +62,7 @@ func TestRemoteOutputSchemaAdmission(t *testing.T) {
 			}
 			descriptor += `}`
 			session := connectWireMCP(t, wireMCPPeer{t: t, descriptor: descriptor, call: func(json.RawMessage) string {
-				result := fmt.Sprintf(`{"content":[{"type":"text","text":"visible"}],"isError":%t`, test.isError)
+				result := fmt.Sprintf(`{"resultType":"complete","content":[{"type":"text","text":"visible"}],"isError":%t`, test.isError)
 				if test.details != "" {
 					result += `,"structuredContent":` + test.details
 				}

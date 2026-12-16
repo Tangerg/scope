@@ -228,3 +228,18 @@ func TestTaggedUnionEnforcesTheSamePayloadInNestedModels(t *testing.T) {
 		}
 	}
 }
+
+type invalidVariantConstraint taggedPair
+
+func (invalidVariantConstraint) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Union: &jsonschema.TaggedUnion{Discriminator: "tag", Variants: []jsonschema.Variant{
+		{Value: "one", Required: []string{"primary"}, Properties: map[string]jsonschema.Constraints{"secondary": {MinLength: new(uint64(1))}}},
+		{Value: "two", Required: []string{"secondary"}},
+	}}}
+}
+
+func TestVariantCannotRefineAForbiddenField(t *testing.T) {
+	if _, err := jsonschema.For[invalidVariantConstraint](); err == nil {
+		t.Fatal("constraint would override a forbidden field")
+	}
+}
