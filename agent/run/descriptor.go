@@ -94,7 +94,7 @@ func (d Descriptor) ValidateInput(input Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.contract.InputSchema.Validate(input.data); err != nil {
+	if err := input.ValidateAgainst(d.contract.InputSchema); err != nil {
 		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
 	}
 	return nil
@@ -104,7 +104,7 @@ func (d Descriptor) ValidateSignal(input Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.contract.SignalSchema.Validate(input.data); err != nil {
+	if err := input.ValidateAgainst(d.contract.SignalSchema); err != nil {
 		return fmt.Errorf("%w: unaddressed input: %w", ErrSignalRejected, err)
 	}
 	return nil
@@ -114,7 +114,7 @@ func (d Descriptor) ValidateOutput(output Payload) error {
 	if !d.Valid() {
 		return ErrInvalidDescriptor
 	}
-	if err := d.contract.OutputSchema.Validate(output.data); err != nil {
+	if err := output.ValidateAgainst(d.contract.OutputSchema); err != nil {
 		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
 	}
 	return nil
@@ -135,11 +135,8 @@ func (d Descriptor) EncodeInput[T any](value T) (Payload, error) {
 }
 
 func (d Descriptor) DecodeOutput[T any](output Payload) (T, error) {
-	var zero T
-	if !d.Valid() {
-		return zero, ErrInvalidDescriptor
-	}
 	if err := d.ValidateOutput(output); err != nil {
+		var zero T
 		return zero, err
 	}
 	return output.Decode[T]()

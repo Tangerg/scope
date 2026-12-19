@@ -188,7 +188,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Exited(ended(1))}}, Winner: new(uint32(0))},
 		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}},
 	} {
-		encoded := require(run.EncodeExecutionState(firstSuccessStateKind, state))
+		encoded := require(run.NewExecutionState(firstSuccessStateKind, state))
 		if _, err := definition.Restore(t.Context(), encoded); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("contradictory competition state admitted: %+v, %v", state, err)
 		}
@@ -333,7 +333,7 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 		{"duplicate cancellation", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			state := require(run.EncodeExecutionState(firstSuccessStateKind, sample.state))
+			state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
 			if _, err := program.Definition().Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored obligations were not bound to candidate declarations: %v", err)
 			}
@@ -406,7 +406,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			s := state
 			s.Calls = slices.Clone(s.Calls)
 			test.mutate(&s)
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(firstSuccessStateKind, s))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(firstSuccessStateKind, s))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("competition accepted a state inconsistent with its predicate: %v", err)
 			}
 		})

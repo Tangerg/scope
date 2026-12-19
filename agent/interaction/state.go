@@ -239,7 +239,7 @@ func (e *executionState) recordRoundArtifacts(definition *definition) error {
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(executionStateKind, e)
+	return run.NewExecutionState(executionStateKind, e)
 }
 
 func cloneMessages(messages []chat.Message) []chat.Message {

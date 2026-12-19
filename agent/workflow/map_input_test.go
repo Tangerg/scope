@@ -1,8 +1,10 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,7 +17,7 @@ import (
 
 func TestMapInputWindowsDecodeOnlyTheirItems(t *testing.T) {
 	var decoded []string
-	source := mapSource{codec: mapValueCodec{id: "test.window", maxItems: 4}, decodeItem: func(value jsontext.Value) (run.Payload, error) {
+	source := mapSource{maxItems: 4, decodeItem: func(value jsontext.Value) (run.Payload, error) {
 		decoded = append(decoded, string(value))
 		return run.ParsePayload(value)
 	}}
@@ -63,7 +65,7 @@ func TestMapInputWindowsDecodeOnlyTheirItems(t *testing.T) {
 }
 
 func TestMapInputRejectsNonArraysOrExcessiveArraysBeforeDecoding(t *testing.T) {
-	source := mapSource{codec: mapValueCodec{id: "test.input", maxItems: 2}, decodeItem: func(jsontext.Value) (run.Payload, error) {
+	source := mapSource{maxItems: 2, decodeItem: func(jsontext.Value) (run.Payload, error) {
 		t.Fatal("input validation decoded a typed item")
 		return run.Payload{}, nil
 	}}
@@ -125,7 +127,7 @@ func BenchmarkMapAllWindows(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			source := mapSource{codec: mapValueCodec{id: "benchmark", maxItems: count}, decodeItem: func(value jsontext.Value) (run.Payload, error) { return run.ParsePayload(value) }}
+			source := mapSource{maxItems: count, decodeItem: run.ParsePayload}
 			b.ReportAllocs()
 			for b.Loop() {
 				input, err := source.prepareInput(b.Context(), raw)
@@ -142,6 +144,94 @@ func BenchmarkMapAllWindows(b *testing.B) {
 						b.Fatalf("invalid window: %v", err)
 					}
 				}
+			}
+		})
+	}
+}
+
+func BenchmarkMapAdmission(b *testing.B) {
+	for _, test := range []struct{ count, size, limit int }{
+		{1024, 8, 1024},
+		{4, 256 << 10, 4},
+		{4, 256 << 10, 1},
+	} {
+		item := `"` + strings.Repeat("a", test.size) + `"`
+		raw, err := run.ParsePayload([]byte("[" + strings.Repeat(item+",", test.count-1) + item + "]"))
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("count=%d/size=%d/limit=%d", test.count, test.size, test.limit), func(b *testing.B) {
+			source := mapSource{maxItems: uint32(test.limit), decodeItem: decodeMapItem[string]}
+			b.ReportAllocs()
+			for b.Loop() {
+				v, err := source.prepareInput(b.Context(), raw)
+				if test.limit < test.count {
+					if !errors.Is(err, errMapMaxItemsExceeded) {
+						b.Fatalf("missing limit error: %v", err)
+					}
+				} else if err != nil || int(v.count) != test.count {
+					b.Fatalf("invalid admission: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func FuzzMapInputWindows(f *testing.F) {
+	f.Add([]byte(`[]`))
+	f.Add([]byte(`[ null, true, -1.23e+07, 1e1000, ["a,b"], {"z":1,"a":2} ]`))
+	f.Add([]byte(`[ "<,>", "文", "\\", "\u0022", [[{}], []] ]`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		payload, err := run.ParsePayload(raw)
+		if err != nil {
+			return
+		}
+		canonical := payload.JSON()
+		if canonical[0] != '[' {
+			return
+		}
+		var want []jsontext.Value
+		if err = jsonv2.Unmarshal(canonical, &want); err != nil {
+			t.Fatal(err)
+		}
+		source := mapSource{maxItems: uint32(len(want) + 1), decodeItem: run.ParsePayload}
+		input, err := source.prepareInput(t.Context(), payload)
+		if err != nil || int(input.count) != len(want) {
+			t.Fatalf("index %s: %v", canonical, err)
+		}
+		for i := len(want) - 1; i >= 0; i-- {
+			got, err := input.itemAt(t.Context(), uint32(i))
+			if err != nil || !bytes.Equal(got.JSON(), want[i]) {
+				t.Fatalf("item %d of %s: got %s, %v, want %s", i, canonical, got.JSON(), err, want[i])
+			}
+		}
+	})
+}
+
+func TestMapCancellationDuringWindowPreparation(t *testing.T) {
+	for _, stop := range []int{1, 2} {
+		t.Run(fmt.Sprintf("after_%d", stop), func(t *testing.T) {
+			stage, input := fanoutRestoreFixture(t, StageKindMap)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			decode := stage.fanout.mapping.decodeItem
+			decoded := 0
+			stage.fanout.mapping.decodeItem = func(item jsontext.Value) (run.Payload, error) {
+				decoded++
+				value, err := decode(item)
+				if decoded == stop {
+					cancel()
+				}
+				return value, err
+			}
+			definition := mustDefinition(t, "test.cancel_window", stage)
+			execution, err := definition.Start(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			transition, err := execution.Step(ctx, testTurn(1))
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidExecutionState) || decoded != stop || transition.Valid() {
+				t.Fatalf("canceled window decoded %d items and published %d effects: %v", decoded, len(transition.Effects()), err)
 			}
 		})
 	}

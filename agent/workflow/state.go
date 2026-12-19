@@ -57,7 +57,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		}
 		return e.Child.validate(stage)
 	}
-	if err := stage.inputSchema.Validate(e.CurrentValue.JSON()); err != nil {
+	if err := e.CurrentValue.ValidateAgainst(stage.inputSchema); err != nil {
 		return fmt.Errorf("%w: current value does not satisfy current Stage: %w", ErrInvalidExecutionState, err)
 	}
 	if e.Fanout != nil {
@@ -123,7 +123,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 			waiting = true
 		}
 		if output, completed := invocation.Termination().Output(); completed {
-			if err := schema.Validate(output.JSON()); err != nil {
+			if err := output.ValidateAgainst(schema); err != nil {
 				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, err)
 			}
 		}
@@ -135,7 +135,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := schema.Validate(output.JSON()); err != nil {
+		if err := output.ValidateAgainst(schema); err != nil {
 			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, err)
 		}
 	}
@@ -144,5 +144,5 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(executionStateKind, e)
+	return run.NewExecutionState(executionStateKind, e)
 }

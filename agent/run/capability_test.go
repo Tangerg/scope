@@ -129,7 +129,7 @@ func (c *capabilityTestExecution) Step(context.Context, Turn) (Transition, error
 }
 
 func (c *capabilityTestExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.capability", c.phase)
+	return NewExecutionState("test.capability", c.phase)
 }
 
 type capabilityTestDispatcher struct {

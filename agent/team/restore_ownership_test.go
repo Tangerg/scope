@@ -65,7 +65,7 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			state := newState()
 			row.change(&state)
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, state))); err != nil {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, state))); err != nil {
 				t.Fatalf("valid obligations rejected: %v", err)
 			}
 		})
@@ -133,7 +133,7 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			state := newState()
 			row.change(&state)
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, state))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, state))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("contradictory obligations admitted: %v", err)
 			}
 		})

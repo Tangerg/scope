@@ -64,7 +64,7 @@ type execution struct {
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.booking", e.state)
+	return run.NewExecutionState("test.booking", e.state)
 }
 
 func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

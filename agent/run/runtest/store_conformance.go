@@ -410,7 +410,7 @@ func readStoreHistory(ctx context.Context, store run.Store, root run.ProcessID, 
 // record as opaque, so its fidelity to the prefix is not under test here.
 func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	t.Helper()
-	state, err := run.EncodeExecutionState(storeFixtureKind, "input")
+	state, err := run.NewExecutionState(storeFixtureKind, "input")
 	if err != nil {
 		t.Fatal(err)
 	}

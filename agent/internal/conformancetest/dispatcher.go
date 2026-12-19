@@ -132,7 +132,7 @@ type rejectionExecution struct {
 }
 
 func (r *rejectionExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(rejectionStateKind, r.sent)
+	return run.NewExecutionState(rejectionStateKind, r.sent)
 }
 
 func (r *rejectionExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

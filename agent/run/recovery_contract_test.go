@@ -38,7 +38,7 @@ type dynamicChildExecution struct {
 }
 
 func (d *dynamicChildExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.dynamic_child", d.exited)
+	return NewExecutionState("test.dynamic_child", d.exited)
 }
 
 func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, error) {
@@ -74,15 +74,22 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	}))
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	var pending []EffectID
+	// Settlements may commit while a parent Step still holds up the checkpoint.
+	var checkpointed bool
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if settled, ok := entry.Record.(EffectSettled); ok && settled.Outcome.Status() == SettlementStatusUnknown {
-			pending = append(pending, settled.ID)
-			if len(pending) == 2 {
-				break
+		switch record := entry.Record.(type) {
+		case Checkpoint:
+			checkpointed = len(record.Processes) == 3
+		case EffectSettled:
+			if record.Outcome.Status() == SettlementStatusUnknown {
+				pending = append(pending, record.ID)
 			}
+		}
+		if checkpointed && len(pending) == 2 {
+			break
 		}
 	}
 	if err := runtime.Close(ctx); err != nil {
@@ -211,7 +218,7 @@ func (contextDefinition) Restore(ctx context.Context, state ExecutionState) (Exe
 type contextExecution struct{}
 
 func (contextExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.context", true)
+	return NewExecutionState("test.context", true)
 }
 
 func (contextExecution) Step(ctx context.Context, turn Turn) (Transition, error) {
@@ -533,7 +540,7 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	for index, entry := range log.Entries {
 		records[index] = entry.Record
 		if checkpoint, ok := entry.Record.(Checkpoint); ok {
-			checkpoint.Processes[0].State = controlValue(EncodeExecutionState("test.foreign_state", 0))
+			checkpoint.Processes[0].State = controlValue(NewExecutionState("test.foreign_state", 0))
 			records[index] = checkpoint
 		}
 	}

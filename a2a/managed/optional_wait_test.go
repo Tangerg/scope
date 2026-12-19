@@ -40,7 +40,7 @@ type unconstrainedWaitExecution struct {
 }
 
 func (u *unconstrainedWaitExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(unconstrainedWaitKind, u)
+	return run.NewExecutionState(unconstrainedWaitKind, u)
 }
 
 func (u *unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

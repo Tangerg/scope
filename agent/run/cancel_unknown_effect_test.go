@@ -34,11 +34,7 @@ func (e externalCallDefinition) Restore(_ context.Context, state run.ExecutionSt
 type externalCallExecution externalCallDefinition
 
 func (externalCallExecution) Snapshot() (run.ExecutionState, error) {
-	payload, err := run.EncodePayload(0)
-	if err != nil {
-		return run.ExecutionState{}, err
-	}
-	return run.NewExecutionState(externalCallStateKind, payload)
+	return run.NewExecutionState(externalCallStateKind, 0)
 }
 
 func (e externalCallExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

@@ -17,7 +17,7 @@ type testState struct {
 
 func encodedState(t *testing.T) run.ExecutionState {
 	t.Helper()
-	state, err := run.EncodeExecutionState("test.state", testState{Value: "ok"})
+	state, err := run.NewExecutionState("test.state", testState{Value: "ok"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -159,11 +159,11 @@ func TestPayloadClassifiesOversizeWithSentinel(t *testing.T) {
 	// sentinel so a caller reusing this encoding as an admission bound can tell an
 	// undeliverable payload from an otherwise invalid one.
 	for _, data := range []string{`"abcdef"`, `"<"`} {
-		if _, err := normalizePayload([]byte(data), 3, false); !errors.Is(err, ErrInvalidPayload) || !errors.Is(err, ErrPayloadTooLarge) {
+		if _, err := normalizePayload(nil, []byte(data), 3); !errors.Is(err, ErrInvalidPayload) || !errors.Is(err, ErrPayloadTooLarge) {
 			t.Fatalf("oversize input %s = %v, want ErrPayloadTooLarge", data, err)
 		}
 	}
-	if _, err := normalizePayload([]byte(`"ab"`), 100, false); err != nil {
+	if _, err := normalizePayload(nil, []byte(`"ab"`), 100); err != nil {
 		t.Fatalf("in-bound input rejected: %v", err)
 	}
 }

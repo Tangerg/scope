@@ -43,7 +43,7 @@ type execution struct {
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.remote", e)
+	return run.NewExecutionState("test.remote", e)
 }
 
 func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

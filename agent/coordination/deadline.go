@@ -109,7 +109,7 @@ func (d *deadlineExecution) acceptTimer(messages []run.Message) (run.Transition,
 }
 
 func (d *deadlineExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(deadlineStateKind, d.state)
+	return run.NewExecutionState(deadlineStateKind, d.state)
 }
 
 var _ run.Execution = (*deadlineExecution)(nil)

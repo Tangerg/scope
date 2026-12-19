@@ -77,7 +77,7 @@ func (f *fixtureExecution) Step(context.Context, run.Turn) (run.Transition, erro
 }
 
 func (f *fixtureExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.trajectory", f)
+	return run.NewExecutionState("test.trajectory", f)
 }
 
 type rejectingDispatcher struct{}

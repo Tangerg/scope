@@ -3,7 +3,6 @@ package workflow
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -32,27 +31,59 @@ type MapConfig[I, O any] struct {
 }
 
 type mapSource struct {
-	codec      mapValueCodec
+	maxItems   uint32
 	decodeItem func(jsontext.Value) (run.Payload, error)
 }
 
 func (m mapSource) prepareInput(ctx context.Context, input run.Payload) (*fanoutInput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	raw := input.JSON()
-	spans, err := m.codec.index(ctx, raw)
-	if err != nil {
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(raw))
+	token, err := decoder.ReadToken()
+	if err != nil || token.Kind() != jsontext.KindBeginArray {
 		return nil, errors.Join(ErrInvalidExecutionState, err)
 	}
-	return &fanoutInput{count: uint32(len(spans)), item: func(index uint32) (run.Payload, error) {
-		span := spans[index]
-		value, err := m.decodeItem(jsontext.Value(raw[span.start:span.end]))
+	// Canonical payloads have no whitespace. The opening bracket, commas
+	// and closing bracket delimit all items. MaxPayloadBytes fits in uint32.
+	separators := []uint32{0}
+	for decoder.PeekKind() != jsontext.KindEndArray {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if uint32(len(separators)-1) == m.maxItems {
+			return nil, fmt.Errorf("%w: %w: maximum %d", ErrInvalidExecutionState, errMapMaxItemsExceeded, m.maxItems)
+		}
+		if err := decoder.SkipValue(); err != nil {
+			return nil, fmt.Errorf("%w: map input: %w", ErrInvalidExecutionState, err)
+		}
+		separators = append(separators, uint32(decoder.InputOffset()))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &fanoutInput{count: uint32(len(separators) - 1), item: func(index uint32) (run.Payload, error) {
+		start, end := separators[index]+1, separators[index+1]
+		value, err := m.decodeItem(raw[start:end:end])
 		if err != nil {
-			return run.Payload{}, fmt.Errorf("%w: Map %q item %d: %w", ErrInvalidExecutionState, m.codec.id, index, err)
+			return run.Payload{}, fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}
 		return value, nil
 	}}, nil
 }
 
-type mapItemSpan struct{ start, end int }
+var errMapMaxItemsExceeded = errors.New("Map input exceeds its item limit")
+
+// Each child receives the typed codec's output. ChildBinding.Spec validates it
+// against the child's schema before the window can publish any effects.
+func decodeMapItem[I any](raw jsontext.Value) (run.Payload, error) {
+	value, err := jsonwire.Decode[I](raw)
+	if err != nil {
+		return run.Payload{}, err
+	}
+	return run.EncodePayload(value)
+}
 
 // Map constructs one bounded managed item fan-out Stage. Empty input is valid
 // and produces a non-nil empty []O without creating child Processes.
@@ -71,16 +102,20 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 		!schemas.itemOutput.Equal(descriptor.OutputSchema()) {
 		return Stage{}, fmt.Errorf("%w: Map %q child schema mismatch", ErrInvalidStage, config.ID)
 	}
-	codec := mapValueCodec{id: config.ID, maxItems: config.MaxItems, schemas: schemas}
+	outputs := fanoutOutputs{kind: StageKindMap, stageID: config.ID, resultSchema: schemas.output}
 	collect := func(ctx context.Context, _ run.Payload, itemOutputs []run.Payload) (run.Payload, error) {
-		return codec.collect[O](ctx, itemOutputs)
+		values, err := outputs.decode[O](ctx, itemOutputs)
+		if err != nil {
+			return run.Payload{}, err
+		}
+		return outputs.encodeResult(values)
 	}
 	return Stage{
 		id: config.ID, kind: StageKindMap,
 		inputSchema: schemas.input, outputSchema: schemas.output,
 		children: []stageChild{{binding: binding}},
 		fanout: fanoutStage{
-			mapping:    &mapSource{codec: codec, decodeItem: codec.item[I]},
+			mapping:    &mapSource{maxItems: config.MaxItems, decodeItem: decodeMapItem[I]},
 			windowSize: config.WindowSize, complete: collect,
 		},
 	}, nil
@@ -111,75 +146,4 @@ func mapSchemasFor[I, O any](id string) (mapSchemas, error) {
 		return mapSchemas{}, fmt.Errorf("%w: Map %q output schema: %w", ErrInvalidStage, id, err)
 	}
 	return mapSchemas{input: input, itemInput: itemInput, itemOutput: itemOutput, output: output}, nil
-}
-
-type mapValueCodec struct {
-	id       string
-	maxItems uint32
-	schemas  mapSchemas
-}
-
-// index reads the canonical input array once and enforces the item limit
-// before reading another value. Decoder offsets refer to the immutable input,
-// so later windows need neither rescanning nor a second copy of item bytes.
-func (m mapValueCodec) index(ctx context.Context, raw json.RawMessage) ([]mapItemSpan, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
-	token, err := decoder.ReadToken()
-	if err != nil || token.Kind() != jsontext.KindBeginArray {
-		return nil, errors.Join(ErrInvalidExecutionState, err)
-	}
-	var spans []mapItemSpan
-	for decoder.PeekKind() != jsontext.KindEndArray {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if uint64(len(spans)) == uint64(m.maxItems) {
-			return nil, mapMaxItemsExceededError{count: uint64(len(spans)) + 1, maximum: m.maxItems}
-		}
-		value, err := decoder.ReadValue()
-		if err != nil {
-			return nil, err
-		}
-		end := int(decoder.InputOffset())
-		spans = append(spans, mapItemSpan{start: end - len(value), end: end})
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if _, err := decoder.ReadToken(); err != nil {
-		return nil, err
-	}
-	return spans, nil
-}
-
-// Each child receives EncodePayload(I), including any typed codec behavior.
-// Forwarding the raw item would bypass that contract even for canonical JSON.
-// The item is a span of the canonical stage input, so it decodes in place.
-func (m mapValueCodec) item[I any](raw jsontext.Value) (run.Payload, error) {
-	value, err := jsonwire.Decode[I](raw)
-	if err != nil {
-		return run.Payload{}, err
-	}
-	return encodeConforming(m.schemas.itemInput, value)
-}
-
-func (m mapValueCodec) collect[O any](ctx context.Context, itemOutputs []run.Payload) (run.Payload, error) {
-	outputs := fanoutOutputs{kind: StageKindMap, stageID: m.id, resultSchema: m.schemas.output}
-	values, err := outputs.decode[O](ctx, itemOutputs)
-	if err != nil {
-		return run.Payload{}, err
-	}
-	return outputs.encodeResult(values)
-}
-
-type mapMaxItemsExceededError struct {
-	count   uint64
-	maximum uint32
-}
-
-func (m mapMaxItemsExceededError) Error() string {
-	return fmt.Sprintf("Map input contains at least %d items, exceeding maximum %d", m.count, m.maximum)
 }

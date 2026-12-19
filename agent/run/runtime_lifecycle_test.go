@@ -714,7 +714,7 @@ const (
 )
 
 func (c *childControlExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.child_control", c.phase)
+	return NewExecutionState("test.child_control", c.phase)
 }
 
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {

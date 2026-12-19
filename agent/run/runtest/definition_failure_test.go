@@ -200,7 +200,7 @@ func TestRestorationConformanceRejectsUnfaithfulOrFailedRecovery(t *testing.T) {
 			}
 		}, "Execution.Snapshot"},
 		{"restoration rewrites state", func(probe *definitionProbe, state run.ExecutionState) {
-			changed, err := run.EncodeExecutionState(state.Kind(), struct {
+			changed, err := run.NewExecutionState(state.Kind(), struct {
 				Value int `json:"value"`
 			}{Value: 99})
 			if err != nil {
@@ -342,7 +342,7 @@ func TestConformanceRejectsEqualTransitionsWithDifferentResultingState(t *testin
 	}}
 	changed.snapshot = func() (run.ExecutionState, error) {
 		if stepped {
-			return run.EncodeExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: 99})
+			return run.NewExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: 99})
 		}
 		return right.Snapshot()
 	}

@@ -613,5 +613,5 @@ func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 }
 
 func (r *recoveryExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(recoveryFixtureKind, r.state)
+	return run.NewExecutionState(recoveryFixtureKind, r.state)
 }

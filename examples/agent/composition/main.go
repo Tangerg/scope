@@ -167,7 +167,7 @@ func (u *uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentr
 }
 
 func (u *uppercaseExecution) Snapshot() (agentrun.ExecutionState, error) {
-	return agentrun.EncodeExecutionState(uppercaseStateKind, u)
+	return agentrun.NewExecutionState(uppercaseStateKind, u)
 }
 
 func newModelProgram(compiler *agentrun.Compiler) (agentrun.Program[interaction.Input, interaction.Output], error) {

@@ -70,7 +70,7 @@ func (s *senderExecution) UnmarshalJSON(data []byte) error {
 }
 
 func (s *senderExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.sender", s)
+	return run.NewExecutionState("test.sender", s)
 }
 
 func (s *senderExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

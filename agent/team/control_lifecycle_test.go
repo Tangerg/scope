@@ -90,12 +90,12 @@ func TestTeamControlsTaskThatExitedDuringCoordinatorTurn(t *testing.T) {
 				t.Fatal("restored coordinator lost its decision")
 			}
 			saved.WorkingState = handoff
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored a second owner of the coordinator state", err)
 			}
 			saved.WorkingState = run.Payload{}
 			saved.Controls = []controlState{{Control: control, Result: &receipt}}
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, saved))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored a second copy of a delivered receipt", err)
 			}
 			runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{

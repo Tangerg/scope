@@ -68,10 +68,10 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 			Controls: []controlState{{Control: Control{Task: taskKey, CancelReason: &reason}, Effect: &controlEffect}},
 		}
 	}
-	if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, newState()))); err != nil {
+	if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, newState()))); err != nil {
 		t.Fatalf("valid progress rejected: %v", err)
 	}
-	valid := require(run.EncodeExecutionState(stateKind, newState()))
+	valid := require(run.NewExecutionState(stateKind, newState()))
 	mixed := bytes.Replace(valid.Payload().JSON(), []byte(`"invocation":{`), []byte(`"invocation":{"request":`+string(require(jsonv2.Marshal(testTurn(1).EffectID(0))))+`,`), 1)
 	ambiguous := require(run.NewExecutionState(stateKind, require(run.ParsePayload(mixed))))
 	if _, err := definition.Restore(t.Context(), ambiguous); !errors.Is(err, ErrInvalidExecutionState) {
@@ -127,14 +127,14 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state := newState()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), require(run.EncodeExecutionState(stateKind, state))); err == nil {
+			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, state))); err == nil {
 				t.Fatal("restored progress that disagreed with the bound team contract")
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := definition.Restore(ctx, require(run.EncodeExecutionState(stateKind, newState()))); !errors.Is(err, context.Canceled) {
+	if _, err := definition.Restore(ctx, require(run.NewExecutionState(stateKind, newState()))); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled restoration: %v", err)
 	}
 }
@@ -309,7 +309,7 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			config.MaxTurns = test.limit
 			definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
-			state := require(run.EncodeExecutionState(stateKind, executionState{WorkingState: input("working"), TurnNumber: test.number}))
+			state := require(run.NewExecutionState(stateKind, executionState{WorkingState: input("working"), TurnNumber: test.number}))
 			execution := require(definition.Restore(t.Context(), state))
 			if transition, err := execution.Step(t.Context(), testTurn(1)); !errors.Is(err, test.want) || transition.Valid() {
 				t.Fatalf("exhausted bound admitted another coordinator: %+v, %v", transition, err)

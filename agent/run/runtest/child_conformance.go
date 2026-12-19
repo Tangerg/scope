@@ -343,5 +343,5 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 }
 
 func (c *childExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(childFixtureKind, c.state)
+	return run.NewExecutionState(childFixtureKind, c.state)
 }

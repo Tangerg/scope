@@ -403,7 +403,7 @@ func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Tra
 }
 
 func (m *managedBranchExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.branch", m)
+	return run.NewExecutionState("test.branch", m)
 }
 
 type managedBranchDispatcher struct{ tracker *branchTracker }

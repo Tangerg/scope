@@ -70,7 +70,7 @@ type inputGateExecution struct {
 }
 
 func (i *inputGateExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(inputGateStateKind, i.state)
+	return run.NewExecutionState(inputGateStateKind, i.state)
 }
 
 func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {

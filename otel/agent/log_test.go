@@ -67,7 +67,7 @@ type testExecution struct {
 }
 
 func (t *testExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.otel", t)
+	return run.NewExecutionState("test.otel", t)
 }
 
 func (t *testExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

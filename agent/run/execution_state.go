@@ -18,23 +18,15 @@ type ExecutionState struct {
 	payload Payload
 }
 
-// EncodeExecutionState strictly encodes a typed strategy state. Invalid UTF-8
-// and duplicate JSON names are rejected.
-func EncodeExecutionState[T any](kind string, value T) (ExecutionState, error) {
-	payload, err := EncodePayload(value)
-	if err != nil {
-		return ExecutionState{}, fmt.Errorf("%w: encode: %w", ErrInvalidExecutionState, err)
-	}
-	return NewExecutionState(kind, payload)
-}
-
-// NewExecutionState freezes an opaque payload under its owning Strategy kind.
-func NewExecutionState(kind string, payload Payload) (ExecutionState, error) {
+// NewExecutionState freezes a Strategy value under its kind. Existing
+// payloads retain their canonical bytes, including an explicit JSON null.
+func NewExecutionState[T any](kind string, value T) (ExecutionState, error) {
 	if !QualifiedName(kind).Valid() {
 		return ExecutionState{}, fmt.Errorf("%w: kind must be a lowercase qualified name", ErrInvalidExecutionState)
 	}
-	if !payload.Valid() {
-		return ExecutionState{}, fmt.Errorf("%w: payload is required", ErrInvalidExecutionState)
+	payload, err := EncodePayload(value)
+	if err != nil {
+		return ExecutionState{}, fmt.Errorf("%w: encode: %w", ErrInvalidExecutionState, err)
 	}
 	return ExecutionState{kind: kind, payload: payload}, nil
 }

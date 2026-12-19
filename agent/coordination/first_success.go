@@ -107,7 +107,7 @@ type firstSuccessExecution struct {
 }
 
 func (f *firstSuccessExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(firstSuccessStateKind, f.state)
+	return run.NewExecutionState(firstSuccessStateKind, f.state)
 }
 
 func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {

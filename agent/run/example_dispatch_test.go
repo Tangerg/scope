@@ -75,7 +75,7 @@ type callState struct {
 type callExecution struct{ state callState }
 
 func (c *callExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(callStateKind, c.state)
+	return run.NewExecutionState(callStateKind, c.state)
 }
 
 func (c *callExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {

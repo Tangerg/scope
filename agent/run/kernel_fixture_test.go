@@ -77,7 +77,7 @@ type treeFixtureExecution struct {
 }
 
 func (t *treeFixtureExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.tree", t.state)
+	return NewExecutionState("test.tree", t.state)
 }
 
 func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, error) {
@@ -155,7 +155,7 @@ func (b *boundaryExecution) Step(ctx context.Context, turn Turn) (Transition, er
 }
 
 func (*boundaryExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("test.boundary", 0)
+	return NewExecutionState("test.boundary", 0)
 }
 
 var (

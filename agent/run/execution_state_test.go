@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-func TestEncodeExecutionStateRejectsLossyOrAmbiguousValues(t *testing.T) {
+func TestNewExecutionStateRejectsLossyOrAmbiguousValues(t *testing.T) {
 	for _, value := range []any{
 		"bad\xfftext",
 		json.RawMessage(`{"round":1,"round":2}`),
 		json.RawMessage(`{`),
 		make(chan int),
 	} {
-		if state, err := EncodeExecutionState("strategy.progress", value); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
-			t.Fatalf("EncodeExecutionState(%T) = %+v, error = %v", value, state, err)
+		if state, err := NewExecutionState("strategy.progress", value); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
+			t.Fatalf("NewExecutionState(%T) = %+v, error = %v", value, state, err)
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestExecutionStateDecodeEnforcesKindAndPayload(t *testing.T) {
 		Round     int      `json:"round"`
 		Remaining []string `json:"remaining"`
 	}
-	state, err := EncodeExecutionState("strategy.progress", progress{Round: 2})
+	state, err := NewExecutionState("strategy.progress", progress{Round: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +101,24 @@ func TestExecutionStateWireRejectsUnknownOrMissingMembers(t *testing.T) {
 		var state ExecutionState
 		if err := jsonv2.Unmarshal([]byte(data), &state); !errors.Is(err, ErrInvalidExecutionState) || state.Valid() {
 			t.Fatalf("Unmarshal(%s) error = %v, want ErrInvalidExecutionState", data, err)
+		}
+	}
+}
+
+func TestExecutionStateKeepsCanonicalValueAcrossConstructionAndRestore(t *testing.T) {
+	for _, value := range []json.RawMessage{json.RawMessage(`null`), json.RawMessage(`{"z":1.20e-3, "a":"<tag>"}`)} {
+		payload := controlValue(ParsePayload(value))
+		encoded := controlValue(NewExecutionState("strategy.step", value))
+		erased := controlValue(NewExecutionState("strategy.step", payload))
+		var restored ExecutionState
+		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(encoded)), &restored); err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []ExecutionState{encoded, erased, restored} {
+			decoded, err := state.Decode[Payload]("strategy.step")
+			if err != nil || !decoded.Equal(payload) {
+				t.Fatalf("state %s decoded to %s, %v, want %s", value, decoded.JSON(), err, payload.JSON())
+			}
 		}
 	}
 }

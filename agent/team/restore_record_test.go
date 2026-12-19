@@ -19,7 +19,7 @@ func pendingTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 		WorkingState: input("working"), TurnNumber: 1,
 		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Pending(testTurn(1).EffectID(0))}},
 	}
-	return definition, require(run.EncodeExecutionState(stateKind, state))
+	return definition, require(run.NewExecutionState(stateKind, state))
 }
 
 func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.ExecutionState {
@@ -29,7 +29,7 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 		t.Fatal(err)
 	}
 	delete(record["tasks"].([]any)[0].(map[string]any), "invocation")
-	return require(run.NewExecutionState(stateKind, require(run.EncodePayload(record))))
+	return require(run.NewExecutionState(stateKind, record))
 }
 
 // An absent member never reaches its type's decoder, so a task record without

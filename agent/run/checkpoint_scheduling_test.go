@@ -253,7 +253,7 @@ func (c *checkpointFailureExecution) Snapshot() (ExecutionState, error) {
 	if c.advanced {
 		return ExecutionState{}, c.failure
 	}
-	return EncodeExecutionState(checkpointFailureStateKind, c.advanced)
+	return NewExecutionState(checkpointFailureStateKind, c.advanced)
 }
 
 type checkpointParentDefinition struct {

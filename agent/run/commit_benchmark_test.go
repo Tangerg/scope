@@ -175,7 +175,7 @@ type effectCommitExecution struct {
 }
 
 func (e *effectCommitExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("benchmark.effects", e.completed)
+	return NewExecutionState("benchmark.effects", e.completed)
 }
 
 func (e *effectCommitExecution) Step(_ context.Context, turn Turn) (Transition, error) {
@@ -261,7 +261,7 @@ type boundedEffectExecution struct {
 }
 
 func (b *boundedEffectExecution) Snapshot() (ExecutionState, error) {
-	return EncodeExecutionState("benchmark.effects", b.completed)
+	return NewExecutionState("benchmark.effects", b.completed)
 }
 
 func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition, error) {

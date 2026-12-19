@@ -122,7 +122,7 @@ func (d *defectiveExecution) Snapshot() (ExecutionState, error) {
 	case snapshotPanics:
 		panic("snapshot defect")
 	default:
-		return EncodeExecutionState("test.defective", 0)
+		return NewExecutionState("test.defective", 0)
 	}
 }
 

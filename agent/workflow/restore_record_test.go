@@ -30,11 +30,7 @@ func withoutChildInvocation(t testing.TB, encoded run.ExecutionState) run.Execut
 		t.Fatal(err)
 	}
 	delete(record["child"].(map[string]any), "invocation")
-	payload, err := run.EncodePayload(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stripped, err := run.NewExecutionState(executionStateKind, payload)
+	stripped, err := run.NewExecutionState(executionStateKind, record)
 	if err != nil {
 		t.Fatal(err)
 	}

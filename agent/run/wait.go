@@ -41,7 +41,7 @@ func (w Wait) Admits(payload Payload) error {
 		return fmt.Errorf("%w: answer size", ErrSignalRejected)
 	}
 	if w.AnswerSchema.Valid() {
-		if err := w.AnswerSchema.Validate(payload.data); err != nil {
+		if err := payload.ValidateAgainst(w.AnswerSchema); err != nil {
 			return fmt.Errorf("%w: %w", ErrSignalRejected, err)
 		}
 	}

@@ -54,7 +54,7 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			child := Started{Process: controlValue(root.Child(key)), Program: leaf.ProgramRef(), Input: parent.Input, At: parent.At}
 			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
-				{Started: parent, State: controlValue(EncodeExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}, Yielded: true},
+				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}, Yielded: true},
 				{Started: child, SpawnLSN: 5, Terminal: &terminal, Usage: Usage{CommittedSteps: 1}},
 			}}
 			if exited {
@@ -113,7 +113,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					records := []Record{started, Activated{Epoch: 1}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
-							Started: started, State: controlValue(EncodeExecutionState("test.boundary", 0)), Inbox: Inbox{signal},
+							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: Inbox{signal},
 							Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
 						}}})
 					}

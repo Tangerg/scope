@@ -90,7 +90,7 @@ func (d *definitionConformanceExecution) Snapshot() (run.ExecutionState, error) 
 	if d.shared != nil {
 		value = *d.shared
 	}
-	return run.EncodeExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: value})
+	return run.NewExecutionState("agenttest.definition_conformance", definitionConformanceInput{Value: value})
 }
 
 func TestRunDefinitionConformanceAcceptsIsolatedDeterministicDefinition(t *testing.T) {
@@ -229,7 +229,7 @@ func (c *conformanceContextExecution) Step(ctx context.Context, _ run.Turn) (run
 }
 
 func (c *conformanceContextExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("test.context", 0)
+	return run.NewExecutionState("test.context", 0)
 }
 
 func TestConformanceStepPreservesCallerCancellationAndClosesItsScope(t *testing.T) {
@@ -305,7 +305,7 @@ func (r *rejectingExecution) Step(context.Context, run.Turn) (run.Transition, er
 }
 
 func (r *rejectingExecution) Snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState("agenttest.rejecting", definitionConformanceInput{})
+	return run.NewExecutionState("agenttest.rejecting", definitionConformanceInput{})
 }
 
 func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
@@ -371,7 +371,7 @@ func (t *terminalExecution) Snapshot() (run.ExecutionState, error) {
 	if t.done {
 		return run.ExecutionState{}, errors.New("a terminated Execution has no state to snapshot")
 	}
-	return run.EncodeExecutionState("agenttest.terminal", struct{}{})
+	return run.NewExecutionState("agenttest.terminal", struct{}{})
 }
 
 func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {

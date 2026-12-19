@@ -35,7 +35,7 @@ func encodeConforming[T any](schema jsonschema.Schema, value T) (run.Payload, er
 	if err != nil {
 		return run.Payload{}, fmt.Errorf("encode: %w", err)
 	}
-	if err := schema.Validate(payload.JSON()); err != nil {
+	if err := payload.ValidateAgainst(schema); err != nil {
 		return run.Payload{}, fmt.Errorf("contract: %w", err)
 	}
 	return payload, nil
@@ -206,6 +206,18 @@ func (s Stage) fanoutChild(index uint32) (stageChild, run.ChildKey, error) {
 	return member, key, err
 }
 
+func (s Stage) fanoutSpec(ctx context.Context, source *fanoutInput, index uint32) (run.ChildSpec, error) {
+	input, err := source.itemAt(ctx, index)
+	if err != nil {
+		return run.ChildSpec{}, err
+	}
+	member, key, err := s.fanoutChild(index)
+	if err != nil {
+		return run.ChildSpec{}, err
+	}
+	return member.binding.Spec(key, input)
+}
+
 func (s Stage) fanoutMemberLabel(index uint32) string {
 	member, present := s.fanoutMember(index)
 	if !present {
@@ -269,7 +281,7 @@ func (s Stage) topology() StageTopology {
 		role = BindingRoleBranch
 	case StageKindMap:
 		role = BindingRoleItem
-		projected.MaxItems = s.fanout.mapping.codec.maxItems
+		projected.MaxItems = s.fanout.mapping.maxItems
 	case StageKindLoop:
 		role = BindingRoleBody
 		projected.MaxIterations = new(s.loop.maxIterations)

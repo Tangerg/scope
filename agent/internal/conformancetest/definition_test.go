@@ -46,7 +46,7 @@ func TestRecorderDoesNotPromoteFailedCallbacksToConformanceCases(t *testing.T) {
 	if _, err := definition.Restore(t.Context(), run.ExecutionState{}); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
-	state, err := run.EncodeExecutionState("test", 1)
+	state, err := run.NewExecutionState("test", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

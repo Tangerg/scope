@@ -185,7 +185,7 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 	if progress == nil {
 		input, err := stage.prepareFanoutInput(ctx, e.state.CurrentValue)
 		if err != nil {
-			if _, exceeded := errors.AsType[mapMaxItemsExceededError](err); exceeded {
+			if errors.Is(err, errMapMaxItemsExceeded) {
 				return stepfail.Transition(consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixMaxItemsExceeded),
 					"Map Stage "+stage.id+" input exceeds its configured maximum items")
 			}
@@ -209,17 +209,9 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 	effects := make([]run.Effect, 0, width)
 	for position := range window {
 		index := uint32(start + position)
-		input, err := progress.source.itemAt(ctx, index)
+		spec, err := stage.fanoutSpec(ctx, progress.source, index)
 		if err != nil {
-			return run.Transition{}, err
-		}
-		member, key, err := stage.fanoutChild(index)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		spec, err := member.binding.Spec(key, input)
-		if err != nil {
-			return run.Transition{}, err
+			return run.Transition{}, fmt.Errorf("%s %q %s %d: %w", stage.kind, stage.id, stage.kind.fanoutMemberNoun(), index, err)
 		}
 		invocation, effect, err := child.Start(turn.NextEffectID(effects), spec)
 		if err != nil {
@@ -227,6 +219,9 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		}
 		window[position] = invocation
 		effects = append(effects, effect)
+	}
+	if err := ctx.Err(); err != nil {
+		return run.Transition{}, err
 	}
 	progress.Window = window
 	e.state.Fanout = progress

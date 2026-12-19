@@ -129,5 +129,5 @@ func (e executionState) beforePlanning(definition *definition) (Outcome, bool) {
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {
-	return run.EncodeExecutionState(executionStateKind, e)
+	return run.NewExecutionState(executionStateKind, e)
 }

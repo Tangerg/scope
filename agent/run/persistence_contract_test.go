@@ -380,7 +380,7 @@ func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
 	for _, checkpoint := range []Checkpoint{
 		{},
 		{Processes: []ProcessCheckpoint{{Started: started}}},
-		{Processes: []ProcessCheckpoint{{State: controlValue(EncodeExecutionState("fixture", 0))}}},
+		{Processes: []ProcessCheckpoint{{State: controlValue(NewExecutionState("fixture", 0))}}},
 	} {
 		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("unrecoverable checkpoint encoded as committed state: %v", err)

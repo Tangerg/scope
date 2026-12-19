@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // MaxPayloadBytes is the maximum encoded JSON size of an individual Agent
@@ -34,7 +35,7 @@ var ErrInvalidPayload = errors.New("run: invalid payload")
 var ErrPayloadTooLarge = errors.New("run: payload exceeds the maximum encoded size")
 
 // Payload is an immutable canonical JSON value. Its zero value is invalid.
-// ParsePayload and EncodePayload copy and normalize their input. Descriptor
+// Constructors own the normalized JSON and share immutable values. Descriptor
 // schemas define its role as Process input or final output; streamed Deltas
 // never become final output implicitly.
 type Payload struct {
@@ -42,28 +43,51 @@ type Payload struct {
 }
 
 func ParsePayload(data json.RawMessage) (Payload, error) {
-	return normalizePayload(data, MaxPayloadBytes, true)
+	return normalizePayload(nil, data, MaxPayloadBytes)
 }
 
-// EncodePayload strictly encodes a typed value into an independently owned Payload.
+// EncodePayload strictly encodes a typed value. A Payload is already canonical.
 // Invalid UTF-8 and duplicate JSON names are rejected, including custom codec
 // output. Custom codecs are responsible for preserving their source values.
 func EncodePayload[T any](value T) (Payload, error) {
+	if p, ok := any(value).(Payload); ok {
+		if !p.Valid() {
+			return Payload{}, ErrInvalidPayload
+		}
+		return p, nil
+	}
 	data, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
 	if err != nil {
 		return Payload{}, fmt.Errorf("%w: encode: %w", ErrInvalidPayload, err)
 	}
-	return normalizePayload(data, MaxPayloadBytes, false)
+	return normalizePayload(data[:0], data, MaxPayloadBytes)
 }
 
 // Decode strictly decodes p into a typed value. Unknown object fields are
 // rejected when T is a struct.
 func (p Payload) Decode[T any]() (T, error) {
-	value, err := jsonwire.Decode[T](p.data)
+	// Only an exact Payload target can share storage. An interface such as
+	// any must still decode to ordinary JSON values.
+	var result T
+	if target, ok := any(&result).(*Payload); ok {
+		if !p.Valid() {
+			return result, ErrInvalidPayload
+		}
+		*target = p
+		return result, nil
+	}
+	// Nested codecs, including TextUnmarshalers, receive writable slices.
+	value, err := jsonwire.Decode[T](p.JSON())
 	if err != nil {
 		return value, fmt.Errorf("%w: decode: %w", ErrInvalidPayload, err)
 	}
 	return value, nil
+}
+
+// ValidateAgainst checks the canonical bytes without handing a mutable
+// buffer to the caller. It returns the schema's validation error unchanged.
+func (p Payload) ValidateAgainst(schema jsonschema.Schema) error {
+	return schema.Validate(p.data)
 }
 
 // JSON returns an independently owned JSON representation.
@@ -110,23 +134,19 @@ func (p *Payload) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func normalizePayload(data []byte, limit int, copyInput bool) (Payload, error) {
+func normalizePayload(dst, data []byte, limit int) (Payload, error) {
 	if len(data) == 0 {
 		return Payload{}, fmt.Errorf("%w: JSON value is empty", ErrInvalidPayload)
 	}
 	if len(data) > limit {
 		return Payload{}, fmt.Errorf("%w: %w: %d bytes exceeds %d", ErrInvalidPayload, ErrPayloadTooLarge, len(data), limit)
 	}
-	// Format can rewrite the buffer. JSON marshaling already returns owned bytes.
-	if copyInput {
-		data = bytes.Clone(data)
-	}
-	normalized := jsontext.Value(data)
-	if err := normalized.Format(jsontext.ReorderRawObjects(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true)); err != nil {
+	normalized, err := jsontext.AppendFormat(dst, data, jsontext.ReorderRawObjects(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
+	if err != nil {
 		return Payload{}, fmt.Errorf("%w: JSON value is not valid RFC 7493 JSON: %w", ErrInvalidPayload, err)
 	}
 	if len(normalized) > limit {
 		return Payload{}, fmt.Errorf("%w: %w: normalized %d bytes exceeds %d", ErrInvalidPayload, ErrPayloadTooLarge, len(normalized), limit)
 	}
-	return Payload{data: json.RawMessage(normalized)}, nil
+	return Payload{data: normalized}, nil
 }
