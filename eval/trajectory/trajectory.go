@@ -15,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/eval"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Log owns every runtime fact. Coverage is an independent host declaration of
@@ -68,11 +69,11 @@ func (t Trajectory) Validate() error {
 	return nil
 }
 
-func (t Trajectory) MarshalJSON() ([]byte, error) {
+func (t *Trajectory) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := t.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(Config{Log: t.log, Coverage: t.coverage})
+	return jsoncodec.Encode(encoder, &Config{Log: t.log, Coverage: t.coverage})
 }
 
 func (t *Trajectory) UnmarshalJSON(data []byte) error {

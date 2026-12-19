@@ -3,10 +3,11 @@ package run
 import (
 	"bytes"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"math"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Batch is the immutable append proposed by one writer. Its entries and
@@ -148,15 +149,15 @@ type recordWire struct {
 	Body json.RawMessage `json:"body"`
 }
 
-func (b Batch) MarshalJSON() ([]byte, error) {
+func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !b.Valid() {
-		return nil, ErrInvalidLog
+		return ErrInvalidLog
 	}
 	wire := batchWire{Root: b.root, Epoch: b.epoch, After: b.after, Records: make([]recordWire, len(b.entries))}
 	for i, entry := range b.entries {
 		wire.Records[i] = recordWire{Kind: entry.Record.recordKind(), Body: entry.body}
 	}
-	return jsonv2.Marshal(wire)
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {

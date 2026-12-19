@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidSettlement = errors.New("run: invalid effect settlement")
@@ -94,11 +95,11 @@ func interruptedSettlement(failure Failure) Settlement {
 	return Settlement{status: SettlementStatusUnknown, diagnostic: &failure}
 }
 
-func (s Settlement) MarshalJSON() ([]byte, error) {
+func (s *Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
-		return nil, ErrInvalidSettlement
+		return ErrInvalidSettlement
 	}
-	return jsonv2.Marshal(settlementWire{Status: s.status, Payload: s.payload, Failure: s.diagnostic})
+	return jsoncodec.Encode(encoder, &settlementWire{Status: s.status, Payload: s.payload, Failure: s.diagnostic})
 }
 
 func (s *Settlement) UnmarshalJSON(data []byte) error {

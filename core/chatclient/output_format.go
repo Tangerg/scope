@@ -1,13 +1,13 @@
 package chatclient
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/Tangerg/scope/core/chat"
 	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // OutputCompletionError preserves a provider outcome that cannot become the
@@ -50,11 +50,11 @@ func Text() Format[string] {
 }
 
 // JSON selects provider-native JSON output and rejects unknown object members
-// when decoding T.
+// when decoding T. JSON and JSONSchema preserve numbers in any as json.Number.
 func JSON[T any]() Format[T] {
 	return Format[T]{
 		contract: chat.OutputFormat{Type: chat.OutputFormatJSON},
-		decoder:  decodeJSON[T],
+		decoder:  jsoncodec.Unmarshal[T],
 	}
 }
 
@@ -77,7 +77,7 @@ func JSONSchema[T any](config JSONSchemaConfig) (Format[T], error) {
 	if err := contract.Validate(); err != nil {
 		return Format[T]{}, fmt.Errorf("%w: %w", ErrInvalidOutputFormat, err)
 	}
-	return Format[T]{contract: contract, decoder: decodeJSON[T]}, nil
+	return Format[T]{contract: contract, decoder: jsoncodec.Unmarshal[T]}, nil
 }
 
 // Contract returns a copy of the request contract used by Decode.
@@ -155,12 +155,4 @@ func (f Format[T]) decodeText(text string) (T, error) {
 		return zero, fmt.Errorf("%w: decode: %w", ErrInvalidOutput, err)
 	}
 	return value, nil
-}
-
-func decodeJSON[T any](raw []byte) (T, error) {
-	var decoded T
-	if err := jsonv2.Unmarshal(raw, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return decoded, err
-	}
-	return decoded, nil
 }

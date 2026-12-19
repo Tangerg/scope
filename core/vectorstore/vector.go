@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // SpaceID identifies the Host's immutable pairing of document and query
@@ -87,11 +87,11 @@ func (r *Record) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return wirejson.Encode(encoder, (*wireRecord)(r))
+	return jsoncodec.Encode(encoder, (*wireRecord)(r))
 }
 
 func (r *Record) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireRecord)(r), ErrInvalidRequest, "vector record", func(value *wireRecord) error {
+	return jsoncodec.Admit(decoder, (*wireRecord)(r), ErrInvalidRequest, "vector record", func(value *wireRecord) error {
 		if err := (*Record)(value).Validate(); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}
@@ -175,11 +175,11 @@ func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.ValidateFor(b.Space); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return wirejson.Encode(encoder, (*wireBatch)(b))
+	return jsoncodec.Encode(encoder, (*wireBatch)(b))
 }
 
 func (b *Batch) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireBatch)(b), ErrInvalidRequest, "vector batch", func(value *wireBatch) error {
+	return jsoncodec.Admit(decoder, (*wireBatch)(b), ErrInvalidRequest, "vector batch", func(value *wireBatch) error {
 		if err := (*Batch)(value).ValidateFor(value.Space); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}
@@ -191,11 +191,11 @@ func (q *Query) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := q.ValidateFor(q.Space); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return wirejson.Encode(encoder, (*wireQuery)(q))
+	return jsoncodec.Encode(encoder, (*wireQuery)(q))
 }
 
 func (q *Query) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireQuery)(q), ErrInvalidRequest, "vector query", func(value *wireQuery) error {
+	return jsoncodec.Admit(decoder, (*wireQuery)(q), ErrInvalidRequest, "vector query", func(value *wireQuery) error {
 		if err := (*Query)(value).ValidateFor(value.Space); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}

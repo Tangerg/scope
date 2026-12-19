@@ -84,7 +84,7 @@ func (p *partReplayState) UnmarshalJSON(data []byte) error {
 		wirePartReplayState
 		Thought jsontext.Value `json:"thought"`
 	}
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber))); err != nil {
+	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(generationNumbers)); err != nil {
 		return err
 	}
 	value := partReplayState(wire.wirePartReplayState)

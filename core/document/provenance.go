@@ -9,7 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // ErrUnversionedSource distinguishes local material from a reproducible source.
@@ -45,16 +45,17 @@ func (c *Chunk) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireChunk)(c))
+	return jsoncodec.Encode(encoder, (*wireChunk)(c))
 }
 
 func (c *Chunk) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded struct {
+	type wire struct {
 		Parent string `json:"parent,omitempty"`
 		Index  *int   `json:"index"`
 		Total  *int   `json:"total"`
 	}
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: chunk: %w", ErrInvalidDocument, err)
 	}
 	if decoded.Index == nil || decoded.Total == nil {
@@ -90,15 +91,16 @@ func (b *ByteRange) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireByteRange)(b))
+	return jsoncodec.Encode(encoder, (*wireByteRange)(b))
 }
 
 func (b *ByteRange) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded struct {
+	type wire struct {
 		Start *int64 `json:"start"`
 		End   *int64 `json:"end"`
 	}
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: byte range: %w", ErrInvalidDocument, err)
 	}
 	if decoded.Start == nil || decoded.End == nil {

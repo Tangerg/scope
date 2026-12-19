@@ -6,7 +6,7 @@ import (
 	"math"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Probability is a model estimate in the closed interval [0, 1].
@@ -25,12 +25,12 @@ func (p *Probability) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*float64)(p))
+	return jsoncodec.Encode(encoder, (*float64)(p))
 }
 
 func (p *Probability) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded *float64
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[*float64](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode probability: %w", ErrInvalidResponse, err)
 	}
 	if decoded == nil {
@@ -149,11 +149,11 @@ func (a *Answer) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := a.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireAnswer)(a))
+	return jsoncodec.Encode(encoder, (*wireAnswer)(a))
 }
 
 func (a *Answer) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireAnswer)(a), ErrInvalidResponse, "answer", func(candidate *wireAnswer) error {
+	return jsoncodec.Admit(decoder, (*wireAnswer)(a), ErrInvalidResponse, "answer", func(candidate *wireAnswer) error {
 		return Answer(*candidate).Validate()
 	})
 }

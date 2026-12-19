@@ -47,7 +47,7 @@ func (s serverToolParts) validate() error {
 func (s *serverToolParts) UnmarshalJSON(data []byte) error {
 	var decoded []*genai.Part
 	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
-		jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber),
+		generationNumbers,
 		jsonv2.UnmarshalFromFunc(unmarshalGenerationPart),
 	))); err != nil {
 		return err

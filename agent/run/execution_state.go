@@ -1,11 +1,12 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidExecutionState = errors.New("run: invalid execution state")
@@ -51,11 +52,11 @@ func (e ExecutionState) Decode[T any](kind string) (T, error) {
 
 func (e ExecutionState) Valid() bool { return e.kind != "" }
 
-func (e ExecutionState) MarshalJSON() ([]byte, error) {
+func (e *ExecutionState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !e.Valid() {
-		return nil, ErrInvalidExecutionState
+		return ErrInvalidExecutionState
 	}
-	return jsonv2.Marshal(executionStateWire{Kind: e.kind, Payload: e.payload})
+	return jsoncodec.Encode(encoder, &executionStateWire{Kind: e.kind, Payload: e.payload})
 }
 
 func (e *ExecutionState) UnmarshalJSON(data []byte) error {

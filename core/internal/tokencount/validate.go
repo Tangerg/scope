@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Validate checks the counts that were reported. Each protocol decides
@@ -28,10 +28,11 @@ func Validate(input, output *int64) error {
 // DecodeInput admits an input-only report atomically. A missing field
 // means no count was reported and cannot stand for an explicit zero.
 func DecodeInput(decoder *jsontext.Decoder, dst *int64, invalid error) error {
-	var wire struct {
+	type inputWire struct {
 		Input *int64 `json:"input_tokens"`
 	}
-	if err := wirejson.Decode(decoder, &wire); err != nil {
+	wire, err := jsoncodec.Decode[inputWire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode usage: %w", invalid, err)
 	}
 	if wire.Input == nil {

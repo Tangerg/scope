@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidEffect = errors.New("run: invalid effect")
@@ -107,11 +108,12 @@ func (e Effect) ChildStart() (ChildSpec, bool) {
 
 func (e Effect) Valid() bool { return e.operation != nil }
 
-func (e Effect) MarshalJSON() ([]byte, error) {
+func (e *Effect) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !e.Valid() {
-		return nil, ErrInvalidEffect
+		return ErrInvalidEffect
 	}
-	return jsonv2.Marshal(e.operation.effectWire())
+	wire := e.operation.effectWire()
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (e *Effect) UnmarshalJSON(data []byte) error {

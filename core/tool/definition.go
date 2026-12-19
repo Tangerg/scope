@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const inputSchemaType = "object"
@@ -48,11 +48,11 @@ func (d *Definition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireDefinition)(d))
+	return jsoncodec.Encode(encoder, (*wireDefinition)(d))
 }
 
 func (d *Definition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireDefinition)(d), ErrInvalidDefinition, "tool definition", func(value *wireDefinition) error {
+	return jsoncodec.Admit(decoder, (*wireDefinition)(d), ErrInvalidDefinition, "tool definition", func(value *wireDefinition) error {
 		return (*Definition)(value).Validate()
 	})
 }

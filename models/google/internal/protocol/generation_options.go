@@ -49,7 +49,7 @@ func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*g
 		}
 	}
 	if err := jsonv2.Unmarshal(raw, config, jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
-		jsonv2.UnmarshalFunc(unmarshalGenerationDuration), jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber),
+		jsonv2.UnmarshalFunc(unmarshalGenerationDuration), generationNumbers,
 	))); err != nil {
 		return nil, nil, fmt.Errorf("google: extension %q: %w", key, err)
 	}

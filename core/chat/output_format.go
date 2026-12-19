@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/ptr"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	corejsonschema "github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -159,11 +159,11 @@ func (o *OutputFormat) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOutputFormat)(o))
+	return jsoncodec.Encode(encoder, (*wireOutputFormat)(o))
 }
 
 func (o *OutputFormat) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireOutputFormat)(o), ErrInvalidOutputFormat, "chat output format", func(value *wireOutputFormat) error {
+	return jsoncodec.Admit(decoder, (*wireOutputFormat)(o), ErrInvalidOutputFormat, "chat output format", func(value *wireOutputFormat) error {
 		return (*OutputFormat)(value).Validate()
 	})
 }

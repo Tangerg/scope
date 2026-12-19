@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -84,7 +85,7 @@ func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		return err
 	}
 	wire := batchWire[json.RawMessage]{ConversationID: b.conversationID, ID: b.id, Messages: b.transcript.data}
-	return jsonv2.MarshalEncode(encoder, &wire, jsonv2.WithMarshalers(nil))
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {

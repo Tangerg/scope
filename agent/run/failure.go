@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidFailure = errors.New("run: invalid failure")
@@ -142,11 +143,11 @@ func newRuntimeFailure(classification FailureClassification, err error) Failure 
 	return Failure{classification: classification, message: NormalizeDiagnostic(message)}
 }
 
-func (f Failure) MarshalJSON() ([]byte, error) {
+func (f *Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !f.Valid() {
-		return nil, ErrInvalidFailure
+		return ErrInvalidFailure
 	}
-	return jsonv2.Marshal(failureWire{Kind: f.classification.kind, Code: f.classification.code, Message: f.message})
+	return jsoncodec.Encode(encoder, &failureWire{Kind: f.classification.kind, Code: f.classification.code, Message: f.message})
 }
 
 func (f *Failure) UnmarshalJSON(data []byte) error {

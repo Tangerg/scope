@@ -1,10 +1,11 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidProgramRef = errors.New("run: invalid program reference")
@@ -43,11 +44,11 @@ func (p ProgramRef) String() string {
 	return p.Name() + "+" + p.digest.String()
 }
 
-func (p ProgramRef) MarshalJSON() ([]byte, error) {
+func (p *ProgramRef) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !p.Valid() {
-		return nil, ErrInvalidProgramRef
+		return ErrInvalidProgramRef
 	}
-	return jsonv2.Marshal(p.declaration)
+	return jsoncodec.Encode(encoder, &p.declaration)
 }
 
 func (p *ProgramRef) UnmarshalJSON(data []byte) error {

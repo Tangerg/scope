@@ -8,9 +8,11 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Signature owns the typed codec and both of its schema projections. Custom
+// Signature owns the typed codec and both of its schema projections.
+// Input numbers decoded into any retain their spelling as json.Number. Custom
 // decoders must be deterministic, bounded and free of external effects because
 // admission uses the same decoder before execution. Admission of a typed input
 // is that strict decode followed by the input's own Validate method when it
@@ -86,8 +88,8 @@ func (Signature[In, Out]) InputValidator() func([]byte) error {
 type validatingInput interface{ Validate() error }
 
 func admitInput[In any](arguments []byte) (In, error) {
-	var input In
-	if err := jsonv2.Unmarshal(arguments, &input, jsonv2.RejectUnknownMembers(true)); err != nil {
+	input, err := jsoncodec.Unmarshal[In](arguments)
+	if err != nil {
 		// Custom decoders may include private diagnostics in their error text.
 		return input, rejectInput("arguments cannot be decoded into the tool's input type", err)
 	}
@@ -101,8 +103,9 @@ func admitInput[In any](arguments []byte) (In, error) {
 	if lo.IsNil(validator) {
 		return input, rejectInput("input must not be null", ErrInvalidRequest)
 	}
-	if err := validator.Validate(); err != nil {
-		return input, err
+	if validationErr := validator.Validate(); validationErr != nil {
+		var zero In
+		return zero, validationErr
 	}
 	return input, nil
 }

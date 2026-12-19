@@ -3,6 +3,7 @@ package eval_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"strings"
@@ -241,5 +242,18 @@ func TestNewProjectionEvaluatorRejectsAnIncompleteConfig(t *testing.T) {
 	}
 	if _, err := eval.NewProjectionEvaluator[int, string](constantEvaluator{}, nil); !errors.Is(err, eval.ErrInvalidEvaluatorConfig) {
 		t.Fatalf("nil projection error = %v", err)
+	}
+}
+
+func TestExecutionKeepsTheCandidateNumberExact(t *testing.T) {
+	const number = "1.0000000000000000001"
+	execution := eval.Execution[json.RawMessage]{Status: eval.ExecutionCompleted, Output: new(json.RawMessage(number))}
+	wire, err := jsonv2.Marshal(execution, jsontext.CanonicalizeRawFloats(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored eval.Execution[any]
+	if err := jsonv2.Unmarshal(wire, &restored); err != nil || restored.Output == nil || *restored.Output != json.Number(number) {
+		t.Fatalf("changed candidate: %s, %v", wire, err)
 	}
 }

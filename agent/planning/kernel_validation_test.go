@@ -473,7 +473,7 @@ func TestPlanningDomainDeclarationsRejectInvalidAndRepeatedFacts(t *testing.T) {
 
 func TestPlanningDecodersPreserveThePreviousValueOnInvalidFacts(t *testing.T) {
 	condition := mustCondition(t, "world.ready", TruthTrue)
-	if _, err := (Condition{}).MarshalJSON(); !errors.Is(err, ErrInvalidCondition) {
+	if _, err := jsonv2.Marshal(Condition{}); !errors.Is(err, ErrInvalidCondition) {
 		t.Fatalf("invalid condition serialized: %v", err)
 	}
 	if err := jsonv2.Unmarshal([]byte(`{"key":"","truth":"true"}`), &condition); !errors.Is(err, ErrInvalidCondition) || condition.Key() != "world.ready" {

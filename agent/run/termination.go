@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const maxTerminationReasonBytes = 4096
@@ -120,9 +121,9 @@ func (t Termination) wellFormed() bool {
 	return ValidTerminationReason(t.reason) && (t.correlationID == "" || status == StatusCanceled && validIdentity(t.correlationID))
 }
 
-func (t Termination) MarshalJSON() ([]byte, error) {
+func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
-		return nil, errInvalidTermination
+		return errInvalidTermination
 	}
 	wire := terminationWire{
 		CorrelationID: t.correlationID,
@@ -133,7 +134,7 @@ func (t Termination) MarshalJSON() ([]byte, error) {
 	if t.failure.Valid() {
 		wire.Failure = &t.failure
 	}
-	return jsonv2.Marshal(wire)
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (t *Termination) UnmarshalJSON(data []byte) error {

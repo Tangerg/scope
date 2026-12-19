@@ -179,10 +179,13 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	execution := require(definition.Start(require(run.EncodePayload([]run.ChildSpec{a, b}))))
 	initial := require(execution.Snapshot())
 	conformancetest.CheckRestoreCancellation(t, definition, initial)
+	missing := require(run.ParsePayload([]byte(`{"calls":[{"key":"a","invocation":null},{"key":"b","invocation":null}]}`)))
+	if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(firstSuccessStateKind, missing))); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("competition restored candidates without obligations", err)
+	}
 	for _, state := range []firstSuccessState{
 		{Proposals: []run.ChildSpec{a, a}},
 		{Proposals: []run.ChildSpec{a, b}, Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending(turn(1).EffectID(0))}}},
-		{Calls: []candidateCall{{Key: a.Key}, {Key: b.Key}}},
 		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending(turn(1).EffectID(0))}, {Key: a.Key, Invocation: child.Pending(turn(1).EffectID(1))}}},
 		{Proposals: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
 		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Exited(ended(1))}}, Winner: new(uint32(0))},

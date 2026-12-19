@@ -104,6 +104,17 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition := mustDefinition(t, "test.map", stage)
+	invalid, err := run.ParsePayload([]byte(`{"stage_index":0,"current_value":[1],"fanout":{"window":[null]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := run.NewExecutionState(executionStateKind, invalid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := definition.Restore(t.Context(), missing); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("restored a window with a missing invocation", err)
+	}
 	first := testTurn(1)
 	request := first.EffectID(0)
 	for _, row := range []struct {
@@ -116,7 +127,6 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		{"wrong input schema", executionState{CurrentValue: mustPayload(t, "bad")}},
 		{"single child on map", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending(request)}}},
 		{"fanout wrong length", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request)}}}},
-		{"fanout invalid invocation", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{Window: []child.Invocation{{}}}}},
 		{"fanout repeated obligation", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request), child.Pending(request)}}}},
 		{"fanout invalid cursor", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending(request)}}}},
 		{"single child beside fan-out", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending(request)}, Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request)}}}},

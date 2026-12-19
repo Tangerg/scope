@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -214,11 +214,11 @@ func (m *Message) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := m.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireMessage)(m))
+	return jsoncodec.Encode(encoder, (*wireMessage)(m))
 }
 
 func (m *Message) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
+	return jsoncodec.Admit(decoder, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
 		return (*Message)(value).Validate()
 	})
 }

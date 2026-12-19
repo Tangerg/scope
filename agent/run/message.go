@@ -1,11 +1,13 @@
 package run
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -129,11 +131,11 @@ func validMessage(message Message) bool {
 
 type Inbox []Message
 
-func (i Inbox) MarshalJSON() ([]byte, error) {
-	wire := make([]messageWire, len(i))
-	for index, message := range i {
+func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	wire := make([]messageWire, len(*i))
+	for index, message := range *i {
 		if !validMessage(message) {
-			return nil, ErrInvalidMessage
+			return ErrInvalidMessage
 		}
 		switch value := message.(type) {
 		case Signal:
@@ -144,7 +146,7 @@ func (i Inbox) MarshalJSON() ([]byte, error) {
 			wire[index].Exit = &value
 		}
 	}
-	return jsonv2.Marshal(wire)
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (i *Inbox) UnmarshalJSON(data []byte) error {

@@ -11,9 +11,9 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/modelid"
 	"github.com/Tangerg/scope/core/internal/ptr"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidOptions = errors.New("chat: invalid options")
@@ -155,11 +155,11 @@ func (o *Options) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOptions)(o))
+	return jsoncodec.Encode(encoder, (*wireOptions)(o))
 }
 
 func (o *Options) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireOptions)(o), ErrInvalidOptions, "chat options", func(value *wireOptions) error {
+	return jsoncodec.Admit(decoder, (*wireOptions)(o), ErrInvalidOptions, "chat options", func(value *wireOptions) error {
 		return (*Options)(value).Validate()
 	})
 }

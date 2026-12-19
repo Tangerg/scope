@@ -1,11 +1,14 @@
 package catalog
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Model is one cataloged provider model and its commercial/capability data.
@@ -28,11 +31,11 @@ type modelJSON Model
 
 func (Model) JSONSchemaModel() any { return modelJSON{} }
 
-func (m Model) MarshalJSON() ([]byte, error) {
+func (m *Model) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := m.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(modelJSON(m), jsonv2.Deterministic(true))
+	return jsoncodec.Encode(encoder, (*modelJSON)(m))
 }
 
 func (m *Model) UnmarshalJSON(data []byte) error {

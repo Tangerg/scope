@@ -1,7 +1,7 @@
 package planning
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 
@@ -32,11 +32,11 @@ func (Truth) JSONSchemaEnum() []string { return enumNames(wireTruths) }
 
 func (t Truth) String() string { return enum.String(t) }
 
-func (t Truth) MarshalJSON() ([]byte, error) {
+func (t *Truth) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.known() {
-		return nil, fmt.Errorf("%w: truth value %q", ErrInvalidCondition, t)
+		return fmt.Errorf("%w: truth value %q", ErrInvalidCondition, t)
 	}
-	return jsonv2.Marshal(t.String())
+	return encoder.WriteToken(jsontext.String(t.String()))
 }
 
 func (t *Truth) UnmarshalJSON(data []byte) error {

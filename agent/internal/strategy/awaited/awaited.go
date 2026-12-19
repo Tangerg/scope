@@ -3,6 +3,7 @@
 package awaited
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -25,7 +26,10 @@ func (s Single) ID() run.EffectID {
 
 func (s Single) Valid() bool { return s.ID().Valid() }
 
-func (s Single) MarshalJSON() ([]byte, error) { return s.ID().MarshalJSON() }
+func (s *Single) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	id := s.ID()
+	return id.MarshalJSONTo(encoder)
+}
 
 func (s *Single) UnmarshalJSON(data []byte) error {
 	var id run.EffectID

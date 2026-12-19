@@ -7,6 +7,8 @@ import (
 	"errors"
 
 	"google.golang.org/genai"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 func validateGenerationPart(part *genai.Part) error {
@@ -61,16 +63,6 @@ func unmarshalGenerationPart(decoder *jsontext.Decoder, part *genai.Part) error 
 	return nil
 }
 
-func unmarshalGenerationNumber(decoder *jsontext.Decoder, value *any) error {
-	if decoder.PeekKind() != jsontext.KindNumber {
-		return errors.ErrUnsupported
-	}
-	raw, err := decoder.ReadValue()
-	if err != nil {
-		return err
-	}
-	*value = json.Number(raw)
-	return nil
-}
+var generationNumbers = jsoncodec.NumbersAs[json.Number]()
 
 type generationPart genai.Part

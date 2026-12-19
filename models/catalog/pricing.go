@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const tokensPerMillion = 1_000_000
@@ -30,11 +32,11 @@ type pricingJSON Pricing
 
 func (Pricing) JSONSchemaModel() any { return pricingJSON{} }
 
-func (p Pricing) MarshalJSON() ([]byte, error) {
+func (p *Pricing) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(pricingJSON(p))
+	return jsoncodec.Encode(encoder, (*pricingJSON)(p))
 }
 
 func (p *Pricing) UnmarshalJSON(data []byte) error {

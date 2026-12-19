@@ -4,13 +4,14 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const maxIdentityBytes = 256
@@ -270,11 +271,11 @@ func ParseEffectID(value string) (EffectID, error) {
 	return id, nil
 }
 
-func (e EffectID) MarshalJSON() ([]byte, error) {
+func (e *EffectID) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !e.Valid() {
-		return nil, ErrInvalidIdentity
+		return ErrInvalidIdentity
 	}
-	return jsonv2.Marshal(effectIDWire(e))
+	return jsoncodec.Encode(encoder, (*effectIDWire)(e))
 }
 
 func (e *EffectID) UnmarshalJSON(data []byte) error {

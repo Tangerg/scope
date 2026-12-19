@@ -1,30 +1,20 @@
 package bedrock
 
 import (
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	smithydocument "github.com/aws/smithy-go/document"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Smithy's encoder requires its own arbitrary-precision number type. Parsing
-// directly into that native value tree avoids both float rounding and strings.
+// Smithy's encoder recognizes its own exact number type in dynamic values.
+var documentNumbers = jsonv2.WithUnmarshalers(jsoncodec.NumbersAs[smithydocument.Number]())
+
 func documentFromJSON(raw []byte) (document.Interface, error) {
-	numbers := jsonv2.UnmarshalFromFunc(func(decoder *jsontext.Decoder, value *any) error {
-		if decoder.PeekKind() != jsontext.KindNumber {
-			return errors.ErrUnsupported
-		}
-		raw, err := decoder.ReadValue()
-		if err != nil {
-			return err
-		}
-		*value = smithydocument.Number(raw)
-		return nil
-	})
 	var value any
-	if err := jsonv2.Unmarshal(raw, &value, jsonv2.WithUnmarshalers(numbers)); err != nil {
+	if err := jsonv2.Unmarshal(raw, &value, documentNumbers); err != nil {
 		return nil, err
 	}
 	return document.NewLazyDocument(value), nil

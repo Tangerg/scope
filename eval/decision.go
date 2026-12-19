@@ -1,10 +1,12 @@
 package eval
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Policy names the rule behind a Decision. It shares Metric's namespace/name
@@ -52,12 +54,12 @@ func (d Decision) clone() Decision {
 	return d
 }
 
-func (d Decision) MarshalJSON() ([]byte, error) {
+func (d *Decision) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := d.Validate(); err != nil {
-		return nil, err
+		return err
 	}
 	type wireDecision Decision
-	return jsonv2.Marshal(wireDecision(d))
+	return jsoncodec.Encode(encoder, (*wireDecision)(d))
 }
 
 func (d *Decision) UnmarshalJSON(data []byte) error {

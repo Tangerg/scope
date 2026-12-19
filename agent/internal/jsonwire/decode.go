@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // requiredTag marks a struct member that must be present and non-null. Its
@@ -19,9 +21,9 @@ const requiredTag = "required"
 // an entire execution snapshot.
 type memberPresent bool
 
-func (p *memberPresent) UnmarshalJSONFrom(d *jsontext.Decoder) error {
-	*p = d.PeekKind() != 'n'
-	return d.SkipValue()
+func (m *memberPresent) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	*m = decoder.PeekKind() != jsontext.KindNull
+	return decoder.SkipValue()
 }
 
 // Decode strictly decodes data into T: unknown and duplicate members are
@@ -44,10 +46,7 @@ func Decode[T any](data []byte) (T, error) {
 			}
 		}
 	}
-	if err := jsonv2.Unmarshal(data, &value, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return value, err
-	}
-	return value, nil
+	return jsoncodec.Unmarshal[T](data)
 }
 
 // DecodeInto replaces dst only after the complete wire value is admitted.

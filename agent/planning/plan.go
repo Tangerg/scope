@@ -1,12 +1,13 @@
 package planning
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Plan is an immutable ordered Action sequence. Cost belongs to the Actions
@@ -31,8 +32,8 @@ func (p Plan) Actions() []string { return slices.Clone(p.actions) }
 
 // jsonv2 encodes a nil slice as [], so the "actions":[] empty-set shape needs no
 // defensive copy or nil normalization here.
-func (p Plan) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(planWire{Actions: p.actions})
+func (p *Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, &planWire{Actions: p.actions})
 }
 
 func (p *Plan) UnmarshalJSON(data []byte) error {

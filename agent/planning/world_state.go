@@ -1,12 +1,13 @@
 package planning
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // WorldState is an immutable, canonical observation of known condition truths.
@@ -123,10 +124,10 @@ func (w WorldState) Key() string {
 	return key.String()
 }
 
-func (w WorldState) MarshalJSON() ([]byte, error) {
+func (w *WorldState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	// Marshal only reads conditions, and jsonv2 encodes a nil slice as [], so the
 	// "conditions":[] shape needs no defensive copy or nil normalization here.
-	return jsonv2.Marshal(worldStateWire{Conditions: w.conditions})
+	return jsoncodec.Encode(encoder, &worldStateWire{Conditions: w.conditions})
 }
 
 func (w *WorldState) UnmarshalJSON(data []byte) error {

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidDocument = errors.New("document: invalid document")
@@ -43,11 +43,11 @@ func (d *Document) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireDocument)(d))
+	return jsoncodec.Encode(encoder, (*wireDocument)(d))
 }
 
 func (d *Document) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireDocument)(d), ErrInvalidDocument, "document", func(value *wireDocument) error {
+	return jsoncodec.Admit(decoder, (*wireDocument)(d), ErrInvalidDocument, "document", func(value *wireDocument) error {
 		return (*Document)(value).Validate()
 	})
 }

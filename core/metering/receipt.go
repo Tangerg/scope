@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	coredecision "github.com/Tangerg/scope/core/decision"
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 type Source string
@@ -62,11 +62,11 @@ func (r *Receipt) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireReceipt)(r))
+	return jsoncodec.Encode(encoder, (*wireReceipt)(r))
 }
 
 func (r *Receipt) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireReceipt)(r), ErrInvalidReceipt, "receipt", func(candidate *wireReceipt) error { return (*Receipt)(candidate).Validate() })
+	return jsoncodec.Admit(decoder, (*wireReceipt)(r), ErrInvalidReceipt, "receipt", func(candidate *wireReceipt) error { return (*Receipt)(candidate).Validate() })
 }
 
 type wireReceipt Receipt

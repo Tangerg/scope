@@ -7,9 +7,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/timestamp"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 type Output struct {
@@ -43,15 +43,16 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOutput)(o))
+	return jsoncodec.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded struct {
+	type wire struct {
 		Text     *string      `json:"text"`
 		Metadata metadata.Map `json:"metadata,omitzero"`
 	}
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode output: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Text == nil {
@@ -90,11 +91,11 @@ func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
+	return jsoncodec.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
 func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+	return jsoncodec.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
 		return (*ResponseMetadata)(candidate).validate()
 	})
 }
@@ -133,11 +134,11 @@ func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireResponse)(r))
+	return jsoncodec.Encode(encoder, (*wireResponse)(r))
 }
 
 func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+	return jsoncodec.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
 		return (*Response)(candidate).Validate()
 	})
 }

@@ -11,7 +11,7 @@ import (
 	"maps"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -111,8 +111,12 @@ func (m *Map) Merge(source Map) {
 	maps.Copy(m.fields, source.fields)
 }
 
+// A typed projection may select a subset of the fields in an open object.
+var projectionNumbers = jsonv2.WithUnmarshalers(jsoncodec.NumbersAs[json.Number]())
+
 // Decode gives user-defined unmarshalers a detached input buffer. They may
 // keep or modify those bytes without changing any published metadata.
+// Numbers decoded into any retain their spelling as [json.Number].
 func (m Map) Decode[T any](key string) (T, bool, error) {
 	var zero T
 	if err := validateKey(key); err != nil {
@@ -123,7 +127,7 @@ func (m Map) Decode[T any](key string) (T, bool, error) {
 		return zero, false, nil
 	}
 	var value T
-	if err := jsonv2.Unmarshal(raw, &value); err != nil {
+	if err := jsonv2.Unmarshal(raw, &value, projectionNumbers); err != nil {
 		return zero, true, fmt.Errorf("metadata: decode %q: %w", key, err)
 	}
 	return value, true, nil
@@ -136,7 +140,7 @@ func (m Map) Value(key string) (any, error) {
 	if !ok {
 		return nil, nil
 	}
-	v, err := wirejson.DecodeValue(raw)
+	v, err := jsoncodec.Unmarshal[any](raw)
 	if err != nil {
 		return nil, fmt.Errorf("metadata: decode %q: %w: %w", key, ErrInvalidValue, err)
 	}
@@ -170,12 +174,12 @@ func (m *Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if m.IsZero() {
 		return encoder.WriteToken(jsontext.Null)
 	}
-	return wirejson.Encode(encoder, &m.fields)
+	return jsoncodec.Encode(encoder, &m.fields)
 }
 
 func (m *Map) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var fields map[string]json.RawMessage
-	if err := wirejson.Decode(decoder, &fields); err != nil {
+	fields, err := jsoncodec.Decode[map[string]json.RawMessage](decoder)
+	if err != nil {
 		return fmt.Errorf("metadata: decode map: %w: %w", ErrInvalidValue, err)
 	}
 	if _, empty := fields[""]; empty {

@@ -8,10 +8,10 @@ import (
 	"unicode/utf8"
 
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // PartDeltaKind identifies transport increments whose lifecycle differs from a
@@ -190,11 +190,11 @@ func (p *PartDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wirePartDelta)(p))
+	return jsoncodec.Encode(encoder, (*wirePartDelta)(p))
 }
 
 func (p *PartDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wirePartDelta)(p), ErrInvalidResponse, "part delta", func(candidate *wirePartDelta) error {
+	return jsoncodec.Admit(decoder, (*wirePartDelta)(p), ErrInvalidResponse, "part delta", func(candidate *wirePartDelta) error {
 		return (*PartDelta)(candidate).Validate()
 	})
 }
@@ -268,11 +268,11 @@ func (r *ResponseDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireResponseDelta)(r))
+	return jsoncodec.Encode(encoder, (*wireResponseDelta)(r))
 }
 
 func (r *ResponseDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
+	return jsoncodec.Admit(decoder, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
 		return (*ResponseDelta)(candidate).Validate()
 	})
 }

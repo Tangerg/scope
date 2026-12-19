@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
@@ -124,11 +124,11 @@ func (s *SearchOptions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireSearchOptions)(s))
+	return jsoncodec.Encode(encoder, (*wireSearchOptions)(s))
 }
 
 func (s *SearchOptions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireSearchOptions)(s), ErrInvalidOptions, "search options", func(value *wireSearchOptions) error {
+	return jsoncodec.Admit(decoder, (*wireSearchOptions)(s), ErrInvalidOptions, "search options", func(value *wireSearchOptions) error {
 		return SearchOptions(*value).Validate()
 	})
 }
@@ -178,15 +178,16 @@ func (s *SearchResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireSearchResult)(s))
+	return jsoncodec.Encode(encoder, (*wireSearchResult)(s))
 }
 
 func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded struct {
+	type wire struct {
 		Document *document.Document `json:"document"`
 		Score    *Score             `json:"score"`
 	}
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode search result: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Score == nil {
@@ -230,11 +231,11 @@ func (s *SearchResponse) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireSearchResponse)(s))
+	return jsoncodec.Encode(encoder, (*wireSearchResponse)(s))
 }
 
 func (s *SearchResponse) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireSearchResponse)(s), ErrInvalidResponse, "search response", func(value *wireSearchResponse) error {
+	return jsoncodec.Admit(decoder, (*wireSearchResponse)(s), ErrInvalidResponse, "search response", func(value *wireSearchResponse) error {
 		if value.Results == nil {
 			return fmt.Errorf("%w: search response requires results", ErrInvalidResponse)
 		}

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidBlock = errors.New("content: invalid block")
@@ -84,11 +84,11 @@ func (b *Block) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireBlock)(b))
+	return jsoncodec.Encode(encoder, (*wireBlock)(b))
 }
 
 func (b *Block) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireBlock)(b), ErrInvalidBlock, "content", func(value *wireBlock) error {
+	return jsoncodec.Admit(decoder, (*wireBlock)(b), ErrInvalidBlock, "content", func(value *wireBlock) error {
 		return (*Block)(value).Validate()
 	})
 }

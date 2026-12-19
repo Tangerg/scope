@@ -3,10 +3,11 @@ package run
 import (
 	"bytes"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Quota is an immutable optional upper bound. Its zero value is unlimited;
@@ -36,12 +37,12 @@ func (q Quota) allocation(child Quota) (uint64, bool) {
 	return child.maximum, child.limited && child.maximum <= q.maximum
 }
 
-func (q Quota) MarshalJSON() ([]byte, error) {
+func (q *Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	wire := quotaWire{}
 	if q.limited {
 		wire.Maximum = new(q.maximum)
 	}
-	return jsonv2.Marshal(wire)
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (q *Quota) UnmarshalJSON(data []byte) error {

@@ -3,6 +3,7 @@ package trajectory_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -446,7 +447,11 @@ func TestLimitsJSONKeepsEachCountUnderItsOwnKey(t *testing.T) {
 		},
 		{limits: trajectory.Limits{Elapsed: &zero}, want: `{"elapsed_ns":0}`},
 	} {
-		encoded, err := jsonv2.Marshal(test.limits)
+		encoded, err := jsonv2.Marshal(test.limits, jsontext.CanonicalizeRawInts(true), jsonv2.StringifyNumbers(true))
+		if err != nil || string(encoded) != test.want {
+			t.Fatalf("changed limits under caller options: %s, %v", encoded, err)
+		}
+		encoded, err = jsonv2.Marshal(test.limits)
 		if err != nil {
 			t.Fatal(err)
 		}

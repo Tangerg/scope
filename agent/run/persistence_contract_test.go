@@ -3,8 +3,10 @@ package run
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"io"
 	"math"
 	"testing"
 )
@@ -439,5 +441,38 @@ func TestCheckpointWireRequiresRecoverableProcessMaterialization(t *testing.T) {
 		if _, _, err := EncodeRecord(checkpoint); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("unrecoverable checkpoint encoded as committed state: %v", err)
 		}
+	}
+}
+
+func TestEntryWriterFailureLeavesTheRecordValid(t *testing.T) {
+	reader, writer := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err := jsonv2.MarshalWrite(writer, integrityInitialLog(t).Entries[0])
+	if !errors.Is(err, io.ErrClosedPipe) || errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("writing a valid record to a closed pipe: %v", err)
+	}
+}
+
+func TestTransportPreservesExactRecordsAndRetryIdentity(t *testing.T) {
+	log := integrityInitialLog(t)
+	started := log.Entries[0].Record.(Started)
+	started.Input = controlValue(ParsePayload([]byte(`[9007199254740993,1e1000,-0,1.0000000000000001]`)))
+	batch := controlValue(NewBatch(log.Root, 0, 0, started, Activated{}))
+	stored := batch.EncodedEntries()
+	normalize := jsonv2.JoinOptions(jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true), jsonv2.OmitZeroStructFields(true), jsonv2.StringifyNumbers(true))
+	for _, value := range []any{started.Input, controlValue(NewExecutionState("worker", started.Input)), batch.Entries()[0], stored[0], batch} {
+		encoded := controlValue(jsonv2.Marshal(value, normalize))
+		if !bytes.Equal(encoded, controlValue(jsonv2.Marshal(value))) || !bytes.Contains(encoded, started.Input.JSON()) {
+			t.Fatalf("%T changed the stored facts: %s", value, encoded)
+		}
+	}
+	var retry Batch
+	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(batch, normalize)), &retry); err != nil {
+		t.Fatal(err)
+	}
+	if _, same, err := retry.Admit(1, batch.Head(), stored); err != nil || !same {
+		t.Fatalf("transport changed the retry: %v, %v", same, err)
 	}
 }

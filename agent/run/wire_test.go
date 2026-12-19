@@ -40,7 +40,6 @@ func TestPayloadOwnsNormalizedJSON(t *testing.T) {
 			}
 			copyOfJSON := input.JSON()
 			copyOfJSON[0] = '['
-			clear(controlValue(input.MarshalJSON()))
 			clear(controlValue(jsonv2.Marshal(input)))
 			if got := string(input.JSON()); got != `{"message":"hello"}` {
 				t.Fatalf("Payload shared returned bytes: %s", got)
@@ -167,5 +166,19 @@ func TestPayloadClassifiesOversizeWithSentinel(t *testing.T) {
 	}
 	if _, err := normalizePayload(nil, []byte(`"ab"`), 100); err != nil {
 		t.Fatalf("in-bound input rejected: %v", err)
+	}
+}
+
+func TestStoredEntrySchemaKeepsEveryCoordinate(t *testing.T) {
+	schema, err := jsonschema.For[EncodedEntry]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := EncodedEntry{LSN: 2, Epoch: 1, Kind: RecordKindActivated, Body: json.RawMessage(`{}`)}
+	if err := schema.Validate(controlValue(jsonv2.Marshal(entry))); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate([]byte(`{"lsn":2,"kind":"activated","body":{}}`)); err == nil {
+		t.Fatal("stored entry schema admitted an absent epoch")
 	}
 }

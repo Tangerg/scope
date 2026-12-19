@@ -3,6 +3,7 @@ package trajectory
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/eval"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
@@ -139,11 +141,11 @@ type limitsWire struct {
 	Elapsed          *int64  `json:"elapsed_ns,omitzero"`
 }
 
-func (l Limits) MarshalJSON() ([]byte, error) {
+func (l *Limits) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := l.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(limitsWire{
+	return jsoncodec.Encode(encoder, &limitsWire{
 		CommittedSteps:   l.CommittedSteps,
 		PreparedEffects:  l.PreparedEffects,
 		AcceptedMessages: l.AcceptedMessages,

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // ErrCoreOwnedField marks an extension that sets a field Core already owns,
@@ -56,7 +56,7 @@ func (e Extensions) Equal(other Extensions) bool {
 func (e Extensions) IsZero() bool { return e.values.IsZero() }
 
 func (e *Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	return wirejson.Encode(encoder, &e.values)
+	return jsoncodec.Encode(encoder, &e.values)
 }
 
 func (e *Extensions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {

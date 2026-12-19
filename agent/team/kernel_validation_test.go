@@ -72,10 +72,16 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		t.Fatalf("valid progress rejected: %v", err)
 	}
 	valid := require(run.NewExecutionState(stateKind, newState()))
-	mixed := bytes.Replace(valid.Payload().JSON(), []byte(`"invocation":{`), []byte(`"invocation":{"request":`+string(require(jsonv2.Marshal(testTurn(1).EffectID(0))))+`,`), 1)
-	ambiguous := require(run.NewExecutionState(stateKind, require(run.ParsePayload(mixed))))
-	if _, err := definition.Restore(t.Context(), ambiguous); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatal("task restored with two obligations", err)
+	original := require(jsonv2.Marshal(newState().Tasks[0].Invocation))
+	for _, invalid := range []string{
+		"null",
+		`{"request":` + string(require(jsonv2.Marshal(testTurn(1).EffectID(0)))) + `,` + string(original[1:]),
+	} {
+		payload := bytes.Replace(valid.Payload().JSON(), original, []byte(invalid), 1)
+		progress := require(run.NewExecutionState(stateKind, require(run.ParsePayload(payload))))
+		if _, err := definition.Restore(t.Context(), progress); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Fatalf("restored invalid task obligation %s: %v", invalid, err)
+		}
 	}
 	for _, test := range []struct {
 		name   string
@@ -100,7 +106,6 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		{"reserved task key", func(s *executionState) { s.Tasks[0].Request.Key = require(turnKey(1)) }},
 		{"unknown worker", func(s *executionState) { s.Tasks[0].Request.Worker = "test.unknown.worker" }},
 		{"worker input schema", func(s *executionState) { s.Tasks[0].Request.Input = input(42) }},
-		{"missing task owner", func(s *executionState) { s.Tasks[0].Invocation = child.Invocation{} }},
 		{"different task identity", func(s *executionState) {
 			s.Tasks[0].Invocation = child.Running(require(root.Child(require(run.ParseChildKey("other")))))
 		}},

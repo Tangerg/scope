@@ -2,6 +2,7 @@ package tool_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -158,4 +159,29 @@ func mustSignature[In any](t *testing.T) tool.Signature[In, string] {
 		t.Fatal(err)
 	}
 	return signature
+}
+
+func TestSignatureDeliversTheExactAdmittedNumber(t *testing.T) {
+	type input struct {
+		ID any `json:"id"`
+	}
+	var received any
+	fn, err := tool.NewFunc(tool.FuncConfig{Name: "read"}, func(_ context.Context, value input) (string, error) {
+		received = value.ID
+		return "done", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := tool.Bind(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocation, err := binding.Contract().Prepare(tool.Request{Name: "read", Arguments: `{"id":9007199254740993}`}, tool.Admission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := binding.Call(t.Context(), invocation); err != nil || received != json.Number("9007199254740993") {
+		t.Fatalf("received %v, %v", received, err)
+	}
 }

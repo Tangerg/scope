@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // MaxReportDepth bounds recursive detail trees at every public trust boundary.
@@ -193,12 +194,12 @@ func (r Report) validateOutcomes() error {
 	return nil
 }
 
-func (r Report) MarshalJSON() ([]byte, error) {
+func (r *Report) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
-		return nil, err
+		return err
 	}
 	type wireReport Report
-	return jsonv2.Marshal(wireReport(r))
+	return jsoncodec.Encode(encoder, (*wireReport)(r))
 }
 
 func (r *Report) UnmarshalJSON(data []byte) error {

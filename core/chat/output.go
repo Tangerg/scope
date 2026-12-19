@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // FinishReason explains why generation stopped. Complete outputs require a
@@ -99,11 +99,11 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOutput)(o))
+	return jsoncodec.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
+	return jsoncodec.Admit(decoder, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
 		return (*Output)(candidate).Validate()
 	})
 }

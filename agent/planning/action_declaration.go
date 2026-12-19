@@ -1,9 +1,10 @@
 package planning
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // actionDeclaration carries only the facts needed to plan and declare Effects;
@@ -27,9 +28,9 @@ func (a actionDeclaration) valid() bool {
 	return a.childInput == nil && a.policy.Valid()
 }
 
-// MarshalJSON defines the declarative part of the Action's program identity.
+// MarshalJSONTo defines the declarative part of the Action's program identity.
 // Revision identifies the cost and child input callbacks.
-func (a actionDeclaration) MarshalJSON() ([]byte, error) {
+func (a *actionDeclaration) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	type identity struct {
 		Name, Description      string
 		Preconditions, Effects []Condition
@@ -42,7 +43,7 @@ func (a actionDeclaration) MarshalJSON() ([]byte, error) {
 	if a.delegatesToChild() {
 		child = new(a.child.Program.ProgramRef())
 	}
-	return jsonv2.Marshal(identity{
+	return jsoncodec.Encode(encoder, &identity{
 		Name: a.action.Name(), Description: a.action.Description(),
 		Preconditions: a.action.Preconditions(), Effects: a.action.Effects(),
 		Policy: a.policy, Child: child, Budget: a.child.Budget, Capabilities: a.child.Capabilities,

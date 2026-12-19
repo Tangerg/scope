@@ -7,10 +7,10 @@ import (
 	"unicode/utf8"
 
 	corecontent "github.com/Tangerg/scope/core/content"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 type PartKind string
@@ -203,11 +203,11 @@ func (p *Part) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wirePart)(p))
+	return jsoncodec.Encode(encoder, (*wirePart)(p))
 }
 
 func (p *Part) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
+	return jsoncodec.Admit(decoder, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
 		return (*Part)(value).Validate()
 	})
 }

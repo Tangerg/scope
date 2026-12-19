@@ -3,6 +3,7 @@ package eval
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidExecution = errors.New("eval: invalid execution")
@@ -29,7 +31,7 @@ const (
 // Execution is the target's receipt for one invocation. A nil Output means no
 // candidate; a present empty candidate is not nil. A present JSON null is valid
 // only when O's codec preserves null. Objects the output references stay borrowed
-// read-only, like Case.Subject.
+// read-only, like Case.Subject. Dynamic JSON numbers decode as [json.Number].
 type Execution[O any] struct {
 	Status   ExecutionStatus `json:"status"`
 	Output   *O              `json:"output,omitzero"`
@@ -65,12 +67,12 @@ func (e Execution[O]) snapshot() Execution[O] {
 	return e
 }
 
-func (e Execution[O]) MarshalJSON() ([]byte, error) {
+func (e *Execution[O]) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := e.Validate(); err != nil {
-		return nil, err
+		return err
 	}
 	type wireExecution Execution[O]
-	return jsonv2.Marshal(wireExecution(e))
+	return jsoncodec.Encode(encoder, (*wireExecution)(e))
 }
 
 func (e *Execution[O]) UnmarshalJSON(data []byte) error {
@@ -87,10 +89,11 @@ func (e *Execution[O]) UnmarshalJSON(data []byte) error {
 	// Decode into O without losing the outer presence bit. The codec must also
 	// preserve null; Go's default scalar decoder otherwise invents a zero value.
 	if decoded.Output != nil {
-		candidate.Output = new(O)
-		if err := jsonv2.Unmarshal(decoded.Output, candidate.Output, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return fmt.Errorf("%w: decode output: %w", ErrInvalidExecution, err)
+		output, decodeErr := jsoncodec.Unmarshal[O](decoded.Output)
+		if decodeErr != nil {
+			return fmt.Errorf("%w: decode output: %w", ErrInvalidExecution, decodeErr)
 		}
+		candidate.Output = &output
 		if bytes.Equal(bytes.TrimSpace(decoded.Output), []byte("null")) {
 			encoded, err := jsonv2.Marshal(candidate.Output)
 			if err != nil {

@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // rejectEverySchema is the JSON Schema no value satisfies; a Definition that
@@ -142,11 +143,11 @@ func (d Descriptor) DecodeOutput[T any](output Payload) (T, error) {
 	return output.Decode[T]()
 }
 
-func (d Descriptor) MarshalJSON() ([]byte, error) {
+func (d *Descriptor) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !d.Valid() {
-		return nil, ErrInvalidDescriptor
+		return ErrInvalidDescriptor
 	}
-	return jsonv2.Marshal(d.contract)
+	return jsoncodec.Encode(encoder, &d.contract)
 }
 
 func (d *Descriptor) UnmarshalJSON(data []byte) error {

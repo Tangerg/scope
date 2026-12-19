@@ -3,6 +3,7 @@ package session_test
 import (
 	"crypto/rand"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
@@ -69,6 +70,14 @@ func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {
 	}
 	if !strings.Contains(first.Transcript().JSON(), "9007199254740993") {
 		t.Fatalf("exact integer was rounded: %s", first.Transcript().JSON())
+	}
+	wire, err := jsonv2.Marshal(first, jsontext.CanonicalizeRawInts(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retry session.Batch
+	if err := jsonv2.Unmarshal(wire, &retry); err != nil || retry.Receipt() != first.Receipt() {
+		t.Fatalf("transport changed the append identity: %s, %v", wire, err)
 	}
 	if !reflect.DeepEqual(batchMessages(t, first), batchMessages(t, second)) {
 		t.Fatal("message projections differ from their canonical wire owner")

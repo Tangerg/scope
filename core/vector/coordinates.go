@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidCoordinates = errors.New("vector: invalid coordinates")
@@ -52,7 +52,7 @@ func (c *Coordinates[T]) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*[]T)(c))
+	return jsoncodec.Encode(encoder, (*[]T)(c))
 }
 
 func (c *Coordinates[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {

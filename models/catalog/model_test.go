@@ -1,13 +1,13 @@
 package catalog_test
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-
 	"github.com/Tangerg/scope/models/catalog"
 )
 
@@ -112,5 +112,18 @@ func TestCapabilities(t *testing.T) {
 	}
 	if (catalog.Reasoning{Supported: true}).IsZero() {
 		t.Fatal("supported reasoning reported zero")
+	}
+}
+
+func TestPricingKeepsExactThresholdsAcrossCatalogTransport(t *testing.T) {
+	const threshold = 9007199254740993
+	model := catalog.Model{ID: "model", Pricing: catalog.PricingSchedule{{}, {Threshold: threshold}}}
+	raw, err := jsonv2.Marshal(model, jsontext.CanonicalizeRawInts(true), jsonv2.OmitZeroStructFields(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored catalog.Model
+	if err := jsonv2.Unmarshal(raw, &restored); err != nil || len(restored.Pricing) != 2 || restored.Pricing[1].Threshold != threshold {
+		t.Fatalf("changed pricing boundary: %s, %v", raw, err)
 	}
 }

@@ -1,11 +1,12 @@
 package planning
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Condition is one immutable known truth requirement or prediction.
@@ -30,11 +31,11 @@ func (c Condition) Truth() Truth { return c.truth }
 
 func (c Condition) Valid() bool { return c.key != "" }
 
-func (c Condition) MarshalJSON() ([]byte, error) {
+func (c *Condition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !c.Valid() {
-		return nil, ErrInvalidCondition
+		return ErrInvalidCondition
 	}
-	return jsonv2.Marshal(conditionWire{Key: run.QualifiedName(c.key), Truth: c.truth})
+	return jsoncodec.Encode(encoder, &conditionWire{Key: run.QualifiedName(c.key), Truth: c.truth})
 }
 
 func (c *Condition) UnmarshalJSON(data []byte) error {

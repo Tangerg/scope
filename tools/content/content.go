@@ -5,10 +5,13 @@ package content
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"unicode/utf8"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidContent = errors.New("tools/content: invalid encoded bytes")
@@ -37,14 +40,14 @@ func (c Content) Text() (string, bool) {
 	return string(c.data), true
 }
 
-func (c Content) MarshalJSON() ([]byte, error) {
+func (c *Content) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	format := encodingUTF8
 	data, valid := c.Text()
 	if !valid {
 		format = encodingBase64
 		data = base64.StdEncoding.EncodeToString(c.data)
 	}
-	return jsonv2.Marshal(contentWire[string]{Encoding: format, Data: data})
+	return jsoncodec.Encode(encoder, &contentWire[string]{Encoding: format, Data: data})
 }
 
 func (c *Content) UnmarshalJSON(data []byte) error {

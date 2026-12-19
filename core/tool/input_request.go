@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidInputRequest = errors.New("tool: invalid input request")
@@ -54,12 +54,12 @@ func (i *InputRequest) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !i.Valid() {
 		return ErrInvalidInputRequest
 	}
-	return wirejson.Encode(encoder, &i.config)
+	return jsoncodec.Encode(encoder, &i.config)
 }
 
 func (i *InputRequest) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var config InputRequestConfig
-	if err := wirejson.Decode(decoder, &config); err != nil {
+	config, err := jsoncodec.Decode[InputRequestConfig](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidInputRequest, err)
 	}
 	request, err := NewInputRequest(config)

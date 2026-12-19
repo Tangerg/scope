@@ -7,8 +7,8 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/modelid"
 	"github.com/Tangerg/scope/core/internal/ptr"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Options holds per-request reranking configuration. A positive TopK caps the
@@ -65,11 +65,11 @@ func (o *Options) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOptions)(o))
+	return jsoncodec.Encode(encoder, (*wireOptions)(o))
 }
 
 func (o *Options) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireOptions)(o), ErrInvalidOptions, "options", func(candidate *wireOptions) error {
+	return jsoncodec.Admit(decoder, (*wireOptions)(o), ErrInvalidOptions, "options", func(candidate *wireOptions) error {
 		return (*Options)(candidate).Validate()
 	})
 }

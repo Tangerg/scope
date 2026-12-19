@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // MaxPayloadBytes is the maximum encoded JSON size of an individual Agent
@@ -60,8 +61,8 @@ func EncodePayload[T any](value T) (Payload, error) {
 	return normalizePayload(data[:0], data, MaxPayloadBytes)
 }
 
-// Decode strictly decodes p into a typed value. Unknown object fields are
-// rejected when T is a struct.
+// Decode rejects unknown struct fields. Numbers in any retain their exact
+// spelling as [json.Number]. Failure returns the zero value of T.
 func (p Payload) Decode[T any]() (T, error) {
 	// Only an exact Payload target can share storage. An interface such as
 	// any must still decode to ordinary JSON values.
@@ -106,20 +107,13 @@ func (p Payload) Size() int { return len(p.data) }
 
 func (Payload) JSONSchemaModel() any { return json.RawMessage{} }
 
-func (p Payload) MarshalJSON() ([]byte, error) {
-	if !p.Valid() {
-		return nil, ErrInvalidPayload
-	}
-	return p.JSON(), nil
-}
-
 // MarshalJSONTo lets the encoder read the immutable bytes directly. Only
 // callers taking ownership of a byte slice need an independent copy.
-func (p Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (p *Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !p.Valid() {
 		return ErrInvalidPayload
 	}
-	return encoder.WriteValue(jsontext.Value(p.data))
+	return jsoncodec.WriteValue(encoder, p.data)
 }
 
 func (p *Payload) UnmarshalJSON(data []byte) error {

@@ -409,14 +409,16 @@ func TestFuncAdmissionCoversDecoderRepresentationRules(t *testing.T) {
 	for _, arguments := range []string{
 		`{"signed":128}`, `{"signed":1.0}`, `{"signed":1e0}`,
 		`{"unsigned":-1}`, `{"unsigned":18446744073709551616}`,
-		`{"float":1e39}`, `{"bytes":"invalid base64"}`,
-		`{"value":1e999}`,
+		`{"float":1e39}`, `{"float":1e999}`, `{"bytes":"invalid base64"}`,
 	} {
 		if _, err := binding.Contract().Prepare(tool.Request{Name: "representable", Arguments: arguments}, tool.Admission{}); !errors.Is(err, tool.ErrInvalidInvocation) {
 			t.Errorf("Prepare(%s) = %v, want invalid invocation", arguments, err)
 		}
 	}
-	for _, arguments := range []string{`{}`, `{"signed":-128}`, `{"signed":127}`, `{"unsigned":18446744073709551615}`, `{"float":1.25}`, `{"bytes":"aGk="}`} {
+	for _, arguments := range []string{
+		`{}`, `{"signed":-128}`, `{"signed":127}`, `{"unsigned":18446744073709551615}`,
+		`{"float":1.25}`, `{"bytes":"aGk="}`, `{"value":1e999}`,
+	} {
 		invocation, err := binding.Contract().Prepare(tool.Request{Name: "representable", Arguments: arguments}, tool.Admission{})
 		if err != nil {
 			t.Fatalf("valid input rejected: %s: %v", arguments, err)

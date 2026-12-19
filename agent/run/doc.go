@@ -16,6 +16,10 @@
 //
 // # Steps, Effects, and recovery
 //
+// Use [encoding/json/v2] to transport durable values. Payload numbers and
+// record coordinates retain their exact representation inside an enclosing
+// encoder. [Payload.JSON] returns an independent copy when raw bytes are needed.
+//
 // [NewBatch] fixes the records and their exact bytes before [Store.Append].
 // Stores compare a retry through [Batch.Admit] against the occupied range
 // as persisted, including each record's body. A [Batch] carries the writer's

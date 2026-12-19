@@ -2,6 +2,9 @@ package rag_test
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -288,4 +291,27 @@ func mustQuery(t *testing.T, text string) rag.Query {
 		t.Fatal(err)
 	}
 	return q
+}
+
+func TestCitationTransportPreservesExactEvidence(t *testing.T) {
+	doc, err := document.NewDocument("evidence", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "9007199254740993"
+	if err = doc.Metadata.Set("source_id", json.RawMessage(id)); err != nil {
+		t.Fatal(err)
+	}
+	augmentation, err := (rag.Evidence{{Candidate: candidate(doc), Content: doc.Text}}).Augment("question", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := jsonv2.Marshal(augmentation.Citations(), jsontext.CanonicalizeRawInts(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored rag.Candidates
+	if err := jsonv2.Unmarshal(wire, &restored); err != nil || len(restored) != 1 || restored[0].Document == nil || string(restored[0].Document.Metadata.Raw("source_id")) != id {
+		t.Fatalf("changed citation: %s, %v", wire, err)
+	}
 }

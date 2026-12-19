@@ -7,7 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/internal/ptr"
 	"github.com/Tangerg/scope/core/internal/tokencount"
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidUsage = errors.New("chat: invalid usage")
@@ -73,11 +73,11 @@ func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := u.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireUsage)(u))
+	return jsoncodec.Encode(encoder, (*wireUsage)(u))
 }
 
 func (u *Usage) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireUsage)(u), ErrInvalidUsage, "chat usage", func(value *wireUsage) error {
+	return jsoncodec.Admit(decoder, (*wireUsage)(u), ErrInvalidUsage, "chat usage", func(value *wireUsage) error {
 		return (*Usage)(value).Validate()
 	})
 }

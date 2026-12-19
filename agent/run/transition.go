@@ -1,12 +1,13 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidTransition = errors.New("run: invalid transition")
@@ -119,15 +120,15 @@ func (t Transition) shapeMatchesKind() bool {
 	}
 }
 
-func (t Transition) MarshalJSON() ([]byte, error) {
+func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
-		return nil, ErrInvalidTransition
+		return ErrInvalidTransition
 	}
 	wire := transitionWire{Kind: t.kind, Consumed: t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output}
 	if t.failure.Valid() {
 		wire.Failure = &t.failure
 	}
-	return jsonv2.Marshal(wire)
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (t *Transition) UnmarshalJSON(data []byte) error {

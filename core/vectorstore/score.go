@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
@@ -39,12 +39,12 @@ func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireScore)(s))
+	return jsoncodec.Encode(encoder, (*wireScore)(s))
 }
 
 func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded *wireScore
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[*wireScore](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode score: %w", ErrInvalidScore, err)
 	}
 	if decoded == nil {

@@ -11,9 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/timestamp"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Verdict is one moderation dimension's outcome — a flagged bit plus a
@@ -36,15 +36,16 @@ func (v *Verdict) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := v.validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireVerdict)(v))
+	return jsoncodec.Encode(encoder, (*wireVerdict)(v))
 }
 
 func (v *Verdict) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded struct {
+	type wire struct {
 		Flagged *bool    `json:"flagged"`
 		Score   *float64 `json:"score"`
 	}
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wire](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode verdict: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Flagged == nil || decoded.Score == nil {
@@ -94,11 +95,11 @@ func (c *Categories) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireCategories)(c))
+	return jsoncodec.Encode(encoder, (*wireCategories)(c))
 }
 
 func (c *Categories) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireCategories)(c), ErrInvalidResponse, "categories", func(candidate *wireCategories) error {
+	return jsoncodec.Admit(decoder, (*wireCategories)(c), ErrInvalidResponse, "categories", func(candidate *wireCategories) error {
 		return (*Categories)(candidate).validate()
 	})
 }
@@ -132,11 +133,11 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireOutput)(o))
+	return jsoncodec.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
+	return jsoncodec.Admit(decoder, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
 		return (*Output)(candidate).Validate()
 	})
 }
@@ -174,11 +175,11 @@ func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
+	return jsoncodec.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
 func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+	return jsoncodec.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
 		return (*ResponseMetadata)(candidate).validate()
 	})
 }
@@ -242,11 +243,11 @@ func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireResponse)(r))
+	return jsoncodec.Encode(encoder, (*wireResponse)(r))
 }
 
 func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+	return jsoncodec.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
 		return (*Response)(candidate).Validate()
 	})
 }

@@ -6,7 +6,7 @@ require (
 	github.com/Tangerg/scope/agent v0.78.0
 	github.com/Tangerg/scope/core v0.78.0
 	github.com/Tangerg/scope/eval v0.78.0
-	github.com/Tangerg/scope/jsonschema v0.78.0
+	github.com/Tangerg/scope/jsonschema v0.78.1-0.20261219221324-ce64b105e4bb
 	github.com/samber/lo v1.53.0
 )
 

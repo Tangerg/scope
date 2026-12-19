@@ -287,3 +287,17 @@ func TestMetadataPreservesAbsentAndExplicitlyEmptyValues(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedProjectionPreservesDynamicNumbersAndIgnoresUnselectedFields(t *testing.T) {
+	var facts metadata.Map
+	if err := facts.Set("result", json.RawMessage(`{"id":9007199254740993,"other":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	type projection struct {
+		ID any `json:"id"`
+	}
+	value, found, err := facts.Decode[projection]("result")
+	if err != nil || !found || value.ID != json.Number("9007199254740993") {
+		t.Fatalf("selected id = %v, %v, %v", value, found, err)
+	}
+}

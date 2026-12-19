@@ -192,7 +192,7 @@ func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.Gener
 		Error *genai.APIError `json:"error"`
 	}
 	unmarshalers := []*jsonv2.Unmarshalers{
-		jsonv2.UnmarshalFromFunc(unmarshalGenerationNumber),
+		generationNumbers,
 		jsonv2.UnmarshalFromFunc(unmarshalGenerationPart),
 	}
 	if g.config.Backend == genai.BackendGeminiAPI {

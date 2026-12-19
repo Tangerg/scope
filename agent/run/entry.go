@@ -2,9 +2,10 @@ package run
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 type Entry struct {
@@ -109,18 +110,15 @@ func cloneEntries(entries []Entry) []Entry {
 	return cloned
 }
 
-func (e Entry) MarshalJSON() ([]byte, error) {
+func (e *Entry) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if e.LSN == 0 {
-		return nil, ErrInvalidLog
+		return ErrInvalidLog
 	}
 	if err := validateRecord(e.Record); err != nil {
-		return nil, err
+		return err
 	}
-	wire, err := e.encoded()
-	if err != nil {
-		return nil, err
-	}
-	return jsonv2.Marshal(wire)
+	wire := entryWire[Record]{LSN: e.LSN, Epoch: e.Epoch, Kind: e.Record.recordKind(), Body: e.Record}
+	return jsoncodec.Encode(encoder, &wire)
 }
 
 func (e *Entry) UnmarshalJSON(data []byte) error {
@@ -136,13 +134,21 @@ func (e *Entry) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// EncodedEntry is a Store's exact representation of an entry. Body is
-// the complete record JSON, independent of the entry envelope.
-type EncodedEntry struct {
-	LSN   LSN             `json:"lsn"`
-	Epoch Epoch           `json:"epoch" jsonwire:"required"`
-	Kind  RecordKind      `json:"kind"`
-	Body  json.RawMessage `json:"body"`
+// EncodedEntry holds the LSN, Epoch, Kind and exact Body read or written by
+// a Store. The body is the complete record JSON, independent of the envelope.
+type EncodedEntry entryWire[json.RawMessage]
+
+func (e *EncodedEntry) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, (*entryWire[json.RawMessage])(e))
+}
+
+func (EncodedEntry) JSONSchemaModel() any { return entryWire[json.RawMessage]{} }
+
+type entryWire[T any] struct {
+	LSN   LSN        `json:"lsn"`
+	Epoch Epoch      `json:"epoch" jsonwire:"required"`
+	Kind  RecordKind `json:"kind"`
+	Body  T          `json:"body"`
 }
 
 func (e Entry) encoded() (EncodedEntry, error) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // Question has a unique name and exactly one question variant.
@@ -93,11 +93,11 @@ func (q *Question) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := q.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireQuestion)(q))
+	return jsoncodec.Encode(encoder, (*wireQuestion)(q))
 }
 
 func (q *Question) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return wirejson.Admit(decoder, (*wireQuestion)(q), ErrInvalidRequest, "question", func(candidate *wireQuestion) error {
+	return jsoncodec.Admit(decoder, (*wireQuestion)(q), ErrInvalidRequest, "question", func(candidate *wireQuestion) error {
 		return Question(*candidate).Validate()
 	})
 }

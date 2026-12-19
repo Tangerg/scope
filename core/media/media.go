@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -321,12 +321,12 @@ func (m *Media) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := m.Validate(); err != nil {
 		return err
 	}
-	return wirejson.Encode(encoder, (*wireMedia)(m))
+	return jsoncodec.Encode(encoder, (*wireMedia)(m))
 }
 
 func (m *Media) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var decoded wireMedia
-	if err := wirejson.Decode(decoder, &decoded); err != nil {
+	decoded, err := jsoncodec.Decode[wireMedia](decoder)
+	if err != nil {
 		return fmt.Errorf("media: decode: %w", err)
 	}
 	candidate := Media(decoded)

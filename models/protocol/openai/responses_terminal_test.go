@@ -1,10 +1,11 @@
 package openai_test
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"id":"resp_terminal","model":"gpt-5","created_at":1700000000,"provider_detail":{"job_id":"job-1"},"status":%q,%s"output":[%s],"usage":{"input_tokens":7,"output_tokens":3}}`, test.status, test.detail, test.output)
+			body := fmt.Sprintf(`{"id":"resp_terminal","model":"gpt-5","created_at":1700000000,"provider_detail":{"job_id":"job-1","sequence":9007199254740993},"status":%q,%s"output":[%s],"usage":{"input_tokens":7,"output_tokens":3}}`, test.status, test.detail, test.output)
 			request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("hello")))
 			if err != nil {
 				t.Fatal(err)
@@ -81,17 +82,21 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 			if response.Output.FinishReason != test.want || terminal.FinishReason != test.want {
 				t.Fatalf("Call finish = %q, Stream finish = %q; want %q", response.Output.FinishReason, terminal.FinishReason, test.want)
 			}
+			wantNative, err := jsontext.AppendFormat(nil, []byte(body), jsontext.ReorderRawObjects(true))
+			if err != nil {
+				t.Fatal(err)
+			}
 			for _, metadata := range []*chat.ResponseMetadata{response.Metadata, terminal.Metadata} {
 				if metadata.ID != "resp_terminal" || metadata.Model != "gpt-5" || metadata.CreatedAt.Unix() != 1700000000 || metadata.Usage.InputTokens != 7 || metadata.Usage.OutputTokens != 3 {
 					t.Fatalf("terminal identity = %q/%q at %v, usage = %+v", metadata.ID, metadata.Model, metadata.CreatedAt, metadata.Usage)
 				}
-				var wantNative any
-				if decodeErr := jsonv2.Unmarshal([]byte(body), &wantNative); decodeErr != nil {
-					t.Fatal(decodeErr)
-				}
 				native, found, decodeErr := metadata.Extra.Decode[any](openai.ResponsesResponseExtensionKey)
-				if decodeErr != nil || !found || !reflect.DeepEqual(native, wantNative) {
-					t.Fatalf("native response lost wire data: found = %v, error = %v, response = %+v", found, decodeErr, native)
+				if decodeErr != nil || !found {
+					t.Fatalf("native response: found = %v, error = %v", found, decodeErr)
+				}
+				got, encodeErr := jsonv2.Marshal(native, jsonv2.Deterministic(true))
+				if encodeErr != nil || !bytes.Equal(got, wantNative) {
+					t.Fatalf("native response lost wire data: got %s, want %s, error = %v", got, wantNative, encodeErr)
 				}
 			}
 		})

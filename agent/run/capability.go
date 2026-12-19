@@ -1,13 +1,14 @@
 package run
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var ErrInvalidCapability = errors.New("run: invalid capability")
@@ -89,8 +90,8 @@ func (c CapabilitySet) Allows(requested CapabilitySet) bool {
 
 // Construction and decode already guarantee valid, sorted, unique grants, and a
 // nil slice encodes as the empty-set array the contract requires.
-func (c CapabilitySet) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(c.values)
+func (c *CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, &c.values)
 }
 
 func (CapabilitySet) JSONSchemaModel() any { return []Capability{} }

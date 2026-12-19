@@ -3,12 +3,12 @@ package child
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // ErrInvalidMessage is a child protocol violation: a message that answers the
@@ -22,6 +22,8 @@ var ErrInvalidMessage = run.NewClassifiedError(run.FailureKindContract, "strateg
 type Invocation struct {
 	current obligation
 }
+
+var errInvalidObligation = errors.New("child: invalid obligation")
 
 type obligation interface{ valid() bool }
 
@@ -112,7 +114,10 @@ func Start(request run.EffectID, spec run.ChildSpec) (Invocation, run.Effect, er
 func (i Invocation) Valid() bool { return i.current != nil && i.current.valid() }
 
 func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	return jsonv2.MarshalEncode(encoder, i.current)
+	if !i.Valid() {
+		return errInvalidObligation
+	}
+	return jsoncodec.Encode(encoder, &i.current)
 }
 
 func (i *Invocation) UnmarshalJSON(data []byte) error {
@@ -135,7 +140,7 @@ func (i *Invocation) UnmarshalJSON(data []byte) error {
 		current = wire.StartRejection
 	}
 	if !current.valid() {
-		return errors.New("child: invalid obligation")
+		return errInvalidObligation
 	}
 	i.current = current
 	return nil

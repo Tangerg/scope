@@ -1,6 +1,7 @@
 package chatclient
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -153,4 +154,21 @@ func responseWithParts(t *testing.T, finish chat.FinishReason, parts ...chat.Par
 		t.Fatal(err)
 	}
 	return response
+}
+
+func TestStructuredOutputKeepsDynamicNumbersExact(t *testing.T) {
+	type result struct {
+		ID any `json:"id"`
+	}
+	schema, err := JSONSchema[result](JSONSchemaConfig{Name: "result"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(`{"id":9007199254740993}`))), FinishReason: chat.FinishReasonStop}}
+	for _, format := range []Format[result]{JSON[result](), schema} {
+		value, err := format.Decode(response)
+		if err != nil || value.ID != json.Number("9007199254740993") {
+			t.Fatalf("id = %v, %v", value, err)
+		}
+	}
 }

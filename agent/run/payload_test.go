@@ -71,3 +71,24 @@ func TestPayloadIsItsOwnEncodedValue(t *testing.T) {
 		t.Fatalf("decode into any = %#v, %v", decoded, err)
 	}
 }
+
+func TestPayloadDecodesExactDynamicNumbersOrNothing(t *testing.T) {
+	type output struct {
+		Values []any `json:"values"`
+	}
+	payload, err := run.ParsePayload([]byte(`{"values":[9007199254740993,1e1000,1.00e+2]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := payload.Decode[output]()
+	if err != nil || len(value.Values) != 3 || value.Values[0] != json.Number("9007199254740993") || value.Values[1] != json.Number("1e1000") || value.Values[2] != json.Number("1.00e+2") {
+		t.Fatalf("values = %v, %v", value, err)
+	}
+	incomplete, err := run.ParsePayload([]byte(`{"values":[true],"wrong":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partial, err := incomplete.Decode[output](); !errors.Is(err, run.ErrInvalidPayload) || partial.Values != nil {
+		t.Fatalf("returned a partial payload: %+v, %v", partial, err)
+	}
+}

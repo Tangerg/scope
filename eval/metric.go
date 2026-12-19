@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 type MetricName string
@@ -128,11 +129,11 @@ type metricWire struct {
 	Parameters metadata.Map `json:"parameters,omitzero"`
 }
 
-func (m Metric) MarshalJSON() ([]byte, error) {
+func (m *Metric) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := m.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(metricWire{
+	return jsoncodec.Encode(encoder, &metricWire{
 		Namespace: m.namespace, Name: m.name, Unit: m.unit,
 		Direction: m.direction, Parameters: m.parameters,
 	})

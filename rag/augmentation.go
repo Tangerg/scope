@@ -2,7 +2,7 @@ package rag
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -69,7 +70,9 @@ func (c Citations) Resolve(marker string) (*document.Document, error) {
 
 // MarshalJSON exposes the ordered admitted entries to host clients. Position,
 // rather than a second stored field, determines each entry's marker.
-func (c Citations) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(c.selected) }
+func (c *Citations) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, &c.selected)
+}
 
 // CitationMarker is the one-based prompt marker of the citation at index.
 func CitationMarker(index int) string { return fmt.Sprintf("[%d]", index+1) }

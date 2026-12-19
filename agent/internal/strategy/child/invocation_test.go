@@ -194,3 +194,23 @@ func TestBatchRoutesOnlyTheExactRequestAndRunningChild(t *testing.T) {
 		t.Fatal("receipts advanced the wrong child")
 	}
 }
+
+func TestInvocationProtectsItsObligationDuringEncoding(t *testing.T) {
+	id := run.EffectID{Process: value(run.ParseProcessID("parent")), Step: 1}
+	pending := Pending(id)
+	snapshot := pending
+	change := jsonv2.MarshalFunc(func(request *StartRequest) ([]byte, error) {
+		request.ID.Step++
+		return []byte("null"), nil
+	})
+	wire := value(jsonv2.Marshal(pending, jsonv2.WithMarshalers(change), jsonv2.OmitZeroStructFields(true)))
+	var restored Invocation
+	if err := jsonv2.Unmarshal(wire, &restored); err != nil || restored.Request() != id || pending.Request() != id || snapshot.Request() != id {
+		t.Fatalf("encoded %s, pending %v, snapshot %v, restored %v: %v", wire, pending.Request(), snapshot.Request(), restored.Request(), err)
+	}
+	for _, invalid := range []Invocation{{}, Running(id.Process)} {
+		if _, err := jsonv2.Marshal(invalid); err == nil {
+			t.Fatal("encoded a missing obligation or a root as a running child")
+		}
+	}
+}
