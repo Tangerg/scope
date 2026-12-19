@@ -3,6 +3,7 @@ package chroma
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
 	"slices"
@@ -176,7 +177,7 @@ func TestCoreJSONRoundtripAndStrictRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		var want metadata.Map
-		if err = want.UnmarshalJSON([]byte(raw)); err != nil {
+		if err = jsonv2.Unmarshal([]byte(raw), &want); err != nil {
 			t.Fatal(err)
 		}
 		if !want.Equal(doc.Metadata) {
@@ -269,7 +270,7 @@ func TestUpsertPreflightsWholeBatchAndClassifiesUnknownRPC(t *testing.T) {
 		t.Fatal(b.addOp)
 	}
 	var restored metadata.Map
-	if err = restored.UnmarshalJSON([]byte(raw)); err != nil || !restored.Equal(facts) {
+	if err = jsonv2.Unmarshal([]byte(raw), &restored); err != nil || !restored.Equal(facts) {
 		t.Fatal(raw, err)
 	}
 	for _, invalid := range [][]float64{{1}, {math.MaxFloat64, 0}, {math.NaN(), 0}} {

@@ -5,6 +5,7 @@ package pinecone
 import (
 	"context"
 	"crypto/rand"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"slices"
@@ -86,7 +87,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 		t.Run(string(metric), func(t *testing.T) {
 			store, native := localStore(t, metric)
 			var facts metadata.Map
-			if err := facts.UnmarshalJSON([]byte(`{"huge":1e1000,"integer":9007199254740993,"$key":{"array":[1,null,true,{}]}}`)); err != nil {
+			if err := jsonv2.Unmarshal([]byte(`{"huge":1e1000,"integer":9007199254740993,"$key":{"array":[1,null,true,{}]}}`), &facts); err != nil {
 				t.Fatal(err)
 			}
 			docs := []*document.Document{{ID: "a/b?: #", Text: "text🙂", Metadata: facts}, {ID: "empty", Text: "empty", Metadata: metadata.NewMap()}, {ID: "nil", Text: "nil"}}

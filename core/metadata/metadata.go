@@ -24,7 +24,7 @@ var (
 // accepts writes. Use [NewMap] for a present empty object. Assignment shares
 // the underlying map. Use [Map.Clone] before making independent changes.
 type Map struct {
-	// Stored bytes are immutable. Only Set and UnmarshalJSON admit new values.
+	// Stored bytes are immutable. Only Set and UnmarshalJSONFrom admit new values.
 	fields map[string]json.RawMessage
 }
 
@@ -173,9 +173,9 @@ func (m *Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, &m.fields)
 }
 
-func (m *Map) UnmarshalJSON(data []byte) error {
+func (m *Map) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var fields map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(data, &fields); err != nil {
+	if err := wirejson.Decode(decoder, &fields); err != nil {
 		return fmt.Errorf("metadata: decode map: %w: %w", ErrInvalidValue, err)
 	}
 	if _, empty := fields[""]; empty {

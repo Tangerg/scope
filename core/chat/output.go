@@ -102,8 +102,8 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireOutput)(o))
 }
 
-func (o *Output) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
+func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireOutput)(o), ErrInvalidResponse, "output", func(candidate *wireOutput) error {
 		return (*Output)(candidate).Validate()
 	})
 }

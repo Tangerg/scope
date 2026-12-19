@@ -46,8 +46,8 @@ func (d *Document) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireDocument)(d))
 }
 
-func (d *Document) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireDocument)(d), ErrInvalidDocument, "document", func(value *wireDocument) error {
+func (d *Document) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireDocument)(d), ErrInvalidDocument, "document", func(value *wireDocument) error {
 		return (*Document)(value).Validate()
 	})
 }
@@ -124,7 +124,7 @@ func (d *Document) UnmarshalStoredMetadata(data []byte) error {
 		return ErrInvalidDocument
 	}
 	var facts metadata.Map
-	if err := facts.UnmarshalJSON(data); err != nil {
+	if err := jsonv2.Unmarshal(data, &facts); err != nil {
 		return err
 	}
 	var origin storedOrigin

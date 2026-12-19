@@ -206,8 +206,8 @@ func (p *Part) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wirePart)(p))
 }
 
-func (p *Part) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
+func (p *Part) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
 		return (*Part)(value).Validate()
 	})
 }

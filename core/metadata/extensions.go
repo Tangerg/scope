@@ -39,7 +39,7 @@ func (e Extensions) Decode[T any](key string) (T, bool, error) {
 	return e.values.Decode[T](key)
 }
 
-// Merge copies source over e. Set and UnmarshalJSON are the only writers of an
+// Merge copies source over e. Set and UnmarshalJSONFrom are the only writers of an
 // Extensions value and each admits what it writes, so neither side is checked again.
 func (e *Extensions) Merge(source Extensions) {
 	e.values.Merge(source.values)
@@ -59,9 +59,9 @@ func (e *Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, &e.values)
 }
 
-func (e *Extensions) UnmarshalJSON(data []byte) error {
+func (e *Extensions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var values Map
-	if err := values.UnmarshalJSON(data); err != nil {
+	if err := values.UnmarshalJSONFrom(decoder); err != nil {
 		return fmt.Errorf("metadata: decode extensions: %w", err)
 	}
 	if values.Len() == 0 {

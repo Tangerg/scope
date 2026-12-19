@@ -217,8 +217,8 @@ func (m *Message) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireMessage)(m))
 }
 
-func (m *Message) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
+func (m *Message) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
 		return (*Message)(value).Validate()
 	})
 }

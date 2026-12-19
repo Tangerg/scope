@@ -52,7 +52,7 @@ func TestChatReplaysExplicitEmptyReasoningDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	var assistant corechat.Message
-	if decodeErr := assistant.UnmarshalJSON(raw); decodeErr != nil {
+	if decodeErr := jsonv2.Unmarshal(raw, &assistant); decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
 	_, err = model.Call(t.Context(), &corechat.Request{Messages: []corechat.Message{

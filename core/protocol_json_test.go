@@ -3,9 +3,11 @@ package core_test
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
+	"testing/iotest"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/decision"
@@ -177,5 +179,80 @@ func TestNewDocumentLeavesUnspecifiedMetadataAbsent(t *testing.T) {
 	data, err := jsonv2.Marshal(doc)
 	if err != nil || bytes.Contains(data, []byte(`"metadata"`)) {
 		t.Fatalf("document or media has unrequested metadata: %s, %v", data, err)
+	}
+}
+
+func TestProtocolDecodingScopesCallbacksAndStrictnessToOneValue(t *testing.T) {
+	type envelope struct {
+		Metadata chat.ResponseMetadata `json:"metadata"`
+		Counter  int64                 `json:"counter"`
+	}
+	rewrite := jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(func(_ []byte, target *int64) error {
+		*target = 99
+		return nil
+	}))
+	options := jsonv2.JoinOptions(rewrite, jsonv2.StringifyNumbers(true), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true), jsonv2.MatchCaseInsensitiveNames(true))
+	var result envelope
+	raw := []byte(`{"metadata":{"usage":{"output_tokens":42}},"counter":"7"}`)
+	if err := jsonv2.Unmarshal(raw, &result, options); err != nil || result.Metadata.Usage == nil || result.Metadata.Usage.OutputTokens != 42 || result.Counter != 99 {
+		t.Fatalf("options escaped their scope: %+v, %v", result, err)
+	}
+	prior := result.Metadata.Usage
+	for _, invalid := range []string{
+		`{"usage":{"output_tokens":1,"output_tokens":2}}`,
+		`{"usage":{"OUTPUT_TOKENS":42}}`,
+		`{"usage":{"output_tokens":"42"}}`,
+		"{\"id\":\"broken\xff\"}",
+	} {
+		if err := jsonv2.Unmarshal([]byte(invalid), &result.Metadata, options); err == nil || result.Metadata.Usage != prior || prior.OutputTokens != 42 {
+			t.Fatalf("accepted %q or mutated previous value: %+v, %v", invalid, result, err)
+		}
+	}
+}
+
+func TestProtocolDecodingConsumesOneValueAndOwnsItsMetadata(t *testing.T) {
+	stream := []byte(`{"text":"one","metadata":{"exact":9007199254740993}}
+ {"text":"two","metadata":{}}
+ {"text":"three","metadata":{"invalid":1,"invalid":2}}`)
+	decoder := jsontext.NewDecoder(iotest.OneByteReader(bytes.NewReader(stream)))
+	var first, second document.Document
+	if err := jsonv2.UnmarshalDecode(decoder, &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := jsonv2.UnmarshalDecode(decoder, &second); err != nil {
+		t.Fatal(err)
+	}
+	if err := jsonv2.UnmarshalDecode(decoder, &second); err == nil {
+		t.Fatal("accepted duplicate field")
+	}
+	clear(stream)
+	if first.Text != "one" || string(first.Metadata.Raw("exact")) != "9007199254740993" || second.Text != "two" || second.Metadata.IsZero() || second.Metadata.Len() != 0 {
+		t.Fatalf("stream changed an admitted value: %+v, %+v", first, second)
+	}
+}
+
+func TestProtocolEncodingProtectsRequiredZeroesAndExactNumbers(t *testing.T) {
+	type envelope struct {
+		Tokens  *embedding.Usage    `json:"tokens"`
+		Safety  *moderation.Verdict `json:"safety"`
+		Offset  document.ByteRange  `json:"offset"`
+		Facts   metadata.Map        `json:"facts"`
+		Outside int64               `json:"outside"`
+	}
+	value := envelope{Tokens: new(embedding.Usage), Safety: new(moderation.Verdict), Offset: document.ByteRange{End: 1}}
+	const numbers = `[9007199254740993,1e1000,-0,0.1000000000000000001]`
+	if err := value.Facts.Set("numbers", json.RawMessage(numbers)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := jsonv2.Marshal(value, jsonv2.OmitZeroStructFields(true), jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded envelope
+	if err := jsonv2.Unmarshal(data, &decoded); err != nil || decoded.Tokens == nil || decoded.Safety == nil || decoded.Offset != value.Offset {
+		t.Errorf("unreadable protocol %s: %v", data, err)
+	}
+	if !bytes.Contains(data, []byte(numbers)) || bytes.Contains(data, []byte("outside")) {
+		t.Errorf("changed numbers or caller settings: %s", data)
 	}
 }

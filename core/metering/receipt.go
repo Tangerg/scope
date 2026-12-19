@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -66,19 +65,8 @@ func (r *Receipt) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireReceipt)(r))
 }
 
-// An outer decoder must not reinterpret the recorded measurements.
-var receiptDecoding = jsonv2.JoinOptions(jsonv2.DefaultOptionsV2(), jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(nil))
-
 func (r *Receipt) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var candidate wireReceipt
-	if err := jsonv2.UnmarshalDecode(decoder, &candidate, receiptDecoding); err != nil {
-		return fmt.Errorf("%w: decode receipt: %w", ErrInvalidReceipt, err)
-	}
-	if err := (*Receipt)(&candidate).Validate(); err != nil {
-		return err
-	}
-	*r = Receipt(candidate)
-	return nil
+	return wirejson.Admit(decoder, (*wireReceipt)(r), ErrInvalidReceipt, "receipt", func(candidate *wireReceipt) error { return (*Receipt)(candidate).Validate() })
 }
 
 type wireReceipt Receipt

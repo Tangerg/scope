@@ -193,8 +193,8 @@ func (p *PartDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wirePartDelta)(p))
 }
 
-func (p *PartDelta) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wirePartDelta)(p), ErrInvalidResponse, "part delta", func(candidate *wirePartDelta) error {
+func (p *PartDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wirePartDelta)(p), ErrInvalidResponse, "part delta", func(candidate *wirePartDelta) error {
 		return (*PartDelta)(candidate).Validate()
 	})
 }
@@ -271,8 +271,8 @@ func (r *ResponseDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponseDelta)(r))
 }
 
-func (r *ResponseDelta) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
+func (r *ResponseDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
 		return (*ResponseDelta)(candidate).Validate()
 	})
 }

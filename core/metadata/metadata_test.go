@@ -257,7 +257,7 @@ func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 		}
 	}
 	for _, raw := range [][]byte{[]byte(`[]`), []byte(`{"value":{"key":1,"key":2}}`), []byte(`{"":1}`), {'{', '"', 0xff, '"', ':', '1', '}'}} {
-		if err := value.UnmarshalJSON(raw); err == nil {
+		if err := jsonv2.Unmarshal(raw, &value); err == nil {
 			t.Fatal("metadata parsed lossy JSON")
 		}
 		if value.Len() != 1 || string(value.Raw("retained")) != "true" {

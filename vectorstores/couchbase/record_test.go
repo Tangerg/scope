@@ -49,7 +49,7 @@ func TestStoredRecordRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		var projected metadata.Map
-		if err := projected.UnmarshalJSON(want); err != nil {
+		if err := jsonv2.Unmarshal(want, &projected); err != nil {
 			t.Fatal(err)
 		}
 		if candidate.document.ID != "id\x00 " || candidate.document.Text != "text" || uint64(candidate.cas) != 1791183817835020288 || !slices.Equal(candidate.embedding, []float64{1, 0}) || !candidate.document.Metadata.Equal(projected) {

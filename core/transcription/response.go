@@ -2,7 +2,6 @@ package transcription
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"time"
 	"unicode/utf8"
@@ -47,12 +46,12 @@ func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireOutput)(o))
 }
 
-func (o *Output) UnmarshalJSON(data []byte) error {
+func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Text     *string      `json:"text"`
 		Metadata metadata.Map `json:"metadata,omitzero"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode output: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Text == nil {
@@ -94,8 +93,8 @@ func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
-func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
 		return (*ResponseMetadata)(candidate).validate()
 	})
 }
@@ -137,8 +136,8 @@ func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponse)(r))
 }
 
-func (r *Response) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
 		return (*Response)(candidate).Validate()
 	})
 }

@@ -235,7 +235,7 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 
 func rawMetadata(source string) metadata.Map {
 	var facts metadata.Map
-	if err := facts.UnmarshalJSON([]byte(source)); err != nil {
+	if err := jsonv2.Unmarshal([]byte(source), &facts); err != nil {
 		panic(err)
 	}
 	return facts

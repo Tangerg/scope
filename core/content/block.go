@@ -87,8 +87,8 @@ func (b *Block) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireBlock)(b))
 }
 
-func (b *Block) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireBlock)(b), ErrInvalidBlock, "content", func(value *wireBlock) error {
+func (b *Block) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireBlock)(b), ErrInvalidBlock, "content", func(value *wireBlock) error {
 		return (*Block)(value).Validate()
 	})
 }

@@ -2,7 +2,6 @@ package vector
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -19,9 +18,16 @@ var ErrInvalidCoordinates = errors.New("vector: invalid coordinates")
 // so decoding it must not invent a measured zero component.
 type Coordinates[T float32 | float64] []T
 
-func (c Coordinates[T]) Validate() error {
+func (c Coordinates[T]) requireComponents() error {
 	if len(c) == 0 {
 		return fmt.Errorf("%w: missing components", ErrInvalidCoordinates)
+	}
+	return nil
+}
+
+func (c Coordinates[T]) Validate() error {
+	if err := c.requireComponents(); err != nil {
+		return err
 	}
 	for index, value := range c {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
@@ -49,27 +55,40 @@ func (c *Coordinates[T]) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*[]T)(c))
 }
 
-func (c *Coordinates[T]) UnmarshalJSON(data []byte) error {
-	// JSON supplies one complete value. Parsing it at T's width rejects null
-	// and rounds float32 coordinates directly to their destination precision.
-	bits := reflect.TypeFor[T]().Bits()
-	component := jsonv2.UnmarshalFunc(func(raw []byte, dest *T) error {
-		number, err := strconv.ParseFloat(string(raw), bits)
-		if err != nil {
-			return err
-		}
-		*dest = T(number)
-		return nil
-	})
-	var values []T
-	if err := jsonv2.Unmarshal(data, &values, jsonv2.WithUnmarshalers(component)); err != nil {
+func (c *Coordinates[T]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	begin, err := decoder.ReadToken()
+	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCoordinates, err)
 	}
-	candidate := Coordinates[T](values)
-	if err := candidate.Validate(); err != nil {
+	if begin.Kind() != jsontext.KindBeginArray {
+		return fmt.Errorf("%w: expected an array", ErrInvalidCoordinates)
+	}
+	// A JSON number that parses at the coordinate width is already finite.
+	// Parsing at that width also avoids rounding float32 components twice.
+	bits := reflect.TypeFor[T]().Bits()
+	var values Coordinates[T]
+	for decoder.PeekKind() == jsontext.KindNumber {
+		raw, readErr := decoder.ReadValue()
+		if readErr != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidCoordinates, readErr)
+		}
+		value, parseErr := strconv.ParseFloat(string(raw), bits)
+		if parseErr != nil {
+			return fmt.Errorf("%w: component %d: %w", ErrInvalidCoordinates, len(values), parseErr)
+		}
+		values = append(values, T(value))
+	}
+	end, err := decoder.ReadToken()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidCoordinates, err)
+	}
+	if end.Kind() != jsontext.KindEndArray {
+		return fmt.Errorf("%w: component %d must be a number", ErrInvalidCoordinates, len(values))
+	}
+	if err := values.requireComponents(); err != nil {
 		return err
 	}
-	*c = candidate
+	*c = values
 	return nil
 }
 

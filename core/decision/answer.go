@@ -2,7 +2,6 @@ package decision
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 	"unicode/utf8"
@@ -29,9 +28,9 @@ func (p *Probability) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*float64)(p))
 }
 
-func (p *Probability) UnmarshalJSON(data []byte) error {
+func (p *Probability) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded *float64
-	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode probability: %w", ErrInvalidResponse, err)
 	}
 	if decoded == nil {
@@ -153,8 +152,8 @@ func (a *Answer) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireAnswer)(a))
 }
 
-func (a *Answer) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireAnswer)(a), ErrInvalidResponse, "answer", func(candidate *wireAnswer) error {
+func (a *Answer) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireAnswer)(a), ErrInvalidResponse, "answer", func(candidate *wireAnswer) error {
 		return Answer(*candidate).Validate()
 	})
 }

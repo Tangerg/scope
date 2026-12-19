@@ -57,6 +57,12 @@ func TestMalformedPhysicalMetadataCannotReplaceTheDocumentOrForgeProvenance(t *t
 			t.Fatalf("partial or fabricated origin: %s %#v %v", raw, dst, err)
 		}
 	}
+	for _, raw := range []string{`{"ordinary":42} null`, `{"ordinary":42} garbage`} {
+		dst := original.Clone()
+		if err := dst.UnmarshalStoredMetadata([]byte(raw)); err == nil || !reflect.DeepEqual(dst, original) {
+			t.Fatalf("trailing data changed the stored document: %q, %v", raw, err)
+		}
+	}
 	collision := original.Clone()
 	if setErr := collision.Metadata.Set(key, json.RawMessage(`{"provenance":{"page":9}}`)); setErr != nil {
 		t.Fatal(setErr)

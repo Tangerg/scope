@@ -26,9 +26,12 @@
 // Requests carry per-call overrides only: provider defaults and identity are
 // fixed when an implementation is constructed, and provider-only options go in
 // JSON-safe Options.Extensions rather than an arbitrary parameter bag. Protocol
-// values use [encoding/json/v2] for validation and serialization. Enclosing
-// encoders control layout and escaping. Core owns the wire representation
-// of nested fields and keeps private storage out of caller callbacks.
+// values use [encoding/json/v2] for validation and serialization. The caller
+// controls layout and escaping. Protocols own nested values, preserving exact
+// numbers and required zeroes even under caller options and callbacks.
+// [encoding/json/v2.UnmarshalDecode] consumes one value at a time. To replace
+// state from a whole document, unmarshal into a fresh value and publish it
+// only after [encoding/json/v2.Unmarshal] has also checked for trailing input.
 // Protocol values reject unknown JSON members and anything that cannot cross JSON
 // losslessly, and never hold a closure, reader, logger, or client.
 //

@@ -3,6 +3,7 @@ package neo4j
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
 	"reflect"
@@ -30,7 +31,7 @@ func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
 			t.Fatalf("properties=%v", properties)
 		}
 		var decoded metadata.Map
-		if err := decoded.UnmarshalJSON([]byte(properties["metadata"].(string))); err != nil {
+		if err := jsonv2.Unmarshal([]byte(properties["metadata"].(string)), &decoded); err != nil {
 			t.Fatal(err)
 		}
 		want := values.Clone()

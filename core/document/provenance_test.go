@@ -114,7 +114,7 @@ func TestLocationCodecsRejectInvalidEvidenceWithoutChangingTheirReceivers(t *tes
 	} {
 		original := document.ByteRange{Start: 4, End: 7}
 		decoded := original
-		if err := decoded.UnmarshalJSON([]byte(raw)); !errors.Is(err, document.ErrInvalidDocument) || decoded != original {
+		if err := jsonv2.Unmarshal([]byte(raw), &decoded); !errors.Is(err, document.ErrInvalidDocument) || decoded != original {
 			t.Fatalf("range input=%s value=%+v error=%v", raw, decoded, err)
 		}
 	}
@@ -125,7 +125,7 @@ func TestLocationCodecsRejectInvalidEvidenceWithoutChangingTheirReceivers(t *tes
 	} {
 		original := document.Chunk{Parent: "chapter", Index: 2, Total: 4}
 		decoded := original
-		if err := decoded.UnmarshalJSON([]byte(raw)); !errors.Is(err, document.ErrInvalidDocument) || decoded != original {
+		if err := jsonv2.Unmarshal([]byte(raw), &decoded); !errors.Is(err, document.ErrInvalidDocument) || decoded != original {
 			t.Fatalf("chunk input=%s value=%+v error=%v", raw, decoded, err)
 		}
 	}

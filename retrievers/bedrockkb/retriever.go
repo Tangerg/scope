@@ -159,7 +159,7 @@ func locationIdentity(kind types.RetrievalResultLocationType) (member, property 
 func (r retrievalResult) sourceLocation() (metadata.Map, error) {
 	var location metadata.Map
 	if len(r.Location) != 0 {
-		if err := location.UnmarshalJSON(r.Location); err != nil {
+		if err := jsonv2.Unmarshal(r.Location, &location); err != nil {
 			return metadata.Map{}, err
 		}
 	}

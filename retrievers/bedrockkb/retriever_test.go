@@ -96,7 +96,7 @@ func TestNativeRESTPreservesExactCoreMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 			var expected metadata.Map
-			if err = expected.UnmarshalJSON([]byte(source)); err != nil {
+			if err = jsonv2.Unmarshal([]byte(source), &expected); err != nil {
 				t.Fatal(err)
 			}
 			if err = expected.Set(SourceDocumentIDMetadataKey, "source"); err != nil {
@@ -299,7 +299,7 @@ func TestNativeSourceIdentityAndInvalidRecords(t *testing.T) {
 			}
 			if test.valid {
 				var expected metadata.Map
-				if err = expected.UnmarshalJSON([]byte(test.location)); err != nil {
+				if err = jsonv2.Unmarshal([]byte(test.location), &expected); err != nil {
 					t.Fatal(err)
 				}
 				got, present, decodeErr := response[0].Document.Metadata.Decode[metadata.Map](SourceLocationMetadataKey)

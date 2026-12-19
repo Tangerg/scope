@@ -3,7 +3,6 @@ package media
 import (
 	"encoding/base64"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -325,9 +324,9 @@ func (m *Media) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireMedia)(m))
 }
 
-func (m *Media) UnmarshalJSON(data []byte) error {
+func (m *Media) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded wireMedia
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("media: decode: %w", err)
 	}
 	candidate := Media(decoded)

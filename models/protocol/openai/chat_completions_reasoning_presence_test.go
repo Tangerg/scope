@@ -77,7 +77,7 @@ func TestReasoningDetailsPreserveArrayPresence(t *testing.T) {
 				t.Fatal(err)
 			}
 			var assistant chat.Message
-			if decodeErr := assistant.UnmarshalJSON(raw); decodeErr != nil {
+			if decodeErr := jsonv2.Unmarshal(raw, &assistant); decodeErr != nil {
 				t.Fatal(decodeErr)
 			}
 			if test.replayProvider != "" {

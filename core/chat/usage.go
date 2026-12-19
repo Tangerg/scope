@@ -76,8 +76,8 @@ func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireUsage)(u))
 }
 
-func (u *Usage) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireUsage)(u), ErrInvalidUsage, "chat usage", func(value *wireUsage) error {
+func (u *Usage) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireUsage)(u), ErrInvalidUsage, "chat usage", func(value *wireUsage) error {
 		return (*Usage)(value).Validate()
 	})
 }

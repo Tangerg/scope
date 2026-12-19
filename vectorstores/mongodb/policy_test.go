@@ -72,7 +72,11 @@ func TestConstructionRejectsTypedNilWithoutReadingCollection(t *testing.T) {
 		}
 	}
 	collection := config.Collection.(*filterCollection)
-	collection.records = []bson.Raw{nativeRecord(t, "one", `{"key":1,"key":2}`)}
+	corrupt, err := bson.Marshal(bson.M{idField: "one", metadataField: `{"key":1,"key":2}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collection.records = []bson.Raw{corrupt}
 	if store, err := NewStore(t.Context(), config); err != nil || store == nil {
 		t.Fatalf("construction read stored documents: %v", err)
 	}
@@ -80,5 +84,8 @@ func TestConstructionRejectsTypedNilWithoutReadingCollection(t *testing.T) {
 	collection.enumerationErr = errors.New("native enumeration denied")
 	if store, err := NewStore(t.Context(), config); err != nil || store == nil {
 		t.Fatalf("construction required source read permission: %v", err)
+	}
+	if collection.reads != 0 {
+		t.Fatalf("construction attempted %d document reads", collection.reads)
 	}
 }

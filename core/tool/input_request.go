@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -58,9 +57,9 @@ func (i *InputRequest) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, &i.config)
 }
 
-func (i *InputRequest) UnmarshalJSON(data []byte) error {
+func (i *InputRequest) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var config InputRequestConfig
-	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &config); err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidInputRequest, err)
 	}
 	request, err := NewInputRequest(config)

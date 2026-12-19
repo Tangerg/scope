@@ -238,7 +238,7 @@ func TestDecisionWireRejectsMissingNumbersUnknownMembersAndDuplicateNames(t *tes
 		`{"answers":[{"name":"q","predicate":0,"predicate":1}]}`,
 	} {
 		existing, response := decisionResponse(), decisionResponse()
-		if err := response.UnmarshalJSON([]byte(wire)); !errors.Is(err, decision.ErrInvalidResponse) || !reflect.DeepEqual(response, existing) {
+		if err := jsonv2.Unmarshal([]byte(wire), &response); !errors.Is(err, decision.ErrInvalidResponse) || !reflect.DeepEqual(response, existing) {
 			t.Fatalf("invalid wire changed the destination: %s, %v", wire, err)
 		}
 	}

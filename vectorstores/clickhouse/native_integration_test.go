@@ -266,7 +266,7 @@ func TestNativeEncodedFactsAndExactIdentities(t *testing.T) {
 			t.Fatal(err)
 		}
 		var projected metadata.Map
-		if err := projected.UnmarshalJSON(encoded); err != nil {
+		if err := jsonv2.Unmarshal(encoded, &projected); err != nil {
 			t.Fatal(err)
 		}
 		if !projected.Equal(result.Document.Metadata) {

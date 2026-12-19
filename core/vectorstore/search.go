@@ -2,7 +2,6 @@ package vectorstore
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -128,8 +127,8 @@ func (s *SearchOptions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireSearchOptions)(s))
 }
 
-func (s *SearchOptions) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireSearchOptions)(s), ErrInvalidOptions, "search options", func(value *wireSearchOptions) error {
+func (s *SearchOptions) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireSearchOptions)(s), ErrInvalidOptions, "search options", func(value *wireSearchOptions) error {
 		return SearchOptions(*value).Validate()
 	})
 }
@@ -182,12 +181,12 @@ func (s *SearchResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireSearchResult)(s))
 }
 
-func (s *SearchResult) UnmarshalJSON(data []byte) error {
+func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Document *document.Document `json:"document"`
 		Score    *Score             `json:"score"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode search result: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Score == nil {
@@ -234,8 +233,8 @@ func (s *SearchResponse) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireSearchResponse)(s))
 }
 
-func (s *SearchResponse) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireSearchResponse)(s), ErrInvalidResponse, "search response", func(value *wireSearchResponse) error {
+func (s *SearchResponse) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireSearchResponse)(s), ErrInvalidResponse, "search response", func(value *wireSearchResponse) error {
 		if value.Results == nil {
 			return fmt.Errorf("%w: search response requires results", ErrInvalidResponse)
 		}

@@ -145,8 +145,8 @@ func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireRequest)(r))
 }
 
-func (r *Request) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireRequest)(r), ErrInvalidRequest, "chat request", func(value *wireRequest) error {
+func (r *Request) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireRequest)(r), ErrInvalidRequest, "chat request", func(value *wireRequest) error {
 		return (*Request)(value).Validate()
 	})
 }

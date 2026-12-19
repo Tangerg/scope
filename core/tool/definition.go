@@ -51,8 +51,8 @@ func (d *Definition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireDefinition)(d))
 }
 
-func (d *Definition) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireDefinition)(d), ErrInvalidDefinition, "tool definition", func(value *wireDefinition) error {
+func (d *Definition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireDefinition)(d), ErrInvalidDefinition, "tool definition", func(value *wireDefinition) error {
 		return (*Definition)(value).Validate()
 	})
 }

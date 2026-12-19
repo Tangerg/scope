@@ -1,11 +1,13 @@
 package wirejson
 
 import (
+	"encoding/json/jsontext"
 	"errors"
+	"strings"
 	"testing"
 )
 
-func TestDecodeReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
+func TestAdmitReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
 	type record struct {
 		ID   string `json:"id"`
 		Info string `json:"info"`
@@ -28,13 +30,13 @@ func TestDecodeReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
 		{`{"info":"new"}`, missingID},
 	} {
 		value := initial
-		if err := Decode([]byte(test.input), &value, invalid, "record", validate); !errors.Is(err, test.cause) || value != initial {
+		if err := Admit(jsontext.NewDecoder(strings.NewReader(test.input)), &value, invalid, "record", validate); !errors.Is(err, test.cause) || value != initial {
 			t.Errorf("decode %s = %+v, %v; want unchanged destination and %v", test.input, value, err, test.cause)
 		}
 	}
 	value := initial
-	input := []byte(`{"id":"new"}`)
-	if err := Decode(input, &value, invalid, "record", validate); err != nil || value != (record{ID: "new"}) {
+	input := `{"id":"new"}`
+	if err := Admit(jsontext.NewDecoder(strings.NewReader(input)), &value, invalid, "record", validate); err != nil || value != (record{ID: "new"}) {
 		t.Errorf("decode %s = %+v, %v; want replacement without omitted fields", input, value, err)
 	}
 }

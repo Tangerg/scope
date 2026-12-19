@@ -58,7 +58,7 @@ func TestChatReplaysPlainReasoningAfterToolExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	var assistant corechat.Message
-	if err := assistant.UnmarshalJSON(raw); err != nil {
+	if err := jsonv2.Unmarshal(raw, &assistant); err != nil {
 		t.Fatal(err)
 	}
 	if len(assistant.Parts) != 2 || assistant.Parts[0].Kind != corechat.PartReasoning || assistant.Parts[0].Text != "I need a lookup." || len(assistant.Parts[0].ReasoningState) != 0 {

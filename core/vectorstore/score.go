@@ -2,7 +2,6 @@ package vectorstore
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 
@@ -43,9 +42,9 @@ func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireScore)(s))
 }
 
-func (s *Score) UnmarshalJSON(data []byte) error {
+func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded *wireScore
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode score: %w", ErrInvalidScore, err)
 	}
 	if decoded == nil {

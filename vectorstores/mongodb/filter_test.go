@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -33,6 +34,7 @@ type filterCollection struct {
 	beforeQuery    func()
 	ignoreSelected bool
 	queryBatches   []int
+	reads          int
 	writes         int
 	policy         []any
 }
@@ -42,6 +44,7 @@ func (f *filterCollection) Aggregate(_ context.Context, value any, _ ...options.
 	if len(pipeline) != 0 && pipeline[0][0].Key == "$listSearchIndexes" {
 		return mongo.NewCursorFromDocuments(f.policy, nil, nil)
 	}
+	f.reads++
 	if len(pipeline) > 0 && pipeline[0][0].Key == "$match" {
 		limit := pipeline[1][0].Value.(int64) - 1
 		maxBytes := pipeline[4][0].Value.(bson.M)["within"].(bson.M)["$and"].(bson.A)[1].(bson.M)["$lte"].(bson.A)[1].(int64)
@@ -204,7 +207,9 @@ func nativeIndexPolicy(name, metric string, dimension int) bson.M {
 func nativeRecord(t *testing.T, id, facts string) bson.Raw {
 	t.Helper()
 	var m metadata.Map
-	_ = m.UnmarshalJSON([]byte(facts))
+	if err := jsonv2.Unmarshal([]byte(facts), &m); err != nil {
+		t.Fatal(err)
+	}
 	terms, err := keyword.Project(m)
 	if err != nil {
 		t.Fatal(err)

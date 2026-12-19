@@ -2,7 +2,6 @@ package rerank
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 	"slices"
@@ -35,9 +34,9 @@ func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireScore)(s))
 }
 
-func (s *Score) UnmarshalJSON(data []byte) error {
+func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded *wireScore
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode score: %w", ErrInvalidResponse, err)
 	}
 	if decoded == nil {
@@ -86,12 +85,12 @@ func (r *Result) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResult)(r))
 }
 
-func (r *Result) UnmarshalJSON(data []byte) error {
+func (r *Result) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Index *int   `json:"index"`
 		Score *Score `json:"score"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: decode result: %w", ErrInvalidResponse, err)
 	}
 	if decoded.Index == nil || decoded.Score == nil {
@@ -125,8 +124,8 @@ func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireUsage)(u))
 }
 
-func (u *Usage) UnmarshalJSON(data []byte) error {
-	return tokencount.DecodeInput(data, &u.InputTokens, ErrInvalidResponse)
+func (u *Usage) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return tokencount.DecodeInput(decoder, &u.InputTokens, ErrInvalidResponse)
 }
 
 type ResponseMetadata struct {
@@ -157,8 +156,8 @@ func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
-func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
 		return (*ResponseMetadata)(candidate).validate()
 	})
 }
@@ -236,8 +235,8 @@ func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponse)(r))
 }
 
-func (r *Response) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
 		return (*Response)(candidate).Validate()
 	})
 }

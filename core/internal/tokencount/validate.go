@@ -2,10 +2,12 @@
 package tokencount
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 // Validate checks the counts that were reported. Each protocol decides
@@ -25,11 +27,11 @@ func Validate(input, output *int64) error {
 
 // DecodeInput admits an input-only report atomically. A missing field
 // means no count was reported and cannot stand for an explicit zero.
-func DecodeInput(data []byte, dst *int64, invalid error) error {
+func DecodeInput(decoder *jsontext.Decoder, dst *int64, invalid error) error {
 	var wire struct {
 		Input *int64 `json:"input_tokens"`
 	}
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &wire); err != nil {
 		return fmt.Errorf("%w: decode usage: %w", invalid, err)
 	}
 	if wire.Input == nil {

@@ -162,8 +162,8 @@ func (o *OutputFormat) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireOutputFormat)(o))
 }
 
-func (o *OutputFormat) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireOutputFormat)(o), ErrInvalidOutputFormat, "chat output format", func(value *wireOutputFormat) error {
+func (o *OutputFormat) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireOutputFormat)(o), ErrInvalidOutputFormat, "chat output format", func(value *wireOutputFormat) error {
 		return (*OutputFormat)(value).Validate()
 	})
 }

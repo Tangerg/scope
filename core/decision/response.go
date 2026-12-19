@@ -74,8 +74,8 @@ func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponse)(r))
 }
 
-func (r *Response) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
+func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
 		return (*Response)(candidate).Validate()
 	})
 }
@@ -116,8 +116,8 @@ func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
-func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
+func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
 		return (*ResponseMetadata)(candidate).validate()
 	})
 }
@@ -149,8 +149,8 @@ func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireUsage)(u))
 }
 
-func (u *Usage) UnmarshalJSON(data []byte) error {
-	return wirejson.Decode(data, (*wireUsage)(u), ErrInvalidResponse, "usage", func(candidate *wireUsage) error {
+func (u *Usage) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return wirejson.Admit(decoder, (*wireUsage)(u), ErrInvalidResponse, "usage", func(candidate *wireUsage) error {
 		return Usage(*candidate).validate()
 	})
 }

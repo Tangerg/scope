@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -49,13 +48,13 @@ func (c *Chunk) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireChunk)(c))
 }
 
-func (c *Chunk) UnmarshalJSON(data []byte) error {
+func (c *Chunk) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Parent string `json:"parent,omitempty"`
 		Index  *int   `json:"index"`
 		Total  *int   `json:"total"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: chunk: %w", ErrInvalidDocument, err)
 	}
 	if decoded.Index == nil || decoded.Total == nil {
@@ -94,12 +93,12 @@ func (b *ByteRange) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return wirejson.Encode(encoder, (*wireByteRange)(b))
 }
 
-func (b *ByteRange) UnmarshalJSON(data []byte) error {
+func (b *ByteRange) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Start *int64 `json:"start"`
 		End   *int64 `json:"end"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := wirejson.Decode(decoder, &decoded); err != nil {
 		return fmt.Errorf("%w: byte range: %w", ErrInvalidDocument, err)
 	}
 	if decoded.Start == nil || decoded.End == nil {

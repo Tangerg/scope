@@ -1,7 +1,6 @@
 package speech_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
@@ -125,7 +124,7 @@ func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
 func TestMalformedJSONIsRejectedPerType(t *testing.T) {
 	malformed := []byte(`{`)
 	cases := map[string]struct {
-		target json.Unmarshaler
+		target jsonv2.UnmarshalerFrom
 		want   error
 	}{
 		"options":           {target: new(speech.Options), want: speech.ErrInvalidOptions},
@@ -136,8 +135,8 @@ func TestMalformedJSONIsRejectedPerType(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			if err := testCase.target.UnmarshalJSON(malformed); !errors.Is(err, testCase.want) {
-				t.Fatalf("UnmarshalJSON error = %v, want %v", err, testCase.want)
+			if err := jsonv2.Unmarshal(malformed, testCase.target); !errors.Is(err, testCase.want) {
+				t.Fatalf("unmarshal error = %v, want %v", err, testCase.want)
 			}
 		})
 	}
