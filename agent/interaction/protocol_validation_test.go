@@ -17,18 +17,18 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 	}
 	for _, test := range []struct {
 		name  string
-		call  modelCall
+		call  modelRequest
 		other *toolDispatchRequest
 	}{
-		{"missing sequence", modelCall{Request: request}, nil},
-		{"empty request", modelCall{ModelCallSequence: 1}, nil},
-		{"invalid tool definition", modelCall{ModelCallSequence: 1, Request: request, Tools: []tool.Definition{{}}}, nil},
-		{"duplicate steering identity", modelCall{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{id, id}}, nil},
-		{"missing steering identity", modelCall{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{{}}}, nil},
-		{"second operation", modelCall{ModelCallSequence: 1, Request: request}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
+		{"missing sequence", modelRequest{Request: request}, nil},
+		{"empty request", modelRequest{ModelCallSequence: 1}, nil},
+		{"invalid tool definition", modelRequest{ModelCallSequence: 1, Request: request, Tools: []tool.Definition{{}}}, nil},
+		{"duplicate steering identity", modelRequest{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{id, id}}, nil},
+		{"missing steering identity", modelRequest{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{{}}}, nil},
+		{"second operation", modelRequest{ModelCallSequence: 1, Request: request}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for _, envelope := range []effectEnvelope{{ModelCall: &test.call, ToolCall: test.other}, {Preparation: &test.call, ToolCall: test.other}} {
+			for _, envelope := range []effectEnvelope{{ModelCall: &modelCall{modelRequest: test.call}, ToolCall: test.other}, {Preparation: &test.call, ToolCall: test.other}} {
 				if _, err := envelope.effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 					t.Fatalf("invalid dispatch command accepted: %v", err)
 				}
@@ -75,7 +75,7 @@ func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
 
 func TestPreparedContextRejectsUnusableMessages(t *testing.T) {
 	for _, replacement := range [][]chat.Message{{}, {{}}} {
-		err := (preparedContext{Messages: replacement}).validate()
+		err := (PreparedContext{Messages: replacement}).validate()
 		if !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid replacement accepted: %+v, %v", replacement, err)
 		}

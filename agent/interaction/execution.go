@@ -83,7 +83,7 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if e.state.ModelCallCount == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	call, err := e.nextModelCall(e.state.WorkingContext, appliedSteerSignalIDs)
+	call, err := e.nextModelRequest(e.state.WorkingContext, appliedSteerSignalIDs)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -92,29 +92,29 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
-		prepared, err := call.withMessages(e.definition, cloneMessages(messages))
+		prepared, err := call.apply(e.definition, PreparedContext{Messages: cloneMessages(messages)})
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
-		call = &prepared
+		call = prepared.modelRequest
 	}
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
 		return e.emitPreparation(turn, consumedMessages, call)
 	}
-	return e.emitModelCall(turn, consumedMessages, call)
+	return e.emitModelCall(turn, consumedMessages, &modelCall{modelRequest: call})
 }
 
-// nextModelCall describes the next model request. Effects encode it before the
+// nextModelRequest describes the next model request. Effects encode it before the
 // state changes again, so it borrows values.
-func (e *execution) nextModelCall(input Input, appliedSteerSignalIDs []run.SignalID) (*modelCall, error) {
-	tools, err := e.definition.modelDefinitions(input.Messages)
+func (e *execution) nextModelRequest(input Input, appliedSteerSignalIDs []run.SignalID) (modelRequest, error) {
+	visible, err := e.definition.tools.visibleTools(input.Messages)
 	if err != nil {
-		return nil, err
+		return modelRequest{}, err
 	}
-	return &modelCall{
+	return modelRequest{
 		ModelCallSequence:     e.state.ModelCallCount + 1,
 		Request:               input,
-		Tools:                 tools,
+		Tools:                 e.definition.modelDefinitions(visible),
 		Discovery:             e.definition.tools.discovery,
 		AppliedSteerSignalIDs: appliedSteerSignalIDs,
 	}, nil
@@ -133,13 +133,13 @@ func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call *
 
 // emitPreparation asks the ContextPreparer to prepare the next model call's
 // context before that call is counted.
-func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call *modelCall) (run.Transition, error) {
-	effect, err := effectEnvelope{Preparation: call}.effect(unrepeatable)
+func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call modelRequest) (run.Transition, error) {
+	effect, err := effectEnvelope{Preparation: &call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.PendingEffect = awaited.From(turn)
-	e.state.Preparation = &contextPreparation{Applied: slices.Clone(call.AppliedSteerSignalIDs)}
+	e.state.Preparation = &contextPreparation{Applied: call.AppliedSteerSignalIDs}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -166,12 +166,11 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	prepared := arrival.result.Prepared
 	input := e.state.WorkingContext
 	input.Messages = prepared.Messages
-	call, err := e.nextModelCall(input, applied)
+	call, err := e.nextModelRequest(input, applied)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	call.Sent, call.Annotation = prepared.Request, prepared.Annotation
-	return e.emitModelCall(turn, arrival.consumed, call)
+	return e.emitModelCall(turn, arrival.consumed, &modelCall{modelRequest: call, Sent: prepared.Request, Annotation: prepared.Annotation})
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.

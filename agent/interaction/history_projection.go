@@ -366,7 +366,7 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	}
 	switch op {
 	case operationPrepare:
-		_, err = dispatch.intent.Preparation.prepared(h.definition, *envelope.Prepared)
+		_, err = envelope.Prepared.admit(h.definition, dispatch.intent.Preparation)
 		return err
 	case operationModelCall:
 		response := envelope.ModelResult.Response

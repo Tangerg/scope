@@ -188,12 +188,8 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 
 // Portable discovery publishes admitted names in deterministic order. Native
 // discovery carries the directory on the request.
-func (d *definition) modelDefinitions(messages []chat.Message) ([]tool.Definition, error) {
+func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Definition {
 	tools := d.tools
-	advertisedToolNames, err := tools.visibleTools(messages)
-	if err != nil {
-		return nil, err
-	}
 	definitions := tools.initialDefinitions()
 	for _, delegate := range d.delegates {
 		definitions = append(definitions, delegate.definition)
@@ -203,7 +199,7 @@ func (d *definition) modelDefinitions(messages []chat.Message) ([]tool.Definitio
 			definitions = append(definitions, tools.entries[name].modelDefinition())
 		}
 	}
-	return definitions, nil
+	return definitions
 }
 
 func (d *definition) settleModelResponse(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
@@ -257,7 +253,7 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 	}
 	switch {
 	case result.Prepared != nil:
-		_, err := intent.Preparation.prepared(d, *result.Prepared)
+		_, err := result.Prepared.admit(d, intent.Preparation)
 		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
 		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
@@ -269,16 +265,12 @@ func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlemen
 // settlePreparedContext admits a preparation as the model call it bound, with
 // its tool offering derived from the retained history. The settlement is
 // encoded before return, so it borrows the prepared values.
-func (d *definition) settlePreparedContext(preparation *modelCall, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
-	wire, err := prepared.wire(d, preparation)
+func (d *definition) settlePreparedContext(preparation *modelRequest, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
+	outcome, err := resultEnvelope{Prepared: &prepared, Receipts: receipts}.settlement()
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if _, err = preparation.prepared(d, wire); err != nil {
-		return run.Settlement{}, err
-	}
-	outcome, err := resultEnvelope{Prepared: &wire, Receipts: receipts}.settlement()
-	if err != nil {
+	if _, err := prepared.admit(d, preparation); err != nil {
 		return run.Settlement{}, err
 	}
 	if err := d.validateSettlementSize(operationPrepare, outcome); err != nil {

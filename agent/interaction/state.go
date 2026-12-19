@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
@@ -176,7 +175,7 @@ func (e *executionState) applyPendingSteer() []run.SignalID {
 		return nil
 	}
 	e.appendToContext(e.PendingSteer.Messages...)
-	appliedSignalIDs := slices.Clone(e.PendingSteer.SignalIDs)
+	appliedSignalIDs := e.PendingSteer.SignalIDs
 	e.PendingSteer = nil
 	return appliedSignalIDs
 }

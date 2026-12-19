@@ -23,7 +23,8 @@ func (s summarizer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(_ uint64, request *chat.Request) bool { return len(request.Messages) > limit }
 }
 
-func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
+func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := invocation.Request()
 	response, err := s.model.Call(ctx, &chat.Request{Messages: request.Messages})
 	if err != nil {
 		return interaction.PreparedContext{}, err

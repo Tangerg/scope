@@ -280,8 +280,8 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 		ContextPolicy: func(request *chat.Request) ([]chat.Message, error) {
 			return request.Messages[:1], nil
 		},
-		ContextPreparer: contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
-			return nil, errors.New("lost preparation")
+		ContextPreparer: contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+			return PreparedContext{}, errors.New("lost preparation")
 		}),
 		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			calls.Add(1)
@@ -300,16 +300,23 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 		request = proc.PendingEffects[0].Request
 		return true
 	})
-	forged := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: original.Messages}}).settlement())
+	forged := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: original.Messages}}).settlement())
 	before := mustValue(runtime.History(t.Context(), handle.ID()))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("reintroduced pruned exchange: %v", err)
+	}
+	sent := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: original.Messages[:1], Request: &original}}).settlement())
+	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), sent); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("sent request reintroduced pruned exchange: %v", err)
 	}
 	after := mustValue(runtime.History(t.Context(), handle.ID()))
 	if len(before.Entries) != len(after.Entries) || calls.Load() != 0 {
 		t.Fatal("rejected resolution advanced history or called the model")
 	}
 	projection := mustValue(NewHistoryProjection(program))
+	if _, err := projection.SettledResults(historyWithOutcome(t, after, request.ID(), sent)); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("history admitted pruned exchange in sent request: %v", err)
+	}
 	archived := historyWithOutcome(t, after, request.ID(), forged)
 	if _, err := projection.SettledResults(archived); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("history admitted removed exchange: %v", err)

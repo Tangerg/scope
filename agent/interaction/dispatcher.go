@@ -89,18 +89,18 @@ func (d *dispatcher) Dispatch(
 // dispatchModel sends the request decodeEffect already validated.
 func (d *dispatcher) dispatchModel(ctx context.Context, call *modelCall, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
-	response, err := d.callModelResponse(ctx, call.sentRequest(), emit)
+	response, err := d.callModelResponse(ctx, call.request(), emit)
 	return d.definition.settleModelResponse(response, err, usage.receipts())
 }
 
-func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, call *modelCall) (run.Settlement, error) {
+func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, call *modelRequest) (run.Settlement, error) {
 	if d.contextPreparer == nil {
 		return failedSettlement(ErrInvalidConfig)
 	}
 	ctx, usage := recordAuxiliary(ctx)
-	invocation := ContextInvocation{Effect: req, Sequence: call.ModelCallSequence, preparation: call, definition: d.definition}
+	invocation := ContextInvocation{Effect: req, preparation: call, definition: d.definition}
 	ctx = context.WithValue(ctx, invocationKey{}, invocation)
-	prepared, err := d.contextPreparer.PrepareContext(ctx, invocation, call.request())
+	prepared, err := d.contextPreparer.PrepareContext(ctx, invocation)
 	receipts := usage.receipts()
 	if err != nil {
 		if _, definite := errors.AsType[*ContextFailure](err); definite {

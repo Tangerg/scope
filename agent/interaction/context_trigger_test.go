@@ -14,16 +14,11 @@ import (
 
 // triggeredPreparer prepares only the model calls its trigger selects.
 type triggeredPreparer struct {
+	contextPreparerFunc
 	trigger func() func(uint64, *chat.Request) bool
-	prepare contextPreparerFunc
 }
 
 func (t triggeredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool { return t.trigger() }
-
-func (t triggeredPreparer) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
-	messages, err := t.prepare(ctx, invocation, request)
-	return PreparedContext{Messages: messages}, err
-}
 
 // echoRoundModel calls the echo Tool once and then answers.
 func echoRoundModel() chat.Model {
@@ -61,9 +56,10 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 				return sequence == 2
 			}
 		},
-		prepare: func(_ context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error) {
-			prepared = append(prepared, invocation.Sequence)
-			return request.Messages, nil
+		contextPreparerFunc: func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+			request := invocation.Request()
+			prepared = append(prepared, invocation.Sequence())
+			return PreparedContext{Messages: request.Messages}, nil
 		},
 	}
 	store := run.NewMemoryStore()
@@ -95,7 +91,7 @@ func TestCompileRejectsAnInvalidPreparationTrigger(t *testing.T) {
 		"panicking read": func() func(uint64, *chat.Request) bool { panic("trigger unavailable") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			preparer := triggeredPreparer{trigger: trigger, prepare: unusedPreparer}
+			preparer := triggeredPreparer{trigger: trigger, contextPreparerFunc: unusedPreparer}
 			_, err := Compile(runtime.Compiler(), Config{Name: "test.trigger", Description: "Reject an unusable trigger.", Revision: "trigger", Model: model, ContextPreparer: preparer})
 			if !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("Compile admitted %s: %v", name, err)

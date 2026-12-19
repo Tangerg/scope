@@ -40,7 +40,8 @@ func (duplicateToolOutputReducer) PreparationTrigger() func(uint64, *chat.Reques
 	return everyModelCall
 }
 
-func (r duplicateToolOutputReducer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
+func (r duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := invocation.Request()
 	messages, err := r.reduce(ctx, request)
 	return interaction.PreparedContext{Messages: messages}, err
 }

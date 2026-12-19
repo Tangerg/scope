@@ -19,16 +19,16 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 	call := chat.ToolCall{ID: "call", Name: "ask", Arguments: `{}`}
 	for _, effect := range []effectEnvelope{
 		{
-			ModelCall: &modelCall{
+			ModelCall: &modelCall{modelRequest: modelRequest{
 				ModelCallSequence: 1,
 				Request: Input{Messages: []chat.Message{
 					chat.NewUserMessage(chat.NewTextPart("hello")),
 				}},
-				AppliedSteerSignalIDs: []run.SignalID{signalID},
+				AppliedSteerSignalIDs: []run.SignalID{signalID}},
 			},
 		},
 		{
-			Preparation: &modelCall{
+			Preparation: &modelRequest{
 				ModelCallSequence: 2,
 				Request: Input{Messages: []chat.Message{
 					chat.NewUserMessage(chat.NewTextPart("prepare")),
@@ -89,7 +89,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 	request := fuzzToolInputRequest(f)
 	for _, result := range []resultEnvelope{
 		{ModelResult: &modelCallResult{Response: response}},
-		{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("summary"))}}},
+		{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("summary"))}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: toolResult.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"ask"}}}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultFailed, Output: failed.Output}}},
 		{ToolResult: &toolDispatchResult{InputRequest: &request}},

@@ -19,7 +19,8 @@ func (meteredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (meteredPreparer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
+func (meteredPreparer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := invocation.Request()
 	entry := metering.Receipt{ID: "summary-fixture", Source: metering.Summary, Tokens: &chat.Usage{InputTokens: 14, OutputTokens: 3}}
 	for range 2 {
 		if err := metering.Record(ctx, entry); err != nil {

@@ -88,7 +88,7 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 
 func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 7}}
-	call := &modelCall{ModelCallSequence: 1, Request: testInput()}
+	call := &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}
 	effect := mustValue((effectEnvelope{ModelCall: call}).effect(unrepeatable))
 	for _, scenario := range []struct {
 		name      string

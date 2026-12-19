@@ -16,7 +16,7 @@ import (
 )
 
 func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
-	model := effectEnvelope{ModelCall: &modelCall{ModelCallSequence: 41, Request: testInput(), Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}
+	model := effectEnvelope{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 41, Request: testInput(), Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}}
 	modelEffect := mustValue(model.effect(unrepeatable))
 	request, recognized, err := ModelCallFromEffect(modelEffect)
 	if err != nil || !recognized || request.Sequence != 41 || len(request.Request.Tools) != 1 || request.Request.Tools[0].Name != "echo" {
@@ -48,7 +48,7 @@ func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 		}
 	}
 	child := mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("child"))))
-	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: model.ModelCall})), unrepeatable))
+	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &model.ModelCall.modelRequest})), unrepeatable))
 	for _, effect := range []run.Effect{{}, mustValue(run.NewChildCancelEffect(child, "finished")), preparation} {
 		if value, found, decodeErr := ModelCallFromEffect(effect); decodeErr != nil || found || value.Request != nil || value.Sequence != 0 {
 			t.Fatal("kernel effect acquired model semantics", decodeErr)

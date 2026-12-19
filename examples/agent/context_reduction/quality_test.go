@@ -198,8 +198,9 @@ type corruptingReducer struct{}
 
 func (corruptingReducer) PreparationTrigger() func(uint64, *chat.Request) bool { return everyModelCall }
 
-func (corruptingReducer) PrepareContext(_ context.Context, _ interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
-	messages := request.Clone().Messages
+func (corruptingReducer) PrepareContext(_ context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := invocation.Request()
+	messages := request.Messages
 	for _, message := range messages {
 		for _, part := range message.Parts {
 			if part.Kind == chat.PartToolResult {

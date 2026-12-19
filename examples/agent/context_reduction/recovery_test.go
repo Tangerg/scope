@@ -69,16 +69,19 @@ type contextProbe struct {
 
 func (*contextProbe) PreparationTrigger() func(uint64, *chat.Request) bool { return everyModelCall }
 
-func (c *contextProbe) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation, request *chat.Request) (interaction.PreparedContext, error) {
-	prepared, err := (duplicateToolOutputReducer{}).PrepareContext(ctx, invocation, request)
+func (c *contextProbe) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := invocation.Request()
+	prepared, err := (duplicateToolOutputReducer{}).PrepareContext(ctx, invocation)
 	if err != nil {
 		return interaction.PreparedContext{}, err
 	}
-	effective := request.Clone()
-	effective.Messages = prepared.Messages
+	effective, err := invocation.RequestFor(prepared)
+	if err != nil {
+		return interaction.PreparedContext{}, err
+	}
 	c.mu.Lock()
-	c.requests = append(c.requests, request.Clone())
-	c.last = effective.Clone()
+	c.requests = append(c.requests, request)
+	c.last = effective
 	c.mu.Unlock()
 	return prepared, nil
 }

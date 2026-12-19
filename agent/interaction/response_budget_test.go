@@ -26,7 +26,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 			settle := func(limit int) (run.Settlement, error) {
 				definition := mustValue(newDefinition(Config{Name: "test.failure.boundary", Description: "Bound canonical evidence bytes.", MaxResponseBytes: limit}))
 				dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response.Clone(), cause }))}))
-				return dispatcher.dispatchModel(t.Context(), &modelCall{ModelCallSequence: 1, Request: testInput()}, nil)
+				return dispatcher.dispatchModel(t.Context(), &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}, nil)
 			}
 			encoded := mustValue(settle(0))
 			for _, offset := range []int{-1, 0, 1} {
@@ -173,10 +173,10 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			outcome := mustValue((modelCallResult{Response: finalResponse(large)}).settlement())
 			if op == operationPrepare {
 				config.Revision = "lost-preparation"
-				config.ContextPreparer = contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
-					return nil, errors.New("preparation receipt lost")
+				config.ContextPreparer = contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+					return PreparedContext{}, errors.New("preparation receipt lost")
 				})
-				outcome = mustValue((resultEnvelope{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}).settlement())
+				outcome = mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}).settlement())
 			}
 			program := compileTest(t, runtime, config)
 			handle := startInteraction(t, runtime, program)
@@ -200,7 +200,7 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			}
 			correct := mustValue((modelCallResult{Response: finalResponse("finished")}).settlement())
 			if op == operationPrepare {
-				correct = mustValue((resultEnvelope{Prepared: &preparedContext{Messages: testInput().Messages}}).settlement())
+				correct = mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: testInput().Messages}}).settlement())
 			}
 			if err := handle.ResolveUnknownEffect(t.Context(), id, correct); err != nil {
 				t.Fatal(err)

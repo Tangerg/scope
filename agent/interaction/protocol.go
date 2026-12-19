@@ -23,7 +23,7 @@ const (
 // effectEnvelope carries exactly one request; the member present names its
 // operation.
 type effectEnvelope struct {
-	Preparation *modelCall           `json:"prepare_context,omitzero"`
+	Preparation *modelRequest        `json:"prepare_context,omitzero"`
 	ModelCall   *modelCall           `json:"model_call,omitzero"`
 	ToolCall    *toolDispatchRequest `json:"tool_call,omitzero"`
 }
@@ -41,68 +41,35 @@ func (e effectEnvelope) operation() operation {
 	}
 }
 
-// modelCall keeps the retained context in Request, which later calls extend,
-// and sends Sent instead when a preparation supplied this call's own request.
-type modelCall struct {
+type modelRequest struct {
 	ModelCallSequence     uint64              `json:"model_call_sequence"`
 	Request               Input               `json:"request"`
-	Sent                  *Input              `json:"sent_request,omitzero"`
 	Tools                 []tool.Definition   `json:"tools,omitempty"`
 	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
 	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
-	Annotation            run.Payload         `json:"annotation,omitzero"`
 }
 
-func (m modelCall) request() *chat.Request {
+func (m modelRequest) request() *chat.Request {
 	request := m.Request.request()
 	request.Tools = slices.Clone(m.Tools)
 	request.Discovery = m.Discovery.Clone()
 	return request
 }
 
-func (m modelCall) intent() ModelCallIntent {
-	return ModelCallIntent{
-		Sequence: m.ModelCallSequence, Request: m.sentRequest(),
-		AppliedSteerSignalIDs: slices.Clone(m.AppliedSteerSignalIDs), Annotation: m.Annotation,
+func (m modelRequest) apply(d *definition, p PreparedContext) (modelCall, error) {
+	if err := p.validate(); err != nil {
+		return modelCall{}, err
 	}
-}
-
-func (m modelCall) sentRequest() *chat.Request {
-	if m.Sent == nil {
-		return m.request()
-	}
-	request := m.Sent.request()
-	request.Tools = slices.Clone(m.Tools)
-	request.Discovery = m.Discovery.Clone()
-	return request
-}
-
-// prepared binds the outcome of a preparation to the call it prepared.
-func (m modelCall) prepared(definition *definition, prepared preparedContext) (modelCall, error) {
-	call, err := m.withMessages(definition, prepared.Messages)
+	visible, err := p.admit(d, &m)
 	if err != nil {
 		return modelCall{}, err
 	}
-	call.Sent, call.Annotation = prepared.Request, prepared.Annotation
-	return call, call.validate()
+	m.Request.Messages = p.Messages
+	m.Tools = d.modelDefinitions(visible)
+	return modelCall{modelRequest: m, Sent: p.Request, Annotation: p.Annotation}, nil
 }
 
-func (m modelCall) withMessages(definition *definition, messages []chat.Message) (modelCall, error) {
-	if err := chat.ValidateContextReplacement(m.Request.Messages, messages, m.Discovery != nil); err != nil {
-		return modelCall{}, err
-	}
-	tools, err := definition.modelDefinitions(messages)
-	if err != nil {
-		return modelCall{}, err
-	}
-	m.Tools = tools
-	m.Request.Messages = messages
-	return m, m.validate()
-}
-
-// validate checks the request the model will receive: Input alone cannot see
-// how its options bind to the advertised Tools.
-func (m modelCall) validate() error {
+func (m modelRequest) validate() error {
 	if m.ModelCallSequence == 0 {
 		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
@@ -110,16 +77,48 @@ func (m modelCall) validate() error {
 	if err := request.Validate(); err != nil {
 		return fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
 	}
-	if m.Sent != nil {
-		sent := chat.Request{Messages: m.Sent.Messages, Options: m.Sent.Options, Tools: m.Tools, Discovery: m.Discovery}
-		if err := sent.Validate(); err != nil {
-			return fmt.Errorf("%w: model call sent request: %w", ErrInvalidProtocol, err)
-		}
-	}
 	if len(m.AppliedSteerSignalIDs) > 0 {
 		if err := validateSteerSignalIDs(m.AppliedSteerSignalIDs); err != nil {
 			return fmt.Errorf("%w: model call applied steer SignalIDs: %w", ErrInvalidProtocol, err)
 		}
+	}
+	return nil
+}
+
+// Only a model dispatch can carry the outcome of a preparation. The
+// retained request drives subsequent turns, even when Sent is present.
+type modelCall struct {
+	modelRequest
+	Sent       *Input      `json:"sent_request,omitzero"`
+	Annotation run.Payload `json:"annotation,omitzero"`
+}
+
+func (m modelCall) intent() ModelCallIntent {
+	return ModelCallIntent{
+		Sequence: m.ModelCallSequence, Request: m.request(),
+		AppliedSteerSignalIDs: slices.Clone(m.AppliedSteerSignalIDs), Annotation: m.Annotation,
+	}
+}
+
+func (m modelCall) request() *chat.Request {
+	if m.Sent != nil {
+		m.Request = *m.Sent
+	}
+	return m.modelRequest.request()
+}
+
+func (m modelCall) validate() error {
+	if err := m.modelRequest.validate(); err != nil {
+		return err
+	}
+	if m.Sent == nil {
+		return nil
+	}
+	if err := m.Sent.Validate(); err != nil {
+		return fmt.Errorf("%w: model call sent request: %w", ErrInvalidProtocol, err)
+	}
+	if err := chat.ValidateContextReplacement(m.Request.Messages, m.Sent.Messages, m.Discovery != nil); err != nil {
+		return fmt.Errorf("%w: model call sent request: %w", ErrInvalidProtocol, err)
 	}
 	return nil
 }
@@ -168,34 +167,10 @@ func (t toolResume) precedes(effect run.EffectID) bool {
 // Dispatcher results exclude external guidance: only a settled Effect may
 // advance the operation that emitted it.
 type resultEnvelope struct {
-	Prepared    *preparedContext    `json:"prepared_context,omitzero"`
+	Prepared    *PreparedContext    `json:"prepared_context,omitzero"`
 	ModelResult *modelCallResult    `json:"model_result,omitzero"`
 	ToolResult  *toolDispatchResult `json:"tool_result,omitzero"`
 	Receipts    []metering.Receipt  `json:"usage_receipts,omitzero"`
-}
-
-// preparedContext can replace messages without changing the already bound
-// tools or request options. Request carries only the messages and options of
-// the call's own request; the bound Tools complete it.
-type preparedContext struct {
-	Messages   []chat.Message `json:"messages"`
-	Request    *Input         `json:"request,omitzero"`
-	Annotation run.Payload    `json:"annotation,omitzero"`
-}
-
-func (p preparedContext) validate() error {
-	if len(p.Messages) == 0 {
-		return fmt.Errorf("%w: prepared messages are empty", ErrInvalidProtocol)
-	}
-	if err := (Input{Messages: p.Messages}).Validate(); err != nil {
-		return fmt.Errorf("%w: prepared context: %w", ErrInvalidProtocol, err)
-	}
-	if p.Request != nil {
-		if err := p.Request.Validate(); err != nil {
-			return fmt.Errorf("%w: prepared request: %w", ErrInvalidProtocol, err)
-		}
-	}
-	return nil
 }
 
 // The outer Settlement owns success or failure; this payload owns only the

@@ -14,21 +14,19 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// contextPreparerFunc prepares the context before every model call.
-type contextPreparerFunc func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error)
+type contextPreparerFunc func(context.Context, ContextInvocation) (PreparedContext, error)
 
 func (contextPreparerFunc) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (c contextPreparerFunc) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
-	messages, err := c(ctx, invocation, request)
-	return PreparedContext{Messages: messages}, err
+func (c contextPreparerFunc) PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	return c(ctx, invocation)
 }
 
 // unusedPreparer configures a definition whose preparation never runs.
-var unusedPreparer = contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
-	return nil, errors.New("must not prepare")
+var unusedPreparer = contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+	return PreparedContext{}, errors.New("must not prepare")
 })
 
 func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
@@ -52,13 +50,14 @@ func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	var prepared []ContextInvocation
-	preparer := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation, request *chat.Request) ([]chat.Message, error) {
-		if request.Messages[len(request.Messages)-1].Text() != "local policy" || invocation.Sequence != uint64(len(prepared)+1) {
-			return nil, errors.New("preparation was not bound to the next model call")
+	preparer := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		request := invocation.Request()
+		if request.Messages[len(request.Messages)-1].Text() != "local policy" || invocation.Sequence() != uint64(len(prepared)+1) {
+			return PreparedContext{}, errors.New("preparation was not bound to the next model call")
 		}
 		prepared = append(prepared, invocation)
 		request.Tools[0].Name = "changed only in preparer copy"
-		return append(request.Messages, chat.NewUserMessage(chat.NewTextPart("retrieved evidence"))), nil
+		return PreparedContext{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart("retrieved evidence")))}, nil
 	})
 	models := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
@@ -103,9 +102,9 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
 	preparations, models := 0, 0
-	preparer := contextPreparerFunc(func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
+	preparer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 		preparations++
-		return nil, errors.New("retrieval acknowledgement lost")
+		return PreparedContext{}, errors.New("retrieval acknowledgement lost")
 	})
 	program := compileTest(t, runtime, Config{Revision: "preparer", ContextPreparer: preparer, Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		models++
@@ -153,16 +152,16 @@ func TestInvalidContextFailsBeforeModelDispatch(t *testing.T) {
 		limit    int
 		want     run.FailureClassification
 	}{
-		{"definite refusal", func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
+		{"definite refusal", func(context.Context, ContextInvocation) (PreparedContext, error) {
 			failure := &ContextFailure{Cause: cause}
 			if !errors.Is(failure, cause) || !strings.Contains(failure.Error(), cause.Error()) {
 				t.Fatal("context failure lost cause")
 			}
-			return nil, failure
+			return PreparedContext{}, failure
 		}, 0, FailureContextRejected},
-		{"invalid messages", func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) { return nil, nil }, 0, FailureDispatchRejected},
-		{"oversized messages", func(context.Context, ContextInvocation, *chat.Request) ([]chat.Message, error) {
-			return []chat.Message{chat.NewUserMessage(chat.NewTextPart(strings.Repeat("evidence", 100)))}, nil
+		{"invalid messages", func(context.Context, ContextInvocation) (PreparedContext, error) { return PreparedContext{}, nil }, 0, FailureDispatchRejected},
+		{"oversized messages", func(context.Context, ContextInvocation) (PreparedContext, error) {
+			return PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(strings.Repeat("evidence", 100)))}}, nil
 		}, 128, FailureDispatchRejected},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -287,25 +286,15 @@ func TestCompletionDecisionRejectsAmbiguousOrUnboundedFeedback(t *testing.T) {
 	}
 }
 
-type preparedContextFunc func(context.Context, ContextInvocation, *chat.Request) (PreparedContext, error)
-
-func (preparedContextFunc) PreparationTrigger() func(uint64, *chat.Request) bool {
-	return func(uint64, *chat.Request) bool { return true }
-}
-
-func (p preparedContextFunc) PrepareContext(ctx context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
-	return p(ctx, invocation, request)
-}
-
 func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	const callOnly = "call-only context"
 	echo := scriptTool{name: "echo", invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput("echoed")}, nil
 	}}
-	preparer := preparedContextFunc(func(_ context.Context, invocation ContextInvocation, request *chat.Request) (PreparedContext, error) {
-		sent := request.Clone()
-		sent.Messages = append(sent.Messages, chat.NewUserMessage(chat.NewTextPart(callOnly)))
-		return PreparedContext{Messages: request.Messages, Request: sent, Annotation: mustValue(run.EncodePayload(invocation.Sequence))}, nil
+	preparer := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		request := invocation.Request()
+		sent := &Input{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart(callOnly))), Options: request.Options}
+		return PreparedContext{Messages: request.Messages, Request: sent, Annotation: mustValue(run.EncodePayload(invocation.Sequence()))}, nil
 	})
 	models := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
@@ -315,6 +304,9 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 			if message.Text() == callOnly {
 				carried++
 			}
+		}
+		if len(request.Tools) != 1 || request.Tools[0].Name != "echo" {
+			return nil, fmt.Errorf("prepared request lost the retained tool offering: %v", request.Tools)
 		}
 		if carried != 1 || request.Messages[len(request.Messages)-1].Text() != callOnly {
 			return nil, fmt.Errorf("model call %d carried the call-only context %d times", models, carried)
@@ -349,20 +341,17 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		t.Fatalf("model call intents = %v", sequences)
 	}
 
-	t.Run("changed tools", func(t *testing.T) {
-		other := preparedContextFunc(func(_ context.Context, _ ContextInvocation, request *chat.Request) (PreparedContext, error) {
-			sent := request.Clone()
-			sent.Tools = nil
-			return PreparedContext{Messages: request.Messages, Request: sent}, nil
+	t.Run("invented tool result", func(t *testing.T) {
+		other := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+			request := invocation.Request()
+			sent := Input{Messages: append(request.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(requested("echo", "invented"))), chat.NewToolMessage(chat.ToolResult{ID: "invented", Name: "echo", Output: tool.NewTextOutput("not executed")}))}
+			return PreparedContext{Messages: request.Messages, Request: &sent}, nil
 		})
-		rejected := compileTest(t, runtime, Config{Revision: "changed-tools", Tools: toolSetTest(t, echo), ContextPreparer: other, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-			t.Error("a request that changed its Tools reached the model")
+		rejected := compileTest(t, runtime, Config{Revision: "invented-result", Tools: toolSetTest(t, echo), ContextPreparer: other, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			t.Error("an invented result reached the model")
 			return finalResponse("unexpected"), nil
 		}))})
-		result, err := startInteraction(t, runtime, rejected).Await(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		result := mustValue(startInteraction(t, runtime, rejected).Await(t.Context()))
 		if failure, failed := result.Termination().Failure(); !failed || failure.Classification() != FailureDispatchRejected {
 			t.Fatalf("termination = %+v, want a rejected preparation", result.Termination())
 		}

@@ -81,7 +81,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	correction := steer(t, "correction")
 	advance(t, execution, 3, correction)
 	execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
-	stale := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}).settlement())
+	stale := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}).settlement())
 	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
 	prepare := mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation
 	if prepare == nil {
@@ -96,7 +96,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	}
 	execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
 	messages := append(prepare.Request.Messages, chat.NewUserMessage(chat.NewTextPart("current retrieval")))
-	prepared := mustValue((resultEnvelope{Prepared: &preparedContext{Messages: messages}}).settlement())
+	prepared := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: messages}}).settlement())
 	transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 	model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
 	if model == nil || !reflect.DeepEqual(model.Request.Messages, messages) || model.ModelCallSequence != 1 ||
@@ -114,7 +114,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 		{run.Completion{Effect: testTurn(9).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}},
-		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &preparedContext{Messages: testInput().Messages}}))))}},
+		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &PreparedContext{Messages: testInput().Messages}}))))}},
 		{run.Signal{ID: mustValue(run.ParseSignalID("wrong")), Payload: mustValue(run.EncodePayload("not steering"))}},
 	} {
 		execution := mustValue(definition.Start(input))
