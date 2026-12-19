@@ -579,9 +579,9 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 // A zero through reads to the store snapshot's head.
 func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, through LSN) ([]Entry, error) {
 	var entries []Entry
-	err := r.scan(ctx, root, after, func(entry Entry) bool {
+	err := r.scan(ctx, root, after, func(entry Entry) (bool, error) {
 		entries = append(entries, entry)
-		return through == 0 || entry.LSN < through
+		return through == 0 || entry.LSN < through, nil
 	})
 	if err != nil {
 		return nil, err
@@ -594,7 +594,7 @@ func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, throug
 
 // scan visits root's history after an LSN until visit returns false, so a
 // reader that knows where its facts end stops there instead of at the head.
-func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) bool) error {
+func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, r.storeTimeout)
 	defer cancel()
 	return invokeCallbackErr("Store.Read", func() error {
@@ -607,8 +607,8 @@ func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit fun
 				return err
 			}
 			next++
-			if !visit(entry) {
-				break
+			if more, err := visit(entry); err != nil || !more {
+				return err
 			}
 		}
 		return nil
@@ -642,10 +642,8 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 	if !answered {
 		return false, nil
 	}
-	if (Signal{ID: id, Wait: wait, Payload: answer}).receipt() != receipts.byID[id] {
-		return false, ErrSignalConflict
-	}
-	return true, nil
+	err = receipts.byID[id].confirm(Signal{ID: id, Wait: wait, Payload: answer})
+	return err == nil, err
 }
 
 // receipts reads a process's admitted Signals from the recovery cut, or from
@@ -671,18 +669,22 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceip
 func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, bool, error) {
 	var receipts signalReceipts
 	found := false
-	err := r.scan(ctx, process.Root(), started-1, func(entry Entry) bool {
+	err := r.scan(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
 		switch record := entry.Record.(type) {
 		case Started:
 			found = found || record.Process == process
 		case SignalAdmitted:
 			if record.Process == process {
-				receipts.add(record.Signal.receipt())
+				receipt, err := record.Signal.receipt()
+				if err != nil {
+					return false, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+				}
+				receipts.add(receipt)
 			}
 		case Reaped:
-			return record.Process != process && record.Process != subtree
+			return record.Process != process && record.Process != subtree, nil
 		}
-		return true
+		return true, nil
 	})
 	if err != nil {
 		return signalReceipts{}, false, err

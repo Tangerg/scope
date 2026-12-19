@@ -122,10 +122,10 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 	if err := p.admitMessages(limits, 0, nil, 1); err != nil {
 		return err
 	}
-	if !signal.Valid() {
-		return ErrSignalRejected
+	receipt, err := signal.receipt()
+	if err != nil {
+		return err
 	}
-	receipt := signal.receipt()
 	if existing, ok := p.receipts.byID[signal.ID]; ok {
 		if existing == receipt {
 			return ErrInvalidLog

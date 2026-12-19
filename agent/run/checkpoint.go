@@ -248,7 +248,7 @@ func claim[K comparable](seen map[K]struct{}, key K) bool {
 // when it answers a wait, the wait's admission rule.
 func (p ProcessCheckpoint) signalAdmitted(signal Signal) bool {
 	index, found := slices.BinarySearchFunc(p.Receipts, signal.ID, func(receipt SignalReceipt, id SignalID) int { return strings.Compare(receipt.ID.String(), id.String()) })
-	if !signal.Valid() || !found || p.Receipts[index] != signal.receipt() {
+	if !found || p.Receipts[index].confirm(signal) != nil {
 		return false
 	}
 	if !signal.Wait.Valid() {

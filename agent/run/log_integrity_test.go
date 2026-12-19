@@ -6,9 +6,45 @@ import (
 	"errors"
 	"iter"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
+	// The payload fits JSON's nesting limit in isolation, but not inside a Signal.
+	const depth = 10_000
+	payload := controlValue(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
+	signal := Signal{ID: controlValue(ParseSignalID("deep")), Payload: payload}
+	if _, err := jsonv2.Marshal(signal); err == nil {
+		t.Fatal("test requires an unencodable envelope")
+	}
+	log := integrityInitialLog(t)
+	log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: log.Entries[0].Record.(Started).At})
+	if err := log.Validate(); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
+		t.Errorf("admission of incomplete signal: %v", err)
+	}
+	runtime, _ := integrityRuntime(t, &integrityStore{log: log})
+	if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrInvalidLog) || len(history.Entries) != 0 {
+		t.Errorf("history returned %d entries, error %v", len(history.Entries), err)
+	}
+	if _, _, err := runtime.reapedReceipts(t.Context(), log.Root, log.Root, 1); !errors.Is(err, ErrInvalidLog) {
+		t.Errorf("receipt reconstruction from incomplete signal: %v", err)
+	}
+}
+
+func TestSignalReceiptUsesTheSignalWireEncoding(t *testing.T) {
+	id := controlValue(ParseSignalID("wire"))
+	for _, signal := range []Signal{
+		{ID: id, Payload: nullPayload},
+		{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"b":["<>&\u2028",true],"a":1.00}`)))},
+	} {
+		want := SignalReceipt{ID: signal.ID, Wait: signal.Wait, Digest: ComputeDigest(controlValue(jsonv2.Marshal(signal)))}
+		if got := controlValue(signal.receipt()); got != want {
+			t.Fatalf("receipt %v, want %v", got, want)
+		}
+	}
+}
 
 func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 	for _, test := range []struct {

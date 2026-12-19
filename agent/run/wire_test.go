@@ -38,6 +38,8 @@ func TestPayloadOwnsNormalizedJSON(t *testing.T) {
 			}
 			copyOfJSON := input.JSON()
 			copyOfJSON[0] = '['
+			clear(controlValue(input.MarshalJSON()))
+			clear(controlValue(jsonv2.Marshal(input)))
 			if got := string(input.JSON()); got != `{"message":"hello"}` {
 				t.Fatalf("Payload shared returned bytes: %s", got)
 			}
@@ -128,6 +130,9 @@ func TestTextBearingProtocolConstructorsRejectInvalidUTF8(t *testing.T) {
 }
 
 func TestCanonicalPayloadBytes(t *testing.T) {
+	if _, err := jsonv2.Marshal(Payload{}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("encoded absent payload: %v", err)
+	}
 	for _, test := range []struct{ source, canonical string }{
 		{` {"z":1e10,"a":[-0.0,1.0,9007199254740993,1e400]} `, `{"a":[-0.0,1.0,9007199254740993,1e400],"z":1e10}`},
 		{`{"text":"<>&\u2028\u2029\u0061\/"}`, `{"text":"\u003c\u003e\u0026\u2028\u2029a/"}`},
@@ -136,6 +141,10 @@ func TestCanonicalPayloadBytes(t *testing.T) {
 		input, err := ParsePayload([]byte(test.source))
 		if err != nil || string(input.JSON()) != test.canonical {
 			t.Fatalf("canonical(%s) = %s, %v; want %s", test.source, input.JSON(), err, test.canonical)
+		}
+		want := controlValue(jsonv2.Marshal(json.RawMessage(test.canonical)))
+		if got := controlValue(jsonv2.Marshal(input)); string(got) != string(want) {
+			t.Fatalf("encoded payload %s, want %s", got, want)
 		}
 	}
 	for _, source := range [][]byte{nil, []byte(`{"message":`), []byte(`{} {}`), []byte(`{"a":1,"a":2}`), []byte(`{"a":1,"\u0061":2}`), []byte(`"\ud800"`), {'"', 0xff, '"'}, []byte(`{} []`)} {

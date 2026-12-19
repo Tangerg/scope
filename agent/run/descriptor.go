@@ -52,11 +52,11 @@ func (d DescriptorConfig) freeze() (Descriptor, error) {
 	if !d.SignalSchema.Valid() {
 		return Descriptor{}, fmt.Errorf("%w: signal schema: %w", ErrInvalidDescriptor, jsonschema.ErrInvalid)
 	}
-	data, err := jsonv2.Marshal(d, jsonv2.Deterministic(true))
+	digest, err := digestJSON(d)
 	if err != nil {
 		return Descriptor{}, fmt.Errorf("%w: digest: %w", ErrInvalidDescriptor, err)
 	}
-	return Descriptor{contract: d, digest: ComputeDigest(data)}, nil
+	return Descriptor{contract: d, digest: digest}, nil
 }
 
 // Descriptor is an immutable Definition contract. It contains no executable

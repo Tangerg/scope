@@ -75,11 +75,7 @@ func (s Started) IntentDigest() (Digest, error) {
 	if s.Process.Depth() != 0 || !s.valid() {
 		return Digest{}, ErrInvalidStart
 	}
-	payload, err := jsonv2.Marshal(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities}, jsonv2.Deterministic(true))
-	if err != nil {
-		return Digest{}, err
-	}
-	return ComputeDigest(payload), nil
+	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
 }
 
 func (s Started) childSpec() ChildSpec {

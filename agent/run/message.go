@@ -25,12 +25,13 @@ type Signal struct {
 func (Signal) message()      {}
 func (s Signal) Valid() bool { return s.ID.Valid() && s.Payload.Valid() }
 
-// digest is taken only of admitted or validated Signals, and a valid Signal
-// always encodes, so the encoding error cannot occur.
-func (s Signal) digest() Digest { encoded, _ := jsonv2.Marshal(s); return ComputeDigest(encoded) }
-
-func (s Signal) receipt() SignalReceipt {
-	return SignalReceipt{ID: s.ID, Wait: s.Wait, Digest: s.digest()}
+func (s Signal) receipt() (SignalReceipt, error) {
+	// A payload at the JSON nesting limit may not fit inside its envelope.
+	encoded, err := jsonv2.Marshal(s)
+	if err != nil {
+		return SignalReceipt{}, fmt.Errorf("%w: encode signal: %w", ErrInvalidMessage, err)
+	}
+	return SignalReceipt{ID: s.ID, Wait: s.Wait, Digest: ComputeDigest(encoded)}, nil
 }
 
 func (s Signal) equal(other Signal) bool {
@@ -43,6 +44,17 @@ type SignalReceipt struct {
 	ID     SignalID `json:"id"`
 	Wait   WaitKey  `json:"wait,omitzero"`
 	Digest Digest   `json:"digest"`
+}
+
+func (s SignalReceipt) confirm(signal Signal) error {
+	candidate, err := signal.receipt()
+	if err != nil {
+		return err
+	}
+	if candidate != s {
+		return ErrSignalConflict
+	}
+	return nil
 }
 
 type signalReceipts struct {
@@ -161,15 +173,8 @@ func (s signalBatch) validate() error {
 		if !signal.Valid() {
 			return ErrInvalidMessage
 		}
-		if _, duplicate := ids[signal.ID]; duplicate {
+		if !claim(ids, signal.ID) || signal.Wait.Valid() && !claim(waits, signal.Wait) {
 			return ErrSignalConflict
-		}
-		ids[signal.ID] = struct{}{}
-		if signal.Wait.Valid() {
-			if _, duplicate := waits[signal.Wait]; duplicate {
-				return ErrSignalConflict
-			}
-			waits[signal.Wait] = struct{}{}
 		}
 	}
 	return nil
@@ -182,8 +187,8 @@ func (s signalBatch) unadmitted(receipts signalReceipts) ([]Signal, error) {
 	var fresh []Signal
 	for _, signal := range s {
 		if receipt, exists := receipts.byID[signal.ID]; exists {
-			if receipt.Digest != signal.digest() {
-				return nil, ErrSignalConflict
+			if err := receipt.confirm(signal); err != nil {
+				return nil, err
 			}
 		} else {
 			fresh = append(fresh, signal)

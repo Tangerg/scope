@@ -742,7 +742,7 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 			for _, entry := range log.Entries {
 				switch record := entry.Record.(type) {
 				case SignalAdmitted:
-					if record.Process != handle.ID() && record.Signal.digest() == signal.digest() {
+					if record.Process != handle.ID() && record.Signal.equal(signal) {
 						changed = entry.LSN
 					}
 				case ControlRequested:

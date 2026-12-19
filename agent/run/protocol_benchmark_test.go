@@ -2,8 +2,39 @@ package run
 
 import (
 	jsonv2 "encoding/json/v2"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 )
+
+func BenchmarkReceiptAndIntent(b *testing.B) {
+	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
+	for _, size := range []int{32, 64 << 10} {
+		payload := controlValue(EncodePayload(strings.Repeat("x", size)))
+		signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: payload}
+		var receipts signalReceipts
+		receipts.add(controlValue(signal.receipt()))
+		batch := signalBatch{signal}
+		b.Run(fmt.Sprintf("retry/%d", size), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if fresh, err := batch.unadmitted(receipts); err != nil || len(fresh) != 0 {
+					b.Fatalf("retry returned %d new signals, error %v", len(fresh), err)
+				}
+			}
+		})
+		started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: payload, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+		b.Run(fmt.Sprintf("start/%d", size), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := started.IntentDigest(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
 
 func BenchmarkProtocol(b *testing.B) {
 	root := controlValue(ParseProcessID("root"))

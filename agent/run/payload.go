@@ -89,7 +89,16 @@ func (p Payload) MarshalJSON() ([]byte, error) {
 	if !p.Valid() {
 		return nil, ErrInvalidPayload
 	}
-	return bytes.Clone(p.data), nil
+	return p.JSON(), nil
+}
+
+// MarshalJSONTo lets the encoder read the immutable bytes directly. Only
+// callers taking ownership of a byte slice need an independent copy.
+func (p Payload) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if !p.Valid() {
+		return ErrInvalidPayload
+	}
+	return encoder.WriteValue(jsontext.Value(p.data))
 }
 
 func (p *Payload) UnmarshalJSON(data []byte) error {

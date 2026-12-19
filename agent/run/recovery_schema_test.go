@@ -114,7 +114,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
 							Started: started, State: controlValue(EncodeExecutionState("test.boundary", 0)), Inbox: Inbox{signal},
-							Receipts: []SignalReceipt{signal.receipt()}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
+							Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
 						}}})
 					}
 					if err := store.Append(t.Context(), Batch{Root: root, Records: records}); err != nil {
@@ -187,7 +187,7 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: started, State: controlValue(NewExecutionState("fixture", started.Input)),
-					Inbox: Inbox{signal}, Receipts: []SignalReceipt{signal.receipt()}, Usage: Usage{AcceptedMessages: 1},
+					Inbox: Inbox{signal}, Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{AcceptedMessages: 1},
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}
