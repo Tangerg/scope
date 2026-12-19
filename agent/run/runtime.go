@@ -204,7 +204,6 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 		return nil, tree.interrupted(err)
 	}
 	handle := &Handle[Payload]{runtime: r, tree: tree, process: p, id: root, program: program.ProgramRef(), epoch: state.epoch}
-	tree.enqueue(root)
 	go tree.run()
 	return handle, nil
 }
@@ -276,7 +275,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	}
 	handle := &Handle[O]{runtime: r, tree: tree, process: state.rootProcess, id: root, program: program.ProgramRef(), epoch: state.epoch}
 	for _, p := range orderedProcesses(state.rootProcess.subtree) {
-		tree.enqueue(p.started.Process)
+		tree.enqueue(p)
 	}
 	go tree.run()
 	return handle, nil

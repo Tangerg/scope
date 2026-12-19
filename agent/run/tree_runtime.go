@@ -119,25 +119,40 @@ func (t *treeRuntime) append(ctx context.Context, records []Record) error {
 	return nil
 }
 
-// wake schedules every process a committed record may have made runnable:
-// the process it names, that process's parent, and a control's descendants.
+// Schedule from committed changes. Only a termination interrupts work in
+// a live tree. Rejected controls settle the caller's Effect alone.
 func (t *treeRuntime) wake(record Record) {
-	if settled, ok := record.(EffectSettled); ok && settled.Outcome.Status() != SettlementStatusUnknown {
-		delete(t.emitters, settled.ID)
-	}
-	if control, ok := record.(ControlRequested); ok {
-		for _, member := range orderedProcesses(t.state.lookup(control.Process).subtree) {
-			t.enqueue(member.started.Process)
+	id := recordProcess(record)
+	switch record.(type) {
+	case Activated, Checkpoint:
+		return
+	case Exited, Reaped:
+		parent, ok := id.Parent()
+		if ok {
+			t.enqueue(t.state.lookup(parent))
 		}
-	}
-	process := recordProcess(record)
-	if !process.Valid() {
 		return
 	}
-	t.enqueue(process)
-	if parent, ok := process.Parent(); ok {
-		t.enqueue(parent)
+	p := t.state.lookup(id)
+	switch change := record.(type) {
+	case EffectSettled:
+		if change.Outcome.Status() != SettlementStatusUnknown {
+			delete(t.emitters, change.ID)
+		}
+	case ControlRequested:
+		if p.terminal.Valid() {
+			for _, member := range orderedProcesses(p.subtree) {
+				t.cancelWork(member)
+				t.enqueue(member)
+			}
+			return
+		}
+	case Stepped, ExecutionFailed:
+		if p.terminal.Valid() {
+			t.cancelWork(p)
+		}
 	}
+	t.enqueue(p)
 }
 
 func (t *treeRuntime) applyCommitted(batch Batch) error {
@@ -171,16 +186,15 @@ func (t *treeRuntime) release() {
 	t.commit = nil
 }
 
-func (t *treeRuntime) enqueue(id ProcessID) {
-	p := t.state.lookup(id)
-	if p == nil || p.queued || p.exited() || t.steps[id] != nil {
+func (t *treeRuntime) enqueue(p *processState) {
+	if p == nil || p.queued || p.exited() || t.steps[p.started.Process] != nil {
 		return
 	}
 	if !p.ready() && !p.terminal.Valid() {
 		return
 	}
 	p.queued = true
-	t.queue = append(t.queue, id)
+	t.queue = append(t.queue, p.started.Process)
 }
 
 func (t *treeRuntime) next() (ProcessID, bool) {
@@ -316,9 +330,6 @@ func (t *treeRuntime) stopWork() {
 	}
 	t.stopping = true
 	t.cancel()
-	for _, job := range t.jobs {
-		job.cancel()
-	}
 }
 
 func (t *treeRuntime) failOn(err error) {
@@ -334,9 +345,6 @@ func (t *treeRuntime) fail(err error) {
 	}
 	t.mu.Unlock()
 	t.cancel()
-	for _, job := range t.jobs {
-		job.cancel()
-	}
 }
 
 func (t *treeRuntime) advance(id ProcessID) error {
@@ -394,7 +402,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 	}
 	if p.terminal.Valid() {
 		p.execution = nil
-		t.enqueue(result.process)
+		t.enqueue(p)
 		return
 	}
 	if result.err != nil {
@@ -474,7 +482,6 @@ func (t *treeRuntime) finish(p *processState) error {
 			return err
 		}
 	}
-	t.cancelJobs(p.started.Process)
 	if err := t.startNextChild(); err != nil {
 		return err
 	}
@@ -496,17 +503,16 @@ func (t *treeRuntime) dispatching(process ProcessID) bool {
 	return false
 }
 
-func (t *treeRuntime) cancelJobs(root ProcessID) {
-	if t.preparing != nil && root.Contains(t.preparing.id.Process) {
+func (t *treeRuntime) cancelWork(p *processState) {
+	id := p.started.Process
+	if t.preparing != nil && t.preparing.id.Process == id {
 		t.preparing.cancel()
 	}
-	for id, job := range t.steps {
-		if root.Contains(id) {
-			job.cancel()
-		}
+	if job := t.steps[id]; job != nil {
+		job.cancel()
 	}
-	for id, job := range t.jobs {
-		if root.Contains(id.Process) {
+	for effect := range p.pending {
+		if job := t.jobs[effect]; job != nil {
 			job.cancel()
 		}
 	}
@@ -621,7 +627,7 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 		process := t.state.lookup(result.id.Process)
 		if err := process.validateResolution(process.pending[result.id], result.outcome); err != nil {
 			// A terminating process may have been waiting for this job to finish.
-			t.enqueue(result.id.Process)
+			t.enqueue(process)
 			job.reply <- commandResponse{err: err}
 			return
 		}
@@ -654,13 +660,7 @@ func (t *treeRuntime) framework(parent *processState, intent EffectIntent) error
 		return err
 	}
 	records = append(records, EffectSettled{ID: intent.ID, Outcome: outcome, At: recordedNow()})
-	if err := t.append(t.ctx, records); err != nil {
-		return err
-	}
-	if cancel := intent.Effect.cancel; cancel != nil {
-		t.cancelJobs(cancel.Child)
-	}
-	return nil
+	return t.append(t.ctx, records)
 }
 
 func (t *treeRuntime) childControl(parent *processState, effect Effect) ([]Record, error) {
@@ -796,7 +796,6 @@ func (t *treeRuntime) settleChildRequest(id EffectID, child *preparedChild, fail
 	if child != nil {
 		p := t.state.lookup(child.started.Process)
 		p.program, p.execution = child.program, child.execution
-		t.enqueue(child.started.Process)
 	}
 	return nil
 }
@@ -837,7 +836,7 @@ func (t *treeRuntime) command(request treeCommand) {
 	case recordingCommand:
 		records, err := operation.records(t, p)
 		if err == nil {
-			err = t.commitRequested(request, records)
+			err = t.commitRequested(request.ctx, records)
 		}
 		request.reply <- commandResponse{accepted: err == nil && len(records) > 0, err: err}
 	default:
@@ -867,25 +866,21 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 		}
 		records = append(records, member...)
 	}
-	err := t.commitRequested(request, records)
+	err := t.commitRequested(request.ctx, records)
 	request.reply <- commandResponse{head: t.state.head, err: err}
 }
 
 // commitRequested appends a Handle's records. Only a request over its resource
 // limit is the caller's error; any other append failure stops this writer.
-func (t *treeRuntime) commitRequested(request treeCommand, records []Record) error {
-	err := t.append(request.ctx, records)
+func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) error {
+	err := t.append(ctx, records)
 	if err != nil {
 		_, callback := errors.AsType[*callbackError](err)
 		if callback || !errors.Is(err, ErrResourceLimitExceeded) {
 			t.fail(err)
 		}
-		return err
 	}
-	if control, ok := request.operation.(controlCommand); ok && (control.kind == ControlCancel || control.kind == ControlKill) {
-		t.cancelJobs(request.process)
-	}
-	return nil
+	return err
 }
 
 // replay redispatches an Unknown Effect that its policy allows to repeat; the
@@ -943,9 +938,7 @@ func (t *treeRuntime) contextCanceled() error {
 	if root := t.state.rootProcess; root == nil || root.exited() {
 		return nil
 	}
-	err := t.append(t.ctx, []Record{ControlRequested{Origin: ControlOriginHost, Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})
-	t.cancelJobs(t.state.root)
-	return err
+	return t.append(t.ctx, []Record{ControlRequested{Origin: ControlOriginHost, Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})
 }
 
 type jobResult interface{ jobResult() }

@@ -997,3 +997,70 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 		t.Fatalf("settled=%d exited=%d, want the replay settled before the Exit", settledAt, exitedAt)
 	}
 }
+
+func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	started := make(chan context.Context, 1)
+	release := make(chan struct{})
+	worker := lifecycleCallProgram(t, runtime, replayNever, DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
+		started <- ctx
+		select {
+		case <-ctx.Done():
+			return Settlement{}, ctx.Err()
+		case <-release:
+			return NewSettlement(SettlementStatusSucceeded, nullPayload)
+		}
+	}))
+	requester := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.requester"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		switch turn.Step {
+		case 1:
+			return Yield(0, nil, kernelWait())
+		case 2:
+			parent, _ := turn.Process.Parent()
+			sibling := controlValue(parent.Child(controlValue(ParseChildKey("child-0"))))
+			return Yield(1, []Effect{controlValue(NewChildCancelEffect(sibling, "outside my subtree"))})
+		default:
+			completion := turn.Messages[0].(Completion)
+			failure, failed := completion.Outcome.Failure()
+			if !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+				return Transition{}, errors.New("sibling cancellation was not rejected")
+			}
+			return Complete(1, controlValue(EncodePayload(1)))
+		}
+	}}
+	sender := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: requester, Revision: "one"}))
+	parent := treeFixtureParent(t, runtime, false, Budget{}, worker.Erase(), sender.Erase())
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+	senderID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
+	for entry, err := range handle.Observe(ctx, 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step, ok := entry.Record.(Stepped); ok && step.Process == senderID {
+			break
+		}
+	}
+	var dispatch context.Context
+	select {
+	case dispatch = <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	child, found := runtime.Process(senderID)
+	if !found {
+		t.Fatal("requester did not start")
+	}
+	if err := child.Answer(ctx, kernelWait().Key, 1); err != nil {
+		t.Fatal(err)
+	}
+	result := controlValue(child.Await(ctx))
+	if result.Termination().Status() != StatusCompleted || dispatch.Err() != nil {
+		t.Fatalf("requester=%v sibling dispatch=%v", result.Termination(), dispatch.Err())
+	}
+	close(release)
+	if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 2 {
+		t.Fatalf("got %d child exits", exits)
+	}
+}
