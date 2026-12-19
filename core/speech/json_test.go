@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -49,7 +50,7 @@ func TestJSONBoundaries(t *testing.T) {
 		t.Fatalf("failed Request decode mutated receiver: %#v", request)
 	}
 
-	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), nil)
+	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

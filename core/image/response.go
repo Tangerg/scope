@@ -41,9 +41,6 @@ func (o *Output) Validate() error {
 	if mediaType := o.Media.Type(); mediaType.TopLevel() != media.TopLevelImage && mediaType != binaryMediaType {
 		return fmt.Errorf("%w: media MIME type %q is not an image", ErrInvalidResponse, o.Media.MIME)
 	}
-	if err := o.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: output metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -72,9 +69,6 @@ func (r *ResponseMetadata) validate() error {
 	}
 	if err := timestamp.Validate(r.CreatedAt); err != nil {
 		return fmt.Errorf("%w: response metadata created_at: %w", ErrInvalidResponse, err)
-	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

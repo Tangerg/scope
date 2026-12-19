@@ -15,7 +15,7 @@ import (
 	"github.com/typesense/typesense-go/v3/typesense/api"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -228,7 +228,7 @@ func TestNativeSearchRequiresCompleteAcknowledgmentAndMembership(t *testing.T) {
 				output["error"] = "failed"
 				output["code"] = 500
 			case "changed predicate":
-				hit["document"] = nativeRecord(t, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"unused": json.RawMessage(`true`)}})
+				hit["document"] = nativeRecord(t, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]bool{"unused": true})})
 			case "extra hit":
 				output["hits"] = []any{hit, map[string]any{"document": nativeRecord(t, &document.Document{ID: "other", Text: "text"}), "vector_distance": 0}}
 			case "invalid distance":

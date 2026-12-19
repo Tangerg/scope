@@ -107,12 +107,12 @@ func (n nativeUsage) metadata() (metadata.Map, error) {
 	var extra metadata.Map
 	if n.BilledUnits.InputTokens != nil {
 		if err := extra.Set(BilledInputTokensMetadataKey, int64(*n.BilledUnits.InputTokens)); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	if n.BilledUnits.SearchUnits != nil {
 		if err := extra.Set(RerankSearchUnitsMetadataKey, int64(*n.BilledUnits.SearchUnits)); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	return extra, nil

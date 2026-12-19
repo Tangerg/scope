@@ -136,9 +136,6 @@ func (p PartDelta) Validate() error {
 	if p.Index < 0 {
 		return fmt.Errorf("%w: delta index %d is negative", ErrInvalidResponse, p.Index)
 	}
-	if err := p.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: delta metadata: %w", ErrInvalidResponse, err)
-	}
 	if !utf8.ValidString(p.Text) {
 		return fmt.Errorf("%w: delta text is not valid UTF-8", ErrInvalidResponse)
 	}
@@ -254,9 +251,6 @@ func (r *ResponseDelta) Validate() error {
 			return fmt.Errorf("%w: parts[%d]: %w", ErrInvalidResponse, index, err)
 		}
 	}
-	if err := r.MessageMetadata.Validate(); err != nil {
-		return fmt.Errorf("%w: message metadata: %w", ErrInvalidResponse, err)
-	}
 	if r.FinishReason != "" && !r.FinishReason.Valid() {
 		return fmt.Errorf("%w: unknown finish reason %q", ErrInvalidResponse, r.FinishReason)
 	}
@@ -267,7 +261,7 @@ func (r *ResponseDelta) Validate() error {
 }
 
 func (r *ResponseDelta) empty() bool {
-	return len(r.Parts) == 0 && len(r.MessageMetadata) == 0 && r.FinishReason == "" && r.Metadata == nil
+	return len(r.Parts) == 0 && r.MessageMetadata.Len() == 0 && r.FinishReason == "" && r.Metadata == nil
 }
 
 func (r ResponseDelta) MarshalJSON() ([]byte, error) {

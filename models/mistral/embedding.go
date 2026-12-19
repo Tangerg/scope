@@ -139,7 +139,7 @@ func (e *embeddingResponse) project(req *embedding.Request) (*embedding.Response
 		if result == nil || result.Index == nil {
 			return nil, fmt.Errorf("%w: mistral: embedding result %d requires an index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, *result.Index, result.Embedding, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, *result.Index, result.Embedding, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("mistral: embedding result: %w", err)
 		}
 	}

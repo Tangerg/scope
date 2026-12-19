@@ -99,9 +99,6 @@ func TestNativeRESTPreservesExactCoreMetadata(t *testing.T) {
 			if err = expected.UnmarshalJSON([]byte(source)); err != nil {
 				t.Fatal(err)
 			}
-			if expected == nil {
-				expected = make(metadata.Map)
-			}
 			if err = expected.Set(SourceDocumentIDMetadataKey, "source"); err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +106,7 @@ func TestNativeRESTPreservesExactCoreMetadata(t *testing.T) {
 			if !expected.Equal(got) {
 				t.Fatalf("native metadata = %v, want %v", got, expected)
 			}
-			if len(got) > 1 {
+			if got.Len() > 1 {
 				equal, matchErr := filter.Match(filter.EQ("n", int64(9007199254740993)), got)
 				if matchErr != nil || !equal {
 					t.Fatalf("numeric fact changed kind or digits: %v, %v", equal, matchErr)
@@ -176,12 +173,12 @@ func TestPagingOwnsCompletionAndPreflightBeforeTopK(t *testing.T) {
 			}
 			response, err := fixture.store(1).Retrieve(t.Context(), testQuery(t))
 			if test == "short pages" || test == "empty advancing page" {
-				if err != nil || len(response) != 1 || string(response[0].Document.Metadata[SourceDocumentIDMetadataKey]) != `"two"` {
+				if err != nil || len(response) != 1 || string(response[0].Document.Metadata.Raw(SourceDocumentIDMetadataKey)) != `"two"` {
 					t.Fatalf("native pages = %v, %v", response, err)
 				}
 				fixture.mu.Lock()
 				defer fixture.mu.Unlock()
-				if len(fixture.bodies) != 2 || string(fixture.bodies[1]["nextToken"]) != `"next"` {
+				if len(fixture.bodies) != 2 || string(fixture.bodies[1].Raw("nextToken")) != `"next"` {
 					t.Fatalf("continuation bodies = %v", fixture.bodies)
 				}
 			} else if err == nil || response != nil {
@@ -195,7 +192,7 @@ func TestRetrievalKeepsNativeScores(t *testing.T) {
 	page := fmt.Sprintf(`{"retrievalResults":[%s,%s,%s]}`, resultJSON("lower", 2), resultJSON("higher", 3), resultJSON("negative", -3))
 	fixture := newProtocolFixture(t, page)
 	response, err := fixture.store(1).Retrieve(t.Context(), testQuery(t))
-	if err != nil || len(response) != 1 || string(response[0].Document.Metadata[SourceDocumentIDMetadataKey]) != `"higher"` || response[0].Score != 3 {
+	if err != nil || len(response) != 1 || string(response[0].Document.Metadata.Raw(SourceDocumentIDMetadataKey)) != `"higher"` || response[0].Score != 3 {
 		t.Fatalf("native rank = %v, %v", response, err)
 	}
 }
@@ -271,7 +268,7 @@ func TestRequestOwnsRerankingAndRetrievalCounts(t *testing.T) {
 	if wire.Query.Text != "query" || vector.Count != 7 || vector.Reranking.Bedrock.Count != 7 || vector.Mode != "HYBRID" || len(vector.Filter) != 0 {
 		t.Fatalf("competing request policy = %+v", wire)
 	}
-	if vector.Reranking.Bedrock.Model.ARN != "arn:reranker" || string(vector.Reranking.Bedrock.Model.Fields["temperature"]) != "0.2" || vector.Reranking.Bedrock.Metadata.Selective.Included[0].Name != "title" || vector.Implicit.ARN != "arn:implicit" || vector.Implicit.Attributes[0].Key != "tenant" {
+	if vector.Reranking.Bedrock.Model.ARN != "arn:reranker" || string(vector.Reranking.Bedrock.Model.Fields.Raw("temperature")) != "0.2" || vector.Reranking.Bedrock.Metadata.Selective.Included[0].Name != "title" || vector.Implicit.ARN != "arn:implicit" || vector.Implicit.Attributes[0].Key != "tenant" {
 		t.Fatalf("native policy projection = %+v", wire)
 	}
 }

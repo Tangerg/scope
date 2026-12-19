@@ -105,9 +105,6 @@ func (r *ResponseMetadata) validate() error {
 			return err
 		}
 	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 

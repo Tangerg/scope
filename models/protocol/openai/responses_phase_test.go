@@ -61,7 +61,7 @@ func TestResponsesReplaysOriginalAssistantPhase(t *testing.T) {
 	if len(response.Output.Message.Parts) != 3 {
 		t.Fatalf("message phases merged into %d part(s)", len(response.Output.Message.Parts))
 	}
-	if plain := response.Output.Message.Parts[2]; plain.Text != "Plain." || len(plain.Metadata) != 0 {
+	if plain := response.Output.Message.Parts[2]; plain.Text != "Plain." || plain.Metadata.Len() != 0 {
 		t.Fatalf("unphased text retained stream-only state: %+v", plain)
 	}
 	message := response.Output.Message.Clone()

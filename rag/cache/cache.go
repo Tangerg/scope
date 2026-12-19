@@ -213,11 +213,11 @@ func pureQuery(request *chat.Request) (string, bool) {
 }
 
 func plainText(message *chat.Message) bool {
-	if message == nil || len(message.Parts) == 0 || len(message.Metadata) != 0 {
+	if message == nil || len(message.Parts) == 0 || message.Metadata.Len() != 0 {
 		return false
 	}
 	for _, part := range message.Parts {
-		if part.Kind != chat.PartText || len(part.Citations) != 0 || len(part.Metadata) != 0 {
+		if part.Kind != chat.PartText || len(part.Citations) != 0 || part.Metadata.Len() != 0 {
 			return false
 		}
 	}

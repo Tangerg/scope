@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tokenizer"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/index"
@@ -194,7 +194,7 @@ func TestRejectedPreparationDoesNotSpendOrPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input[1].Metadata = metadata.Map{document.StoredProvenanceKey: []byte("null")}
+	input[1].Metadata = modeltest.Metadata(t, map[string]any{document.StoredProvenanceKey: nil})
 	if err = writer.Write(t.Context(), input); !errors.Is(err, vectorstore.ErrInvalidDocument) || len(model.texts) != 0 || target.received != nil {
 		t.Fatalf("a forged storage field reached paid preparation or native storage: %v", err)
 	}

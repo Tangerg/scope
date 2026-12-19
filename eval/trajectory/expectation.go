@@ -46,7 +46,7 @@ func (t ToolSequence) report(actual []ToolCall) (eval.Report, error) {
 			feedback = fmt.Sprintf("Tool call %d did not match its expected name, arguments, or outcome", index)
 		}
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(expectedToolSequenceParameter, t); err != nil {
 		return eval.Report{}, err
 	}
@@ -367,7 +367,7 @@ func (s Sample) outcomeReport() (eval.Report, error) {
 			feedback = "terminal output differed from the expected value"
 		}
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(expectedStatusParameter, s.Expected.Status); err != nil {
 		return eval.Report{}, err
 	}

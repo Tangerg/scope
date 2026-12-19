@@ -22,6 +22,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -295,7 +296,7 @@ func TestCoreMetadataAndIdentityRoundtrip(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	store := fixture.store()
 	for _, id := range []string{"one", " spaced ", "*", "back`tick", "trailing\\", "a/b?x", "中文🙂"} {
-		for _, facts := range []metadata.Map{nil, {}, {"large": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`), "content": json.RawMessage(`"user fact"`)}} {
+		for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"large": json.Number("9007199254740993"), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`), "content": "user fact"})} {
 			fixture.mu.Lock()
 			clear(fixture.records)
 			fixture.mu.Unlock()
@@ -306,7 +307,7 @@ func TestCoreMetadataAndIdentityRoundtrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) || (facts == nil) != (response.Results[0].Document.Metadata == nil) {
+			if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) {
 				t.Fatalf("roundtrip changed original facts: %#v", response)
 			}
 			if err = store.DeleteIDs(t.Context(), []string{id, id, "unknown"}); err != nil {
@@ -336,7 +337,7 @@ func TestUpsertPreflightsAllRecords(t *testing.T) {
 			case "underflow":
 				b.Records[1].Values = []float64{1e-100, 0}
 			case "metadata":
-				b.Records[1].Document.Metadata = metadata.Map{"bad": json.RawMessage("broken")}
+				b.Records[1].Document.Metadata = modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})
 			}
 			if err := s.Upsert(t.Context(), b); err == nil || f.imports != 0 {
 				t.Fatal(err, f.imports)

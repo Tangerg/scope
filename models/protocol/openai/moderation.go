@@ -10,6 +10,7 @@ import (
 	"github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 )
 
@@ -124,7 +125,7 @@ func (m *ModerationModel) buildModerationResponse(resp *openai.ModerationNewResp
 			cats[name] = moderation.Verdict{Flagged: *flagged, Score: *score}
 		}
 
-		output, err := moderation.NewOutput(cats, nil)
+		output, err := moderation.NewOutput(cats, metadata.Map{})
 		if err != nil {
 			return nil, err
 		}

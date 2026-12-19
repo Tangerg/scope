@@ -2,7 +2,6 @@ package eval_test
 
 import (
 	"context"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
@@ -14,7 +13,7 @@ import (
 
 func TestDecisionValidatesAndOwnsItsWireIdentity(t *testing.T) {
 	decision, err := eval.Score(0.8).Decide(0.8)
-	if err != nil || decision.Policy.String() != "threshold" || decision.Verdict != eval.VerdictPass || string(decision.Parameters["threshold"]) != "0.8" {
+	if err != nil || decision.Policy.String() != "threshold" || decision.Verdict != eval.VerdictPass || string(decision.Parameters.Raw("threshold")) != "0.8" {
 		t.Fatalf("threshold decision = %#v, %v", decision, err)
 	}
 	for _, candidate := range []eval.Decision{
@@ -22,7 +21,6 @@ func TestDecisionValidatesAndOwnsItsWireIdentity(t *testing.T) {
 		{Policy: eval.Policy{Name: " invalid"}, Verdict: eval.VerdictPass},
 		{Policy: eval.Policy{Name: "test"}},
 		{Policy: eval.Policy{Name: "test"}, Verdict: "maybe"},
-		{Policy: eval.Policy{Name: "test"}, Verdict: eval.VerdictPass, Parameters: metadata.Map{"broken": json.RawMessage(`{`)}},
 	} {
 		if validationErr := candidate.Validate(); !errors.Is(validationErr, eval.ErrInvalidReport) {
 			t.Fatalf("invalid decision = %#v, %v", candidate, validationErr)
@@ -31,14 +29,18 @@ func TestDecisionValidatesAndOwnsItsWireIdentity(t *testing.T) {
 			t.Fatalf("encoded invalid decision = %#v, %v", candidate, marshalErr)
 		}
 	}
+	var invalid eval.Decision
+	if decodeErr := jsonv2.Unmarshal([]byte(`{"parameters":true}`), &invalid); !errors.Is(decodeErr, metadata.ErrInvalidValue) || !errors.Is(decodeErr, eval.ErrInvalidReport) {
+		t.Fatalf("invalid decision parameters: %v", decodeErr)
+	}
 	report := eval.Report{Metric: testMetric("quality"), Decision: &decision}
 	clone, err := report.Clone()
 	if err != nil {
 		t.Fatal(err)
 	}
 	clone.Decision.Verdict = eval.VerdictFail
-	clone.Decision.Parameters["threshold"][2] = '9'
-	if report.Verdict() != eval.VerdictPass || string(decision.Parameters["threshold"]) != "0.8" {
+	clone.Decision.Parameters.Delete("threshold")
+	if report.Verdict() != eval.VerdictPass || string(decision.Parameters.Raw("threshold")) != "0.8" {
 		t.Fatal("report clone aliases decision identity")
 	}
 	encoded, err := jsonv2.Marshal(report)

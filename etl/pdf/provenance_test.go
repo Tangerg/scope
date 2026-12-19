@@ -14,7 +14,7 @@ import (
 
 func TestPageProvenanceHashesWholeBoundedOriginal(t *testing.T) {
 	data := testPDF("Alpha", "Beta")
-	facts := metadata.Map{}
+	var facts metadata.Map
 	_ = facts.Set("pdf.page", "business")
 	_ = facts.Set("pdf.source", "client")
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)), pdf.ReaderConfig{SourceName: "book.pdf", PerPage: true, Metadata: facts})

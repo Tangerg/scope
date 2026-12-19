@@ -145,7 +145,7 @@ func TestLiveMetadataRetainsEncodedNumbers(t *testing.T) {
 				t.Fatalf("metadata round trip = %#v, %v", response, err)
 			}
 			if !response.Results[0].Document.Metadata.Equal(docs[0].Metadata) {
-				t.Fatalf("database changed encoded metadata: %s", response.Results[0].Document.Metadata["value"])
+				t.Fatalf("database changed encoded metadata: %s", response.Results[0].Document.Metadata.Raw("value"))
 			}
 		})
 	}

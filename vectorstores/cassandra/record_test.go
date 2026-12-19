@@ -11,11 +11,12 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 func TestStoredRecordPreservesCoreFacts(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"value": json.RawMessage(`9007199254740993.0`), "nested": json.RawMessage(`{"values":[null,1e1000]}`), "exact": json.RawMessage(`1.00000000000000001`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`9007199254740993.0`), "nested": json.RawMessage(`{"values":[null,1e1000]}`), "exact": json.RawMessage(`1.00000000000000001`)})} {
 		record, err := encodeStoredRecord(&document.Document{ID: "id/路径", Text: "content", Metadata: facts}, []float64{1, 0})
 		if err != nil {
 			t.Fatal(err)
@@ -24,7 +25,7 @@ func TestStoredRecordPreservesCoreFacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if doc.ID != "id/路径" || doc.Text != "content" || !facts.Equal(doc.Metadata) || (facts == nil) != (doc.Metadata == nil) {
+		if doc.ID != "id/路径" || doc.Text != "content" || !facts.Equal(doc.Metadata) {
 			t.Fatalf("document=%+v metadata=%s want %s", doc, doc.Metadata, facts)
 		}
 	}
@@ -42,8 +43,8 @@ func TestStoredRecordRejectsMalformedData(t *testing.T) {
 			t.Fatal("accepted invalid native vector", vector)
 		}
 	}
-	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: metadata.Map{"a": json.RawMessage(`invalid`)}}, []float64{1, 0}); err == nil {
-		t.Fatal("accepted invalid metadata")
+	if _, err := encodeStoredRecord(&document.Document{ID: "id", Text: "content", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float64{1, 0}); err == nil {
+		t.Fatal("accepted reserved metadata")
 	}
 }
 

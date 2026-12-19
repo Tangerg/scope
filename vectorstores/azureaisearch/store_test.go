@@ -35,7 +35,7 @@ func TestIndexReplacesOneCoreMetadataDocument(t *testing.T) {
 	store := fixture.store()
 	for _, facts := range []metadata.Map{
 		rawMetadata(`{"old":1,"nested":{"large":9007199254740993},"precise":1.0000000000000000001,"null":null,"id":"metadata","@search.action":"delete"}`),
-		rawMetadata(`{"new":1e1000}`), {}, nil,
+		rawMetadata(`{"new":1e1000}`), metadata.NewMap(), {},
 	} {
 		if err := store.Upsert(t.Context(), testBatch([]*document.Document{{ID: "one", Text: "new text", Metadata: facts}})); err != nil {
 			t.Fatal(err)
@@ -44,14 +44,14 @@ func TestIndexReplacesOneCoreMetadataDocument(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Results) != 1 || !response.Results[0].Document.Metadata.Equal(facts) || (response.Results[0].Document.Metadata == nil) != (facts == nil) {
+		if len(response.Results) != 1 || !response.Results[0].Document.Metadata.Equal(facts) {
 			t.Fatalf("roundtrip = %#v, want %#v", response, facts)
 		}
 	}
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
 	for _, batch := range fixture.writes {
-		if len(batch) != 1 || len(batch[0]) != 5 || string(batch[0]["@search.action"]) != `"upload"` {
+		if len(batch) != 1 || batch[0].Len() != 5 || string(batch[0].Raw("@search.action")) != `"upload"` {
 			t.Fatalf("wire carried merge or flat metadata: %v", batch)
 		}
 	}
@@ -72,14 +72,14 @@ func TestSearchPreflightsEveryRecordBeforeEmbedding(t *testing.T) {
 		t.Fatalf("scan bodies = %d", len(fixture.bodies))
 	}
 	for _, body := range fixture.bodies {
-		if _, exists := body["skip"]; exists {
+		if body.Has("skip") {
 			t.Fatal("keyset scan used skip")
 		}
-		if _, exists := body["vectorQueries"]; exists {
+		if body.Has("vectorQueries") {
 			t.Fatal("invalid preflight reached ANN")
 		}
 	}
-	if string(fixture.bodies[1]["filter"]) != `"id gt 'a'"` {
+	if string(fixture.bodies[1].Raw("filter")) != `"id gt 'a'"` {
 		t.Fatalf("scan did not advance by native key: %v", fixture.bodies)
 	}
 }
@@ -90,7 +90,7 @@ func TestSearchKeepsNativeHybridAndCandidateScope(t *testing.T) {
 	fixture.put(&document.Document{ID: "one", Text: "Paris", Metadata: rawMetadata(`{"category":"keep"}`)}, &document.Document{ID: "two", Text: "other", Metadata: rawMetadata(`{"category":"omit"}`)})
 	fixture.mu.Lock()
 	fixture.query = func(writer http.ResponseWriter, body metadata.Map) {
-		if string(body["search"]) != `"capital of France"` || string(body["searchFields"]) != `"content"` || body["filter"] != nil || body["vectorFilterMode"] != nil {
+		if string(body.Raw("search")) != `"capital of France"` || string(body.Raw("searchFields")) != `"content"` || body.Has("filter") || body.Has("vectorFilterMode") {
 			t.Errorf("hybrid evidence = %v", body)
 		}
 		row := fixture.rows["one"].Clone()
@@ -262,7 +262,7 @@ func TestSearchContinuationAndCredentialOrigin(t *testing.T) {
 			_ = jsonv2.MarshalWrite(writer, response)
 			return
 		}
-		if string(body["skip"]) != "1" {
+		if string(body.Raw("skip")) != "1" {
 			t.Error("continuation omitted POST parameters")
 		}
 		_ = jsonv2.MarshalWrite(writer, map[string]any{"value": []metadata.Map{fixture.rows["two"]}})
@@ -281,26 +281,30 @@ func TestSearchRejectsMalformedReturnedFacts(t *testing.T) {
 			fixture.put(&document.Document{ID: "one", Text: "one"})
 			fixture.mu.Lock()
 			row := fixture.rows["one"]
+			var setErr error
 			switch test {
 			case "flat metadata":
-				delete(row, "scope_metadata")
-				_ = row.Set("category", "flat")
+				row.Delete("scope_metadata")
+				setErr = row.Set("category", "flat")
 			case "null metadata column":
-				row["scope_metadata"] = json.RawMessage(`null`)
+				setErr = row.Set("scope_metadata", nil)
 			case "invalid JSON":
-				_ = row.Set("scope_metadata", `{"n":`)
+				setErr = row.Set("scope_metadata", `{"n":`)
 			case "wrong vector width":
-				_ = row.Set(testSpace.StorageKey(), []float32{1})
+				setErr = row.Set(testSpace.StorageKey(), []float32{1})
 			case "null coordinate":
-				row[testSpace.StorageKey()] = json.RawMessage(`[1,null]`)
+				setErr = row.Set(testSpace.StorageKey(), json.RawMessage(`[1,null]`))
 			case "missing text":
-				delete(row, "content")
+				row.Delete("content")
 			case "unknown field":
-				_ = row.Set("other", 1)
+				setErr = row.Set("other", 1)
 			case "invalid key":
-				_ = row.Set("id", "_one")
+				setErr = row.Set("id", "_one")
 			}
 			fixture.mu.Unlock()
+			if setErr != nil {
+				t.Fatal(setErr)
+			}
 			store, err := NewStore(t.Context(), fixture.config())
 			if err != nil || len(fixture.bodies) != 0 {
 				t.Fatalf("construction read stored records: %v, %v", store, err)

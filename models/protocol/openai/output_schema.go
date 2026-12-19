@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 type outputSchemaKeyword string
@@ -66,15 +65,11 @@ func nativeOutputSchema(format *corechat.OutputFormat) (map[string]any, error) {
 	if validateErr := schema.validate(true); validateErr != nil {
 		return nil, fmt.Errorf("%w: openai output schema: %w", corechat.ErrUnsupportedOutputFormat, validateErr)
 	}
-	data, err := jsonv2.Marshal(schema)
-	if err != nil {
-		return nil, err
+	native := make(map[string]any, len(schema))
+	for key, value := range schema {
+		native[string(key)] = value
 	}
-	var fields metadata.Map
-	if err := jsonv2.Unmarshal(data, &fields); err != nil {
-		return nil, err
-	}
-	return nativeSchemaFields(fields), nil
+	return native, nil
 }
 
 func (o outputSchema) normalize() error {

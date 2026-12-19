@@ -12,6 +12,7 @@ import (
 	"github.com/openai/openai-go/v4/packages/param"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -122,7 +123,7 @@ func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*openai
 }
 
 func (s *SpeechModel) buildTTSResponse(mimeType string, data []byte) (*speech.Response, error) {
-	output, err := speech.NewOutput(mimeType, data, nil)
+	output, err := speech.NewOutput(mimeType, data, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,6 @@
 package chat_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
@@ -10,7 +9,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestNewReasoningPartCopiesState(t *testing.T) {
@@ -98,11 +96,6 @@ func TestPartRejectsMetadataOnlyTextCarrier(t *testing.T) {
 	}
 	if err := part.Validate(); !errors.Is(err, chat.ErrInvalidPart) {
 		t.Fatalf("Validate error = %v, want ErrInvalidPart", err)
-	}
-
-	invalid := chat.Part{Kind: chat.PartText, Text: "text", Metadata: metadata.Map{"bad": json.RawMessage(`{`)}}
-	if err := invalid.Validate(); !errors.Is(err, metadata.ErrInvalidValue) {
-		t.Fatalf("invalid metadata error = %v, want ErrInvalidValue", err)
 	}
 }
 

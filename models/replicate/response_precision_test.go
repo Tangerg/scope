@@ -72,7 +72,7 @@ func TestPredictionResponsePreservesInputJSONNumbers(t *testing.T) {
 				var response struct {
 					Input json.RawMessage `json:"input"`
 				}
-				if err := jsonv2.Unmarshal(extra[key], &response); err != nil {
+				if err := jsonv2.Unmarshal(extra.Raw(key), &response); err != nil {
 					t.Fatal(err)
 				}
 				var input struct {

@@ -75,7 +75,7 @@ func (c Config[T]) validate() error {
 	if c.Options.OutputFormat != nil {
 		return fmt.Errorf("%w: judge owns the structured output format", eval.ErrInvalidEvaluatorConfig)
 	}
-	if _, exists := c.Metric.Parameters()[metricJudgeConfigurationKey]; exists {
+	if c.Metric.Parameters().Has(metricJudgeConfigurationKey) {
 		return fmt.Errorf("%w: metric parameter %q is reserved for judge identity", eval.ErrInvalidEvaluatorConfig, metricJudgeConfigurationKey)
 	}
 	if c.Threshold != nil {
@@ -201,7 +201,7 @@ func (e *Evaluator[T]) aggregate(outputs []modelReport) (eval.Report, error) {
 		score = (outputs[middle-1].Score + outputs[middle].Score) / 2
 		feedback = strings.TrimSpace(outputs[middle-1].Feedback + "\n\n" + outputs[middle].Feedback)
 	}
-	reportMetadata := metadata.Map{}
+	var reportMetadata metadata.Map
 	if len(outputs) > 1 {
 		scores := make([]eval.Score, len(outputs))
 		for index := range outputs {

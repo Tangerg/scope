@@ -131,11 +131,8 @@ func (m Message) Validate() error {
 	if !m.Role.Valid() {
 		return fmt.Errorf("%w: unknown role %q", ErrInvalidMessage, m.Role)
 	}
-	if len(m.Parts) == 0 && (m.Role != RoleAssistant || len(m.Metadata) == 0) {
+	if len(m.Parts) == 0 && (m.Role != RoleAssistant || m.Metadata.Len() == 0) {
 		return fmt.Errorf("%w: role %q requires at least one part", ErrInvalidMessage, m.Role)
-	}
-	if err := m.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidMessage, err)
 	}
 	ids := make(map[string]struct{})
 	for i := range m.Parts {

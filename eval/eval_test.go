@@ -77,7 +77,7 @@ func nestedReport(depth int) eval.Report {
 }
 
 func TestCompositeUsesExplicitWeightsAndPassPolicy(t *testing.T) {
-	firstMetadata := metadata.Map{}
+	var firstMetadata metadata.Map
 	if err := firstMetadata.Set("source", "first"); err != nil {
 		t.Fatal(err)
 	}
@@ -126,9 +126,9 @@ func TestCompositeUsesExplicitWeightsAndPassPolicy(t *testing.T) {
 	if err != nil || !found || len(rule.Components) != 2 || !rule.Components[0].Required || rule.PassPolicy != "at_least" || rule.MinimumPassed != 1 {
 		t.Fatalf("decision policy = (%#v, %v, %v)", rule, found, err)
 	}
-	result.Details[0].Metadata["source"][1] = 'X'
-	if string(firstMetadata["source"]) != "\"first\"" {
-		t.Fatalf("child metadata was aliased: %s", firstMetadata["source"])
+	result.Details[0].Metadata.Delete("source")
+	if string(firstMetadata.Raw("source")) != "\"first\"" {
+		t.Fatalf("child metadata was aliased: %s", firstMetadata.Raw("source"))
 	}
 }
 
@@ -439,7 +439,7 @@ func TestCompositeRejectsReportsThatCannotBeMeaningfullyAggregated(t *testing.T)
 }
 
 func TestScoreMetricAndReportValidation(t *testing.T) {
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set("rubric", "strict"); err != nil {
 		t.Fatal(err)
 	}
@@ -449,8 +449,8 @@ func TestScoreMetricAndReportValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parameters["rubric"][1] = 'X'
-	if metric.String() != "custom/quality" || string(metric.Parameters()["rubric"]) != `"strict"` {
+	parameters.Delete("rubric")
+	if metric.String() != "custom/quality" || string(metric.Parameters().Raw("rubric")) != `"strict"` {
 		t.Fatalf("metric = %#v", metric)
 	}
 	for _, score := range []float64{-0.1, 1.1, math.NaN(), math.Inf(1)} {
@@ -473,7 +473,7 @@ func TestScoreMetricAndReportValidation(t *testing.T) {
 	if err := (eval.Report{Metric: testMetric("quality"), Decision: &eval.Decision{Policy: eval.Policy{Name: "test"}, Verdict: "maybe"}}).Validate(); !errors.Is(err, eval.ErrInvalidReport) {
 		t.Fatalf("invalid verdict error = %v", err)
 	}
-	metadataOnly := metadata.Map{}
+	var metadataOnly metadata.Map
 	if err := metadataOnly.Set("trace", "present"); err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ func TestScoreMetricAndReportValidation(t *testing.T) {
 }
 
 func TestDatasetAndExperimentOwnTheirMetadata(t *testing.T) {
-	caseMetadata := metadata.Map{}
+	var caseMetadata metadata.Map
 	if err := caseMetadata.Set("source", "original"); err != nil {
 		t.Fatal(err)
 	}
@@ -496,10 +496,10 @@ func TestDatasetAndExperimentOwnTheirMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caseMetadata["source"][1] = 'X'
+	caseMetadata.Delete("source")
 	cases := dataset.Cases()
-	cases[0].Metadata["source"][1] = 'Y'
-	if got := string(dataset.Cases()[0].Metadata["source"]); got != `"original"` {
+	cases[0].Metadata.Delete("source")
+	if got := string(dataset.Cases()[0].Metadata.Raw("source")); got != `"original"` {
 		t.Fatalf("Dataset metadata = %s", got)
 	}
 
@@ -514,8 +514,8 @@ func TestDatasetAndExperimentOwnTheirMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := report.Cases()
-	results[0].Metadata["source"][1] = 'Z'
-	if got := string(report.Cases()[0].Metadata["source"]); got != `"original"` {
+	results[0].Metadata.Delete("source")
+	if got := string(report.Cases()[0].Metadata.Raw("source")); got != `"original"` {
 		t.Fatalf("ExperimentReport metadata = %s", got)
 	}
 }
@@ -580,7 +580,7 @@ func TestExperimentCancellationPreservesCaseIdentity(t *testing.T) {
 }
 
 func TestExperimentReportDoesNotExposeOwnedMetadata(t *testing.T) {
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set("rubric", "strict"); err != nil {
 		t.Fatal(err)
 	}
@@ -608,16 +608,16 @@ func TestExperimentReportDoesNotExposeOwnedMetadata(t *testing.T) {
 	}
 	cases := report.Cases()
 	caseParameters := cases[0].Result.Results[0].Report.Metric.Parameters()
-	caseParameters["rubric"][1] = 'X'
+	caseParameters.Delete("rubric")
 	*cases[0].Result.Results[0].Report.Score = 0
 	summary := report.Summary()
 	summaryParameters := summary.Metrics[0].Metric.Parameters()
-	summaryParameters["rubric"][1] = 'Y'
+	summaryParameters.Delete("rubric")
 	summary.Metrics[0].Scores.Mean = 0
-	if got := string(report.Cases()[0].Result.Results[0].Report.Metric.Parameters()["rubric"]); got != `"strict"` {
+	if got := string(report.Cases()[0].Result.Results[0].Report.Metric.Parameters().Raw("rubric")); got != `"strict"` {
 		t.Fatalf("case metric parameters = %s", got)
 	}
-	if got := string(report.Summary().Metrics[0].Metric.Parameters()["rubric"]); got != `"strict"` {
+	if got := string(report.Summary().Metrics[0].Metric.Parameters().Raw("rubric")); got != `"strict"` {
 		t.Fatalf("summary metric parameters = %s", got)
 	}
 	if got := *report.Cases()[0].Result.Results[0].Report.Score; got != 1 {

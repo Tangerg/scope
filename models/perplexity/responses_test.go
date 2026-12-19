@@ -54,7 +54,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 		if err := accumulator.Add(delta); err != nil {
 			t.Fatal(err)
 		}
-		raw := string(delta.Metadata.Extra[perplexity.StreamEventExtensionKey])
+		raw := string(delta.Metadata.Extra.Raw(perplexity.StreamEventExtensionKey))
 		seenSearch = seenSearch || strings.Contains(raw, `"search_results"`)
 		seenUnknown = seenUnknown || strings.Contains(raw, `"response.agent_step.completed"`)
 	}
@@ -68,8 +68,8 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 	if response.Metadata.Usage == nil || response.Metadata.Usage.InputTokens != 0 || response.Metadata.Usage.OutputTokens != 2 {
 		t.Fatal(response.Metadata.Usage)
 	}
-	if !strings.Contains(string(response.Metadata.Extra[perplexity.ResponseExtensionKey]), `9007199254740993`) {
-		t.Fatalf("native response=%s", response.Metadata.Extra[perplexity.ResponseExtensionKey])
+	if !strings.Contains(string(response.Metadata.Extra.Raw(perplexity.ResponseExtensionKey)), `9007199254740993`) {
+		t.Fatalf("native response=%s", response.Metadata.Extra.Raw(perplexity.ResponseExtensionKey))
 	}
 	if string(wire["effort"]) != `"high@latest"` || string(wire["max_steps"]) != "4" || string(wire["store"]) != "false" || !strings.Contains(string(wire["reasoning"]), `"effort":"low"`) {
 		t.Fatalf("wire=%v", wire)

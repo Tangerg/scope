@@ -13,7 +13,7 @@ func BenchmarkResponseAccumulator(b *testing.B) {
 	for _, size := range []int{1024, 2048, 4096, 8192} {
 		for _, extraBytes := range []int{0, 65536} {
 			b.Run(fmt.Sprintf("deltas=%d/metadata=%d", size, extraBytes), func(b *testing.B) {
-				extra := metadata.Map{}
+				extra := metadata.NewMap()
 				if extraBytes > 0 {
 					if err := extra.Set("payload", strings.Repeat("x", extraBytes)); err != nil {
 						b.Fatal(err)

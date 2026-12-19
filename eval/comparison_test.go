@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/eval"
 )
 
 func comparisonReport(t *testing.T, parameters string, fail bool) eval.ExperimentReport {
 	t.Helper()
 	metric, err := eval.NewMetric(eval.MetricConfig{
-		Name: "quality", Parameters: metadata.Map{"rule": json.RawMessage(parameters)},
+		Name: "quality", Parameters: modeltest.Metadata(t, map[string]json.RawMessage{"rule": json.RawMessage(parameters)}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestDecisionIdentityIncludesDetailRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		return eval.Report{Metric: metric, Decision: &eval.Decision{
-			Policy: eval.Policy{Name: "maximum"}, Parameters: metadata.Map{"maximum": json.RawMessage(strconv.Itoa(limit))}, Verdict: verdict,
+			Policy: eval.Policy{Name: "maximum"}, Parameters: modeltest.Metadata(t, map[string]json.RawMessage{"maximum": json.RawMessage(strconv.Itoa(limit))}), Verdict: verdict,
 		}}
 	}
 	summary := func(detail eval.Report) eval.ExperimentReport {
@@ -430,7 +430,7 @@ func TestSummaryDoesNotAliasTheReport(t *testing.T) {
 func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
 	observed := func(id eval.CaseID, cutoff string, score eval.Score) eval.CaseResult {
 		metric, err := eval.NewMetric(eval.MetricConfig{
-			Name: "recall", Parameters: metadata.Map{"cutoff": json.RawMessage(cutoff)},
+			Name: "recall", Parameters: modeltest.Metadata(t, map[string]json.RawMessage{"cutoff": json.RawMessage(cutoff)}),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -464,7 +464,7 @@ func TestComparisonPairsChangingMetricConfigurationsByCase(t *testing.T) {
 		{"20", eval.DistributionDelta{CandidateOnly: 1}},
 	} {
 		got := comparison.Metrics[index]
-		if string(got.Metric.Parameters()["cutoff"]) != want.cutoff || got.ScoreDelta != want.delta {
+		if string(got.Metric.Parameters().Raw("cutoff")) != want.cutoff || got.ScoreDelta != want.delta {
 			t.Errorf("metric %d = %+v, want cutoff %s and %+v", index, got, want.cutoff, want.delta)
 		}
 	}

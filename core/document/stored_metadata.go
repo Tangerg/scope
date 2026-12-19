@@ -19,7 +19,7 @@ type storedOrigin struct {
 // ValidateStoredMetadata rejects business fields that would collide with
 // reserved data in a shared physical metadata cell.
 func ValidateStoredMetadata(facts metadata.Map) error {
-	if _, reserved := facts[StoredProvenanceKey]; reserved {
+	if facts.Has(StoredProvenanceKey) {
 		return fmt.Errorf("%w: reserved physical metadata key %q", ErrInvalidDocument, StoredProvenanceKey)
 	}
 	return nil

@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -84,7 +84,7 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 func TestSearchPreflightRunsBeforeModelAndNativeTopK(t *testing.T) {
 	for _, test := range []string{"predicate", "malformed late record", "invalid width"} {
 		t.Run(test, func(t *testing.T) {
-			fixture := newProtocolFixture(t, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`42`)}})
+			fixture := newProtocolFixture(t, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]int{"value": 42})})
 			config := fixture.config()
 			store, err := NewStore(t.Context(), config)
 			if err != nil {

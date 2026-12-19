@@ -105,16 +105,13 @@ func (p passage) candidate(corpus string) (rag.Candidate, error) {
 	// cannot establish the submitted text's byte interval in the original.
 	doc.Provenance = doc.Provenance.Excerpt()
 	facts := doc.Metadata
-	if facts == nil {
-		facts = make(metadata.Map)
-	}
 	if err := facts.Set(SourceDocumentIDMetadataKey, p.DocumentID); err != nil {
 		return rag.Candidate{}, err
 	}
 	if err := facts.Set(SourceCorpusMetadataKey, corpus); err != nil {
 		return rag.Candidate{}, err
 	}
-	if p.Part != nil {
+	if !p.Part.IsZero() {
 		if err := facts.Set(PartMetadataKey, p.Part); err != nil {
 			return rag.Candidate{}, err
 		}
@@ -137,7 +134,7 @@ func (p passage) candidate(corpus string) (rag.Candidate, error) {
 
 func sourceMetadata(m metadata.Map) error {
 	for _, key := range []string{SourceDocumentIDMetadataKey, SourceCorpusMetadataKey, PartMetadataKey} {
-		if _, ok := m[key]; ok {
+		if m.Has(key) {
 			return fmt.Errorf("vectara: reserved document metadata %q", key)
 		}
 	}

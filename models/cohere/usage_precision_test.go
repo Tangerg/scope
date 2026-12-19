@@ -37,7 +37,7 @@ func cohereUsage(t *testing.T, modality, nativeUsage string) (*int64, metadata.M
 		}
 		response, err := model.Call(t.Context(), &embedding.Request{Texts: []string{"input"}})
 		if err != nil {
-			return nil, nil, err
+			return nil, metadata.Map{}, err
 		}
 		if response.Metadata.Usage == nil {
 			return nil, response.Metadata.Extra, nil
@@ -50,7 +50,7 @@ func cohereUsage(t *testing.T, modality, nativeUsage string) (*int64, metadata.M
 	}
 	response, err := model.Call(t.Context(), &rerank.Request{Query: "query", Documents: []string{"document"}})
 	if err != nil {
-		return nil, nil, err
+		return nil, metadata.Map{}, err
 	}
 	if response.Metadata.Usage == nil {
 		return nil, response.Metadata.Extra, nil

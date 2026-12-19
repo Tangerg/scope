@@ -112,7 +112,7 @@ func mapEmbeddingOptions(options embedding.Options) (*nativeEmbedRequest, error)
 func (e *EmbeddingModel) buildResponse(apiResp *nativeEmbedResponse, req *embedding.Request) (*embedding.Response, error) {
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for index, vec := range apiResp.Embeddings {
-		if err := embedding.PlaceOutput(outputs, index, vec, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, index, vec, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("ollama: embed response: %w", err)
 		}
 	}

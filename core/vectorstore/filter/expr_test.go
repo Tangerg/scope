@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
@@ -151,8 +153,8 @@ func TestComparisonInverseIncludesNullDomain(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, values := range []map[string]any{{}, {"x": nil}, {"x": 4}, {"x": 5}, {"x": 6}, {"x": "invalid"}} {
-			got, gotErr := filter.Match(inverse, facts(t, values))
-			want, wantErr := filter.Match(filter.Not(predicate), facts(t, values))
+			got, gotErr := filter.Match(inverse, modeltest.Metadata(t, values))
+			want, wantErr := filter.Match(filter.Not(predicate), modeltest.Metadata(t, values))
 			if got != want || (gotErr == nil) != (wantErr == nil) {
 				t.Fatalf("%s on %v: got %v %v, want %v %v", predicate, values, got, gotErr, want, wantErr)
 			}
@@ -180,7 +182,7 @@ func TestPredicateOwnsSelectorAndList(t *testing.T) {
 	if !sibling.Equal(filter.Index(filter.Index("teams", 0), "name")) || selected.String() != "teams[0]['id'] in (42, 43)" {
 		t.Fatalf("mutating inputs or projections changed the predicate: %s", selected)
 	}
-	got, err := filter.Match(selected, facts(t, map[string]any{"teams": []any{map[string]any{"id": 42}}}))
+	got, err := filter.Match(selected, modeltest.Metadata(t, map[string]any{"teams": []any{map[string]any{"id": 42}}}))
 	if err != nil || !got {
 		t.Fatalf("matching owned values = %v, %v", got, err)
 	}
@@ -206,7 +208,7 @@ func TestPredicateFoldsRepeatedOperandsBeforeTranslation(t *testing.T) {
 		t.Fatal("sharing changed the meaning of the repeated comparison")
 	}
 	for _, tenant := range []string{"red", "blue"} {
-		matched, err := filter.Match(shared, facts(t, map[string]any{"tenant": tenant}))
+		matched, err := filter.Match(shared, modeltest.Metadata(t, map[string]any{"tenant": tenant}))
 		if err != nil || matched != (tenant == "red") {
 			t.Fatalf("shared predicate for %q = %v, %v", tenant, matched, err)
 		}
@@ -233,7 +235,7 @@ func TestSharedBranchesMustFitExpandedTree(t *testing.T) {
 	if err := p.Validate(); err != nil || p.Left().Left() != p.Right().Left() {
 		t.Fatalf("shared subtree was not retained: %v", err)
 	}
-	if ok, err := filter.Match(p, facts(t, map[string]any{"tenant": "red", "a": "1"})); err != nil || !ok {
+	if ok, err := filter.Match(p, modeltest.Metadata(t, map[string]any{"tenant": "red", "a": "1"})); err != nil || !ok {
 		t.Fatalf("admitted shared predicate = %v, %v", ok, err)
 	}
 	oversized := filter.And(p, filter.Not(p))
@@ -243,7 +245,7 @@ func TestSharedBranchesMustFitExpandedTree(t *testing.T) {
 	if _, err := oversized.MarshalText(); err == nil {
 		t.Fatal("oversized expression serialized")
 	}
-	if ok, err := filter.Match(oversized, nil); err == nil || ok {
+	if ok, err := filter.Match(oversized, metadata.Map{}); err == nil || ok {
 		t.Fatalf("oversized predicate = %v, %v", ok, err)
 	}
 }

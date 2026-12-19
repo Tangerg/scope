@@ -173,9 +173,6 @@ func (p Part) Validate() error {
 	if !utf8.ValidString(p.Text) {
 		return fmt.Errorf("%w: text is not valid UTF-8", ErrInvalidPart)
 	}
-	if err := p.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidPart, err)
-	}
 	var err error
 	switch p.Kind {
 	case PartToolCall:

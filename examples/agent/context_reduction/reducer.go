@@ -91,7 +91,7 @@ func countToolResults(messages []chat.Message) map[string]int {
 // duplicateCandidate admits only a uniquely identified, successful,
 // unannotated plain-text output large enough to be worth a reference.
 func duplicateCandidate(message chat.Message, part chat.Part, resultCounts map[string]int) (string, bool) {
-	if part.Kind != chat.PartToolResult || len(message.Metadata) != 0 || len(part.Metadata) != 0 {
+	if part.Kind != chat.PartToolResult || message.Metadata.Len() != 0 || part.Metadata.Len() != 0 {
 		return "", false
 	}
 	result := part.ToolResult
@@ -99,7 +99,7 @@ func duplicateCandidate(message chat.Message, part chat.Part, resultCounts map[s
 		return "", false
 	}
 	block := result.Output.Content[0]
-	if block.Kind != corecontent.Text || len(block.Citations) != 0 || len(block.Metadata) != 0 || len(block.Text) < minimumDuplicateBytes {
+	if block.Kind != corecontent.Text || len(block.Citations) != 0 || block.Metadata.Len() != 0 || len(block.Text) < minimumDuplicateBytes {
 		return "", false
 	}
 	return block.Text, true

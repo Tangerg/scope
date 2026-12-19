@@ -230,7 +230,7 @@ func (t Trajectory) consistencyReport(baseline Trajectory, project eval.Projecti
 	if !passed {
 		feedback = "semantic trajectory differed from the replay baseline"
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(baselineDigestParameter, baselineDigest); err != nil {
 		return eval.Report{}, err
 	}

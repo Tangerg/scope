@@ -55,14 +55,14 @@ func TestStreamUsageBelongsToItsNativeReportAndEachYieldOwnsItsSnapshot(t *testi
 	if got := missing.Metadata.Usage; got == nil || got.InputTokens != 13 || got.OutputTokens != 8 || *got.CacheReadInputTokens != 3 || *got.ReasoningTokens != 1 {
 		t.Fatalf("missing report or caller mutation changed accounting: %+v", got)
 	}
-	if _, present := missing.Metadata.Extra[protocolUsageKey]; present {
+	if missing.Metadata.Extra.Has(protocolUsageKey) {
 		t.Fatal("missing report was exposed as provider usage")
 	}
 	report := read(`{"type":"message_delta","delta":{},"usage":{"output_tokens":0,"output_tokens_details":{"thinking_tokens":0},"provider_detail":17}}`)
 	if got := report.Metadata.Usage; got == nil || got.OutputTokens != 0 || *got.ReasoningTokens != 0 {
 		t.Fatalf("explicit zero = %+v", got)
 	}
-	if got := string(report.Metadata.Extra[protocolUsageKey]); !strings.Contains(got, `"provider_detail":17`) || strings.Contains(got, `"input_tokens"`) {
+	if got := string(report.Metadata.Extra.Raw(protocolUsageKey)); !strings.Contains(got, `"provider_detail":17`) || strings.Contains(got, `"input_tokens"`) {
 		t.Fatalf("provider report was reconstructed: %s", got)
 	}
 }

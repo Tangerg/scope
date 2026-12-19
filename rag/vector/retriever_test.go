@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/rag"
@@ -97,7 +98,7 @@ func TestRetrieverForwardsHybridMode(t *testing.T) {
 
 func TestRetrieverFilterFuncBuildsThePredicate(t *testing.T) {
 	minimumYear := 2020
-	store := &fakeVectorSearcher{metadata: metadata.Map{"tenant": []byte(`"acme"`), "year": []byte(`2021`)}}
+	store := &fakeVectorSearcher{metadata: modeltest.Metadata(t, map[string]any{"tenant": "acme", "year": 2021})}
 	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store,
 		FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) {

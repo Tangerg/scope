@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -13,7 +14,6 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/otel/errortelemetry"
@@ -73,7 +73,13 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 		Arguments: json.RawMessage(invocation.Arguments()),
 	}
 	if r.requestMeta != nil {
-		params.Meta = sdkmcp.Meta(metadata.Map(r.requestMeta(ctx, invocation)).Clone())
+		native := r.requestMeta(ctx, invocation)
+		if native != nil {
+			params.Meta = make(sdkmcp.Meta, len(native))
+			for name, value := range native {
+				params.Meta[name] = bytes.Clone(value)
+			}
+		}
 	}
 
 	if continuation, ok := invocation.Continuation(); ok {

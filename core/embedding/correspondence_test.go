@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 func outputs(t *testing.T, vectors ...[]float64) []*embedding.Output {
 	t.Helper()
 	built := make([]*embedding.Output, 0, len(vectors))
 	for _, vector := range vectors {
-		output, err := embedding.NewOutput(vector, nil)
+		output, err := embedding.NewOutput(vector, metadata.Map{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,13 +93,13 @@ func TestValidateForRejectsMalformedValuesWithMatchingCounts(t *testing.T) {
 
 func TestPlaceOutputRejectsInvalidVectorWithoutClaimingPosition(t *testing.T) {
 	placed := make([]*embedding.Output, 1)
-	if err := embedding.PlaceOutput(placed, 0, nil, nil); !errors.Is(err, embedding.ErrInvalidResponse) {
+	if err := embedding.PlaceOutput(placed, 0, nil, metadata.Map{}); !errors.Is(err, embedding.ErrInvalidResponse) {
 		t.Fatalf("PlaceOutput = %v, want ErrInvalidResponse", err)
 	}
 	if placed[0] != nil {
 		t.Fatal("rejected vector claimed an output position")
 	}
-	if err := embedding.PlaceOutput(placed, 0, []float64{1}, nil); err != nil {
+	if err := embedding.PlaceOutput(placed, 0, []float64{1}, metadata.Map{}); err != nil {
 		t.Fatalf("valid replacement: %v", err)
 	}
 }
@@ -115,7 +116,7 @@ func TestPlaceOutputRestoresRequestOrder(t *testing.T) {
 		{index: 0, vector: []float64{1}},
 		{index: 1, vector: []float64{2}},
 	} {
-		if err := embedding.PlaceOutput(placed, item.index, item.vector, nil); err != nil {
+		if err := embedding.PlaceOutput(placed, item.index, item.vector, metadata.Map{}); err != nil {
 			t.Fatalf("PlaceOutput(%d) = %v, want nil", item.index, err)
 		}
 	}
@@ -142,7 +143,7 @@ func TestPlaceOutputRejectsPositionsTheRequestCannotHold(t *testing.T) {
 			placed := make([]*embedding.Output, 2)
 			var err error
 			for _, index := range sample.place {
-				err = embedding.PlaceOutput(placed, index, []float64{1}, nil)
+				err = embedding.PlaceOutput(placed, index, []float64{1}, metadata.Map{})
 			}
 			if err == nil || !strings.Contains(err.Error(), sample.want) {
 				t.Fatalf("PlaceOutput() = %v, want an error containing %q", err, sample.want)
@@ -155,10 +156,10 @@ func TestUnansweredInputFailsWhenTheResponseIsBuilt(t *testing.T) {
 	t.Parallel()
 
 	placed := make([]*embedding.Output, 3)
-	if err := embedding.PlaceOutput(placed, 0, []float64{1}, nil); err != nil {
+	if err := embedding.PlaceOutput(placed, 0, []float64{1}, metadata.Map{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := embedding.PlaceOutput(placed, 2, []float64{3}, nil); err != nil {
+	if err := embedding.PlaceOutput(placed, 2, []float64{3}, metadata.Map{}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := embedding.NewResponse(placed, &embedding.ResponseMetadata{Model: "model"})

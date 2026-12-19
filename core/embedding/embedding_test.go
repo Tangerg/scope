@@ -94,11 +94,11 @@ func TestProtocolConstructorsRejectInvalidValues(t *testing.T) {
 	if _, err := (embedding.Options{}).Resolve(embedding.Options{}); !errors.Is(err, embedding.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
-	if _, err := embedding.NewOutput(nil, nil); err == nil {
+	if _, err := embedding.NewOutput(nil, metadata.Map{}); err == nil {
 		t.Fatal("NewOutput accepted an empty vector")
 	}
 	vector := []float64{1}
-	output, _ := embedding.NewOutput(vector, nil)
+	output, _ := embedding.NewOutput(vector, metadata.Map{})
 	vector[0] = 2
 	if output.Embedding[0] != 1 {
 		t.Fatal("NewOutput aliases the input vector")

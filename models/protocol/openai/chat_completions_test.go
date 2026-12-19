@@ -51,7 +51,7 @@ func newCoreChatModel(t *testing.T) (corechat.Model, corechat.Streamer) {
 func assertCoreChatCall(t *testing.T, response *corechat.Response) {
 	t.Helper()
 	assertCoreChatAggregated(t, response)
-	if _, found := response.Metadata.Extra["test/openai_stream_chunk"]; !found {
+	if !response.Metadata.Extra.Has("test/openai_stream_chunk") {
 		t.Fatal("missing native stream metadata")
 	}
 }
@@ -62,10 +62,10 @@ func assertCoreChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
 	var toolIDs []string
 	var finalUsage *corechat.Usage
 	for index, response := range responses {
-		if _, found := response.Metadata.Extra["test/openai_stream_chunk"]; !found {
+		if !response.Metadata.Extra.Has("test/openai_stream_chunk") {
 			t.Error("compatible stream did not preserve a provider-scoped official chunk")
 		}
-		if _, found := response.Metadata.Extra[scopeopenai.StreamChunkExtensionKey]; found {
+		if response.Metadata.Extra.Has(scopeopenai.StreamChunkExtensionKey) {
 			t.Error("compatible stream leaked into OpenAI's native extension namespace")
 		}
 		if index == len(responses)-1 {

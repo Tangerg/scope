@@ -17,7 +17,6 @@ import (
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 // SourceMetadataKey identifies the response metadata entry whose value is "chat".
@@ -83,8 +82,9 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, fmt.Errorf("%w: %w", decision.ErrInvalidResponse, err))}
 	}
-	result := &decision.Response{
-		Answers: answers, Metadata: &decision.ResponseMetadata{Extra: metadata.Map{SourceMetadataKey: []byte(`"chat"`)}},
+	result := &decision.Response{Answers: answers, Metadata: &decision.ResponseMetadata{}}
+	if err = result.Metadata.Extra.Set(SourceMetadataKey, "chat"); err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, err)}
 	}
 	if reported := raw.Metadata; reported != nil {
 		result.Metadata.ID, result.Metadata.Model = reported.ID, reported.Model

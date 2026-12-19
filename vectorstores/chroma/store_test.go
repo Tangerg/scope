@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -178,7 +179,7 @@ func TestCoreJSONRoundtripAndStrictRecords(t *testing.T) {
 		if err = want.UnmarshalJSON([]byte(raw)); err != nil {
 			t.Fatal(err)
 		}
-		if !want.Equal(doc.Metadata) || (want == nil) != (doc.Metadata == nil) {
+		if !want.Equal(doc.Metadata) {
 			t.Fatalf("doc=%v", doc)
 		}
 	}
@@ -255,7 +256,7 @@ func TestUpsertPreflightsWholeBatchAndClassifiesUnknownRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts := metadata.Map{"value": json.RawMessage(`1e1000`), "null": json.RawMessage(`null`)}
+	facts := modeltest.Metadata(t, map[string]any{"value": json.RawMessage(`1e1000`), "null": nil})
 	batch := record(&document.Document{ID: "original/路径", Text: "text", Metadata: facts}, 1, 0)
 	if err = s.Upsert(t.Context(), batch); err != nil {
 		t.Fatal(err)

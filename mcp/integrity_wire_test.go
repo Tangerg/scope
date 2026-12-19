@@ -108,7 +108,7 @@ func TestWireEmbeddedResourceSourceAndPresence(t *testing.T) {
 				}
 				switch test.name {
 				case "text":
-					if output.Content[0].Text != "body" || string(output.Content[0].Metadata[scopemcp.ContentMetadataKey]) != `{"type":"resource","_meta":{"content":42},"resource":{"uri":"file:///evidence","_meta":{"resource":7}}}` {
+					if output.Content[0].Text != "body" || string(output.Content[0].Metadata.Raw(scopemcp.ContentMetadataKey)) != `{"type":"resource","_meta":{"content":42},"resource":{"uri":"file:///evidence","_meta":{"resource":7}}}` {
 						t.Fatalf("text or provenance changed: %+v", output.Content[0])
 					}
 				case "blob":

@@ -8,6 +8,7 @@ import (
 	"github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
@@ -129,7 +130,7 @@ func (a *AudioTranslationModel) Call(ctx context.Context, req *transcription.Req
 	if err != nil {
 		return nil, fmt.Errorf("%w: openai: translation: %w", transcription.ErrInvalidResponse, err)
 	}
-	output, err := transcription.NewOutput(text, nil)
+	output, err := transcription.NewOutput(text, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

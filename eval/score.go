@@ -46,7 +46,7 @@ func (s Score) Decide(threshold Score) (Decision, error) {
 	if err := threshold.Validate(); err != nil {
 		return Decision{}, fmt.Errorf("eval: threshold: %w", err)
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(thresholdParameter, threshold); err != nil {
 		return Decision{}, fmt.Errorf("eval: threshold identity: %w", err)
 	}

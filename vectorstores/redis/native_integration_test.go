@@ -20,6 +20,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -59,7 +60,7 @@ func liveStore(t *testing.T, metric string) (*Store, *goredis.Client, string) {
 
 func TestLiveMetadataAndNativeSchemaRoundTrip(t *testing.T) {
 	store, client, prefix := liveStore(t, "COSINE")
-	facts := []metadata.Map{nil, {}, {"content": json.RawMessage(`"value"`), "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.RawMessage(`9007199254740993`), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)}}
+	facts := []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"content": "value", "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.Number("9007199254740993"), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)})}
 	ids := []string{" spaced ", "*?[]\\", "中文🙂"}
 	docs := make([]*document.Document, len(facts))
 	for i := range facts {
@@ -77,7 +78,7 @@ func TestLiveMetadataAndNativeSchemaRoundTrip(t *testing.T) {
 	}
 	for _, doc := range docs {
 		found := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
-		if found < 0 || !doc.Metadata.Equal(response.Results[found].Document.Metadata) || (doc.Metadata == nil) != (response.Results[found].Document.Metadata == nil) {
+		if found < 0 || !doc.Metadata.Equal(response.Results[found].Document.Metadata) {
 			t.Fatalf("native round trip changed %q", doc.ID)
 		}
 		fields, readErr := client.HGetAll(t.Context(), prefix+doc.ID).Result()
@@ -165,11 +166,19 @@ func (s *staleDeleteHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) 
 func (s *staleDeleteHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, command goredis.Cmder) error {
 		if command.Name() == "eval" && command.Args()[1] == deleteObservedMetadata && s.once.CompareAndSwap(false, true) {
-			tags, err := tagValues(metadata.Map{"value": json.RawMessage(`"y"`)})
+			facts, err := metadata.FromValues(map[string]string{"value": "y"})
 			if err != nil {
 				return err
 			}
-			if err := s.client.HSet(ctx, s.key, metadataField, `{"value":"y"}`, termsField, tags).Err(); err != nil {
+			tags, err := tagValues(facts)
+			if err != nil {
+				return err
+			}
+			wire, err := facts.MarshalJSON()
+			if err != nil {
+				return err
+			}
+			if err := s.client.HSet(ctx, s.key, metadataField, wire, termsField, tags).Err(); err != nil {
 				return err
 			}
 		}
@@ -214,7 +223,7 @@ func TestLiveRESP2RejectedBeforeUse(t *testing.T) {
 
 func TestLiveNativeTagFilterAndHardByteGrant(t *testing.T) {
 	s, _, _ := liveStore(t, "COSINE")
-	docs := []*document.Document{{ID: "scalar", Text: "text", Metadata: metadata.Map{"v": json.RawMessage(`"A|x},"`)}}, {ID: "array", Text: "text", Metadata: metadata.Map{"v": json.RawMessage(`["A|x},"]`)}}}
+	docs := []*document.Document{{ID: "scalar", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"v": "A|x},"})}, {ID: "array", Text: "text", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"v": json.RawMessage(`["A|x},"]`)})}}
 	origin := document.NewProvenance("urn:manual", []byte("original document"))
 	docs[0].Provenance = origin.Split("chapter", 2, 4)
 	if err := s.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
@@ -232,7 +241,7 @@ func TestLiveNativeTagFilterAndHardByteGrant(t *testing.T) {
 	if found.Provenance == nil || found.Provenance.Revision != origin.Revision || len(found.Provenance.Chunks) != 1 || found.Provenance.Chunks[0] != docs[0].Provenance.Chunks[0] {
 		t.Fatalf("lost source revision or fragment: %+v", found.Provenance)
 	}
-	if _, leaked := found.Metadata[document.StoredProvenanceKey]; leaked {
+	if found.Metadata.Has(document.StoredProvenanceKey) {
 		t.Fatal("a native storage key entered the business metadata projection")
 	}
 	r, err = s.QueryByScan(t.Context(), q, vectorstore.ScanBudget{MaxRecords: 10, MaxBytes: 1, Timeout: time.Second})

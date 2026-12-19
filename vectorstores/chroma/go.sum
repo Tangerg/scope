@@ -16,6 +16,8 @@ github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERo
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
 github.com/Tangerg/scope/core v0.78.0 h1:8QJlG2pxaIHhvXi+3AeiARoPi+G911susyKfHgAQUUA=
 github.com/Tangerg/scope/core v0.78.0/go.mod h1:fz3XSze5G3kLrfVZfID0yrf6kMBFPVvd3cKeGE+S1NU=
+github.com/Tangerg/scope/httpguard v0.78.0 h1:sQZ1JsIil1wjaZr08TDWRQKehGGKKgM70fG9ZsxZjYw=
+github.com/Tangerg/scope/httpguard v0.78.0/go.mod h1:H754zB/GivMLaDZ41wzzrNULMqQgg8WamQRLbT4Pxnk=
 github.com/Tangerg/scope/jsonschema v0.78.0 h1:eDdH/BMRcydIGqy2r3hiAHK9SPDWNiJ3Qq18AhyfYt0=
 github.com/Tangerg/scope/jsonschema v0.78.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/amikos-tech/chroma-go v0.4.1 h1:WIcFTSjRgnVTYKWhgZYKaEUOjK6+BpGfVQRqdMIAfrw=

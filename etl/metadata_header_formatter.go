@@ -4,7 +4,6 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -51,14 +50,14 @@ func (m MetadataHeaderFormatter) Format(doc *document.Document) (string, error) 
 		return "", document.ErrUnsupportedMedia
 	}
 	var header []byte
-	for _, key := range slices.Sorted(maps.Keys(doc.Metadata)) {
+	for _, key := range slices.Sorted(doc.Metadata.Keys()) {
 		if _, excluded := m.excludedMetadata[key]; excluded {
 			continue
 		}
 		header = append(header, key...)
 		header = append(header, ':', ' ')
 		var err error
-		header, err = appendMetadataText(header, jsontext.Value(doc.Metadata[key]))
+		header, err = appendMetadataText(header, jsontext.Value(doc.Metadata.Raw(key)))
 		if err != nil {
 			return "", fmt.Errorf("etl: format metadata %q: %w", key, err)
 		}

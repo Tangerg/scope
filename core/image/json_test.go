@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestJSONBoundaries(t *testing.T) {
@@ -54,7 +55,7 @@ func TestJSONBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, err := image.NewOutput(generated, nil)
+	output, err := image.NewOutput(generated, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

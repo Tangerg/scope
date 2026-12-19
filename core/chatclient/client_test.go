@@ -13,7 +13,6 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -106,7 +105,6 @@ func newProtectedCallFixture(t *testing.T) (*chat.Request, *int64) {
 		t.Fatal(setErr)
 	}
 	message := chat.NewUserMessage(chat.NewMediaPart(inline))
-	message.Metadata = metadata.Map{}
 	if setErr := message.Metadata.Set("turn", 1); setErr != nil {
 		t.Fatal(setErr)
 	}
@@ -163,9 +161,9 @@ func assertResolvedRequest(t *testing.T, received, original *chat.Request) {
 }
 
 func mutateRequestReferences(received *chat.Request) {
-	received.Messages[0].Metadata["turn"][0] = '9'
+	received.Messages[0].Metadata.Delete("turn")
 	received.Messages[0].Parts[0].Media.Source.Bytes[0] = 9
-	received.Messages[0].Parts[0].Media.Metadata["origin"][1] = 'X'
+	received.Messages[0].Parts[0].Media.Metadata.Delete("origin")
 	received.Messages[1].Parts[0].ReasoningState[0] = 9
 	received.Messages[1].Parts[1].ToolCall.Name = "mutated"
 	received.Messages[2].Parts[0].ToolResult.Output.Content[0].Text = "mutated"
@@ -178,13 +176,13 @@ func mutateRequestReferences(received *chat.Request) {
 
 func assertCallerRequestUnchanged(t *testing.T, request *chat.Request, callerMaxTokens int64) {
 	t.Helper()
-	if got := request.Messages[0].Metadata["turn"]; string(got) != "1" {
+	if got := request.Messages[0].Metadata.Raw("turn"); string(got) != "1" {
 		t.Fatalf("caller message metadata mutated: %s", got)
 	}
 	if got := request.Messages[0].Parts[0].Media.Source.Bytes; !reflect.DeepEqual(got, []byte{1, 2, 3}) {
 		t.Fatalf("caller media bytes mutated: %v", got)
 	}
-	if got := request.Messages[0].Parts[0].Media.Metadata["origin"]; string(got) != `"caller"` {
+	if got := request.Messages[0].Parts[0].Media.Metadata.Raw("origin"); string(got) != `"caller"` {
 		t.Fatalf("caller media metadata mutated: %s", got)
 	}
 	if got := request.Messages[1].Parts[0].ReasoningState; !reflect.DeepEqual(got, []byte{4, 5}) {

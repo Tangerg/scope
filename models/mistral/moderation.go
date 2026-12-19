@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 )
 
@@ -76,7 +77,7 @@ func (m *ModerationModel) Call(ctx context.Context, req *moderation.Request) (*m
 		if err != nil {
 			return nil, err
 		}
-		output, err := moderation.NewOutput(cats, nil)
+		output, err := moderation.NewOutput(cats, metadata.Map{})
 		if err != nil {
 			return nil, err
 		}

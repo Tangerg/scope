@@ -72,7 +72,7 @@ func TestSearchRetainsCoreMetadataAndIgnoresAnUnmatchedNativeRow(t *testing.T) {
 	if len(response) != 1 || response[0].ID != "match" {
 		t.Fatalf("results = %+v", response)
 	}
-	if string(response[0].Metadata["n"]) != "1e400" {
+	if string(response[0].Metadata.Raw("n")) != "1e400" {
 		t.Fatal("encoded numeric fact changed")
 	}
 }
@@ -114,7 +114,7 @@ func TestIndexUsesCoreEncodingAndOwnsBatchFailure(t *testing.T) {
 	for _, sendFailure := range []bool{false, true} {
 		t.Run(map[bool]string{false: "sent", true: "failed"}[sendFailure], func(t *testing.T) {
 			store, mock := mockStore(t)
-			m := metadata.Map{}
+			m := metadata.NewMap()
 			mock.ExpectBegin()
 			prepared := mock.ExpectPrepare("INSERT INTO scope.documents")
 			prepared.ExpectExec().WithArgs("id", "text", "{}", []float32{1, 0}).WillReturnResult(sqlmock.NewResult(0, 0))

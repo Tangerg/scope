@@ -16,13 +16,14 @@ import (
 
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
 )
 
 func TestCoreMetadataRoundTrips(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"huge": json.RawMessage(`1e1000`), "integer": json.RawMessage(`9007199254740993`), "$key": json.RawMessage(`{"array":[1,null,true,{}]}`), "content": json.RawMessage(`"user value"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "integer": json.Number("9007199254740993"), "$key": json.RawMessage(`{"array":[1,null,true,{}]}`), "content": "user value"})} {
 		store, native := fixtureStore(t)
 		doc := &document.Document{ID: "a/b?: #", Text: "text\n🙂", Metadata: facts}
 		installDocuments(t, store, doc)
@@ -34,7 +35,7 @@ func TestCoreMetadataRoundTrips(t *testing.T) {
 			t.Fatalf("response=%v error=%v", response, err)
 		}
 		got := response.Results[0].Document
-		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) || (got.Metadata == nil) != (facts == nil) {
+		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) {
 			t.Fatalf("changed document: %#v", got)
 		}
 	}
@@ -77,7 +78,7 @@ func TestIndexPreparesEveryRecordBeforePublishing(t *testing.T) {
 			case "later ID":
 				r.Document.ID = "invalid🙂"
 			case "later metadata":
-				r.Document.Metadata = metadata.Map{"bad": json.RawMessage("invalid")}
+				r.Document.Metadata = modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})
 			case "later request budget":
 				r.Document.Text = strings.Repeat("x", 2_000_000)
 			case "later media":
@@ -213,7 +214,7 @@ func TestConditionalDeleteRetainsConcurrentMetadataChange(t *testing.T) {
 	}
 	installDocuments(t, store, &document.Document{ID: "changed", Text: "text", Metadata: facts}, &document.Document{ID: "unchanged", Text: "text", Metadata: facts})
 	native.beforeDelete = func() {
-		changed, encodeErr := encodeRecord(&document.Document{ID: "changed", Text: "text", Metadata: metadata.Map{"value": []byte(`"b"`)}})
+		changed, encodeErr := encodeRecord(&document.Document{ID: "changed", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "b"})})
 		if encodeErr != nil {
 			t.Fatal(encodeErr)
 		}

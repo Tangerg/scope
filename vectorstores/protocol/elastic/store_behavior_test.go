@@ -17,6 +17,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -193,7 +194,7 @@ func TestStoreFilterConformanceThroughNativeMembership(t *testing.T) {
 func TestStoreMetadataRoundTripHasOneOpaqueRepresentation(t *testing.T) {
 	index := newBehaviorIndex(t)
 	store := mustBehaviorStore(t, index)
-	for _, facts := range []metadata.Map{nil, {}, {"content": json.RawMessage(`"value"`), "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.RawMessage(`9007199254740993`), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"content": "value", "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.Number("9007199254740993"), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)})} {
 		clear(index.Rows)
 		id := " spaced / * ? 中文🙂 "
 		if err := store.Upsert(t.Context(), behaviorBatch([]*document.Document{{ID: id, Text: "text", Metadata: facts}})); err != nil {
@@ -203,7 +204,7 @@ func TestStoreMetadataRoundTripHasOneOpaqueRepresentation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) || (facts == nil) != (response.Results[0].Document.Metadata == nil) {
+		if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) {
 			t.Fatalf("facts changed: %#v", response)
 		}
 		if err := store.DeleteIDs(t.Context(), []string{id, id, "unknown"}); err != nil || len(index.Rows) != 0 {
@@ -225,7 +226,7 @@ func TestStoreRejectsLateBatchFailuresWithoutPublication(t *testing.T) {
 			case "overflow":
 				batch.Records[1].Values = []float64{1e100, 0}
 			case "metadata":
-				docs[1].Metadata = metadata.Map{"bad": json.RawMessage(`broken`)}
+				docs[1].Metadata = modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})
 			case "ID limit":
 				docs[1].ID = strings.Repeat("x", 513)
 			}

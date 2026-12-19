@@ -309,22 +309,22 @@ func (t transcriptionResponse) outputMetadata() (metadata.Map, error) {
 	var output metadata.Map
 	if t.LanguageCode != "" {
 		if err := output.Set(metadataLanguageCode, t.LanguageCode); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	if t.LanguageProbability != nil {
 		if err := output.Set(metadataLanguageProbability, *t.LanguageProbability); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	if len(t.Words) > 0 {
 		if err := output.Set(metadataWords, t.Words); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	if len(t.Entities) > 0 {
 		if err := output.Set(metadataEntities, t.Entities); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	return output, nil

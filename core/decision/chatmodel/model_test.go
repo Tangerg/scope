@@ -48,7 +48,7 @@ func TestGeneratedJudgmentPreservesRubricAndReportedUsage(t *testing.T) {
 	}
 	if *response.First().Predicate != 0 || response.Answers[1].Choice.Option != "billing" || response.Answers[1].Choice.Confidence != nil ||
 		*response.Answers[2].Score.Value != 0.5 || response.Answers[2].Score.Probabilities != nil || response.Metadata.ID != "answer" ||
-		response.Metadata.Model != "actual" || *response.Metadata.Usage.InputTokens != 7 || string(response.Metadata.Extra[chatmodel.SourceMetadataKey]) != `"chat"` {
+		response.Metadata.Model != "actual" || *response.Metadata.Usage.InputTokens != 7 || string(response.Metadata.Extra.Raw(chatmodel.SourceMetadataKey)) != `"chat"` {
 		t.Fatalf("incorrect generated evidence: %+v", response)
 	}
 }
@@ -173,6 +173,6 @@ func Example() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(response.First().Refusal.Reason, string(response.Metadata.Extra[chatmodel.SourceMetadataKey]))
+	fmt.Println(response.First().Refusal.Reason, string(response.Metadata.Extra.Raw(chatmodel.SourceMetadataKey)))
 	// Output: missing text "chat"
 }

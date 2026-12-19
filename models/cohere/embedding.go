@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 // MaxTextsPerEmbedRequest is the documented ceiling for one embed call:
@@ -185,7 +186,7 @@ func (e *EmbeddingModel) buildResponse(apiResp *nativeResponse[*cohere.EmbedByTy
 
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for index, vec := range apiResp.value.Embeddings.Float {
-		if err := embedding.PlaceOutput(outputs, index, vec, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, index, vec, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("cohere: embed response: %w", err)
 		}
 	}

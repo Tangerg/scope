@@ -28,7 +28,9 @@ func TestMetadataEscapesNativeNoncharactersWithoutChangingFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts["exact"] = json.RawMessage(`1e1000`)
+	if setErr := facts.Set("exact", json.RawMessage(`1e1000`)); setErr != nil {
+		t.Fatal(setErr)
+	}
 	doc := &document.Document{ID: "unicode-metadata", Text: "text", Metadata: facts,
 		Provenance: &document.Provenance{Chunks: []document.Chunk{{Parent: value, Index: 0, Total: 1}}}}
 	if validationErr := doc.Validate(); validationErr != nil {
@@ -66,7 +68,7 @@ func TestMetadataEscapesNativeNoncharactersWithoutChangingFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.ID != doc.ID || !reflect.DeepEqual(gotValues, wantValues) || !bytes.Equal(restored.Metadata["exact"], facts["exact"]) || !bytes.Equal(restored.Metadata["literal"], facts["literal"]) || !reflect.DeepEqual(restored.Provenance, doc.Provenance) {
+	if restored.ID != doc.ID || !reflect.DeepEqual(gotValues, wantValues) || !bytes.Equal(restored.Metadata.Raw("exact"), facts.Raw("exact")) || !bytes.Equal(restored.Metadata.Raw("literal"), facts.Raw("literal")) || !reflect.DeepEqual(restored.Provenance, doc.Provenance) {
 		t.Fatalf("restored facts differ: got=%+v want=%+v", restored, doc)
 	}
 	if err := store.DeleteMatching(t.Context(), predicate, fixtureBudget); err != nil {

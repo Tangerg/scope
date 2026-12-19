@@ -35,9 +35,6 @@ func (o *Output) Validate() error {
 	if err := o.Embedding.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
-	if err := o.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: output metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -118,9 +115,6 @@ func (r *ResponseMetadata) validate() error {
 		if err := r.Usage.validate(); err != nil {
 			return err
 		}
-	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

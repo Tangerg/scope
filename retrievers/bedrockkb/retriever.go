@@ -84,11 +84,8 @@ func (r retrievalResult) match(knowledgeBase string) (rag.Candidate, error) {
 	if r.Content == nil || r.Content.Type != types.RetrievalResultContentTypeText || r.Content.Text == nil || *r.Content.Text == "" {
 		return rag.Candidate{}, errors.New("bedrockkb: retrieval result has no native text content")
 	}
-	if err := r.Metadata.Validate(); err != nil {
-		return rag.Candidate{}, err
-	}
 	for _, key := range []string{SourceDocumentIDMetadataKey, SourceLocationMetadataKey} {
-		if _, exists := r.Metadata[key]; exists {
+		if r.Metadata.Has(key) {
 			return rag.Candidate{}, fmt.Errorf("bedrockkb: native metadata uses reserved provenance key %q", key)
 		}
 	}
@@ -114,15 +111,12 @@ func (r retrievalResult) match(knowledgeBase string) (rag.Candidate, error) {
 	}
 	id := fmt.Sprintf("bedrockkb:%x", sha256.Sum256(canonical))
 	facts := r.Metadata.Clone()
-	if facts == nil {
-		facts = make(metadata.Map)
-	}
 	if r.DocumentID != nil {
 		if err = facts.Set(SourceDocumentIDMetadataKey, *r.DocumentID); err != nil {
 			return rag.Candidate{}, err
 		}
 	}
-	if location != nil {
+	if !location.IsZero() {
 		if err = facts.Set(SourceLocationMetadataKey, location); err != nil {
 			return rag.Candidate{}, err
 		}
@@ -166,33 +160,33 @@ func (r retrievalResult) sourceLocation() (metadata.Map, error) {
 	var location metadata.Map
 	if len(r.Location) != 0 {
 		if err := location.UnmarshalJSON(r.Location); err != nil {
-			return nil, err
+			return metadata.Map{}, err
 		}
 	}
 	if r.DocumentID != nil {
 		if strings.TrimSpace(*r.DocumentID) == "" {
-			return nil, errors.New("bedrockkb: native document identity is empty")
+			return metadata.Map{}, errors.New("bedrockkb: native document identity is empty")
 		}
 		return location, nil
 	}
 	kind, _, err := location.Decode[string](locationTypeMember)
 	if err != nil {
-		return nil, err
+		return metadata.Map{}, err
 	}
 	if member, property, known := locationIdentity(types.RetrievalResultLocationType(kind)); known {
 		source, present, decodeErr := location.Decode[metadata.Map](member)
 		if decodeErr != nil {
-			return nil, decodeErr
+			return metadata.Map{}, decodeErr
 		}
 		value, exists, decodeErr := source.Decode[string](property)
 		if decodeErr != nil {
-			return nil, decodeErr
+			return metadata.Map{}, decodeErr
 		}
 		if present && exists && strings.TrimSpace(value) != "" {
 			return location, nil
 		}
 	}
-	return nil, errors.New("bedrockkb: retrieval result has no stable native source identity")
+	return metadata.Map{}, errors.New("bedrockkb: retrieval result has no stable native source identity")
 }
 
 func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidates, error) {

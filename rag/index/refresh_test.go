@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 	"github.com/Tangerg/scope/rag/index"
@@ -57,7 +57,7 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := &document.Document{ID: "returns", Text: "30-day returns"}
-	input.Metadata = metadata.Map{"record": json.RawMessage(`{"b":2,"a":9007199254740993}`)}
+	input.Metadata = modeltest.Metadata(t, map[string]json.RawMessage{"record": json.RawMessage(`{"b":2,"a":9007199254740993}`)})
 	input.Provenance = document.NewProvenance("manual/returns", []byte(input.Text))
 	config := index.RefreshConfig{Source: input.Provenance, Documents: []*document.Document{input}, ProcessingRevision: "split-v1"}
 	plan, err := writer.PrepareRefresh(t.Context(), config)
@@ -72,7 +72,9 @@ func TestRefreshReusesEmbeddingsAfterMissingWriteAcknowledgment(t *testing.T) {
 		t.Fatalf("reconciled receipt = %+v, embeddings %d writes %d, %v", receipt, embeddings, destination.calls, err)
 	}
 	config.Previous = &receipt
-	input.Metadata["record"] = json.RawMessage(`{ "a":9007199254740993, "b":2 }`)
+	if setErr := input.Metadata.Set("record", json.RawMessage(`{ "a":9007199254740993, "b":2 }`)); setErr != nil {
+		t.Fatal(setErr)
+	}
 	plan, err = writer.PrepareRefresh(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)

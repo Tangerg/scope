@@ -54,9 +54,6 @@ func (r *ResponseMetadata) validate() error {
 			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 		}
 	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -76,7 +73,7 @@ func (r *ResponseMetadata) mergeValidated(src ResponseMetadata) {
 	if !src.CreatedAt.IsZero() {
 		r.CreatedAt = src.CreatedAt
 	}
-	mergeValidatedMetadata(&r.Extra, src.Extra)
+	r.Extra.Merge(src.Extra)
 }
 
 func (r ResponseMetadata) clone() *ResponseMetadata {

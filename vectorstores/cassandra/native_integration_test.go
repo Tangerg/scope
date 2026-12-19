@@ -20,6 +20,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -209,7 +210,7 @@ func TestNativeCanonicalMetadataAndTopK(t *testing.T) {
 		t.Run(metric.String(), func(t *testing.T) {
 			f := newNativeFixture(t)
 			store := f.store(t, metric)
-			docs := []*document.Document{{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.Map{}}, {ID: "original/路径'", Text: "far", Metadata: metadata.Map{"ok": json.RawMessage(`true`), "value": json.RawMessage(`9007199254740993`), "null": json.RawMessage(`null`), "nested": json.RawMessage(`{"array":[null,1e1000]}`), "precise": json.RawMessage(`1.00000000000000001`)}}, {ID: "closer", Text: "query", Metadata: metadata.Map{"ok": json.RawMessage(`false`)}}}
+			docs := []*document.Document{{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.NewMap()}, {ID: "original/路径'", Text: "far", Metadata: modeltest.Metadata(t, map[string]any{"ok": true, "value": json.Number("9007199254740993"), "null": nil, "nested": json.RawMessage(`{"array":[null,1e1000]}`), "precise": json.RawMessage(`1.00000000000000001`)})}, {ID: "closer", Text: "query", Metadata: modeltest.Metadata(t, map[string]bool{"ok": false})}}
 			nativeIndex(t, store, docs...)
 			response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: len(docs)}}, fixtureBudget)
 			if err != nil {
@@ -220,7 +221,7 @@ func TestNativeCanonicalMetadataAndTopK(t *testing.T) {
 			}
 			for _, result := range response.Results {
 				source := docs[slices.IndexFunc(docs, func(d *document.Document) bool { return d.ID == result.Document.ID })]
-				if !source.Metadata.Equal(result.Document.Metadata) || (source.Metadata == nil) != (result.Document.Metadata == nil) {
+				if !source.Metadata.Equal(result.Document.Metadata) {
 					t.Fatalf("roundtrip=%s want %s", result.Document.Metadata, source.Metadata)
 				}
 			}
@@ -246,9 +247,11 @@ func TestNativePredicatePreflightBeforeThresholdAndDeletion(t *testing.T) {
 	store := f.store(t, SimilarityCosine)
 	docs := make([]*document.Document, 40)
 	for i := range docs {
-		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%03d", i), Text: "query", Metadata: metadata.Map{"rank": json.RawMessage(`1`)}}
+		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%03d", i), Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})}
 	}
-	docs[39].Metadata["rank"] = json.RawMessage(`"wrong type"`)
+	if setErr := docs[39].Metadata.Set("rank", "wrong type"); setErr != nil {
+		t.Fatal(setErr)
+	}
 	nativeIndex(t, store, docs...)
 	predicate := nativePredicate(t, "rank < 2")
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, MinScore: 1, Filter: predicate}}, fixtureBudget)
@@ -261,7 +264,7 @@ func TestNativePredicatePreflightBeforeThresholdAndDeletion(t *testing.T) {
 	if len(f.ids(t)) != 40 {
 		t.Fatal("preflight deleted rows")
 	}
-	nativeIndex(t, store, &document.Document{ID: "doc-039", Text: "query", Metadata: metadata.Map{"rank": json.RawMessage(`1`)}})
+	nativeIndex(t, store, &document.Document{ID: "doc-039", Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})})
 	if err = store.DeleteMatching(t.Context(), predicate, fixtureBudget); err != nil {
 		t.Fatal(err)
 	}
@@ -273,13 +276,13 @@ func TestNativePredicatePreflightBeforeThresholdAndDeletion(t *testing.T) {
 func TestNativeCASPreservesConcurrentReplacement(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
-	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`"before"`)}})
+	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"value": "before"})})
 	changed := false
 	f.beforeQuery = func(statement string, _ []any) {
 		if strings.HasPrefix(statement, "DELETE FROM ") && strings.Contains(statement, " IF ") {
 			changed = true
 			f.beforeQuery = nil
-			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "replacement", Metadata: metadata.Map{"value": json.RawMessage(`"after"`)}}})); err != nil {
+			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "replacement", Metadata: modeltest.Metadata(t, map[string]string{"value": "after"})}})); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -300,7 +303,7 @@ func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
 	nativeIndex(t, store,
-		&document.Document{ID: "match", Text: "query", Metadata: metadata.Map{"tag": json.RawMessage(`"selected"`)}},
+		&document.Document{ID: "match", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"tag": "selected"})},
 		&document.Document{ID: "other-a", Text: "far"},
 		&document.Document{ID: "other-b", Text: "query"},
 	)
@@ -334,20 +337,20 @@ func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
 func TestNativeSearchUsesCapturedVectorsAndMetadata(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
-	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`"before"`)}})
+	nativeIndex(t, store, &document.Document{ID: "same", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"value": "before"})})
 	// The scan captures the row before scoring. Replace the source after the
 	// iterator has read it, at the final scalar similarity call.
 	f.beforeQuery = func(statement string, values []any) {
 		if strings.HasPrefix(statement, "SELECT similarity_") && !slices.Equal(values[0].([]float32), values[1].([]float32)) {
 			f.beforeQuery = nil
-			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "far", Metadata: metadata.Map{"value": json.RawMessage(`"after"`)}}})); err != nil {
+			if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "same", Text: "far", Metadata: modeltest.Metadata(t, map[string]string{"value": "after"})}})); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query")}
 	response, err := store.QueryByScan(t.Context(), query, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.Text != "query" || response.First().Score != 1 || string(response.First().Document.Metadata["value"]) != `"before"` {
+	if err != nil || response.First() == nil || response.First().Document.Text != "query" || response.First().Score != 1 || string(response.First().Document.Metadata.Raw("value")) != `"before"` {
 		t.Fatalf("captured: %v %v", response, err)
 	}
 	response, err = store.QueryByScan(t.Context(), query, fixtureBudget)
@@ -460,7 +463,7 @@ func TestNativeCustomColumnsAndSchemaRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nativeIndex(t, store, &document.Document{ID: "original/路径", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`9007199254740993`)}})
+	nativeIndex(t, store, &document.Document{ID: "original/路径", Text: "query", Metadata: modeltest.Metadata(t, map[string]json.Number{"value": json.Number("9007199254740993")})})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, "value == 9007199254740993")}}, fixtureBudget)
 	if err != nil || response.First() == nil || response.First().Document.ID != "original/路径" {
 		t.Fatalf("custom response=%v err=%v", response, err)
@@ -544,7 +547,7 @@ func TestNativeMutationProtocolIgnoresClientClockSkew(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
 	f.timestamp = time.Now().Add(5 * time.Minute).UnixMicro()
-	nativeIndex(t, store, &document.Document{ID: "one", Text: "query", Metadata: metadata.Map{"tenant": json.RawMessage(`"a"`)}})
+	nativeIndex(t, store, &document.Document{ID: "one", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"tenant": "a"})})
 	var writeTime int64
 	if err := f.session.Query("SELECT writetime(content) FROM "+f.table()+" WHERE id=?", "one").ScanContext(t.Context(), &writeTime); err != nil {
 		t.Fatal(err)
@@ -552,7 +555,7 @@ func TestNativeMutationProtocolIgnoresClientClockSkew(t *testing.T) {
 	if writeTime >= f.timestamp {
 		t.Fatalf("row mutation inherited the caller's future timestamp: %d >= %d", writeTime, f.timestamp)
 	}
-	nativeIndex(t, store, &document.Document{ID: "one", Text: "far", Metadata: metadata.Map{"tenant": json.RawMessage(`"a"`)}})
+	nativeIndex(t, store, &document.Document{ID: "one", Text: "far", Metadata: modeltest.Metadata(t, map[string]string{"tenant": "a"})})
 	if err := store.DeleteMatching(t.Context(), filter.EQ("tenant", "a"), fixtureBudget); err != nil {
 		t.Fatal(err)
 	}

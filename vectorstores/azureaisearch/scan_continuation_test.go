@@ -20,17 +20,19 @@ func TestFilteredSearchCompletesNativeScanContinuation(t *testing.T) {
 			fixture := newProtocolFixture(t)
 			fixture.put(&document.Document{ID: "one", Text: "text", Metadata: rawMetadata(`{"tenant":"one"}`)})
 			fixture.scan = func(writer http.ResponseWriter, body metadata.Map) {
-				if _, present := body["filter"]; present {
+				if body.Has("filter") {
 					_, _ = writer.Write([]byte(`{"value":[]}`))
 					return
 				}
-				if _, continued := body["skip"]; !continued {
+				if !body.Has("skip") {
 					_, _ = writer.Write([]byte(`{"value":[],"@search.nextPageParameters":{"orderby":"id asc","skip":1,"top":1000}}`))
 					return
 				}
 				row := fixture.rows["one"].Clone()
 				if lateFailure {
-					row[DefaultMetadataField] = []byte(`"invalid JSON"`)
+					if setErr := row.Set(DefaultMetadataField, "invalid JSON"); setErr != nil {
+						t.Error(setErr)
+					}
 				}
 				if err := jsonv2.MarshalWrite(writer, struct {
 					Value []metadata.Map `json:"value"`

@@ -24,6 +24,7 @@ import (
 
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -289,7 +290,7 @@ func TestFilterConformanceAtNativeSDKBoundary(t *testing.T) {
 func TestIndexRoundTripsOnlyCoreMetadataAndReplacesRecords(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	store := fixture.store()
-	sources := []metadata.Map{nil, {}, {"n": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"n":1.0000000000000000001,"huge":1e1000}`), "scope_content": json.RawMessage(`"user fact"`)}}
+	sources := []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"n": json.Number("9007199254740993"), "nested": json.RawMessage(`{"n":1.0000000000000000001,"huge":1e1000}`), "scope_content": "user fact"})}
 	var docs []*document.Document
 	for i, facts := range sources {
 		docs = append(docs, &document.Document{ID: strconv.Itoa(i), Text: "text", Metadata: facts})
@@ -302,15 +303,15 @@ func TestIndexRoundTripsOnlyCoreMetadataAndReplacesRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, result := range response.Results {
-		if !sources[i].Equal(result.Document.Metadata) || (sources[i] == nil) != (result.Document.Metadata == nil) {
+		if !sources[i].Equal(result.Document.Metadata) {
 			t.Fatalf("metadata %d changed: %v", i, result.Document.Metadata)
 		}
 	}
-	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "2", Text: "replacement", Metadata: metadata.Map{}}})); err != nil {
+	if err = store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "2", Text: "replacement", Metadata: metadata.NewMap()}})); err != nil {
 		t.Fatal(err)
 	}
 	response, err = store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 3}})
-	if err != nil || response.Results[2].Document.Text != "replacement" || response.Results[2].Document.Metadata == nil || len(response.Results[2].Document.Metadata) != 0 {
+	if err != nil || response.Results[2].Document.Text != "replacement" || response.Results[2].Document.Metadata.IsZero() || response.Results[2].Document.Metadata.Len() != 0 {
 		t.Fatalf("replacement retained old facts: %v, %v", response, err)
 	}
 }

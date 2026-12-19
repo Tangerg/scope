@@ -1,10 +1,10 @@
-// Package metadata provides JSON-safe extension values for Core protocol
-// types.
+// Package metadata stores JSON values for Core protocol types.
 //
-// Map stores each entry as validated JSON rather than arbitrary Go objects.
-// Use Set or FromValues at write boundaries and Decode or Values at read
-// boundaries. This prevents callbacks, readers, SDK clients, and other runtime
-// state from entering serializable requests, responses, documents, or media.
-// Values preserves JSON numbers as json.Number; Decode uses the caller's target
-// type and its numeric representation limits.
+// Use [Map.Set] or [FromValues] at write boundaries. [Map.Decode] uses the
+// target Go type and its numeric limits. [Map.Value] and [Map.Values] retain
+// numbers as json.Number throughout the decoded tree. [Map.Raw] returns
+// detached JSON for consumers that need the encoded representation.
+//
+// The zero [Map] encodes as null and is omitted by omitzero. [NewMap]
+// represents an explicit empty object. Both accept writes.
 package metadata

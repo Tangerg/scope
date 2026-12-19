@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/moderation"
 )
 
@@ -55,7 +56,7 @@ func TestRequestRoundTrip(t *testing.T) {
 func TestResponseRoundTrip(t *testing.T) {
 	output, err := moderation.NewOutput(
 		moderation.Categories{"violence": {Flagged: true, Score: 0.91}},
-		metadata.Map{"provider/index": json.RawMessage(`0`)},
+		modeltest.Metadata(t, map[string]int{"provider/index": 0}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestResponseRoundTrip(t *testing.T) {
 		ID:        "modr-1",
 		Model:     "moderation-model",
 		CreatedAt: time.Unix(1700000000, 0).UTC(),
-		Extra:     metadata.Map{"provider/region": json.RawMessage(`"eu"`)},
+		Extra:     modeltest.Metadata(t, map[string]string{"provider/region": "eu"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +122,7 @@ func TestResponseMetadataRoundTrip(t *testing.T) {
 		ID:        "id",
 		Model:     "model",
 		CreatedAt: time.Unix(7, 0).UTC(),
-		Extra:     metadata.Map{"provider/region": json.RawMessage(`"eu"`)},
+		Extra:     modeltest.Metadata(t, map[string]string{"provider/region": "eu"}),
 	}
 	encoded, err := jsonv2.Marshal(responseMetadata)
 	if err != nil {
@@ -171,7 +172,7 @@ func TestVerdictRejectsNonFiniteScores(t *testing.T) {
 		"above range":       1.0000001,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := moderation.NewOutput(moderation.Categories{"c": {Score: score}}, nil); !errors.Is(err, moderation.ErrInvalidResponse) {
+			if _, err := moderation.NewOutput(moderation.Categories{"c": {Score: score}}, metadata.Map{}); !errors.Is(err, moderation.ErrInvalidResponse) {
 				t.Fatalf("NewOutput(%v) error = %v", score, err)
 			}
 		})
@@ -195,16 +196,15 @@ func TestCategoriesRejectInvalidKeys(t *testing.T) {
 
 func TestResponseMetadataValidation(t *testing.T) {
 	cases := map[string]moderation.ResponseMetadata{
-		"padded id":     {ID: " id "},
-		"padded model":  {Model: " model "},
-		"invalid extra": {Extra: metadata.Map{"broken": json.RawMessage(`{`)}},
+		"padded id":    {ID: " id "},
+		"padded model": {Model: " model "},
 	}
 	for name, responseMetadata := range cases {
 		t.Run(name, func(t *testing.T) {
 			if _, err := jsonv2.Marshal(responseMetadata); !errors.Is(err, moderation.ErrInvalidResponse) {
 				t.Fatalf("Marshal error = %v", err)
 			}
-			output, err := moderation.NewOutput(moderation.Categories{"safe": {}}, nil)
+			output, err := moderation.NewOutput(moderation.Categories{"safe": {}}, metadata.Map{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,16 +212,6 @@ func TestResponseMetadataValidation(t *testing.T) {
 				t.Fatalf("NewResponse error = %v", err)
 			}
 		})
-	}
-}
-
-func TestOutputRejectsInvalidMetadata(t *testing.T) {
-	_, err := moderation.NewOutput(
-		moderation.Categories{"safe": {}},
-		metadata.Map{"provider/broken": json.RawMessage(`{`)},
-	)
-	if !errors.Is(err, moderation.ErrInvalidResponse) {
-		t.Fatalf("NewOutput error = %v", err)
 	}
 }
 
@@ -236,7 +226,7 @@ func TestResponseRejectsInvalidOutput(t *testing.T) {
 }
 
 func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
-	output, err := moderation.NewOutput(moderation.Categories{"safe": {}}, nil)
+	output, err := moderation.NewOutput(moderation.Categories{"safe": {}}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

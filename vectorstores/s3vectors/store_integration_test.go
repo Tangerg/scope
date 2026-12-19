@@ -20,6 +20,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -90,7 +91,7 @@ func TestNativeS3Vectors(t *testing.T) {
 				}
 				return ids, nil
 			}})
-			for i, source := range []metadata.Map{nil, {}, {"n": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"n":1.0000000000000000001,"huge":1e1000}`)}} {
+			for i, source := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"n": json.Number("9007199254740993"), "nested": json.RawMessage(`{"n":1.0000000000000000001,"huge":1e1000}`)})} {
 				doc := &document.Document{ID: "roundtrip", Text: "text", Metadata: source}
 				if indexErr := store.Upsert(ctx, fixtureBatch([]*document.Document{doc})); indexErr != nil {
 					t.Fatal(indexErr)
@@ -102,7 +103,7 @@ func TestNativeS3Vectors(t *testing.T) {
 				if searchErr != nil {
 					t.Fatal(searchErr)
 				}
-				if len(response.Results) != 1 || !source.Equal(response.Results[0].Document.Metadata) || (source == nil) != (response.Results[0].Document.Metadata == nil) {
+				if len(response.Results) != 1 || !source.Equal(response.Results[0].Document.Metadata) {
 					t.Fatalf("native metadata roundtrip %d changed its fact", i)
 				}
 				if deleteErr := store.DeleteIDs(ctx, []string{doc.ID}); deleteErr != nil {

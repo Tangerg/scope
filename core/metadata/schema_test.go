@@ -13,7 +13,11 @@ func TestDerivedSchemaPreservesNullableMetadataWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []metadata.Map{nil, {}, {"value": []byte(`9007199254740993`)}} {
+	number, err := metadata.FromValues(map[string]int64{"value": 9007199254740993})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []metadata.Map{{}, metadata.NewMap(), number} {
 		encoded, encodeErr := jsonv2.Marshal(value)
 		if encodeErr != nil {
 			t.Fatal(encodeErr)

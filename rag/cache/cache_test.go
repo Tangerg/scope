@@ -74,7 +74,7 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, hit := response.Metadata.Extra[cache.HitKey]
+		hit := response.Metadata.Extra.Has(cache.HitKey)
 		if hit != trial.hit || hit && (response.Metadata.ID != "" || response.Metadata.Usage.TotalTokens() != 0) {
 			t.Fatalf("response for %q had hit=%t: %+v", trial.query, hit, response.Metadata)
 		}

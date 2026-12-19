@@ -3,6 +3,7 @@ package mongodb
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -230,7 +232,7 @@ func TestFilterConformance(t *testing.T) {
 }
 
 func TestDeleteWhereDoesNotSelectArrayForScalarEquality(t *testing.T) {
-	store, collection := mongoFilterStore(t, []*document.Document{{ID: "scalar", Text: "text", Metadata: metadata.Map{"value": []byte(`"x"`)}}, {ID: "array", Text: "text", Metadata: metadata.Map{"value": []byte(`["x"]`)}}})
+	store, collection := mongoFilterStore(t, []*document.Document{{ID: "scalar", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})}, {ID: "array", Text: "text", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`["x"]`)})}})
 	if err := store.DeleteWhere(t.Context(), filter.EQ("value", "x")); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +254,7 @@ func TestDeleteWhereDoesNotMutateAfterEnumerationFailure(t *testing.T) {
 }
 
 func TestDeleteWhereRetainsChangedMetadata(t *testing.T) {
-	store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"X"`)}}})
+	store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "X"})}})
 	collection.beforeDelete = func() { collection.records[0] = nativeRecord(t, "one", `{"value":"x"}`) }
 	if err := store.DeleteMatching(t.Context(), filter.EQ("value", "X"), fixtureBudget()); err != nil {
 		t.Fatal(err)
@@ -265,7 +267,7 @@ func TestDeleteWhereRetainsChangedMetadata(t *testing.T) {
 func TestFilteredSearchMergesBoundedIDBatches(t *testing.T) {
 	var docs []*document.Document
 	for index := range filterPageSize + 1 {
-		docs = append(docs, &document.Document{ID: fmt.Sprintf("%04d", index), Text: "text", Metadata: metadata.Map{"value": []byte(`"x"`)}})
+		docs = append(docs, &document.Document{ID: fmt.Sprintf("%04d", index), Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})})
 	}
 	store, collection := mongoFilterStore(t, docs)
 	for index, doc := range docs {
@@ -281,7 +283,7 @@ func TestFilteredSearchMergesBoundedIDBatches(t *testing.T) {
 }
 
 func TestFilteredSearchRejectsChangedSelection(t *testing.T) {
-	store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"x"`)}}})
+	store, collection := mongoFilterStore(t, []*document.Document{{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})}})
 	collection.beforeQuery = func() {
 		collection.records[0] = nativeRecord(t, "one", `{"value":"y"}`)
 	}
@@ -315,7 +317,7 @@ func fixtureQuery(ctx context.Context, s *Store, q *vectorstore.Query) (*vectors
 }
 
 func TestNativeEqualityDoesNotEnumerateOrCoerceArrays(t *testing.T) {
-	s, collection := mongoFilterStore(t, []*document.Document{{ID: "scalar", Text: "text", Metadata: metadata.Map{"k": []byte(`"x"`)}}, {ID: "array", Text: "text", Metadata: metadata.Map{"k": []byte(`["x"]`)}}})
+	s, collection := mongoFilterStore(t, []*document.Document{{ID: "scalar", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"k": "x"})}, {ID: "array", Text: "text", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"k": json.RawMessage(`["x"]`)})}})
 	collection.enumerationErr = errors.New("enumeration not authorized")
 	q := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{Filter: filter.EQ("k", "x")}}
 	hits, err := s.Query(t.Context(), q)

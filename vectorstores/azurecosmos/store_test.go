@@ -22,6 +22,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -340,7 +341,7 @@ func TestNativeIDSelectionHasCoreFilterSemantics(t *testing.T) {
 func TestMetadataRoundtripAndReplacement(t *testing.T) {
 	fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionCosine)
 	store := fixture.store()
-	for _, facts := range []metadata.Map{nil, {}, {"large": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"small":1.0000000000000000001,"huge":1e1000}`), "embedding": json.RawMessage(`"user fact"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"large": json.Number("9007199254740993"), "nested": json.RawMessage(`{"small":1.0000000000000000001,"huge":1e1000}`), "embedding": "user fact"})} {
 		if err := store.Upsert(t.Context(), testBatch([]*document.Document{{ID: "one", Text: "text", Metadata: facts}})); err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +349,7 @@ func TestMetadataRoundtripAndReplacement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Results) != 1 || !facts.Equal(response.Results[0].Document.Metadata) || (facts == nil) != (response.Results[0].Document.Metadata == nil) {
+		if len(response.Results) != 1 || !facts.Equal(response.Results[0].Document.Metadata) {
 			t.Fatalf("metadata changed: %#v", response)
 		}
 	}
@@ -359,7 +360,7 @@ func TestMetadataRoundtripAndReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Results[0].Document.Text != "replacement" || response.Results[0].Document.Metadata != nil {
+	if response.Results[0].Document.Text != "replacement" || !response.Results[0].Document.Metadata.IsZero() {
 		t.Fatalf("replacement retained obsolete facts: %#v", response)
 	}
 }

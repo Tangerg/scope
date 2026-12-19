@@ -17,6 +17,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -159,8 +160,8 @@ func TestLiveFilterConformance(t *testing.T) {
 
 func TestLiveExactMetadataAndNamespace(t *testing.T) {
 	store := liveStore(t)
-	facts := metadata.Map{"scope_documentid": json.RawMessage(`"business ID"`), "scope_namespace": json.RawMessage(`"business namespace"`), "$key": json.RawMessage(`{"exact":9007199254740993,"huge":1e1000,"zero":{},"line":"f\no"}`)}
-	docs := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.Map{}}, {ID: "quote/\"\\文", Text: "text", Metadata: facts}}
+	facts := modeltest.Metadata(t, map[string]any{"scope_documentid": "business ID", "scope_namespace": "business namespace", "$key": json.RawMessage(`{"exact":9007199254740993,"huge":1e1000,"zero":{},"line":"f\no"}`)})
+	docs := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.NewMap()}, {ID: "quote/\"\\文", Text: "text", Metadata: facts}}
 	for index := range 32 {
 		docs = append(docs, &document.Document{ID: fmt.Sprintf("page-%d", index), Text: "text"})
 	}
@@ -177,7 +178,7 @@ func TestLiveExactMetadataAndNamespace(t *testing.T) {
 			t.Fatalf("native ID %q missing", expected.ID)
 		}
 		got := response.Results[index].Document
-		if got.Text != expected.Text || (got.Metadata == nil) != (expected.Metadata == nil) || !got.Metadata.Equal(expected.Metadata) {
+		if got.Text != expected.Text || !got.Metadata.Equal(expected.Metadata) {
 			t.Fatalf("native round trip %q: %v", expected.ID, got)
 		}
 	}

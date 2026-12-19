@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -72,7 +73,7 @@ func TestRequestRoundTrip(t *testing.T) {
 }
 
 func TestOutputAndUsageRoundTrip(t *testing.T) {
-	output, err := embedding.NewOutput([]float64{0.5, -0.25}, metadata.Map{"provider/index": json.RawMessage(`0`)})
+	output, err := embedding.NewOutput([]float64{0.5, -0.25}, modeltest.Metadata(t, map[string]int{"provider/index": 0}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +160,6 @@ func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 }
 
 func TestInvalidValuesFailToMarshal(t *testing.T) {
-	brokenExtra := metadata.Map{"provider/broken": json.RawMessage(`{`)}
 	cases := map[string]struct {
 		value any
 		want  error
@@ -168,10 +168,8 @@ func TestInvalidValuesFailToMarshal(t *testing.T) {
 		"non positive dimensions": {value: embedding.Options{Dimensions: int64Pointer(0)}, want: embedding.ErrInvalidOptions},
 		"empty texts":             {value: embedding.Request{}, want: embedding.ErrInvalidRequest},
 		"empty embedding":         {value: embedding.Output{}, want: embedding.ErrInvalidResponse},
-		"invalid output metadata": {value: embedding.Output{Embedding: []float64{1}, Metadata: brokenExtra}, want: embedding.ErrInvalidResponse},
 		"negative input tokens":   {value: embedding.Usage{InputTokens: -1}, want: embedding.ErrInvalidResponse},
 		"padded metadata model":   {value: embedding.ResponseMetadata{Model: " padded "}, want: embedding.ErrInvalidResponse},
-		"invalid extra":           {value: embedding.ResponseMetadata{Extra: brokenExtra}, want: embedding.ErrInvalidResponse},
 		"negative usage":          {value: embedding.ResponseMetadata{Usage: &embedding.Usage{InputTokens: -1}}, want: embedding.ErrInvalidResponse},
 		"response without output": {value: embedding.Response{}, want: embedding.ErrInvalidResponse},
 	}
@@ -191,7 +189,7 @@ func TestOutputRejectsNonFiniteComponents(t *testing.T) {
 		"negative infinity": math.Inf(-1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := embedding.NewOutput([]float64{0.1, value}, nil); !errors.Is(err, embedding.ErrInvalidResponse) {
+			if _, err := embedding.NewOutput([]float64{0.1, value}, metadata.Map{}); !errors.Is(err, embedding.ErrInvalidResponse) {
 				t.Fatalf("NewOutput(%v) error = %v", value, err)
 			}
 		})
@@ -199,11 +197,11 @@ func TestOutputRejectsNonFiniteComponents(t *testing.T) {
 }
 
 func TestResponseRequiresUniformDimensions(t *testing.T) {
-	wide, err := embedding.NewOutput([]float64{1, 2, 3}, nil)
+	wide, err := embedding.NewOutput([]float64{1, 2, 3}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrow, err := embedding.NewOutput([]float64{1, 2}, nil)
+	narrow, err := embedding.NewOutput([]float64{1, 2}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +229,7 @@ func TestNilValidateIsRejected(t *testing.T) {
 }
 
 func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
-	output, err := embedding.NewOutput([]float64{1}, nil)
+	output, err := embedding.NewOutput([]float64{1}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

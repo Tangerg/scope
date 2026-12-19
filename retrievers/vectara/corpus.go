@@ -83,7 +83,7 @@ func (c *Corpus) CreateDocument(ctx context.Context, doc *document.Document) err
 		return err
 	}
 	var stored jsontext.Value
-	if doc.Metadata != nil || doc.Provenance != nil {
+	if !doc.Metadata.IsZero() || doc.Provenance != nil {
 		raw, encodeErr := doc.MarshalStoredMetadata()
 		if encodeErr != nil {
 			return encodeErr

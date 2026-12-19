@@ -9,6 +9,7 @@ import (
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func TestResponseAccumulatorPromotesTerminalStream(t *testing.T) {
@@ -31,7 +32,6 @@ func TestResponseAccumulatorPromotesTerminalStream(t *testing.T) {
 			Metadata:     &chat.ResponseMetadata{Model: "model-final", Usage: &chat.Usage{InputTokens: 12, OutputTokens: 5}},
 		},
 	}
-	chunks[0].Metadata.Extra = metadata.Map{}
 	if err := chunks[0].Metadata.Extra.Set("test/value", "first"); err != nil {
 		t.Fatal(err)
 	}
@@ -329,8 +329,8 @@ func TestResponseAccumulatorRejectsWholeDeltaBeforeMutation(t *testing.T) {
 		var accumulator chat.ResponseAccumulator
 		initial := &chat.ResponseDelta{
 			Parts:           []chat.PartDelta{chat.NewTextDelta("before"), at(1, chat.NewToolCallDelta(chat.ToolCallDelta{ID: "call", Name: "write", Arguments: "{"}))},
-			Metadata:        &chat.ResponseMetadata{ID: "original", Extra: metadata.Map{"value": []byte(`"original"`)}},
-			MessageMetadata: metadata.Map{"value": []byte(`"original"`)},
+			Metadata:        &chat.ResponseMetadata{ID: "original", Extra: modeltest.Metadata(t, map[string]string{"value": "original"})},
+			MessageMetadata: modeltest.Metadata(t, map[string]string{"value": "original"}),
 		}
 		if err := accumulator.Add(initial); err != nil {
 			t.Fatal(err)
@@ -341,14 +341,14 @@ func TestResponseAccumulatorRejectsWholeDeltaBeforeMutation(t *testing.T) {
 				at(2, chat.NewToolCallDelta(chat.ToolCallDelta{ID: "new", Name: "new", Arguments: "{}"})), last,
 			},
 			FinishReason:    chat.FinishReasonToolCalls,
-			Metadata:        &chat.ResponseMetadata{ID: "rejected", Extra: metadata.Map{"value": []byte(`"rejected"`)}},
-			MessageMetadata: metadata.Map{"value": []byte(`"rejected"`)},
+			Metadata:        &chat.ResponseMetadata{ID: "rejected", Extra: modeltest.Metadata(t, map[string]string{"value": "rejected"})},
+			MessageMetadata: modeltest.Metadata(t, map[string]string{"value": "rejected"}),
 		}
 		if err := accumulator.Add(rejected); !errors.Is(err, chat.ErrInvalidResponse) {
 			t.Fatalf("Add error = %v", err)
 		}
-		initial.Metadata.Extra["value"][1] = 'X'
-		initial.MessageMetadata["value"][1] = 'X'
+		initial.Metadata.Extra.Delete("value")
+		initial.MessageMetadata.Delete("value")
 		if err := accumulator.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{at(1, chat.NewToolCallDelta(chat.ToolCallDelta{ID: "call", Name: "write", Arguments: "}"}))}, FinishReason: chat.FinishReasonToolCalls}); err != nil {
 			t.Fatal(err)
 		}
@@ -420,7 +420,7 @@ func TestResponseAccumulatorRetainsCitationMetadata(t *testing.T) {
 	if err := accumulator.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("claim"), citation}}); err != nil {
 		t.Fatal(err)
 	}
-	citation.Metadata["provider_state"][0] = '['
+	citation.Metadata.Delete("provider_state")
 	if err := accumulator.Add(&chat.ResponseDelta{FinishReason: chat.FinishReasonStop}); err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestResponseAccumulatorRetainsCitationMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	part := response.Output.Message.Parts[0]
-	if len(part.Citations) != 1 || string(part.Metadata["provider_state"]) != `{"page":2}` {
+	if len(part.Citations) != 1 || string(part.Metadata.Raw("provider_state")) != `{"page":2}` {
 		t.Fatalf("citation metadata = %v", part)
 	}
 }

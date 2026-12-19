@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -71,7 +71,7 @@ func TestSearchDoesNotHideMalformedLowScoreHits(t *testing.T) {
 	for _, failure := range []string{"query error", "bad metadata", "NaN score", "negative distance"} {
 		t.Run(failure, func(t *testing.T) {
 			store, native := fixtureStore(t)
-			installDocuments(t, store, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"value": []byte(`"a"`)}})
+			installDocuments(t, store, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "a"})})
 			if failure == "negative distance" {
 				store.schema.metric, native.metric = pineconesdk.IndexMetricEuclidean, pineconesdk.IndexMetricEuclidean
 			}

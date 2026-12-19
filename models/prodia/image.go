@@ -122,7 +122,7 @@ func newJobResponse(jobType string, body []byte, contentType, accept string) (*i
 	if err != nil {
 		return nil, err
 	}
-	output, err := image.NewOutput(value, nil)
+	output, err := image.NewOutput(value, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

@@ -2,11 +2,10 @@ package filter
 
 import (
 	"encoding/json"
-	"errors"
 	"math"
 	"testing"
 
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func TestNumericComparisonPreservesDecimalMagnitude(t *testing.T) {
@@ -46,16 +45,6 @@ func TestNumericComparisonPreservesDecimalMagnitude(t *testing.T) {
 				t.Fatalf("reverse comparison = %d, want %d", reverse, -test.order)
 			}
 		})
-	}
-}
-
-func TestMatchRejectsMalformedStoredNumbers(t *testing.T) {
-	predicate := mustParse(t, "n > 0")
-	for _, raw := range []string{"invalid", "1e+", "01", "1/2", "0x1"} {
-		facts := metadata.Map{"n": json.RawMessage(raw)}
-		if matched, err := Match(predicate, facts); matched || !errors.Is(err, metadata.ErrInvalidValue) {
-			t.Errorf("stored %s = %v, %v", raw, matched, err)
-		}
 	}
 }
 
@@ -99,7 +88,7 @@ func BenchmarkMatchLargeExponent(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	facts := metadata.Map{"n": json.RawMessage("1e1000000")}
+	facts := modeltest.Metadata(b, map[string]json.RawMessage{"n": json.RawMessage("1e1000000")})
 	b.ReportAllocs()
 	for b.Loop() {
 		matched, err := Match(predicate, facts)

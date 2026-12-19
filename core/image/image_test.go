@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func TestModelFunc(t *testing.T) {
@@ -85,7 +87,7 @@ func TestResponseValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, err := image.NewOutput(generated, nil)
+	output, err := image.NewOutput(generated, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,8 +139,8 @@ func TestOptionsResolveAndCopies(t *testing.T) {
 }
 
 func TestResponseMetadataAndErrors(t *testing.T) {
-	resultMetadata := mustMetadata(t, map[string]any{"revised_prompt": "scope"})
-	responseMetadata := &image.ResponseMetadata{Extra: mustMetadata(t, map[string]any{"region": "local"})}
+	resultMetadata := modeltest.Metadata(t, map[string]any{"revised_prompt": "scope"})
+	responseMetadata := &image.ResponseMetadata{Extra: modeltest.Metadata(t, map[string]any{"region": "local"})}
 
 	generated, _ := media.NewURI("image/png", "https://example.com/image.png")
 	if _, err := image.NewOutput(nil, resultMetadata); err == nil {
@@ -155,22 +157,13 @@ func TestResponseMetadataAndErrors(t *testing.T) {
 	if _, err := image.NewResponse([]*image.Output{nil}, responseMetadata); err == nil {
 		t.Fatal("NewResponse accepted nil output")
 	}
-	invalidMetadata := &image.ResponseMetadata{Extra: metadata.Map{"": nil}}
+	invalidMetadata := &image.ResponseMetadata{CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
 	if _, err := image.NewResponse([]*image.Output{output}, invalidMetadata); !errors.Is(err, image.ErrInvalidResponse) {
 		t.Fatalf("NewResponse metadata error = %v, want %v", err, image.ErrInvalidResponse)
 	}
 	if _, err := image.NewResponse([]*image.Output{output}, nil); err != nil {
 		t.Fatalf("NewResponse rejected optional metadata: %v", err)
 	}
-}
-
-func mustMetadata(t *testing.T, values map[string]any) metadata.Map {
-	t.Helper()
-	output, err := metadata.FromValues(values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return output
 }
 
 func mustExtensions(t *testing.T, values map[string]any) metadata.Extensions {
@@ -198,11 +191,10 @@ func TestOutputSnapshotsMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.Metadata = metadata.Map{}
 	if err = source.Metadata.Set("key", "original"); err != nil {
 		t.Fatal(err)
 	}
-	output, err := image.NewOutput(source, nil)
+	output, err := image.NewOutput(source, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +203,7 @@ func TestOutputSnapshotsMedia(t *testing.T) {
 	if err = source.Metadata.Set("key", "changed"); err != nil {
 		t.Fatal(err)
 	}
-	if output.Media.Source.Bytes[0] != 1 || output.Media.MIME != "image/png" || string(output.Media.Metadata["key"]) != `"original"` {
+	if output.Media.Source.Bytes[0] != 1 || output.Media.MIME != "image/png" || string(output.Media.Metadata.Raw("key")) != `"original"` {
 		t.Fatalf("output shares source: %#v", output.Media)
 	}
 	output.Media.Source.Bytes[1] = 7

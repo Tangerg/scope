@@ -53,9 +53,6 @@ func (e Execution[O]) Validate() error {
 	default:
 		return fmt.Errorf("%w: unknown status %q", ErrInvalidExecution, e.Status)
 	}
-	if err := e.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidExecution, err)
-	}
 	return nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -20,7 +21,7 @@ func (*pointerModel) Call(context.Context, *embedding.Request) (*embedding.Respo
 func responseFor(texts []string) *embedding.Response {
 	outputs := make([]*embedding.Output, len(texts))
 	for i := range texts {
-		outputs[i], _ = embedding.NewOutput([]float64{1, 2, 3, 4}, nil)
+		outputs[i], _ = embedding.NewOutput([]float64{1, 2, 3, 4}, metadata.Map{})
 	}
 	response, _ := embedding.NewResponse(outputs, &embedding.ResponseMetadata{Model: "fake"})
 	return response

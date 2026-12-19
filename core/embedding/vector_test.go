@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vector"
 )
 
 func TestOutputPreservesCoordinateFailureIdentity(t *testing.T) {
 	for _, values := range [][]float64{nil, {math.Inf(1)}, {math.NaN()}} {
-		output, err := embedding.NewOutput(values, nil)
+		output, err := embedding.NewOutput(values, metadata.Map{})
 		if output != nil || !errors.Is(err, embedding.ErrInvalidResponse) || !errors.Is(err, vector.ErrInvalidCoordinates) {
 			t.Fatalf("output=%v error=%v; want domain and coordinate failure identities", output, err)
 		}

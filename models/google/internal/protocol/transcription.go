@@ -11,6 +11,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
@@ -145,7 +146,7 @@ func (t *TranscriptionModel) buildTranscriptionResponse(apiResp *genai.GenerateC
 		return nil, fmt.Errorf("%w: google: response contains no transcript", transcription.ErrInvalidResponse)
 	}
 
-	output, err := transcription.NewOutput(text.String(), nil)
+	output, err := transcription.NewOutput(text.String(), metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

@@ -60,7 +60,7 @@ const (
 // Native model fields must not create a second input for a Core fact, even
 // when Converse cannot currently project that option for the selected model.
 func validateAdditionalModelRequestFields(fields metadata.Map) error {
-	for name := range fields {
+	for name := range fields.Keys() {
 		var coreMembers []string
 		switch name {
 		case nativeFieldModel, nativeFieldModelIDSnake, nativeFieldModelIDCamel,
@@ -84,7 +84,7 @@ func validateAdditionalModelRequestFields(fields metadata.Map) error {
 			return fmt.Errorf("bedrock: additional_model_request_fields.%s: %w", name, err)
 		}
 		for _, member := range coreMembers {
-			if _, exists := members[member]; exists {
+			if members.Has(member) {
 				return fmt.Errorf("bedrock: additional_model_request_fields.%s.%s: %w", name, member, metadata.ErrCoreOwnedField)
 			}
 		}

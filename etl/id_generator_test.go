@@ -40,7 +40,9 @@ func TestSHA256IdentityIgnoresJSONPresentationWithoutRoundingNumbers(t *testing.
 	identity := func(raw string) string {
 		t.Helper()
 		doc := newDocument(t, "same")
-		doc.Metadata["nested"] = json.RawMessage(raw)
+		if setErr := doc.Metadata.Set("nested", json.RawMessage(raw)); setErr != nil {
+			t.Fatal(setErr)
+		}
 		id, err := generator.Generate(doc)
 		if err != nil {
 			t.Fatal(err)
@@ -121,9 +123,9 @@ func TestSHA256GeneratorSaltSeparatesStreams(t *testing.T) {
 
 func TestSHA256GeneratorRejectsInvalidDocument(t *testing.T) {
 	doc := newDocument(t, "doc")
-	doc.Metadata["invalid"] = json.RawMessage(`{`)
+	doc.Text = string([]byte{0xff})
 	if _, err := etl.NewSHA256IDGenerator(nil).Generate(doc); err == nil {
-		t.Fatal("invalid metadata produced an ID")
+		t.Fatal("invalid document produced an ID")
 	}
 	if _, err := etl.NewSHA256IDGenerator(nil).Generate(nil); !errors.Is(err, etl.ErrNilDocument) {
 		t.Fatalf("nil document error = %v, want ErrNilDocument", err)
@@ -132,7 +134,7 @@ func TestSHA256GeneratorRejectsInvalidDocument(t *testing.T) {
 
 func TestUUIDGeneratorRejectsInvalidDocument(t *testing.T) {
 	doc := newDocument(t, "doc")
-	doc.Metadata["invalid"] = json.RawMessage(`{`)
+	doc.Text = string([]byte{0xff})
 	if _, err := (etl.UUIDGenerator{}).Generate(doc); err == nil {
 		t.Fatal("invalid document produced a UUID")
 	}

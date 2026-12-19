@@ -43,9 +43,6 @@ func (Block) JSONSchemaConstraints() jsonschema.Constraints {
 }
 
 func (b Block) Validate() error {
-	if err := b.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidBlock, err)
-	}
 	fields := make([]string, 0, 3)
 	if b.Text != "" {
 		fields = append(fields, "text")

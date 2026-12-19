@@ -157,7 +157,7 @@ func (p *protocolFixture) serveHTTP(writer http.ResponseWriter, request *http.Re
 			switch operation {
 			case "upload":
 				row := action.Clone()
-				delete(row, "@search.action")
+				row.Delete("@search.action")
 				_ = row.Set("@search.score", 1)
 				p.rows[id] = row
 			case "delete":

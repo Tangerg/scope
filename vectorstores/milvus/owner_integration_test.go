@@ -22,6 +22,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -134,7 +135,7 @@ func TestLiveFilterConformance(t *testing.T) {
 func TestLiveExactMetadataAndLiteralCursor(t *testing.T) {
 	store, _ := liveStore(t, entity.COSINE, nil, nil)
 	var docs []*document.Document
-	facts := []metadata.Map{nil, {}, {"huge": json.RawMessage(`1e1000`), "decimal": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "id": json.RawMessage(`"business ID"`)}}
+	facts := []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "decimal": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "id": "business ID"})}
 	for position := range 35 {
 		docs = append(docs, &document.Document{ID: fmt.Sprintf("id_%02d_\"\\🙂", position), Text: "native🙂", Metadata: facts[position%len(facts)]})
 	}
@@ -147,7 +148,7 @@ func TestLiveExactMetadataAndLiteralCursor(t *testing.T) {
 	}
 	for _, doc := range docs {
 		if !slices.ContainsFunc(response.Results, func(hit *vectorstore.SearchResult) bool {
-			return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata) && (hit.Document.Metadata == nil) == (doc.Metadata == nil)
+			return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata)
 		}) {
 			t.Fatalf("native record changed: %v", doc)
 		}

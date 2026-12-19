@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 )
 
@@ -14,7 +15,7 @@ func flaggedOutputs(t *testing.T, count int) []*moderation.Output {
 	for range count {
 		output, err := moderation.NewOutput(
 			moderation.Categories{"hate": {Flagged: false, Score: 0.1}},
-			nil,
+			metadata.Map{},
 		)
 		if err != nil {
 			t.Fatal(err)

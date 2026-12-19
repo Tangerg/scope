@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -113,7 +114,7 @@ func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
 	for _, metric := range []qdrantclient.Distance{qdrantclient.Distance_Cosine, qdrantclient.Distance_Dot, qdrantclient.Distance_Euclid, qdrantclient.Distance_Manhattan} {
 		t.Run(metric.String(), func(t *testing.T) {
 			store, client, name := liveStore(t, metric)
-			docs := []*document.Document{{ID: "0", Text: "nil🙂"}, {ID: "18446744073709551615", Text: "empty", Metadata: metadata.Map{}}, {ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "exact", Metadata: metadata.Map{"huge": json.RawMessage(`1e1000`), "integer": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"items":[null,true,{}]}`)}}}
+			docs := []*document.Document{{ID: "0", Text: "nil🙂"}, {ID: "18446744073709551615", Text: "empty", Metadata: metadata.NewMap()}, {ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "exact", Metadata: modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "integer": json.Number("9007199254740993"), "nested": json.RawMessage(`{"items":[null,true,{}]}`)})}}
 			if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +126,7 @@ func TestLiveExactMetadataAndRawNativeScores(t *testing.T) {
 				found := false
 				for _, doc := range docs {
 					if doc.ID == hit.Document.ID {
-						found = doc.Text == hit.Document.Text && doc.Metadata.Equal(hit.Document.Metadata) && (doc.Metadata == nil) == (hit.Document.Metadata == nil)
+						found = doc.Text == hit.Document.Text && doc.Metadata.Equal(hit.Document.Metadata)
 					}
 				}
 				if !found {
@@ -163,7 +164,11 @@ type changedNativeClient struct {
 }
 
 func (c *changedNativeClient) Delete(ctx context.Context, request *qdrantclient.DeletePoints) (*qdrantclient.UpdateResult, error) {
-	record, err := encodeRecord(&document.Document{ID: "1", Text: "changed", Metadata: metadata.Map{"value": []byte(`"b"`)}})
+	facts, err := metadata.FromValues(map[string]string{"value": "b"})
+	if err != nil {
+		return nil, err
+	}
+	record, err := encodeRecord(&document.Document{ID: "1", Text: "changed", Metadata: facts})
 	if err != nil {
 		return nil, err
 	}

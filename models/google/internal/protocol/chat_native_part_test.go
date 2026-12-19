@@ -108,13 +108,13 @@ func TestProtocolMetadataUsesEndpointNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mapResponse: %v", err)
 	}
-	if _, found := mapped.Metadata.Extra["vertexai/response"]; !found {
+	if !mapped.Metadata.Extra.Has("vertexai/response") {
 		t.Fatal("response metadata does not use the endpoint namespace")
 	}
-	if _, leaked := mapped.Metadata.Extra[ResponseExtensionKey]; leaked {
+	if mapped.Metadata.Extra.Has(ResponseExtensionKey) {
 		t.Fatal("response metadata leaked the Google provider namespace")
 	}
-	if _, found := mapped.Output.Message.Parts[0].Metadata["vertexai/part_state"]; !found {
+	if !mapped.Output.Message.Parts[0].Metadata.Has("vertexai/part_state") {
 		t.Fatal("part metadata does not use the endpoint namespace")
 	}
 }

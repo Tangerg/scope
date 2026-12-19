@@ -9,16 +9,6 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// facts encodes test values the way a stored document carries them.
-func facts(t testing.TB, values map[string]any) metadata.Map {
-	t.Helper()
-	encoded, err := metadata.FromValues(values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded
-}
-
 func TestParse_ProducesCanonicalPredicates(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -217,7 +207,7 @@ func TestParse_NotInRejectsNonIn(t *testing.T) {
 
 func TestMatchDistinguishesAbsenceFromInvalidConstruction(t *testing.T) {
 	var absent filter.Predicate
-	if matched, err := filter.Match(absent, nil); err != nil || !matched || absent.Validate() == nil {
+	if matched, err := filter.Match(absent, metadata.Map{}); err != nil || !matched || absent.Validate() == nil {
 		t.Fatalf("optional absent predicate = %v, %v, required = %v", matched, err, absent.Validate())
 	}
 	for _, predicate := range []filter.Predicate{
@@ -230,7 +220,7 @@ func TestMatchDistinguishesAbsenceFromInvalidConstruction(t *testing.T) {
 		if predicate.IsZero() || predicate.Validate() == nil {
 			t.Fatalf("invalid predicate admitted as %v", predicate)
 		}
-		if matched, err := filter.Match(predicate, nil); err == nil || matched {
+		if matched, err := filter.Match(predicate, metadata.Map{}); err == nil || matched {
 			t.Fatalf("Match() = %v, %v; want false and error", matched, err)
 		}
 	}

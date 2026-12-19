@@ -70,9 +70,9 @@ func TestRequestClone(t *testing.T) {
 	}
 
 	clone := request.Clone()
-	clone.Messages[0].Metadata["turn"][0] = '9'
+	clone.Messages[0].Metadata.Delete("turn")
 	clone.Messages[0].Parts[0].Media.Source.Bytes[0] = 'X'
-	clone.Messages[0].Parts[0].Media.Metadata["origin"][1] = 'X'
+	clone.Messages[0].Parts[0].Media.Metadata.Delete("origin")
 	clone.Messages[1].Parts[0].ReasoningState[0] = 'X'
 	clone.Messages[1].Parts[1].ToolCall.Name = "mutated"
 	clone.Messages[2].Parts[0].ToolResult.Output.Details[0] = '['
@@ -87,9 +87,9 @@ func TestRequestClone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if string(request.Messages[0].Metadata["turn"]) != "1" ||
+	if string(request.Messages[0].Metadata.Raw("turn")) != "1" ||
 		string(request.Messages[0].Parts[0].Media.Source.Bytes) != "image" ||
-		string(request.Messages[0].Parts[0].Media.Metadata["origin"]) != `"caller"` ||
+		string(request.Messages[0].Parts[0].Media.Metadata.Raw("origin")) != `"caller"` ||
 		string(request.Messages[1].Parts[0].ReasoningState) != "signature" ||
 		request.Messages[1].Parts[1].ToolCall.Name != "weather" ||
 		string(request.Messages[2].Parts[0].ToolResult.Output.Details) != `{"temperature":20}` ||

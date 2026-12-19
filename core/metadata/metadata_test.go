@@ -54,99 +54,45 @@ func TestSetRejectsInvalidInputs(t *testing.T) {
 	})
 }
 
-func TestMerge(t *testing.T) {
-	source := metadata.Map{
-		"shared": json.RawMessage(`{"from":"source"}`),
-		"added":  json.RawMessage(`true`),
-	}
-
-	var zero metadata.Map
-	if err := zero.Merge(source); err != nil {
-		t.Fatalf("Merge into zero value: %v", err)
-	}
-	if len(zero) != len(source) {
-		t.Fatalf("zero-value Merge length = %d, want %d", len(zero), len(source))
-	}
-
-	var empty metadata.Map
-	if err := empty.Merge(nil); err != nil {
-		t.Fatalf("Merge nil source: %v", err)
-	}
-	if empty != nil {
-		t.Fatalf("Merge nil source initialized target: %#v", empty)
-	}
-
-	var target metadata.Map
-	if err := target.Set("shared", map[string]string{"from": "target"}); err != nil {
+func TestMergeAndCloneShareNoWritableState(t *testing.T) {
+	source, err := metadata.FromValues(map[string]any{"shared": map[string]string{"from": "source"}, "added": true})
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	if err := target.Merge(source); err != nil {
-		t.Fatalf("Merge: %v", err)
+	var empty metadata.Map
+	empty.Merge(metadata.Map{})
+	if !empty.IsZero() {
+		t.Fatal("merge initialized absent target")
 	}
-	if got := string(target["shared"]); got != `{"from":"source"}` {
-		t.Fatalf("shared = %s", got)
+	empty.Merge(source)
+	target, err := metadata.FromValues(map[string]any{"shared": "target", "original": 1})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := string(target["added"]); got != `true` {
-		t.Fatalf("added = %s", got)
+	target.Merge(source)
+	clone := target.Clone()
+	if !clone.Equal(target) {
+		t.Fatal("same entries compared unequal")
 	}
-
-	source["shared"][0] = '['
-	if got := string(target["shared"]); got != `{"from":"source"}` {
-		t.Fatalf("Merge aliased source: %s", got)
+	if !target.Has("original") || target.Len() != 3 || empty.Len() != 2 {
+		t.Fatal("merge lost or added keys")
 	}
-}
-
-func TestMergeRejectsInvalidMapsAtomically(t *testing.T) {
-	tests := []struct {
-		name   string
-		target metadata.Map
-		source metadata.Map
-	}{
-		{
-			name:   "invalid target",
-			target: metadata.Map{"existing": json.RawMessage(`{`)},
-			source: metadata.Map{"added": json.RawMessage(`true`)},
-		},
-		{
-			name:   "invalid source",
-			target: metadata.Map{"existing": json.RawMessage(`true`)},
-			source: metadata.Map{"added": json.RawMessage(`{`)},
-		},
+	if err := source.Set("shared", "later"); err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			before := tt.target.Clone()
-			if err := tt.target.Merge(tt.source); !errors.Is(err, metadata.ErrInvalidValue) {
-				t.Fatalf("Merge error = %v, want ErrInvalidValue", err)
-			}
-			if !reflect.DeepEqual(tt.target, before) {
-				t.Fatalf("failed Merge mutated target: got %#v, want %#v", tt.target, before)
-			}
-		})
+	target.Delete("added")
+	if target.Equal(clone) || !clone.Has("added") || !empty.Has("added") || !source.Has("added") {
+		t.Fatal("delete escaped its target")
 	}
-
-	var target *metadata.Map
-	if err := target.Merge(nil); !errors.Is(err, metadata.ErrNilMap) {
-		t.Fatalf("Merge on nil *Map = %v, want ErrNilMap", err)
-	}
-}
-
-func TestEqual(t *testing.T) {
-	left := metadata.Map{"a": json.RawMessage(`{"value":1}`)}
-	right := left.Clone()
-	if !left.Equal(right) || !metadata.Map(nil).Equal(metadata.Map{}) {
-		t.Fatal("equal maps were not equal")
-	}
-	right["a"] = json.RawMessage(`{"value":2}`)
-	if left.Equal(right) {
-		t.Fatal("different maps were equal")
+	for _, fields := range []metadata.Map{empty, target, clone} {
+		if got := string(fields.Raw("shared")); got != `{"from":"source"}` {
+			t.Fatalf("merge aliased source: %s", got)
+		}
 	}
 }
 
 func TestDecodeMissingAndTypeMismatch(t *testing.T) {
-	if got, ok, err := (metadata.Map(nil)).Decode[string]("missing"); err != nil || ok || got != "" {
+	if got, ok, err := (metadata.Map{}).Decode[string]("missing"); err != nil || ok || got != "" {
 		t.Fatalf("missing Decode = (%q, %v, %v)", got, ok, err)
 	}
 
@@ -159,31 +105,17 @@ func TestDecodeMissingAndTypeMismatch(t *testing.T) {
 	}
 }
 
-func TestValidate(t *testing.T) {
-	tests := []struct {
-		name string
-		m    metadata.Map
-		want error
-	}{
-		{name: "nil"},
-		{name: "valid nested", m: metadata.Map{"nested": json.RawMessage(`{"items":[1,true,null]}`)}},
-		{name: "empty key", m: metadata.Map{"": json.RawMessage(`1`)}, want: metadata.ErrEmptyKey},
-		{name: "invalid value", m: metadata.Map{"bad": json.RawMessage(`{"open":`)}, want: metadata.ErrInvalidValue},
-		{name: "empty value", m: metadata.Map{"bad": nil}, want: metadata.ErrInvalidValue},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.m.Validate()
-			if !errors.Is(err, tt.want) {
-				t.Fatalf("Validate error = %v, want errors.Is(%v)", err, tt.want)
-			}
-		})
+func TestSetRejectsMalformedRawValuesBeforePublication(t *testing.T) {
+	var fields metadata.Map
+	for _, raw := range []string{"", "{", "invalid", "1e+", "01", "1/2", "0x1", "null true"} {
+		if err := fields.Set("value", json.RawMessage(raw)); !errors.Is(err, metadata.ErrInvalidValue) || !fields.IsZero() {
+			t.Errorf("Set(%q) left %s, err=%v", raw, fields.Raw("value"), err)
+		}
 	}
 }
 
 func TestJSONRoundTrip(t *testing.T) {
-	src := metadata.Map{}
+	var src metadata.Map
 	if err := src.Set("name", "scope"); err != nil {
 		t.Fatal(err)
 	}
@@ -204,22 +136,38 @@ func TestJSONRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMarshalRejectsInvalidRawMessage(t *testing.T) {
-	m := metadata.Map{"bad": json.RawMessage(`{`)}
-	if _, err := jsonv2.Marshal(m); !errors.Is(err, metadata.ErrInvalidValue) {
-		t.Fatalf("Marshal error = %v, want ErrInvalidValue", err)
-	}
+type rewritingDecoder struct{}
+
+func (*rewritingDecoder) UnmarshalJSON(data []byte) error {
+	data[0] = '['
+	return nil
 }
 
-func TestCloneDoesNotAliasValues(t *testing.T) {
-	src := metadata.Map{"value": json.RawMessage(`{"n":1}`)}
-	clone := src.Clone()
-	clone["value"][0] = '['
-	if string(src["value"]) != `{"n":1}` {
-		t.Fatalf("Clone aliased source: %s", src["value"])
+func TestMapOwnsPublishedBytes(t *testing.T) {
+	raw := json.RawMessage(`{"n":1}`)
+	src, err := metadata.FromValues(map[string]json.RawMessage{"value": raw})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if metadata.Map(nil).Clone() != nil {
-		t.Fatal("nil Clone must remain nil")
+	raw[0] = '['
+	clone := src.Clone()
+	clone.Raw("value")[0] = '['
+	src.RawValues()["value"].(json.RawMessage)[0] = '['
+	if _, ok, decodeErr := src.Decode[rewritingDecoder]("value"); decodeErr != nil || !ok {
+		t.Fatalf("custom decode: %t, %v", ok, decodeErr)
+	}
+	tree, err := src.Value("value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.(map[string]any)["n"] = false
+	for _, m := range []metadata.Map{clone, src} {
+		if got := string(m.Raw("value")); got != `{"n":1}` {
+			t.Fatalf("published metadata changed to %s", got)
+		}
+	}
+	if !(metadata.Map{}).Clone().IsZero() {
+		t.Fatal("clone lost null presence")
 	}
 }
 
@@ -252,7 +200,10 @@ func TestValueMapBoundary(t *testing.T) {
 func TestValuesPreservesJSONNumbers(t *testing.T) {
 	for _, text := range []string{"9007199254740993", "9007199254740993.0", "9.007199254740993e15", "1e1000", "0.1"} {
 		t.Run(text, func(t *testing.T) {
-			encoded := metadata.Map{"number": json.RawMessage(text), "nested": json.RawMessage(`{"values":[` + text + `]}`)}
+			encoded, err := metadata.FromValues(map[string]json.RawMessage{"number": json.RawMessage(text), "nested": json.RawMessage(`{"values":[` + text + `]}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
 			values, err := encoded.Values()
 			if err != nil {
 				t.Fatal(err)
@@ -266,24 +217,27 @@ func TestValuesPreservesJSONNumbers(t *testing.T) {
 			}
 			roundTrip, err := metadata.FromValues(values)
 			if err != nil || !roundTrip.Equal(encoded) {
-				t.Fatalf("round trip = %s, %v", roundTrip, err)
+				t.Fatalf("round trip = %v, %v", roundTrip, err)
 			}
 		})
 	}
 }
 
-func TestValuesClassifiesMalformedStoredJSON(t *testing.T) {
-	m := metadata.Map{"facts": json.RawMessage(`{"tags":{"id":1,"id":2}}`)}
-	values, err := m.Values()
+func TestSetPreservesMalformedJSONCause(t *testing.T) {
+	var m metadata.Map
+	err := m.Set("facts", json.RawMessage(`{"tags":{"id":1,"id":2}}`))
 	syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
-	if values != nil || !errors.Is(err, metadata.ErrInvalidValue) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/tags/id" {
-		t.Fatalf("malformed metadata yielded %v, %v", values, err)
+	if !m.IsZero() || !errors.Is(err, metadata.ErrInvalidValue) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/tags/id" {
+		t.Fatalf("malformed metadata: %v, %v", m, err)
 	}
 }
 
 func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 	invalid := string([]byte{0xff})
-	value := metadata.Map{"retained": json.RawMessage(`true`)}
+	value, err := metadata.FromValues(map[string]bool{"retained": true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		key   string
 		value any
@@ -291,7 +245,7 @@ func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 		if err := value.Set(test.key, test.value); err == nil {
 			t.Fatal("metadata admitted lossy JSON")
 		}
-		if len(value) != 1 || string(value["retained"]) != "true" {
+		if value.Len() != 1 || string(value.Raw("retained")) != "true" {
 			t.Fatal("rejection mutated metadata")
 		}
 	}
@@ -299,17 +253,20 @@ func TestMetadataRejectsLossyJSONAtomically(t *testing.T) {
 		if err := value.UnmarshalJSON(raw); err == nil {
 			t.Fatal("metadata parsed lossy JSON")
 		}
-		if len(value) != 1 || string(value["retained"]) != "true" {
+		if value.Len() != 1 || string(value.Raw("retained")) != "true" {
 			t.Fatal("failed parsing mutated metadata")
 		}
 	}
 }
 
 func TestMetadataPreservesAbsentAndExplicitlyEmptyValues(t *testing.T) {
+	if metadata.NewMap().Equal(metadata.Map{}) {
+		t.Fatal("null and {} compared equal")
+	}
 	for _, test := range []struct {
 		value metadata.Map
 		json  string
-	}{{nil, "null"}, {metadata.Map{}, "{}"}} {
+	}{{metadata.Map{}, "null"}, {metadata.NewMap(), "{}"}} {
 		encoded, err := jsonv2.Marshal(test.value)
 		if err != nil || string(encoded) != test.json {
 			t.Fatalf("metadata = %s, %v; want %s", encoded, err, test.json)
@@ -318,7 +275,7 @@ func TestMetadataPreservesAbsentAndExplicitlyEmptyValues(t *testing.T) {
 		if decodeErr := jsonv2.Unmarshal(encoded, &decoded); decodeErr != nil {
 			t.Fatal(decodeErr)
 		}
-		if (test.value == nil) != (decoded == nil) || len(decoded) != 0 {
+		if test.value.IsZero() != decoded.IsZero() || decoded.Len() != 0 {
 			t.Fatalf("metadata presence changed during round trip: %#v", decoded)
 		}
 	}

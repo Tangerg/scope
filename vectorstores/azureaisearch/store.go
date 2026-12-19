@@ -172,7 +172,7 @@ func (s *Store) validateVector(vector []float32) error {
 }
 
 func (s *Store) decodeDocument(row metadata.Map) (*document.Document, error) {
-	for field := range row {
+	for field := range row.Keys() {
 		if field != s.idField && field != s.contentField && field != s.embeddingField && field != s.metadataField && !strings.HasPrefix(field, searchAnnotationPrefix) {
 			return nil, fmt.Errorf("azureaisearch: unexpected stored field %q", field)
 		}

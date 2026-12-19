@@ -1,7 +1,6 @@
 package metadata
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,7 +38,7 @@ func (e Extensions) Decode[T any](key string) (T, bool, error) {
 // Merge copies source over e. Set and UnmarshalJSON are the only writers of an
 // Extensions value and each admits what it writes, so neither side is checked again.
 func (e *Extensions) Merge(source Extensions) {
-	e.values.mergeAdmitted(source.values)
+	e.values.Merge(source.values)
 }
 
 func (e Extensions) Clone() Extensions {
@@ -50,18 +49,18 @@ func (e Extensions) Equal(other Extensions) bool {
 	return e.values.Equal(other.values)
 }
 
-func (e Extensions) IsZero() bool { return len(e.values) == 0 }
+func (e Extensions) IsZero() bool { return e.values.Len() == 0 }
 
 func (e Extensions) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(e.values, jsonv2.Deterministic(true))
+	return e.values.MarshalJSON()
 }
 
 func (e *Extensions) UnmarshalJSON(data []byte) error {
 	var values Map
-	if err := jsonv2.Unmarshal(data, &values); err != nil {
+	if err := values.UnmarshalJSON(data); err != nil {
 		return fmt.Errorf("metadata: decode extensions: %w", err)
 	}
-	for key := range values {
+	for key := range values.Keys() {
 		if !validExtensionKey(key) {
 			return fmt.Errorf("metadata: extension key %q must use namespace/name", key)
 		}

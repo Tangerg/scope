@@ -21,6 +21,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -225,15 +226,15 @@ func TestNativeEncodedFactsAndExactIdentities(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.newStore(t)
 	ids := []string{"ID", "id", "id\x00", "id ", "\x00head", "中文", "zz_" + strings.Repeat("x", 300_000)}
-	facts := metadata.Map{"huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "escaped": json.RawMessage(`"\u0041lice"`), "nested": json.RawMessage(`{"items":[1e400]}`)}
+	facts := modeltest.Metadata(t, map[string]json.RawMessage{"huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "escaped": json.RawMessage(`"\u0041lice"`), "nested": json.RawMessage(`{"items":[1e400]}`)})
 	docs := make([]*document.Document, len(ids))
 	for i, id := range ids {
 		m := facts
 		if i == 0 {
-			m = nil
+			m = metadata.Map{}
 		}
 		if i == 1 {
-			m = metadata.Map{}
+			m = metadata.NewMap()
 		}
 		docs[i] = &document.Document{ID: id, Text: "text", Metadata: m}
 	}
@@ -267,7 +268,7 @@ func TestNativeEncodedFactsAndExactIdentities(t *testing.T) {
 		if err := projected.UnmarshalJSON(encoded); err != nil {
 			t.Fatal(err)
 		}
-		if (source == nil) != (result.Document.Metadata == nil) || !projected.Equal(result.Document.Metadata) {
+		if !projected.Equal(result.Document.Metadata) {
 			t.Fatalf("Core encoded fact changed for ID position %d", i)
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
 )
@@ -17,7 +16,6 @@ import (
 func TestStoreOwnsMessages(t *testing.T) {
 	var store inmemory.Store
 	message := chat.NewUserMessage(chat.NewTextPart("original"))
-	message.Metadata = metadata.Map{}
 	if err := message.Metadata.Set("turn", 1); err != nil {
 		t.Fatal(err)
 	}
@@ -26,13 +24,13 @@ func TestStoreOwnsMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	message.Parts[0].Text = "mutated"
-	message.Metadata["turn"][0] = '9'
+	message.Metadata.Delete("turn")
 
 	read, err := store.Read(t.Context(), "conversation")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(read) != 1 || read[0].Text() != "original" || string(read[0].Metadata["turn"]) != "1" {
+	if len(read) != 1 || read[0].Text() != "original" || string(read[0].Metadata.Raw("turn")) != "1" {
 		t.Fatalf("Read = %#v", read)
 	}
 	read[0].Parts[0].Text = "mutated read"

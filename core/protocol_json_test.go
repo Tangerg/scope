@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
@@ -85,7 +87,7 @@ func TestProtocolJSONPreservesOpenPayloads(t *testing.T) {
 	if err := jsonv2.Unmarshal(data, &request); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(request.Messages[0].Metadata["provider/fact"]); got != opaque {
+	if got := string(request.Messages[0].Metadata.Raw("provider/fact")); got != opaque {
 		t.Fatalf("metadata = %s, want %s", got, opaque)
 	}
 	extension, present, err := request.Options.Extensions.Decode[json.RawMessage]("provider/option")
@@ -127,5 +129,51 @@ func TestProtocolJSONPreservesExplicitEmptyValues(t *testing.T) {
 				t.Fatalf("%s = %s, want %s in %s", test.member, fields[test.member], test.want, encoded)
 			}
 		})
+	}
+}
+
+func TestProtocolMetadataRejectsNonObjects(t *testing.T) {
+	for _, test := range []struct {
+		receiver any
+		member   string
+		domain   error
+	}{
+		{new(chat.Message), "metadata", chat.ErrInvalidMessage},
+		{new(chat.Part), "metadata", chat.ErrInvalidPart},
+		{new(chat.ResponseMetadata), "extra", chat.ErrInvalidResponse},
+		{new(decision.ResponseMetadata), "extra", decision.ErrInvalidResponse},
+		{new(document.Document), "metadata", document.ErrInvalidDocument},
+		{new(embedding.Output), "metadata", embedding.ErrInvalidResponse},
+		{new(embedding.ResponseMetadata), "extra", embedding.ErrInvalidResponse},
+		{new(image.Output), "metadata", image.ErrInvalidResponse},
+		{new(image.ResponseMetadata), "extra", image.ErrInvalidResponse},
+		{new(moderation.Output), "metadata", moderation.ErrInvalidResponse},
+		{new(moderation.ResponseMetadata), "extra", moderation.ErrInvalidResponse},
+		{new(rerank.ResponseMetadata), "extra", rerank.ErrInvalidResponse},
+		{new(speech.Output), "metadata", speech.ErrInvalidResponse},
+		{new(speech.ResponseMetadata), "extra", speech.ErrInvalidResponse},
+		{new(transcription.Output), "metadata", transcription.ErrInvalidResponse},
+		{new(transcription.ResponseMetadata), "extra", transcription.ErrInvalidResponse},
+	} {
+		data := []byte(`{"` + test.member + `":[]}`)
+		err := jsonv2.Unmarshal(data, test.receiver)
+		if !errors.Is(err, test.domain) || !errors.Is(err, metadata.ErrInvalidValue) {
+			t.Errorf("%T decoding %s: %v, want %v and invalid metadata", test.receiver, data, err, test.domain)
+		}
+	}
+}
+
+func TestNewDocumentLeavesUnspecifiedMetadataAbsent(t *testing.T) {
+	inline, err := media.NewBytes("image/png", []byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := document.NewDocument("", inline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := jsonv2.Marshal(doc)
+	if err != nil || bytes.Contains(data, []byte(`"metadata"`)) {
+		t.Fatalf("document or media has unrequested metadata: %s, %v", data, err)
 	}
 }

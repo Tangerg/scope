@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	corevector "github.com/Tangerg/scope/core/vector"
 )
 
@@ -127,7 +128,7 @@ func (e *EmbeddingModel) buildEmbeddingResponse(apiResp *openai.CreateEmbeddingR
 		if err := jsonv2.Unmarshal([]byte(item.JSON.Embedding.Raw()), &coordinates); err != nil {
 			return nil, fmt.Errorf("%w: openai: embedding result %d: %w", embedding.ErrInvalidResponse, position, err)
 		}
-		if err := embedding.PlaceOutput(outputs, int(index), coordinates, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, int(index), coordinates, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("openai: embeddings response: %w", err)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -55,13 +56,13 @@ func TestFilterConformance(t *testing.T) {
 
 func TestCanonicalMetadataAndNativeIdentityRoundTrip(t *testing.T) {
 	store, fixture := newFixtureStore(t, StoreConfig{})
-	facts := metadata.Map{"scope_namespace": json.RawMessage(`"business"`), "scope_documentid": json.RawMessage(`"metadata only"`), "scope_metadata_paths": json.RawMessage(`[]`), "documentid": json.RawMessage(`"business ID"`), "embedding": json.RawMessage(`{"content":"business"}`), "$key": json.RawMessage(`{"huge":1e1000,"exact":9007199254740993,"line":"f\no"}`)}
-	input := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.Map{}}, {ID: "quote/\"\\文", Text: "text", Metadata: facts}}
+	facts := modeltest.Metadata(t, map[string]any{"scope_namespace": "business", "scope_documentid": "metadata only", "scope_metadata_paths": json.RawMessage(`[]`), "documentid": "business ID", "embedding": json.RawMessage(`{"content":"business"}`), "$key": json.RawMessage(`{"huge":1e1000,"exact":9007199254740993,"line":"f\no"}`)})
+	input := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.NewMap()}, {ID: "quote/\"\\文", Text: "text", Metadata: facts}}
 	if err := store.Upsert(t.Context(), fixtureBatch(input)); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range fixture.rows {
-		if len(row) != 3 {
+		if row.Len() != 3 {
 			t.Fatalf("competing native projections: %v", row)
 		}
 	}
@@ -78,7 +79,7 @@ func TestCanonicalMetadataAndNativeIdentityRoundTrip(t *testing.T) {
 			t.Fatalf("lost ID %q", doc.ID)
 		}
 		got := response.Results[index].Document.Metadata
-		if (got == nil) != (doc.Metadata == nil) || !got.Equal(doc.Metadata) {
+		if !got.Equal(doc.Metadata) {
 			t.Fatalf("metadata %q: got=%v want=%v", doc.ID, got, doc.Metadata)
 		}
 	}
@@ -122,19 +123,18 @@ func TestIndexPreparesEveryVectorBeforeWriting(t *testing.T) {
 
 func TestCurrentSourceValidatedBeforePredicateAndMutation(t *testing.T) {
 	for _, operation := range []string{"search", "delete"} {
-		for name, change := range map[string]func(metadata.Map){
-			"missing metadata": func(row metadata.Map) { delete(row, metadataField) },
-			"SQL-like null":    func(row metadata.Map) { row[metadataField] = json.RawMessage(`null`) },
-			"invalid JSON":     func(row metadata.Map) { row[metadataField] = json.RawMessage(`"broken"`) },
-			"metadata array":   func(row metadata.Map) { row[metadataField] = json.RawMessage(`"[]"`) },
-			"old projection":   func(row metadata.Map) { row["value"] = json.RawMessage(`0`) },
-			"wrong tensor": func(row metadata.Map) {
-				row["embedding"] = json.RawMessage(`{"type":"tensor<double>(x[2])","values":[1,0]}`)
-			},
-			"null coordinate": func(row metadata.Map) {
-				row["embedding"] = json.RawMessage(`{"type":"tensor<float>(x[2])","values":[1,null]}`)
-			},
-			"missing content": func(row metadata.Map) { delete(row, "content") },
+		for name, change := range map[string]struct {
+			field string
+			raw   json.RawMessage
+		}{
+			"missing metadata": {metadataField, nil},
+			"SQL-like null":    {metadataField, json.RawMessage(`null`)},
+			"invalid JSON":     {metadataField, json.RawMessage(`"broken"`)},
+			"metadata array":   {metadataField, json.RawMessage(`"[]"`)},
+			"old projection":   {"value", json.RawMessage(`0`)},
+			"wrong tensor":     {"embedding", json.RawMessage(`{"type":"tensor<double>(x[2])","values":[1,0]}`)},
+			"null coordinate":  {"embedding", json.RawMessage(`{"type":"tensor<float>(x[2])","values":[1,null]}`)},
+			"missing content":  {"content", nil},
 		} {
 			t.Run(operation+"/"+name, func(t *testing.T) {
 				store, fixture := newFixtureStore(t, StoreConfig{})
@@ -142,7 +142,12 @@ func TestCurrentSourceValidatedBeforePredicateAndMutation(t *testing.T) {
 				if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 					t.Fatal(err)
 				}
-				change(fixture.rows["z-bad"])
+				row := fixture.rows["z-bad"]
+				if change.raw == nil {
+					row.Delete(change.field)
+				} else if setErr := row.Set(change.field, change.raw); setErr != nil {
+					t.Fatal(setErr)
+				}
 				writes := fixture.writes
 				predicate := filter.EQ("absent", "never")
 				var err error
@@ -162,9 +167,13 @@ func TestCurrentSourceValidatedBeforePredicateAndMutation(t *testing.T) {
 
 func TestSearchValidatesEveryHitBeforeMinimumScore(t *testing.T) {
 	for name, change := range map[string]func(*queryHit){
-		"foreign ID":       func(hit *queryHit) { hit.Fields[nativeIDField] = json.RawMessage(`"id:other:scope::one"`) },
-		"missing ID":       func(hit *queryHit) { delete(hit.Fields, nativeIDField) },
-		"missing metadata": func(hit *queryHit) { delete(hit.Fields, metadataField) },
+		"foreign ID": func(hit *queryHit) {
+			if setErr := hit.Fields.Set(nativeIDField, "id:other:scope::one"); setErr != nil {
+				t.Error(setErr)
+			}
+		},
+		"missing ID":       func(hit *queryHit) { hit.Fields.Delete(nativeIDField) },
+		"missing metadata": func(hit *queryHit) { hit.Fields.Delete(metadataField) },
 		"invalid score":    func(hit *queryHit) { hit.Relevance = new(-1.0) },
 		"missing score":    func(hit *queryHit) { hit.Relevance = nil },
 	} {

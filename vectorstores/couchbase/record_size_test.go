@@ -1,14 +1,13 @@
 package couchbase
 
 import (
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -44,7 +43,7 @@ func TestWholeBatchRejectsEncodedSizeBeforePublication(t *testing.T) {
 				doc.Text = strings.Repeat(`"`, 10<<20)
 			case "text and metadata":
 				doc.Text = strings.Repeat("a", 10<<20)
-				doc.Metadata = metadata.Map{"payload": json.RawMessage(`"` + strings.Repeat("a", 10<<20) + `"`)}
+				doc.Metadata = modeltest.Metadata(t, map[string]string{"payload": strings.Repeat("a", 10<<20)})
 			}
 			store := &Store{space: "s", vectors: vectorPolicy{dimensions: 2, similarity: SimilarityCosine}}
 			batch := &vectorstore.Batch{Space: "s", Records: []vectorstore.Record{

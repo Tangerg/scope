@@ -283,7 +283,7 @@ func (f *Fixture[S]) CheckDocumentIdentity(t *testing.T) {
 
 func (f *Fixture[S]) CheckIDLimit(t *testing.T, limit int) {
 	t.Helper()
-	docs := []*document.Document{{ID: strings.Repeat("x", limit), Text: "max ID", Metadata: nil}, {ID: "empty", Text: "empty metadata", Metadata: metadata.Map{}}}
+	docs := []*document.Document{{ID: strings.Repeat("x", limit), Text: "max ID"}, {ID: "empty", Text: "empty metadata", Metadata: metadata.NewMap()}}
 	if err := f.Install(t.Context(), docs); err != nil {
 		t.Fatal(err)
 	}
@@ -295,10 +295,10 @@ func (f *Fixture[S]) CheckIDLimit(t *testing.T, limit int) {
 		t.Fatalf("round trip selected %d documents", len(response.Results))
 	}
 	for _, hit := range response.Results {
-		if hit.Document.ID == "empty" && hit.Document.Metadata == nil {
+		if hit.Document.ID == "empty" && hit.Document.Metadata.IsZero() {
 			t.Fatal("empty metadata became nil")
 		}
-		if hit.Document.ID != "empty" && hit.Document.Metadata != nil {
+		if hit.Document.ID != "empty" && !hit.Document.Metadata.IsZero() {
 			t.Fatal("nil metadata became an object")
 		}
 	}

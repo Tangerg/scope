@@ -18,6 +18,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -79,7 +80,7 @@ func TestNativeCosmos(t *testing.T) {
 				}
 				return scanIDs(queryCtx, store, predicate)
 			}})
-			for _, facts := range []metadata.Map{nil, {}, {"large": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`)}} {
+			for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"large": json.Number("9007199254740993"), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`)})} {
 				if indexErr := store.Upsert(ctx, testBatch([]*document.Document{{ID: "one", Text: "text", Metadata: facts}})); indexErr != nil {
 					t.Fatal(indexErr)
 				}
@@ -87,7 +88,7 @@ func TestNativeCosmos(t *testing.T) {
 				if searchErr != nil {
 					t.Fatal(searchErr)
 				}
-				if len(response.Results) != 1 || !facts.Equal(response.Results[0].Document.Metadata) || (facts == nil) != (response.Results[0].Document.Metadata == nil) {
+				if len(response.Results) != 1 || !facts.Equal(response.Results[0].Document.Metadata) {
 					t.Fatal("native metadata roundtrip changed its fact")
 				}
 			}

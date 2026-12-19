@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -20,8 +21,8 @@ func TestLiveCurrentOwners(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			t.Run("exact_metadata_and_binary_identity", func(t *testing.T) {
 				fixture := newNativeFixture(t, backend, "")
-				facts := metadata.Map{"$key": json.RawMessage(`{"exact":9007199254740993,"scale":1e3,"huge":1e1000000,"nul":"\u0000","zero":{}}`), "scope_metadata": json.RawMessage(`"business"`)}
-				docs := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.Map{}}, {ID: "bytes\x00/\"\\文", Text: "text", Metadata: facts}, {ID: "CASE", Text: "text"}, {ID: "case", Text: "text"}}
+				facts := modeltest.Metadata(t, map[string]any{"$key": json.RawMessage(`{"exact":9007199254740993,"scale":1e3,"huge":1e1000000,"nul":"\u0000","zero":{}}`), "scope_metadata": "business"})
+				docs := []*document.Document{{ID: "null", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.NewMap()}, {ID: "bytes\x00/\"\\文", Text: "text", Metadata: facts}, {ID: "CASE", Text: "text"}, {ID: "case", Text: "text"}}
 				if err := fixture.install(t.Context(), docs); err != nil {
 					t.Fatal(err)
 				}
@@ -35,7 +36,7 @@ func TestLiveCurrentOwners(t *testing.T) {
 						t.Fatalf("missing binary ID %q", doc.ID)
 					}
 					got := response.Results[index].Document.Metadata
-					if (got == nil) != (doc.Metadata == nil) || !got.Equal(doc.Metadata) {
+					if !got.Equal(doc.Metadata) {
 						t.Fatalf("Core encoding lost: got=%v want=%v", got, doc.Metadata)
 					}
 				}

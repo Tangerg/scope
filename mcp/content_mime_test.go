@@ -75,7 +75,7 @@ func TestCoreMIMEChangeSurvivesMCPProjection(t *testing.T) {
 					t.Fatal(err)
 				}
 				if got := back[0].Parts[0].Media.MIME; got != part.Media.MIME {
-					t.Fatalf("valid current Core MIME=%q was erased by retained private MCP metadata=%s; round-trip MIME=%q", part.Media.MIME, part.Metadata[mcp.ContentMetadataKey], got)
+					t.Fatalf("valid current Core MIME=%q was erased by retained private MCP metadata=%s; round-trip MIME=%q", part.Media.MIME, part.Metadata.Raw(mcp.ContentMetadataKey), got)
 				}
 			}
 		})

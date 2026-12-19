@@ -44,9 +44,6 @@ func (d Decision) Validate() error {
 	if !d.Verdict.Decided() {
 		return fmt.Errorf("%w: decision verdict must be pass or fail", ErrInvalidReport)
 	}
-	if err := d.Parameters.Validate(); err != nil {
-		return fmt.Errorf("%w: decision parameters: %w", ErrInvalidReport, err)
-	}
 	return nil
 }
 

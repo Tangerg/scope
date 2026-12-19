@@ -46,9 +46,6 @@ func (o *Output) Validate() error {
 	if mediaType, err := media.ParseType(o.MIME); err != nil || mediaType.TopLevel() != media.TopLevelAudio {
 		return fmt.Errorf("%w: %q is not an audio media type", ErrInvalidResponse, o.MIME)
 	}
-	if err := o.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: output metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -82,9 +79,6 @@ func (r *ResponseMetadata) validate() error {
 	}
 	if err := timestamp.Validate(r.CreatedAt); err != nil {
 		return fmt.Errorf("%w: response metadata created_at: %w", ErrInvalidResponse, err)
-	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/session"
 )
@@ -53,9 +53,11 @@ func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {
 
 func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {
 	left := chat.NewUserMessage(chat.NewTextPart("question"))
-	left.Metadata = metadata.Map{"nested": json.RawMessage(` { "z": 9007199254740993, "a": {"d": 4, "c": 3} } `)}
+	left.Metadata = modeltest.Metadata(t, map[string]json.RawMessage{"nested": json.RawMessage(` { "z": 9007199254740993, "a": {"d": 4, "c": 3} } `)})
 	right := left.Clone()
-	right.Metadata["nested"] = json.RawMessage(`{"a":{"c":3,"d":4},"z":9007199254740993}`)
+	if setErr := right.Metadata.Set("nested", json.RawMessage(`{"a":{"c":3,"d":4},"z":9007199254740993}`)); setErr != nil {
+		t.Fatal(setErr)
+	}
 	first := mustBatch(t, "conversation", "append", left)
 	second := mustBatch(t, "conversation", "append", right)
 	if first.Digest() != second.Digest() || !bytes.Equal(first.EncodedMessages(), second.EncodedMessages()) {
@@ -141,7 +143,7 @@ func TestBatchSchemaDescribesItsTypedWire(t *testing.T) {
 
 func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	message := chat.NewUserMessage(chat.NewTextPart("question"))
-	message.Metadata = metadata.Map{"source": json.RawMessage(`{"name":"original"}`)}
+	message.Metadata = modeltest.Metadata(t, map[string]json.RawMessage{"source": json.RawMessage(`{"name":"original"}`)})
 	batch := mustBatch(t, "conversation", "append", message)
 	if batch.Len() != 1 {
 		t.Fatalf("batch length = %d", batch.Len())
@@ -149,10 +151,10 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	want := batch.Messages()
 	digest := batch.Digest()
 	message.Parts[0].Text = "mutated input"
-	message.Metadata["source"][0] = 'x'
+	message.Metadata.Delete("source")
 	messages := batch.Messages()
 	messages[0].Parts[0].Text = "mutated projection"
-	messages[0].Metadata["source"][0] = 'x'
+	messages[0].Metadata.Delete("source")
 	encoded := batch.EncodedMessages()
 	encoded[0] = 'x'
 	if batch.Digest() != digest || !reflect.DeepEqual(batch.Messages(), want) {

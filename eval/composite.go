@@ -225,7 +225,7 @@ func (c *CompositeEvaluator[T]) metricFor() (Metric, error) {
 	for index, component := range c.components {
 		weights[index] = component.Weight
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(metricConfigurationKey, struct {
 		Weights []float64 `json:"weights"`
 	}{Weights: weights}); err != nil {
@@ -248,7 +248,7 @@ func (c *CompositeEvaluator[T]) decisionFor(verdict Verdict) (Decision, error) {
 	for index, component := range c.components {
 		rules[index] = componentRule{Required: component.Required}
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(metricConfigurationKey, struct {
 		Components    []componentRule `json:"components"`
 		PassPolicy    passKind        `json:"pass_policy"`

@@ -87,7 +87,7 @@ func TestLiveSQLNullCostsOnlyItsIDAndBehavesAsMissingMetadata(t *testing.T) {
 	filtered := filter.Not(filter.EQ("value", 7))
 	query := &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}, Options: vectorstore.SearchOptions{Filter: filtered}}
 	response, err := f.Store.QueryByScan(ctx, query, budget)
-	if err != nil || len(response.Results) != 1 || response.Results[0].Document.Metadata != nil {
+	if err != nil || len(response.Results) != 1 || !response.Results[0].Document.Metadata.IsZero() {
 		t.Fatalf("SQL NULL query = %+v, %v", response, err)
 	}
 	if err := f.Store.DeleteMatching(ctx, filtered, budget); err != nil {

@@ -156,7 +156,7 @@ func TestUnfilteredSearchUsesNativeRankingWithoutSourceEnumeration(t *testing.T)
 		t.Fatalf("native query = %v, %v", response, err)
 	}
 	got := response.Results[0].Document
-	if got.Metadata != nil || !reflect.DeepEqual(got.Provenance, original) {
+	if !got.Metadata.IsZero() || !reflect.DeepEqual(got.Provenance, original) {
 		t.Fatalf("retrieved SQL facts discarded or exposed provenance: %+v", got)
 	}
 }

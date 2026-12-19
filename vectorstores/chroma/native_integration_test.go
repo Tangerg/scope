@@ -25,6 +25,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -248,7 +249,7 @@ func TestNativeSchemaOwnsMetricAndCoreJSON(t *testing.T) {
 		t.Run(string(metric), func(t *testing.T) {
 			f := newNativeFixture(t, metric)
 			s := f.store(t)
-			docs := []*document.Document{{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.Map{}}, {ID: "original/路径'", Text: "opposite", Metadata: metadata.Map{"ok": json.RawMessage(`true`), "exact": json.RawMessage(`9007199254740993`), "precise": json.RawMessage(`1.00000000000000001`), "nested": json.RawMessage(`{"values":[null,1e1000]}`), "null": json.RawMessage(`null`)}}, {ID: "closer", Text: "query", Metadata: metadata.Map{"ok": json.RawMessage(`false`)}}}
+			docs := []*document.Document{{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.NewMap()}, {ID: "original/路径'", Text: "opposite", Metadata: modeltest.Metadata(t, map[string]any{"ok": true, "exact": json.Number("9007199254740993"), "precise": json.RawMessage(`1.00000000000000001`), "nested": json.RawMessage(`{"values":[null,1e1000]}`), "null": nil})}, {ID: "closer", Text: "query", Metadata: modeltest.Metadata(t, map[string]bool{"ok": false})}}
 			nativeUpsert(t, s, docs...)
 			got, err := s.Query(t.Context(), query(vectorstore.SearchOptions{TopK: len(docs)}))
 			if err != nil || len(got.Results) != len(docs) {
@@ -260,7 +261,7 @@ func TestNativeSchemaOwnsMetricAndCoreJSON(t *testing.T) {
 			}
 			for _, d := range docs {
 				r := byID[d.ID]
-				if r == nil || !r.Document.Metadata.Equal(d.Metadata) || (r.Document.Metadata == nil) != (d.Metadata == nil) {
+				if r == nil || !r.Document.Metadata.Equal(d.Metadata) {
 					t.Fatalf("record did not round-trip: %+v", d)
 				}
 			}
@@ -290,7 +291,7 @@ func TestNativeCompletePaginationAndPreflight(t *testing.T) {
 	s := f.store(t)
 	docs := make([]*document.Document, 600)
 	for i := range docs {
-		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%03d", i), Text: "query", Metadata: metadata.Map{"rank": json.RawMessage(`1`)}}
+		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%03d", i), Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})}
 	}
 	nativeUpsert(t, s, docs...)
 	request := vectorstore.ScanRequest{Budget: nativeBudget(), Filter: nativePredicate(t, "rank == 1")}

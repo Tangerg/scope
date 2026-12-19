@@ -49,7 +49,7 @@ func (m Metric) Validate() error {
 }
 
 func (m Metric) reportMetric(cutoff int) (eval.Metric, error) {
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(metricCutoffKey, cutoff); err != nil {
 		return eval.Metric{}, err
 	}

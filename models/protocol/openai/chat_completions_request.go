@@ -26,7 +26,7 @@ func mapToolDefinitions(definitions []toolcontract.Definition) ([]openaisdk.Chat
 		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("openai: tools[%d].input_schema: %w", i, err)
 		}
-		schema := nativeSchemaFields(encodedSchema)
+		schema := encodedSchema.RawValues()
 		tools = append(tools, openaisdk.ChatCompletionToolUnionParam{
 			OfFunction: &openaisdk.ChatCompletionFunctionToolParam{
 				Function: openaisdk.FunctionDefinitionParam{
@@ -226,17 +226,4 @@ func mapAssistantMessage(message corechat.Message) (openaisdk.ChatCompletionMess
 		assistant.Audio.ID = audioID
 	}
 	return mapped, nil
-}
-
-// SDK schema maps encode json.Number as strings. Keep the encoded JSON members
-// so local contracts and provider contracts have the same exact numeric values.
-func nativeSchemaFields(fields metadata.Map) map[string]any {
-	if fields == nil {
-		return nil
-	}
-	native := make(map[string]any, len(fields))
-	for name, value := range fields {
-		native[name] = value
-	}
-	return native
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/rerank"
 )
@@ -195,7 +196,7 @@ func (fakeEmbedding) Call(_ context.Context, request *embedding.Request) (*embed
 	outputs := make([]*embedding.Output, 0, len(request.Texts))
 	for index := range request.Texts {
 		values := [][]float64{{0.1, 0.2}, {0.3, 0.4}}
-		output, err := embedding.NewOutput(values[index], nil)
+		output, err := embedding.NewOutput(values[index], metadata.Map{})
 		if err != nil {
 			return nil, err
 		}

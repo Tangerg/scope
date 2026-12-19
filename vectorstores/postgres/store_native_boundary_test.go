@@ -178,7 +178,7 @@ func TestNativeSourceValidatedBeforeSelection(t *testing.T) {
 			store := Store{distanceMetric: DistanceCosine, metadataColumn: "facts", fullTable: "documents", width: 2}
 			docs, err := store.readSource(t.Context(), transaction)
 			if name == "current" {
-				if err != nil || len(docs) != 1 || docs[0].Metadata != nil {
+				if err != nil || len(docs) != 1 || !docs[0].Metadata.IsZero() {
 					t.Fatalf("native source: docs=%v error=%v", docs, err)
 				}
 				return

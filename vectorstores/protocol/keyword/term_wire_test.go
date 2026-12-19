@@ -5,20 +5,20 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
 )
 
 // Native indexes persist these terms, so a changed spelling silently stops
 // matching every document written before the change.
 func TestProjectedTermsKeepTheirPersistedSpelling(t *testing.T) {
-	terms, err := keyword.Project(metadata.Map{
-		"city":  json.RawMessage(`"Paris"`),
+	terms, err := keyword.Project(modeltest.Metadata(t, map[string]any{
+		"city":  "Paris",
 		"tags":  json.RawMessage(`["Paris"]`),
-		"year":  json.RawMessage(`2024`),
-		"empty": json.RawMessage(`null`),
-		"ключ":  json.RawMessage(`"значение/с:разделителем"`),
-	})
+		"year":  2024,
+		"empty": nil,
+		"ключ":  "значение/с:разделителем",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

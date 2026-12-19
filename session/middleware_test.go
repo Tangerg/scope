@@ -11,7 +11,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/session/inmemory"
@@ -196,7 +195,6 @@ func TestCallPersistsExchangeBeforeCallerReusesValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := chat.NewUserMessage(chat.NewMediaPart(image))
-	user.Metadata = metadata.Map{}
 	if setErr := user.Metadata.Set("turn", 1); setErr != nil {
 		t.Fatal(setErr)
 	}
@@ -204,7 +202,7 @@ func TestCallPersistsExchangeBeforeCallerReusesValues(t *testing.T) {
 	store := new(inmemory.Store)
 	middleware := mustMiddleware(t, store)
 	got, err := middleware.Call(chat.ModelFunc(func(_ context.Context, prepared *chat.Request) (*chat.Response, error) {
-		if string(prepared.Messages[0].Metadata["turn"]) != "1" || prepared.Messages[0].Parts[0].Media.Source.Bytes[0] != 1 {
+		if string(prepared.Messages[0].Metadata.Raw("turn")) != "1" || prepared.Messages[0].Parts[0].Media.Source.Bytes[0] != 1 {
 			t.Fatalf("prepared input = %#v", prepared.Messages)
 		}
 		return response(chat.NewAssistantMessage(chat.NewTextPart("answer"))), nil
@@ -212,14 +210,14 @@ func TestCallPersistsExchangeBeforeCallerReusesValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Messages[0].Metadata["turn"][0] = '9'
+	request.Messages[0].Metadata.Delete("turn")
 	request.Messages[0].Parts[0].Media.Source.Bytes[0] = 9
 	got.Output.Message.Parts[0].Text = "edited"
 	stored, err := store.Read(t.Context(), "conversation-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(stored) != 2 || string(stored[0].Metadata["turn"]) != "1" || stored[0].Parts[0].Media.Source.Bytes[0] != 1 || stored[1].Text() != "answer" {
+	if len(stored) != 2 || string(stored[0].Metadata.Raw("turn")) != "1" || stored[0].Parts[0].Media.Source.Bytes[0] != 1 || stored[1].Text() != "answer" {
 		t.Fatalf("persisted exchange was aliased: %#v", stored)
 	}
 }

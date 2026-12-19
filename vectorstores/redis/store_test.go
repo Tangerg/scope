@@ -18,6 +18,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -327,7 +328,7 @@ func TestCoreFilterConformanceThroughNativeKeySelection(t *testing.T) {
 func TestCoreMetadataHasOnlyOneHASHRepresentation(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	store := fixture.store(32)
-	for _, facts := range []metadata.Map{nil, {}, {"content": json.RawMessage(`"user content"`), "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.RawMessage(`9007199254740993`), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"content": "user content", "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.Number("9007199254740993"), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)})} {
 		for _, id := range []string{"one", " spaced ", "*?[]\\", "中文🙂"} {
 			clear(fixture.rows)
 			doc := &document.Document{ID: id, Text: "text", Metadata: facts}
@@ -341,7 +342,7 @@ func TestCoreMetadataHasOnlyOneHASHRepresentation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) || (facts == nil) != (response.Results[0].Document.Metadata == nil) {
+			if len(response.Results) != 1 || response.Results[0].Document.ID != id || !facts.Equal(response.Results[0].Document.Metadata) {
 				t.Fatalf("roundtrip changed facts: %#v", response)
 			}
 			if err = store.DeleteIDs(t.Context(), []string{id, id, "unknown"}); err != nil {
@@ -368,7 +369,7 @@ func TestWholeIndexPreparationBeforePublication(t *testing.T) {
 			case "underflow":
 				b.Records[1].Values = []float64{1e-100, 0}
 			case "metadata":
-				b.Records[1].Document.Metadata = metadata.Map{"bad": json.RawMessage("invalid")}
+				b.Records[1].Document.Metadata = modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})
 			}
 			if err := s.Upsert(t.Context(), b); err == nil || f.writes != 0 {
 				t.Fatalf("err=%v writes=%d", err, f.writes)
@@ -473,7 +474,7 @@ func TestConditionalDeleteReportsChangedMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.beforeDelete = func() {
-		facts := metadata.Map{"value": json.RawMessage(`"y"`)}
+		facts := modeltest.Metadata(t, map[string]string{"value": "y"})
 		tags, tagErr := tagValues(facts)
 		if tagErr != nil {
 			t.Fatal(tagErr)
@@ -516,7 +517,9 @@ func TestNativeTagQueryNeedsNoScanGrant(t *testing.T) {
 	f := newProtocolFixture(t)
 	s := f.store(2)
 	f.scanErr = errors.New("scan forbidden")
-	m := func(v string) metadata.Map { return metadata.Map{"tag": json.RawMessage(v)} }
+	m := func(v string) metadata.Map {
+		return modeltest.Metadata(t, map[string]json.RawMessage{"tag": json.RawMessage(v)})
+	}
 	b := fixtureBatch([]*document.Document{{ID: "scalar", Text: "text", Metadata: m(`"X|{x},"`)}, {ID: "array", Text: "text", Metadata: m(`["X|{x},"]`)}, {ID: "case", Text: "text", Metadata: m(`"x|{x},"`)}})
 	if err := s.Upsert(t.Context(), b); err != nil {
 		t.Fatal(err)

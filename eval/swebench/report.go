@@ -190,7 +190,7 @@ func (c CaseResult) Report() (eval.Report, error) {
 		}
 		return eval.Report{}, fmt.Errorf("%w: %q has status %q", ErrNoGrade, c.task.InstanceID, c.Status())
 	}
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set(harnessRevisionParameter, HarnessRevision); err != nil {
 		return eval.Report{}, err
 	}
@@ -204,7 +204,7 @@ func (c CaseResult) Report() (eval.Report, error) {
 		verdict = eval.VerdictPass
 		score = eval.Score(1)
 	}
-	evidence := metadata.Map{}
+	var evidence metadata.Map
 	if err := evidence.Set(gradeEvidenceKey, struct {
 		ID              string  `json:"id"`
 		RunID           string  `json:"run_id"`

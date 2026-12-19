@@ -4,6 +4,8 @@ github.com/Tangerg/scope/core v0.78.0 h1:8QJlG2pxaIHhvXi+3AeiARoPi+G911susyKfHgA
 github.com/Tangerg/scope/core v0.78.0/go.mod h1:fz3XSze5G3kLrfVZfID0yrf6kMBFPVvd3cKeGE+S1NU=
 github.com/Tangerg/scope/etl v0.78.0 h1:82xAK9v8qtvCtvWwlE8SkNuzu8IVdXv3PsTpm3TiX/c=
 github.com/Tangerg/scope/etl v0.78.0/go.mod h1:TwMQhjf9oTBmF3kVrfg9lTVIxqPVEmmN4fVL+g54uPU=
+github.com/Tangerg/scope/httpguard v0.78.0 h1:sQZ1JsIil1wjaZr08TDWRQKehGGKKgM70fG9ZsxZjYw=
+github.com/Tangerg/scope/httpguard v0.78.0/go.mod h1:H754zB/GivMLaDZ41wzzrNULMqQgg8WamQRLbT4Pxnk=
 github.com/Tangerg/scope/jsonschema v0.78.0 h1:eDdH/BMRcydIGqy2r3hiAHK9SPDWNiJ3Qq18AhyfYt0=
 github.com/Tangerg/scope/jsonschema v0.78.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
 github.com/andybalholm/cascadia v1.3.5 h1:RLjq12WJy58dN6eCIQrz0bAGZkztHWsEPFxP53Y7Ms8=

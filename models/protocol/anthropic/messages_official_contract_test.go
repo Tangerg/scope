@@ -203,7 +203,7 @@ func TestProtocolPartsAsDeltasPreservesPortableSemantics(t *testing.T) {
 			t.Errorf("delta[%d] kind = %q, want %q", index, deltas[index].Kind, want[index])
 		}
 	}
-	if len(deltas[2].ReasoningState) == 0 || len(deltas[2].Metadata) == 0 {
+	if len(deltas[2].ReasoningState) == 0 || deltas[2].Metadata.Len() == 0 {
 		t.Errorf("reasoning delta lost replay state: %#v", deltas[2])
 	}
 

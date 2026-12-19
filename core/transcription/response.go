@@ -36,9 +36,6 @@ func (o *Output) Validate() error {
 	if !utf8.ValidString(o.Text) {
 		return fmt.Errorf("%w: text must be valid UTF-8", ErrInvalidResponse)
 	}
-	if err := o.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: output metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -85,9 +82,6 @@ func (r *ResponseMetadata) validate() error {
 	}
 	if err := timestamp.Validate(r.CreatedAt); err != nil {
 		return fmt.Errorf("%w: response metadata created_at: %w", ErrInvalidResponse, err)
-	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

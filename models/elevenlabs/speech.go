@@ -180,7 +180,7 @@ func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Resp
 		RequestID:     hdr.Get(requestIDHeader),
 		TraceID:       hdr.Get(traceIDHeader),
 	}
-	output, err := speech.NewOutput(details.ContentType, audio, nil)
+	output, err := speech.NewOutput(details.ContentType, audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

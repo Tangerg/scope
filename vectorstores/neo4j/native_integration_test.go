@@ -20,6 +20,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -204,9 +205,9 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 			f := newNativeFixture(t)
 			store := f.store(t, metric)
 			rows := []*document.Document{
-				{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.Map{}},
-				{ID: "raw/路径`", Text: "far", Metadata: metadata.Map{"ok": json.RawMessage(`true`), "null": json.RawMessage(`null`), "nested": json.RawMessage(`{"values":[null,9007199254740993.0,1e1000]}`), "precise": json.RawMessage(`1.00000000000000001`)}},
-				{ID: "closer", Text: "query", Metadata: metadata.Map{"ok": json.RawMessage(`false`)}},
+				{ID: "nil", Text: "query"}, {ID: "empty", Text: "query", Metadata: metadata.NewMap()},
+				{ID: "raw/路径`", Text: "far", Metadata: modeltest.Metadata(t, map[string]any{"ok": true, "null": nil, "nested": json.RawMessage(`{"values":[null,9007199254740993.0,1e1000]}`), "precise": json.RawMessage(`1.00000000000000001`)})},
+				{ID: "closer", Text: "query", Metadata: modeltest.Metadata(t, map[string]bool{"ok": false})},
 			}
 			nativeIndex(t, store, rows...)
 			response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: len(rows)}}, fixtureBudget)
@@ -218,7 +219,7 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 			}
 			for _, result := range response.Results {
 				source := rows[slices.IndexFunc(rows, func(d *document.Document) bool { return d.ID == result.Document.ID })]
-				if !source.Metadata.Equal(result.Document.Metadata) || (source.Metadata == nil) != (result.Document.Metadata == nil) {
+				if !source.Metadata.Equal(result.Document.Metadata) {
 					t.Fatalf("roundtrip id=%s metadata=%s want %s", source.ID, result.Document.Metadata, source.Metadata)
 				}
 			}
@@ -236,7 +237,7 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 				t.Fatalf("threshold response=%v err=%v", response, err)
 			}
 			// Reindex replaces the whole property projection; no old metadata keys survive.
-			nativeIndex(t, store, &document.Document{ID: "raw/路径`", Text: "query", Metadata: metadata.Map{}})
+			nativeIndex(t, store, &document.Document{ID: "raw/路径`", Text: "query", Metadata: metadata.NewMap()})
 			if err := store.DeleteIDs(t.Context(), []string{"nil", "unknown"}); err != nil {
 				t.Fatal(err)
 			}
@@ -255,9 +256,11 @@ func TestNativePreflightFailureHasNoModelOrDeleteEffects(t *testing.T) {
 	store := f.store(t, SimilarityCosine)
 	docs := make([]*document.Document, 1030)
 	for i := range docs {
-		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%04d", i), Text: "query", Metadata: metadata.Map{"rank": json.RawMessage(`1`)}}
+		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%04d", i), Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})}
 	}
-	docs[len(docs)-1].Metadata["rank"] = json.RawMessage(`"wrong type"`)
+	if setErr := docs[len(docs)-1].Metadata.Set("rank", "wrong type"); setErr != nil {
+		t.Fatal(setErr)
+	}
 	nativeIndex(t, store, docs...)
 	predicate := nativePredicate(t, "rank < 2")
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, MinScore: 1, Filter: predicate}}, fixtureBudget)
@@ -271,7 +274,7 @@ func TestNativePreflightFailureHasNoModelOrDeleteEffects(t *testing.T) {
 		t.Fatal("preflight deleted records")
 	}
 	// Valid large batches cross both native score and delete chunk boundaries.
-	nativeIndex(t, store, &document.Document{ID: docs[len(docs)-1].ID, Text: "query", Metadata: metadata.Map{"rank": json.RawMessage(`1`)}})
+	nativeIndex(t, store, &document.Document{ID: docs[len(docs)-1].ID, Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})})
 	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1030, Filter: predicate}}, fixtureBudget)
 	if err != nil || len(response.Results) != 1030 {
 		t.Fatalf("response count=%v err=%v", response, err)
@@ -346,7 +349,7 @@ func TestNativeIndexRollsBackLateConstraintFailure(t *testing.T) {
 func TestNativeSearchUsesCapturedDocumentAndVector(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
-	nativeIndex(t, store, &document.Document{ID: "captured", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`"before"`)}})
+	nativeIndex(t, store, &document.Document{ID: "captured", Text: "query", Metadata: modeltest.Metadata(t, map[string]string{"value": "before"})})
 	meter, err := fixtureBudget.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +368,7 @@ func TestNativeSearchUsesCapturedDocumentAndVector(t *testing.T) {
 	scored, err := store.transact(t.Context(), native.AccessModeRead, func(tx native.ManagedTransaction) (any, error) {
 		return store.scoreVectors(t.Context(), tx, [][]float64{node.vector}, []float64{1, 0})
 	})
-	if err != nil || scored.([]vectorstore.Score)[0] != 1 || node.document.Text != "query" || string(node.document.Metadata["value"]) != `"before"` {
+	if err != nil || scored.([]vectorstore.Score)[0] != 1 || node.document.Text != "query" || string(node.document.Metadata.Raw("value")) != `"before"` {
 		t.Fatal("captured source changed", err)
 	}
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
@@ -484,7 +487,7 @@ func TestNativeConfiguredPropertiesAndVectorDimensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nativeIndex(t, store, &document.Document{ID: "original", Text: "query", Metadata: metadata.Map{"value": json.RawMessage(`{"nested":true}`)}})
+	nativeIndex(t, store, &document.Document{ID: "original", Text: "query", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`{"nested":true}`)})})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, "value['nested'] == true")}}, fixtureBudget)
 	if err != nil || response.First() == nil || response.First().Document.ID != "original" {
 		t.Fatalf("custom properties response=%v err=%v", response, err)

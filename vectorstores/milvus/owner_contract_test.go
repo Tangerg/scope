@@ -17,6 +17,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -59,8 +60,8 @@ func TestNativeFilterConformance(t *testing.T) {
 
 func TestNativeMetadataAndIdentitiesRoundTrip(t *testing.T) {
 	docs := []*document.Document{
-		{ID: "nil", Text: "nil", Metadata: nil}, {ID: "empty", Text: "empty", Metadata: metadata.Map{}},
-		{ID: "quoted\"\\🙂", Text: "native", Metadata: metadata.Map{"huge": json.RawMessage(`1e1000`), "exact": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "id": json.RawMessage(`"business ID"`)}},
+		{ID: "nil", Text: "nil", Metadata: metadata.Map{}}, {ID: "empty", Text: "empty", Metadata: metadata.NewMap()},
+		{ID: "quoted\"\\🙂", Text: "native", Metadata: modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "exact": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "id": "business ID"})},
 	}
 	store, service := indexedStore(t, entity.IP, docs, nil)
 	response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: len(docs)}})
@@ -69,12 +70,12 @@ func TestNativeMetadataAndIdentitiesRoundTrip(t *testing.T) {
 	}
 	for _, doc := range docs {
 		if !slices.ContainsFunc(response.Results, func(hit *vectorstore.SearchResult) bool {
-			return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata) && (hit.Document.Metadata == nil) == (doc.Metadata == nil)
+			return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata)
 		}) {
 			t.Fatalf("changed metadata: %v", doc)
 		}
 	}
-	replacement := &document.Document{ID: docs[2].ID, Text: "replacement", Metadata: metadata.Map{"new": json.RawMessage(`true`)}}
+	replacement := &document.Document{ID: docs[2].ID, Text: "replacement", Metadata: modeltest.Metadata(t, map[string]bool{"new": true})}
 	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{replacement})); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestExplicitScanChecksAllRowsWithoutMakingWritesEnumerate(t *testing.T) {
 func TestLowScoreDoesNotHideInvalidNativeHits(t *testing.T) {
 	for _, corrupt := range []string{"empty ID", "empty text", "bad metadata", "bad score", "NaN", "infinite"} {
 		t.Run(corrupt, func(t *testing.T) {
-			store, service := indexedStore(t, entity.COSINE, []*document.Document{{ID: "one", Text: "one", Metadata: metadata.Map{"x": json.RawMessage(`1`)}}}, nil)
+			store, service := indexedStore(t, entity.COSINE, []*document.Document{{ID: "one", Text: "one", Metadata: modeltest.Metadata(t, map[string]int{"x": 1})}}, nil)
 			service.searchHook = func(response *milvuspb.SearchResults) {
 				rows := response.Results
 				rows.Scores[0] = -0.5

@@ -9,6 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func TestDocumentValidate(t *testing.T) {
@@ -31,19 +32,19 @@ func TestDocumentClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := &document.Document{ID: "doc-1", Media: inline, Metadata: metadata.Map{}}
+	original := &document.Document{ID: "doc-1", Media: inline}
 	if err := original.Metadata.Set("source", "original"); err != nil {
 		t.Fatal(err)
 	}
 
 	clone := original.Clone()
 	clone.Media.Source.Bytes[0] = 9
-	clone.Metadata["source"][1] = 'X'
+	clone.Metadata.Delete("source")
 
 	if original.Media.Source.Bytes[0] != 1 {
 		t.Fatal("clone shares media bytes with original")
 	}
-	if got := string(original.Metadata["source"]); got != `"original"` {
+	if got := string(original.Metadata.Raw("source")); got != `"original"` {
 		t.Fatalf("clone shares metadata with original: %s", got)
 	}
 	if (*document.Document)(nil).Clone() != nil {
@@ -59,7 +60,7 @@ func TestNewDocumentReturnsNilOnInvalidMedia(t *testing.T) {
 }
 
 func TestDocumentJSONRoundTrip(t *testing.T) {
-	original := document.Document{ID: "doc-1", Text: "hello", Metadata: metadata.Map{}}
+	original := document.Document{ID: "doc-1", Text: "hello"}
 	if err := original.Metadata.Set("source", "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestDocumentJSONRoundTrip(t *testing.T) {
 }
 
 func TestDocumentJSONPreservesMetadataPresence(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"source": []byte(`"test"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]string{"source": "test"})} {
 		original := &document.Document{Text: "hello", Metadata: facts}
 		stored, err := original.MarshalStoredMetadata()
 		if err != nil {
@@ -93,7 +94,7 @@ func TestDocumentJSONPreservesMetadataPresence(t *testing.T) {
 			t.Fatal(decodeErr)
 		}
 		again, err := restored.MarshalStoredMetadata()
-		if err != nil || string(again) != string(stored) || (restored.Metadata == nil) != (facts == nil) {
+		if err != nil || string(again) != string(stored) || restored.Metadata.IsZero() != facts.IsZero() {
 			t.Fatalf("metadata presence changed: JSON=%s stored=%s restored=%s error=%v", data, stored, again, err)
 		}
 	}

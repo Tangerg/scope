@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,13 +13,14 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
 	store := &Store{dimensions: 2, idProperty: "id", textProperty: "text", metadataProperty: "metadata", embeddingProperty: "embedding"}
-	cases := []metadata.Map{nil, {}, {"nested": json.RawMessage(`{"value":[null,1e1000,"\u0061"]}`), "decimal": json.RawMessage(`1.00000000000000001`), "exponent": json.RawMessage(`9007199254740993.0`), "null": json.RawMessage(`null`)}}
+	cases := []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"nested": json.RawMessage(`{"value":[null,1e1000,"\u0061"]}`), "decimal": json.RawMessage(`1.00000000000000001`), "exponent": json.RawMessage(`9007199254740993.0`), "null": nil})}
 	for _, values := range cases {
 		properties, err := store.documentProperties(&document.Document{ID: "id", Text: "hello", Metadata: values}, []float64{1, 0})
 		if err != nil {
@@ -34,14 +34,13 @@ func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := values.Clone()
-		if want != nil && want["nested"] != nil {
-			want["nested"] = json.RawMessage(`{"value":[null,1e1000,"a"]}`)
+		if want.Has("nested") {
+			if setErr := want.Set("nested", json.RawMessage(`{"value":[null,1e1000,"a"]}`)); setErr != nil {
+				t.Fatal(setErr)
+			}
 		}
 		if !want.Equal(decoded) {
 			t.Fatalf("metadata=%s want %s", decoded, want)
-		}
-		if (values == nil) != (decoded == nil) {
-			t.Fatalf("nil metadata collapsed: %v", properties)
 		}
 	}
 }
@@ -100,7 +99,7 @@ func TestDecodeRejectsMalformedCurrentNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if node.document.ID != "original" || string(node.document.Metadata["value"]) != "1e1000" || !reflect.DeepEqual(node.vector, []float64{1, 0}) {
+	if node.document.ID != "original" || string(node.document.Metadata.Raw("value")) != "1e1000" || !reflect.DeepEqual(node.vector, []float64{1, 0}) {
 		t.Fatalf("node=%+v", node)
 	}
 	cases := []func(map[string]any){
@@ -199,8 +198,8 @@ func TestInvalidRequestsFailBeforeDriver(t *testing.T) {
 	if err := store.DeleteIDs(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := store.documentProperties(&document.Document{ID: "x", Metadata: metadata.Map{"value": json.RawMessage(`invalid`)}}, nil)
-	if err == nil || !strings.Contains(err.Error(), "metadata") {
+	_, err := store.documentProperties(&document.Document{ID: "x", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, nil)
+	if !errors.Is(err, document.ErrInvalidDocument) {
 		t.Fatal(err)
 	}
 }

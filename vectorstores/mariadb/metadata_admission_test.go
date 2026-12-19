@@ -107,7 +107,7 @@ func TestMetadataAdmissionChecksFinalEncodedBytesBeforeAnyWrite(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			facts := make(metadata.Map)
+			var facts metadata.Map
 			if err := facts.Set("value", test.value); err != nil {
 				t.Fatal(err)
 			}

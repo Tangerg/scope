@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
@@ -26,7 +26,7 @@ func TestPrepareRequestReceivesOwnedSnapshot(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/error=%t", protocol, fail), func(t *testing.T) {
 				request := &chat.Request{
 					Messages: []chat.Message{{
-						Role: chat.RoleUser, Parts: []chat.Part{chat.NewTextPart("caller text")}, Metadata: metadata.Map{"label": json.RawMessage(`"caller"`)},
+						Role: chat.RoleUser, Parts: []chat.Part{chat.NewTextPart("caller text")}, Metadata: modeltest.Metadata(t, map[string]string{"label": "caller"}),
 					}},
 					Tools:      []tool.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
 					ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "lookup"},
@@ -41,7 +41,9 @@ func TestPrepareRequestReceivesOwnedSnapshot(t *testing.T) {
 						t.Errorf("callback model = %q, want resolved default", source.Options.Model)
 					}
 					source.Messages[0].Parts[0].Text = "callback text"
-					source.Messages[0].Metadata["label"] = json.RawMessage(`"callback"`)
+					if setErr := source.Messages[0].Metadata.Set("label", "callback"); setErr != nil {
+						return setErr
+					}
 					source.Tools[0].Name = "callback_tool"
 					source.ToolChoice.Name = "callback_tool"
 					*source.Options.MaxOutputTokens = 32

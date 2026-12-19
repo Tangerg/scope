@@ -22,7 +22,7 @@ func TestNestedSplitsPreserveLineageAndBusinessMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := []byte("word  word")
-	facts := metadata.Map{}
+	facts := metadata.NewMap()
 	for _, key := range []string{"parent_document_id", "chunk_index", "chunk_total"} {
 		if setErr := facts.Set(key, "tenant value"); setErr != nil {
 			t.Fatal(setErr)
@@ -72,7 +72,7 @@ func TestAnonymousInputCanBeSplitWithoutClaimingAnOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := docs[0]
-	if d.ID != "" || d.Metadata != nil || d.Provenance.Source != "" || d.Provenance.Revision != "" || !slices.Equal(d.Provenance.Chunks, []document.Chunk{{Index: 0, Total: 1}}) {
+	if d.ID != "" || !d.Metadata.IsZero() || d.Provenance.Source != "" || d.Provenance.Revision != "" || !slices.Equal(d.Provenance.Chunks, []document.Chunk{{Index: 0, Total: 1}}) {
 		t.Fatalf("invented identity: %+v", d)
 	}
 }

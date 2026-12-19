@@ -150,7 +150,7 @@ func (p *protocolResponseMapper) mapCandidateDelta(candidate *genai.Candidate, r
 		}
 		if include {
 			p.pendingServerParts = nil
-			delta.Index = p.parts.next(kind, len(delta.Metadata) != 0)
+			delta.Index = p.parts.next(kind, delta.Metadata.Len() != 0)
 			response.Parts = append(response.Parts, delta)
 			p.hasToolCalls = p.hasToolCalls || kind == corechat.PartToolCall
 		}

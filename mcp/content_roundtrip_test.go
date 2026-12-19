@@ -145,14 +145,14 @@ func TestMCPContentRoundTripThroughDiscoveryAndRegistration(t *testing.T) {
 	output, err := invokeTestTool(t.Context(), tools[0], `{}`)
 	require.NoError(t, err)
 	require.Equal(t, "source body", output.Content[4].Text)
-	require.Contains(t, string(output.Content[4].Metadata[scopemcp.ContentMetadataKey]), "file:///repo/example.go")
+	require.Contains(t, string(output.Content[4].Metadata.Raw(scopemcp.ContentMetadataKey)), "file:///repo/example.go")
 	for index, want := range []struct{ mime, envelope string }{
 		{envelope: `{"type":"resource_link"}`},
 		{envelope: `{"type":"resource","resource":{"uri":"file:///repo/clip.wav"}}`},
 	} {
 		part := output.Content[6+index]
 		require.Equal(t, want.mime, part.Media.MIME)
-		require.Equal(t, want.envelope, string(part.Metadata[scopemcp.ContentMetadataKey]))
+		require.Equal(t, want.envelope, string(part.Metadata.Raw(scopemcp.ContentMetadataKey)))
 	}
 	for index, content := range contents {
 		messages, promptErr := scopemcp.PromptMessagesToChat([]*sdkmcp.PromptMessage{{Role: "user", Content: content}})

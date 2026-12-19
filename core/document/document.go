@@ -4,7 +4,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
@@ -14,9 +13,8 @@ import (
 
 var ErrInvalidDocument = errors.New("document: invalid document")
 
-// Document is the canonical content carrier. Clone recursively snapshots media
-// and metadata so indexing and retrieval boundaries never retain caller-owned
-// mutable buffers.
+// Document is the canonical content carrier. Clone detaches all mutable
+// fields so indexing and retrieval can retain the snapshot.
 type Document struct {
 	ID string `json:"id,omitempty"`
 
@@ -57,9 +55,8 @@ func (d *Document) UnmarshalJSON(data []byte) error {
 // responsibility.
 func NewDocument(text string, payload *media.Media) (*Document, error) {
 	doc := &Document{
-		Text:     text,
-		Media:    payload,
-		Metadata: metadata.Map{},
+		Text:  text,
+		Media: payload,
 	}
 	if err := doc.Validate(); err != nil {
 		return nil, fmt.Errorf("document: create: %w", err)
@@ -88,9 +85,6 @@ func (d *Document) Validate() error {
 	if err := d.Provenance.Validate(); err != nil {
 		return err
 	}
-	if err := d.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidDocument, err)
-	}
 	return nil
 }
 
@@ -114,8 +108,8 @@ func (d *Document) MarshalStoredMetadata() ([]byte, error) {
 	if err := d.Provenance.Validate(); err != nil {
 		return nil, err
 	}
-	cell := maps.Clone(d.Metadata)
-	if err := cell.Set(StoredProvenanceKey, storedOrigin{d.Provenance, d.Metadata == nil}); err != nil {
+	cell := d.Metadata.Clone()
+	if err := cell.Set(StoredProvenanceKey, storedOrigin{d.Provenance, d.Metadata.IsZero()}); err != nil {
 		return nil, err
 	}
 	return cell.MarshalJSON()
@@ -133,7 +127,7 @@ func (d *Document) UnmarshalStoredMetadata(data []byte) error {
 		return err
 	}
 	var origin storedOrigin
-	if raw, present := facts[StoredProvenanceKey]; present {
+	if raw := facts.Raw(StoredProvenanceKey); raw != nil {
 		if err := jsonv2.Unmarshal(raw, &origin, jsonv2.RejectUnknownMembers(true)); err != nil {
 			return fmt.Errorf("%w: invalid stored provenance: %w", ErrInvalidDocument, err)
 		}
@@ -143,12 +137,12 @@ func (d *Document) UnmarshalStoredMetadata(data []byte) error {
 		if err := origin.Provenance.Validate(); err != nil {
 			return fmt.Errorf("%w: stored provenance: %w", ErrInvalidDocument, err)
 		}
-		delete(facts, StoredProvenanceKey)
+		facts.Delete(StoredProvenanceKey)
 		if origin.NullMetadata {
-			if len(facts) > 0 {
+			if facts.Len() > 0 {
 				return fmt.Errorf("%w: fields contradict null business metadata", ErrInvalidDocument)
 			}
-			facts = nil
+			facts = metadata.Map{}
 		}
 	}
 	d.Metadata, d.Provenance = facts, origin.Provenance

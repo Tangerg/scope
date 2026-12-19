@@ -1,14 +1,12 @@
 package chat_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -22,8 +20,6 @@ func TestProtocolEncodingRejectsInvalidUTF8(t *testing.T) {
 		"tool output":     toolcontract.NewTextOutput(invalid),
 		"tool arguments":  chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "tool", Arguments: invalid}),
 		"media reference": &media.Media{MIME: "image/png", Source: media.Source{Kind: media.SourceReference, Ref: invalid}},
-		"metadata key":    metadata.Map{invalid: json.RawMessage(`true`)},
-		"metadata value":  metadata.Map{"provider/state": json.RawMessage{'"', 0xff, '"'}},
 		"model name":      chat.Options{Model: invalid},
 	} {
 		t.Run(name, func(t *testing.T) {

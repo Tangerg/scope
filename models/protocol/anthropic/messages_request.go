@@ -513,19 +513,11 @@ func mapProtocolTools(definitions []toolcontract.Definition) ([]anthropicsdk.Too
 		if err := jsonv2.Unmarshal(definitions[i].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("anthropic: tools[%d].input_schema: %w", i, err)
 		}
-		schema, err := encodedSchema.Values()
-		if err != nil {
-			return nil, err
-		}
-		delete(schema, "type")
-		nativeSchema, err := nativeJSONFields(schema)
-		if err != nil {
-			return nil, err
-		}
+		encodedSchema.Delete("type")
 		tool := anthropicsdk.ToolParam{
 			Name:        definitions[i].Name,
 			Description: param.NewOpt(definitions[i].Description),
-			InputSchema: anthropicsdk.ToolInputSchemaParam{ExtraFields: nativeSchema},
+			InputSchema: anthropicsdk.ToolInputSchemaParam{ExtraFields: encodedSchema.RawValues()},
 		}
 		tools = append(tools, anthropicsdk.ToolUnionParam{OfTool: &tool})
 	}
@@ -539,12 +531,5 @@ func nativeJSONFields(fields map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if encoded == nil {
-		return nil, nil
-	}
-	native := make(map[string]any, len(encoded))
-	for name, value := range encoded {
-		native[name] = value
-	}
-	return native, nil
+	return encoded.RawValues(), nil
 }

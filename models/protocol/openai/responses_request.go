@@ -104,7 +104,7 @@ func mapResponsesTools(definitions []toolcontract.Definition) ([]responses.ToolU
 		if err := jsonv2.Unmarshal(definitions[index].InputSchema.JSON(), &encodedSchema); err != nil {
 			return nil, fmt.Errorf("openai responses: tools[%d].input_schema: %w", index, err)
 		}
-		schema := nativeSchemaFields(encodedSchema)
+		schema := encodedSchema.RawValues()
 		tools = append(tools, responses.ToolUnionParam{OfFunction: &responses.FunctionToolParam{
 			Name: definitions[index].Name, Description: openaisdk.String(definitions[index].Description), Parameters: schema, Strict: openaisdk.Bool(false),
 		}})

@@ -125,9 +125,6 @@ func (o *Output) Validate() error {
 	if err := o.Categories.validate(); err != nil {
 		return err
 	}
-	if err := o.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: output metadata: %w", ErrInvalidResponse, err)
-	}
 	return nil
 }
 
@@ -169,9 +166,6 @@ func (r *ResponseMetadata) validate() error {
 	}
 	if r.ID != "" && strings.TrimSpace(r.ID) != r.ID {
 		return fmt.Errorf("%w: response metadata ID must not have surrounding whitespace", ErrInvalidResponse)
-	}
-	if err := r.Extra.Validate(); err != nil {
-		return fmt.Errorf("%w: response metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

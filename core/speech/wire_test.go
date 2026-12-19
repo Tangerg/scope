@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -57,14 +58,14 @@ func TestRequestRoundTrip(t *testing.T) {
 }
 
 func TestResponseRoundTrip(t *testing.T) {
-	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), metadata.Map{"provider/chunk": json.RawMessage(`0`)})
+	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), modeltest.Metadata(t, map[string]int{"provider/chunk": 0}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := speech.NewResponse(output, &speech.ResponseMetadata{
 		Model:     "tts-model",
 		CreatedAt: time.Unix(1700000000, 0).UTC(),
-		Extra:     metadata.Map{"provider/region": json.RawMessage(`"eu"`)},
+		Extra:     modeltest.Metadata(t, map[string]string{"provider/region": "eu"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +92,7 @@ func TestResponseRoundTrip(t *testing.T) {
 }
 
 func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
-	output, err := speech.NewOutput("audio/mpeg", []byte("chunk"), nil)
+	output, err := speech.NewOutput("audio/mpeg", []byte("chunk"), metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +187,6 @@ func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 }
 
 func TestInvalidValuesFailToMarshal(t *testing.T) {
-	brokenExtra := metadata.Map{"provider/broken": json.RawMessage(`{`)}
 	cases := map[string]struct {
 		value any
 		want  error
@@ -194,8 +194,6 @@ func TestInvalidValuesFailToMarshal(t *testing.T) {
 		"padded options model":    {value: speech.Options{Model: " padded "}, want: speech.ErrInvalidOptions},
 		"empty request text":      {value: speech.Request{}, want: speech.ErrInvalidRequest},
 		"empty output audio":      {value: speech.Output{}, want: speech.ErrInvalidResponse},
-		"invalid output metadata": {value: speech.Output{MIME: "audio/mpeg", Audio: []byte("a"), Metadata: brokenExtra}, want: speech.ErrInvalidResponse},
-		"invalid extra":           {value: speech.ResponseMetadata{Extra: brokenExtra}, want: speech.ErrInvalidResponse},
 		"missing response output": {value: speech.Response{}, want: speech.ErrInvalidResponse},
 	}
 	for name, testCase := range cases {
@@ -217,13 +215,15 @@ func TestNilResponseValidateIsRejected(t *testing.T) {
 }
 
 func TestNewOutputClonesCallerMetadata(t *testing.T) {
-	callerMetadata := metadata.Map{"provider/chunk": json.RawMessage(`0`)}
+	callerMetadata := modeltest.Metadata(t, map[string]int{"provider/chunk": 0})
 	output, err := speech.NewOutput("audio/mpeg", []byte("audio"), callerMetadata)
 	if err != nil {
 		t.Fatal(err)
 	}
-	callerMetadata["provider/chunk"] = json.RawMessage(`1`)
-	if string(output.Metadata["provider/chunk"]) != "0" {
+	if setErr := callerMetadata.Set("provider/chunk", 1); setErr != nil {
+		t.Fatal(setErr)
+	}
+	if string(output.Metadata.Raw("provider/chunk")) != "0" {
 		t.Fatal("NewOutput aliases the caller metadata")
 	}
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -94,12 +94,14 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Citations = []corecontent.Citation{{Source: corecontent.CitationSource{Kind: corecontent.CitationSourceReference, Value: "source:a"}}}
 		}},
 		{"content metadata", func(r *chat.Request) {
-			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Metadata = metadata.Map{"native": json.RawMessage(`true`)}
+			r.Messages[5].Parts[0].ToolResult.Output.Content[0].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
 		}},
 		{"part metadata", func(r *chat.Request) {
-			r.Messages[5].Parts[0].Metadata = metadata.Map{"native": json.RawMessage(`true`)}
+			r.Messages[5].Parts[0].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
 		}},
-		{"message metadata", func(r *chat.Request) { r.Messages[5].Metadata = metadata.Map{"native": json.RawMessage(`true`)} }},
+		{"message metadata", func(r *chat.Request) {
+			r.Messages[5].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
+		}},
 		{"small output", func(r *chat.Request) {
 			for _, index := range []int{3, 5} {
 				r.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput("short")

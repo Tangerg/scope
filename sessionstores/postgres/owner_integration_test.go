@@ -20,7 +20,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/session"
 	"github.com/Tangerg/scope/sessionstores/postgres"
 )
@@ -217,8 +216,10 @@ func TestNativeCanonicalMessageWire(t *testing.T) {
 				t.Fatal(err)
 			}
 			message := chat.NewUserMessage(chat.NewTextPart(test.text))
-			message.Metadata = metadata.Map{"value": test.raw}
-			message.Parts[0].Metadata = metadata.Map{"value": test.raw}
+			if setErr := message.Metadata.Set("value", test.raw); setErr != nil {
+				t.Fatal(setErr)
+			}
+			message.Parts[0].Metadata = message.Metadata.Clone()
 			if validationErr := message.Validate(); validationErr != nil {
 				t.Fatal(validationErr)
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/moderation"
 )
 
@@ -68,7 +69,7 @@ func TestJSONBoundaries(t *testing.T) {
 
 	output, err := moderation.NewOutput(
 		moderation.Categories{"safe": {}},
-		nil,
+		metadata.Map{},
 	)
 	if err != nil {
 		t.Fatal(err)

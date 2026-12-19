@@ -21,9 +21,6 @@ func (c CaseResult) Validate() error {
 	if err := c.ID.Validate(); err != nil {
 		return err
 	}
-	if err := c.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: case %q metadata: %w", ErrInvalidCase, c.ID, err)
-	}
 	return c.Result.Validate()
 }
 

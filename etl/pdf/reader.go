@@ -106,11 +106,8 @@ func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, er
 		maxPages:      maxPages,
 		parseLimits:   limits,
 	}
-	if err := r.extraMetadata.Validate(); err != nil {
-		return nil, fmt.Errorf("pdf reader: invalid metadata: %w", err)
-	}
 	for _, key := range [...]string{MetadataPagesTotal} {
-		if _, exists := r.extraMetadata[key]; exists {
+		if r.extraMetadata.Has(key) {
 			return nil, fmt.Errorf("pdf reader: metadata key %q is owned by the reader", key)
 		}
 	}
@@ -259,7 +256,7 @@ func (r *Reader) pageTexts(ctx context.Context, pdfReader *parser.Reader, total 
 func (r *Reader) baseMetadata(total int) (coremetadata.Map, error) {
 	md := r.extraMetadata.Clone()
 	if err := md.Set(MetadataPagesTotal, total); err != nil {
-		return nil, err
+		return coremetadata.Map{}, err
 	}
 	return md, nil
 }

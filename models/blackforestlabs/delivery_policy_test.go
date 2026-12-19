@@ -235,11 +235,12 @@ func TestNativeDurationPreservesFractionalValueAndPresence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, present := response.First().Metadata["blackforestlabs/duration"]
+			raw := response.First().Metadata.Raw("blackforestlabs/duration")
+			present := raw != nil
 			if present != (test.expected != "") || string(raw) != test.expected {
 				t.Fatalf("duration=%s present=%t", raw, present)
 			}
-			if _, present := response.First().Metadata["blackforestlabs/duration_ms"]; present {
+			if response.First().Metadata.Has("blackforestlabs/duration_ms") {
 				t.Fatal("native duration assigned an undocumented unit")
 			}
 		})

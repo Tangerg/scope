@@ -1,14 +1,12 @@
 package chat_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 func assistantResult(text string) *chat.Output {
@@ -122,12 +120,12 @@ func TestResponseCloneOwnsNestedProtocolValues(t *testing.T) {
 	cloned.Metadata.Model = "mutated"
 	cloned.Output.Message.Parts[0].Text = "mutated"
 	*cloned.Metadata.Usage.ReasoningTokens = 9
-	cloned.Metadata.Extra["test/value"][0] = 'x'
+	cloned.Metadata.Extra.Delete("test/value")
 
 	if response.Metadata.Model != "model" ||
 		response.Text() != "original" ||
 		*response.Metadata.Usage.ReasoningTokens != 2 ||
-		response.Metadata.Extra["test/value"][0] == 'x' {
+		string(response.Metadata.Extra.Raw("test/value")) != `{"count":1}` {
 		t.Fatalf("mutating clone changed source response: %#v", response)
 	}
 	var nilResponse *chat.Response
@@ -163,7 +161,6 @@ func TestResponseValidateRejectsInvalidValues(t *testing.T) {
 		{name: "model whitespace", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{Model: "model "}}},
 		{name: "invalid output", response: &chat.Response{Output: &chat.Output{}}},
 		{name: "invalid usage", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{Usage: &invalidUsage}}, also: chat.ErrInvalidUsage},
-		{name: "invalid metadata", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{Extra: metadata.Map{"bad": json.RawMessage(`{`)}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

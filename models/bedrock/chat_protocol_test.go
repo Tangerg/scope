@@ -15,7 +15,7 @@ import (
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -47,7 +47,7 @@ func TestChatBuildConverseStreamInput(t *testing.T) {
 		Options: corechat.Options{Temperature: &temperature},
 	}
 	if setExtensionErr := request.Options.Extensions.Set(RequestExtensionKey, ChatRequestOptions{
-		AdditionalModelRequestFields: metadata.Map{"thinking": []byte(`true`)},
+		AdditionalModelRequestFields: modeltest.Metadata(t, map[string]bool{"thinking": true}),
 		RequestMetadata:              map[string]string{"tenant": "test"},
 	}); setExtensionErr != nil {
 		t.Fatal(setExtensionErr)

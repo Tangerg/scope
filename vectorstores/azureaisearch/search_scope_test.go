@@ -24,7 +24,7 @@ func TestUnfilteredSearchDoesNotEnumerateSource(t *testing.T) {
 	if len(fixture.bodies) != 1 {
 		t.Fatalf("data requests = %v", fixture.bodies)
 	}
-	if _, present := fixture.bodies[0]["filter"]; present {
+	if fixture.bodies[0].Has("filter") {
 		t.Fatal("unfiltered query restricted native identities")
 	}
 }

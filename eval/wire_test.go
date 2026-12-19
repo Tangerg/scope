@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/eval"
 )
 
@@ -33,7 +33,7 @@ func TestReportSurvivesJSON(t *testing.T) {
 		Score:       &score,
 		Measurement: &measurement,
 		Feedback:    "close enough",
-		Metadata:    metadata.Map{"run": json.RawMessage(`"1"`)},
+		Metadata:    modeltest.Metadata(t, map[string]string{"run": "1"}),
 		Details: []eval.Report{
 			{Metric: accuracyMetric(t), Feedback: "child"},
 		},
@@ -149,43 +149,36 @@ func TestDirectionIsAClosedVocabulary(t *testing.T) {
 func TestMetricCopiesPreserveParameterIsolation(t *testing.T) {
 	metric, err := eval.NewMetric(eval.MetricConfig{
 		Name:       "accuracy",
-		Parameters: metadata.Map{"threshold": json.RawMessage(`0.5`)},
+		Parameters: modeltest.Metadata(t, map[string]json.RawMessage{"threshold": json.RawMessage(`0.5`)}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	copied := metric
 	parameters := copied.Parameters()
-	parameters["threshold"][2] = '9'
-	if got := string(copied.Parameters()["threshold"]); got != "0.5" {
+	parameters.Delete("threshold")
+	if got := string(copied.Parameters().Raw("threshold")); got != "0.5" {
 		t.Fatalf("copied metric threshold = %s, want 0.5", got)
 	}
 	if err := jsonv2.Unmarshal([]byte(`{"name":"accuracy","parameters":{"threshold":0.9}}`), &copied); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(copied.Parameters()["threshold"]); got != "0.9" {
+	if got := string(copied.Parameters().Raw("threshold")); got != "0.9" {
 		t.Fatalf("decoded metric threshold = %s, want 0.9", got)
 	}
-	if got := string(metric.Parameters()["threshold"]); got != "0.5" {
+	if got := string(metric.Parameters().Raw("threshold")); got != "0.5" {
 		t.Fatalf("original metric threshold = %s, want 0.5", got)
 	}
 }
 
-func TestCaseValidationCoversItsWholeIdentity(t *testing.T) {
-	if err := (eval.Case[string]{}).Validate(); err == nil {
-		t.Fatal("a case without an ID validated")
-	}
-	broken := eval.Case[string]{
-		ID:       "one",
-		Metadata: metadata.Map{"bad": json.RawMessage(`{`)},
-	}
-	if err := broken.Validate(); !errors.Is(err, eval.ErrInvalidCase) {
-		t.Fatalf("Validate error = %v", err)
+func TestDatasetRejectsCasesWithoutIdentity(t *testing.T) {
+	if _, err := eval.NewDataset("fixture", eval.Case[string]{}); !errors.Is(err, eval.ErrInvalidCase) {
+		t.Fatalf("missing identity: %v", err)
 	}
 }
 
 func TestDatasetOwnsItsCases(t *testing.T) {
-	original := metadata.Map{"tag": json.RawMessage(`"a"`)}
+	original := modeltest.Metadata(t, map[string]string{"tag": "a"})
 	dataset, err := eval.NewDataset("test-fixture", eval.Case[string]{ID: "one", Subject: "s", Metadata: original})
 	if err != nil {
 		t.Fatal(err)
@@ -194,14 +187,14 @@ func TestDatasetOwnsItsCases(t *testing.T) {
 		t.Fatalf("Len = %d, want 1", dataset.Len())
 	}
 
-	original["tag"] = json.RawMessage(`"b"`)
+	original.Delete("tag")
 	cases := dataset.Cases()
-	if string(cases[0].Metadata["tag"]) != `"a"` {
+	if string(cases[0].Metadata.Raw("tag")) != `"a"` {
 		t.Fatal("NewDataset aliases the caller's metadata")
 	}
 
-	cases[0].Metadata["tag"] = json.RawMessage(`"c"`)
-	if string(dataset.Cases()[0].Metadata["tag"]) != `"a"` {
+	cases[0].Metadata.Delete("tag")
+	if string(dataset.Cases()[0].Metadata.Raw("tag")) != `"a"` {
 		t.Fatal("Cases hands out an alias to dataset state")
 	}
 }

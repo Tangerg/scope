@@ -2,7 +2,6 @@ package media_test
 
 import (
 	"bytes"
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"strings"
@@ -46,12 +45,12 @@ func TestMediaClone(t *testing.T) {
 
 	clone := value.Clone()
 	clone.Source.Bytes[0] = 'X'
-	clone.Metadata["source"][1] = 'X'
+	clone.Metadata.Delete("source")
 
 	if got := string(value.Source.Bytes); got != "payload" {
 		t.Fatalf("source bytes = %q, want payload", got)
 	}
-	if got := string(value.Metadata["source"]); got != `"caller"` {
+	if got := string(value.Metadata.Raw("source")); got != `"caller"` {
 		t.Fatalf("source metadata = %s, want caller", got)
 	}
 
@@ -201,18 +200,18 @@ func TestJSONRejectsInvalidValues(t *testing.T) {
 	}
 }
 
-func TestValidateRecursesIntoMetadata(t *testing.T) {
+func TestMediaRejectsInvalidMetadataBeforeAssignment(t *testing.T) {
 	m, err := media.NewBytes("image/png", []byte("png"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Metadata["bad"] = json.RawMessage(`{`)
-	if err := m.Validate(); !errors.Is(err, metadata.ErrInvalidValue) {
-		t.Fatalf("Validate error = %v, want metadata.ErrInvalidValue", err)
+	if err := jsonv2.Unmarshal([]byte(`{"metadata":[]}`), m); !errors.Is(err, metadata.ErrInvalidValue) {
+		t.Fatalf("invalid media metadata error = %v", err)
 	}
-	if _, err := jsonv2.Marshal(m); !errors.Is(err, metadata.ErrInvalidValue) {
-		t.Fatalf("Marshal error = %v, want metadata.ErrInvalidValue", err)
+	if m.MIME != "image/png" || string(m.Source.Bytes) != "png" {
+		t.Fatal("failed decode changed media")
 	}
+
 }
 
 func TestRequireMIMERejectsUnknownWithoutInferringFromSource(t *testing.T) {

@@ -1,23 +1,23 @@
 package html_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/etl/html"
 )
 
 func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
-	metadata := mustMetadata(t, map[string]any{"source": "page.html", "tenant": "acme"})
+	metadata := modeltest.Metadata(t, map[string]any{"source": "page.html", "tenant": "acme"})
 	r, err := html.NewReader(strings.NewReader(samplePage),
 		html.ReaderConfig{Metadata: metadata},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata["source"][0] = 'x'
+	metadata.Delete("source")
 	docs, err := r.Read(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestConfigMetadataAppliedToEveryDocument(t *testing.T) {
 }
 
 func TestReaderPreservesExplicitlyEmptyMetadata(t *testing.T) {
-	for _, facts := range []coremetadata.Map{nil, {}} {
+	for _, facts := range []coremetadata.Map{{}, coremetadata.NewMap()} {
 		reader, err := html.NewReader(strings.NewReader("<p>Content</p>"), html.ReaderConfig{Metadata: facts})
 		if err != nil {
 			t.Fatal(err)
@@ -42,7 +42,7 @@ func TestReaderPreservesExplicitlyEmptyMetadata(t *testing.T) {
 		if err != nil || len(docs) != 1 {
 			t.Fatalf("documents=%v error=%v", docs, err)
 		}
-		if (docs[0].Metadata == nil) != (facts == nil) {
+		if docs[0].Metadata.IsZero() != facts.IsZero() {
 			t.Fatalf("metadata=%#v want presence of %#v", docs[0].Metadata, facts)
 		}
 	}
@@ -51,29 +51,10 @@ func TestReaderPreservesExplicitlyEmptyMetadata(t *testing.T) {
 func TestConfigMetadataRejectsReaderOwnedKeys(t *testing.T) {
 	for _, key := range []string{html.MetadataTitle, html.MetadataDescription, html.MetadataCanonical, html.MetadataSelector} {
 		reader, err := html.NewReader(strings.NewReader("<p>Content without page information</p>"), html.ReaderConfig{
-			Metadata: mustMetadata(t, map[string]any{key: "forged"}),
+			Metadata: modeltest.Metadata(t, map[string]any{key: "forged"}),
 		})
 		if err == nil || reader != nil {
 			t.Fatalf("metadata key %q supplied a reader-owned fact: %v", key, err)
 		}
 	}
-}
-
-func TestConfigMetadataRejectsInvalidValueAtConstruction(t *testing.T) {
-	_, err := html.NewReader(
-		strings.NewReader(samplePage),
-		html.ReaderConfig{Metadata: coremetadata.Map{"broken": []byte("{")}},
-	)
-	if !errors.Is(err, coremetadata.ErrInvalidValue) {
-		t.Fatalf("NewReader error = %v, want ErrInvalidValue", err)
-	}
-}
-
-func mustMetadata(t *testing.T, values map[string]any) coremetadata.Map {
-	t.Helper()
-	metadata, err := coremetadata.FromValues(values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return metadata
 }

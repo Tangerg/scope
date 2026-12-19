@@ -227,7 +227,7 @@ func (c *Chat) buildConverseStreamInput(req *corechat.Request) (*bedrockruntime.
 		System:                            prepared.system,
 		ToolConfig:                        prepared.tools,
 	}
-	if prepared.native.AdditionalModelRequestFields != nil {
+	if !prepared.native.AdditionalModelRequestFields.IsZero() {
 		encoded, err := jsonv2.Marshal(prepared.native.AdditionalModelRequestFields)
 		if err != nil {
 			return nil, "", err

@@ -8,16 +8,17 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestCoreMetadataIsOneJSONStringThroughNativeBSON(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {
-		"huge": json.RawMessage(`1e1000`), "exact": json.RawMessage(`1.00000000000000001`), "integer": json.RawMessage(`9007199254740993`),
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{
+		"huge": json.RawMessage(`1e1000`), "exact": json.RawMessage(`1.00000000000000001`), "integer": json.Number("9007199254740993"),
 		"$native.key": json.RawMessage(`{"array":[null,true,{"number":9223372036854775807.1}]}`),
-		"content":     json.RawMessage(`"business text"`),
-	}} {
+		"content":     "business text",
+	})} {
 		doc := &document.Document{ID: "one", Text: "stored text", Metadata: facts}
 		store, collection := mongoFilterStore(t, []*document.Document{doc})
 		raw := collection.records[0]
@@ -33,7 +34,7 @@ func TestCoreMetadataIsOneJSONStringThroughNativeBSON(t *testing.T) {
 			t.Fatalf("response=%v err=%v", response, err)
 		}
 		got := response.Results[0].Document
-		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) || (got.Metadata == nil) != (facts == nil) {
+		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) {
 			t.Fatalf("round trip=%v", got)
 		}
 	}

@@ -64,11 +64,11 @@ func TestCollectLimitAndFailureDiscardPartialOutput(t *testing.T) {
 }
 
 func TestCollectSnapshotsTerminalMetadata(t *testing.T) {
-	outputMetadata := metadata.Map{}
+	var outputMetadata metadata.Map
 	if err := outputMetadata.Set("format", "mp3"); err != nil {
 		t.Fatal(err)
 	}
-	responseMetadata := metadata.Map{}
+	var responseMetadata metadata.Map
 	if err := responseMetadata.Set("request_id", "terminal"); err != nil {
 		t.Fatal(err)
 	}

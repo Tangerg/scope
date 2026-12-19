@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"iter"
@@ -130,7 +129,7 @@ func (r *ResponseAccumulator) Response() (*Response, error) {
 		return nil, fmt.Errorf("%w: stream ended without a finish reason", ErrInvalidResponse)
 	}
 	output := &Output{FinishReason: r.finishReason}
-	if len(r.parts) > 0 || len(r.messageMetadata) > 0 {
+	if len(r.parts) > 0 || r.messageMetadata.Len() > 0 {
 		output.Message = &Message{
 			Role: RoleAssistant, Metadata: r.messageMetadata.Clone(),
 			Parts: slices.AppendSeq(make([]Part, 0, len(r.parts)), r.Parts()),
@@ -224,10 +223,10 @@ func (r *ResponseAccumulator) merge(delta *ResponseDelta) {
 		r.metadata.mergeValidated(*delta.Metadata)
 	}
 	r.finishReason = delta.FinishReason
-	if len(delta.Parts) == 0 && len(delta.MessageMetadata) == 0 {
+	if len(delta.Parts) == 0 && delta.MessageMetadata.Len() == 0 {
 		return
 	}
-	mergeValidatedMetadata(&r.messageMetadata, delta.MessageMetadata)
+	r.messageMetadata.Merge(delta.MessageMetadata)
 	for _, part := range delta.Parts {
 		r.mergePart(part)
 	}
@@ -248,7 +247,7 @@ func (r *ResponseAccumulator) mergePart(delta PartDelta) {
 		r.parts = append(r.parts, accumulatedPart{part: part})
 	}
 	part := &r.parts[position]
-	mergeValidatedMetadata(&part.part.Metadata, delta.Metadata)
+	part.part.Metadata.Merge(delta.Metadata)
 	switch delta.Kind {
 	case PartDeltaText, PartDeltaRefusal:
 		part.content = append(part.content, delta.Text...)
@@ -263,19 +262,5 @@ func (r *ResponseAccumulator) mergePart(delta PartDelta) {
 		part.part.Discovery = delta.Discovery.Clone()
 	case PartDeltaCitation:
 		part.part.Citations = append(part.part.Citations, *delta.Citation)
-	}
-}
-
-// The accumulator owns target and validates source at Add's admission boundary.
-// Only newly admitted bytes need copying or validation.
-func mergeValidatedMetadata(target *metadata.Map, source metadata.Map) {
-	if len(source) == 0 {
-		return
-	}
-	if *target == nil {
-		*target = make(metadata.Map, len(source))
-	}
-	for key, value := range source {
-		(*target)[key] = bytes.Clone(value)
 	}
 }

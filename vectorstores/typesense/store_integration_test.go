@@ -20,6 +20,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -102,13 +103,13 @@ func TestNativeMetadataIdentityPaginationAndReplacement(t *testing.T) {
 	store := nativeFixture(t)
 	docs := make([]*document.Document, 7)
 	for i := range docs {
-		docs[i] = &document.Document{ID: fmt.Sprintf("doc_%03d", i), Text: "searchable text", Metadata: metadata.Map{"number": json.RawMessage(`9007199254740993`), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`)}}
+		docs[i] = &document.Document{ID: fmt.Sprintf("doc_%03d", i), Text: "searchable text", Metadata: modeltest.Metadata(t, map[string]any{"number": json.Number("9007199254740993"), "nested": json.RawMessage(`{"decimal":1.0000000000000000001,"huge":1e1000}`)})}
 	}
 	for i, id := range []string{" spaced ", "*", "back`tick", "trailing\\", "a/b?x", "中文🙂"} {
 		docs[i].ID = id
 	}
-	docs[0].Metadata = nil
-	docs[1].Metadata = metadata.Map{}
+	docs[0].Metadata = metadata.Map{}
+	docs[1].Metadata = metadata.NewMap()
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
@@ -127,13 +128,13 @@ func TestNativeMetadataIdentityPaginationAndReplacement(t *testing.T) {
 			}
 			for _, doc := range docs {
 				got := byID[doc.ID]
-				if got == nil || got.Text != doc.Text || !got.Metadata.Equal(doc.Metadata) || (got.Metadata == nil) != (doc.Metadata == nil) {
+				if got == nil || got.Text != doc.Text || !got.Metadata.Equal(doc.Metadata) {
 					t.Fatalf("changed native roundtrip for %q: %#v", doc.ID, got)
 				}
 			}
 		}
 	}
-	replacement := &document.Document{ID: docs[0].ID, Text: "replacement", Metadata: metadata.Map{"updated": json.RawMessage(`true`)}}
+	replacement := &document.Document{ID: docs[0].ID, Text: "replacement", Metadata: modeltest.Metadata(t, map[string]bool{"updated": true})}
 	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{replacement})); err != nil {
 		t.Fatal(err)
 	}

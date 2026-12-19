@@ -1,13 +1,14 @@
 package etl_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/etl"
 )
 
@@ -50,12 +51,12 @@ func TestMetadataHeaderFormatterExcludesConfiguredKeys(t *testing.T) {
 
 func TestMetadataHeaderFormatterPreservesTypedMetadataBoundary(t *testing.T) {
 	doc, _ := document.NewDocument("body", nil)
-	doc.Metadata = metadata.Map{
-		"null":   []byte(" null "),
-		"number": []byte("9007199254740993"),
-		"object": []byte(`{ "escaped": "\u0061", "number": 1.00e+4 }`),
-		"string": []byte(` "\u0061\/b" `),
-	}
+	doc.Metadata = modeltest.Metadata(t, map[string]any{
+		"null":   json.RawMessage(" null "),
+		"number": json.Number("9007199254740993"),
+		"object": json.RawMessage(`{ "escaped": "\u0061", "number": 1.00e+4 }`),
+		"string": json.RawMessage(` "\u0061\/b" `),
+	})
 
 	formatted, err := etl.NewMetadataHeaderFormatter(etl.MetadataHeaderFormatterConfig{}).Format(doc)
 	if err != nil {
@@ -83,10 +84,9 @@ func TestFormattersRejectInvalidDocuments(t *testing.T) {
 		t.Fatalf("media document error = %v, want ErrUnsupportedMedia", mediaErr)
 	}
 
-	doc, _ := document.NewDocument("body", nil)
-	doc.Metadata = metadata.Map{"broken": []byte("{")}
+	doc := &document.Document{Text: string([]byte{0xff})}
 	_, err = etl.NewMetadataHeaderFormatter(etl.MetadataHeaderFormatterConfig{}).Format(doc)
-	if !errors.Is(err, metadata.ErrInvalidValue) {
-		t.Fatalf("MetadataHeaderFormatter error = %v, want ErrInvalidValue", err)
+	if !errors.Is(err, document.ErrInvalidDocument) {
+		t.Fatalf("MetadataHeaderFormatter error = %v, want ErrInvalidDocument", err)
 	}
 }

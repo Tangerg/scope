@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -22,16 +23,16 @@ func ProvenanceConformance(t *testing.T, roundTrip func(*testing.T, *document.Do
 	origin.Bytes = &document.ByteRange{Start: 3, End: 7}
 	origin.Page = 4
 	for name, facts := range map[string]metadata.Map{
-		"null business metadata":     nil,
-		"empty business metadata":    {},
-		"independent business names": {"source": json.RawMessage(`"catalog"`), "revision": json.RawMessage(`9007199254740993`)},
+		"null business metadata":     {},
+		"empty business metadata":    metadata.NewMap(),
+		"independent business names": modeltest.Metadata(t, map[string]any{"source": "catalog", "revision": json.Number("9007199254740993")}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := &document.Document{ID: "00000000-0000-4000-8000-000000000001", Text: "indexed excerpt", Metadata: facts, Provenance: origin}
 			// Only the searchable business source may participate, even though
 			// every record has a separate, nonempty typed source.
 			selection := filter.IsNull("source")
-			if _, present := facts["source"]; present {
+			if facts.Has("source") {
 				selection = filter.EQ("source", "catalog")
 			}
 			response, err := roundTrip(t, want.Clone(), selection)

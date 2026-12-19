@@ -180,7 +180,7 @@ func TestWireStructuredContentAndFailureAreLossless(t *testing.T) {
 				} else if callErr != nil {
 					t.Fatal(callErr)
 				}
-				if orderedStructuredContent(t, output.Details) != orderedStructuredContent(t, []byte(payload)) || len(output.Content) != 1 || output.Content[0].Text != "visible" || string(output.Content[0].Metadata["record"]) != "9007199254740993" {
+				if orderedStructuredContent(t, output.Details) != orderedStructuredContent(t, []byte(payload)) || len(output.Content) != 1 || output.Content[0].Text != "visible" || string(output.Content[0].Metadata.Raw("record")) != "9007199254740993" {
 					t.Fatalf("wire result changed: %+v", output)
 				}
 			})

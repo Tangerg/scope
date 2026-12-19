@@ -135,7 +135,7 @@ func TestNativeSchemaMetricsAndCoreMetadata(t *testing.T) {
 			fixture := newNativeFixture(t, metric)
 			docs := []*document.Document{
 				{ID: "one", Text: "same", Metadata: rawMetadata(`{"large":9007199254740993,"nested":{"null":null},"precise":1.0000000000000000001,"huge":1e1000}`)},
-				{ID: "two", Text: "opposite", Metadata: metadata.Map{}}, {ID: "three", Text: "same"},
+				{ID: "two", Text: "opposite", Metadata: metadata.NewMap()}, {ID: "three", Text: "same"},
 			}
 			if err := fixture.replace(t.Context(), docs); err != nil {
 				t.Fatal(err)
@@ -146,7 +146,7 @@ func TestNativeSchemaMetricsAndCoreMetadata(t *testing.T) {
 			}
 			for _, row := range response.Results {
 				original := docs[slices.IndexFunc(docs, func(doc *document.Document) bool { return doc.ID == row.Document.ID })]
-				if !original.Metadata.Equal(row.Document.Metadata) || (original.Metadata == nil) != (row.Document.Metadata == nil) {
+				if !original.Metadata.Equal(row.Document.Metadata) {
 					t.Fatalf("native metadata = %v, want %v", row.Document.Metadata, original.Metadata)
 				}
 			}

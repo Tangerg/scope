@@ -1,7 +1,6 @@
 package image_test
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func imageFixture(t *testing.T) *media.Media {
@@ -95,13 +95,13 @@ func TestRequestRoundTrip(t *testing.T) {
 }
 
 func TestResponseRoundTrip(t *testing.T) {
-	output, err := image.NewOutput(imageFixture(t), metadata.Map{"provider/index": json.RawMessage(`0`)})
+	output, err := image.NewOutput(imageFixture(t), modeltest.Metadata(t, map[string]int{"provider/index": 0}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := image.NewResponse([]*image.Output{output}, &image.ResponseMetadata{
 		CreatedAt: time.Unix(1700000000, 0).UTC(),
-		Extra:     metadata.Map{"provider/region": json.RawMessage(`"eu"`)},
+		Extra:     modeltest.Metadata(t, map[string]string{"provider/region": "eu"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestResponseRoundTrip(t *testing.T) {
 }
 
 func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
-	output, err := image.NewOutput(imageFixture(t), nil)
+	output, err := image.NewOutput(imageFixture(t), metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,6 @@ func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 }
 
 func TestInvalidValuesFailToMarshal(t *testing.T) {
-	brokenExtra := metadata.Map{"provider/broken": json.RawMessage(`{`)}
 	cases := map[string]struct {
 		value any
 		want  error
@@ -218,7 +217,6 @@ func TestInvalidValuesFailToMarshal(t *testing.T) {
 		"negative seed":           {value: image.Options{Seed: int64Pointer(-1)}, want: image.ErrInvalidOptions},
 		"empty prompt":            {value: image.Request{}, want: image.ErrInvalidRequest},
 		"missing output media":    {value: image.Output{}, want: image.ErrInvalidResponse},
-		"invalid extra":           {value: image.ResponseMetadata{Extra: brokenExtra}, want: image.ErrInvalidResponse},
 		"response without output": {value: image.Response{}, want: image.ErrInvalidResponse},
 	}
 	for name, testCase := range cases {
@@ -255,7 +253,7 @@ func TestOutputRejectsNonImageMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = image.NewOutput(text, nil); !errors.Is(err, image.ErrInvalidResponse) {
+	if _, err = image.NewOutput(text, metadata.Map{}); !errors.Is(err, image.ErrInvalidResponse) {
 		t.Fatalf("NewOutput error = %v", err)
 	}
 
@@ -263,15 +261,8 @@ func TestOutputRejectsNonImageMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := image.NewOutput(binary, nil); err != nil {
+	if _, err := image.NewOutput(binary, metadata.Map{}); err != nil {
 		t.Fatalf("NewOutput rejected an opaque binary payload: %v", err)
-	}
-}
-
-func TestOutputRejectsInvalidMetadata(t *testing.T) {
-	_, err := image.NewOutput(imageFixture(t), metadata.Map{"provider/broken": json.RawMessage(`{`)})
-	if !errors.Is(err, image.ErrInvalidResponse) {
-		t.Fatalf("NewOutput error = %v", err)
 	}
 }
 
@@ -285,7 +276,7 @@ func TestNilValidateIsRejected(t *testing.T) {
 }
 
 func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
-	output, err := image.NewOutput(imageFixture(t), nil)
+	output, err := image.NewOutput(imageFixture(t), metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,13 +292,15 @@ func TestNewResponseDoesNotAliasCallerSlice(t *testing.T) {
 }
 
 func TestNewOutputClonesCallerMetadata(t *testing.T) {
-	callerMetadata := metadata.Map{"provider/index": json.RawMessage(`0`)}
+	callerMetadata := modeltest.Metadata(t, map[string]int{"provider/index": 0})
 	output, err := image.NewOutput(imageFixture(t), callerMetadata)
 	if err != nil {
 		t.Fatal(err)
 	}
-	callerMetadata["provider/index"] = json.RawMessage(`1`)
-	if string(output.Metadata["provider/index"]) != "0" {
+	if setErr := callerMetadata.Set("provider/index", 1); setErr != nil {
+		t.Fatal(setErr)
+	}
+	if string(output.Metadata.Raw("provider/index")) != "0" {
 		t.Fatal("NewOutput aliases the caller metadata")
 	}
 }

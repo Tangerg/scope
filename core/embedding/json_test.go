@@ -52,7 +52,7 @@ func TestJSONBoundaries(t *testing.T) {
 		t.Fatalf("failed Request decode mutated receiver: %#v", request)
 	}
 
-	output, err := embedding.NewOutput([]float64{1}, nil)
+	output, err := embedding.NewOutput([]float64{1}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +111,11 @@ func TestResponseJSONRejectsInvalidNestedValues(t *testing.T) {
 	if _, err := jsonv2.Marshal(embedding.ResponseMetadata{Model: " model "}); !errors.Is(err, embedding.ErrInvalidResponse) {
 		t.Fatalf("invalid ResponseMetadata marshal error = %v", err)
 	}
-	left, err := embedding.NewOutput([]float64{1}, nil)
+	left, err := embedding.NewOutput([]float64{1}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	right, err := embedding.NewOutput([]float64{1, 2}, nil)
+	right, err := embedding.NewOutput([]float64{1, 2}, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

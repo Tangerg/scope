@@ -57,7 +57,7 @@ func TestLiveConditionalDeleteRetainsConcurrentVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")})
-	if err != nil || len(response.Results) != 1 || string(response.Results[0].Document.Metadata["value"]) != `"y"` || response.Results[0].Document.Text != "updated" {
+	if err != nil || len(response.Results) != 1 || string(response.Results[0].Document.Metadata.Raw("value")) != `"y"` || response.Results[0].Document.Text != "updated" {
 		t.Fatalf("concurrent version was lost: %#v, %v", response, err)
 	}
 	if err = store.DeleteMatching(t.Context(), filter.EQ("value", "y"), fixtureBudget()); err != nil {

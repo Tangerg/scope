@@ -53,7 +53,7 @@ func TestEnrichmentFailureRetainsTheOriginalSource(t *testing.T) {
 			t.Fatal(err)
 		}
 		result, err := enricher.Enrich(t.Context(), source)
-		if err == nil || result != nil || source.Metadata != nil || source.Text != "Original text" {
+		if err == nil || result != nil || !source.Metadata.IsZero() || source.Text != "Original text" {
 			t.Fatalf("invalid generated data mutated the source: %+v, %v", result, err)
 		}
 	}

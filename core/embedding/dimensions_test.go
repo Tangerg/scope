@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/metadata"
 )
 
 func dimensionRequest(t *testing.T, dimensions int64) *embedding.Request {
@@ -27,7 +28,7 @@ func dimensionResponse(t *testing.T, width int) *embedding.Response {
 		for index := range vector {
 			vector[index] = 0.5
 		}
-		output, err := embedding.NewOutput(vector, nil)
+		output, err := embedding.NewOutput(vector, metadata.Map{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -24,7 +24,7 @@ func indexedNativeStore(t *testing.T, docs []*document.Document) (*Store, *nativ
 }
 
 func TestNativeSelectionDoesNotEnumerateOrCoerceArrays(t *testing.T) {
-	docs := []*document.Document{{ID: "00000000-0000-0000-0000-000000000001", Text: "text", Metadata: metadata.Map{"v": json.RawMessage(`"x"`)}}, {ID: "00000000-0000-0000-0000-000000000002", Text: "text", Metadata: metadata.Map{"v": json.RawMessage(`["x"]`)}}}
+	docs := []*document.Document{{ID: "00000000-0000-0000-0000-000000000001", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"v": "x"})}, {ID: "00000000-0000-0000-0000-000000000002", Text: "text", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"v": json.RawMessage(`["x"]`)})}}
 	store, f := indexedNativeStore(t, docs)
 	f.mu.Lock()
 	f.sourceError = true
@@ -45,7 +45,7 @@ func TestNativeSelectionDoesNotEnumerateOrCoerceArrays(t *testing.T) {
 func TestSemanticGroupsMergeRawDistanceAndHybridUsesOneFusion(t *testing.T) {
 	var docs []*document.Document
 	for i := range 257 {
-		docs = append(docs, &document.Document{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1), Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`"x"`)}})
+		docs = append(docs, &document.Document{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1), Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})})
 	}
 	for _, mode := range []vectorstore.SearchMode{vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid} {
 		fixture := &nativeFixture{class: nativeClass("Documents", distanceDot)}

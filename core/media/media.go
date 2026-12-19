@@ -165,7 +165,6 @@ func NewBytes(mimeType string, data []byte) (*Media, error) {
 			Kind:  SourceBytes,
 			Bytes: slices.Clone(data),
 		},
-		Metadata: metadata.Map{},
 	}
 	if err := m.Validate(); err != nil {
 		return nil, err
@@ -181,7 +180,6 @@ func NewURI(mimeType, uri string) (*Media, error) {
 			Kind: SourceURI,
 			URI:  uri,
 		},
-		Metadata: metadata.Map{},
 	}
 	if err := m.Validate(); err != nil {
 		return nil, err
@@ -197,7 +195,6 @@ func NewReference(mimeType, reference string) (*Media, error) {
 			Kind: SourceReference,
 			Ref:  reference,
 		},
-		Metadata: metadata.Map{},
 	}
 	if err := m.Validate(); err != nil {
 		return nil, err
@@ -222,9 +219,6 @@ func (m *Media) Validate() error {
 	}
 	if err := m.Source.Validate(); err != nil {
 		return err
-	}
-	if err := m.Metadata.Validate(); err != nil {
-		return fmt.Errorf("media: metadata: %w", err)
 	}
 	return nil
 }

@@ -46,16 +46,6 @@ type Case[T any] struct {
 	Metadata metadata.Map
 }
 
-func (c Case[T]) Validate() error {
-	if err := c.ID.Validate(); err != nil {
-		return err
-	}
-	if err := c.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidCase, err)
-	}
-	return nil
-}
-
 func (c Case[T]) clone() Case[T] {
 	c.Metadata = c.Metadata.Clone()
 	return c
@@ -79,7 +69,7 @@ func NewDataset[T any](fixtureID string, cases ...Case[T]) (Dataset[T], error) {
 	owned := slices.Clone(cases)
 	seen := make(map[CaseID]struct{}, len(owned))
 	for index, caseValue := range owned {
-		if err := caseValue.Validate(); err != nil {
+		if err := caseValue.ID.Validate(); err != nil {
 			return Dataset[T]{}, fmt.Errorf("%w: cases[%d]: %w", ErrInvalidDataset, index, err)
 		}
 		if _, exists := seen[caseValue.ID]; exists {

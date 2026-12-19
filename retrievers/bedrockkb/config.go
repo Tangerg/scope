@@ -2,6 +2,7 @@ package bedrockkb
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -179,9 +180,6 @@ func newNativeRerankingModel(config *types.VectorSearchBedrockRerankingModelConf
 		return nativeRerankingModel{}, errors.New("bedrockkb: reranking model ARN is required")
 	}
 	var fields metadata.Map
-	if len(config.AdditionalModelRequestFields) != 0 {
-		fields = make(metadata.Map, len(config.AdditionalModelRequestFields))
-	}
 	for key, value := range config.AdditionalModelRequestFields {
 		if lo.IsNil(value) {
 			return nativeRerankingModel{}, fmt.Errorf("bedrockkb: nil reranking model field %q", key)
@@ -190,12 +188,11 @@ func newNativeRerankingModel(config *types.VectorSearchBedrockRerankingModelConf
 		if err != nil {
 			return nativeRerankingModel{}, err
 		}
-		fields[key] = raw
+		if err = fields.Set(key, json.RawMessage(raw)); err != nil {
+			return nativeRerankingModel{}, err
+		}
 	}
-	if err := fields.Validate(); err != nil {
-		return nativeRerankingModel{}, err
-	}
-	return nativeRerankingModel{ARN: *config.ModelArn, Fields: fields.Clone()}, nil
+	return nativeRerankingModel{ARN: *config.ModelArn, Fields: fields}, nil
 }
 
 type nativeRerankingMetadata struct {

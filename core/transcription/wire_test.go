@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
@@ -74,16 +75,16 @@ func TestRequestRoundTrip(t *testing.T) {
 }
 
 func TestResponseRoundTrip(t *testing.T) {
-	output, err := transcription.NewOutput("hello world", metadata.Map{
+	output, err := transcription.NewOutput("hello world", modeltest.Metadata(t, map[string]json.RawMessage{
 		"provider/segments": json.RawMessage(`[{"start":0,"end":1}]`),
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	response, err := transcription.NewResponse(output, &transcription.ResponseMetadata{
 		Model:     "whisper-1",
 		CreatedAt: time.Unix(1700000000, 0).UTC(),
-		Extra:     metadata.Map{"provider/region": json.RawMessage(`"eu"`)},
+		Extra:     modeltest.Metadata(t, map[string]string{"provider/region": "eu"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +111,7 @@ func TestResponseRoundTrip(t *testing.T) {
 }
 
 func TestOutputAndResponseMetadataRoundTrip(t *testing.T) {
-	output, err := transcription.NewOutput("", nil)
+	output, err := transcription.NewOutput("", metadata.Map{})
 	if err != nil {
 		t.Fatalf("NewOutput rejected an empty silence segment: %v", err)
 	}
@@ -184,7 +185,6 @@ func TestDecodedValuesAreValidatedBeforeAssignment(t *testing.T) {
 }
 
 func TestInvalidValuesFailToMarshal(t *testing.T) {
-	brokenExtra := metadata.Map{"provider/broken": json.RawMessage(`{`)}
 	cases := map[string]struct {
 		value any
 		want  error
@@ -192,9 +192,7 @@ func TestInvalidValuesFailToMarshal(t *testing.T) {
 		"padded options model":    {value: transcription.Options{Model: " padded "}, want: transcription.ErrInvalidOptions},
 		"padded language":         {value: transcription.Options{Language: " en "}, want: transcription.ErrInvalidOptions},
 		"missing audio":           {value: transcription.Request{}, want: transcription.ErrInvalidRequest},
-		"invalid output metadata": {value: transcription.Output{Metadata: brokenExtra}, want: transcription.ErrInvalidResponse},
 		"padded metadata model":   {value: transcription.ResponseMetadata{Model: " padded "}, want: transcription.ErrInvalidResponse},
-		"invalid extra":           {value: transcription.ResponseMetadata{Extra: brokenExtra}, want: transcription.ErrInvalidResponse},
 		"missing response output": {value: transcription.Response{}, want: transcription.ErrInvalidResponse},
 	}
 	for name, testCase := range cases {
@@ -227,20 +225,16 @@ func TestRequestRejectsInvalidAudio(t *testing.T) {
 	}
 }
 
-func TestNewOutputRejectsInvalidMetadata(t *testing.T) {
-	if _, err := transcription.NewOutput("text", metadata.Map{"": json.RawMessage(`1`)}); !errors.Is(err, transcription.ErrInvalidResponse) {
-		t.Fatalf("NewOutput error = %v", err)
-	}
-}
-
 func TestNewOutputClonesCallerMetadata(t *testing.T) {
-	callerMetadata := metadata.Map{"provider/segment": json.RawMessage(`0`)}
+	callerMetadata := modeltest.Metadata(t, map[string]int{"provider/segment": 0})
 	output, err := transcription.NewOutput("text", callerMetadata)
 	if err != nil {
 		t.Fatal(err)
 	}
-	callerMetadata["provider/segment"] = json.RawMessage(`1`)
-	if string(output.Metadata["provider/segment"]) != "0" {
+	if setErr := callerMetadata.Set("provider/segment", 1); setErr != nil {
+		t.Fatal(setErr)
+	}
+	if string(output.Metadata.Raw("provider/segment")) != "0" {
 		t.Fatal("NewOutput aliases the caller metadata")
 	}
 }

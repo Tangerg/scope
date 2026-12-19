@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/decision"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 func decisionRequest() decision.Request {
@@ -207,7 +206,6 @@ func TestDecisionAdmissionRejectsInvalidAnswersAndUsage(t *testing.T) {
 		{Model: " between "},
 		{Usage: &decision.Usage{}},
 		{Usage: &decision.Usage{OutputTokens: new(int64(-1))}},
-		{Extra: metadata.Map{"bad": []byte(`null true`)}},
 	} {
 		response := decisionResponse()
 		response.Metadata = &meta

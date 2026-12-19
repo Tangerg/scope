@@ -172,7 +172,7 @@ func TestHeadingProjectionIncludesAutolinksAndEmptyHeadings(t *testing.T) {
 			if err != nil || len(docs) != 3 {
 				t.Fatalf("documents = %v, %v", docs, err)
 			}
-			if _, present := docs[0].Metadata[markdown.MetadataHeadingLevel]; present {
+			if docs[0].Metadata.Has(markdown.MetadataHeadingLevel) {
 				t.Fatal("lead acquired a heading")
 			}
 			if got, ok := metadataValue[string](t, docs[1].Metadata, markdown.MetadataHeading); !ok || got != heading.title {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -149,7 +150,7 @@ func TestNativeDistancesAndFilteredTopK(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			docs := []*document.Document{{ID: "near", Text: "near", Metadata: metadata.Map{"active": json.RawMessage(`false`)}}, {ID: "far", Text: "far", Metadata: metadata.Map{"active": json.RawMessage(`true`)}}}
+			docs := []*document.Document{{ID: "near", Text: "near", Metadata: modeltest.Metadata(t, map[string]bool{"active": false})}, {ID: "far", Text: "far", Metadata: modeltest.Metadata(t, map[string]bool{"active": true})}}
 			if err := s.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 				t.Fatal(err)
 			}
@@ -243,15 +244,15 @@ func TestNativeEncodedFactsAndKVIdentity(t *testing.T) {
 	f := newNativeFixture(t)
 	s := f.newStore(t)
 	ids := []string{"ID", "id", "id\x00", "id ", "中文", strings.Repeat("x", 246)}
-	facts := metadata.Map{"huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "escaped": json.RawMessage(`"\u0041lice"`), "nested": json.RawMessage(`{"items":[1e400]}`)}
+	facts := modeltest.Metadata(t, map[string]json.RawMessage{"huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "escaped": json.RawMessage(`"\u0041lice"`), "nested": json.RawMessage(`{"items":[1e400]}`)})
 	docs := make([]*document.Document, len(ids))
 	for i, id := range ids {
 		m := facts
 		if i == 0 {
-			m = nil
+			m = metadata.Map{}
 		}
 		if i == 1 {
-			m = metadata.Map{}
+			m = metadata.NewMap()
 		}
 		docs[i] = &document.Document{ID: id, Text: "text", Metadata: m}
 	}
@@ -273,10 +274,10 @@ func TestNativeEncodedFactsAndKVIdentity(t *testing.T) {
 		}
 		source := facts
 		if r.Document.ID == ids[0] {
-			source = nil
+			source = metadata.Map{}
 		}
 		if r.Document.ID == ids[1] {
-			source = metadata.Map{}
+			source = metadata.NewMap()
 		}
 		encoded, err := source.MarshalJSON()
 		if err != nil {
@@ -286,7 +287,7 @@ func TestNativeEncodedFactsAndKVIdentity(t *testing.T) {
 		if err := projected.UnmarshalJSON(encoded); err != nil {
 			t.Fatal(err)
 		}
-		if !projected.Equal(r.Document.Metadata) || (source == nil) != (r.Document.Metadata == nil) {
+		if !projected.Equal(r.Document.Metadata) {
 			t.Fatal("Core encoded metadata changed")
 		}
 		value, err := f.collection.Get(r.Document.ID, &gocb.GetOptions{Context: t.Context()})
@@ -329,9 +330,9 @@ func TestNativeFilterFailurePrecedesEffects(t *testing.T) {
 	s := f.newStore(t)
 	docs := make([]*document.Document, 1030)
 	for i := range docs {
-		docs[i] = &document.Document{ID: fmt.Sprintf("%08d", i), Text: "text", Metadata: metadata.Map{"n": json.RawMessage(`7`)}}
+		docs[i] = &document.Document{ID: fmt.Sprintf("%08d", i), Text: "text", Metadata: modeltest.Metadata(t, map[string]int{"n": 7})}
 	}
-	docs[len(docs)-1].Metadata = metadata.Map{"n": json.RawMessage(`"wrong"`)}
+	docs[len(docs)-1].Metadata = modeltest.Metadata(t, map[string]string{"n": "wrong"})
 	if err := s.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
@@ -360,14 +361,14 @@ func TestNativeFilterFailurePrecedesEffects(t *testing.T) {
 func TestNativeCapturedRecordRemainsStableAcrossReplacement(t *testing.T) {
 	f := newNativeFixture(t)
 	s := f.newStore(t)
-	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "before", Metadata: metadata.Map{"active": json.RawMessage(`true`)}}})); err != nil {
+	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "before", Metadata: modeltest.Metadata(t, map[string]bool{"active": true})}})); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: filter.EQ("active", true)}}, fixtureBudget)
 	if err != nil || len(response.Results) != 1 || response.Results[0].Document.Text != "before" || response.Results[0].Score != 1 {
 		t.Fatalf("record facts advanced independently: %+v, %v", response, err)
 	}
-	if err = s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "far", Metadata: metadata.Map{"active": json.RawMessage(`false`)}}})); err != nil {
+	if err = s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "far", Metadata: modeltest.Metadata(t, map[string]bool{"active": false})}})); err != nil {
 		t.Fatal(err)
 	}
 	response, err = s.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
@@ -431,13 +432,13 @@ func (r *removalTracer) arm(before func()) {
 func TestNativeCASProtectsConcurrentReplacement(t *testing.T) {
 	f := newNativeFixture(t)
 	s := f.newStore(t)
-	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "before", Metadata: metadata.Map{"active": json.RawMessage(`true`)}}})); err != nil {
+	if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "before", Metadata: modeltest.Metadata(t, map[string]bool{"active": true})}})); err != nil {
 		t.Fatal(err)
 	}
 	replaced := false
 	f.tracer.arm(func() {
 		replaced = true
-		if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "after", Metadata: metadata.Map{"active": json.RawMessage(`false`)}}})); err != nil {
+		if err := s.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "target", Text: "after", Metadata: modeltest.Metadata(t, map[string]bool{"active": false})}})); err != nil {
 			t.Error(err)
 		}
 	})

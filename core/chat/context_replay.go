@@ -73,8 +73,8 @@ func contextReplayRecords(messages []Message, nativeDiscovery bool) (replayRecor
 		if message.Role != RoleTool && len(pending) != 0 {
 			return nil, fmt.Errorf("%w: unfinished tool exchange at messages[%d]", ErrContextReplay, index)
 		}
-		nativeMessage := len(message.Metadata) != 0 || slices.ContainsFunc(message.Parts, func(part Part) bool {
-			return len(part.Metadata) != 0 || len(part.ReasoningState) != 0 || part.Kind == PartDiscovery ||
+		nativeMessage := message.Metadata.Len() != 0 || slices.ContainsFunc(message.Parts, func(part Part) bool {
+			return part.Metadata.Len() != 0 || len(part.ReasoningState) != 0 || part.Kind == PartDiscovery ||
 				nativeDiscovery && part.ToolCall != nil && part.ToolCall.Name == ToolSearchName
 		})
 		var arguments []string

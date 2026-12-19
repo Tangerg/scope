@@ -49,12 +49,12 @@ func TestTranscriptionRequiresReportedText(t *testing.T) {
 				t.Fatalf("text=%q", response.Output.Text)
 			}
 			for _, key := range []string{"elevenlabs/confidence", "elevenlabs/language_probability"} {
-				if _, exists := response.Output.Metadata[key]; exists {
+				if response.Output.Metadata.Has(key) {
 					t.Fatalf("unreported field %s present", key)
 				}
 			}
 			for _, key := range []string{"elevenlabs/duration_seconds", "elevenlabs/audio_duration_seconds", "elevenlabs/channels"} {
-				if _, exists := response.Metadata.Extra[key]; exists {
+				if response.Metadata.Extra.Has(key) {
 					t.Fatalf("unreported field %s present", key)
 				}
 			}

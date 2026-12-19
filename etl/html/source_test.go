@@ -11,6 +11,7 @@ import (
 	"testing/iotest"
 
 	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/etl/html"
 )
 
@@ -64,12 +65,12 @@ func TestPreCanceledSourceCanBeReadWithoutChangingTheOriginalRevision(t *testing
 
 func TestFrozenPageAndSiblingFragmentsOwnIndependentData(t *testing.T) {
 	const raw = `<head><title>Original</title></head><body><p>a</p><p> </p><p>b</p></body>`
-	facts := mustMetadata(t, map[string]any{"tenant": "blue"})
+	facts := modeltest.Metadata(t, map[string]any{"tenant": "blue"})
 	r, err := html.NewReader(strings.NewReader(raw), html.ReaderConfig{SourceName: "report", Selector: "p", Metadata: facts})
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts["tenant"][1] = 'X'
+	facts.Delete("tenant")
 	ds, err := r.Read(t.Context())
 	if err != nil || len(ds) != 2 {
 		t.Fatalf("fragments: %v, %v", ds, err)
@@ -77,8 +78,8 @@ func TestFrozenPageAndSiblingFragmentsOwnIndependentData(t *testing.T) {
 	if metadataValue[string](t, ds[0].Metadata, "tenant") != "blue" {
 		t.Fatal("reader retained caller metadata")
 	}
-	ds[0].Metadata["tenant"][1] = 'Y'
-	ds[0].Metadata[html.MetadataTitle][1] = 'Y'
+	ds[0].Metadata.Delete("tenant")
+	ds[0].Metadata.Delete(html.MetadataTitle)
 	ds[0].Provenance.Chunks[0].Index = 9
 	second := ds[1]
 	if second.Text != "b" || metadataValue[string](t, second.Metadata, "tenant") != "blue" || metadataValue[string](t, second.Metadata, html.MetadataTitle) != "Original" || len(second.Provenance.Chunks) != 1 || second.Provenance.Chunks[0] != (document.Chunk{Index: 1, Total: 2}) {

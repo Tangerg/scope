@@ -50,7 +50,7 @@ func (t *Trial[I, O]) Run(ctx context.Context, caseValue Case[I]) (TrialResult[O
 	if t == nil || lo.IsNil(t.target) || t.suite == nil {
 		return TrialResult[O]{}, fmt.Errorf("%w: uninitialized trial", ErrInvalidTrial)
 	}
-	if err := caseValue.Validate(); err != nil {
+	if err := caseValue.ID.Validate(); err != nil {
 		return TrialResult[O]{}, err
 	}
 	result := TrialResult[O]{Case: CaseResult{

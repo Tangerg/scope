@@ -62,7 +62,7 @@ func TestCategoriesAndResponse(t *testing.T) {
 	if !categories.Flagged() {
 		t.Fatal("Flagged did not aggregate Hate")
 	}
-	output, err := moderation.NewOutput(categories, nil)
+	output, err := moderation.NewOutput(categories, metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,18 +124,18 @@ func mustDecode[T any](t *testing.T, values metadata.Extensions, key string) T {
 
 func TestResponseConstructorsRejectInvalidValues(t *testing.T) {
 	categories := moderation.Categories{"safe": {}}
-	if _, err := moderation.NewOutput(nil, nil); err == nil {
+	if _, err := moderation.NewOutput(nil, metadata.Map{}); err == nil {
 		t.Fatal("NewOutput accepted empty categories")
 	}
 	for name, verdict := range map[string]moderation.Verdict{
 		"negative": {Score: -0.1},
 		"too high": {Score: 1.1},
 	} {
-		if _, err := moderation.NewOutput(moderation.Categories{name: verdict}, nil); err == nil {
+		if _, err := moderation.NewOutput(moderation.Categories{name: verdict}, metadata.Map{}); err == nil {
 			t.Fatalf("NewOutput accepted %s score", name)
 		}
 	}
-	output, _ := moderation.NewOutput(categories, nil)
+	output, _ := moderation.NewOutput(categories, metadata.Map{})
 	if _, err := moderation.NewResponse(nil, &moderation.ResponseMetadata{}); err == nil {
 		t.Fatal("NewResponse accepted no outputs")
 	}

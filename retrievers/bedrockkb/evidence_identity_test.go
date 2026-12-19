@@ -18,7 +18,7 @@ func TestNativeDocumentIdentityDoesNotCollapseDistinctChunks(t *testing.T) {
 		t.Fatalf("chunks = %v", response)
 	}
 	for i, result := range response {
-		if result.Document.ID == "" || string(result.Document.Metadata[SourceDocumentIDMetadataKey]) != `"source"` {
+		if result.Document.ID == "" || string(result.Document.Metadata.Raw(SourceDocumentIDMetadataKey)) != `"source"` {
 			t.Fatalf("chunk %d lost evidence identity or source provenance: %v", i, result.Document)
 		}
 	}

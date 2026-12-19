@@ -13,19 +13,20 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestMetadataHasOneLosslessCoreCodec(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"huge": json.RawMessage(`1e1000`), "decimal": json.RawMessage(`1.00000000000000001`), "nested": json.RawMessage(`{"list":[null,true,{}]}`), "content": json.RawMessage(`"user value"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "decimal": json.RawMessage(`1.00000000000000001`), "nested": json.RawMessage(`{"list":[null,true,{}]}`), "content": "user value"})} {
 		store, _ := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "text🙂", Metadata: facts}})
 		response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: []float64{1, 0}})
 		if err != nil || len(response.Results) != 1 {
 			t.Fatalf("response=%v err=%v", response, err)
 		}
 		doc := response.Results[0].Document
-		if doc.ID != "1" || doc.Text != "text🙂" || !doc.Metadata.Equal(facts) || (doc.Metadata == nil) != (facts == nil) {
+		if doc.ID != "1" || doc.Text != "text🙂" || !doc.Metadata.Equal(facts) {
 			t.Fatalf("metadata changed: %#v", doc)
 		}
 	}
@@ -49,7 +50,7 @@ func TestNativeMetadataConditionRetainsConcurrentUpdate(t *testing.T) {
 	}
 	store, fixture := qdrantFilterStore(t, []*document.Document{{ID: "1", Text: "changed", Metadata: facts}, {ID: "2", Text: "retained selection", Metadata: facts}})
 	fixture.beforeDelete = func() {
-		changed, encodeErr := encodeRecord(&document.Document{ID: "1", Text: "changed", Metadata: metadata.Map{"value": []byte(`"b"`)}})
+		changed, encodeErr := encodeRecord(&document.Document{ID: "1", Text: "changed", Metadata: modeltest.Metadata(t, map[string]string{"value": "b"})})
 		if encodeErr != nil {
 			t.Fatal(encodeErr)
 		}
@@ -175,7 +176,7 @@ func TestNativeFilterNeverScrolls(t *testing.T) {
 
 func TestReservedStorageFieldRejectsEntireBatchBeforePublication(t *testing.T) {
 	store, fixture := qdrantFilterStore(t, nil)
-	docs := []*document.Document{{ID: "1", Text: "valid"}, {ID: "2", Text: "forged", Metadata: metadata.Map{document.StoredProvenanceKey: json.RawMessage("null")}}}
+	docs := []*document.Document{{ID: "1", Text: "valid"}, {ID: "2", Text: "forged", Metadata: modeltest.Metadata(t, map[string]any{document.StoredProvenanceKey: nil})}}
 	if err := store.CheckDocuments(t.Context(), fixtureSpace, docs); !errors.Is(err, vectorstore.ErrInvalidDocument) {
 		t.Fatalf("admission accepted a forged source: %v", err)
 	}

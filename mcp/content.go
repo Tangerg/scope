@@ -107,15 +107,15 @@ type coreContentEnvelope struct {
 }
 
 func (c coreContentEnvelope) isZero() bool {
-	return len(c.Metadata) == 0 && len(c.Citations) == 0 && c.Name == "" && c.MediaID == "" && len(c.MediaMetadata) == 0
+	return c.Metadata.Len() == 0 && len(c.Citations) == 0 && c.Name == "" && c.MediaID == "" && c.MediaMetadata.Len() == 0
 }
 
 func (c coreContentEnvelope) describesMedia() bool {
-	return c.Name != "" || c.MediaID != "" || len(c.MediaMetadata) != 0
+	return c.Name != "" || c.MediaID != "" || c.MediaMetadata.Len() != 0
 }
 
 func (c coreContentEnvelope) restore(part *corecontent.Block, kind contentKind) error {
-	if _, collision := c.Metadata[ContentMetadataKey]; collision {
+	if c.Metadata.Has(ContentMetadataKey) {
 		return errors.New("mcp: Core content metadata contains a nested MCP envelope")
 	}
 	if c.describesMedia() && part.Kind != corecontent.Media {
@@ -129,7 +129,7 @@ func (c coreContentEnvelope) restore(part *corecontent.Block, kind contentKind) 
 			part.Media.Name = c.Name
 		}
 		part.Media.ID = c.MediaID
-		if len(c.MediaMetadata) != 0 {
+		if c.MediaMetadata.Len() != 0 {
 			part.Media.Metadata = c.MediaMetadata
 		}
 	}
@@ -192,7 +192,7 @@ func splitRemoteResource(value *sdkmcp.EmbeddedResource) (corecontent.Block, con
 	if resource == nil {
 		return corecontent.Block{}, contentEnvelope{}, errors.New("mcp: embedded resource is nil")
 	}
-	resourceMeta, err := metadataFromMCP(resource.Meta)
+	resourceMeta, err := metadata.FromValues(resource.Meta)
 	if err != nil {
 		return corecontent.Block{}, contentEnvelope{}, err
 	}
@@ -220,11 +220,11 @@ func splitRemoteResource(value *sdkmcp.EmbeddedResource) (corecontent.Block, con
 
 func (c contentEnvelope) attach(part *corecontent.Block, nativeMeta sdkmcp.Meta) error {
 	var err error
-	c.Meta, err = metadataFromMCP(nativeMeta)
+	c.Meta, err = metadata.FromValues(nativeMeta)
 	if err != nil {
 		return err
 	}
-	if raw, present := c.Meta[coreContentMetadataKey]; present {
+	if raw := c.Meta.Raw(coreContentMetadataKey); raw != nil {
 		schema, err := jsonschema.For[coreContentEnvelope]()
 		if err != nil {
 			return fmt.Errorf("mcp: derive Core content metadata schema: %w", err)
@@ -239,24 +239,23 @@ func (c contentEnvelope) attach(part *corecontent.Block, nativeMeta sdkmcp.Meta)
 		if err := portable.restore(part, c.Kind); err != nil {
 			return err
 		}
-		delete(c.Meta, coreContentMetadataKey)
+		c.Meta.Delete(coreContentMetadataKey)
 	}
-	if c.Kind == contentText && len(c.Meta) == 0 && c.Annotations == nil {
+	if c.Kind == contentText && c.Meta.Len() == 0 && c.Annotations == nil {
 		return nil
 	}
 	return part.Metadata.Set(ContentMetadataKey, c)
 }
 
-func metadataFromMCP(native sdkmcp.Meta) (metadata.Map, error) {
-	values := metadata.Map(native).Clone()
-	if err := values.Validate(); err != nil {
-		return nil, fmt.Errorf("mcp: content metadata: %w", err)
-	}
-	return values, nil
-}
-
 func metadataToMCP(values metadata.Map) sdkmcp.Meta {
-	return sdkmcp.Meta(values.Clone())
+	if values.IsZero() {
+		return nil
+	}
+	native := make(sdkmcp.Meta, values.Len())
+	for key := range values.Keys() {
+		native[key] = values.Raw(key)
+	}
+	return native
 }
 
 func remoteBytesMedia(mimeType string, data []byte) (corecontent.Block, error) {
@@ -284,16 +283,16 @@ func mapServerContent(part corecontent.Block) (sdkmcp.Content, error) {
 	}
 	portable := coreContentEnvelope{Metadata: part.Metadata.Clone(), Citations: slices.Clone(part.Citations)}
 	var envelope contentEnvelope
-	if raw, present := portable.Metadata[ContentMetadataKey]; present {
+	if raw := portable.Metadata.Raw(ContentMetadataKey); raw != nil {
 		if err := jsonv2.Unmarshal(raw, &envelope, jsonv2.RejectUnknownMembers(true)); err != nil {
 			return nil, fmt.Errorf("mcp: decode content metadata: %w", err)
 		}
 		if envelope.Kind == "" {
 			return nil, errors.New("mcp: content metadata kind is missing")
 		}
-		delete(portable.Metadata, ContentMetadataKey)
+		portable.Metadata.Delete(ContentMetadataKey)
 	}
-	if _, collision := envelope.Meta[coreContentMetadataKey]; collision {
+	if envelope.Meta.Has(coreContentMetadataKey) {
 		return nil, errors.New("mcp: content metadata uses the reserved Core metadata key")
 	}
 	if envelope.Kind == "" {

@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"unicode/utf8"
 
@@ -19,46 +20,50 @@ var (
 	ErrInvalidValue = errors.New("metadata: invalid JSON value")
 )
 
-// Map stores encoded JSON extension values. Its zero value is writable through
-// Set. Clone and Merge copy bytes; Merge validates both sides before mutation.
-// Equal compares encoded entries without semantic normalization and treats nil
-// and empty maps as equal. JSON preserves nil as null and an explicitly empty
-// map as an object. Only nil is zero for omitzero fields; an explicit empty
-// object retains its presence.
-type Map map[string]json.RawMessage
-
-func FromValues(values map[string]any) (Map, error) {
-	if values == nil {
-		return nil, nil
-	}
-	encoded := make(Map, len(values))
-	for key, value := range values {
-		if err := encoded.Set(key, value); err != nil {
-			return nil, err
-		}
-	}
-	return encoded, nil
+// Map holds validated JSON entries. The zero value encodes as null and
+// accepts writes. Use [NewMap] for a present empty object. Assignment shares
+// the underlying map. Use [Map.Clone] before making independent changes.
+type Map struct {
+	// Stored bytes are immutable. Only Set and UnmarshalJSON admit new values.
+	fields map[string]json.RawMessage
 }
 
-// Values returns an independently owned JSON value tree. Every number remains
-// a json.Number, including nested values; consumers choose numeric conversions
-// at their typed or provider boundary.
-func (m Map) Values() (map[string]any, error) {
-	if m == nil {
-		return nil, nil
+func NewMap() Map { return Map{fields: make(map[string]json.RawMessage)} }
+
+func FromValues[V any](values map[string]V) (Map, error) {
+	if values == nil {
+		return Map{}, nil
 	}
-	values := make(map[string]any, len(m))
-	for key, raw := range m {
-		if err := validateKey(key); err != nil {
-			return nil, err
+	m := Map{fields: make(map[string]json.RawMessage, len(values))}
+	for key, value := range values {
+		if err := m.Set(key, value); err != nil {
+			return Map{}, err
 		}
-		value, err := wirejson.DecodeValue(raw)
-		if err != nil {
-			return nil, fmt.Errorf("metadata: decode %q: %w: %w", key, ErrInvalidValue, err)
-		}
-		values[key] = value
 	}
-	return values, nil
+	return m, nil
+}
+
+func (m Map) IsZero() bool           { return m.fields == nil }
+func (m Map) Len() int               { return len(m.fields) }
+func (m Map) Keys() iter.Seq[string] { return maps.Keys(m.fields) }
+func (m Map) Has(key string) bool    { _, ok := m.fields[key]; return ok }
+
+// Raw returns independently owned JSON. A missing key returns nil, distinct
+// from a present JSON null.
+func (m Map) Raw(key string) json.RawMessage { return bytes.Clone(m.fields[key]) }
+
+// RawValues returns independently owned json.RawMessage values in a JSON
+// object. This keeps exact numbers intact across SDKs that treat json.Number
+// as strings in open fields.
+func (m Map) RawValues() map[string]any {
+	if m.IsZero() {
+		return nil
+	}
+	values := make(map[string]any, m.Len())
+	for key := range m.fields {
+		values[key] = m.Raw(key)
+	}
+	return values
 }
 
 func validateKey(key string) error {
@@ -71,6 +76,8 @@ func validateKey(key string) error {
 	return nil
 }
 
+// Set encodes value before publishing it. Raw JSON keeps its string escapes
+// and number spellings for consumers that render the original values.
 func (m *Map) Set(key string, value any) error {
 	if m == nil {
 		return ErrNilMap
@@ -78,56 +85,43 @@ func (m *Map) Set(key string, value any) error {
 	if err := validateKey(key); err != nil {
 		return err
 	}
-	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
+	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true), jsontext.PreserveRawStrings(true))
 	if err != nil {
-		return fmt.Errorf("metadata: encode %q: %w", key, err)
+		return fmt.Errorf("metadata: encode %q: %w: %w", key, ErrInvalidValue, err)
 	}
-	if *m == nil {
-		*m = make(Map, 1)
+	if m.fields == nil {
+		m.fields = make(map[string]json.RawMessage)
 	}
-	(*m)[key] = encoded
+	m.fields[key] = encoded
 	return nil
 }
 
-func (m *Map) Merge(source Map) error {
-	if m == nil {
-		return ErrNilMap
-	}
-	if err := m.Validate(); err != nil {
-		return fmt.Errorf("metadata: merge target: %w", err)
-	}
-	if err := source.Validate(); err != nil {
-		return fmt.Errorf("metadata: merge source: %w", err)
-	}
-	m.mergeAdmitted(source)
-	return nil
-}
+func (m Map) Delete(key string) { delete(m.fields, key) }
 
-func (m *Map) mergeAdmitted(source Map) {
-	if len(source) == 0 {
+// Merge overwrites matching keys without sharing writable state. An empty
+// source leaves the receiver unchanged, including its presence.
+func (m *Map) Merge(source Map) {
+	if source.Len() == 0 {
 		return
 	}
-	if *m == nil {
-		*m = make(Map, len(source))
+	if m.fields == nil {
+		*m = source.Clone()
+		return
 	}
-	for key, value := range source {
-		(*m)[key] = bytes.Clone(value)
-	}
+	maps.Copy(m.fields, source.fields)
 }
 
+// Decode gives user-defined unmarshalers a detached input buffer. They may
+// keep or modify those bytes without changing any published metadata.
 func (m Map) Decode[T any](key string) (T, bool, error) {
 	var zero T
-	if key == "" {
-		return zero, false, ErrEmptyKey
+	if err := validateKey(key); err != nil {
+		return zero, false, err
 	}
-	raw, ok := m[key]
-	if !ok {
+	raw := m.Raw(key)
+	if raw == nil {
 		return zero, false, nil
 	}
-	if !utf8.ValidString(key) || !jsontext.Value(raw).IsValid() {
-		return zero, true, fmt.Errorf("metadata: decode %q: %w", key, ErrInvalidValue)
-	}
-
 	var value T
 	if err := jsonv2.Unmarshal(raw, &value); err != nil {
 		return zero, true, fmt.Errorf("metadata: decode %q: %w", key, err)
@@ -135,59 +129,57 @@ func (m Map) Decode[T any](key string) (T, bool, error) {
 	return value, true, nil
 }
 
-func (m Map) IsZero() bool { return m == nil }
-
-func (m Map) Clone() Map {
-	if m == nil {
-		return nil
+// Value decodes one JSON tree with json.Number at every depth. Both a
+// missing field and JSON null return nil. Use Has to distinguish them.
+func (m Map) Value(key string) (any, error) {
+	raw, ok := m.fields[key]
+	if !ok {
+		return nil, nil
 	}
-	clone := make(Map, len(m))
-	for key, value := range m {
-		clone[key] = bytes.Clone(value)
+	v, err := wirejson.DecodeValue(raw)
+	if err != nil {
+		return nil, fmt.Errorf("metadata: decode %q: %w: %w", key, ErrInvalidValue, err)
 	}
-	return clone
+	return v, nil
 }
 
+// Values returns independent JSON trees, preserving exact number spellings.
+func (m Map) Values() (map[string]any, error) {
+	if m.IsZero() {
+		return nil, nil
+	}
+	values := make(map[string]any, m.Len())
+	for key := range m.fields {
+		value, err := m.Value(key)
+		if err != nil {
+			return nil, err
+		}
+		values[key] = value
+	}
+	return values, nil
+}
+
+func (m Map) Clone() Map { return Map{fields: maps.Clone(m.fields)} }
+
+// Equal compares presence and encoded entries. JSON null and {} are distinct.
 func (m Map) Equal(other Map) bool {
-	return maps.EqualFunc(m, other, func(left, right json.RawMessage) bool {
-		return bytes.Equal(left, right)
-	})
-}
-
-func (m Map) Validate() error {
-	for key, value := range m {
-		if err := validateKey(key); err != nil {
-			return err
-		}
-		if !jsontext.Value(value).IsValid() {
-			return fmt.Errorf("metadata: key %q: %w", key, ErrInvalidValue)
-		}
-	}
-	return nil
+	return m.IsZero() == other.IsZero() && maps.EqualFunc(m.fields, other.fields, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
 }
 
 func (m Map) MarshalJSON() ([]byte, error) {
-	if err := m.Validate(); err != nil {
-		return nil, err
-	}
-	return jsonv2.Marshal(wireMap(m), jsonv2.Deterministic(true), jsonv2.FormatNilMapAsNull(true))
+	return jsonv2.Marshal(m.fields, jsonv2.Deterministic(true), jsonv2.FormatNilMapAsNull(true))
 }
 
 func (m *Map) UnmarshalJSON(data []byte) error {
-
-	var decoded map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(data, &decoded); err != nil {
-		return fmt.Errorf("metadata: decode map: %w", err)
+	var fields map[string]json.RawMessage
+	if err := jsonv2.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("metadata: decode map: %w: %w", ErrInvalidValue, err)
 	}
-	if _, empty := decoded[""]; empty {
+	if _, empty := fields[""]; empty {
 		return ErrEmptyKey
 	}
-	*m = Map(decoded)
+	m.fields = fields
 	return nil
 }
 
-// wireMap encodes Map without recursing into its MarshalJSON.
-type wireMap Map
-
-// A nil Map encodes as null and any other Map as an object of JSON values.
 func (Map) JSONSchemaModel() any { return new(map[string]any) }

@@ -77,7 +77,7 @@ func TestRequestRequiresDeclaredMIME(t *testing.T) {
 }
 
 func TestResponseValidation(t *testing.T) {
-	output, err := transcription.NewOutput("", nil)
+	output, err := transcription.NewOutput("", metadata.Map{})
 	if err != nil {
 		t.Fatalf("NewOutput rejected empty transcript: %v", err)
 	}
@@ -133,7 +133,7 @@ func mustDecode[T any](t *testing.T, values metadata.Extensions, key string) T {
 }
 
 func TestResponseErrorBoundaries(t *testing.T) {
-	output, _ := transcription.NewOutput("scope", nil)
+	output, _ := transcription.NewOutput("scope", metadata.Map{})
 	if _, err := transcription.NewResponse(nil, &transcription.ResponseMetadata{}); err == nil {
 		t.Fatal("NewResponse accepted nil output")
 	}

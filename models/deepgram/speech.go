@@ -147,7 +147,7 @@ func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Resp
 	if len(audio) == 0 {
 		return nil, errors.New("deepgram: speech response contained no audio")
 	}
-	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, nil)
+	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}

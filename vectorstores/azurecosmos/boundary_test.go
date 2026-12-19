@@ -16,7 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 
 	"github.com/Tangerg/scope/core/document"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -129,8 +129,8 @@ func TestSearchCompletesNativePagesBeforeTruncation(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionDotProduct)
 			store := fixture.store()
-			first := storedDocument(t, &document.Document{ID: "b", Text: "first", Metadata: metadata.Map{"eligible": json.RawMessage(`true`)}})
-			second := storedDocument(t, &document.Document{ID: "a", Text: "second", Metadata: metadata.Map{"eligible": json.RawMessage(`true`)}})
+			first := storedDocument(t, &document.Document{ID: "b", Text: "first", Metadata: modeltest.Metadata(t, map[string]bool{"eligible": true})})
+			second := storedDocument(t, &document.Document{ID: "a", Text: "second", Metadata: modeltest.Metadata(t, map[string]bool{"eligible": true})})
 			fixture.records["a"] = second
 			fixture.records["b"] = first
 			early := mustJSON(t, map[string]any{"item": first, "score": 1000})
@@ -180,14 +180,14 @@ func TestDeleteWhereUsesObservedETag(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			fixture := newProtocolFixture(t, azcosmos.VectorDistanceFunctionCosine)
 			store := fixture.store()
-			fixture.records["one"] = storedDocument(t, &document.Document{ID: "one", Text: "text", Metadata: metadata.Map{"eligible": json.RawMessage(`true`)}})
+			fixture.records["one"] = storedDocument(t, &document.Document{ID: "one", Text: "text", Metadata: modeltest.Metadata(t, map[string]bool{"eligible": true})})
 			predicate := filter.EQ("eligible", true)
 			if fault == "changed" {
 				fixture.deleteHook = func(w http.ResponseWriter, r *http.Request) bool {
 					if r.Header.Get("If-Match") != `"original"` {
 						t.Errorf("missing observed conditional deletion: %s", r.Header.Get("If-Match"))
 					}
-					fixture.records["one"] = storedDocument(t, &document.Document{ID: "one", Text: "changed", Metadata: metadata.Map{"eligible": json.RawMessage(`false`)}})
+					fixture.records["one"] = storedDocument(t, &document.Document{ID: "one", Text: "changed", Metadata: modeltest.Metadata(t, map[string]bool{"eligible": false})})
 					w.WriteHeader(http.StatusPreconditionFailed)
 					fmt.Fprint(w, `{"code":"PreconditionFailed","message":"changed"}`)
 					return true

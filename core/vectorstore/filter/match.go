@@ -21,42 +21,56 @@ func Match(expr Predicate, facts metadata.Map) (bool, error) {
 	if err := expr.Validate(); err != nil {
 		return false, err
 	}
-	values, err := facts.Values()
-	if err != nil {
-		return false, fmt.Errorf("filter: decode metadata: %w", err)
-	}
-	return match(expr, values)
+	e := evaluation{facts: facts, decoded: make(map[string]any)}
+	return e.match(expr)
 }
 
-func match(predicate Predicate, values map[string]any) (bool, error) {
+// Decode only fields reached by short-circuit evaluation. Repeated selectors
+// over the same object share one exact JSON tree for this match.
+type evaluation struct {
+	facts   metadata.Map
+	decoded map[string]any
+}
+
+func (e evaluation) match(predicate Predicate) (bool, error) {
 	switch predicate.operator {
 	case OpNot:
-		matched, err := match(predicate.right, values)
+		matched, err := e.match(predicate.right)
 		if err != nil {
 			return false, err
 		}
 		return !matched, nil
 	case OpAnd:
-		left, err := match(predicate.left, values)
+		left, err := e.match(predicate.left)
 		if err != nil || !left {
 			return false, err
 		}
-		return match(predicate.right, values)
+		return e.match(predicate.right)
 	case OpOr:
-		left, err := match(predicate.left, values)
+		left, err := e.match(predicate.left)
 		if err != nil || left {
 			return left, err
 		}
-		return match(predicate.right, values)
+		return e.match(predicate.right)
 	default:
-		return matchField(predicate, lookupPath(values, predicate.field.selector.path))
+		path := predicate.field.selector.path
+		key := path[0].key
+		value, ok := e.decoded[key]
+		if !ok {
+			var err error
+			value, err = e.facts.Value(key)
+			if err != nil {
+				return false, fmt.Errorf("filter: decode metadata: %w", err)
+			}
+			e.decoded[key] = value
+		}
+		return matchField(predicate, lookupPath(value, path[1:]))
 	}
 }
 
 // A missing key, an out-of-bounds index, or a segment applied to the wrong
 // kind of container resolves to null, as it does in provider translations.
-func lookupPath(values map[string]any, path []PathSegment) any {
-	var current any = values
+func lookupPath(current any, path []PathSegment) any {
 	for _, segment := range path {
 		switch container := current.(type) {
 		case map[string]any:

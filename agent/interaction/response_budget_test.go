@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"iter"
 	"reflect"
@@ -15,7 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 )
 
 func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *testing.T) {
@@ -100,7 +99,7 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 		"many small fragments": {Parts: []chat.PartDelta{chat.NewTextDelta("x")}},
 		"escaped text":         {Parts: []chat.PartDelta{chat.NewTextDelta(strings.Repeat("<", 90))}},
 		"tool arguments":       {Parts: []chat.PartDelta{chat.NewToolCallDelta(chat.ToolCallDelta{ID: "call", Name: "write", Arguments: strings.Repeat("x", 400)})}},
-		"metadata":             {Metadata: &chat.ResponseMetadata{Extra: metadata.Map{"test/large": json.RawMessage(`"` + strings.Repeat("x", 400) + `"`)}}},
+		"metadata":             {Metadata: &chat.ResponseMetadata{Extra: modeltest.Metadata(t, map[string]string{"test/large": strings.Repeat("x", 400)})}},
 		"media":                {Parts: []chat.PartDelta{chat.NewMediaDelta(inline)}},
 		"reasoning":            {Parts: []chat.PartDelta{chat.NewReasoningDelta("", []byte(strings.Repeat("x", 400)))}},
 	} {

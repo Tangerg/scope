@@ -123,7 +123,7 @@ func decodeRecord(id string, fields metadata.Map, names schemaFields, summary bo
 // admitRecordFields allows only the document's fields, plus the
 // fields Vespa adds to a search summary.
 func admitRecordFields(id string, fields metadata.Map, names schemaFields, summary bool) error {
-	for name := range fields {
+	for name := range fields.Keys() {
 		switch name {
 		case names.content, names.embedding, metadataField:
 			continue

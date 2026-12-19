@@ -70,11 +70,8 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 		stripWhitespace: !config.PreserveWhitespace,
 		extraMetadata:   config.Metadata.Clone(),
 	}
-	if err := r.extraMetadata.Validate(); err != nil {
-		return nil, fmt.Errorf("html reader: invalid metadata: %w", err)
-	}
 	for _, key := range [...]string{MetadataTitle, MetadataDescription, MetadataCanonical, MetadataSelector} {
-		if _, exists := r.extraMetadata[key]; exists {
+		if r.extraMetadata.Has(key) {
 			return nil, fmt.Errorf("html reader: metadata key %q is owned by the reader", key)
 		}
 	}
@@ -237,7 +234,7 @@ func (r *Reader) pageMetadata(doc *goquery.Document) (coremetadata.Map, error) {
 	} {
 		if field.value != "" {
 			if err := facts.Set(field.key, field.value); err != nil {
-				return nil, err
+				return coremetadata.Map{}, err
 			}
 		}
 	}

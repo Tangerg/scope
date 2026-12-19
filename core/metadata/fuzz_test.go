@@ -24,7 +24,7 @@ func FuzzMapJSON(f *testing.F) {
 		if err := jsonv2.Unmarshal(data, &first); err != nil {
 			return
 		}
-		if err := first.Validate(); err != nil {
+		if _, err := first.Values(); err != nil {
 			t.Fatalf("successful Unmarshal produced invalid Map: %v", err)
 		}
 		firstWire, err := jsonv2.Marshal(first)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
@@ -54,7 +55,7 @@ func TestJSONBoundaries(t *testing.T) {
 		t.Fatalf("failed Request decode mutated receiver: %#v", request)
 	}
 
-	output, err := transcription.NewOutput("keep", nil)
+	output, err := transcription.NewOutput("keep", metadata.Map{})
 	if err != nil {
 		t.Fatal(err)
 	}

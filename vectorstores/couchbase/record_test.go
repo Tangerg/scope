@@ -11,11 +11,12 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 func TestStoredRecordRoundTrip(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"integer": json.RawMessage(`9007199254740993`), "huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "nested": json.RawMessage(`{"items":[1e400]}`), "escaped": json.RawMessage(`"\u0041lice"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"integer": json.Number("9007199254740993"), "huge": json.RawMessage(`1e400`), "tiny": json.RawMessage(`1e-400`), "nested": json.RawMessage(`{"items":[1e400]}`), "escaped": json.RawMessage(`"\u0041lice"`)})} {
 		body, err := encodeStoredDocument(&document.Document{Text: "text", Metadata: facts}, []float64{1, 0}, vectorPolicy{dimensions: 2, similarity: SimilarityCosine})
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +52,7 @@ func TestStoredRecordRoundTrip(t *testing.T) {
 		if err := projected.UnmarshalJSON(want); err != nil {
 			t.Fatal(err)
 		}
-		if candidate.document.ID != "id\x00 " || candidate.document.Text != "text" || uint64(candidate.cas) != 1791183817835020288 || !slices.Equal(candidate.embedding, []float64{1, 0}) || !candidate.document.Metadata.Equal(projected) || (facts == nil) != (candidate.document.Metadata == nil) {
+		if candidate.document.ID != "id\x00 " || candidate.document.Text != "text" || uint64(candidate.cas) != 1791183817835020288 || !slices.Equal(candidate.embedding, []float64{1, 0}) || !candidate.document.Metadata.Equal(projected) {
 			t.Fatalf("projection changed: %+v", candidate)
 		}
 	}
@@ -74,8 +75,8 @@ func TestStoredRecordRejectsInvalidAndObsoleteFormats(t *testing.T) {
 			t.Fatalf("accepted invalid record %s", raw)
 		}
 	}
-	if _, err := encodeStoredDocument(&document.Document{Text: "text", Metadata: metadata.Map{"broken": json.RawMessage(`{`)}}, []float64{1}, vectorPolicy{dimensions: 1, similarity: SimilarityCosine}); err == nil {
-		t.Fatal("accepted broken metadata")
+	if _, err := encodeStoredDocument(&document.Document{Text: "text", Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true})}, []float64{1}, vectorPolicy{dimensions: 1, similarity: SimilarityCosine}); err == nil {
+		t.Fatal("accepted reserved metadata")
 	}
 	if _, err := encodeStoredDocument(&document.Document{Text: "text"}, []float64{math.Inf(1)}, vectorPolicy{dimensions: 1, similarity: SimilarityCosine}); err == nil {
 		t.Fatal("accepted non-finite vector")

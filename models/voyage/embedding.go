@@ -148,7 +148,7 @@ func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embeddin
 		if err != nil {
 			return nil, fmt.Errorf("%w: voyage: embedding result %d requires an integer index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, index, item.Embedding, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, index, item.Embedding, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("voyage: embedding response: %w", err)
 		}
 	}

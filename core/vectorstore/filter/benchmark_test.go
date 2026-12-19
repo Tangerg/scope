@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
@@ -13,7 +14,7 @@ func BenchmarkMatch(b *testing.B) {
 	for i := range ids {
 		ids[i] = i
 	}
-	values := facts(b, map[string]any{"tenant": "red", "account": map[string]any{"id": 42}})
+	values := modeltest.Metadata(b, map[string]any{"tenant": "red", "account": map[string]any{"id": 42}})
 	for _, test := range []struct {
 		name      string
 		predicate filter.Predicate
@@ -127,7 +128,7 @@ func BenchmarkParseNestedDoubleNegationChain(b *testing.B) {
 func BenchmarkSharedPredicate(b *testing.B) {
 	predicate := sharedPredicate(14)
 	equivalent := sharedPredicate(14)
-	values := facts(b, map[string]any{"tenant": "red"})
+	values := modeltest.Metadata(b, map[string]any{"tenant": "red"})
 	b.Run("Match", func(b *testing.B) {
 		for b.Loop() {
 			if ok, err := filter.Match(predicate, values); !ok || err != nil {
@@ -154,7 +155,7 @@ func BenchmarkMembership(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	values := facts(b, map[string]any{"id": ids[len(ids)-1]})
+	values := modeltest.Metadata(b, map[string]any{"id": ids[len(ids)-1]})
 	b.Run("build", func(b *testing.B) {
 		for b.Loop() {
 			if err := filter.In("id", ids).Validate(); err != nil {

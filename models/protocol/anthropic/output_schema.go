@@ -63,11 +63,7 @@ func nativeOutputSchema(format *corechat.OutputFormat) (map[string]any, error) {
 	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
 		return nil, err
 	}
-	native := make(map[string]any, len(fields))
-	for name, value := range fields {
-		native[name] = value
-	}
-	return native, nil
+	return fields.RawValues(), nil
 }
 
 func (o *outputSchema) validate(document json.RawMessage, references map[string]bool, intersection bool) error {

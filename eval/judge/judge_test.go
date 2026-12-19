@@ -182,7 +182,7 @@ func TestJudgeMetricIdentityIncludesModelRubricAndGenerationOptions(t *testing.T
 }
 
 func TestJudgeRejectsConflictingIdentityAndOutputFormatBeforeCallingModel(t *testing.T) {
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if err := parameters.Set("judge", "upstream identity"); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestJudgeRejectsConflictingIdentityAndOutputFormatBeforeCallingModel(t *tes
 			t.Fatalf("accepted ambiguous judge configuration: %#v, %v", config, err)
 		}
 	}
-	if model.calls != 0 || string(conflicting.Parameters()["judge"]) != `"upstream identity"` {
+	if model.calls != 0 || string(conflicting.Parameters().Raw("judge")) != `"upstream identity"` {
 		t.Fatal("invalid construction called model or rewrote source identity")
 	}
 }

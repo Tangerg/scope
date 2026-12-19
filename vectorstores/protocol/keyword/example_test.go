@@ -1,7 +1,6 @@
 package keyword_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -10,7 +9,10 @@ import (
 )
 
 func Example() {
-	fields := metadata.Map{"city": json.RawMessage(`"Paris"`), "tags": json.RawMessage(`["Paris"]`), "empty": json.RawMessage("null")}
+	fields, err := metadata.FromValues(map[string]any{"city": "Paris", "tags": []string{"Paris"}, "empty": nil})
+	if err != nil {
+		panic(err)
+	}
 	terms, err := keyword.Project(fields)
 	if err != nil {
 		panic(err)

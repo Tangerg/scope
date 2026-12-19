@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	corevector "github.com/Tangerg/scope/core/vector"
 )
 
@@ -175,27 +176,27 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 
 	outputs := make([]*embedding.Output, len(batch.vectors))
 	for index, vector := range batch.vectors {
-		output, resultErr := embedding.NewOutput(vector, nil)
+		output, resultErr := embedding.NewOutput(vector, metadata.Map{})
 		if resultErr != nil {
 			return nil, fmt.Errorf("bedrock: embedding response output %d: %w", index, resultErr)
 		}
 		outputs[index] = output
 	}
 
-	metadata := &embedding.ResponseMetadata{Model: effectiveOptions.Model}
+	responseMeta := &embedding.ResponseMetadata{Model: effectiveOptions.Model}
 	if batch.hasUsage {
-		metadata.Usage = &embedding.Usage{InputTokens: batch.inputTokens}
+		responseMeta.Usage = &embedding.Usage{InputTokens: batch.inputTokens}
 	}
 	if len(batch.responseBodies) == 1 {
-		if err := metadata.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies[0]); err != nil {
+		if err := responseMeta.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies[0]); err != nil {
 			return nil, err
 		}
 	} else if len(batch.responseBodies) > 1 {
-		if err := metadata.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies); err != nil {
+		if err := responseMeta.Extra.Set(EmbeddingResponseExtensionKey, batch.responseBodies); err != nil {
 			return nil, err
 		}
 	}
-	out := &embedding.Response{Outputs: outputs, Metadata: metadata}
+	out := &embedding.Response{Outputs: outputs, Metadata: responseMeta}
 	if err := out.ValidateFor(req); err != nil {
 		return nil, err
 	}

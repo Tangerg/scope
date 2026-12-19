@@ -71,7 +71,7 @@ func TestBoundRetrievalUsesOneNativeRequestAndKeepsSiblingPassages(t *testing.T)
 	if err != nil || len(results) != 2 || len(*calls) != 2 {
 		t.Fatalf("retrieval: %v %v %#v", results, err, *calls)
 	}
-	if results[0].Score != -2 || results[1].Score != 3 || results[0].Document.ID == results[1].Document.ID || string(results[0].Document.Metadata["n"]) != "9007199254740993" || string(results[0].Document.Metadata[PartMetadataKey]) != `{"page":1}` {
+	if results[0].Score != -2 || results[1].Score != 3 || results[0].Document.ID == results[1].Document.ID || string(results[0].Document.Metadata.Raw("n")) != "9007199254740993" || string(results[0].Document.Metadata.Raw(PartMetadataKey)) != `{"page":1}` {
 		t.Fatalf("passage order, identity or facts lost: %v", results)
 	}
 }
@@ -147,13 +147,13 @@ func TestCreateIsAcknowledgedNeverDeletesToReplace(t *testing.T) {
 						Text string `json:"text"`
 					} `json:"document_parts"`
 				}
-				if err := jsonv2.Unmarshal([]byte(body), &in); err != nil || in.ID != "one" || in.Type != "core" || len(in.Parts) != 1 || in.Parts[0].Text != "hello" || string(in.Metadata["n"]) != "9007199254740993" {
+				if err := jsonv2.Unmarshal([]byte(body), &in); err != nil || in.ID != "one" || in.Type != "core" || len(in.Parts) != 1 || in.Parts[0].Text != "hello" || string(in.Metadata.Raw("n")) != "9007199254740993" {
 					t.Fatalf("native write lost data: %s", body)
 				}
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.data)
 			})
-			facts := make(metadata.Map)
+			var facts metadata.Map
 			if err := facts.Set("n", int64(9007199254740993)); err != nil {
 				t.Fatal(err)
 			}
@@ -223,11 +223,10 @@ func TestHostedSegmentationPreservesRevisionWithoutInventingByteRanges(t *testin
 	if got == nil || got.Source != p.Source || got.Revision != p.Revision || got.Page != 4 || got.Bytes != nil || p.Bytes == nil {
 		t.Fatalf("unfaithful passage provenance: %+v", got)
 	}
-	if _, leaked := hits[0].Document.Metadata[document.StoredProvenanceKey]; leaked {
+	if hits[0].Document.Metadata.Has(document.StoredProvenanceKey) {
 		t.Fatal("physical evidence key exposed as a business field")
 	}
 	before := len(*calls)
-	doc.Metadata = metadata.Map{}
 	if err := doc.Metadata.Set(document.StoredProvenanceKey, "spoof"); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +240,7 @@ func TestCreateDistinguishesMissingAndEmptyBusinessMetadata(t *testing.T) {
 		name string
 		meta metadata.Map
 		want string
-	}{{"absent", nil, ""}, {"empty", metadata.Map{}, "{}"}} {
+	}{{"absent", metadata.Map{}, ""}, {"empty", metadata.NewMap(), "{}"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := fixture(t, nil, func(w http.ResponseWriter, r *http.Request, body string) {
 				var in struct {

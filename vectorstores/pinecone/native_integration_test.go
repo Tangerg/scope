@@ -89,7 +89,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 			if err := facts.UnmarshalJSON([]byte(`{"huge":1e1000,"integer":9007199254740993,"$key":{"array":[1,null,true,{}]}}`)); err != nil {
 				t.Fatal(err)
 			}
-			docs := []*document.Document{{ID: "a/b?: #", Text: "text🙂", Metadata: facts}, {ID: "empty", Text: "empty", Metadata: metadata.Map{}}, {ID: "nil", Text: "nil"}}
+			docs := []*document.Document{{ID: "a/b?: #", Text: "text🙂", Metadata: facts}, {ID: "empty", Text: "empty", Metadata: metadata.NewMap()}, {ID: "nil", Text: "nil"}}
 			installDocuments(t, store, docs...)
 			response, err := store.Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q"), Options: vectorstore.SearchOptions{TopK: 3}})
 			if err != nil || len(response.Results) != len(docs) {
@@ -97,7 +97,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 			}
 			for _, result := range response.Results {
 				original := docs[slices.IndexFunc(docs, func(doc *document.Document) bool { return doc.ID == result.Document.ID })]
-				if result.Document.Text != original.Text || !result.Document.Metadata.Equal(original.Metadata) || (result.Document.Metadata == nil) != (original.Metadata == nil) {
+				if result.Document.Text != original.Text || !result.Document.Metadata.Equal(original.Metadata) {
 					t.Fatalf("native round trip changed %#v", result.Document)
 				}
 			}
@@ -124,7 +124,11 @@ type changedNativeIndex struct {
 }
 
 func (c *changedNativeIndex) DeleteVectorsByFilter(ctx context.Context, selection *pineconesdk.MetadataFilter) error {
-	record, err := encodeRecord(&document.Document{ID: "changed", Text: "text", Metadata: metadata.Map{"value": []byte(`"b"`)}})
+	facts, err := metadata.FromValues(map[string]string{"value": "b"})
+	if err != nil {
+		return err
+	}
+	record, err := encodeRecord(&document.Document{ID: "changed", Text: "text", Metadata: facts})
 	if err != nil {
 		return err
 	}

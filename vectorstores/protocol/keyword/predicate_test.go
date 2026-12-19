@@ -1,11 +1,9 @@
 package keyword_test
 
 import (
-	"encoding/json"
 	"errors"
 	"testing"
 
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/keyword"
@@ -24,9 +22,6 @@ func TestNativeTermsRejectLossyPredicates(t *testing.T) {
 	}
 	if _, err := keyword.EqualString(filter.Predicate{}); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatal(err)
-	}
-	if terms, err := keyword.Project(metadata.Map{"bad": json.RawMessage("broken")}); terms != nil || err == nil {
-		t.Fatal("admitted corrupt raw metadata")
 	}
 }
 

@@ -68,7 +68,7 @@ func TestJSONUsesActualOffsetsForRepeatedValues(t *testing.T) {
 
 func TestMarkdownSectionsDoNotClaimRenderedByteOffsets(t *testing.T) {
 	raw := "# First\n\none\n\n# Second\n\ntwo\n"
-	facts := metadata.Map{}
+	var facts metadata.Map
 	_ = facts.Set("markdown.source", "business")
 	r, err := markdown.NewReader(strings.NewReader(raw), markdown.ReaderConfig{SourceName: "book.md", HeadingSplitLevel: 1, Metadata: facts})
 	if err != nil {

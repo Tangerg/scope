@@ -2,7 +2,6 @@ package pdf_test
 
 import (
 	"bytes"
-	"errors"
 	"testing"
 
 	coremetadata "github.com/Tangerg/scope/core/metadata"
@@ -21,16 +20,5 @@ func TestConfigMetadataRejectsReaderOwnedKeys(t *testing.T) {
 				t.Fatalf("metadata key %q supplied a reader-owned fact: %v", key, err)
 			}
 		}
-	}
-}
-
-func TestConfigMetadataRejectsInvalidValueAtConstruction(t *testing.T) {
-	_, err := pdf.NewReader(
-		bytes.NewReader([]byte("%PDF-1.4")),
-		8,
-		pdf.ReaderConfig{Metadata: coremetadata.Map{"broken": []byte("{")}},
-	)
-	if !errors.Is(err, coremetadata.ErrInvalidValue) {
-		t.Fatalf("NewReader error = %v, want ErrInvalidValue", err)
 	}
 }

@@ -96,7 +96,7 @@ func measurementReport[Maximum uint64 | int64 | float64](
 	passed bool,
 	maximum Maximum,
 ) (eval.Report, error) {
-	parameters := metadata.Map{}
+	var parameters metadata.Map
 	if checkErr := parameters.Set(maximumParameter, maximum); checkErr != nil {
 		return eval.Report{}, fmt.Errorf("eval/trajectory: metric maximum: %w", checkErr)
 	}

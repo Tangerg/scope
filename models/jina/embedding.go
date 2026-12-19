@@ -121,7 +121,7 @@ func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embeddin
 		if err != nil {
 			return nil, fmt.Errorf("%w: jina: embedding result %d requires an integer index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, index, item.Embedding, nil); err != nil {
+		if err := embedding.PlaceOutput(outputs, index, item.Embedding, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("jina: embedding response: %w", err)
 		}
 	}

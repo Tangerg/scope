@@ -68,11 +68,8 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 		extraMetadata:     config.Metadata.Clone(),
 		sourceBudget:      config.SourceBudget,
 	}
-	if err := r.extraMetadata.Validate(); err != nil {
-		return nil, fmt.Errorf("markdown reader: invalid metadata: %w", err)
-	}
 	for _, key := range [...]string{MetadataHeading, MetadataHeadingLevel, MetadataHeadingPath} {
-		if _, exists := r.extraMetadata[key]; exists {
+		if r.extraMetadata.Has(key) {
 			return nil, fmt.Errorf("markdown reader: metadata key %q is owned by the reader", key)
 		}
 	}

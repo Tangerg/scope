@@ -1,7 +1,6 @@
 package eval
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -71,12 +70,14 @@ func NewMetric(config MetricConfig) (Metric, error) {
 	if err := metric.wellFormed(); err != nil {
 		return Metric{}, err
 	}
-	for key, raw := range metric.parameters {
-		value := jsontext.Value(raw)
+	for key := range metric.parameters.Keys() {
+		value := jsontext.Value(metric.parameters.Raw(key))
 		if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {
 			return Metric{}, fmt.Errorf("%w: parameter %q: %w", ErrInvalidMetric, key, err)
 		}
-		metric.parameters[key] = json.RawMessage(value)
+		if err := metric.parameters.Set(key, value); err != nil {
+			return Metric{}, fmt.Errorf("%w: %w", ErrInvalidMetric, err)
+		}
 	}
 	return metric, nil
 }
@@ -115,9 +116,6 @@ func (m Metric) wellFormed() error {
 	}
 	if err := m.direction.Validate(); err != nil {
 		return err
-	}
-	if err := m.parameters.Validate(); err != nil {
-		return fmt.Errorf("%w: parameters: %w", ErrInvalidMetric, err)
 	}
 	return nil
 }

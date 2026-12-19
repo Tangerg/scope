@@ -25,6 +25,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -122,7 +123,7 @@ func awaitWeaviateDocuments(ctx context.Context, collection *collections.Handle,
 }
 
 func TestLiveNativeFilterAcrossModesAndMetrics(t *testing.T) {
-	docs := []*document.Document{{ID: "00000000-0000-4000-8000-000000000001", Text: "native text", Metadata: metadata.Map{"v": json.RawMessage(`"X"`)}}, {ID: "00000000-0000-4000-8000-000000000002", Text: "native text", Metadata: metadata.Map{"v": json.RawMessage(`["X"]`)}}}
+	docs := []*document.Document{{ID: "00000000-0000-4000-8000-000000000001", Text: "native text", Metadata: modeltest.Metadata(t, map[string]string{"v": "X"})}, {ID: "00000000-0000-4000-8000-000000000002", Text: "native text", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"v": json.RawMessage(`["X"]`)})}}
 	for _, metric := range []string{distanceCosine, distanceDot, distanceL2Squared, distanceHamming, distanceManhattan} {
 		t.Run(metric, func(t *testing.T) {
 			s, admin := liveWeaviateStore(t, metric)
@@ -157,7 +158,7 @@ func TestLiveNativeFilterAcrossModesAndMetrics(t *testing.T) {
 func TestLiveExactMetadata(t *testing.T) {
 	store, admin := liveWeaviateStore(t, distanceCosine)
 	var docs []*document.Document
-	for i, facts := range []metadata.Map{nil, {}, {"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "content": json.RawMessage(`"business text"`)}} {
+	for i, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "content": "business text"})} {
 		docs = append(docs, &document.Document{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), Text: "native text🙂", Metadata: facts})
 	}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
@@ -173,7 +174,7 @@ func TestLiveExactMetadata(t *testing.T) {
 		}
 		for _, doc := range docs {
 			if !slices.ContainsFunc(response.Results, func(hit *vectorstore.SearchResult) bool {
-				return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata) && (hit.Document.Metadata == nil) == (doc.Metadata == nil)
+				return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata)
 			}) {
 				t.Fatalf("native JSON changed: %v", doc)
 			}
@@ -184,7 +185,7 @@ func TestLiveExactMetadata(t *testing.T) {
 func TestLiveStrictSource(t *testing.T) {
 	store, client := liveWeaviateStore(t, distanceCosine)
 	first, second := "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
-	docs := []*document.Document{{ID: first, Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`"x"`)}}, {ID: second, Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`"x"`)}}}
+	docs := []*document.Document{{ID: first, Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})}, {ID: second, Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})}}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestLiveRawDistanceGroupsAndSingleHybridFusion(t *testing.T) {
 		if i == 256 {
 			text = "best"
 		}
-		docs = append(docs, &document.Document{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), Text: text, Metadata: metadata.Map{"value": json.RawMessage(`"x"`)}})
+		docs = append(docs, &document.Document{ID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1), Text: text, Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})})
 	}
 	batch := fixtureBatch(docs)
 	for i, r := range batch.Records {
@@ -235,7 +236,7 @@ func TestLiveUpsertSameIdentityReplacesItsSourceAndKeywordProjection(t *testing.
 	s, admin := liveWeaviateStore(t, distanceCosine)
 	const id = "00000000-0000-4000-8000-000000000017"
 	for _, revision := range []string{"first", "second"} {
-		doc := &document.Document{ID: id, Text: revision, Metadata: metadata.Map{}, Provenance: document.NewProvenance("urn:test:manual", []byte(revision))}
+		doc := &document.Document{ID: id, Text: revision, Metadata: metadata.NewMap(), Provenance: document.NewProvenance("urn:test:manual", []byte(revision))}
 		if err := doc.Metadata.Set("version", revision); err != nil {
 			t.Fatal(err)
 		}

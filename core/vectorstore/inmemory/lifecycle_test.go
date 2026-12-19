@@ -2,14 +2,13 @@ package inmemory_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
 
-	coremetadata "github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
@@ -206,15 +205,15 @@ func TestDeleteIDsIgnoresAnEmptyList(t *testing.T) {
 	}
 }
 
-func TestSearchAndDeleteReportUndecodableMetadata(t *testing.T) {
+func TestStoreRejectsReservedMetadataOnUpsert(t *testing.T) {
 	store := newStore(t)
 	corrupt := &document.Document{
 		ID:       "1",
 		Text:     "alpha",
-		Metadata: coremetadata.Map{"broken": json.RawMessage(`{`)},
+		Metadata: modeltest.Metadata(t, map[string]bool{document.StoredProvenanceKey: true}),
 	}
-	if err := store.Upsert(t.Context(), batch([]*document.Document{corrupt})); err == nil {
-		t.Fatal("accepted corrupt document metadata")
+	if err := store.Upsert(t.Context(), batch([]*document.Document{corrupt})); !errors.Is(err, vectorstore.ErrInvalidDocument) || store.Len() != 0 {
+		t.Fatalf("reserved metadata upsert changed %d records: %v", store.Len(), err)
 	}
 }
 

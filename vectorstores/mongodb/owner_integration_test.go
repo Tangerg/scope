@@ -15,6 +15,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -23,7 +24,7 @@ func TestLiveExactMetadataAndNativeScores(t *testing.T) {
 	for _, metric := range []string{"cosine", "euclidean", "dotProduct"} {
 		t.Run(metric, func(t *testing.T) {
 			store, collection := liveMongoStore(t, metric)
-			docs := []*document.Document{{ID: "nil", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.Map{}}, {ID: "exact", Text: "text🙂", Metadata: metadata.Map{"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$business.key": json.RawMessage(`{"array":[null,{},9007199254740993]}`)}}}
+			docs := []*document.Document{{ID: "nil", Text: "text"}, {ID: "empty", Text: "text", Metadata: metadata.NewMap()}, {ID: "exact", Text: "text🙂", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$business.key": json.RawMessage(`{"array":[null,{},9007199254740993]}`)})}}
 			if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +39,7 @@ func TestLiveExactMetadataAndNativeScores(t *testing.T) {
 				found := false
 				for _, doc := range docs {
 					if doc.ID == hit.Document.ID {
-						found = hit.Document.Text == doc.Text && doc.Metadata.Equal(hit.Document.Metadata) && (doc.Metadata == nil) == (hit.Document.Metadata == nil)
+						found = hit.Document.Text == doc.Text && doc.Metadata.Equal(hit.Document.Metadata)
 					}
 				}
 				if !found {
@@ -86,7 +87,7 @@ func (c *changedMongoCollection) DeleteMany(ctx context.Context, constraint any,
 
 func TestLiveConditionalDeletionAndBinaryIdentity(t *testing.T) {
 	store, collection := liveMongoStore(t, "cosine")
-	docs := []*document.Document{{ID: "changed", Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`"a"`)}}, {ID: "unchanged", Text: "text", Metadata: metadata.Map{"value": json.RawMessage(`"a"`)}}, {ID: "A", Text: "text"}}
+	docs := []*document.Document{{ID: "changed", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "a"})}, {ID: "unchanged", Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"value": "a"})}, {ID: "A", Text: "text"}}
 	if err := store.Upsert(t.Context(), fixtureBatch(docs)); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestLiveNativeRankingAcrossIdentityGroups(t *testing.T) {
 		if i == filterPageSize {
 			text = "best"
 		}
-		docs = append(docs, &document.Document{ID: fmt.Sprintf("%03d", i), Text: text, Metadata: metadata.Map{"value": json.RawMessage(`"x"`)}})
+		docs = append(docs, &document.Document{ID: fmt.Sprintf("%03d", i), Text: text, Metadata: modeltest.Metadata(t, map[string]string{"value": "x"})})
 	}
 	batch := fixtureBatch(docs)
 	for i, r := range batch.Records {

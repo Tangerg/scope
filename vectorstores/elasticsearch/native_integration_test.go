@@ -25,6 +25,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/core/vectorstore/storetest"
@@ -130,7 +131,7 @@ func TestLiveExactMetadataAndNativeMetrics(t *testing.T) {
 	for _, metric := range []string{"cosine", "l2_norm", "dot_product", "max_inner_product"} {
 		t.Run(metric, func(t *testing.T) {
 			store, client, index := liveStore(t, metric)
-			facts := []metadata.Map{nil, {}, {"content": json.RawMessage(`"user value"`), "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.RawMessage(`9007199254740993`), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)}}
+			facts := []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"content": "user value", "embedding": json.RawMessage(`{"nested":[1,null]}`), "metadata_json": json.Number("9007199254740993"), "decimal": json.RawMessage(`1.0000000000000000001`), "huge": json.RawMessage(`1e1000`)})}
 			docs := make([]*document.Document, len(facts))
 			for i := range facts {
 				docs[i] = &document.Document{ID: fmt.Sprintf(" spaced / * ? 中文🙂 %d ", i), Text: "text", Metadata: facts[i]}
@@ -147,7 +148,7 @@ func TestLiveExactMetadataAndNativeMetrics(t *testing.T) {
 			}
 			for _, doc := range docs {
 				found := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
-				if found < 0 || !doc.Metadata.Equal(response.Results[found].Document.Metadata) || (doc.Metadata == nil) != (response.Results[found].Document.Metadata == nil) {
+				if found < 0 || !doc.Metadata.Equal(response.Results[found].Document.Metadata) {
 					t.Fatalf("native round trip changed %q", doc.ID)
 				}
 			}

@@ -162,9 +162,6 @@ func (r Report) validateAt(depth int) error {
 	if !utf8.ValidString(r.Feedback) {
 		return fmt.Errorf("%w: feedback must be valid UTF-8", ErrInvalidReport)
 	}
-	if err := r.Metadata.Validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidReport, err)
-	}
 	if !r.hasOutcome() {
 		return fmt.Errorf("%w: at least one decision, score, measurement, feedback, or detail is required", ErrInvalidReport)
 	}

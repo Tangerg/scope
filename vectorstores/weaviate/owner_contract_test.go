@@ -10,12 +10,13 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestCoreMetadataSurvivesNativeStringsExactly(t *testing.T) {
-	for _, facts := range []metadata.Map{nil, {}, {"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "content": json.RawMessage(`"business value"`)}} {
+	for _, facts := range []metadata.Map{{}, metadata.NewMap(), modeltest.Metadata(t, map[string]any{"huge": json.RawMessage(`1e1000`), "long": json.RawMessage(`1.00000000000000001`), "$native.key": json.RawMessage(`{"nested":[null,{},9007199254740993]}`), "content": "business value"})} {
 		doc := &document.Document{ID: "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4", Text: "stored text🙂", Metadata: facts}
 		store, _ := indexedNativeStore(t, []*document.Document{doc})
 		response, err := fixtureQuery(t.Context(), store, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("q")})
@@ -23,7 +24,7 @@ func TestCoreMetadataSurvivesNativeStringsExactly(t *testing.T) {
 			t.Fatalf("response=%v error=%v", response, err)
 		}
 		got := response.Results[0].Document
-		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) || (got.Metadata == nil) != (facts == nil) {
+		if got.ID != doc.ID || got.Text != doc.Text || !got.Metadata.Equal(facts) {
 			t.Fatalf("native metadata changed: %v", got)
 		}
 	}
@@ -52,7 +53,7 @@ func TestNativeHitsAreCheckedAgainstTheirOriginalMetadata(t *testing.T) {
 		func(o *pb.BatchObject) { o.Vectors = nil },
 	} {
 		id := "f9168c5e-ceb2-4faa-b6bf-329bf39fa1e4"
-		s, f := indexedNativeStore(t, []*document.Document{{ID: id, Text: "text", Metadata: metadata.Map{"v": json.RawMessage(`"x"`)}}})
+		s, f := indexedNativeStore(t, []*document.Document{{ID: id, Text: "text", Metadata: modeltest.Metadata(t, map[string]string{"v": "x"})}})
 		f.mu.Lock()
 		corrupt(f.objects[id])
 		f.mu.Unlock()

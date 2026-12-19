@@ -14,7 +14,7 @@ import (
 
 func TestSelectorKeepsOriginalRevisionWithoutTrustingCanonicalURL(t *testing.T) {
 	raw := `<html><head><link rel="canonical" href="https://untrusted.invalid/"></head><body><p>One   sentence</p><p> </p><p>Two</p></body></html>`
-	facts := metadata.Map{}
+	var facts metadata.Map
 	_ = facts.Set("html.source", "client")
 	r, err := html.NewReader(strings.NewReader(raw), html.ReaderConfig{SourceName: "host-source", Selector: "p", Metadata: facts})
 	if err != nil {
