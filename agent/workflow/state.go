@@ -37,6 +37,10 @@ type fanoutProgress struct {
 	source    *fanoutInput
 }
 
+func (f *fanoutProgress) batch() child.Batch {
+	return child.Batch{Size: len(f.Window), At: func(index int) *child.Invocation { return &f.Window[index] }}
+}
+
 func (e executionState) validate(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -63,10 +67,10 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 }
 
 func (s singleChild) validate(stage Stage) error {
-	if !s.Invocation.Valid() || !s.belongsTo(stage) || s.Invocation.Done() {
+	if !s.belongsTo(stage) {
 		return fmt.Errorf("%w: single-child progress does not match its Stage", ErrInvalidExecutionState)
 	}
-	if _, err := (child.Batch{s.Invocation}).Parent(func(int) (run.ChildKey, error) { return singleChildKey(stage, s.Case, s.Iteration) }); err != nil {
+	if err := s.Invocation.ValidateSingle(func() (run.ChildKey, error) { return singleChildKey(stage, s.Case, s.Iteration) }); err != nil {
 		return fmt.Errorf("%w: single child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil
@@ -103,7 +107,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 	if err != nil || width == 0 || width != len(e.Fanout.Window) {
 		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
 	}
-	if _, err := child.Batch(e.Fanout.Window).Parent(func(position int) (run.ChildKey, error) {
+	if _, err := e.Fanout.batch().Parent(ctx, func(position int) (run.ChildKey, error) {
 		_, key, err := stage.fanoutChild(uint32(start + position))
 		return key, err
 	}); err != nil {

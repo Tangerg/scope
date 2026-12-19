@@ -1,11 +1,11 @@
 package child
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
-
 	"github.com/Tangerg/scope/agent/run"
 )
 
@@ -104,48 +104,113 @@ func (i *Invocation) Accept(message run.Message) (bool, error) {
 		*i = Invocation{Process: &child}
 		return true, nil
 	case run.Exit:
-		if i.Process == nil || value.Child != *i.Process {
-			return false, nil
-		}
-		*i = Invocation{Termination: &value.Termination}
-		return true, nil
+		return i.acceptExit(value), nil
 	default:
 		return false, nil
 	}
 }
 
-// Batch is the invocations one Step declared, in declaration order.
-type Batch []Invocation
+func (i *Invocation) acceptExit(exit run.Exit) bool {
+	if i.Process == nil || exit.Child != *i.Process {
+		return false
+	}
+	*i = Invocation{Termination: new(exit.Termination)}
+	return true
+}
+
+// ValidateSingle checks a lone pending start or running child.
+func (i Invocation) ValidateSingle(expectedKey func() (run.ChildKey, error)) error {
+	if i.Done() {
+		return errInvalidBatch
+	}
+	_, _, err := i.declaration(0, func(int) (run.ChildKey, error) { return expectedKey() })
+	return err
+}
+
+// Only unanswered starts retain their declaration Step. A running child
+// retains the parent and key instead. A result retains neither.
+func (i Invocation) declaration(position int, expectedKey func(int) (run.ChildKey, error)) (run.ProcessID, uint64, error) {
+	if !i.Valid() {
+		return run.ProcessID{}, 0, errInvalidBatch
+	}
+	switch {
+	case i.Request != nil:
+		if uint64(i.Request.Index) != uint64(position) {
+			return run.ProcessID{}, 0, errInvalidBatch
+		}
+		return i.Request.Process, i.Request.Step, nil
+	case i.Process != nil:
+		key, _ := i.Process.Key()
+		expected, err := expectedKey(position)
+		if err != nil || key != expected {
+			return run.ProcessID{}, 0, errInvalidBatch
+		}
+		parent, _ := i.Process.Parent()
+		return parent, 0, nil
+	default:
+		return run.ProcessID{}, 0, nil
+	}
+}
+
+// Batch views the child starts declared by one Step in Effect order.
+// At addresses the owning strategy's storage, including when it keeps
+// candidate metadata beside each invocation.
+type Batch struct {
+	Size int
+	At   func(position int) *Invocation
+}
+
+// Accept returns the matching position, or -1 for an unrelated message.
+// A completion names its slot, but only the full request ID can settle it.
+// Exits name a running Process and carry no declaration index.
+func (b Batch) Accept(message run.Message) (int, error) {
+	switch value := message.(type) {
+	case run.Completion:
+		if uint64(value.Effect.Index) >= uint64(b.Size) {
+			return -1, nil
+		}
+		position := int(value.Effect.Index)
+		if accepted, err := b.At(position).Accept(message); !accepted {
+			return -1, err
+		}
+		return position, nil
+	case run.Exit:
+		for position := range b.Size {
+			if b.At(position).acceptExit(value) {
+				return position, nil
+			}
+		}
+	}
+	return -1, nil
+}
 
 // Parent checks the batch as one declaration: each unanswered child start sits at its
 // own Effect index within one Step, each started child carries the key
 // expected at its position, and all share one parent. It returns that parent,
 // or zero when no invocation has reached the Runtime yet.
-func (b Batch) Parent(expectedKey func(position int) (run.ChildKey, error)) (run.ProcessID, error) {
+func (b Batch) Parent(ctx context.Context, expectedKey func(position int) (run.ChildKey, error)) (run.ProcessID, error) {
 	var parent run.ProcessID
 	var step uint64
-	for position, invocation := range b {
-		var current run.ProcessID
-		switch {
-		case invocation.Request != nil:
-			if invocation.Request.Index != uint32(position) || step != 0 && invocation.Request.Step != step {
+	for position := range b.Size {
+		if err := ctx.Err(); err != nil {
+			return run.ProcessID{}, err
+		}
+		current, declared, err := b.At(position).declaration(position, expectedKey)
+		if err != nil {
+			return run.ProcessID{}, err
+		}
+		if current.Valid() {
+			if parent.Valid() && parent != current {
 				return run.ProcessID{}, errInvalidBatch
 			}
-			current, step = invocation.Request.Process, invocation.Request.Step
-		case invocation.Process != nil:
-			key, _ := invocation.Process.Key()
-			expected, err := expectedKey(position)
-			if err != nil || key != expected {
+			parent = current
+		}
+		if declared != 0 {
+			if step != 0 && step != declared {
 				return run.ProcessID{}, errInvalidBatch
 			}
-			current, _ = invocation.Process.Parent()
-		default:
-			continue
+			step = declared
 		}
-		if parent.Valid() && parent != current {
-			return run.ProcessID{}, errInvalidBatch
-		}
-		parent = current
 	}
 	return parent, nil
 }

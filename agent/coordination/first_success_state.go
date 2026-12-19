@@ -24,6 +24,10 @@ type candidateCall struct {
 	Invocation child.Invocation `json:"invocation"`
 }
 
+func (f firstSuccessState) batch() child.Batch {
+	return child.Batch{Size: len(f.Calls), At: func(index int) *child.Invocation { return &f.Calls[index].Invocation }}
+}
+
 func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -40,17 +44,7 @@ func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) er
 	if err := validateCandidateKeys(f.Calls, policy.MaxCandidates, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	calls := make(child.Batch, len(f.Calls))
-	for i, candidate := range f.Calls {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !candidate.Invocation.Valid() {
-			return ErrInvalidExecutionState
-		}
-		calls[i] = candidate.Invocation
-	}
-	parent, err := calls.Parent(func(i int) (run.ChildKey, error) { return f.Calls[i].Key, nil })
+	parent, err := f.batch().Parent(ctx, func(i int) (run.ChildKey, error) { return f.Calls[i].Key, nil })
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}

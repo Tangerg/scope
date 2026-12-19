@@ -2,6 +2,7 @@ package child
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -122,18 +123,60 @@ func TestBatchParentAdmitsOnlyOneDeclaredBatch(t *testing.T) {
 	started := func(process run.ProcessID, key run.ChildKey) Invocation {
 		return Invocation{Process: new(value(process.Child(key)))}
 	}
-	got, err := Batch{request(parent, 2, 0), started(parent, keys[1])}.Parent(expected)
+	view := func(items ...Invocation) Batch {
+		return Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
+	}
+	got, err := view(request(parent, 2, 0), started(parent, keys[1])).Parent(t.Context(), expected)
 	if err != nil || got != parent {
 		t.Fatalf("Parent = %v, %v", got, err)
 	}
-	for name, batch := range map[string]Batch{
+	for name, batch := range map[string][]Invocation{
 		"index":  {request(parent, 2, 1), started(parent, keys[1])},
 		"step":   {request(parent, 2, 0), request(parent, 3, 1)},
 		"key":    {started(parent, keys[1]), started(parent, keys[1])},
 		"parent": {request(parent, 2, 0), started(other, keys[1])},
 	} {
-		if _, err := batch.Parent(expected); err == nil {
+		if _, err := view(batch...).Parent(t.Context(), expected); err == nil {
 			t.Fatalf("%s: batch admitted", name)
 		}
+	}
+}
+
+func TestBatchRoutesOnlyTheExactRequestAndRunningChild(t *testing.T) {
+	parent := value(run.ParseProcessID("parent"))
+	process := value(run.ParseProcessID("parent/second"))
+	first := run.EffectID{Process: parent, Step: 2}
+	second := run.EffectID{Process: parent, Step: 2, Index: 1}
+	items := []Invocation{{Request: &first}, {Request: &second}}
+	batch := Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
+	success := value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(process))))
+	for _, wrong := range []run.EffectID{
+		{Process: parent, Step: 2, Index: ^uint32(0)},
+		{Process: parent, Step: 1, Index: 1},
+		{Process: value(run.ParseProcessID("another")), Step: 2, Index: 1},
+	} {
+		if index, err := batch.Accept(run.Completion{Effect: wrong, Outcome: success}); err != nil || index >= 0 {
+			t.Fatalf("unrelated receipt matched slot %d: %v", index, err)
+		}
+	}
+	if index, err := batch.Accept(run.Completion{Effect: second}); !errors.Is(err, ErrInvalidMessage) || index >= 0 {
+		t.Fatalf("malformed receipt matched slot %d: %v", index, err)
+	}
+	receipt := run.Completion{Effect: second, Outcome: success}
+	var termination run.Termination
+	if err := jsonv2.Unmarshal([]byte(`{"output":1}`), &termination); err != nil {
+		t.Fatal(err)
+	}
+	exit := run.Exit{Child: process, Termination: termination}
+	for _, step := range []struct {
+		message run.Message
+		want    int
+	}{{exit, -1}, {receipt, 1}, {receipt, -1}, {exit, 1}, {exit, -1}} {
+		if got, err := batch.Accept(step.message); err != nil || got != step.want {
+			t.Fatalf("%T matched slot %d, want %d: %v", step.message, got, step.want, err)
+		}
+	}
+	if items[0].Request == nil || *items[0].Request != first || !items[1].Done() {
+		t.Fatal("receipts advanced the wrong child")
 	}
 }

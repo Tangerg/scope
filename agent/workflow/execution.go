@@ -233,23 +233,13 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 }
 
 func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Transition, error) {
+	batch := e.state.Fanout.batch()
 	for _, message := range turn.Messages {
-		matched := false
-		for index := range e.state.Fanout.Window {
-			invocation := &e.state.Fanout.Window[index]
-			if invocation.Done() {
-				continue
-			}
-			accepted, err := invocation.Accept(message)
-			if err != nil {
-				return run.Transition{}, err
-			}
-			if accepted {
-				matched = true
-				break
-			}
+		position, err := batch.Accept(message)
+		if err != nil {
+			return run.Transition{}, err
 		}
-		if !matched {
+		if position < 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}

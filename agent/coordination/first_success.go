@@ -184,22 +184,17 @@ func (f *firstSuccessExecution) accept(message run.Message) (int, error) {
 			return -1, nil
 		}
 	}
-	for index := range f.state.Calls {
-		if f.state.Calls[index].Invocation.Done() {
-			continue
-		}
-		accepted, err := f.state.Calls[index].Invocation.Accept(message)
-		if err != nil {
-			return -1, err
-		}
-		if accepted {
-			if f.state.Calls[index].Invocation.Termination != nil {
-				return index, nil
-			}
-			return -1, nil
-		}
+	position, err := f.state.batch().Accept(message)
+	if err != nil {
+		return -1, err
 	}
-	return -1, ErrInvalidProtocol
+	if position < 0 {
+		return -1, ErrInvalidProtocol
+	}
+	if _, exited := message.(run.Exit); exited {
+		return position, nil
+	}
+	return -1, nil
 }
 
 func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, error) {

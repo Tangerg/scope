@@ -205,16 +205,8 @@ func (e executionState) coordinatorValid() bool {
 	if e.WorkingState.Valid() || len(e.Controls) != 0 {
 		return false
 	}
-	if e.Coordinator.Done() || e.TurnNumber == 0 || e.WaitForTask || e.unapplied() {
+	if e.TurnNumber == 0 || e.WaitForTask || e.unapplied() {
 		return false
 	}
-	if e.Coordinator.Request != nil && e.Coordinator.Request.Index != 0 {
-		return false
-	}
-	if e.Coordinator.Process == nil {
-		return true
-	}
-	expected, err := turnKey(e.TurnNumber)
-	key, _ := e.Coordinator.Process.Key()
-	return err == nil && expected == key
+	return e.Coordinator.ValidateSingle(func() (run.ChildKey, error) { return turnKey(e.TurnNumber) }) == nil
 }
