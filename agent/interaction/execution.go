@@ -194,8 +194,8 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		return run.Fail(consumedMessages, arrival.failure)
 	}
 	response := arrival.result.ModelResult.Response
-	calls := proposedCalls(response)
-	if len(calls) > 0 && !opensToolRound(response.Output.FinishReason) {
+	proposal := indexProposal(response.Output.Message)
+	if len(proposal.calls) > 0 && !opensToolRound(response.Output.FinishReason) {
 		return stepfail.Transition(
 			consumedMessages,
 			FailureToolCallsNotCompleted.Kind(),
@@ -208,26 +208,23 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if len(calls) == 0 {
-		if _, err := e.definition.admitOrderedProposal(ctx, response.Output.Message, visible); err != nil {
-			return run.Transition{}, err
-		}
-		return e.acceptFinalModelResponse(turn, consumedMessages, response)
-	}
-	round := &toolCallRound{Response: response, calls: calls}
-	if !executesToolCalls(round.Response.Output.FinishReason) {
-		for range calls {
-			round.reject("tool call was not executed because model output reached its token limit; emit the complete call again")
-		}
+	var rejection string
+	if len(proposal.calls) > 0 && !executesToolCalls(response.Output.FinishReason) {
+		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
 	} else {
-		rejection, err := e.definition.admitOrderedProposal(ctx, response.Output.Message, visible)
+		rejection, err = proposal.admit(ctx, e.definition, e.state.ModelCallCount, visible)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		if rejection != "" {
-			for range calls {
-				round.reject(rejection)
-			}
+	}
+	if len(proposal.calls) == 0 {
+		return e.acceptFinalModelResponse(turn, consumedMessages, response)
+	}
+	round := &toolCallRound{Response: response, calls: proposal.calls}
+	if rejection != "" {
+		round.Results = make([]toolCallResult, len(proposal.calls))
+		for index := range round.Results {
+			round.Results[index] = rejectedCallResult(rejection)
 		}
 	}
 	e.state.ToolRound = round
@@ -330,7 +327,7 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 	results := make([]chat.ToolResult, len(round.Results))
 	direct := e.state.PendingSteer == nil
 	for index, result := range round.Results {
-		call := round.calls[index]
+		call := *round.calls[index].ToolCall
 		results[index] = result.toolResult(call)
 		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(call.Name)
 	}
@@ -402,7 +399,7 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 	batch := e.state.ToolRound.Batch
 	calls := batch.window
 	active := batch.active()
-	limit := e.definition.concurrencyLimit(e.definition.callKind(calls[0]), len(calls))
+	limit := batch.limit(e.definition)
 	for index := len(batch.Invocations); index < len(calls) && active < limit; index++ {
 		if err := ctx.Err(); err != nil {
 			return run.Transition{}, err
@@ -427,19 +424,15 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 	return run.Yield(consumed, effects, waits...)
 }
 
-func (e *execution) declareCall(id run.EffectID, call chat.ToolCall) (callInvocation, run.Effect, error) {
-	if delegate, ok := e.definition.delegate(call.Name); ok {
-		spec, err := delegate.childSpec(e.state.ModelCallCount, call)
-		if err != nil {
-			return callInvocation{}, run.Effect{}, fmt.Errorf("%w: admitted delegation: %w", ErrInvalidExecutionState, err)
-		}
-		invocation, effect, err := child.Start(id, spec)
+func (e *execution) declareCall(id run.EffectID, call proposedCall) (callInvocation, run.Effect, error) {
+	if call.child != nil {
+		invocation, effect, err := child.Start(id, *call.child)
 		if err != nil {
 			return callInvocation{}, run.Effect{}, err
 		}
 		return callInvocation{Reference: id, Child: &invocation}, effect, nil
 	}
-	effect, err := (toolDispatchRequest{Call: call}).effect(e.definition.tools)
+	effect, err := (toolDispatchRequest{Call: *call.ToolCall}).effect(e.definition.tools)
 	if err != nil {
 		return callInvocation{}, run.Effect{}, err
 	}
@@ -462,7 +455,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			if invocation.Result != nil {
 				continue
 			}
-			matched, failure, acceptErr := e.acceptCall(turn, message, batch.window[index], invocation, &effects)
+			matched, failure, acceptErr := e.acceptCall(turn, message, *batch.window[index].ToolCall, invocation, &effects)
 			if acceptErr != nil {
 				return run.Transition{}, acceptErr
 			}

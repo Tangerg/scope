@@ -3,7 +3,6 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"math"
 
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -12,25 +11,22 @@ type toolCallRound struct {
 	Response *chat.Response   `json:"response"`
 	Results  []toolCallResult `json:"results,omitempty"`
 	Batch    *callBatch       `json:"batch,omitzero"`
-	// The immutable response owns the proposal. Index it once on admission or restore.
-	calls []chat.ToolCall
+	calls    []proposedCall
 }
-
-func (t *toolCallRound) remainingCalls() []chat.ToolCall { return t.calls[len(t.Results):] }
 
 // batchWindow derives the next group from the proposal and bound scheduling
 // policies. It is fixed for the life of the batch, including after recovery.
-func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition) ([]chat.ToolCall, error) {
-	remaining := t.remainingCalls()
-	if !executesToolCalls(t.Response.Output.FinishReason) || len(remaining) == 0 {
+func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition) ([]proposedCall, error) {
+	remaining := t.calls[len(t.Results):]
+	if len(remaining) == 0 {
 		return nil, fmt.Errorf("%w: no executable calls remain for a batch", ErrInvalidExecutionState)
 	}
-	if definition.callKind(remaining[0]) == callDelegate {
+	if remaining[0].child != nil {
 		for index := 1; index < len(remaining); index++ {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if definition.callKind(remaining[index]) != callDelegate {
+			if remaining[index].child == nil {
 				return remaining[:index], nil
 			}
 		}
@@ -47,13 +43,14 @@ func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition)
 }
 
 // restore admits the response before deriving the cursor any scheduling Step uses.
-func (t *toolCallRound) restore(ctx context.Context, definition *definition, advertised toolNames) error {
+func (t *toolCallRound) restore(ctx context.Context, definition *definition, sequence uint64, advertised toolNames) error {
 	if _, err := definition.settleModelResponse(t.Response, nil, nil); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
-	t.calls = proposedCalls(t.Response)
-	if len(t.calls) == 0 || uint64(len(t.calls)) > math.MaxUint32 {
-		return fmt.Errorf("%w: a tool round requires a bounded nonempty set of tool calls", ErrInvalidExecutionState)
+	proposal := indexProposal(t.Response.Output.Message)
+	t.calls = proposal.calls
+	if len(t.calls) == 0 {
+		return fmt.Errorf("%w: a tool round requires at least one tool call", ErrInvalidExecutionState)
 	}
 	if !opensToolRound(t.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: finish reason %q does not open a tool round", ErrInvalidExecutionState, t.Response.Output.FinishReason)
@@ -67,7 +64,7 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, adv
 	if !executesToolCalls(t.Response.Output.FinishReason) {
 		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
 	}
-	rejection, err := definition.admitOrderedProposal(ctx, t.Response.Output.Message, advertised)
+	rejection, err := proposal.admit(ctx, definition, sequence, advertised)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -121,13 +118,6 @@ func (t *toolCallRound) validateResults(ctx context.Context, definition *definit
 		if err := definition.validateCallResult(t.calls[index].Name, result, ""); err != nil {
 			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
 		}
-		if !executesToolCalls(t.Response.Output.FinishReason) && result.Disposition != ResultRejected {
-			return fmt.Errorf("%w: truncated calls can only have rejected results", ErrInvalidExecutionState)
-		}
 	}
 	return nil
-}
-
-func (t *toolCallRound) reject(diagnostic string) {
-	t.Results = append(t.Results, rejectedCallResult(diagnostic))
 }

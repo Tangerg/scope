@@ -31,7 +31,7 @@ func (r ResultDisposition) String() string { return enum.String(r) }
 type RoundResults struct {
 	model    run.EffectID
 	sequence uint64
-	calls    []chat.ToolCall
+	count    uint32
 	proposal *chat.Message
 	claims   []roundClaim
 	data     json.RawMessage
@@ -39,6 +39,7 @@ type RoundResults struct {
 
 // A committed intent claims its proposal index before the outcome is known.
 type roundClaim struct {
+	call      *chat.ToolCall
 	reference run.EffectID
 	result    *toolCallResult
 }
@@ -46,7 +47,7 @@ type roundClaim struct {
 func (r RoundResults) ProcessID() run.ProcessID    { return r.model.Process }
 func (r RoundResults) ModelEffectID() run.EffectID { return r.model }
 func (r RoundResults) ModelCallSequence() uint64   { return r.sequence }
-func (r RoundResults) CallCount() uint32           { return uint32(len(r.calls)) }
+func (r RoundResults) CallCount() uint32           { return r.count }
 
 func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
 	if uint64(index) >= uint64(len(r.claims)) {
@@ -56,7 +57,7 @@ func (r RoundResults) Reference(index uint32) (run.EffectID, bool) {
 }
 
 func (r RoundResults) Complete() bool {
-	return len(r.calls) > 0 && len(r.claims) == len(r.calls) && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
+	return r.count > 0 && uint32(len(r.claims)) == r.count && !slices.ContainsFunc(r.claims, func(c roundClaim) bool { return c.result == nil })
 }
 
 func (r RoundResults) JSON() json.RawMessage { return bytes.Clone(r.data) }
@@ -76,7 +77,7 @@ func (r RoundResults) entries() []ResultEntry {
 		if claim.result == nil {
 			continue
 		}
-		call := r.calls[index]
+		call := *claim.call
 		entries = append(entries, ResultEntry{
 			Reference: claim.reference, ToolCallIndex: uint32(index), Call: call,
 			Result: claim.result.toolResult(call), Disposition: claim.result.Disposition,
@@ -108,14 +109,6 @@ func (r *RoundResults) snapshot() (RoundResults, error) {
 	partial.claims = slices.Clone(r.claims)
 	partial.data = data
 	return partial, nil
-}
-
-// Declarations follow proposal order even when their settlements arrive out of order.
-func (r *RoundResults) nextCall() (chat.ToolCall, bool) {
-	if r == nil || len(r.claims) >= len(r.calls) {
-		return chat.ToolCall{}, false
-	}
-	return r.calls[len(r.claims)], true
 }
 
 type ResultEntry struct {

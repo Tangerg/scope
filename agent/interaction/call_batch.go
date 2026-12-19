@@ -12,16 +12,6 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// callKind is whether a batch runs Tools or Delegates. It is derived from the
-// definition and the batch's calls, never stored, so a restored batch cannot
-// claim a kind its calls contradict.
-type callKind uint8
-
-const (
-	callTool callKind = iota
-	callDelegate
-)
-
 const toolInputWaitPrefix = "tool.input."
 
 // inputWait names the answer to one settled request. A continuation that asks
@@ -134,15 +124,15 @@ func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run
 
 // validate admits the call's current state and returns the only additional
 // identity it can own: a tool continuation issued after its original Effect.
-func (c callInvocation) validate(kind callKind, call chat.ToolCall, sequence uint64) (run.EffectID, error) {
+func (c callInvocation) validate(call proposedCall) (run.EffectID, error) {
 	if !jsonwire.ExactlyOne(c.Pending != nil, c.Input != nil, c.Child != nil, c.Result != nil) {
 		return run.EffectID{}, ErrInvalidExecutionState
 	}
 	if c.Result != nil {
 		return run.EffectID{}, nil
 	}
-	if kind == callDelegate {
-		return run.EffectID{}, c.validateDelegate(call, sequence)
+	if call.child != nil {
+		return run.EffectID{}, c.validateDelegate(call.child.Key)
 	}
 	var effect run.EffectID
 	switch {
@@ -162,7 +152,7 @@ func (c callInvocation) validate(kind callKind, call chat.ToolCall, sequence uin
 	return effect, nil
 }
 
-func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64) error {
+func (c callInvocation) validateDelegate(expected run.ChildKey) error {
 	if c.Child == nil {
 		return ErrInvalidExecutionState
 	}
@@ -172,10 +162,6 @@ func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64) er
 	process := c.Child.Process()
 	if parent, _ := process.Parent(); parent != c.Reference.Process {
 		return ErrInvalidExecutionState
-	}
-	expected, err := DelegateChildKey(sequence, call)
-	if err != nil {
-		return fmt.Errorf("%w: delegated identity: %w", ErrInvalidExecutionState, err)
 	}
 	if actual, _ := process.Key(); actual != expected {
 		return ErrInvalidExecutionState
@@ -187,7 +173,14 @@ type callBatch struct {
 	// Only calls that have acquired an Effect own recovery state. The window
 	// is a view of the immutable proposal, rebuilt once when opening or restoring.
 	Invocations []callInvocation `json:"invocations"`
-	window      []chat.ToolCall
+	window      []proposedCall
+}
+
+func (c callBatch) limit(d *definition) int {
+	if c.window[0].child != nil {
+		return len(c.window)
+	}
+	return min(len(c.window), d.maxConcurrentToolCalls)
 }
 
 func (c callBatch) active() int {
@@ -201,10 +194,9 @@ func (c callBatch) active() int {
 }
 
 // An open batch must fill the concurrency limit while calls remain unstarted.
-func (c callBatch) validate(ctx context.Context, definition *definition, sequence uint64) error {
+func (c callBatch) validate(ctx context.Context, definition *definition) error {
 	count, started := len(c.window), len(c.Invocations)
-	kind := definition.callKind(c.window[0])
-	limit := definition.concurrencyLimit(kind, count)
+	limit := c.limit(definition)
 	active := c.active()
 	if started > count || active == 0 || active > limit || started < count && active < limit {
 		return ErrInvalidExecutionState
@@ -237,7 +229,7 @@ func (c callBatch) validate(ctx context.Context, definition *definition, sequenc
 			return ErrInvalidExecutionState
 		}
 		call := c.window[index]
-		continued, err := invocation.validate(kind, call, sequence)
+		continued, err := invocation.validate(call)
 		if err != nil {
 			return err
 		}

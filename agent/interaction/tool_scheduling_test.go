@@ -18,6 +18,15 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
+func admittedCalls(t testing.TB, manifest toolManifest, calls ...chat.ToolCall) []proposedCall {
+	t.Helper()
+	p := indexProposal(callResponse(calls...).Output.Message)
+	if rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil); err != nil || rejection != "" {
+		t.Fatalf("admission: %q %v", rejection, err)
+	}
+	return p.calls
+}
+
 func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 	for _, row := range []struct {
 		name     string
@@ -29,8 +38,8 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 		{"exclusive declaration", func(tool.Invocation) (string, bool) { return "", false }, []chat.ToolCall{requested("echo", "a"), requested("echo", "b")}, 1},
 		{"same resource", func(tool.Invocation) (string, bool) { return "shared", true }, []chat.ToolCall{requested("echo", "a"), requested("echo", "b")}, 1},
 		{"independent resources", func(tool.Invocation) (string, bool) { return "", true }, []chat.ToolCall{requested("echo", "a"), requested("echo", "b")}, 2},
-		{"unknown next binding", func(tool.Invocation) (string, bool) { return "", true }, []chat.ToolCall{requested("echo", "a"), requested("missing", "b")}, 1},
-		{"invalid arguments do not authorize overlap", func(tool.Invocation) (string, bool) { return "", true }, []chat.ToolCall{requested("echo", "a"), {Name: "echo", ID: "b", Arguments: `{"invalid":true}`}}, 1},
+		{"unknown next binding", func(tool.Invocation) (string, bool) { return "", true }, []chat.ToolCall{requested("echo", "a"), requested("missing", "b")}, 0},
+		{"invalid arguments do not authorize overlap", func(tool.Invocation) (string, bool) { return "", true }, []chat.ToolCall{requested("echo", "a"), {Name: "echo", ID: "b", Arguments: `{"invalid":true}`}}, 0},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			executable := scriptTool{name: "echo", classify: row.classify}
@@ -39,7 +48,15 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 				set = func(t testing.TB, tools ...tool.Tool) ToolSet { return concurrentToolSetTest(t, 0, tools...) }
 			}
 			manifest := set(t, executable).manifest()
-			count, err := manifest.concurrentBatchEnd(t.Context(), row.calls)
+			p := indexProposal(callResponse(row.calls...).Output.Message)
+			rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil)
+			if err != nil || (rejection != "") != (row.count == 0) {
+				t.Fatalf("admission: %q %v", rejection, err)
+			}
+			if rejection != "" {
+				return
+			}
+			count, err := manifest.concurrentBatchEnd(t.Context(), p.calls)
 			if err != nil || count != row.count {
 				t.Fatalf("batch size=%d, error=%v", count, err)
 			}
@@ -51,20 +68,21 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 	for index := range calls {
 		calls[index] = requested("echo", strconv.Itoa(index))
 	}
-	for len(calls) != 0 {
-		count := mustValue(manifest.concurrentBatchEnd(t.Context(), calls))
-		calls = calls[count:]
+	remaining := admittedCalls(t, manifest, calls...)
+	for len(remaining) != 0 {
+		count := mustValue(manifest.concurrentBatchEnd(t.Context(), remaining))
+		remaining = remaining[count:]
 	}
 	if inspections != 199 {
 		t.Fatalf("exclusive scheduling inspected beyond its boundary: %d", inspections)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := manifest.concurrentBatchEnd(ctx, []chat.ToolCall{requested("echo", "a")}); !errors.Is(err, context.Canceled) {
+	if _, err := manifest.concurrentBatchEnd(ctx, admittedCalls(t, manifest, requested("echo", "a"))); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled classification continued", err)
 	}
 	panicking := concurrentToolSetTest(t, 0, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { panic("classifier defect") }}).manifest()
-	if _, err := panicking.concurrentBatchEnd(t.Context(), []chat.ToolCall{requested("echo", "a")}); err == nil || !strings.Contains(err.Error(), "classifier defect") {
+	if _, err := panicking.concurrentBatchEnd(t.Context(), admittedCalls(t, panicking, requested("echo", "a"))); err == nil || !strings.Contains(err.Error(), "classifier defect") {
 		t.Fatal("classifier panic did not remain an explicit failure", err)
 	}
 }
@@ -276,7 +294,8 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			var called atomic.Bool
 			tools := concurrentToolSetTest(t, 0, inputValidatorTool{called: &called, validate: row.validate})
 			manifest := tools.manifest()
-			if _, err := manifest.concurrentBatchEnd(t.Context(), []chat.ToolCall{requested("checked", "call")}); !errors.Is(err, errToolInputValidatorDefect) {
+			p := indexProposal(callResponse(requested("checked", "call")).Output.Message)
+			if _, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil); !errors.Is(err, errToolInputValidatorDefect) {
 				t.Fatal("validator defect became a scheduling decision", err)
 			}
 			runtime := conformancetest.Runtime(t, run.Config{})

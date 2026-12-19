@@ -72,7 +72,7 @@ func (h *HistoryProjection) ToolTranscript(log run.Log, process run.ProcessID) (
 			}
 			results := make([]chat.ToolResult, len(round.claims))
 			for index, claim := range round.claims {
-				results[index] = claim.result.toolResult(round.calls[index])
+				results[index] = claim.result.toolResult(*claim.call)
 			}
 			messages = append(messages, round.proposal.Clone(), chat.NewToolMessage(results...).Clone())
 		}
@@ -171,12 +171,17 @@ type historyProjector struct {
 	delegates  map[run.ProcessID]*projectedCall
 }
 
-// A process needs its dispatches until a definite settlement, and the current
-// model offering until the first claim. Only the public facts survive Exit.
 type projectedProcess struct {
 	pending map[run.EffectID]projectedDispatch
-	round   *RoundResults
-	offer   projectedDispatch
+	current projectedRound
+}
+
+// Only the public results survive the round. Drop the offer at first claim
+// and the admitted execution inputs as soon as every call has an Effect.
+type projectedRound struct {
+	results  *RoundResults
+	offer    projectedDispatch
+	proposal proposal
 }
 
 type projectedDispatch struct {
@@ -186,8 +191,8 @@ type projectedDispatch struct {
 
 // A refused proposal may legitimately appear in history. Its first external
 // Effect requires every sibling to have been offered and admitted.
-func (p projectedDispatch) admitProposal(d *definition, round *RoundResults) error {
-	model := p.intent.ModelCall
+func (p *projectedRound) admitProposal(d *definition) error {
+	model := p.offer.intent.ModelCall
 	if (model.Discovery != nil) != (d.tools.discovery != nil) {
 		return fmt.Errorf("%w: request discovery differs from the bound tool manifest", ErrInvalidResult)
 	}
@@ -200,12 +205,12 @@ func (p projectedDispatch) admitProposal(d *definition, round *RoundResults) err
 			offered[deferred.Name] = true
 		}
 	}
-	for _, call := range round.calls {
+	for _, call := range p.proposal.calls {
 		if !offered[call.Name] {
-			return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, round.model)
+			return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, p.results.model)
 		}
 	}
-	rejection, err := d.admitOrderedProposal(context.Background(), round.proposal, p.visible)
+	rejection, err := p.proposal.admit(context.Background(), d, p.results.sequence, p.offer.visible)
 	if err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
 	}
@@ -213,6 +218,20 @@ func (p projectedDispatch) admitProposal(d *definition, round *RoundResults) err
 		return fmt.Errorf("%w: %s", ErrInvalidResult, rejection)
 	}
 	return nil
+}
+
+// Declarations follow proposal order even when their settlements arrive out of order.
+func (p *projectedRound) nextCall(d *definition) (proposedCall, error) {
+	if p.results == nil || len(p.results.claims) >= len(p.proposal.calls) {
+		return proposedCall{}, ErrInvalidResult
+	}
+	if len(p.results.claims) == 0 {
+		if err := p.admitProposal(d); err != nil {
+			return proposedCall{}, err
+		}
+		p.offer = projectedDispatch{}
+	}
+	return p.proposal.calls[len(p.results.claims)], nil
 }
 
 func newHistoryProjector(root run.ProcessID, program run.ProgramRef, definition *definition) *historyProjector {
@@ -261,7 +280,7 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 	}
 	dispatch := projectedDispatch{intent: envelope}
 	if model := envelope.ModelCall; model != nil {
-		process.round, process.offer = nil, projectedDispatch{}
+		process.current = projectedRound{}
 		dispatch.visible, err = h.definition.tools.visibleTools(model.Request.Messages)
 		if err != nil {
 			return err
@@ -275,12 +294,9 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 }
 
 func (h *historyProjector) intendedToolCall(process *projectedProcess, intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
-	if _, bound := h.definition.tools.entries[request.Call.Name]; !bound {
-		return fmt.Errorf("%w: dispatcher intent for unbound Tool %q", ErrInvalidResult, request.Call.Name)
-	}
 	if request.Resume != nil {
 		previous, found := h.projection.calls[request.Resume.Reference]
-		if !found || previous.round != process.round || !request.Resume.precedes(intent.ID) {
+		if !found || previous.round != process.current.results || !request.Resume.precedes(intent.ID) {
 			return ErrInvalidResult
 		}
 		if err := previous.resume(intent.Effect, consumed, h.definition.tools); err != nil {
@@ -289,12 +305,15 @@ func (h *historyProjector) intendedToolCall(process *projectedProcess, intent ru
 		h.projection.calls[intent.ID] = previous
 		return nil
 	}
-	round := process.round
-	expected, found := round.nextCall()
-	if !found || expected != request.Call || !intent.Effect.Policy().Equal(h.definition.tools.effectPolicy(expected.Name)) {
+	expected, err := process.current.nextCall(h.definition)
+	if err != nil {
+		return err
+	}
+	if expected.child != nil || *expected.ToolCall != request.Call || !intent.Effect.Policy().Equal(h.definition.tools.effectPolicy(expected.Name)) {
 		return ErrInvalidResult
 	}
-	return h.claim(process, intent.ID)
+	h.claim(&process.current, intent.ID)
+	return nil
 }
 
 func (h *historyProjector) intendedDelegate(process *projectedProcess, intent run.EffectIntent) error {
@@ -302,33 +321,25 @@ func (h *historyProjector) intendedDelegate(process *projectedProcess, intent ru
 	if !ok {
 		return run.ErrInvalidChildStart
 	}
-	round := process.round
-	call, found := round.nextCall()
-	if !found {
-		return ErrInvalidResult
+	call, err := process.current.nextCall(h.definition)
+	if err != nil {
+		return err
 	}
-	delegate, declared := h.definition.delegate(call.Name)
-	if !declared {
-		return ErrInvalidResult
+	if call.child == nil || !call.child.Equal(spec) {
+		return fmt.Errorf("%w: delegate intent: %w", ErrInvalidResult, ErrInvalidDelegate)
 	}
-	if err := delegate.validateChild(spec, round.sequence, call); err != nil {
-		return fmt.Errorf("%w: delegate intent: %w", ErrInvalidResult, err)
-	}
-	return h.claim(process, intent.ID)
+	h.claim(&process.current, intent.ID)
+	return nil
 }
 
-func (h *historyProjector) claim(process *projectedProcess, effect run.EffectID) error {
-	round := process.round
-	if len(round.claims) == 0 {
-		if err := process.offer.admitProposal(h.definition, round); err != nil {
-			return err
-		}
-		process.offer = projectedDispatch{}
-	}
+func (h *historyProjector) claim(current *projectedRound, effect run.EffectID) {
+	round := current.results
 	index := uint32(len(round.claims))
-	round.claims = append(round.claims, roundClaim{reference: effect})
+	round.claims = append(round.claims, roundClaim{reference: effect, call: current.proposal.calls[index].ToolCall})
 	h.projection.calls[effect] = &projectedCall{round: round, index: index}
-	return nil
+	if len(round.claims) == len(current.proposal.calls) {
+		current.proposal = proposal{}
+	}
 }
 
 // A settlement carrying a runtime Failure records no outcome of the operation
@@ -359,12 +370,12 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		return err
 	case operationModelCall:
 		response := envelope.ModelResult.Response
-		calls := proposedCalls(response)
-		if len(calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
+		proposed := indexProposal(response.Output.Message)
+		if len(proposed.calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, calls: calls, proposal: response.Output.Message}
-		process.round, process.offer = round, dispatch
+		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed.calls)), proposal: proposed.message}
+		process.current = projectedRound{results: round, offer: dispatch, proposal: proposed}
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:
 		call := h.projection.calls[settled.ID]
@@ -412,7 +423,7 @@ type projectedCall struct {
 	input *inputWait
 }
 
-func (p *projectedCall) toolCall() chat.ToolCall { return p.round.calls[p.index] }
+func (p *projectedCall) toolCall() chat.ToolCall { return *p.round.claims[p.index].call }
 
 func (p *projectedCall) settle(definition *definition, result *toolCallResult, advertisementFailure string) error {
 	claim := &p.round.claims[p.index]

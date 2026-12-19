@@ -54,29 +54,12 @@ func NewDelegate(config DelegateConfig) (Delegate, error) {
 // model contract once.
 func (d Delegate) Valid() bool { return d.child.Valid() }
 
-func (d Delegate) validateInput(input run.Payload) error {
-	return d.child.Program.Descriptor().ValidateInput(input)
-}
-
-// validateOutput is the one OutputSchema admission a successful Delegate result
-// must pass. The current round and the archived records share it, so an output
-// that cannot continue is rejected the first time Restore sees it, not later.
-func (d Delegate) validateOutput(output run.Payload) error {
-	if !output.Valid() {
-		return fmt.Errorf("%w: Delegate result output is invalid", ErrInvalidDelegate)
-	}
-	return d.child.Program.Descriptor().ValidateOutput(output)
-}
-
-// validateResultOutput is validateOutput for a raw result: a success carrying no
-// structured Details is rejected here, before it reaches the model context or an
-// archived record.
 func (d Delegate) validateResultOutput(output toolcontract.Output) error {
 	payload, err := run.ParsePayload(output.Details)
 	if err != nil {
 		return fmt.Errorf("Delegate result output: %w", err)
 	}
-	return d.validateOutput(payload)
+	return d.child.Program.Descriptor().ValidateOutput(payload)
 }
 
 // delegateCallResult is the result a terminated delegated child gives its call.
@@ -109,36 +92,18 @@ func rejectedDelegateStartResult(failure run.Failure) toolCallResult {
 	return result
 }
 
-func (d Delegate) prepareInput(call chat.ToolCall) (run.Payload, error) {
+func (d Delegate) childSpec(sequence uint64, call chat.ToolCall) (run.ChildSpec, error) {
 	input, err := run.ParsePayload([]byte(call.Request().Input()))
 	if err != nil {
-		return run.Payload{}, fmt.Errorf("arguments are not valid JSON: %w", err)
-	}
-	if err := d.validateInput(input); err != nil {
-		return run.Payload{}, fmt.Errorf("arguments violate the delegated worker input contract: %w", err)
-	}
-	return input, nil
-}
-
-func (d Delegate) childSpec(sequence uint64, call chat.ToolCall) (run.ChildSpec, error) {
-	input, err := d.prepareInput(call)
-	if err != nil {
-		return run.ChildSpec{}, err
+		return run.ChildSpec{}, fmt.Errorf("arguments are not valid JSON: %w", err)
 	}
 	key, err := DelegateChildKey(sequence, call)
 	if err != nil {
 		return run.ChildSpec{}, err
 	}
-	return d.child.Spec(key, input)
-}
-
-func (d Delegate) validateChild(spec run.ChildSpec, sequence uint64, call chat.ToolCall) error {
-	expected, err := d.childSpec(sequence, call)
+	spec, err := d.child.Spec(key, input)
 	if err != nil {
-		return err
+		return run.ChildSpec{}, fmt.Errorf("arguments violate the delegated worker input contract: %w", err)
 	}
-	if !spec.Equal(expected) {
-		return fmt.Errorf("%w: child intent differs from its declared delegation", ErrInvalidDelegate)
-	}
-	return nil
+	return spec, nil
 }

@@ -190,15 +190,17 @@ func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T)
 			t.Fatal("invalid delegate admitted", value, err)
 		}
 	}
+	d := mustValue(newDefinition(Config{Name: "test.artifact", Description: "Check delegated artifacts.", Delegates: []Delegate{delegate}}))
 	for _, output := range []run.Payload{{}, mustValue(run.EncodePayload("wrong shape"))} {
-		if err := delegate.validateOutput(output); err == nil {
+		record := artifactRecord{ModelCallSequence: 1, ToolCallID: "answer", DelegateName: "worker", Output: output}
+		if err := record.validate(d, 1); err == nil {
 			t.Fatal("delegate output contract was bypassed")
 		}
 	}
 	if err := delegate.validateResultOutput(tool.NewTextOutput("untyped")); err == nil {
 		t.Fatal("unstructured delegate output admitted")
 	}
-	if _, err := delegate.prepareInput(chat.ToolCall{ID: "bad", Name: "worker", Arguments: `{`}); err == nil {
+	if _, err := delegate.childSpec(1, chat.ToolCall{ID: "bad", Name: "worker", Arguments: `{`}); err == nil {
 		t.Fatal("malformed delegate arguments admitted")
 	}
 }

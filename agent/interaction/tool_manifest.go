@@ -189,31 +189,27 @@ func (t toolManifest) validateDeferredNames(names []string) error {
 
 // concurrentBatchEnd inspects only the next group and its first boundary.
 // Classifying later calls again at every boundary makes exclusive runs quadratic.
-func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []chat.ToolCall) (int, error) {
+func (t toolManifest) concurrentBatchEnd(ctx context.Context, calls []proposedCall) (int, error) {
 	claimed := make(map[string]struct{})
 	for index, call := range calls {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		entry, found := t.entries[call.Name]
-		if !found {
+		if call.child != nil {
 			return index, nil
 		}
-		plan, err := entry.plan(call)
+		key, concurrent, err := t.entries[call.Name].classify(call.invocation)
 		if err != nil {
 			return 0, fmt.Errorf("interaction: tool call %q concurrency: %w", call.ID, err)
 		}
-		if !plan.concurrent {
-			if index == 0 {
-				return 1, nil
-			}
-			return index, nil
+		if !concurrent {
+			return max(index, 1), nil
 		}
-		if plan.key != "" {
-			if _, duplicate := claimed[plan.key]; duplicate {
+		if key != "" {
+			if _, duplicate := claimed[key]; duplicate {
 				return index, nil
 			}
-			claimed[plan.key] = struct{}{}
+			claimed[key] = struct{}{}
 		}
 	}
 	return len(calls), nil
@@ -251,31 +247,15 @@ func (t toolManifestEntry) prepare(call chat.ToolCall, admission tool.Admission)
 	return t.contract.Prepare(request, admission)
 }
 
-type toolConcurrencyPlan struct {
-	concurrent bool
-	key        string
-}
-
-func (t toolManifestEntry) plan(call chat.ToolCall) (plan toolConcurrencyPlan, err error) {
+func (t toolManifestEntry) classify(invocation tool.Invocation) (key string, concurrent bool, err error) {
 	if t.concurrent == nil {
-		return toolConcurrencyPlan{}, nil
-	}
-	invocation, err := t.prepare(call, tool.Admission{})
-	if err != nil {
-		if _, public := tool.ClassifyInputRejection(err); !public {
-			// A validator defect is an internal fault, not a bad argument; fail the
-			// Step rather than scheduling a call that cannot be validated.
-			return toolConcurrencyPlan{}, errToolInputValidatorDefect
-		}
-		// Invalid arguments receive ordinary model-visible rejection; they
-		// confer no authority to overlap other calls.
-		return toolConcurrencyPlan{}, nil
+		return "", false, nil
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			plan, err = toolConcurrencyPlan{}, &run.CallbackPanicError{Operation: "ConcurrentTool policy", Value: recovered}
+			err = &run.CallbackPanicError{Operation: "ConcurrentTool policy", Value: recovered}
 		}
 	}()
-	key, concurrent := t.concurrent(invocation)
-	return toolConcurrencyPlan{concurrent: concurrent, key: key}, nil
+	key, concurrent = t.concurrent(invocation)
+	return key, concurrent, nil
 }

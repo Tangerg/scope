@@ -65,10 +65,10 @@ type artifactRecord struct {
 
 func (a artifactRecord) validate(definition *definition, modelCallCount uint64) error {
 	delegate, found := definition.delegate(a.DelegateName)
-	if a.ModelCallSequence == 0 || a.ModelCallSequence > modelCallCount || a.ToolCallID == "" || !found || !a.Output.Valid() {
-		return errors.New("invalid identity or output")
+	if a.ModelCallSequence == 0 || a.ModelCallSequence > modelCallCount || a.ToolCallID == "" || !found {
+		return errors.New("invalid identity")
 	}
-	if err := delegate.validateOutput(a.Output); err != nil {
+	if err := delegate.child.Program.Descriptor().ValidateOutput(a.Output); err != nil {
 		return fmt.Errorf("violates Delegate output contract: %w", err)
 	}
 	return nil
@@ -95,7 +95,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		if e.ModelCallCount == 0 {
 			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 		}
-		if err := e.ToolRound.restore(ctx, definition, visible); err != nil {
+		if err := e.ToolRound.restore(ctx, definition, e.ModelCallCount, visible); err != nil {
 			return err
 		}
 	}
@@ -127,7 +127,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 			return err
 		}
 		round.Batch.window = window
-		return round.Batch.validate(ctx, definition, e.ModelCallCount)
+		return round.Batch.validate(ctx, definition)
 	}
 	return nil
 }
@@ -224,7 +224,7 @@ func (e *executionState) recordRoundArtifacts(definition *definition) error {
 	}
 	for index, result := range e.ToolRound.Results {
 		call := e.ToolRound.calls[index]
-		if _, delegated := definition.delegate(call.Name); !delegated || result.Disposition != ResultSucceeded {
+		if call.child == nil || result.Disposition != ResultSucceeded {
 			continue
 		}
 		output, err := run.ParsePayload(result.Output.Details)
@@ -248,13 +248,4 @@ func cloneMessages(messages []chat.Message) []chat.Message {
 		cloned[index] = messages[index].Clone()
 	}
 	return cloned
-}
-
-// proposedCalls reads the ToolCalls of a response its codec or the model
-// dispatcher already validated.
-func proposedCalls(response *chat.Response) []chat.ToolCall {
-	if response.Output.Message == nil {
-		return nil
-	}
-	return response.Output.Message.ToolCalls()
 }

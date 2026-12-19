@@ -133,13 +133,6 @@ func indexDelegates(delegates []Delegate, tools toolManifest) (map[string]int, e
 	return names, nil
 }
 
-func (d *definition) concurrencyLimit(kind callKind, count int) int {
-	if kind == callDelegate {
-		return count
-	}
-	return min(count, d.maxConcurrentToolCalls)
-}
-
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }
@@ -171,15 +164,6 @@ func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run
 		return nil, err
 	}
 	return &execution{definition: d, state: decoded}, nil
-}
-
-// callKind classifies the batch that starts with call: a run of Delegate
-// calls or a window of Tool calls.
-func (d *definition) callKind(call chat.ToolCall) callKind {
-	if _, delegated := d.delegate(call.Name); delegated {
-		return callDelegate
-	}
-	return callTool
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {
@@ -337,60 +321,4 @@ func (d *definition) validateResultOutput(name string, result toolCallResult) er
 		return fmt.Errorf("%w: tool %q result: %w", ErrInvalidProtocol, name, err)
 	}
 	return nil
-}
-
-// rejectedBatch tells the model that one refused call kept every call of its
-// proposal from running, after the reason it can act on.
-func rejectedBatch(reason string) string { return reason + "; no call in this batch ran" }
-
-func (d *definition) admitToolCall(ctx context.Context, call chat.ToolCall, disclosed bool) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if delegate, ok := d.delegate(call.Name); ok {
-		if _, err := delegate.prepareInput(call); err != nil {
-			return rejectedBatch(invalidArguments(call.Name, err.Error())), nil
-		}
-		return "", nil
-	}
-	entry, found := d.tools.entries[call.Name]
-	if !found || (entry.deferred() && !disclosed) {
-		return rejectedBatch(d.tools.unavailable(call.Name)), nil
-	}
-	if _, err := entry.prepare(call, tool.Admission{}); err != nil {
-		rejection, public := tool.ClassifyInputRejection(err)
-		if !public {
-			return "", errToolInputValidatorDefect
-		}
-		return rejectedBatch(invalidArguments(call.Name, rejection.Message())), nil
-	}
-	return "", nil
-}
-
-// A disclosure can authorize only later calls in the proposal. No sibling
-// executes until the whole proposal has been admitted.
-func (d *definition) admitOrderedProposal(ctx context.Context, message *chat.Message, visible toolNames) (string, error) {
-	if message == nil {
-		return "", nil
-	}
-	var disclosed toolNames
-	var rejection string
-	for _, part := range message.Parts {
-		switch part.Kind {
-		case chat.PartDiscovery:
-			if err := d.tools.discloseHosted(part.Discovery, &disclosed); err != nil {
-				return "", err
-			}
-		case chat.PartToolCall:
-			if rejection == "" {
-				call := part.ToolCall
-				var err error
-				rejection, err = d.admitToolCall(ctx, *call, visible[call.Name] || disclosed[call.Name])
-				if err != nil {
-					return "", err
-				}
-			}
-		}
-	}
-	return rejection, nil
 }
