@@ -97,15 +97,14 @@ func (p *processState) ready() bool {
 	return !p.terminal.Valid() && !p.paused && !p.yielded
 }
 
-// admissible is the one rule deciding whether p accepts a new Signal. Live
-// admission applies it before append; the fold applies it again to every
-// committed SignalAdmitted, so a log can never hold a Signal it would refuse.
+// admissible enforces the process's contract for a new signal. The receipt
+// index owns signal identity and whether a wait has already been answered.
 func (p *processState) admissible(signal Signal) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
 	if signal.Wait.Valid() {
-		if !p.waitPending(signal.Wait) {
+		if !p.offered[signal.Wait] {
 			return ErrSignalRejected
 		}
 		return p.waits[signal.Wait].Admits(signal.Payload)
@@ -122,20 +121,12 @@ func (p *processState) admit(signal Signal, limits TreeLimits) error {
 	if err := p.admitMessages(limits, 0, nil, 1); err != nil {
 		return err
 	}
-	receipt, err := signal.receipt()
-	if err != nil {
-		return err
-	}
-	if existing, ok := p.receipts.byID[signal.ID]; ok {
-		if existing == receipt {
-			return ErrInvalidLog
-		}
-		return ErrSignalConflict
-	}
 	if err := p.admissible(signal); err != nil {
 		return err
 	}
-	p.receipts.add(receipt)
+	if err := p.receipts.record(signal); err != nil {
+		return err
+	}
 	p.inbox = append(p.inbox, signal)
 	p.yielded = false
 	return nil
@@ -385,7 +376,7 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 // checkpoints, inspection and recovery so their output never depends on map
 // iteration.
 func (p *processState) waitPending(key WaitKey) bool {
-	return p.offered[key] && !p.receipts.byWait[key].Valid()
+	return p.offered[key] && !p.receipts.answered(key)
 }
 
 func compareWaitKeys(a, b WaitKey) int { return strings.Compare(a.String(), b.String()) }
@@ -480,7 +471,7 @@ func (p *processState) admitWaits(waits []Wait, delivered uint32) error {
 		if captured, exists := p.waits[wait.Key]; exists && !captured.equal(wait) {
 			return fmt.Errorf("%w: wait key cannot change its contract", ErrInvalidTransition)
 		}
-		if p.receipts.byWait[wait.Key].Valid() && !p.answerAfter(wait.Key, delivered) {
+		if p.receipts.answered(wait.Key) && !p.answerAfter(wait.Key, delivered) {
 			return fmt.Errorf("%w: answered wait key cannot be reused", ErrInvalidTransition)
 		}
 	}

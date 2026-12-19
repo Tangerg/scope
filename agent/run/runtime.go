@@ -579,39 +579,39 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 // A zero through reads to the store snapshot's head.
 func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, through LSN) ([]Entry, error) {
 	var entries []Entry
-	err := r.scan(ctx, root, after, func(entry Entry) (bool, error) {
+	reached, err := r.scanUntil(ctx, root, after, func(entry Entry) (bool, error) {
 		entries = append(entries, entry)
-		return through == 0 || entry.LSN < through, nil
+		return entry.LSN == through, nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
+	if through != 0 && !reached {
 		return nil, ErrInvalidLog
 	}
 	return entries, nil
 }
 
-// scan visits root's history after an LSN until visit returns false, so a
-// reader that knows where its facts end stops there instead of at the head.
-func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (bool, error)) error {
+// scanUntil reports whether the reader reached its requested boundary.
+// Exhausting the store snapshot alone does not prove a bounded read complete.
+func (r *Runtime) scanUntil(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (bool, error)) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.storeTimeout)
 	defer cancel()
-	return invokeCallbackErr("Store.Read", func() error {
+	return invokeCallback("Store.Read", func() (bool, error) {
 		next := after + 1
 		for entry, err := range r.store.Read(ctx, root, after) {
 			if err != nil {
-				return err
+				return false, err
 			}
 			if err := entry.validateAt(root, next); err != nil {
-				return err
+				return false, err
 			}
 			next++
-			if more, err := visit(entry); err != nil || !more {
-				return err
+			if reached, err := visit(entry); err != nil || reached {
+				return reached, err
 			}
 		}
-		return nil
+		return false, nil
 	})
 }
 
@@ -669,28 +669,49 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceip
 func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, bool, error) {
 	var receipts signalReceipts
 	found := false
-	err := r.scan(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
+	reaped, err := r.scanUntil(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
+		if entry.LSN == started {
+			start, ok := entry.Record.(Started)
+			if !ok || start.Process != subtree {
+				return false, ErrInvalidLog
+			}
+		}
 		switch record := entry.Record.(type) {
 		case Started:
-			found = found || record.Process == process
+			if record.Process == process {
+				if found {
+					return false, ErrInvalidLog
+				}
+				found = true
+			}
 		case SignalAdmitted:
 			if record.Process == process {
-				receipt, err := record.Signal.receipt()
-				if err != nil {
+				if !found {
+					return false, ErrInvalidLog
+				}
+				if err := receipts.record(record.Signal); err != nil {
 					return false, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 				}
-				receipts.add(receipt)
 			}
 		case Reaped:
-			return record.Process != process && record.Process != subtree, nil
+			if record.Process == process {
+				return true, nil
+			}
+			if record.Process == subtree {
+				// Only a complete subtree can establish a descendant never started.
+				if !found {
+					return false, ErrProcessNotFound
+				}
+				return false, ErrInvalidLog
+			}
 		}
-		return true, nil
+		return false, nil
 	})
 	if err != nil {
 		return signalReceipts{}, false, err
 	}
-	if !found {
-		return signalReceipts{}, false, ErrProcessNotFound
+	if !found || !reaped {
+		return signalReceipts{}, false, ErrInvalidLog
 	}
 	return receipts, true, nil
 }
@@ -735,7 +756,7 @@ func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN) (Log
 	if err != nil {
 		return Log{}, err
 	}
-	// scan already admitted each entry and its position. As in Watch,
+	// scanUntil already admitted each entry and its position. As in Watch,
 	// validate the epochs, budgets and transitions before publishing the cut.
 	if err := newTreeState(started).advanceSnapshot(entries); err != nil {
 		return Log{}, err

@@ -62,7 +62,25 @@ type signalReceipts struct {
 	byWait map[WaitKey]SignalID
 }
 
-func (s *signalReceipts) add(receipt SignalReceipt) {
+func (s signalReceipts) answered(wait WaitKey) bool {
+	return wait.Valid() && s.byWait[wait].Valid()
+}
+
+// An exact retry is acknowledged without appending. A second committed
+// record for the same ID or wait is therefore invalid regardless of payload.
+func (s *signalReceipts) record(signal Signal) error {
+	if _, exists := s.byID[signal.ID]; exists || s.answered(signal.Wait) {
+		return ErrSignalConflict
+	}
+	receipt, err := signal.receipt()
+	if err != nil {
+		return err
+	}
+	s.index(receipt)
+	return nil
+}
+
+func (s *signalReceipts) index(receipt SignalReceipt) {
 	if s.byID == nil {
 		s.byID = make(map[SignalID]SignalReceipt)
 	}

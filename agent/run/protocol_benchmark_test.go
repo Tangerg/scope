@@ -14,7 +14,9 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 		payload := controlValue(EncodePayload(strings.Repeat("x", size)))
 		signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: payload}
 		var receipts signalReceipts
-		receipts.add(controlValue(signal.receipt()))
+		if err := receipts.record(signal); err != nil {
+			b.Fatal(err)
+		}
 		batch := signalBatch{signal}
 		b.Run(fmt.Sprintf("retry/%d", size), func(b *testing.B) {
 			b.ReportAllocs()

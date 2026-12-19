@@ -28,7 +28,7 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrInvalidLog) || len(history.Entries) != 0 {
 		t.Errorf("history returned %d entries, error %v", len(history.Entries), err)
 	}
-	if _, _, err := runtime.reapedReceipts(t.Context(), log.Root, log.Root, 1); !errors.Is(err, ErrInvalidLog) {
+	if _, _, err := runtime.reapedReceipts(t.Context(), log.Root, log.Root, 1); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
 		t.Errorf("receipt reconstruction from incomplete signal: %v", err)
 	}
 }

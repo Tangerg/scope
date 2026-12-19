@@ -291,7 +291,7 @@ func (p ProcessCheckpoint) process() *processState {
 	process.inbox, process.usage = slices.Clone(p.Inbox), p.Usage
 	process.paused, process.yielded = p.Paused, p.Yielded
 	for _, receipt := range p.Receipts {
-		process.receipts.add(receipt)
+		process.receipts.index(receipt)
 	}
 	if len(p.ReapedChildren) > 0 {
 		process.reaped = make(map[ChildKey]ReapedChild, len(p.ReapedChildren))

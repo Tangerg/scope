@@ -397,7 +397,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
-	var childStarted, childReaped LSN
+	var childStarted, childAnswered, childReaped LSN
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
 			t.Fatal(err)
@@ -419,6 +419,9 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
 			t.Fatal(err)
+		}
+		if answer, ok := entry.Record.(SignalAdmitted); ok && answer.Process == childID {
+			childAnswered = entry.LSN
 		}
 		if reaped, ok := entry.Record.(Reaped); ok && reaped.Process == childID {
 			childReaped = entry.LSN
@@ -442,11 +445,48 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
 		t.Fatalf("changed answer after Reaped=%v", err)
 	}
+	missing := controlValue(childID.Child(controlValue(ParseChildKey("never-started"))))
+	if _, err := runtime.Answered(ctx, missing, kernelWait().Key, controlValue(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
+		t.Fatalf("unstarted descendant answered with %v", err)
+	}
 	if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "test finished"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handle.Await(ctx); err != nil {
 		t.Fatal(err)
+	}
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	lifetime := history.Entries[childStarted-1 : childReaped]
+	admitted := history.Entries[childAnswered-1].Record.(SignalAdmitted)
+	changed := admitted
+	changed.Signal.Payload = controlValue(EncodePayload(43))
+	second := changed
+	second.Signal.ID = controlValue(ParseSignalID("another-answer"))
+	replace := func(lsn LSN, record Record) []Entry {
+		entries := slices.Clone(lifetime)
+		entries[lsn-childStarted].Record = record
+		return entries
+	}
+	for _, test := range []struct {
+		name    string
+		entries []Entry
+		answer  Payload
+	}{
+		{"missing start", replace(childStarted, admitted), admitted.Signal.Payload},
+		{"truncated before reap", lifetime[:len(lifetime)-1], admitted.Signal.Payload},
+		{"repeated start", replace(childAnswered+1, lifetime[0].Record), admitted.Signal.Payload},
+		{"repeated receipt", replace(childAnswered+1, admitted), admitted.Signal.Payload},
+		{"changed signal", replace(childAnswered+1, changed), changed.Signal.Payload},
+		{"second answer", replace(childAnswered+1, second), second.Signal.Payload},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Load still proves the child was reaped. Only the historical read is corrupt.
+			source := &integrityStore{log: Log{Root: history.Root, Entries: test.entries}}
+			reader := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, read: source.Read}})
+			if answered, err := reader.Answered(t.Context(), childID, admitted.Signal.Wait, test.answer); answered || !errors.Is(err, ErrInvalidLog) {
+				t.Fatalf("corrupt lifetime confirmed answer=%v, error=%v", answered, err)
+			}
+		})
 	}
 }
 

@@ -83,9 +83,9 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 			store := &integrityStore{log: Log{Root: log.Root, Entries: []Entry{candidate}}}
 			runtime, _ := integrityRuntime(t, store)
 			visited := false
-			err := runtime.scan(t.Context(), log.Root, log.Head(), func(Entry) (bool, error) {
+			_, err := runtime.scanUntil(t.Context(), log.Root, log.Head(), func(Entry) (bool, error) {
 				visited = true
-				return true, nil
+				return false, nil
 			})
 			if !errors.Is(err, ErrInvalidLog) || visited {
 				t.Fatal("runtime observation projected foreign process facts", err)
