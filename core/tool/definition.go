@@ -1,7 +1,7 @@
 package tool
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strings"
@@ -44,11 +44,11 @@ func (d Definition) Validate() error {
 	return nil
 }
 
-func (d Definition) MarshalJSON() ([]byte, error) {
+func (d *Definition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := d.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireDefinition(d), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireDefinition)(d))
 }
 
 func (d *Definition) UnmarshalJSON(data []byte) error {

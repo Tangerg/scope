@@ -2,7 +2,6 @@ package decision
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -68,11 +67,11 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-func (r Request) MarshalJSON() ([]byte, error) {
+func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireRequest(r))
+	return wirejson.Encode(encoder, (*wireRequest)(r))
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {

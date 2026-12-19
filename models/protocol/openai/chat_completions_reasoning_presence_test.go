@@ -72,7 +72,7 @@ func TestReasoningDetailsPreserveArrayPresence(t *testing.T) {
 			if response.Output.Message == nil {
 				t.Fatal("response has no assistant message")
 			}
-			raw, err := response.Output.Message.MarshalJSON()
+			raw, err := jsonv2.Marshal(response.Output.Message)
 			if err != nil {
 				t.Fatal(err)
 			}

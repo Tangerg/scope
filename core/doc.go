@@ -26,7 +26,10 @@
 // Requests carry per-call overrides only: provider defaults and identity are
 // fixed when an implementation is constructed, and provider-only options go in
 // JSON-safe Options.Extensions rather than an arbitrary parameter bag. Protocol
-// values reject unknown JSON members and anything that cannot cross JSON
+// values use [encoding/json/v2] for validation and serialization. Enclosing
+// encoders control layout and escaping. Core owns the wire representation
+// of nested fields and keeps private storage out of caller callbacks.
+// Protocol values reject unknown JSON members and anything that cannot cross JSON
 // losslessly, and never hold a closure, reader, logger, or client.
 //
 // # Shared values and capabilities

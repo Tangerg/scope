@@ -95,7 +95,7 @@ func TestImplicitFilterPreservesNativeMetadataBoundaries(t *testing.T) {
 					} `json:"vectorSearchConfiguration"`
 				} `json:"retrievalConfiguration"`
 			}
-			encoded, err := fixture.bodies[0].MarshalJSON()
+			encoded, err := jsonv2.Marshal(fixture.bodies[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -191,7 +191,7 @@ func TestImplicitFilterPreservesModelReferences(t *testing.T) {
 					} `json:"vectorSearchConfiguration"`
 				} `json:"retrievalConfiguration"`
 			}
-			encoded, err := fixture.bodies[0].MarshalJSON()
+			encoded, err := jsonv2.Marshal(fixture.bodies[0])
 			if err != nil {
 				t.Fatal(err)
 			}

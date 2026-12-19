@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -174,7 +175,7 @@ func (s *staleDeleteHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessH
 			if err != nil {
 				return err
 			}
-			wire, err := facts.MarshalJSON()
+			wire, err := jsonv2.Marshal(facts)
 			if err != nil {
 				return err
 			}

@@ -2,7 +2,7 @@ package chat
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -61,8 +61,8 @@ func (r replayExchange) contains(next replayExchange) bool {
 	return len(next) == 0
 }
 
-func (r *replayExchange) addNative(value json.Marshaler) error {
-	wire, err := value.MarshalJSON()
+func (r *replayExchange) addNative(value jsonv2.MarshalerTo) error {
+	wire, err := jsonv2.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrContextReplay, err)
 	}
@@ -84,7 +84,7 @@ func (r *replayExchange) addPortable(p *Part) error {
 			return err
 		}
 		if p.ToolResult.Discovery != nil {
-			wire, err := p.ToolResult.Output.MarshalJSON()
+			wire, err := jsonv2.Marshal(&p.ToolResult.Output)
 			if err != nil {
 				return err
 			}

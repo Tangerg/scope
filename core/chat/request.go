@@ -1,7 +1,7 @@
 package chat
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"iter"
@@ -138,11 +138,11 @@ func (r *Request) validateToolChoice(toolNames map[string]struct{}) error {
 	return nil
 }
 
-func (r Request) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireRequest(r), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireRequest)(r))
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {

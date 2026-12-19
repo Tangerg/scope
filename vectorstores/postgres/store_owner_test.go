@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"testing"
 
 	"github.com/Tangerg/scope/core/document"
@@ -13,7 +14,7 @@ import (
 func TestCoreBytesOwnMetadataAndIdentity(t *testing.T) {
 	for name, facts := range map[string]metadata.Map{"null": {}, "empty": metadata.NewMap(), "exact": modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`{"exact":9007199254740993,"scale":1e3,"huge":1e1000000,"nul":"\u0000"}`)})} {
 		t.Run(name, func(t *testing.T) {
-			encoded, err := facts.MarshalJSON()
+			encoded, err := jsonv2.Marshal(facts)
 			if err != nil {
 				t.Fatal(err)
 			}

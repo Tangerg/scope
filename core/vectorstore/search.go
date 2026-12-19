@@ -1,6 +1,7 @@
 package vectorstore
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -120,11 +121,11 @@ func (s SearchOptions) RequireResultLimit(maximum int) error {
 	return nil
 }
 
-func (s SearchOptions) MarshalJSON() ([]byte, error) {
+func (s *SearchOptions) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireSearchOptions(s))
+	return wirejson.Encode(encoder, (*wireSearchOptions)(s))
 }
 
 func (s *SearchOptions) UnmarshalJSON(data []byte) error {
@@ -174,11 +175,11 @@ func (s *SearchResult) validateFilter(predicate filter.Predicate) error {
 	return nil
 }
 
-func (s SearchResult) MarshalJSON() ([]byte, error) {
-	if err := (&s).Validate(); err != nil {
-		return nil, err
+func (s *SearchResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := s.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireSearchResult(s))
+	return wirejson.Encode(encoder, (*wireSearchResult)(s))
 }
 
 func (s *SearchResult) UnmarshalJSON(data []byte) error {
@@ -226,11 +227,11 @@ func (s *SearchResponse) Validate() error {
 	return nil
 }
 
-func (s SearchResponse) MarshalJSON() ([]byte, error) {
-	if err := (&s).Validate(); err != nil {
-		return nil, err
+func (s *SearchResponse) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := s.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireSearchResponse(s))
+	return wirejson.Encode(encoder, (*wireSearchResponse)(s))
 }
 
 func (s *SearchResponse) UnmarshalJSON(data []byte) error {

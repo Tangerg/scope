@@ -2,6 +2,7 @@ package mongodb
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"testing"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -22,7 +23,7 @@ func TestCoreMetadataIsOneJSONStringThroughNativeBSON(t *testing.T) {
 		doc := &document.Document{ID: "one", Text: "stored text", Metadata: facts}
 		store, collection := mongoFilterStore(t, []*document.Document{doc})
 		raw := collection.records[0]
-		expected, err := facts.MarshalJSON()
+		expected, err := jsonv2.Marshal(facts)
 		if err != nil {
 			t.Fatal(err)
 		}

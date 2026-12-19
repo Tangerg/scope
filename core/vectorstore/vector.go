@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base32"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"slices"
@@ -83,11 +83,11 @@ func (r Record) Validate() error {
 	return nil
 }
 
-func (r Record) MarshalJSON() ([]byte, error) {
+func (r *Record) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return jsonv2.Marshal(wireRecord(r))
+	return wirejson.Encode(encoder, (*wireRecord)(r))
 }
 
 func (r *Record) UnmarshalJSON(data []byte) error {
@@ -171,11 +171,11 @@ type Querier interface {
 	Query(context.Context, *Query) (*SearchResponse, error)
 }
 
-func (b Batch) MarshalJSON() ([]byte, error) {
+func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.ValidateFor(b.Space); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return jsonv2.Marshal(wireBatch(b))
+	return wirejson.Encode(encoder, (*wireBatch)(b))
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
@@ -187,11 +187,11 @@ func (b *Batch) UnmarshalJSON(data []byte) error {
 	})
 }
 
-func (q Query) MarshalJSON() ([]byte, error) {
+func (q *Query) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := q.ValidateFor(q.Space); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return jsonv2.Marshal(wireQuery(q))
+	return wirejson.Encode(encoder, (*wireQuery)(q))
 }
 
 func (q *Query) UnmarshalJSON(data []byte) error {

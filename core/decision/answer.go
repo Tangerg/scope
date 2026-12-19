@@ -1,6 +1,7 @@
 package decision
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
@@ -21,11 +22,11 @@ func (p Probability) Validate() error {
 	return nil
 }
 
-func (p Probability) MarshalJSON() ([]byte, error) {
+func (p *Probability) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(float64(p))
+	return wirejson.Encode(encoder, (*float64)(p))
 }
 
 func (p *Probability) UnmarshalJSON(data []byte) error {
@@ -145,11 +146,11 @@ func (a Answer) validateFor(question Question) error {
 	return nil
 }
 
-func (a Answer) MarshalJSON() ([]byte, error) {
+func (a *Answer) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := a.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireAnswer(a))
+	return wirejson.Encode(encoder, (*wireAnswer)(a))
 }
 
 func (a *Answer) UnmarshalJSON(data []byte) error {

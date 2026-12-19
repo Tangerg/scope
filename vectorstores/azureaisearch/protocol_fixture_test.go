@@ -99,7 +99,7 @@ func (p *protocolFixture) put(docs ...*document.Document) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, doc := range docs {
-		encoded, err := doc.Metadata.MarshalJSON()
+		encoded, err := jsonv2.Marshal(doc.Metadata)
 		if err != nil {
 			p.t.Fatal(err)
 		}

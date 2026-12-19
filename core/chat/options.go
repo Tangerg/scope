@@ -2,7 +2,7 @@ package chat
 
 import (
 	"cmp"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math"
@@ -151,11 +151,11 @@ func validateFloat(name string, value *float64, minValue, maxValue float64) erro
 	return nil
 }
 
-func (o Options) MarshalJSON() ([]byte, error) {
+func (o *Options) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireOptions(o), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireOptions)(o))
 }
 
 func (o *Options) UnmarshalJSON(data []byte) error {

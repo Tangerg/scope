@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -50,11 +51,11 @@ func (i InputRequest) Valid() bool {
 	return i.config.ResponseSchema.Valid()
 }
 
-func (i InputRequest) MarshalJSON() ([]byte, error) {
+func (i *InputRequest) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !i.Valid() {
-		return nil, ErrInvalidInputRequest
+		return ErrInvalidInputRequest
 	}
-	return jsonv2.Marshal(i.config)
+	return wirejson.Encode(encoder, &i.config)
 }
 
 func (i *InputRequest) UnmarshalJSON(data []byte) error {

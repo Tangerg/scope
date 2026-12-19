@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -154,11 +155,11 @@ func (o OutputFormat) validateJSONSchema() error {
 	return nil
 }
 
-func (o OutputFormat) MarshalJSON() ([]byte, error) {
+func (o *OutputFormat) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireOutputFormat(o), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireOutputFormat)(o))
 }
 
 func (o *OutputFormat) UnmarshalJSON(data []byte) error {

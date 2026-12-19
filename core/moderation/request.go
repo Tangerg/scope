@@ -2,7 +2,7 @@ package moderation
 
 import (
 	"cmp"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"unicode/utf8"
@@ -46,11 +46,11 @@ func (o Options) Resolve(override Options) (Options, error) {
 	return effective, nil
 }
 
-func (o Options) MarshalJSON() ([]byte, error) {
+func (o *Options) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireOptions(o))
+	return wirejson.Encode(encoder, (*wireOptions)(o))
 }
 
 func (o *Options) UnmarshalJSON(data []byte) error {
@@ -95,11 +95,11 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-func (r Request) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireRequest(r))
+	return wirejson.Encode(encoder, (*wireRequest)(r))
 }
 
 func (r *Request) UnmarshalJSON(data []byte) error {

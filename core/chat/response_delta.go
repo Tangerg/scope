@@ -1,7 +1,7 @@
 package chat
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strings"
@@ -186,11 +186,11 @@ func (p PartDelta) validateCarriedPayload() error {
 	return nil
 }
 
-func (p PartDelta) MarshalJSON() ([]byte, error) {
+func (p *PartDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := p.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wirePartDelta(p), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wirePartDelta)(p))
 }
 
 func (p *PartDelta) UnmarshalJSON(data []byte) error {
@@ -264,11 +264,11 @@ func (r *ResponseDelta) empty() bool {
 	return len(r.Parts) == 0 && r.MessageMetadata.Len() == 0 && r.FinishReason == "" && r.Metadata == nil
 }
 
-func (r ResponseDelta) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *ResponseDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResponseDelta(r), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireResponseDelta)(r))
 }
 
 func (r *ResponseDelta) UnmarshalJSON(data []byte) error {

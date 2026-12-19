@@ -2,6 +2,7 @@ package media
 
 import (
 	"encoding/base64"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -316,11 +318,11 @@ func (m *Media) Reference() (string, error) {
 	return m.Source.Ref, nil
 }
 
-func (m Media) MarshalJSON() ([]byte, error) {
-	if err := (&m).Validate(); err != nil {
-		return nil, err
+func (m *Media) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := m.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireMedia(m), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireMedia)(m))
 }
 
 func (m *Media) UnmarshalJSON(data []byte) error {

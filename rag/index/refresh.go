@@ -47,11 +47,16 @@ func (r RevisionReceipt) digest() (string, error) {
 }
 
 func contentDigest(value any) (string, error) {
-	wire, err := jsonv2.Marshal(value, jsontext.ReorderRawObjects(true), jsonv2.Deterministic(true))
+	wire, err := jsonv2.Marshal(value)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(wire)
+	// Digest the complete object, including fields written directly by streaming encoders.
+	canonical := jsontext.Value(wire)
+	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:]), nil
 }
 

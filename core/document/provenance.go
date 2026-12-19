@@ -3,11 +3,14 @@ package document
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 // ErrUnversionedSource distinguishes local material from a reproducible source.
@@ -39,11 +42,11 @@ func (c Chunk) Validate() error {
 	return nil
 }
 
-func (c Chunk) MarshalJSON() ([]byte, error) {
+func (c *Chunk) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := c.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireChunk(c))
+	return wirejson.Encode(encoder, (*wireChunk)(c))
 }
 
 func (c *Chunk) UnmarshalJSON(data []byte) error {
@@ -84,11 +87,11 @@ func (b ByteRange) Validate() error {
 	return nil
 }
 
-func (b ByteRange) MarshalJSON() ([]byte, error) {
+func (b *ByteRange) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireByteRange(b))
+	return wirejson.Encode(encoder, (*wireByteRange)(b))
 }
 
 func (b *ByteRange) UnmarshalJSON(data []byte) error {

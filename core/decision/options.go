@@ -2,7 +2,7 @@ package decision
 
 import (
 	"cmp"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
@@ -32,11 +32,11 @@ func (o Options) Validate() error {
 	return nil
 }
 
-func (o Options) MarshalJSON() ([]byte, error) {
+func (o *Options) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireOptions(o))
+	return wirejson.Encode(encoder, (*wireOptions)(o))
 }
 
 func (o *Options) UnmarshalJSON(data []byte) error {

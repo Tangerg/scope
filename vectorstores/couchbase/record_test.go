@@ -32,7 +32,7 @@ func TestStoredRecordRoundTrip(t *testing.T) {
 		if err = jsonv2.Unmarshal(wire["metadata"], &encoded); err != nil {
 			t.Fatal(err)
 		}
-		want, err := facts.MarshalJSON()
+		want, err := jsonv2.Marshal(facts)
 		if err != nil || encoded != string(want) {
 			t.Fatalf("encoded fact changed: %s, %v", encoded, err)
 		}

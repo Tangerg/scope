@@ -1,6 +1,7 @@
 package document
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -38,11 +39,11 @@ func (d *Document) Clone() *Document {
 	return &clone
 }
 
-func (d Document) MarshalJSON() ([]byte, error) {
-	if err := (&d).Validate(); err != nil {
-		return nil, err
+func (d *Document) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := d.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireDocument(d))
+	return wirejson.Encode(encoder, (*wireDocument)(d))
 }
 
 func (d *Document) UnmarshalJSON(data []byte) error {
@@ -103,7 +104,7 @@ func (d *Document) MarshalStoredMetadata() ([]byte, error) {
 		return nil, err
 	}
 	if d.Provenance == nil {
-		return d.Metadata.MarshalJSON()
+		return jsonv2.Marshal(&d.Metadata)
 	}
 	if err := d.Provenance.Validate(); err != nil {
 		return nil, err
@@ -112,7 +113,7 @@ func (d *Document) MarshalStoredMetadata() ([]byte, error) {
 	if err := cell.Set(StoredProvenanceKey, storedOrigin{d.Provenance, d.Metadata.IsZero()}); err != nil {
 		return nil, err
 	}
-	return cell.MarshalJSON()
+	return jsonv2.Marshal(&cell)
 }
 
 // UnmarshalStoredMetadata restores both fields without changing the document's

@@ -1,7 +1,7 @@
 package image
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"time"
@@ -44,11 +44,11 @@ func (o *Output) Validate() error {
 	return nil
 }
 
-func (o Output) MarshalJSON() ([]byte, error) {
-	if err := (&o).Validate(); err != nil {
-		return nil, err
+func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := o.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireOutput(o))
+	return wirejson.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
@@ -73,11 +73,11 @@ func (r *ResponseMetadata) validate() error {
 	return nil
 }
 
-func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
-	if err := (&r).validate(); err != nil {
-		return nil, err
+func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResponseMetadata(r))
+	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
 func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
@@ -126,11 +126,11 @@ func (r *Response) First() *Output {
 	return r.Outputs[0]
 }
 
-func (r Response) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResponse(r))
+	return wirejson.Encode(encoder, (*wireResponse)(r))
 }
 
 func (r *Response) UnmarshalJSON(data []byte) error {

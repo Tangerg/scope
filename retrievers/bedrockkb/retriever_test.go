@@ -149,7 +149,10 @@ func TestStaticScopeAndPageBudget(t *testing.T) {
 		if err == nil || hits != nil || len(fixture.bodies) != 1 {
 			t.Fatalf("incomplete or unauthorized result: %v %v", hits, err)
 		}
-		wire, _ := fixture.bodies[0].MarshalJSON()
+		wire, encodeErr := jsonv2.Marshal(fixture.bodies[0])
+		if encodeErr != nil {
+			t.Fatal(encodeErr)
+		}
 		if !strings.Contains(string(wire), `"equals":{"key":"tenant","value":"a"}`) || !strings.Contains(string(wire), `"userContext":{"userId":"customer42"}`) {
 			t.Fatalf("scope widened: %s", wire)
 		}
@@ -257,7 +260,7 @@ func TestRequestOwnsRerankingAndRetrievalCounts(t *testing.T) {
 			} `json:"vectorSearchConfiguration"`
 		} `json:"retrievalConfiguration"`
 	}
-	encoded, err := fixture.bodies[0].MarshalJSON()
+	encoded, err := jsonv2.Marshal(fixture.bodies[0])
 	if err != nil {
 		t.Fatal(err)
 	}

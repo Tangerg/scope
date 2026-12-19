@@ -1,9 +1,12 @@
 package vectorstore
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 const (
@@ -33,11 +36,11 @@ func (s Score) Validate() error {
 	return nil
 }
 
-func (s Score) MarshalJSON() ([]byte, error) {
+func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireScore(s))
+	return wirejson.Encode(encoder, (*wireScore)(s))
 }
 
 func (s *Score) UnmarshalJSON(data []byte) error {

@@ -156,6 +156,13 @@ func TestMapOwnsPublishedBytes(t *testing.T) {
 	if _, ok, decodeErr := src.Decode[rewritingDecoder]("value"); decodeErr != nil || !ok {
 		t.Fatalf("custom decode: %t, %v", ok, decodeErr)
 	}
+	rewrite := jsonv2.MarshalFunc(func(entry json.RawMessage) ([]byte, error) {
+		clear(entry)
+		return []byte("null"), nil
+	})
+	if encoded, encodeErr := jsonv2.Marshal(src, jsonv2.WithMarshalers(rewrite)); encodeErr != nil || string(encoded) != `{"value":{"n":1}}` {
+		t.Fatalf("custom encoder reached stored bytes: %s, %v", encoded, encodeErr)
+	}
 	tree, err := src.Value("value")
 	if err != nil {
 		t.Fatal(err)

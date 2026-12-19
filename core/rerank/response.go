@@ -1,6 +1,7 @@
 package rerank
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
@@ -26,11 +27,11 @@ func (s Score) Validate() error {
 	return nil
 }
 
-func (s Score) MarshalJSON() ([]byte, error) {
+func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireScore(s))
+	return wirejson.Encode(encoder, (*wireScore)(s))
 }
 
 func (s *Score) UnmarshalJSON(data []byte) error {
@@ -77,11 +78,11 @@ func (r *Result) Validate() error {
 	return nil
 }
 
-func (r Result) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *Result) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResult(r))
+	return wirejson.Encode(encoder, (*wireResult)(r))
 }
 
 func (r *Result) UnmarshalJSON(data []byte) error {
@@ -116,11 +117,11 @@ func (u Usage) validate() error {
 	return nil
 }
 
-func (u Usage) MarshalJSON() ([]byte, error) {
+func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := u.validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireUsage(u))
+	return wirejson.Encode(encoder, (*wireUsage)(u))
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
@@ -162,11 +163,11 @@ func (r *ResponseMetadata) validate() error {
 	return nil
 }
 
-func (r ResponseMetadata) MarshalJSON() ([]byte, error) {
-	if err := (&r).validate(); err != nil {
-		return nil, err
+func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResponseMetadata(r))
+	return wirejson.Encode(encoder, (*wireResponseMetadata)(r))
 }
 
 func (r *ResponseMetadata) UnmarshalJSON(data []byte) error {
@@ -241,11 +242,11 @@ func (r *Response) First() *Result {
 	return r.Results[0]
 }
 
-func (r Response) MarshalJSON() ([]byte, error) {
-	if err := (&r).Validate(); err != nil {
-		return nil, err
+func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireResponse(r))
+	return wirejson.Encode(encoder, (*wireResponse)(r))
 }
 
 func (r *Response) UnmarshalJSON(data []byte) error {

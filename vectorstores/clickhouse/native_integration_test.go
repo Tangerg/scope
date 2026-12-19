@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -260,7 +261,7 @@ func TestNativeEncodedFactsAndExactIdentities(t *testing.T) {
 			t.Fatalf("byte identity order differs at %d", i)
 		}
 		source := byID[result.Document.ID].Metadata
-		encoded, err := source.MarshalJSON()
+		encoded, err := jsonv2.Marshal(source)
 		if err != nil {
 			t.Fatal(err)
 		}

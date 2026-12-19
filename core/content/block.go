@@ -1,7 +1,7 @@
 package content
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"slices"
@@ -80,11 +80,11 @@ func (b Block) Clone() Block {
 	return b
 }
 
-func (b Block) MarshalJSON() ([]byte, error) {
+func (b *Block) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireBlock(b), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireBlock)(b))
 }
 
 func (b *Block) UnmarshalJSON(data []byte) error {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -57,11 +56,11 @@ func (o Output) Clone() Output {
 	return clone
 }
 
-func (o Output) MarshalJSON() ([]byte, error) {
+func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := o.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireOutput(o), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {

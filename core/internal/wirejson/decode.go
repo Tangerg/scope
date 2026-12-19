@@ -1,4 +1,4 @@
-// Package wirejson decodes strict Core wire values.
+// Package wirejson encodes and decodes strict Core wire values.
 package wirejson
 
 import (

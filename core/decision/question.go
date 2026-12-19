@@ -1,7 +1,7 @@
 package decision
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"maps"
 	"slices"
@@ -89,11 +89,11 @@ func (q Question) Validate() error {
 	return nil
 }
 
-func (q Question) MarshalJSON() ([]byte, error) {
+func (q *Question) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := q.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(wireQuestion(q))
+	return wirejson.Encode(encoder, (*wireQuestion)(q))
 }
 
 func (q *Question) UnmarshalJSON(data []byte) error {

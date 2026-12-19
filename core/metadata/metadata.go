@@ -166,8 +166,11 @@ func (m Map) Equal(other Map) bool {
 	return m.IsZero() == other.IsZero() && maps.EqualFunc(m.fields, other.fields, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
 }
 
-func (m Map) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(m.fields, jsonv2.Deterministic(true), jsonv2.FormatNilMapAsNull(true))
+func (m *Map) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if m.IsZero() {
+		return encoder.WriteToken(jsontext.Null)
+	}
+	return wirejson.Encode(encoder, &m.fields)
 }
 
 func (m *Map) UnmarshalJSON(data []byte) error {

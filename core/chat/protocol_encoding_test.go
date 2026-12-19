@@ -1,6 +1,8 @@
 package chat_test
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -116,5 +119,20 @@ func TestProtocolValidationRejectsUnrepresentableTimestamps(t *testing.T) {
 		if _, err := jsonv2.Marshal(valid); err != nil {
 			t.Fatalf("validated timestamp %v cannot be encoded: %v", createdAt, err)
 		}
+	}
+}
+
+func TestEnclosingEncoderPreservesChatWireTypes(t *testing.T) {
+	native := chat.Message{Role: chat.RoleAssistant, Metadata: modeltest.Metadata(t, map[string]string{"provider": "<state>"})}
+	response := chat.Response{
+		Output:   &chat.Output{Message: &native, FinishReason: chat.FinishReasonStop},
+		Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{OutputTokens: 42}},
+	}
+	data, err := jsonv2.Marshal(response, jsonv2.StringifyNumbers(true), jsonv2.FormatNilSliceAsNull(true), jsontext.EscapeForHTML(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"parts":[]`)) || !bytes.Contains(data, []byte(`"output_tokens":42`)) || !bytes.Contains(data, []byte(`\u003cstate\u003e`)) {
+		t.Fatalf("enclosing options changed the protocol or lost escaping: %s", data)
 	}
 }

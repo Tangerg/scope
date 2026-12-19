@@ -1,10 +1,13 @@
 package metadata
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 // ErrCoreOwnedField marks an extension that sets a field Core already owns,
@@ -52,8 +55,8 @@ func (e Extensions) Equal(other Extensions) bool {
 
 func (e Extensions) IsZero() bool { return e.values.IsZero() }
 
-func (e Extensions) MarshalJSON() ([]byte, error) {
-	return e.values.MarshalJSON()
+func (e *Extensions) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return wirejson.Encode(encoder, &e.values)
 }
 
 func (e *Extensions) UnmarshalJSON(data []byte) error {

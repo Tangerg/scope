@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"strconv"
 
+	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -40,11 +42,11 @@ func (c Coordinates[T]) ValidateDirection() error {
 	return fmt.Errorf("%w: a zero vector has no direction", ErrInvalidCoordinates)
 }
 
-func (c Coordinates[T]) MarshalJSON() ([]byte, error) {
+func (c *Coordinates[T]) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := c.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal([]T(c))
+	return wirejson.Encode(encoder, (*[]T)(c))
 }
 
 func (c *Coordinates[T]) UnmarshalJSON(data []byte) error {

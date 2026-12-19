@@ -77,7 +77,7 @@ func newProtocolFixture(t *testing.T, docs ...*document.Document) *protocolFixtu
 
 func (p *protocolFixture) record(doc *document.Document, distance float32) protocolRecord {
 	p.t.Helper()
-	facts, err := doc.Metadata.MarshalJSON()
+	facts, err := jsonv2.Marshal(doc.Metadata)
 	if err != nil {
 		p.t.Fatal(err)
 	}

@@ -279,7 +279,7 @@ func TestNativeEncodedFactsAndKVIdentity(t *testing.T) {
 		if r.Document.ID == ids[1] {
 			source = metadata.NewMap()
 		}
-		encoded, err := source.MarshalJSON()
+		encoded, err := jsonv2.Marshal(source)
 		if err != nil {
 			t.Fatal(err)
 		}

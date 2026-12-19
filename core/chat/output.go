@@ -1,7 +1,7 @@
 package chat
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 
@@ -95,11 +95,11 @@ func (o Output) clone() *Output {
 	return &clone
 }
 
-func (o Output) MarshalJSON() ([]byte, error) {
-	if err := (&o).Validate(); err != nil {
-		return nil, err
+func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := o.Validate(); err != nil {
+		return err
 	}
-	return jsonv2.Marshal(wireOutput(o), jsonv2.Deterministic(true))
+	return wirejson.Encode(encoder, (*wireOutput)(o))
 }
 
 func (o *Output) UnmarshalJSON(data []byte) error {
