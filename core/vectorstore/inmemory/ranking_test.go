@@ -15,8 +15,9 @@ import (
 func TestQuerySelectsExactRanksAcrossScoreTies(t *testing.T) {
 	store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
 		Space: testSpace, Dimensions: 1,
-		Similarity: func(left, right []float64) vectorstore.Score {
-			return vectorstore.Score(left[0] * right[0])
+		Similarity: func(pair inmemory.Pair) vectorstore.Score {
+			left, right := pair.At(0)
+			return vectorstore.Score(left * right)
 		},
 	})
 	if err != nil {

@@ -15,3 +15,15 @@ func Example() {
 	fmt.Println(store.Len())
 	// Output: 0
 }
+
+func ExamplePair() {
+	pair, err := inmemory.NewPair([]float64{1, 0}, []float64{0, 1})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(pair.Cosine())
+	fmt.Println(pair.At(0))
+	// Output:
+	// 0.5
+	// 1 0
+}

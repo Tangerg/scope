@@ -319,12 +319,8 @@ func TestStore_SearchMinScoreFilters(t *testing.T) {
 		mustDoc(t, "1", "alpha", nil),
 		mustDoc(t, "2", "totally unrelated zzzz", nil),
 	}
-	createReq := docs
-	_ = store.Upsert(ctx, batch(createReq))
-
-	baseline := &vectorstore.Query{Space: testSpace, Values: vectorFor("alpha"), Options: vectorstore.SearchOptions{TopK: vectorstore.DefaultTopK}}
-	baseline.Options.TopK = 10
-	baseline.Options.MinScore = 0.0
+	indexDocuments(t, store, docs...)
+	baseline := queryFor("alpha")
 	all, err := search(store, ctx, baseline)
 	if err != nil {
 		t.Fatalf("Search baseline: %v", err)
@@ -333,19 +329,11 @@ func TestStore_SearchMinScoreFilters(t *testing.T) {
 		t.Fatalf("baseline got %d, want 2", len(all))
 	}
 
-	allScores := make([]vectorstore.Score, 0, len(all))
-	for _, match := range all {
-		allScores = append(allScores, inmemory.CosineSimilarity(
-			vectorFor("alpha"), vectorFor(match.Document.Text)))
+	if all[0].Document.ID != "1" || all[0].Score <= all[1].Score {
+		t.Fatalf("expected exact match to outscore unrelated, got %v", all)
 	}
-	if allScores[0] <= allScores[1] {
-		t.Fatalf("expected exact match to outscore unrelated, got %v", allScores)
-	}
-	threshold := (allScores[0] + allScores[1]) / 2
-
-	tight := &vectorstore.Query{Space: testSpace, Values: vectorFor("alpha"), Options: vectorstore.SearchOptions{TopK: vectorstore.DefaultTopK}}
-	tight.Options.MinScore = threshold
-	tight.Options.TopK = 10
+	tight := queryFor("alpha")
+	tight.Options.MinScore = (all[0].Score + all[1].Score) / 2
 	got, err := search(store, ctx, tight)
 	if err != nil {
 		t.Fatalf("Search tight: %v", err)
@@ -508,7 +496,7 @@ func TestSearchCancellationDuringScoring(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	store, err := inmemory.NewStore(ctx, inmemory.StoreConfig{Space: testSpace, Dimensions: 4, Similarity: func(_, _ []float64) vectorstore.Score { calls++; cancel(); return 1 }})
+	store, err := inmemory.NewStore(ctx, inmemory.StoreConfig{Space: testSpace, Dimensions: 4, Similarity: func(inmemory.Pair) vectorstore.Score { calls++; cancel(); return 1 }})
 	if err != nil {
 		t.Fatal(err)
 	}

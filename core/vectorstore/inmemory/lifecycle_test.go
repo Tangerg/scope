@@ -58,8 +58,8 @@ func TestNewStoreRejectsAMissingSpace(t *testing.T) {
 }
 
 func TestNewStoreAcceptsACustomSimilarity(t *testing.T) {
-	inverted := func(left, right []float64) vectorstore.Score {
-		return 1 - inmemory.CosineSimilarity(left, right)
+	inverted := func(pair inmemory.Pair) vectorstore.Score {
+		return 1 - pair.Cosine()
 	}
 	store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
 		Space: testSpace, Dimensions: 4,
@@ -92,8 +92,8 @@ func TestStoreRejectsInvalidScoresBeforeSelection(t *testing.T) {
 			badCoordinate := vectorFor("bad")[0]
 			store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
 				Space: testSpace, Dimensions: 4,
-				Similarity: func(left, right []float64) vectorstore.Score {
-					if left[0] == badCoordinate || right[0] == badCoordinate {
+				Similarity: func(pair inmemory.Pair) vectorstore.Score {
+					if left, right := pair.At(0); left == badCoordinate || right == badCoordinate {
 						return invalid
 					}
 					return 1

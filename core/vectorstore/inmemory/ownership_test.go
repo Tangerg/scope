@@ -70,7 +70,7 @@ func TestQueryScoresSnapshotWhileIndexIsUpdated(t *testing.T) {
 	wait := sync.OnceFunc(func() { close(entered); <-release })
 	store, createErr := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
 		Space: testSpace, Dimensions: 4,
-		Similarity: func(_, _ []float64) vectorstore.Score { wait(); return 1 },
+		Similarity: func(inmemory.Pair) vectorstore.Score { wait(); return 1 },
 	})
 	if createErr != nil {
 		t.Fatal(createErr)
@@ -119,7 +119,7 @@ func TestConcurrentQueriesKeepTheirOwnIndexThroughDeletion(t *testing.T) {
 	var pause func()
 	store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
 		Space: testSpace, Dimensions: 4,
-		Similarity: func(_, _ []float64) vectorstore.Score {
+		Similarity: func(inmemory.Pair) vectorstore.Score {
 			if wait := pause; wait != nil {
 				pause = nil
 				wait()

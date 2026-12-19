@@ -1,20 +1,31 @@
 package inmemory_test
 
 import (
+	"errors"
 	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/inmemory"
 )
 
+func mustPair(t testing.TB, left, right []float64) inmemory.Pair {
+	t.Helper()
+	pair, err := inmemory.NewPair(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pair
+}
+
 func TestSimilarityFunctionsShareTheNormalizedContract(t *testing.T) {
 	strategies := map[string]inmemory.Similarity{
-		"cosine":      inmemory.CosineSimilarity,
-		"dot product": inmemory.DotProductSimilarity,
-		"euclidean":   inmemory.EuclideanSimilarity,
+		"cosine":      inmemory.Pair.Cosine,
+		"dot product": inmemory.Pair.DotProduct,
+		"euclidean":   inmemory.Pair.Euclidean,
 	}
 	vectors := [][2][]float64{
 		{{1, 0, 0}, {1, 0, 0}},
@@ -26,45 +37,46 @@ func TestSimilarityFunctionsShareTheNormalizedContract(t *testing.T) {
 	for name, strategy := range strategies {
 		t.Run(name, func(t *testing.T) {
 			for _, pair := range vectors {
-				score := strategy(pair[0], pair[1])
+				score := strategy(mustPair(t, pair[0], pair[1]))
 				if err := score.Validate(); err != nil {
 					t.Fatalf("%v vs %v scored %v: %v", pair[0], pair[1], score, err)
 				}
-				if reversed := strategy(pair[1], pair[0]); reversed != score {
+				if reversed := strategy(mustPair(t, pair[1], pair[0])); reversed != score {
 					t.Fatalf("%v vs %v is not symmetric: %v != %v", pair[0], pair[1], score, reversed)
 				}
 			}
 			query, near, far := []float64{1, 0}, []float64{0.9, 0.1}, []float64{-1, 0}
-			if strategy(query, near) <= strategy(query, far) {
+			if strategy(mustPair(t, query, near)) <= strategy(mustPair(t, query, far)) {
 				t.Fatal("the closer vector did not rank higher")
 			}
 		})
 	}
 }
 
-func TestSimilarityRejectsMismatchedVectors(t *testing.T) {
-	strategies := map[string]inmemory.Similarity{
-		"cosine":      inmemory.CosineSimilarity,
-		"dot product": inmemory.DotProductSimilarity,
-		"euclidean":   inmemory.EuclideanSimilarity,
+func TestPairRejectsMismatchedOrNonFiniteVectors(t *testing.T) {
+	if _, err := inmemory.NewPair([]float64{1, 2}, []float64{1}); !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("mismatched vectors: %v", err)
 	}
-	for name, strategy := range strategies {
-		t.Run(name, func(t *testing.T) {
-			if score := strategy([]float64{1, 2}, []float64{1}); score != 0 {
-				t.Fatalf("%s scored mismatched vectors %v", name, score)
-			}
-		})
-	}
-	if score := inmemory.CosineSimilarity(nil, nil); score != 0 {
-		t.Fatalf("cosine scored empty vectors %v", score)
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		invalid, zero := []float64{value}, []float64{0}
+		if _, err := inmemory.NewPair(invalid, zero); !errors.Is(err, vector.ErrInvalidCoordinates) {
+			t.Errorf("invalid left %g: %v", value, err)
+		}
+		if _, err := inmemory.NewPair(zero, invalid); !errors.Is(err, vector.ErrInvalidCoordinates) {
+			t.Errorf("invalid right %g: %v", value, err)
+		}
 	}
 }
 
 func TestSimilarityRetainsEmptyVectorIdentities(t *testing.T) {
-	if score := inmemory.DotProductSimilarity(nil, nil); score != vectorstore.ScoreFromInnerProduct(0) {
+	pair := mustPair(t, nil, nil)
+	if score := pair.Cosine(); score != 0 {
+		t.Fatalf("empty cosine score = %v", score)
+	}
+	if score := pair.DotProduct(); score != vectorstore.ScoreFromInnerProduct(0) {
 		t.Fatalf("empty inner product score = %v", score)
 	}
-	if score := inmemory.EuclideanSimilarity(nil, nil); score != vectorstore.ScoreFromDistance(0) {
+	if score := pair.Euclidean(); score != vectorstore.ScoreFromDistance(0) {
 		t.Fatalf("empty Euclidean distance score = %v", score)
 	}
 }
@@ -86,7 +98,7 @@ func TestCosineSimilarityPreservesScaleAndDirection(t *testing.T) {
 				"zero":       {right: []float64{0, 0}, want: 0.5},
 			} {
 				t.Run(direction, func(t *testing.T) {
-					got := inmemory.CosineSimilarity(left, testCase.right)
+					got := mustPair(t, left, testCase.right).Cosine()
 					if err := got.Validate(); err != nil || math.Abs(float64(got)-testCase.want) > 1e-15 {
 						t.Fatalf("score = %g (%v), want %g", got, err, testCase.want)
 					}
@@ -112,7 +124,7 @@ func TestEuclideanSimilarityPreservesRepresentableScores(t *testing.T) {
 		"same vector":    {left: []float64{1, 2, 3}, right: []float64{1, 2, 3}, want: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := inmemory.EuclideanSimilarity(testCase.left, testCase.right)
+			got := mustPair(t, testCase.left, testCase.right).Euclidean()
 			if err := got.Validate(); err != nil || math.Abs(float64(got)/testCase.want-1) > 1e-14 {
 				t.Fatalf("score = %g (%v), want %g", got, err, testCase.want)
 			}
@@ -137,7 +149,7 @@ func TestDotProductSimilarityNormalizesAfterCancellation(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := inmemory.DotProductSimilarity(testCase.left, testCase.right)
+			got := mustPair(t, testCase.left, testCase.right).DotProduct()
 			if got != testCase.want {
 				t.Fatalf("score = %g, want %g", got, testCase.want)
 			}
@@ -170,29 +182,11 @@ func TestStoreSearchPreservesCosineAcrossEmbeddingScales(t *testing.T) {
 	}
 }
 
-func TestSimilarityRejectsNonFiniteComponents(t *testing.T) {
-	for name, similarity := range map[string]inmemory.Similarity{
-		"cosine": inmemory.CosineSimilarity, "dot product": inmemory.DotProductSimilarity, "euclidean": inmemory.EuclideanSimilarity,
-	} {
-		t.Run(name, func(t *testing.T) {
-			for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-				invalid, zero := []float64{value}, []float64{0}
-				if got := similarity(invalid, zero); got.Validate() == nil {
-					t.Errorf("non-finite left component %g scored %g", value, got)
-				}
-				if got := similarity(zero, invalid); got.Validate() == nil {
-					t.Errorf("non-finite right component %g scored %g", value, got)
-				}
-			}
-		})
-	}
-}
-
-func TestSearchScansConcurrentlyWithBorrowedVectors(t *testing.T) {
+func TestSearchScoresImmutableVectorsConcurrently(t *testing.T) {
 	var calls atomic.Int64
-	similarity := func(left, right []float64) vectorstore.Score {
+	similarity := func(pair inmemory.Pair) vectorstore.Score {
 		calls.Add(1)
-		return inmemory.CosineSimilarity(left, right)
+		return pair.Cosine()
 	}
 	store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{Space: testSpace, Dimensions: 4, Similarity: similarity})
 	if err != nil {
@@ -232,8 +226,46 @@ func BenchmarkDotProductSimilarity(b *testing.B) {
 		left[index] = float64(index%17-8) / 256
 		right[index] = float64(index%13-6) / 256
 	}
+	pair := mustPair(b, left, right)
 	b.ReportAllocs()
 	for b.Loop() {
-		inmemory.DotProductSimilarity(left, right)
+		pair.DotProduct()
+	}
+}
+
+func TestPairRetainsOnlyAdmittedCoordinates(t *testing.T) {
+	left, right := []float64{1, 0}, []float64{0, 2}
+	standalone := mustPair(t, left, right)
+	var retained inmemory.Pair
+	s, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
+		Space: testSpace, Dimensions: 2,
+		Similarity: func(pair inmemory.Pair) vectorstore.Score {
+			retained = pair
+			return pair.Cosine()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := vectorstore.Record{Document: mustDoc(t, "one", "one", nil), Values: right}
+	if err = s.Upsert(t.Context(), &vectorstore.Batch{Space: testSpace, Records: []vectorstore.Record{record}}); err != nil {
+		t.Fatal(err)
+	}
+	right[0] = math.NaN()
+	hits, err := search(s, t.Context(), &vectorstore.Query{Space: testSpace, Values: left})
+	if err != nil || len(hits) != 1 || hits[0].Score != .5 {
+		t.Fatalf("stored comparison = %v, %v", hits, err)
+	}
+	left[0] = math.NaN()
+	s.Clear()
+	for name, pair := range map[string]inmemory.Pair{"standalone": standalone, "retained": retained} {
+		if pair.Len() != 2 {
+			t.Fatalf("%s width = %d", name, pair.Len())
+		}
+		a, b := pair.At(0)
+		c, d := pair.At(1)
+		if a != 1 || b != 0 || c != 0 || d != 2 || pair.Cosine() != .5 {
+			t.Fatalf("%s coordinates = (%g,%g), (%g,%g)", name, a, b, c, d)
+		}
 	}
 }

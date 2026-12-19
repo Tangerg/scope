@@ -12,18 +12,12 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-// StoreConfig binds one immutable coordinate space and dimension. A nil Similarity selects CosineSimilarity.
+// StoreConfig binds one immutable coordinate space and dimension. A nil Similarity selects [Pair.Cosine].
 type StoreConfig struct {
 	Space      vectorstore.SpaceID
 	Dimensions int
 
 	Similarity Similarity
-}
-
-func (s *StoreConfig) applyDefaults() {
-	if s.Similarity == nil {
-		s.Similarity = CosineSimilarity
-	}
 }
 
 func (s StoreConfig) Validate() error {
@@ -38,7 +32,7 @@ func (s StoreConfig) Validate() error {
 
 type record struct {
 	doc       *document.Document
-	embedding []float64
+	embedding embedding
 }
 
 var (
@@ -63,7 +57,6 @@ type Store struct {
 }
 
 func NewStore(_ context.Context, config StoreConfig) (*Store, error) {
-	config.applyDefaults()
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
@@ -105,7 +98,7 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		owned[i] = &record{doc: r.Document.Clone(), embedding: slices.Clone(r.Values)}
+		owned[i] = &record{doc: r.Document.Clone(), embedding: measure(slices.Clone(r.Values))}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -182,6 +175,14 @@ func (s *Store) writableLocked() map[string]*record {
 }
 
 func (s *Store) search(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
+	similarity := s.similarity
+	if similarity == nil {
+		similarity = Pair.Cosine
+	} else {
+		// Only a caller-provided metric can keep a pair after Query returns.
+		query = slices.Clone(query)
+	}
+	input := measure(query)
 	view := s.snapshot()
 	best := newRanking(options.ResultLimit(), len(view))
 	for _, rec := range view {
@@ -195,7 +196,7 @@ func (s *Store) search(ctx context.Context, query []float64, options vectorstore
 		if !matched {
 			continue
 		}
-		score := s.similarity(query, rec.embedding)
+		score := similarity(Pair{left: input, right: rec.embedding})
 		if err := score.Validate(); err != nil {
 			return nil, fmt.Errorf("similarity score: %w", err)
 		}
