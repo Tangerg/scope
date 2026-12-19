@@ -2,6 +2,7 @@ package inmemory
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -17,20 +18,41 @@ var (
 	_ session.TurnStore    = (*Store)(nil)
 )
 
-// Store holds messages, append receipts, and closed identities under one lock.
-// Its zero value is usable. All records are lost when the process exits.
+// Store orders each conversation independently. Its zero value is usable.
+// All records are lost when the process exits.
 type Store struct {
-	mu            sync.RWMutex
-	conversations map[session.ConversationID]conversation
+	mu sync.RWMutex
+	// A nil entry permanently closes the identity. Clear detaches the record,
+	// so an in-flight operation can never publish it back into the directory.
+	conversations map[session.ConversationID]*conversation
 }
 
 type conversation struct {
-	messages   []chat.Message
-	appends    map[session.AppendID]string
-	compaction session.Compaction
-	completed  map[session.TurnID]admission
-	active     *admission
-	closed     bool
+	mu        sync.RWMutex
+	history   history
+	appends   map[session.AppendID]string
+	completed map[session.TurnID]admission
+	active    *admission
+}
+
+// Appends only extend the slice. Readers can detach a captured prefix after
+// releasing the conversation lock.
+type history struct {
+	messages []chat.Message
+	covered  session.Cursor
+	summary  string
+}
+
+func (h *history) append(batch session.Batch) {
+	h.messages = append(h.messages, batch.Messages()...)
+}
+
+func (h history) view() session.ContextView {
+	return session.ContextView{
+		Revision: session.ViewRevision{Head: session.Cursor(len(h.messages)), Covered: h.covered},
+		Summary:  h.summary,
+		Messages: h.messages[h.covered:],
+	}
 }
 
 // The transcript is append-only. A turn freezes its bounds and the summary
@@ -51,7 +73,7 @@ func (a admission) snapshot(messages []chat.Message) session.Turn {
 	return session.Turn{TurnRequest: a.request.Clone(), History: view.Prompt(), CompletionDigest: a.digest}
 }
 
-func (c conversation) turn(id session.TurnID) (admission, bool) {
+func (c *conversation) turn(id session.TurnID) (admission, bool) {
 	if c.active != nil && c.active.request.ID == id {
 		return *c.active, true
 	}
@@ -59,11 +81,63 @@ func (c conversation) turn(id session.TurnID) (admission, bool) {
 	return turn, ok
 }
 
-func (c conversation) context() session.ContextView {
-	view := session.ContextView{Revision: session.ViewRevision{Head: session.Cursor(len(c.messages))}}
-	view.Revision.Covered, view.Summary = c.compaction.Covered, c.compaction.Summary
-	view.Messages = c.messages[view.Revision.Covered:]
-	return view
+func (s *Store) lookup(ctx context.Context, id session.ConversationID) (*conversation, error) {
+	s.mu.RLock()
+	c, known := s.conversations[id]
+	s.mu.RUnlock()
+	if c != nil {
+		return c, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if known {
+		return nil, session.ErrConversationClosed
+	}
+	return nil, nil
+}
+
+func (s *Store) publishLocked(id session.ConversationID, c *conversation) {
+	if s.conversations == nil {
+		s.conversations = make(map[session.ConversationID]*conversation)
+	}
+	s.conversations[id] = c
+}
+
+// An initial writer holds its own lock before the record becomes visible.
+// Waiting for an existing writer must never hold the directory lock.
+func (s *Store) lockWriter(ctx context.Context, id session.ConversationID) (*conversation, error) {
+	s.mu.Lock()
+	c, known := s.conversations[id]
+	if !known {
+		defer s.mu.Unlock()
+		c = new(conversation)
+	} else {
+		s.mu.Unlock()
+		if c == nil {
+			return nil, session.ErrConversationClosed
+		}
+	}
+	c.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	if !known {
+		s.publishLocked(id, c)
+	}
+	return c, nil
+}
+
+func (s *Store) snapshot(ctx context.Context, id session.ConversationID) (history, error) {
+	c, err := s.lookup(ctx, id)
+	if err != nil || c == nil {
+		return history{}, err
+	}
+	c.mu.RLock()
+	h := c.history
+	c.mu.RUnlock()
+	return h, ctx.Err()
 }
 
 func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receipt, error) {
@@ -73,19 +147,11 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	stored, err := s.lockWriter(ctx, batch.ConversationID())
+	if err != nil {
 		return session.Receipt{}, err
 	}
-	if s.conversations == nil {
-		s.conversations = make(map[session.ConversationID]conversation)
-	}
-	id := batch.ConversationID()
-	stored := s.conversations[id]
-	if stored.closed {
-		return session.Receipt{}, session.ErrConversationClosed
-	}
+	defer stored.mu.Unlock()
 	if digest, found := stored.appends[batch.ID()]; found {
 		if digest != batch.Digest() {
 			return session.Receipt{}, session.ErrAppendConflict
@@ -98,9 +164,8 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if stored.appends == nil {
 		stored.appends = make(map[session.AppendID]string)
 	}
-	stored.messages = append(stored.messages, batch.Messages()...)
+	stored.history.append(batch)
 	stored.appends[batch.ID()] = batch.Digest()
-	s.conversations[id] = stored
 	return batch.Receipt(), nil
 }
 
@@ -111,15 +176,14 @@ func (s *Store) Read(ctx context.Context, conversationID session.ConversationID)
 	if err := conversationID.Validate(); err != nil {
 		return nil, err
 	}
-	s.mu.RLock()
-	// Appends write past this prefix and Clear replaces the record. Its
-	// elements stay immutable while we clone them for the caller.
-	stored := s.conversations[conversationID].messages
-	s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
+	h, err := s.snapshot(ctx, conversationID)
+	if errors.Is(err, session.ErrConversationClosed) {
+		return []chat.Message{}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	return cloneMessages(stored), nil
+	return cloneMessages(h.messages), nil
 }
 
 func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (session.Page, error) {
@@ -129,14 +193,9 @@ func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query 
 	if err := query.Validate(); err != nil {
 		return session.Page{}, err
 	}
-	s.mu.RLock()
-	stored := s.conversations[id]
-	s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
+	stored, err := s.snapshot(ctx, id)
+	if err != nil {
 		return session.Page{}, err
-	}
-	if stored.closed {
-		return session.Page{}, session.ErrConversationClosed
 	}
 	head := session.Cursor(len(stored.messages))
 	if query.After > head {
@@ -150,16 +209,11 @@ func (s *Store) View(ctx context.Context, id session.ConversationID) (session.Co
 	if err := id.Validate(); err != nil {
 		return session.ContextView{}, err
 	}
-	s.mu.RLock()
-	stored := s.conversations[id]
-	s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
+	h, err := s.snapshot(ctx, id)
+	if err != nil {
 		return session.ContextView{}, err
 	}
-	if stored.closed {
-		return session.ContextView{}, session.ErrConversationClosed
-	}
-	view := stored.context()
+	view := h.view()
 	view.Messages = cloneMessages(view.Messages)
 	return view, nil
 }
@@ -168,25 +222,31 @@ func (s *Store) Compact(ctx context.Context, id session.ConversationID, compacti
 	if err := id.Validate(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	c, err := s.lookup(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return compaction.ValidateFor(session.ContextView{})
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	stored := s.conversations[id]
-	if stored.closed {
-		return session.ErrConversationClosed
-	}
-	if err := compaction.ValidateFor(stored.context()); err != nil {
+	if err := compaction.ValidateFor(c.history.view()); err != nil {
 		return err
 	}
-	stored.compaction = compaction
-	s.conversations[id] = stored
+	c.history.covered = compaction.Covered
+	c.history.summary = compaction.Summary
 	return nil
 }
 
 func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (session.Turn, error) {
 	if err := request.Validate(); err != nil {
+		return session.Turn{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return session.Turn{}, err
 	}
 	turn, messages, err := s.admit(ctx, request)
@@ -196,32 +256,22 @@ func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (ses
 	return turn.snapshot(messages), nil
 }
 
-// Only the range selection needs the lock. Replaying the immutable prefix can
-// be much more expensive and must not block unrelated conversations.
 func (s *Store) admit(ctx context.Context, request session.TurnRequest) (admission, []chat.Message, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	c, err := s.lockWriter(ctx, request.Conversation)
+	if err != nil {
 		return admission{}, nil, err
 	}
-	stored := s.conversations[request.Conversation]
-	if stored.closed {
-		return admission{}, nil, session.ErrConversationClosed
+	defer c.mu.Unlock()
+	if previous, found := c.turn(request.ID); found {
+		return previous, c.history.messages, previous.request.Matches(request)
 	}
-	if previous, found := stored.turn(request.ID); found {
-		return previous, stored.messages, previous.request.Matches(request)
-	}
-	if stored.active != nil {
+	if c.active != nil {
 		return admission{}, nil, session.ErrTurnInProgress
 	}
-	view := stored.context()
+	view := c.history.view()
 	turn := admission{request: request.Clone(), revision: view.Revision, summary: view.Summary}
-	if s.conversations == nil {
-		s.conversations = make(map[session.ConversationID]conversation)
-	}
-	stored.active = &turn
-	s.conversations[request.Conversation] = stored
-	return turn, stored.messages, nil
+	c.active = &turn
+	return turn, c.history.messages, nil
 }
 
 func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID session.TurnID) (session.Turn, error) {
@@ -231,34 +281,43 @@ func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID 
 	if err := turnID.Validate(); err != nil {
 		return session.Turn{}, err
 	}
-	s.mu.RLock()
-	stored := s.conversations[id]
-	turn, found := stored.turn(turnID)
-	s.mu.RUnlock()
-	if err := ctx.Err(); err != nil {
+	c, err := s.lookup(ctx, id)
+	if err != nil {
 		return session.Turn{}, err
 	}
-	if stored.closed {
-		return session.Turn{}, session.ErrConversationClosed
+	if c == nil {
+		return session.Turn{}, session.ErrTurnNotFound
+	}
+
+	c.mu.RLock()
+	turn, found := c.turn(turnID)
+	messages := c.history.messages
+	c.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return session.Turn{}, err
 	}
 	if !found {
 		return session.Turn{}, session.ErrTurnNotFound
 	}
-	return turn.snapshot(stored.messages), nil
+	return turn.snapshot(messages), nil
 }
 
 func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnCompletion) error {
 	if err := completion.Validate(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	stored, err := s.lookup(ctx, completion.Conversation)
+	if err != nil {
 		return err
 	}
-	stored := s.conversations[completion.Conversation]
-	if stored.closed {
-		return session.ErrConversationClosed
+	if stored == nil {
+		return session.ErrTurnNotFound
+	}
+
+	stored.mu.Lock()
+	defer stored.mu.Unlock()
+	if err = ctx.Err(); err != nil {
+		return err
 	}
 	turn, found := stored.turn(completion.ID)
 	if !found {
@@ -274,14 +333,13 @@ func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnComplet
 		}
 		return nil
 	}
-	stored.messages = append(stored.messages, batch.Messages()...)
+	stored.history.append(batch)
 	turn.digest = batch.Digest()
 	if stored.completed == nil {
 		stored.completed = make(map[session.TurnID]admission)
 	}
 	stored.completed[completion.ID] = turn
 	stored.active = nil
-	s.conversations[completion.Conversation] = stored
 	return nil
 }
 
@@ -305,10 +363,7 @@ func (s *Store) Clear(ctx context.Context, conversationID session.ConversationID
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if s.conversations == nil {
-		s.conversations = make(map[session.ConversationID]conversation)
-	}
-	s.conversations[conversationID] = conversation{closed: true}
+	s.publishLocked(conversationID, nil)
 	return nil
 }
 
@@ -323,7 +378,7 @@ func (s *Store) Conversations(ctx context.Context) ([]session.ConversationID, er
 	}
 	ids := make([]session.ConversationID, 0, len(s.conversations))
 	for id, stored := range s.conversations {
-		if !stored.closed {
+		if stored != nil {
 			ids = append(ids, id)
 		}
 	}
