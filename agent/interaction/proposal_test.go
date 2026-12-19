@@ -115,7 +115,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				if kind == "serial" || kind == "shared" {
 					want = 1
 				}
-				if got := len(launched.Effects()); got != want {
+				if got := launched.EffectCount(); got != want {
 					b.Fatalf("declared %d effects, want %d", got, want)
 				}
 			})

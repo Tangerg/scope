@@ -102,8 +102,16 @@ func TestDispatchDefectsRemainUncertainUntilExplicitResolution(t *testing.T) {
 			id := lifecycleUnknown(t, ctx, handle)
 			inspection := controlValue(handle.Inspect(ctx))
 			process, found := inspection.Process(handle.ID())
-			if !found || process.Status.Terminal() || len(process.PendingEffects) != 1 || process.PendingEffects[0].Failure == nil || process.PendingEffects[0].Failure.Kind() != test.kind || process.PendingEffects[0].Failure.Code() != test.code || process.Usage.AcceptedMessages != 0 {
+			if !found || process.Status.Terminal() || len(process.PendingEffects) != 1 || process.Usage.AcceptedMessages != 0 {
 				t.Fatalf("uncertain dispatch invented a completion: %+v", process)
+			}
+			outcome := process.PendingEffects[0].Outcome
+			failure, ok := outcome.Interruption()
+			if !ok || failure.Kind() != test.kind || failure.Code() != test.code || outcome.Payload().Valid() {
+				t.Fatalf("unexpected diagnostic or evidence: %+v", outcome)
+			}
+			if _, failed := outcome.Failure(); failed {
+				t.Fatal("an interrupted dispatch established a definite failure")
 			}
 			if err := handle.ReplayUnknownEffect(ctx, id); !errors.Is(err, ErrEffectReplayForbidden) {
 				t.Fatalf("Never effect was replayed: %v", err)

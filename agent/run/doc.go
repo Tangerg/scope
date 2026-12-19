@@ -36,7 +36,10 @@
 // inputs, outputs, and unaddressed Signals must satisfy their Program's
 // Descriptor before recovery acquires a writer Epoch. A Completion carries a
 // definite outcome; an Unknown one stays pending until explicit resolution or a
-// permitted replay under the same EffectID.
+// permitted replay under the same EffectID. For an unknown result, inspect
+// [Settlement.Interruption] to distinguish a missing reply from explicit
+// dispatcher evidence. Even JSON null is evidence when supplied by the
+// dispatcher. Only a definite failure reports [Settlement.Failure].
 //
 // # Processes
 //

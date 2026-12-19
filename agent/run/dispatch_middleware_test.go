@@ -157,7 +157,7 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 			if !found || len(process.PendingEffects) != 1 || calls.Load() != 0 {
 				t.Fatalf("middleware outcome was not left Unknown: %+v calls=%d", process, calls.Load())
 			}
-			if failure := process.PendingEffects[0].Failure; failure == nil || failure.Kind() != test.kind || failure.Code() != test.code {
+			if failure, ok := process.PendingEffects[0].Outcome.Interruption(); !ok || failure.Kind() != test.kind || failure.Code() != test.code {
 				t.Fatalf("Unknown outcome failure = %+v, want %s %s", failure, test.kind, test.code)
 			}
 		})

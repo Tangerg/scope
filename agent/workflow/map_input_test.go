@@ -231,7 +231,7 @@ func TestMapCancellationDuringWindowPreparation(t *testing.T) {
 			}
 			transition, err := execution.Step(ctx, testTurn(1))
 			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidExecutionState) || decoded != stop || transition.Valid() {
-				t.Fatalf("canceled window decoded %d items and published %d effects: %v", decoded, len(transition.Effects()), err)
+				t.Fatalf("canceled window decoded %d items and published %d effects: %v", decoded, transition.EffectCount(), err)
 			}
 		})
 	}

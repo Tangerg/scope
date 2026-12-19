@@ -22,7 +22,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	checkpointIndex := len(log.Entries)
 	log = integrityAppend(log, checkpoint, child,
 		EffectSettled{ID: spawnID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At},
-		EffectSettled{ID: externalID, Outcome: unknownSettlement(), At: parent.At})
+		EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
 	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 2}) {
 		t.Fatalf("unknown outcome counted as a message: %+v", got)
 	}

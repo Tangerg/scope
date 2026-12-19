@@ -106,7 +106,7 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if _, ok := restored[0].(Signal); !ok {
 		t.Fatal("a user signal's identifier or payload changed its kind")
 	}
-	for _, bad := range []Inbox{{nil}, {new(Signal)}, {Signal{}}, {Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: unknownSettlement()}}, {Exit{}}} {
+	for _, bad := range []Inbox{{nil}, {new(Signal)}, {Signal{}}, {Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}}, {Exit{}}} {
 		if _, err := jsonv2.Marshal(bad); err == nil || (Turn{Process: root, Step: 1, Messages: bad}).Valid() {
 			t.Fatalf("invalid message admitted: %#v", bad)
 		}

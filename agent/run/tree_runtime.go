@@ -428,7 +428,8 @@ func (t *treeRuntime) commitStep(p *processState, turn Turn, transition Transiti
 		}
 		return t.reject(p, failure)
 	}
-	records := []Record{Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(len(turn.Messages)), Transition: transition, At: recordedNow()}}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(len(turn.Messages)), Transition: transition, At: recordedNow()}
+	records := []Record{step}
 	for _, message := range turn.Messages[:transition.consumed] {
 		if exit, ok := message.(Exit); ok {
 			records = append(records, Reaped{Process: exit.Child})
@@ -437,8 +438,8 @@ func (t *treeRuntime) commitStep(p *processState, turn Turn, transition Transiti
 	if err := t.append(t.ctx, records); err != nil {
 		return err
 	}
-	for index := range transition.effects {
-		if err := t.dispatch(turn.EffectID(uint32(index)), nil); err != nil {
+	for intent := range step.Intents() {
+		if err := t.dispatch(intent.ID, nil); err != nil {
 			return err
 		}
 	}
@@ -558,7 +559,7 @@ func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 		return t.settleChildRequest(intent.ID, nil, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
 	case intent.Effect.Policy().Replay == ReplayPolicyNever || p.terminal.Valid():
 		failure := newRuntimeFailure(failureRuntimeEffectRecoveryInvalid, ErrEffectOutcomeUnknown)
-		return t.append(t.ctx, []Record{unknownRecord(intent.ID, failure)})
+		return t.append(t.ctx, []Record{EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()}})
 	default:
 		return t.dispatch(intent.ID, nil)
 	}
@@ -576,15 +577,15 @@ func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
 	if p.terminal.Valid() {
 		return nil
 	}
-	if _, start := pending.Intent.Effect.operation.(*ChildSpec); start {
+	if _, start := pending.effect.operation.(*ChildSpec); start {
 		t.childQueue = append(t.childQueue, id)
 		return t.startNextChild()
 	}
-	if pending.Intent.Effect.Target() == EffectTargetFramework {
-		return t.framework(p, pending.Intent)
+	if pending.effect.Target() == EffectTargetFramework {
+		return t.framework(p, EffectIntent{ID: id, Effect: pending.effect})
 	}
 	ctx, cancel := context.WithCancel(t.ctx)
-	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: pending.Intent.Effect}
+	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: pending.effect}
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
 	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
@@ -593,18 +594,13 @@ func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
 		})
-		var failure *Failure
-		if err != nil {
-			value := newRuntimeFailure(failureRuntimeDispatchFailed, err)
-			failure = &value
-			outcome = unknownSettlement()
+		switch {
+		case err != nil:
+			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchFailed, err))
+		case !outcome.Valid():
+			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement))
 		}
-		if !outcome.Valid() {
-			value := newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement)
-			failure = &value
-			outcome = unknownSettlement()
-		}
-		t.results <- dispatchResult{id: id, outcome: outcome, failure: failure}
+		t.results <- dispatchResult{id: id, outcome: outcome}
 	}()
 	return nil
 }
@@ -632,7 +628,7 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 			return
 		}
 	}
-	err := t.append(t.ctx, []Record{EffectSettled{ID: result.id, Outcome: result.outcome, Failure: result.failure, At: recordedNow()}})
+	err := t.append(t.ctx, []Record{EffectSettled{ID: result.id, Outcome: result.outcome, At: recordedNow()}})
 	if err != nil {
 		t.fail(err)
 	}
@@ -702,7 +698,7 @@ func (t *treeRuntime) startNextChild() error {
 			}
 			continue
 		}
-		spec, _ := pending.Intent.Effect.ChildStart()
+		spec, _ := pending.effect.ChildStart()
 		if _, err := t.state.admitChild(parent, spec); err != nil {
 			if settleErr := t.settleChildRequest(id, nil, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
 				return settleErr
@@ -763,7 +759,7 @@ func (t *treeRuntime) childPrepared(result childResult) {
 		result.child = nil
 		result.failure = newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)
 	} else if result.child != nil {
-		spec, _ := parent.pending[result.id].Intent.Effect.ChildStart()
+		spec, _ := parent.pending[result.id].effect.ChildStart()
 		if _, err := t.state.admitChild(parent, spec); err != nil {
 			result.child = nil
 			result.failure = newRuntimeFailure(failureRuntimeChildRequestInvalid, err)
@@ -886,16 +882,26 @@ func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) err
 	return err
 }
 
+// A Host may investigate a settled Unknown only while no replay owns it.
+func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, error) {
+	pending, err := p.settleable(id)
+	if err != nil {
+		return effectState{}, err
+	}
+	if !pending.unknown.Valid() || t.jobs[id] != nil {
+		return effectState{}, ErrEffectNotPending
+	}
+	return pending, nil
+}
+
 // replay redispatches an Unknown Effect that its policy allows to repeat; the
 // reply waits for the new settlement.
 func (t *treeRuntime) replay(request treeCommand, p *processState, id EffectID) {
-	pending, err := p.settleable(id)
+	pending, err := t.unresolved(p, id)
 	switch {
 	case err != nil:
 		request.reply <- commandResponse{err: err}
-	case !pending.unknown() || t.jobs[id] != nil:
-		request.reply <- commandResponse{err: ErrEffectNotPending}
-	case pending.Intent.Effect.Policy().Replay != ReplayPolicySameIdentity || p.terminal.Valid():
+	case pending.effect.Policy().Replay != ReplayPolicySameIdentity || p.terminal.Valid():
 		request.reply <- commandResponse{err: ErrEffectReplayForbidden}
 	default:
 		if err := t.dispatch(id, request.reply); err != nil {
@@ -912,15 +918,6 @@ type dispatchJob struct {
 type dispatchResult struct {
 	id      EffectID
 	outcome Settlement
-	failure *Failure
-}
-
-func unknownSettlement() Settlement {
-	return Settlement{status: SettlementStatusUnknown, payload: nullPayload}
-}
-
-func unknownRecord(id EffectID, failure Failure) EffectSettled {
-	return EffectSettled{ID: id, Outcome: unknownSettlement(), Failure: &failure, At: recordedNow()}
 }
 
 type preparedChild struct {

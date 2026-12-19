@@ -101,10 +101,10 @@ func TestStreamingUnknownOutcomesRetainCompletedGeneration(t *testing.T) {
 				}
 				return false
 			})
-			if pending.Failure != nil {
+			if _, interrupted := pending.Outcome.Interruption(); interrupted {
 				t.Fatal("interaction lost its available generation to a runtime failure envelope")
 			}
-			settlement := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: pending.Outcome}))
+			settlement := mustValue(DecodeModelSettlement(pending.Outcome))
 			if settlement.Outcome != ModelOutcomeUnknown || settlement.Failure == "" || (settlement.Response != nil) != row.completed {
 				t.Fatalf("generation evidence=%+v", settlement)
 			}

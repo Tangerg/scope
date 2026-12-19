@@ -65,7 +65,7 @@ func validateReceipts(receipts []metering.Receipt) error {
 
 // AuxiliaryReceipts projects evidence from the committed settlement of an
 // Interaction dispatcher Effect, including attempts with uncertain outcomes.
-func AuxiliaryReceipts(effect run.Effect, record run.EffectSettled) ([]metering.Receipt, error) {
+func AuxiliaryReceipts(effect run.Effect, outcome run.Settlement) ([]metering.Receipt, error) {
 	if effect.Target() != run.EffectTargetDispatcher {
 		return nil, nil
 	}
@@ -74,15 +74,14 @@ func AuxiliaryReceipts(effect run.Effect, record run.EffectSettled) ([]metering.
 		return nil, err
 	}
 	op := intent.operation()
-	if _, recorded, err := runtimeUncertainty(record); recorded || err != nil {
-		return nil, err
-	}
-	outcome := record.Outcome
 	switch outcome.Status() {
 	case run.SettlementStatusSucceeded:
 		details, err := op.decodeResult(outcome.Payload())
 		return details.Receipts, err
 	case run.SettlementStatusUnknown:
+		if _, interrupted := outcome.Interruption(); interrupted {
+			return nil, nil
+		}
 		details, err := outcome.Payload().Decode[dispatchUncertainty]()
 		if err != nil {
 			return nil, err
@@ -98,5 +97,5 @@ func AuxiliaryReceipts(effect run.Effect, record run.EffectSettled) ([]metering.
 		evidence, err := op.failedEvidence(outcome)
 		return evidence.Receipts, err
 	}
-	return nil, nil
+	return nil, ErrInvalidProtocol
 }

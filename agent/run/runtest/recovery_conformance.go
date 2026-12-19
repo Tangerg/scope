@@ -252,7 +252,7 @@ func checkReplayAfterStep(t *testing.T, store run.Store) {
 	var intended run.EffectID
 	for _, entry := range batch.Entries() {
 		if step, ok := entry.Record.(run.Stepped); ok {
-			for _, intent := range step.Intents() {
+			for intent := range step.Intents() {
 				intended = intent.ID
 			}
 		}
@@ -327,7 +327,7 @@ func checkLocalWait(t *testing.T, store run.Store) {
 	steps := 0
 	for _, entry := range log.Entries {
 		if record, ok := entry.Record.(run.Stepped); ok {
-			if len(record.Intents()) != 0 {
+			if record.Transition.EffectCount() != 0 {
 				t.Fatal("local wait manufactured an effect")
 			}
 			steps++

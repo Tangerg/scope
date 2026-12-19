@@ -197,7 +197,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	restored := require(definition.Restore(t.Context(), require(execution.Snapshot())))
 	receipt := run.Completion{Effect: testTurn(2).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.ParsePayload([]byte(`null`)))))}
 	waiting := require(restored.Step(t.Context(), testTurn(3, receipt)))
-	if waiting.Kind() != run.TransitionKindYield || len(waiting.Effects()) != 0 {
+	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
 		t.Fatal("control receipt was mistaken for drained task completion")
 	}
 	next := require(restored.Step(t.Context(), testTurn(4, run.Exit{Child: process, Termination: completed("finished")})))
@@ -218,7 +218,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	signal := run.Signal{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}
 	require(execution.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: &signal}}}, 0))
 	waiting := require(execution.Step(t.Context(), testTurn(3, run.Exit{Child: process, Termination: completed("already finished")})))
-	if waiting.Kind() != run.TransitionKindYield || len(waiting.Effects()) != 0 {
+	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
 		t.Fatal("task completion started another coordinator before the control outcome existed")
 	}
 	restored := require(definition.Restore(t.Context(), require(execution.Snapshot())))

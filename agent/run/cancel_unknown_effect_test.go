@@ -172,7 +172,7 @@ func TestRecoveredCancellationExitsWithItsEffectStillUnknown(t *testing.T) {
 			}
 		case run.Stepped:
 			if recovery != 0 {
-				recoveredIntents += len(record.Intents())
+				recoveredIntents += record.Transition.EffectCount()
 			}
 		case run.EffectSettled:
 			if record.ID != effect || record.Outcome.Status() != run.SettlementStatusUnknown {

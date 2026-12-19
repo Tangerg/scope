@@ -256,7 +256,7 @@ func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
 		if process == nil {
 			return nil
 		}
-		for _, intent := range record.Intents() {
+		for intent := range record.Intents() {
 			if err := h.intended(process, intent, consumed); err != nil {
 				return err
 			}
@@ -342,11 +342,9 @@ func (h *historyProjector) claim(current *projectedRound, effect run.EffectID) {
 	}
 }
 
-// A settlement carrying a runtime Failure records no outcome of the operation
-// itself, so it neither opens a round nor completes a call.
 func (h *historyProjector) settled(settled run.EffectSettled) error {
 	process := h.processes[settled.ID.Process]
-	if process == nil || settled.Failure != nil {
+	if process == nil {
 		return nil
 	}
 	dispatch, found := process.pending[settled.ID]

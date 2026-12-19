@@ -148,16 +148,14 @@ func ToolCallFromEffect(effect run.Effect) (ToolCallIntent, bool, error) {
 	return intent, true, nil
 }
 
-// ModelSettlementFromRecord projects the committed settlement of a model call,
-// including one the runtime left Unknown because Dispatch returned an error.
-// [HistoryProjection.SettledResults] admits completed outputs against a bound Program.
-func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error) {
-	if diagnostic, recorded, err := runtimeUncertainty(record); recorded || err != nil {
-		return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: diagnostic}, err
-	}
-	outcome := record.Outcome
+// DecodeModelSettlement projects a committed model outcome, including an
+// interruption that supplied no dispatcher evidence.
+func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 	switch outcome.Status() {
 	case run.SettlementStatusUnknown:
+		if cause, interrupted := outcome.Interruption(); interrupted {
+			return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: cause.Message()}, nil
+		}
 		evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
 		if err != nil {
 			return ModelSettlement{}, err
@@ -174,26 +172,22 @@ func ModelSettlementFromRecord(record run.EffectSettled) (ModelSettlement, error
 			result.Outcome = ModelOutcomeNotExecuted
 		}
 		return result, nil
-	default:
+	case run.SettlementStatusSucceeded:
 		envelope, err := operationModelCall.decodeResult(outcome.Payload())
 		if err != nil {
 			return ModelSettlement{}, err
 		}
 		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult.Response}, nil
 	}
+	return ModelSettlement{}, ErrInvalidProtocol
 }
 
-// ToolSettlementFromRecord projects the committed settlement of call,
-// including one the runtime left Unknown because Dispatch returned an error.
+// DecodeToolSettlement projects the committed outcome for call.
 // [HistoryProjection.SettledResults] admits completed outputs against a bound Program.
-func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (ToolSettlement, error) {
-	if call.Validate() != nil {
+func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
+	if call.Validate() != nil || !outcome.Valid() {
 		return ToolSettlement{}, ErrInvalidProtocol
 	}
-	if diagnostic, recorded, err := runtimeUncertainty(record); recorded || err != nil {
-		return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: diagnostic}, err
-	}
-	outcome := record.Outcome
 	if failure, failed := outcome.Failure(); failed {
 		if _, err := operationToolCall.failedEvidence(outcome); err != nil {
 			return ToolSettlement{}, err
@@ -201,6 +195,9 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message()}, nil
 	}
 	if outcome.Status() == run.SettlementStatusUnknown {
+		if cause, interrupted := outcome.Interruption(); interrupted {
+			return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: cause.Message()}, nil
+		}
 		evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
 		if err != nil {
 			return ToolSettlement{}, err
@@ -217,17 +214,4 @@ func ToolSettlementFromRecord(call chat.ToolCall, record run.EffectSettled) (Too
 	}
 	completion := envelope.ToolResult.Completion
 	return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call))}, nil
-}
-
-// runtimeUncertainty reads the diagnostic of a settlement the runtime itself
-// recorded as Unknown: Dispatch returned an error, so the record carries a
-// runtime Failure and a null outcome payload instead of dispatcher evidence.
-func runtimeUncertainty(record run.EffectSettled) (string, bool, error) {
-	if !record.Outcome.ValidWithRuntimeFailure(record.Failure) {
-		return "", false, ErrInvalidProtocol
-	}
-	if record.Failure == nil {
-		return "", false, nil
-	}
-	return record.Failure.Message(), true, nil
 }

@@ -5,7 +5,6 @@ import "time"
 type PendingEffect struct {
 	Request EffectRequest
 	Outcome Settlement
-	Failure *Failure
 }
 
 type ProcessInspection struct {

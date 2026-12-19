@@ -100,7 +100,7 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 		t.Fatal("rejected preparation changed the deadline")
 	}
 	first := require(execution.Step(t.Context(), turn(1)))
-	if len(first.Effects()) != 1 || first.Kind() != run.TransitionKindYield {
+	if first.EffectCount() != 1 || first.Kind() != run.TransitionKindYield {
 		t.Fatal("deadline did not prepare one timer")
 	}
 	waiting := require(execution.Snapshot())
@@ -281,8 +281,8 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 		run.Exit{Child: children[2], Termination: ended("arrived first")},
 		run.Exit{Child: children[1], Termination: ended("declared first")},
 	)))
-	if len(cancel.Effects()) != 1 || !slices.Equal(judged, []string{"b"}) {
-		t.Fatalf("after recovery: judged %v, declared %d cancellations", judged, len(cancel.Effects()))
+	if cancel.EffectCount() != 1 || !slices.Equal(judged, []string{"b"}) {
+		t.Fatalf("after recovery: judged %v, declared %d cancellations", judged, cancel.EffectCount())
 	}
 	final := require(execution.Step(t.Context(), turn(5,
 		run.Exit{Child: children[3], Termination: ended("late")},

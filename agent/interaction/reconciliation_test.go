@@ -83,7 +83,7 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {
 		settlement := mustValue(SettleToolResult(program, request, tool.Result{}, disposition))
-		observed := mustValue(ToolSettlementFromRecord(requested("write", "call"), run.EffectSettled{Outcome: settlement}))
+		observed := mustValue(DecodeToolSettlement(requested("write", "call"), settlement))
 		if settlement.Status() != run.SettlementStatusSucceeded || observed.Result == nil || observed.Result.IsError != (disposition != ResultSucceeded) || len(observed.Result.Output.Content) != 0 {
 			t.Fatal("empty, definite output changed its semantic disposition")
 		}
@@ -347,7 +347,7 @@ func historyWithOutcome(t *testing.T, history run.Log, id run.EffectID, outcome 
 	t.Helper()
 	for _, entry := range history.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == id && settled.Outcome.Status() == run.SettlementStatusUnknown {
-			settled.Outcome, settled.Failure = outcome, nil
+			settled.Outcome = outcome
 			history.Entries = append(slices.Clip(history.Entries), run.Entry{
 				LSN: history.Head() + 1, Epoch: history.Epoch(), Record: settled,
 			})

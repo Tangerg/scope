@@ -242,7 +242,7 @@ func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 	}
 	var cut int
 	for index, entry := range log.Entries {
-		if step, ok := entry.Record.(run.Stepped); ok && len(step.Intents()) != 0 {
+		if step, ok := entry.Record.(run.Stepped); ok && step.Transition.EffectCount() != 0 {
 			cut = index + 1
 			break
 		}

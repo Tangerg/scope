@@ -123,7 +123,7 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 		}
 		return false
 	})
-	if models != 0 || pending.Failure == nil {
+	if _, interrupted := pending.Outcome.Interruption(); models != 0 || !interrupted {
 		t.Fatal("uncertain context reached the model or lost failure evidence")
 	}
 	if _, err := SettlePreparedContext(program, pending.Request, PreparedContext{}); err == nil {

@@ -321,7 +321,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded := controlValue(DecodeRecord(kind, encoded)).(Stepped)
-	if intents := decoded.Intents(); len(intents) != 1 || !intents[0].Effect.Policy().Equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
+	if intents := slices.Collect(decoded.Intents()); len(intents) != 1 || !intents[0].Effect.Policy().Equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
 		t.Fatalf("committed intents = %+v", intents)
 	}
 	if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrInvalidCapability) {
@@ -500,12 +500,44 @@ func integrityAppend(log Log, records ...Record) Log {
 	return Log{Root: log.Root, Entries: entries}
 }
 
+func TestSteppedIntentsRetainTheIdentitiesDeclaredByTheTurn(t *testing.T) {
+	turn := Turn{Process: controlValue(ParseProcessID("ordering")), Step: 7}
+	var effects []Effect
+	var declared []EffectIntent
+	for _, value := range []int{42, 5, 18} {
+		effect := controlValue(NewDispatcherEffect(controlValue(EncodePayload(value)), replayNever))
+		declared = append(declared, EffectIntent{ID: turn.NextEffectID(effects), Effect: effect})
+		effects = append(effects, effect)
+	}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Transition: controlValue(Yield(0, effects))}
+	intents := step.Intents()
+	clear(effects)
+	clear(step.Transition.Effects())
+	var visited int
+	intents(func(EffectIntent) bool {
+		visited++
+		return false
+	})
+	if visited != 1 {
+		t.Fatalf("visited %d intents after stopping at the first", visited)
+	}
+	got := slices.Collect(intents)
+	if len(got) != len(declared) || step.Transition.EffectCount() != len(declared) {
+		t.Fatal("committed effect count changed")
+	}
+	for i, want := range declared {
+		if got[i].ID != want.ID || !got[i].Effect.Equal(want.Effect) {
+			t.Fatalf("committed intent %d differs from its declaration", i)
+		}
+	}
+}
+
 func TestPendingEffectsFollowDeclarationOrder(t *testing.T) {
 	root := controlValue(ParseProcessID("ordering"))
 	process := newProcessState(Started{Process: root})
 	for _, step := range []uint64{10, 9, 2} {
 		id := EffectID{Process: root, Step: step}
-		process.pending[id] = PendingCheckpoint{Intent: EffectIntent{ID: id}}
+		process.pending[id] = effectState{}
 	}
 	var steps []uint64
 	for _, pending := range process.orderedPending() {

@@ -65,7 +65,7 @@ func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
 	definition := program.Definition()
 	execution := require(definition.Start(input))
 	transition := require(execution.Step(t.Context(), turn(1)))
-	if transition.Kind() != run.TransitionKindYield || len(transition.Effects()) != 0 || len(transition.Waits()) != 1 {
+	if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 0 || len(transition.Waits()) != 1 {
 		t.Fatalf("wait requires extra lifecycle: %+v", transition)
 	}
 	state := require(execution.Snapshot())
@@ -163,14 +163,14 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("a")), ProgramRef: deadline.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}, {Key: require(run.ParseChildKey("b")), ProgramRef: deadline.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}}))
 	execution := require(definition.Start(input))
 	first := require(execution.Step(t.Context(), turn(1)))
-	if len(first.Effects()) != 2 {
+	if first.EffectCount() != 2 {
 		t.Fatal(first)
 	}
 	a := require(turn(1).Process.Child(require(run.ParseChildKey("a"))))
 	b := require(turn(1).Process.Child(require(run.ParseChildKey("b"))))
 	second := turn(2, run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(b)}, run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(a)}, run.Exit{Child: b, Termination: ended(2)})
 	transition := require(execution.Step(t.Context(), second))
-	if transition.Kind() != run.TransitionKindYield || len(transition.Effects()) != 1 {
+	if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 1 {
 		t.Fatal("loser was not canceled")
 	}
 	state := require(execution.Snapshot())

@@ -58,7 +58,7 @@ func loggedIntents(log run.Log) []run.EffectIntent {
 	var intents []run.EffectIntent
 	for _, entry := range log.Entries {
 		if step, ok := entry.Record.(run.Stepped); ok {
-			intents = append(intents, step.Intents()...)
+			intents = slices.AppendSeq(intents, step.Intents())
 		}
 	}
 	return intents
@@ -381,10 +381,10 @@ func TestUnknownToolEvidenceRequiresExplicitResolution(t *testing.T) {
 		}
 		return false
 	})
-	if unknown.Failure != nil {
+	if _, interrupted := unknown.Outcome.Interruption(); interrupted {
 		t.Fatal("owner-defined uncertainty was replaced by a runtime fault")
 	}
-	evidence, err := ToolSettlementFromRecord(requested("write", "operation"), run.EffectSettled{Outcome: unknown.Outcome})
+	evidence, err := DecodeToolSettlement(requested("write", "operation"), unknown.Outcome)
 	if err != nil || evidence.Evidence == nil || evidence.Result != nil {
 		t.Fatalf("evidence=%+v err=%v", evidence, err)
 	}
@@ -539,7 +539,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	}
 	third := testTurn(3)
 	effects, err := execution.Step(t.Context(), third)
-	if err != nil || len(effects.Effects()) != 1 {
+	if err != nil || effects.EffectCount() != 1 {
 		t.Fatalf("tool effects=%v err=%v", effects, err)
 	}
 	state, err := execution.Snapshot()

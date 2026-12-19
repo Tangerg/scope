@@ -9,6 +9,17 @@ import (
 	"time"
 )
 
+// The pending map owns the EffectID. An admitted settlement stays here
+// only while its outcome is unknown.
+type effectState struct {
+	effect  Effect
+	unknown Settlement
+}
+
+func (e effectState) checkpoint(id EffectID) PendingCheckpoint {
+	return PendingCheckpoint{Intent: EffectIntent{ID: id, Effect: e.effect}, Outcome: e.unknown}
+}
+
 type processState struct {
 	done     chan struct{}
 	queued   bool
@@ -22,7 +33,7 @@ type processState struct {
 	// waits; an admitted answer closes its key through the receipt alone.
 	waits     map[WaitKey]Wait
 	offered   map[WaitKey]bool
-	pending   map[EffectID]PendingCheckpoint
+	pending   map[EffectID]effectState
 	usage     Usage
 	allocated allocation
 	paused    bool
@@ -34,7 +45,7 @@ type processState struct {
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]PendingCheckpoint)}
+	return &processState{done: make(chan struct{}), started: started, waits: make(map[WaitKey]Wait), offered: make(map[WaitKey]bool), pending: make(map[EffectID]effectState)}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -86,7 +97,7 @@ func (p *processState) drained() bool {
 		return false
 	}
 	for _, pending := range p.pending {
-		if !pending.unknown() {
+		if !pending.unknown.Valid() {
 			return false
 		}
 	}
@@ -150,8 +161,8 @@ func (p *processState) advance(stepped Stepped, limits TreeLimits) (Inbox, error
 		}
 		p.offered[wait.Key] = true
 	}
-	for _, intent := range stepped.Intents() {
-		p.pending[intent.ID] = PendingCheckpoint{Intent: intent}
+	for intent := range stepped.Intents() {
+		p.pending[intent.ID] = effectState{effect: intent.Effect}
 	}
 	switch transition.kind {
 	case TransitionKindComplete:
@@ -182,19 +193,19 @@ func (p *processState) terminate(termination Termination) {
 // settleable is the one rule deciding whether a settlement of id may be
 // recorded. Host commands apply it before append and the fold applies it
 // again, so no log can settle an Effect after its process exited.
-func (p *processState) settleable(id EffectID) (PendingCheckpoint, error) {
+func (p *processState) settleable(id EffectID) (effectState, error) {
 	if p.exited() {
-		return PendingCheckpoint{}, ErrProcessFinished
+		return effectState{}, ErrProcessFinished
 	}
 	pending, ok := p.pending[id]
 	if !ok {
-		return PendingCheckpoint{}, ErrEffectNotPending
+		return effectState{}, ErrEffectNotPending
 	}
 	return pending, nil
 }
 
-func (p *processState) validateResolution(pending PendingCheckpoint, outcome Settlement) error {
-	if !pending.unknown() || outcome.Status() == SettlementStatusUnknown {
+func (p *processState) validateResolution(pending effectState, outcome Settlement) error {
+	if !pending.unknown.Valid() || outcome.Status() == SettlementStatusUnknown {
 		return nil
 	}
 	validator, ok := p.program.Definition().(ResolutionValidator)
@@ -202,14 +213,13 @@ func (p *processState) validateResolution(pending PendingCheckpoint, outcome Set
 		return nil
 	}
 	return invokeCallbackErr("Definition.ValidateResolution", func() error {
-		return validator.ValidateResolution(pending.Intent.Effect, outcome)
+		return validator.ValidateResolution(pending.effect, outcome)
 	})
 }
 
-func (p *processState) settle(pending PendingCheckpoint, settled EffectSettled) {
+func (p *processState) settle(pending effectState, settled EffectSettled) {
 	if settled.Outcome.Status() == SettlementStatusUnknown {
-		pending.Outcome = &settled.Outcome
-		pending.Failure = settled.Failure
+		pending.unknown = settled.Outcome
 		p.pending[settled.ID] = pending
 		return
 	}
@@ -221,7 +231,7 @@ func (p *processState) settle(pending PendingCheckpoint, settled EffectSettled) 
 // authorizesChild reports whether a pending child start declares exactly spec.
 func (p *processState) authorizesChild(spec ChildSpec) bool {
 	for _, pending := range p.pending {
-		if start, ok := pending.Intent.Effect.operation.(*ChildSpec); ok && start.Equal(spec) {
+		if start, ok := pending.effect.operation.(*ChildSpec); ok && start.Equal(spec) {
 			return true
 		}
 	}
@@ -315,8 +325,8 @@ func (p *processState) reapChild(key ChildKey, child *processState) {
 		descendants += reaped.Descendants
 		unknown = append(unknown, reaped.Unknown...)
 	}
-	for _, pending := range child.pending {
-		unknown = append(unknown, UnknownEffect{Program: child.started.Program, Effect: pending})
+	for id, pending := range child.pending {
+		unknown = append(unknown, UnknownEffect{Program: child.started.Program, Effect: pending.checkpoint(id)})
 	}
 	slices.SortFunc(unknown, func(a, b UnknownEffect) int { return a.Effect.Intent.ID.Compare(b.Effect.Intent.ID) })
 	if p.reaped == nil {
@@ -361,6 +371,7 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 		inspected.FinishedAt = p.exitedAt
 	}
 	inspected.Waits = p.pendingWaits()
+	inspected.PendingEffects = slices.Grow(inspected.PendingEffects, len(p.pending))
 	for _, pending := range p.orderedPending() {
 		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Program))
 	}
@@ -400,7 +411,12 @@ func (p *processState) pendingWaits() []Wait {
 }
 
 func (p *processState) orderedPending() []PendingCheckpoint {
-	return slices.SortedFunc(maps.Values(p.pending), func(a, b PendingCheckpoint) int { return a.Intent.ID.Compare(b.Intent.ID) })
+	ordered := make([]PendingCheckpoint, 0, len(p.pending))
+	for id, pending := range p.pending {
+		ordered = append(ordered, pending.checkpoint(id))
+	}
+	slices.SortFunc(ordered, func(a, b PendingCheckpoint) int { return a.Intent.ID.Compare(b.Intent.ID) })
+	return ordered
 }
 
 // admitTransition is the one rule deciding whether p may commit transition
@@ -488,7 +504,7 @@ func (p *processState) result() Result[Payload] {
 func (p *processState) effectReservations(effects []Effect) uint64 {
 	reserved := uint64(len(p.pending)) + uint64(len(effects))
 	for _, pending := range p.pending {
-		if _, start := pending.Intent.Effect.operation.(*ChildSpec); start {
+		if _, start := pending.effect.operation.(*ChildSpec); start {
 			reserved++
 		}
 	}

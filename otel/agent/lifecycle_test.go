@@ -30,7 +30,7 @@ func TestUnknownResolutionEndsOneLogicalEffectSpan(t *testing.T) {
 			break
 		}
 	}
-	if unknown.Failure == nil {
+	if _, interrupted := unknown.Outcome.Interruption(); !interrupted {
 		t.Fatal("runtime failure not persisted")
 	}
 	result, err := run.EncodePayload("secret-investigated-result")
@@ -107,8 +107,9 @@ func TestExitEndsTheSpanOfAnEffectThatStayedUnknown(t *testing.T) {
 	if effect == nil || process == nil {
 		t.Fatal("the Exit left the Unknown effect span open")
 	}
-	if effect.Status().Code != codes.Error || effect.Status().Description != unknown.Failure.Code() {
-		t.Fatalf("effect status = %+v, want the Unknown classification %q", effect.Status(), unknown.Failure.Code())
+	cause, interrupted := unknown.Outcome.Interruption()
+	if !interrupted || effect.Status().Code != codes.Error || effect.Status().Description != cause.Code() {
+		t.Fatalf("effect status = %+v, want the Unknown classification %q", effect.Status(), cause.Code())
 	}
 	if effect.EndTime().After(process.EndTime()) {
 		t.Fatal("the effect span outlived its process span")

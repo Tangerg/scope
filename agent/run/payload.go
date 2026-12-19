@@ -24,9 +24,6 @@ const MaxPayloadBytes = 64 << 20
 
 const nullJSON = "null"
 
-// nullPayload is the result of an Effect whose outcome is unknown.
-var nullPayload = Payload{data: json.RawMessage(nullJSON)}
-
 var ErrInvalidPayload = errors.New("run: invalid payload")
 
 // ErrPayloadTooLarge reports an encoding over MaxPayloadBytes, letting a caller

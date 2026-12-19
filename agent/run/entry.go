@@ -93,17 +93,10 @@ func (e Entry) Clone() (Entry, error) {
 	return e.detached(), nil
 }
 
-// Only these records expose mutable containers. All other admitted
-// variants already own their nested data.
+// A checkpoint is the only admitted record with mutable containers.
 func (e Entry) detached() Entry {
-	switch value := e.Record.(type) {
-	case EffectSettled:
-		if value.Failure != nil {
-			value.Failure = new(*value.Failure)
-			e.Record = value
-		}
-	case Checkpoint:
-		e.Record = value.clone()
+	if checkpoint, ok := e.Record.(Checkpoint); ok {
+		e.Record = checkpoint.clone()
 	}
 	return e
 }

@@ -201,6 +201,10 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 		`{"status":"invalid","payload":null}`,
 		`{"status":"failed","payload":null}`,
 		`{"status":"failed","failure":{"kind":"external","code":"test.operation.failed","message":""}}`,
+		`{"status":"unknown"}`,
+		`{"status":"unknown","failure":{"kind":"external","code":"test.operation.failed","message":""}}`,
+		`{"status":"unknown","payload":null,"failure":{"kind":"external","code":"test.operation.failed","message":"lost reply"}}`,
+		`{"status":"unknown","payload":{},"failure":{"kind":"external","code":"test.operation.failed","message":"lost reply"}}`,
 		`{"status":"succeeded","payload":null,"failure":{"kind":"external","code":"test.operation.failed","message":"failed"}}`,
 		`{"status":"succeeded"}`,
 		`{"payload":null}`,
@@ -208,8 +212,39 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 		`{"status":"failed","status":"succeeded","payload":null}`,
 	} {
 		candidate := accepted
-		if err := candidate.UnmarshalJSON([]byte(raw)); !errors.Is(err, ErrInvalidSettlement) || candidate.Status() != accepted.Status() || !bytes.Equal(candidate.Payload().JSON(), accepted.Payload().JSON()) {
+		err := candidate.UnmarshalJSON([]byte(raw))
+		failure, failed := candidate.Failure()
+		if !errors.Is(err, ErrInvalidSettlement) || !failed || failure != diagnostic || !candidate.Payload().Equal(accepted.Payload()) {
 			t.Fatalf("invalid wire replaced the accepted settlement: %s, %v", raw, err)
+		}
+	}
+}
+
+func TestSettlementDistinguishesInterruptionFromExplicitNull(t *testing.T) {
+	failure := controlValue(NewFailure(FailureKindExternal, "test.dispatch.failed", "lost reply"))
+	schema := controlValue(jsonschema.For[Settlement]())
+	for _, outcome := range []Settlement{
+		interruptedSettlement(failure),
+		controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)),
+	} {
+		encoded := controlValue(jsonv2.Marshal(outcome))
+		if err := schema.Validate(encoded); err != nil {
+			t.Fatal(err)
+		}
+		var decoded Settlement
+		if err := jsonv2.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if definite, failed := decoded.Failure(); failed || definite.Valid() || decoded.Status() != SettlementStatusUnknown {
+			t.Fatalf("uncertainty became definite: %s", encoded)
+		}
+		cause, interrupted := decoded.Interruption()
+		if outcome.Payload().Valid() {
+			if interrupted || cause.Valid() || !decoded.Payload().Equal(nullPayload) {
+				t.Fatalf("explicit null became an interruption: %s", encoded)
+			}
+		} else if !interrupted || cause != failure || decoded.Payload().Valid() {
+			t.Fatalf("interruption acquired evidence or lost its cause: %s", encoded)
 		}
 	}
 }
@@ -425,13 +460,50 @@ func TestInspectionCannotRewriteLogFailureEvidence(t *testing.T) {
 	before := controlValue(jsonv2.Marshal(log))
 	view := controlValue(log.Inspect())
 	process, found := view.Process(log.Root)
-	if !found || len(process.PendingEffects) != 1 || process.PendingEffects[0].Failure == nil {
+	if !found || len(process.PendingEffects) != 1 {
 		t.Fatal("unknown effect diagnostic is absent from inspection")
 	}
-	*process.PendingEffects[0].Failure = controlValue(NewFailure(FailureKindExternal, "test.overwritten", "rewritten by observer"))
+	diagnostic, interrupted := process.PendingEffects[0].Outcome.Interruption()
+	if !interrupted || diagnostic.Message() != "external outcome is unknown" {
+		t.Fatal("unknown effect diagnostic was lost")
+	}
+	if err := diagnostic.UnmarshalJSON([]byte(`{"kind":"external","code":"test.overwritten","message":"rewritten by observer"}`)); err != nil {
+		t.Fatal(err)
+	}
+	process.PendingEffects[0].Outcome = Settlement{}
 	process.Waits[0] = Wait{}
 	if !bytes.Equal(before, controlValue(jsonv2.Marshal(log))) {
 		t.Fatal("inspection exposed a writable pointer into committed log evidence")
+	}
+	var restored Log
+	if err := jsonv2.Unmarshal(before, &restored); err != nil {
+		t.Fatal(err)
+	}
+	restored.Entries = restored.Entries[len(restored.Entries)-1:]
+	recovered, found := controlValue(restored.Inspect()).Process(log.Root)
+	if !found || len(recovered.PendingEffects) != 1 {
+		t.Fatal("checkpoint lost the pending effect")
+	}
+	outcome := recovered.PendingEffects[0].Outcome
+	cause, interrupted := outcome.Interruption()
+	if !interrupted || cause.Message() != "external outcome is unknown" || outcome.Payload().Valid() {
+		t.Fatal("checkpoint lost the interruption or invented dispatcher evidence")
+	}
+}
+
+func TestLogRejectsDiagnosticsOutsideTheSettlement(t *testing.T) {
+	for _, entry := range publicBoundaryLog(t, false).Entries {
+		switch entry.Record.(type) {
+		case EffectSettled, Checkpoint:
+			kind, body, err := EncodeRecord(entry.Record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body = bytes.Replace(body, []byte(`"outcome":`), []byte(`"failure":{"kind":"external","code":"test.other","message":"conflicting cause"},"outcome":`), 1)
+			if _, err := DecodeRecord(kind, body); !errors.Is(err, ErrInvalidLog) {
+				t.Fatalf("%s admitted a second diagnostic: %v", kind, err)
+			}
+		}
 	}
 }
 
@@ -454,7 +526,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 		failure := controlValue(NewFailure(FailureKindExternal, "test.dispatch.failed", "external outcome is unknown"))
 		log = integrityAppend(log,
 			Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
-			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload(json.RawMessage(`null`))))), Failure: &failure, At: started.At},
+			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: interruptedSettlement(failure), At: started.At},
 			SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("answer")), Wait: wait.Key, Payload: controlValue(EncodePayload(1))}, At: started.At},
 		)
 		state = controlValue(NewExecutionState("fixture", started.Input))
@@ -470,37 +542,25 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 
 func publicBoundaryMutateRecords(entries []Entry) {
 	for _, entry := range entries {
-		switch record := entry.Record.(type) {
-		case EffectSettled:
-			if record.Failure != nil {
-				*record.Failure = Failure{}
+		record, ok := entry.Record.(Checkpoint)
+		if !ok {
+			continue
+		}
+		for index := range record.Processes {
+			process := &record.Processes[index]
+			for index := range process.Inbox {
+				process.Inbox[index] = nil
 			}
-		case Checkpoint:
-			for index := range record.Processes {
-				process := &record.Processes[index]
-				for index := range process.Inbox {
-					process.Inbox[index] = nil
-				}
-				clear(process.Receipts)
-				clear(process.Waits)
-				for index := range process.Pending {
-					pending := &process.Pending[index]
-					if pending.Outcome != nil {
-						*pending.Outcome = Settlement{}
-					}
-					if pending.Failure != nil {
-						*pending.Failure = Failure{}
-					}
-					*pending = PendingCheckpoint{}
-				}
-				if process.Terminal != nil {
-					*process.Terminal = Termination{}
-				}
-				if process.ExitedAt != nil {
-					*process.ExitedAt = time.Time{}
-				}
-				*process = ProcessCheckpoint{}
+			clear(process.Receipts)
+			clear(process.Waits)
+			clear(process.Pending)
+			if process.Terminal != nil {
+				*process.Terminal = Termination{}
 			}
+			if process.ExitedAt != nil {
+				*process.ExitedAt = time.Time{}
+			}
+			*process = ProcessCheckpoint{}
 		}
 	}
 }

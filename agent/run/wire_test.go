@@ -10,6 +10,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
+var nullPayload = controlValue(ParsePayload([]byte(nullJSON)))
+
 type wireFixture struct {
 	Message string `json:"message"`
 }

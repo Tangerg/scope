@@ -100,7 +100,7 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 		case run.Started:
 			programs[record.Process] = record.Program
 		case run.Stepped:
-			for _, intent := range record.Intents() {
+			for intent := range record.Intents() {
 				if intent.Effect.Target() != run.EffectTargetDispatcher {
 					continue
 				}
@@ -150,7 +150,7 @@ func (c *callProjection) intended(intent run.EffectIntent, protocol protocol) er
 
 func (c *callProjection) settle(record run.EffectSettled) error {
 	if effect, found := c.auxiliaryIntents[record.ID]; found {
-		receipts, err := interaction.AuxiliaryReceipts(effect, record)
+		receipts, err := interaction.AuxiliaryReceipts(effect, record.Outcome)
 		if err != nil {
 			return fmt.Errorf("%w: auxiliary settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
 		}
@@ -161,7 +161,7 @@ func (c *callProjection) settle(record run.EffectSettled) error {
 		}
 	}
 	if call, ok := c.models[record.ID]; ok {
-		settlement, err := interaction.ModelSettlementFromRecord(record)
+		settlement, err := interaction.DecodeModelSettlement(record.Outcome)
 		if err != nil {
 			return fmt.Errorf("%w: model settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
 		}
@@ -172,7 +172,7 @@ func (c *callProjection) settle(record run.EffectSettled) error {
 		c.models[record.ID] = call
 	}
 	if call, ok := c.tools[record.ID]; ok {
-		settlement, err := interaction.ToolSettlementFromRecord(call.Call, record)
+		settlement, err := interaction.DecodeToolSettlement(call.Call, record.Outcome)
 		if err != nil {
 			return fmt.Errorf("%w: tool settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
 		}

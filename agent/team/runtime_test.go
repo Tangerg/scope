@@ -183,7 +183,7 @@ func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
 			for _, entry := range require(runtime.History(t.Context(), handle.ID())).Entries {
 				switch record := entry.Record.(type) {
 				case run.Stepped:
-					for _, intent := range record.Intents() {
+					for intent := range record.Intents() {
 						if spec, start := intent.Effect.ChildStart(); start && spec.ProgramRef == worker.ProgramRef() {
 							t.Fatal("invalid batch committed a worker start intent")
 						}
@@ -221,7 +221,7 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	fourth := testTurn(4, run.Completion{Effect: third.EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(nextCoordinator)))}, run.Exit{Child: taskID, Termination: completed("finished")}, run.Exit{Child: nextCoordinator, Termination: completed(Decision{Mode: ModeWait, State: input("working")})})
 	state := require(execution.Snapshot())
 	transition := require(execution.Step(t.Context(), fourth))
-	if len(transition.Effects()) != 1 {
+	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", State: state, Turn: fourth}}})

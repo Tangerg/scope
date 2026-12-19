@@ -45,10 +45,10 @@ func TestDefinitionStartRejectsNonProtocolInput(t *testing.T) {
 func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T) {
 	guidance := steer(t, "guidance")
 	outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, guidance.Payload))
-	if _, err := ModelSettlementFromRecord(run.EffectSettled{Outcome: outcome}); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := DecodeModelSettlement(outcome); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("external guidance became a model outcome", err)
 	}
-	if _, err := ToolSettlementFromRecord(requested("echo", "call"), run.EffectSettled{Outcome: outcome}); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := DecodeToolSettlement(requested("echo", "call"), outcome); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("external guidance became a tool outcome", err)
 	}
 	definition := mustValue(newDefinition(Config{Name: "test.guidance", Description: "Admit only unaddressed external guidance."}))
@@ -72,7 +72,7 @@ func pendingToolExecution(t *testing.T, definition *definition) (run.Execution, 
 	advance(t, execution, 1)
 	advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((modelCallResult{Response: callResponse(requested("echo", "call"))}).settlement())})
 	transition := advance(t, execution, 3)
-	if len(transition.Effects()) != 1 {
+	if transition.EffectCount() != 1 {
 		t.Fatal("fixture did not establish a direct tool obligation")
 	}
 	return execution, testTurn(3).EffectID(0)

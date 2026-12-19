@@ -231,7 +231,7 @@ func TestModelPanicRetainsInteractionOwnedUnknownEvidence(t *testing.T) {
 	}
 	for _, entry := range log.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == pending.Request.ID() {
-			if settled.Failure != nil {
+			if _, interrupted := settled.Outcome.Interruption(); interrupted {
 				t.Fatal("contained model panic acquired an independent runtime failure")
 			}
 			return
@@ -280,7 +280,7 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 	}
 	for _, entry := range log.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == pending.Request.ID() {
-			if settled.Failure == nil || string(settled.Outcome.Payload().JSON()) != "null" {
+			if _, interrupted := settled.Outcome.Interruption(); !interrupted || settled.Outcome.Payload().Valid() {
 				t.Fatal("runtime failure guessed an interaction envelope")
 			}
 			return

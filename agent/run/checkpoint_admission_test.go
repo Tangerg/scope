@@ -100,7 +100,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		}},
 		{"successful settlement pending", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
-			pending.Outcome = new(controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`))))))
+			pending.Outcome = controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))
 			p.Pending = []PendingCheckpoint{pending}
 		}},
 		{"ungranted effect capability", func(p *ProcessCheckpoint) {

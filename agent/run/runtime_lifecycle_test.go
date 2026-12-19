@@ -109,6 +109,12 @@ func TestKillExitsWithItsUncertaintyRetained(t *testing.T) {
 	if !found || restored.Status != StatusKilled || len(restored.PendingEffects) != 1 || restored.PendingEffects[0].Outcome.Status() != SettlementStatusUnknown {
 		t.Fatalf("checkpoint lost the exited process's Unknown Effect: %+v", restored)
 	}
+	for _, view := range []ProcessInspection{process, restored} {
+		outcome := view.PendingEffects[0].Outcome
+		if _, interrupted := outcome.Interruption(); interrupted || !outcome.Payload().Equal(nullPayload) {
+			t.Fatal("kill replaced explicit null evidence with an interruption")
+		}
+	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	recovered := controlValue(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), handle.ID()))
 	if result := controlValue(recovered.Await(ctx)); result.Termination().Status() != StatusKilled || calls.Load() != 1 {

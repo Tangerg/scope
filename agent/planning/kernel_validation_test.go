@@ -288,7 +288,7 @@ func TestPlanningSensingFailuresRemainDefiniteAndClassified(t *testing.T) {
 			planningValue(execution.Step(t.Context(), validationTurn(1)))
 			transition := planningValue(execution.Step(t.Context(), validationTurn(2, run.Completion{Effect: validationTurn(1).EffectID(0), Outcome: test.outcome})))
 			failure, failed := transition.Failure()
-			if !failed || failure.Code() != test.code || failure.Kind() != test.kind || len(transition.Effects()) != 0 {
+			if !failed || failure.Code() != test.code || failure.Kind() != test.kind || transition.EffectCount() != 0 {
 				t.Fatalf("sensing failure was retried or misclassified: %+v", transition)
 			}
 		})
@@ -345,7 +345,7 @@ func TestPlanningChildInputFailureDeclaresNoChildStart(t *testing.T) {
 			planningValue(execution.Step(t.Context(), validationTurn(1)))
 			transition := planningValue(execution.Step(t.Context(), validationTurn(2, run.Completion{Effect: validationTurn(1).EffectID(0), Outcome: planningValue(senseSettlement(validationWorld(t), nil))})))
 			failure, failed := transition.Failure()
-			if !failed || failure.Code() != test.code || failure.Kind() != run.FailureKindContract || len(transition.Effects()) != 0 {
+			if !failed || failure.Code() != test.code || failure.Kind() != run.FailureKindContract || transition.EffectCount() != 0 {
 				t.Fatalf("invalid child input declared a child start: %+v", transition)
 			}
 		})

@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"iter"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -129,14 +130,16 @@ func (s Stepped) valid() bool {
 	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.Consumed() <= s.Delivered && !s.At.IsZero()
 }
 
-// Intents returns the Effects the Step declared, in declaration order, with
-// the identities the Runtime gives them.
-func (s Stepped) Intents() []EffectIntent {
-	intents := make([]EffectIntent, len(s.Transition.effects))
-	for index, effect := range s.Transition.effects {
-		intents[index] = EffectIntent{ID: EffectID{Process: s.Process, Step: s.Step, Index: uint32(index)}, Effect: effect}
+// Intents yields declared Effects in order under their committed identities.
+func (s Stepped) Intents() iter.Seq[EffectIntent] {
+	return func(yield func(EffectIntent) bool) {
+		turn := Turn{Process: s.Process, Step: s.Step}
+		for i, effect := range s.Transition.effects {
+			if !yield(EffectIntent{ID: turn.EffectID(uint32(i)), Effect: effect}) {
+				return
+			}
+		}
 	}
-	return intents
 }
 
 // EffectIntent is an Effect a committed Step declared, under its identity. It
@@ -152,14 +155,13 @@ func (e EffectIntent) valid() bool { return e.ID.Valid() && e.Effect.Valid() }
 type EffectSettled struct {
 	ID      EffectID   `json:"id"`
 	Outcome Settlement `json:"outcome"`
-	Failure *Failure   `json:"failure,omitzero"`
 	At      time.Time  `json:"at"`
 }
 
 func (EffectSettled) recordKind() RecordKind { return RecordKindEffectSettled }
 
 func (e EffectSettled) valid() bool {
-	return e.ID.Valid() && !e.At.IsZero() && e.Outcome.ValidWithRuntimeFailure(e.Failure)
+	return e.ID.Valid() && !e.At.IsZero() && e.Outcome.Valid()
 }
 
 type Exited struct {

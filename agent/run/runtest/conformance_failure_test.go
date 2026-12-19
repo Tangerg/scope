@@ -120,7 +120,7 @@ func omitEveryAppend(probe *storeProbe, _ run.Store) {
 func omitEffectStep(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
 		for _, entry := range batch.Entries() {
-			if step, ok := entry.Record.(run.Stepped); ok && len(step.Intents()) != 0 {
+			if step, ok := entry.Record.(run.Stepped); ok && step.Transition.EffectCount() != 0 {
 				return nil
 			}
 		}
@@ -151,7 +151,7 @@ func authorizeReplay(probe *storeProbe, store run.Store) {
 		records := batchRecords(batch)
 		for index, record := range records {
 			step, ok := record.(run.Stepped)
-			if !ok || step.Transition.Kind() != run.TransitionKindYield || len(step.Intents()) == 0 {
+			if !ok || step.Transition.Kind() != run.TransitionKindYield || step.Transition.EffectCount() == 0 {
 				continue
 			}
 			var err error

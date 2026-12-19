@@ -75,6 +75,7 @@ func Fail(consumed uint32, failure Failure) (Transition, error) {
 
 func (t Transition) Kind() TransitionKind     { return t.kind }
 func (t Transition) Consumed() uint32         { return t.consumed }
+func (t Transition) EffectCount() int         { return len(t.effects) }
 func (t Transition) Effects() []Effect        { return slices.Clone(t.effects) }
 func (t Transition) Waits() []Wait            { return slices.Clone(t.waits) }
 func (t Transition) Output() (Payload, bool)  { return t.output, t.output.Valid() }

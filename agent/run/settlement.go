@@ -37,13 +37,14 @@ func (s SettlementStatus) String() string { return enum.String(s) }
 // owns the EffectID, so a Settlement is addressed by where it is returned or
 // recorded rather than by a copy of that identity. Status owns whether the
 // Effect definitely succeeded, definitely failed, or remains unknown.
-// Failure owns the diagnostic of a definite failure. Payload carries optional
-// domain evidence independently, including work completed before a rejection.
-// The Runtime delivers a definite settlement as a Completion message.
+// A definite failure may include domain evidence. An unknown result has
+// either dispatcher evidence (including explicit JSON null) or an interruption
+// explaining why no evidence was obtained. Only definite results become
+// Completion messages.
 type Settlement struct {
-	status  SettlementStatus
-	payload Payload
-	failure Failure
+	status     SettlementStatus
+	payload    Payload
+	diagnostic *Failure
 }
 
 func NewSettlement(status SettlementStatus, payload Payload) (Settlement, error) {
@@ -60,41 +61,44 @@ func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
 	if !failure.Valid() {
 		return Settlement{}, ErrInvalidFailure
 	}
-	return Settlement{status: SettlementStatusFailed, payload: details, failure: failure}, nil
+	return Settlement{status: SettlementStatusFailed, payload: details, diagnostic: &failure}, nil
 }
 
 func (s Settlement) Status() SettlementStatus { return s.status }
 
-// Payload is domain evidence. A failed settlement may omit it; its diagnostic
-// remains available through Failure without interpreting the domain's schema.
+// Payload returns domain evidence. It is absent for an interruption and
+// may be absent for a definite failure.
 func (s Settlement) Payload() Payload { return s.payload }
 
-// Failure reports the diagnostic of a definite failure. Every constructor and
-// decoder requires a failed Settlement to carry a valid Failure, so the result
-// is valid exactly when the status is Failed.
+// Failure reports only a definite failure of the Effect.
 func (s Settlement) Failure() (Failure, bool) {
-	return s.failure, s.status == SettlementStatusFailed
+	if s.status != SettlementStatusFailed {
+		return Failure{}, false
+	}
+	return *s.diagnostic, true
+}
+
+// Interruption explains why the result could not be established. It
+// neither proves that the Effect failed nor authorizes another attempt.
+func (s Settlement) Interruption() (Failure, bool) {
+	if s.status != SettlementStatusUnknown || s.diagnostic == nil {
+		return Failure{}, false
+	}
+	return *s.diagnostic, true
 }
 
 // Valid distinguishes the zero value from an admitted settlement.
 func (s Settlement) Valid() bool { return s.status != SettlementStatusInvalid }
 
-// ValidWithRuntimeFailure reports whether s may be recorded as an Effect's outcome together
-// with failure, the runtime's explanation of an outcome it could not learn.
-// Only an Unknown outcome without domain evidence carries one.
-func (s Settlement) ValidWithRuntimeFailure(failure *Failure) bool {
-	return s.Valid() && (failure == nil || failure.Valid() && s.status == SettlementStatusUnknown && s.payload.Equal(nullPayload))
+func interruptedSettlement(failure Failure) Settlement {
+	return Settlement{status: SettlementStatusUnknown, diagnostic: &failure}
 }
 
 func (s Settlement) MarshalJSON() ([]byte, error) {
 	if !s.Valid() {
 		return nil, ErrInvalidSettlement
 	}
-	wire := settlementWire{Status: s.status, Payload: s.payload}
-	if s.status == SettlementStatusFailed {
-		wire.Failure = new(s.failure)
-	}
-	return jsonv2.Marshal(wire)
+	return jsonv2.Marshal(settlementWire{Status: s.status, Payload: s.payload, Failure: s.diagnostic})
 }
 
 func (s *Settlement) UnmarshalJSON(data []byte) error {
@@ -103,13 +107,14 @@ func (s *Settlement) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidSettlement, err)
 	}
 	var value Settlement
-	if wire.Failure != nil {
-		if wire.Status != SettlementStatusFailed {
-			return ErrInvalidSettlement
-		}
-		value, err = NewFailedSettlement(*wire.Failure, wire.Payload)
-	} else {
+	switch {
+	case wire.Failure == nil:
 		value, err = NewSettlement(wire.Status, wire.Payload)
+	case wire.Status == SettlementStatusFailed, wire.Status == SettlementStatusUnknown && !wire.Payload.Valid():
+		// Failure.UnmarshalJSON admitted this diagnostic into fresh storage.
+		value = Settlement{status: wire.Status, payload: wire.Payload, diagnostic: wire.Failure}
+	default:
+		return ErrInvalidSettlement
 	}
 	if err != nil {
 		return err
@@ -154,7 +159,7 @@ func (s Settlement) ChildStartResult() (ProcessID, Failure, error) {
 		}
 		return child, Failure{}, nil
 	case SettlementStatusFailed:
-		return ProcessID{}, s.failure, nil
+		return ProcessID{}, *s.diagnostic, nil
 	default:
 		return ProcessID{}, Failure{}, fmt.Errorf("%w: child start outcome is not definite", ErrInvalidSettlement)
 	}

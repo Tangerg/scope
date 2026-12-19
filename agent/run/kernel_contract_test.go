@@ -188,12 +188,23 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 			}))
 			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			id := lifecycleUnknown(t, ctx, handle)
+			correct := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0))))
+			head := controlValue(handle.Inspect(ctx)).Head
 			reply := make(chan error, 1)
 			go func() { reply <- handle.ReplayUnknownEffect(ctx, id) }()
 			select {
 			case <-entered:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
+			}
+			if err := handle.ResolveUnknownEffect(ctx, id, correct); !errors.Is(err, ErrEffectNotPending) {
+				t.Fatalf("resolution during replay: %v", err)
+			}
+			if err := handle.ReplayUnknownEffect(ctx, id); !errors.Is(err, ErrEffectNotPending) {
+				t.Fatalf("second concurrent replay: %v", err)
+			}
+			if got := controlValue(handle.Inspect(ctx)).Head; got != head || calls.Load() != 2 {
+				t.Fatalf("concurrent commands advanced the log from %d to %d or dispatched again: %d calls", head, got, calls.Load())
 			}
 			if phase == "draining" {
 				if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop during replay"}); err != nil {
@@ -214,7 +225,6 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 				}
 				return
 			}
-			correct := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(0))))
 			if err := handle.ResolveUnknownEffect(ctx, id, correct); err != nil {
 				t.Fatal(err)
 			}
@@ -360,7 +370,7 @@ func TestChildStartResultIsTheOneCodecOfChildStartOutcomes(t *testing.T) {
 	if got, rejection, err := controlValue(NewFailedSettlement(failure, Payload{})).ChildStartResult(); err != nil || got.Valid() || rejection != failure {
 		t.Fatalf("rejection = %v %v, %v", got, rejection, err)
 	}
-	unknown := Settlement{status: SettlementStatusUnknown, payload: nullPayload}
+	unknown := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
 	if _, _, err := unknown.ChildStartResult(); !errors.Is(err, ErrInvalidSettlement) {
 		t.Fatalf("an unknown child start produced a result: %v", err)
 	}

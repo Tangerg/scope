@@ -23,7 +23,7 @@ func TestModelSettlementKeepsDefiniteFailureEvidence(t *testing.T) {
 		{name: "unknown", cause: errors.New("lost response"), outcome: ModelOutcomeUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			settlement := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: mustValue(modelFailureSettlement(nil, test.cause, nil))}))
+			settlement := mustValue(DecodeModelSettlement(mustValue(modelFailureSettlement(nil, test.cause, nil))))
 			if settlement.Outcome != test.outcome || settlement.Failure != test.cause.Error() || settlement.Response != nil || settlement.Validate() != nil {
 				t.Fatalf("settlement=%+v, want %s", settlement, test.outcome)
 			}
@@ -46,11 +46,11 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 		t.Fatal(err)
 	}
 	response.Metadata.Usage.InputTokens = 99
-	projected := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: restored}))
+	projected := mustValue(DecodeModelSettlement(restored))
 	if projected.Outcome != ModelOutcomeFailed || projected.Failure != failure.Message() || projected.Response.Output.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
 		t.Fatalf("completed work was lost or advanced separately: %+v", projected)
 	}
-	if _, err := ToolSettlementFromRecord(requested("tool", "call"), run.EffectSettled{Outcome: restored}); err == nil {
+	if _, err := DecodeToolSettlement(requested("tool", "call"), restored); err == nil {
 		t.Fatal("tool projection admitted model-owned generation")
 	}
 }
@@ -120,9 +120,8 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 			}))}
 			d := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
 			settlement := mustValue(d.dispatchModel(t.Context(), call, nil))
-			record := run.EffectSettled{Outcome: settlement}
-			evidence := mustValue(ModelSettlementFromRecord(record))
-			receipts := mustValue(AuxiliaryReceipts(effect, record))
+			evidence := mustValue(DecodeModelSettlement(settlement))
+			receipts := mustValue(AuxiliaryReceipts(effect, settlement))
 			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Tokens.InputTokens != 7 || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
 				t.Fatalf("model = %+v, receipts = %+v", evidence, receipts)
 			}

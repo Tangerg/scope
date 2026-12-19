@@ -111,9 +111,6 @@ func (c ReapedChild) valid(parent ProcessID) bool {
 
 func (c ReapedChild) clone() ReapedChild {
 	c.Unknown = slices.Clone(c.Unknown)
-	for index := range c.Unknown {
-		c.Unknown[index].Effect = c.Unknown[index].Effect.clone()
-	}
 	return c
 }
 
@@ -306,7 +303,7 @@ func (p ProcessCheckpoint) process() *processState {
 		}
 	}
 	for _, pending := range p.Pending {
-		process.pending[pending.Intent.ID] = pending.clone()
+		process.pending[pending.Intent.ID] = effectState{effect: pending.Intent.Effect, unknown: pending.Outcome}
 	}
 	if p.Terminal != nil {
 		process.terminal = *p.Terminal
@@ -327,9 +324,6 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	}
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
-	for index := range p.Pending {
-		p.Pending[index] = p.Pending[index].clone()
-	}
 	if p.Terminal != nil {
 		p.Terminal = new(*p.Terminal)
 	}
@@ -351,43 +345,22 @@ func (w *WaitCheckpoint) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(w))
 }
 
+// A pending effect has no outcome before dispatch. A definite outcome
+// removes it, leaving only unknown outcomes in the pending set.
 type PendingCheckpoint struct {
 	Intent  EffectIntent `json:"intent"`
-	Outcome *Settlement  `json:"outcome,omitzero"`
-	Failure *Failure     `json:"failure,omitzero"`
+	Outcome Settlement   `json:"outcome,omitzero"`
 }
 
-// A definite settlement removes its entry, so only an Unknown one records an
-// Outcome.
-func (p PendingCheckpoint) unknown() bool { return p.Outcome != nil }
+func (p PendingCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
 
 func (p PendingCheckpoint) valid() bool {
-	if !p.Intent.valid() {
-		return false
-	}
-	if p.Outcome == nil {
-		return p.Failure == nil
-	}
-	return p.Intent.Effect.Target() == EffectTargetDispatcher && p.Outcome.Status() == SettlementStatusUnknown && p.Outcome.ValidWithRuntimeFailure(p.Failure)
+	return p.Intent.valid() && (!p.Outcome.Valid() || p.unknown() && p.Intent.Effect.Target() == EffectTargetDispatcher)
 }
 
 func (p PendingCheckpoint) inspect(epoch Epoch, program ProgramRef) PendingEffect {
-	effect := PendingEffect{Request: EffectRequest{id: p.Intent.ID, epoch: epoch, program: program, effect: p.Intent.Effect}}
-	if p.Failure != nil {
-		effect.Failure = new(*p.Failure)
+	return PendingEffect{
+		Request: EffectRequest{id: p.Intent.ID, epoch: epoch, program: program, effect: p.Intent.Effect},
+		Outcome: p.Outcome,
 	}
-	if p.Outcome != nil {
-		effect.Outcome = *p.Outcome
-	}
-	return effect
-}
-
-func (p PendingCheckpoint) clone() PendingCheckpoint {
-	if p.Outcome != nil {
-		p.Outcome = new(*p.Outcome)
-	}
-	if p.Failure != nil {
-		p.Failure = new(*p.Failure)
-	}
-	return p
 }

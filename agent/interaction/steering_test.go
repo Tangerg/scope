@@ -39,14 +39,14 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 	}
 	for index, signal := range []run.Signal{steer(t, "first"), steer(t, "second")} {
 		transition := advance(t, execution, uint64(index+2), signal)
-		if transition.Kind() != run.TransitionKindYield || transition.Consumed() != 1 || len(transition.Effects()) != 0 {
+		if transition.Kind() != run.TransitionKindYield || transition.Consumed() != 1 || transition.EffectCount() != 0 {
 			t.Fatal("steering repeated a model effect")
 		}
 		execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
 	}
 	completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((modelCallResult{Response: finalResponse("candidate before steering")}).settlement())}
 	revised := advance(t, execution, 4, completion)
-	if len(revised.Effects()) != 1 || revised.Kind() != run.TransitionKindYield {
+	if revised.EffectCount() != 1 || revised.Kind() != run.TransitionKindYield {
 		t.Fatal("pending guidance was discarded by a final model response")
 	}
 	model := mustValue(decodeEffect(revised.Effects()[0].Payload())).ModelCall
@@ -75,7 +75,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	initial := steer(t, "initial")
 	advance(t, execution, 1, initial)
 	empty := advance(t, execution, 2)
-	if empty.Kind() != run.TransitionKindYield || len(empty.Effects()) != 0 {
+	if empty.Kind() != run.TransitionKindYield || empty.EffectCount() != 0 {
 		t.Fatal("empty preparation turn repeated work")
 	}
 	correction := steer(t, "correction")
@@ -151,7 +151,7 @@ func TestLocalContextPolicyFailureCannotDispatchAModel(t *testing.T) {
 		definition := mustValue(newDefinition(Config{Name: "test.policy", Description: "Validate local context before emission.", ContextPolicy: policy}))
 		execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 		transition, err := execution.Step(t.Context(), testTurn(1))
-		if err == nil && transition.Kind() != run.TransitionKindFail || len(transition.Effects()) != 0 {
+		if err == nil && transition.Kind() != run.TransitionKindFail || transition.EffectCount() != 0 {
 			t.Fatal("failed local policy emitted external work")
 		}
 	}

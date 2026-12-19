@@ -66,7 +66,7 @@ func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
 	case run.Started:
 		l.startProcess(ctx, entry, fact)
 	case run.Stepped:
-		for _, intent := range fact.Intents() {
+		for intent := range fact.Intents() {
 			l.startEffect(ctx, entry, intent, fact.At)
 		}
 	case run.SignalAdmitted:
@@ -92,7 +92,7 @@ func (l *logProjection) recordUsage(ctx context.Context, record run.Record) {
 		l.observer.instruments.steps.Add(ctx, int64(usage.CommittedSteps))
 	}
 	if step, ok := record.(run.Stepped); ok {
-		for _, intent := range step.Intents() {
+		for intent := range step.Intents() {
 			l.observer.instruments.effects.Add(ctx, 1, metric.WithAttributes(effectTargetAttribute.String(intent.Effect.Target().String())))
 		}
 	}
@@ -141,34 +141,25 @@ func (l *logProjection) settleEffect(ctx context.Context, entry run.Entry, fact 
 	}
 	if fact.Outcome.Status() == run.SettlementStatusUnknown {
 		attributes := []attribute.KeyValue{uint64Attribute(lsnAttribute, uint64(entry.LSN))}
-		if fact.Failure != nil {
-			attributes = append(attributes, semconv.ErrorTypeKey.String(fact.Failure.Code()))
+		observed.unknown = effectClassificationPrefix + fact.Outcome.Status().String()
+		if cause, interrupted := fact.Outcome.Interruption(); interrupted {
+			observed.unknown = cause.Code()
+			attributes = append(attributes, semconv.ErrorTypeKey.String(observed.unknown))
 		}
 		observed.span.AddEvent("agent.effect.unknown", trace.WithTimestamp(fact.At), trace.WithAttributes(attributes...))
-		observed.unknown = effectClassification(fact)
 		l.effects[fact.ID] = observed
 		return
 	}
 	attributes := append(slices.Clip(observed.attributes), effectStatusAttribute.String(fact.Outcome.Status().String()))
 	observed.span.SetAttributes(attributes...)
-	if fact.Outcome.Status() != run.SettlementStatusSucceeded {
-		classifySpan(observed.span, effectClassification(fact))
+	if failure, failed := fact.Outcome.Failure(); failed {
+		classifySpan(observed.span, failure.Code())
 	}
 	if !fact.At.Before(observed.at) {
 		l.observer.instruments.effectDuration.Record(ctx, fact.At.Sub(observed.at).Seconds(), metric.WithAttributes(attributes...))
 	}
 	observed.span.End(trace.WithTimestamp(fact.At))
 	delete(l.effects, fact.ID)
-}
-
-func effectClassification(fact run.EffectSettled) string {
-	if failure, failed := fact.Outcome.Failure(); failed {
-		return failure.Code()
-	}
-	if fact.Failure != nil {
-		return fact.Failure.Code()
-	}
-	return effectClassificationPrefix + fact.Outcome.Status().String()
 }
 
 func (l *logProjection) exitProcess(ctx context.Context, entry run.Entry, fact run.Exited) {

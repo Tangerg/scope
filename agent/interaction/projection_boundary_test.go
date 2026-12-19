@@ -75,16 +75,16 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	failure := mustValue(run.NewFailure(FailureModelFailed.Kind(), FailureModelFailed.Code(), "rejected"))
 	nullDetails := mustValue(run.NewFailedSettlement(failure, mustValue(run.ParsePayload([]byte(`null`)))))
 	for _, outcome := range []run.Settlement{{}, toolResult, mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`))))), nullDetails} {
-		if _, err := ModelSettlementFromRecord(run.EffectSettled{Outcome: outcome}); err == nil {
+		if _, err := DecodeModelSettlement(outcome); err == nil {
 			t.Fatal("model decoder admitted another or missing outcome")
 		}
 	}
 	for _, outcome := range []run.Settlement{{}, model, mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`))))), nullDetails} {
-		if _, err := ToolSettlementFromRecord(call, run.EffectSettled{Outcome: outcome}); err == nil {
+		if _, err := DecodeToolSettlement(call, outcome); err == nil {
 			t.Fatal("tool decoder admitted another or missing outcome")
 		}
 	}
-	if _, err := ToolSettlementFromRecord(chat.ToolCall{}, run.EffectSettled{Outcome: toolResult}); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := DecodeToolSettlement(chat.ToolCall{}, toolResult); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("tool result fabricated call identity", err)
 	}
 	for _, sample := range []struct {
@@ -103,38 +103,38 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 		} else {
 			outcome = mustValue(run.NewSettlement(sample.status, mustValue(run.ParsePayload([]byte(sample.wire)))))
 		}
-		if _, err := ModelSettlementFromRecord(run.EffectSettled{Outcome: outcome}); err == nil {
+		if _, err := DecodeModelSettlement(outcome); err == nil {
 			t.Fatal("invalid failure became model evidence", sample.wire)
 		}
-		if _, err := ToolSettlementFromRecord(call, run.EffectSettled{Outcome: outcome}); err == nil {
+		if _, err := DecodeToolSettlement(call, outcome); err == nil {
 			t.Fatal("invalid failure became tool evidence", sample.wire)
 		}
 	}
 	failed := mustValue(failedSettlement(errors.New("local admission rejected")))
-	observedFailure := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: failed}))
+	observedFailure := mustValue(DecodeToolSettlement(call, failed))
 	if observedFailure.Outcome != ToolOutcomeDispatchFailed || observedFailure.Failure != "local admission rejected" || observedFailure.Result != nil || observedFailure.Evidence != nil {
 		t.Fatal("definite local rejection acquired external evidence")
 	}
 	uncertain := mustValue((dispatchUncertainty{Tool: &toolUncertainty{Diagnostic: "acknowledgment lost", Evidence: new(tool.NewTextOutput("unconfirmed output"))}}).settlement())
-	evidence := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: uncertain}))
+	evidence := mustValue(DecodeToolSettlement(call, uncertain))
 	evidence.Evidence.Content[0].Text = "changed"
-	retained := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: uncertain}))
+	retained := mustValue(DecodeToolSettlement(call, uncertain))
 	if retained.Evidence.Content[0].Text != "unconfirmed output" || retained.Result != nil || retained.Outcome != ToolOutcomeUnknown {
 		t.Fatal("unknown evidence became final or was mutated")
 	}
 	emptyEvidence := mustValue((dispatchUncertainty{Tool: &toolUncertainty{Diagnostic: "acknowledgment lost", Evidence: new(tool.Output)}}).settlement())
-	empty := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: emptyEvidence}))
+	empty := mustValue(DecodeToolSettlement(call, emptyEvidence))
 	if empty.Evidence == nil || empty.Evidence.Validate() != nil || empty.Result != nil {
 		t.Fatal("present empty evidence was treated as absent or final")
 	}
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
-	input := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: mustValue((toolDispatchResult{InputRequest: &question}).settlement())}))
+	input := mustValue(DecodeToolSettlement(call, mustValue((toolDispatchResult{InputRequest: &question}).settlement())))
 	if input.Outcome != ToolOutcomeInputRequired || input.Result != nil || input.Failure != "" {
 		t.Fatal("input request became a final tool result")
 	}
 	for _, disposition := range []ResultDisposition{ResultSucceeded, ResultFailed, ResultRejected} {
 		outcome := mustValue((toolDispatchResult{Completion: &toolCallResult{Disposition: disposition, Output: tool.NewTextOutput("result")}}).settlement())
-		observed := mustValue(ToolSettlementFromRecord(call, run.EffectSettled{Outcome: outcome}))
+		observed := mustValue(DecodeToolSettlement(call, outcome))
 		if observed.Outcome != ToolOutcome(disposition) || !observed.Outcome.Valid() || observed.Result == nil || observed.Result.ID != call.ID || observed.Result.Name != call.Name || observed.Result.IsError != (disposition != ResultSucceeded) {
 			t.Fatal("model-visible result changed its call or disposition")
 		}

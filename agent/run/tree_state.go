@@ -189,7 +189,7 @@ func (t *treeState) settle(settled EffectSettled) error {
 	if err != nil {
 		return err
 	}
-	effect := pending.Intent.Effect
+	effect := pending.effect
 	if effect.Target() == EffectTargetFramework {
 		switch settled.Outcome.Status() {
 		case SettlementStatusUnknown:

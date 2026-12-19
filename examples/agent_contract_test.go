@@ -173,7 +173,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 						unknownAt = entry.LSN
 					}
 				case run.Stepped:
-					if record.Process == handle.ID() && len(record.Intents()) != 0 {
+					if record.Process == handle.ID() && record.Transition.EffectCount() != 0 {
 						parentContinuedAt = entry.LSN
 					}
 				case run.Exited:

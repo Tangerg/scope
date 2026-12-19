@@ -198,7 +198,7 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 			processes[record.Process] = process
 		case run.Stepped:
 			b.Steps = append(b.Steps, behaviorStep{Process: paths[record.Process], Step: record.Step, Kind: record.Transition.Kind()})
-			for _, intent := range record.Intents() {
+			for intent := range record.Intents() {
 				effects[intent.ID] = behaviorEffect{Process: paths[intent.ID.Process], Step: intent.ID.Step, Index: intent.ID.Index, Target: intent.Effect.Target()}
 			}
 		case run.EffectSettled:

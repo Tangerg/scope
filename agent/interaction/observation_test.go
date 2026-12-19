@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -33,9 +34,9 @@ func TestCommittedEvidenceRejectsContradictoryOpaqueOutcomes(t *testing.T) {
 			}
 			var err error
 			if row.model {
-				_, err = ModelSettlementFromRecord(run.EffectSettled{Outcome: outcome})
+				_, err = DecodeModelSettlement(outcome)
 			} else {
-				_, err = ToolSettlementFromRecord(requested("tool", "call"), run.EffectSettled{Outcome: outcome})
+				_, err = DecodeToolSettlement(requested("tool", "call"), outcome)
 			}
 			if err == nil {
 				t.Fatal("contradictory evidence was admitted")
@@ -44,32 +45,23 @@ func TestCommittedEvidenceRejectsContradictoryOpaqueOutcomes(t *testing.T) {
 	}
 }
 
-// When Dispatch returns an error the runtime records Unknown with its own
-// Failure and a null payload; the projections own that committed shape too.
-func TestSettlementProjectionsReadRuntimeRecordedUncertainty(t *testing.T) {
-	failure := mustValue(run.NewFailure(run.FailureKindExternal, "runtime.dispatch.failed", "connection reset"))
-	outcome := mustValue(run.NewSettlement(run.SettlementStatusUnknown, mustValue(run.ParsePayload([]byte(`null`)))))
-	record := run.EffectSettled{Outcome: outcome, Failure: &failure}
-	model := mustValue(ModelSettlementFromRecord(record))
-	if model.Outcome != ModelOutcomeUnknown || model.Failure != "connection reset" {
+func TestSettlementProjectionsReadRecordedInterruption(t *testing.T) {
+	var outcome run.Settlement
+	if err := jsonv2.Unmarshal([]byte(`{"status":"unknown","failure":{"kind":"external","code":"runtime.dispatch.failed","message":"connection reset"}}`), &outcome); err != nil {
+		t.Fatal(err)
+	}
+	model := mustValue(DecodeModelSettlement(outcome))
+	if model.Outcome != ModelOutcomeUnknown || model.Failure != "connection reset" || model.Response != nil {
 		t.Fatalf("model settlement = %+v", model)
 	}
-	tool := mustValue(ToolSettlementFromRecord(requested("tool", "call"), record))
-	if tool.Outcome != ToolOutcomeUnknown || tool.Failure != "connection reset" {
+	tool := mustValue(DecodeToolSettlement(requested("tool", "call"), outcome))
+	if tool.Outcome != ToolOutcomeUnknown || tool.Failure != "connection reset" || tool.Result != nil || tool.Evidence != nil {
 		t.Fatalf("tool settlement = %+v", tool)
 	}
-	ambiguous := run.EffectSettled{
-		Outcome: mustValue(run.NewSettlement(run.SettlementStatusUnknown, mustValue(run.ParsePayload([]byte(`{"tool":{"diagnostic":"provider evidence"}}`))))),
-		Failure: &failure,
+	if _, err := DecodeModelSettlement(run.Settlement{}); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatalf("empty model settlement: %v", err)
 	}
-	if _, err := ModelSettlementFromRecord(ambiguous); !errors.Is(err, ErrInvalidProtocol) {
-		t.Errorf("model projection accepted two sources of uncertainty: %v", err)
-	}
-	if _, err := ToolSettlementFromRecord(requested("tool", "call"), ambiguous); !errors.Is(err, ErrInvalidProtocol) {
-		t.Errorf("tool projection accepted two sources of uncertainty: %v", err)
-	}
-	succeeded := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))
-	if _, err := ModelSettlementFromRecord(run.EffectSettled{Outcome: succeeded, Failure: &failure}); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatalf("runtime failure beside a definite outcome: %v", err)
+	if _, err := DecodeToolSettlement(requested("tool", "call"), run.Settlement{}); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatalf("empty tool settlement: %v", err)
 	}
 }

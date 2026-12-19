@@ -40,7 +40,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 				if err != nil || !outcome.Payload().Equal(encoded.Payload()) || outcome.Status() != encoded.Status() {
 					t.Fatal("budget boundary changed evidence", err)
 				}
-				observed := mustValue(ModelSettlementFromRecord(run.EffectSettled{Outcome: outcome}))
+				observed := mustValue(DecodeModelSettlement(outcome))
 				if observed.Response == nil || observed.Response.Text() != response.Text() || observed.Response.Metadata.Usage.TotalTokens() != 22 || observed.Failure == "" {
 					t.Fatal("admitted evidence lost generation, usage, or failure")
 				}
@@ -75,7 +75,7 @@ func TestOversizedFailedModelEvidenceRequiresResolutionWithoutRepeatingCall(t *t
 				if !ok || settled.ID != request.ID() {
 					continue
 				}
-				if settled.Outcome.Payload().Size() > limit || settled.Failure == nil || !strings.Contains(settled.Failure.Message(), ErrModelResponseTooLarge.Error()) {
+				if cause, interrupted := settled.Outcome.Interruption(); settled.Outcome.Payload().Valid() || !interrupted || !strings.Contains(cause.Message(), ErrModelResponseTooLarge.Error()) {
 					t.Fatal("runtime admitted oversized evidence or concealed its rejection")
 				}
 			}

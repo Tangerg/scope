@@ -11,8 +11,8 @@
 // delegates keep their results in proposal order even when they complete out of
 // order. Decorators read the enclosing dispatch with [ModelInvocationFromContext]
 // and [ToolInvocationFromContext]; [ModelCallFromEffect], [ToolCallFromEffect],
-// [ModelSettlementFromRecord], and [ToolSettlementFromRecord] decode committed
-// records. Streaming deltas (ModelResponseDelta and ToolProgressDelta, told apart
+// [DecodeModelSettlement], and [DecodeToolSettlement] decode committed
+// outcomes. Streaming deltas (ModelResponseDelta and ToolProgressDelta, told apart
 // by ParseDelta) never establish results.
 //
 // A tool call's first EffectID identifies it across continuations, and every

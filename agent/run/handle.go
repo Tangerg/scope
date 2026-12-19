@@ -422,12 +422,9 @@ type resolveCommand struct {
 func (resolveCommand) command() {}
 
 func (r resolveCommand) records(t *treeRuntime, p *processState) ([]Record, error) {
-	pending, err := p.settleable(r.id)
+	pending, err := t.unresolved(p, r.id)
 	if err != nil {
 		return nil, err
-	}
-	if !pending.unknown() || t.jobs[r.id] != nil {
-		return nil, ErrEffectNotPending
 	}
 	if err := p.validateResolution(pending, r.outcome); err != nil {
 		return nil, err
