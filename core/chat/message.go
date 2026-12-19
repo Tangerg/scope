@@ -114,6 +114,16 @@ func (m *Message) Text() string {
 	return strings.Join(text, "")
 }
 
+// HasToolCalls reports whether an assistant proposal needs a tool response.
+func (m Message) HasToolCalls() bool {
+	for i := range m.Parts {
+		if m.Parts[i].Kind == PartToolCall {
+			return true
+		}
+	}
+	return false
+}
+
 // ToolCalls returns the calls an assistant message proposes, in order.
 func (m Message) ToolCalls() []ToolCall {
 	var calls []ToolCall
@@ -125,38 +135,46 @@ func (m Message) ToolCalls() []ToolCall {
 	return calls
 }
 
-func (m *Message) hasNativeReplay(nativeDiscovery bool) bool {
+// An opaque part protects its whole message, including earlier portable calls.
+type replayKind uint8
+
+const (
+	noReplay replayKind = iota
+	portableReplay
+	nativeReplay
+)
+
+func (m *Message) replayKind(nativeDiscovery bool) replayKind {
 	if m.Metadata.Len() != 0 {
-		return true
+		return nativeReplay
 	}
+	kind := noReplay
 	for i := range m.Parts {
 		p := &m.Parts[i]
 		if p.Metadata.Len() != 0 || len(p.ReasoningState) != 0 || p.Kind == PartDiscovery ||
 			nativeDiscovery && p.ToolCall != nil && p.ToolCall.Name == ToolSearchName {
-			return true
+			return nativeReplay
+		}
+		if p.Kind.isToolPart() {
+			kind = portableReplay
 		}
 	}
-	return false
+	return kind
 }
 
 // Validate requires each tool call and result ID to be unique within its
 // message. The ID is how a result answers its call.
 func (m Message) Validate() error {
-	if !m.Role.Valid() {
-		return fmt.Errorf("%w: unknown role %q", ErrInvalidMessage, m.Role)
+	toolParts, err := m.validateParts()
+	if err != nil {
+		return err
 	}
-	if len(m.Parts) == 0 && (m.Role != RoleAssistant || m.Metadata.Len() == 0) {
-		return fmt.Errorf("%w: role %q requires at least one part", ErrInvalidMessage, m.Role)
+	if toolParts < 2 {
+		return nil
 	}
-	ids := make(map[string]struct{})
+	ids := make(map[string]struct{}, toolParts)
 	for i := range m.Parts {
-		part := m.Parts[i]
-		if err := part.Validate(); err != nil {
-			return fmt.Errorf("%w: parts[%d]: %w", ErrInvalidMessage, i, err)
-		}
-		if !m.Role.allowsPart(part.Kind) {
-			return fmt.Errorf("%w: role %q does not allow part kind %q", ErrInvalidMessage, m.Role, part.Kind)
-		}
+		part := &m.Parts[i]
 		id, correlated := part.correlationID()
 		if !correlated {
 			continue
@@ -167,6 +185,29 @@ func (m Message) Validate() error {
 		ids[id] = struct{}{}
 	}
 	return nil
+}
+
+func (m *Message) validateParts() (int, error) {
+	if !m.Role.Valid() {
+		return 0, fmt.Errorf("%w: unknown role %q", ErrInvalidMessage, m.Role)
+	}
+	if len(m.Parts) == 0 && (m.Role != RoleAssistant || m.Metadata.Len() == 0) {
+		return 0, fmt.Errorf("%w: role %q requires at least one part", ErrInvalidMessage, m.Role)
+	}
+	tools := 0
+	for i := range m.Parts {
+		part := &m.Parts[i]
+		if err := part.Validate(); err != nil {
+			return 0, fmt.Errorf("%w: parts[%d]: %w", ErrInvalidMessage, i, err)
+		}
+		if !m.Role.allowsPart(part.Kind) {
+			return 0, fmt.Errorf("%w: role %q does not allow part kind %q", ErrInvalidMessage, m.Role, part.Kind)
+		}
+		if part.Kind.isToolPart() {
+			tools++
+		}
+	}
+	return tools, nil
 }
 
 func (m *Message) MarshalJSONTo(encoder *jsontext.Encoder) error {

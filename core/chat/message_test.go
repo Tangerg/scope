@@ -169,10 +169,14 @@ func TestMessageToolCallsAreUniquelyIdentified(t *testing.T) {
 	if err := assistant.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	if !assistant.HasToolCalls() {
+		t.Fatal("missed calls after assistant text")
+	}
 	if got := assistant.ToolCalls(); !reflect.DeepEqual(got, []chat.ToolCall{first, second}) {
 		t.Fatalf("ToolCalls() = %+v", got)
 	}
-	if calls := chat.NewUserMessage(chat.NewTextPart("hi")).ToolCalls(); calls != nil {
+	user := chat.NewUserMessage(chat.NewTextPart("hi"))
+	if calls := user.ToolCalls(); user.HasToolCalls() || calls != nil {
 		t.Fatalf("user message proposed calls: %+v", calls)
 	}
 	duplicateCall := chat.NewAssistantMessage(chat.NewToolCallPart(first), chat.NewToolCallPart(first))

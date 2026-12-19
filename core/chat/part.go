@@ -31,6 +31,10 @@ func (PartKind) JSONSchemaEnum() []string { return partKinds.Values() }
 
 func (p PartKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(), string(p)) }
 
+func (p PartKind) isToolPart() bool {
+	return p == PartToolCall || p == PartToolResult
+}
+
 // Part is a tagged protocol value. Kind selects exactly one payload shape:
 // Text, Media, reasoning Text/ReasoningState, ToolCall, or ToolResult. Citations
 // annotate only text parts. Metadata retains JSON-safe, part-scoped provider
@@ -125,12 +129,12 @@ func (p Part) Content() (corecontent.Block, bool) {
 	return corecontent.Block{Kind: corecontent.Kind(p.Kind), Text: p.Text, Media: p.Media, Citations: p.Citations, Metadata: p.Metadata}, true
 }
 
-// correlationID is the ID that pairs a tool call with its result.
-func (p Part) correlationID() (string, bool) {
-	switch {
-	case p.Kind == PartToolCall && p.ToolCall != nil:
+// Call after part validation establishes the payload for the selected kind.
+func (p *Part) correlationID() (string, bool) {
+	switch p.Kind {
+	case PartToolCall:
 		return p.ToolCall.ID, true
-	case p.Kind == PartToolResult && p.ToolResult != nil:
+	case PartToolResult:
 		return p.ToolResult.ID, true
 	default:
 		return "", false

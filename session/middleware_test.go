@@ -553,11 +553,18 @@ func TestMiddlewareBindsOneValidatedPartition(t *testing.T) {
 	}
 }
 
-func TestMiddlewareRejectsCompletedOrMultipleTurnsBeforeIO(t *testing.T) {
+func TestMiddlewareRejectsInvalidOpenTurnsBeforeIO(t *testing.T) {
 	user := chat.NewUserMessage(chat.NewTextPart("again"))
 	answer := chat.NewAssistantMessage(chat.NewTextPart("done"))
 	result := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "weather", Output: toolcontract.NewTextOutput("sunny")})
+	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-1", Name: "weather"}))
+	wrong := chat.NewToolMessage(chat.ToolResult{ID: "call-1", Name: "other"})
 	for _, messages := range [][]chat.Message{
+		{user, result},
+		{user, call},
+		{user, call, wrong},
+		{user, call, result, result},
+		{user, call, call, result},
 		{user, answer, user},
 		{user, answer},
 		{user, user},
@@ -625,4 +632,20 @@ func TestIdenticalUserTurnsRemainDistinctThroughToolContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertMessages(t, stored, append(want, messageKey{chat.RoleAssistant, "sunny"})...)
+}
+
+func TestMiddlewareRejectsUnpairedStoredResultsBeforeGeneration(t *testing.T) {
+	result := chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "read"})
+	store := &recordingStore{read: []chat.Message{result}}
+	model := mustMiddleware(t, store).Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		t.Fatal("model received a result without the issuing call")
+		return nil, nil
+	}))
+	_, err := model.Call(t.Context(), mustRequest(t, chat.NewUserMessage(chat.NewTextPart("continue"))))
+	if !errors.Is(err, chat.ErrContextReplay) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
+		t.Fatalf("invalid stored exchange: %v", err)
+	}
+	if reads, writes := store.counts(); reads != 1 || writes != 0 {
+		t.Fatalf("reads = %d, writes = %d", reads, writes)
+	}
 }

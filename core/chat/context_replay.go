@@ -133,11 +133,15 @@ func (r *replayCursor) next() (replayExchange, error) {
 	for len(r.messages) > 0 {
 		message := &r.messages[0]
 		r.messages = r.messages[1:]
-		native := message.hasNativeReplay(r.nativeDiscovery)
+		if err := pending.before(message.Role); err != nil {
+			return nil, err
+		}
+		kind := message.replayKind(r.nativeDiscovery)
+		if kind == noReplay {
+			continue
+		}
+		native := kind == nativeReplay
 		if message.Role != RoleTool {
-			if len(pending) > 0 {
-				return nil, fmt.Errorf("%w: unfinished tool exchange", ErrContextReplay)
-			}
 			nativeProposal = native
 		}
 		if native {
@@ -147,7 +151,7 @@ func (r *replayCursor) next() (replayExchange, error) {
 		}
 		for i := range message.Parts {
 			part := &message.Parts[i]
-			if part.Kind != PartToolCall && part.Kind != PartToolResult {
+			if !part.Kind.isToolPart() {
 				continue
 			}
 			if err := pending.pair(message.Role, part); err != nil {
@@ -164,37 +168,9 @@ func (r *replayCursor) next() (replayExchange, error) {
 				return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
 			}
 		}
-		if len(pending) == 0 && len(r.records) > 0 {
+		if len(pending) == 0 {
 			return r.records, nil
 		}
 	}
-	if len(pending) != 0 {
-		return nil, fmt.Errorf("%w: unfinished tool calls", ErrContextReplay)
-	}
-	return nil, nil
-}
-
-type pendingCalls map[string]string
-
-func (p pendingCalls) pair(role Role, part *Part) error {
-	if part.Kind == PartToolCall {
-		call := part.ToolCall
-		if call == nil || role != RoleAssistant {
-			return ErrContextReplay
-		}
-		if _, exists := p[call.ID]; exists {
-			return fmt.Errorf("%w: ambiguous tool call %q", ErrContextReplay, call.ID)
-		}
-		p[call.ID] = call.Name
-		return nil
-	}
-	result := part.ToolResult
-	if result == nil || role != RoleTool {
-		return ErrContextReplay
-	}
-	if name, ok := p[result.ID]; !ok || name != result.Name {
-		return fmt.Errorf("%w: unpaired tool result %q", ErrContextReplay, result.ID)
-	}
-	delete(p, result.ID)
-	return nil
+	return nil, pending.complete()
 }

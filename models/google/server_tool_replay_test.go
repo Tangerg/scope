@@ -73,7 +73,7 @@ func TestServerToolsSurviveHistoryAndStreamAggregation(t *testing.T) {
 					t.Fatal(err)
 				}
 				message := response.Output.Message
-				if message == nil || len(message.ToolCalls()) != 0 || response.Output.FinishReason != chat.FinishReasonStop {
+				if message == nil || message.HasToolCalls() || response.Output.FinishReason != chat.FinishReasonStop {
 					t.Fatalf("server tools became host work: %#v", response.Output)
 				}
 				stored, err := jsonv2.Marshal(message)

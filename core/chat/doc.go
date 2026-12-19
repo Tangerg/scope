@@ -6,6 +6,10 @@
 // model boundaries validate the complete value. Call Validate again after
 // mutating exported fields. System messages form a leading prefix so providers
 // with a distinct system channel can translate a request without reordering it.
+// Request.Validate leaves tool sequencing to providers. Use [ValidateTranscript]
+// for a complete history, or [ValidateToolExchanges] when a codec or request
+// boundary has already validated the individual messages.
+//
 // Options express only per-call overrides; ToolChoice describes portable tool
 // selection, ReasoningEffort carries model-advertised intensity without imposing
 // one provider's closed enum, and OutputFormat describes the requested

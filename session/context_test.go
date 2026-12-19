@@ -130,6 +130,35 @@ func TestCompletionValidationPreservesFullToolExchanges(t *testing.T) {
 	}
 }
 
+func TestCompletionMatchesOnlyTheIssuingExchange(t *testing.T) {
+	callA := chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"})
+	callB := chat.NewToolCallPart(chat.ToolCall{ID: "b", Name: "search"})
+	issue := chat.NewAssistantMessage(callA, callB)
+	a := chat.ToolResult{ID: "a", Name: "read"}
+	b := chat.ToolResult{ID: "b", Name: "search", IsError: true, Output: tool.NewTextOutput("failed")}
+	first, second := chat.NewToolMessage(a), chat.NewToolMessage(b)
+	for _, messages := range [][]chat.Message{
+		{issue, chat.NewToolMessage(b, a)},
+		{issue, second, first},
+		{issue, second, first, issue, first, second},
+	} {
+		completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run", Messages: messages}
+		if err := completion.Validate(); err != nil {
+			t.Errorf("complete results rejected: %v", err)
+		}
+	}
+	for _, messages := range [][]chat.Message{
+		{issue, first, first},
+		{issue, second, issue, first},
+		{issue, first, chat.NewAssistantMessage(chat.NewTextPart("skipped")), second},
+	} {
+		completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run", Messages: messages}
+		if err := completion.Validate(); !errors.Is(err, chat.ErrContextReplay) {
+			t.Errorf("invalid exchange returned %v", err)
+		}
+	}
+}
+
 type rangeProbe func(context.Context, session.ConversationID, session.Range) (session.Page, error)
 
 func (r rangeProbe) ReadRange(ctx context.Context, id session.ConversationID, query session.Range) (session.Page, error) {
@@ -268,6 +297,7 @@ func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 		want    error
 	}{
 		{chat.NewSystemMessage("another policy"), session.ErrSystemMessage},
+		{chat.NewToolMessage(chat.ToolResult{ID: "missing", Name: "read"}), chat.ErrContextReplay},
 		{chat.Message{}, chat.ErrInvalidRequest},
 	} {
 		view.Messages[0] = tc.message

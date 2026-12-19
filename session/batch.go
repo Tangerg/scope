@@ -104,6 +104,9 @@ func DecodeMessages(data []byte) ([]chat.Message, error) {
 	if err := historyMessages(messages).rejectSystemMessages(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
 	}
+	if err := chat.ValidateToolExchanges(messages); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
+	}
 	return messages, nil
 }
 

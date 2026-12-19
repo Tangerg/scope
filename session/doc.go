@@ -4,11 +4,13 @@
 //
 // # Appends
 //
-// A Batch owns an immutable append identity and message snapshot. Writer accepts
-// it atomically and returns a Receipt; a retry submits the same Batch, which
-// returns the same receipt or conflicts if its content differs. A missing
-// acknowledgment never justifies a new identity. Clear permanently closes a
-// ConversationID, so delayed appends cannot resurrect it.
+// A Batch owns an immutable append identity and message snapshot. Tool calls
+// and their results must be appended together. Results match by ID and name
+// within the issuing exchange, even across multiple tool messages. Writer appends
+// a Batch atomically and returns a Receipt. Retrying the same identity returns
+// that receipt or conflicts if the content differs. A missing acknowledgment never
+// justifies a new identity. Clear permanently closes a ConversationID, so delayed
+// appends cannot resurrect it.
 //
 // # Middleware
 //

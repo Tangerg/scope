@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/modeltest"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/session"
 )
@@ -75,14 +76,15 @@ func TestBatchPreservesToolArgumentText(t *testing.T) {
 	message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
 		ID: "call", Name: "lookup", Arguments: `{"b":2,"a":1}`,
 	}))
-	first := mustBatch(t, "conversation", "append", message)
+	result := chat.NewToolMessage(chat.ToolResult{ID: "call", Name: "lookup", IsError: true, Output: tool.NewTextOutput("invalid arguments")})
+	first := mustBatch(t, "conversation", "append", message, result)
 	message.Parts[0].ToolCall.Arguments = ` { "a": 1, "b": 2 } `
-	second := mustBatch(t, "conversation", "append", message)
+	second := mustBatch(t, "conversation", "append", message, result)
 	if first.Digest() == second.Digest() {
 		t.Fatal("history discarded the model's distinct argument text")
 	}
 	message.Parts[0].ToolCall.Arguments = `{"incomplete":`
-	malformed := mustBatch(t, "conversation", "malformed", message)
+	malformed := mustBatch(t, "conversation", "malformed", message, result)
 	if got := malformed.Messages()[0].Parts[0].ToolCall.Arguments; got != message.Parts[0].ToolCall.Arguments {
 		t.Fatalf("untrusted proposal changed: %q", got)
 	}
@@ -226,4 +228,25 @@ func mustBatch(t testing.TB, conversation session.ConversationID, id session.App
 func appendMessages(t testing.TB, writer session.Writer, conversation session.ConversationID, messages ...chat.Message) (session.Receipt, error) {
 	t.Helper()
 	return writer.Append(t.Context(), mustBatch(t, conversation, session.AppendID(rand.Text()), messages...))
+}
+
+func TestAppendRequiresCompleteToolExchanges(t *testing.T) {
+	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"}))
+	result := chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read"})
+	for _, messages := range [][]chat.Message{
+		{call}, {result}, {call, call, result}, {call, result, result},
+		{call, chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "other"})},
+	} {
+		wire, err := jsonv2.Marshal(messages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, createErr := session.NewBatch("c", "b", messages...)
+		_, decodeErr := session.DecodeMessages(wire)
+		for _, failure := range []error{createErr, decodeErr} {
+			if !errors.Is(failure, session.ErrInvalidBatch) || !errors.Is(failure, chat.ErrContextReplay) {
+				t.Errorf("incomplete exchange %s: %v", wire, failure)
+			}
+		}
+	}
 }

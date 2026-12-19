@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"slices"
 
 	"github.com/samber/lo"
 
@@ -188,13 +187,8 @@ func (m Middleware) replay(ctx context.Context, request *chat.Request) (*chat.Re
 	if err != nil {
 		return nil, nil, fmt.Errorf("session: middleware: read history: %w", err)
 	}
-	for index := range stored {
-		if err := stored[index].Validate(); err != nil {
-			return nil, nil, fmt.Errorf("session: middleware: stored message %d: %w", index, err)
-		}
-	}
-	if err := historyMessages(stored).rejectSystemMessages(); err != nil {
-		return nil, nil, fmt.Errorf("session: middleware: stored %w", err)
+	if err := historyMessages(stored).validate(); err != nil {
+		return nil, nil, fmt.Errorf("session: middleware: stored history: %w", err)
 	}
 
 	freshSnapshot := fresh.clone()
@@ -234,42 +228,4 @@ func (m Middleware) persist(
 		return &invocation.Failure{Kind: kind, Cause: failure}
 	}
 	return nil
-}
-
-// A tool-calling assistant leaves the turn open. The caller supplies its tool
-// exchange until a final assistant closes the turn and the store owns it.
-func completesTurn(message *chat.Message) bool {
-	return message != nil && message.Role == chat.RoleAssistant && len(message.ToolCalls()) == 0
-}
-
-type historyMessages []chat.Message
-
-func (h historyMessages) clone() historyMessages {
-	messages := make(historyMessages, len(h))
-	for i := range h {
-		messages[i] = h[i].Clone()
-	}
-	return messages
-}
-
-func (h historyMessages) rejectSystemMessages() error {
-	for index, message := range h {
-		if message.Role == chat.RoleSystem {
-			return fmt.Errorf("messages[%d]: %w", index, ErrSystemMessage)
-		}
-	}
-	return nil
-}
-
-func (h historyMessages) openTurn() (systems, fresh historyMessages, err error) {
-	start := slices.IndexFunc(h, func(message chat.Message) bool { return message.Role != chat.RoleSystem })
-	if start < 0 || h[start].Role != chat.RoleUser {
-		return nil, nil, fmt.Errorf("%w: history requires one current user-led turn after the system prefix", chat.ErrInvalidRequest)
-	}
-	for i := start + 1; i < len(h); i++ {
-		if h[i].Role == chat.RoleUser || completesTurn(&h[i]) {
-			return nil, nil, fmt.Errorf("%w: history owns prior turns; messages[%d] is outside the current open turn", chat.ErrInvalidRequest, i)
-		}
-	}
-	return h[:start], h[start:], nil
 }

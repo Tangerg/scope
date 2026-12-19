@@ -111,15 +111,7 @@ func (t Turn) Validate() error {
 	if err := t.TurnRequest.Validate(); err != nil {
 		return err
 	}
-	if err := historyMessages(t.History).rejectSystemMessages(); err != nil {
-		return err
-	}
-	for index, message := range t.History {
-		if err := message.Validate(); err != nil {
-			return fmt.Errorf("%w: history[%d]: %w", chat.ErrInvalidRequest, index, err)
-		}
-	}
-	return nil
+	return historyMessages(t.History).validate()
 }
 
 // Input projects an independent model request from the frozen acceptance.
@@ -139,8 +131,8 @@ func (t Turn) Clone() Turn {
 	return t
 }
 
-// TurnCompletion projects the replayable part of a terminal run. Messages only
-// contains completed assistant and tool exchanges after the admitted user input.
+// TurnCompletion projects a terminal run after the admitted user input. Only
+// assistant and tool messages may appear, with every proposed call answered.
 type TurnCompletion struct {
 	Conversation ConversationID
 	ID           TurnID
@@ -170,30 +162,13 @@ func (t TurnCompletion) Validate() error {
 	if err := validateIdentifier(t.RunRef); err != nil {
 		return err
 	}
-	var pending []chat.ToolCall
-	for _, message := range t.Messages {
-		if err := message.Validate(); err != nil {
-			return err
+	for i := range t.Messages {
+		message := &t.Messages[i]
+		if message.Role != chat.RoleAssistant && message.Role != chat.RoleTool {
+			return fmt.Errorf("session: turn completion only accepts assistant and tool messages")
 		}
-		if len(pending) == 0 && message.Role == chat.RoleAssistant {
-			pending = message.ToolCalls()
-			continue
-		}
-		if message.Role != chat.RoleTool || len(message.Parts) != len(pending) {
-			return fmt.Errorf("session: turn completion requires complete assistant and tool exchanges")
-		}
-		for index, part := range message.Parts {
-			call := pending[index]
-			if part.ToolResult.ID != call.ID || part.ToolResult.Name != call.Name {
-				return fmt.Errorf("session: turn completion has an unpaired tool result")
-			}
-		}
-		pending = nil
 	}
-	if len(pending) != 0 {
-		return fmt.Errorf("session: turn completion has unfinished tool calls")
-	}
-	return nil
+	return chat.ValidateTranscript(t.Messages)
 }
 
 type TurnStore interface {

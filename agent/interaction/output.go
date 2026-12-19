@@ -43,10 +43,8 @@ func (o Output) validateModelResponse() error {
 	if message == nil {
 		return fmt.Errorf("%w: output has no finished assistant response", ErrInvalidResult)
 	}
-	for _, part := range message.Parts {
-		if part.ToolCall != nil {
-			return fmt.Errorf("%w: final model response contains a pending tool call", ErrInvalidResult)
-		}
+	if message.HasToolCalls() {
+		return fmt.Errorf("%w: final model response contains a pending tool call", ErrInvalidResult)
 	}
 	return nil
 }
