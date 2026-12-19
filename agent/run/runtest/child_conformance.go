@@ -22,7 +22,7 @@ func runChildConformance(t *testing.T, factory func(*testing.T) run.Store) {
 func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 	entered, returned := make(chan struct{}), make(chan struct{})
 	admitter := run.ProcessAdmitterFunc(func(ctx context.Context, admission run.ProcessAdmission) error {
-		if admission.ProcessID().Depth() == 0 {
+		if admission.ProcessID().IsRoot() {
 			return nil
 		}
 		close(entered)
@@ -59,7 +59,7 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
 		case run.Started:
-			if record.Process.Depth() != 0 {
+			if !record.Process.IsRoot() {
 				t.Fatal("canceled admission started its child")
 			}
 		case run.EffectSettled:
@@ -84,8 +84,8 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 	}
 	batch := gate.await(t)
 	var child run.ProcessID
-	for _, record := range batch.Records {
-		if reaped, ok := record.(run.Reaped); ok {
+	for _, entry := range batch.Entries() {
+		if reaped, ok := entry.Record.(run.Reaped); ok {
 			child = reaped.Process
 		}
 	}

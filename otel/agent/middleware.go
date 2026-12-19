@@ -48,7 +48,7 @@ func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
 }
 
 // Store decorates a run.Store for Config.Store. Append, Load and Read pass
-// through exactly while their duration and the proposed batch size are
+// through exactly while their duration and the total proposed record body bytes are
 // measured; a failed acknowledgment is never classified as rollback.
 func (m Middleware) Store(next run.Store) run.Store {
 	if lo.IsNil(next) {

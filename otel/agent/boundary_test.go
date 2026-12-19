@@ -79,7 +79,7 @@ func TestPhysicalBoundariesCompleteEveryOutcome(t *testing.T) {
 					defer func() { recovered = recover() }()
 					switch operation {
 					case "append":
-						err = store.Append(t.Context(), run.Batch{Root: root})
+						err = store.Append(t.Context(), observedBatch(t, root))
 					case "load":
 						_, _, err = store.Load(t.Context(), root)
 					case "read":

@@ -101,8 +101,8 @@ func (t *treeRuntime) append(ctx context.Context, records []Record) error {
 	if len(records) == 0 {
 		return nil
 	}
-	batch := Batch{Root: t.state.root, Epoch: t.state.epoch, After: t.state.head, Records: records}
-	if err := batch.validateLimits(t.state.limits); err != nil {
+	batch, err := freezeBatch(t.state.root, t.state.epoch, t.state.head, t.state.limits, records)
+	if err != nil {
 		return err
 	}
 	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.runtime.storeTimeout)
@@ -113,8 +113,8 @@ func (t *treeRuntime) append(ctx context.Context, records []Record) error {
 	if err := t.applyCommitted(batch); err != nil {
 		return err
 	}
-	for _, record := range records {
-		t.wake(record)
+	for _, entry := range batch.entries {
+		t.wake(entry.Record)
 	}
 	return nil
 }
@@ -158,8 +158,8 @@ func (t *treeRuntime) wake(record Record) {
 func (t *treeRuntime) applyCommitted(batch Batch) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, entry := range batch.Entries() {
-		if _, err := t.state.apply(entry); err != nil {
+	for _, entry := range batch.entries {
+		if _, err := t.state.apply(entry.Entry); err != nil {
 			return err
 		}
 	}

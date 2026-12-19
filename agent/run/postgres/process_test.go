@@ -40,11 +40,11 @@ func TestPostgresProcessCrashKeepsLogAndHostWritesAtomic(t *testing.T) {
 			process.awaitReady(t)
 			store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
 				return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-					_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root.String(), uint64(batch.After), "retry")
+					_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "retry")
 					return err
 				}}, nil
 			})
-			_, before, err := store.Load(t.Context(), batch.Root)
+			_, before, err := store.Load(t.Context(), batch.Root())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func TestPostgresProcessCrashKeepsLogAndHostWritesAtomic(t *testing.T) {
 			if waitErr := process.wait(); waitErr == nil {
 				t.Fatal("worker survived kill")
 			}
-			_, found, err := store.Load(t.Context(), batch.Root)
+			_, found, err := store.Load(t.Context(), batch.Root())
 			if err != nil || found != (mode == workerAfterCommit) {
 				t.Fatalf("crash log found=%t error=%v", found, err)
 			}
@@ -93,11 +93,17 @@ func TestIndependentProcessLosesItsWriterEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := initial.Records[0].(run.Started)
-	stale := run.Batch{Root: initial.Root, Epoch: 1, After: 2, Records: []run.Record{run.SignalAdmitted{Process: initial.Root, Signal: run.Signal{ID: id, Payload: payload}, At: started.At}}}
+	started := initial.Entries()[0].Record.(run.Started)
+	stale, err := run.NewBatch(initial.Root(), 1, 2, run.SignalAdmitted{Process: initial.Root(), Signal: run.Signal{ID: id, Payload: payload}, At: started.At})
+	if err != nil {
+		t.Fatal(err)
+	}
 	process := startAppendProcess(t, fixture, stale, workerFenced)
 	process.awaitReady(t)
-	activation := run.Batch{Root: initial.Root, Epoch: 1, After: 2, Records: []run.Record{run.Activated{Epoch: 2}}}
+	activation, err := run.NewBatch(initial.Root(), 1, 2, run.Activated{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if appendErr := store.Append(t.Context(), activation); appendErr != nil {
 		t.Fatal(appendErr)
 	}
@@ -107,7 +113,7 @@ func TestIndependentProcessLosesItsWriterEpoch(t *testing.T) {
 	if waitErr := process.wait(); waitErr != nil {
 		t.Fatal(waitErr)
 	}
-	log, found, err := store.Load(t.Context(), initial.Root)
+	log, found, err := store.Load(t.Context(), initial.Root())
 	if err != nil || !found || log.Head() != 3 || log.Epoch() != 2 {
 		t.Fatalf("fenced log=%+v found=%t error=%v", log, found, err)
 	}
@@ -146,7 +152,7 @@ func TestAppendProcessWorker(t *testing.T) {
 	}
 	prepare := func(batch run.Batch) (Mutation, error) {
 		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			if _, writeErr := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root.String(), uint64(batch.After), mode); writeErr != nil {
+			if _, writeErr := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), mode); writeErr != nil {
 				return writeErr
 			}
 			if mode == workerBeforeCommit {

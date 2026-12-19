@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -137,7 +138,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 }
 
 func TestFoldRequiresTheActualOverlapEntry(t *testing.T) {
-	log := integrityAppend(integrityInitialLog(t), Activated{Epoch: 2})
+	log := integrityAppend(integrityInitialLog(t), Activated{})
 	misplaced := log.Entries[2]
 	misplaced.LSN++
 	for _, test := range []struct {
@@ -245,7 +246,7 @@ func TestChildStartedRequiresItsExactCommittedChildStart(t *testing.T) {
 			}
 		})
 	}
-	if err := integrityAppend(prepared, child, Activated{Epoch: 2}, settled).Validate(); !errors.Is(err, ErrInvalidLog) {
+	if err := integrityAppend(prepared, child, Activated{}, settled).Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("activation split child Started from its child-start receipt: %v", err)
 	}
 }
@@ -364,7 +365,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 
 func TestRecordBoundaryRejectsPointersAndForeignVariants(t *testing.T) {
 	started := integrityInitialLog(t).Entries[0].Record.(Started)
-	for _, record := range []Record{nil, (*Started)(nil), &started, (*Activated)(nil), &Activated{Epoch: 1}, foreignIntegrityRecord{}} {
+	for _, record := range []Record{nil, (*Started)(nil), &started, (*Activated)(nil), &Activated{}, foreignIntegrityRecord{}} {
 		if _, _, err := EncodeRecord(record); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("record %T accepted: %v", record, err)
 		}
@@ -377,7 +378,8 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 		body string
 	}{
 		{"unknown", `{}`},
-		{RecordKindActivated, `{}`},
+		{RecordKindActivated, `null`},
+		{RecordKindActivated, `{"epoch":1}`},
 		{RecordKindActivated, `{"epoch":0}`},
 		{RecordKindActivated, `{"epoch":1,"epoch":2}`},
 		{RecordKindActivated, `{"epoch":1,"other":true}`},
@@ -388,24 +390,52 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 		}
 	}
 	log := integrityInitialLog(t)
-	batch := Batch{Root: log.Root, Records: []Record{log.Entries[0].Record, log.Entries[1].Record}}
+	batch := controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
+	canonical := controlValue(jsonv2.Marshal(batch))
 	for _, change := range []func(*batchWire){
-		func(w *batchWire) { w.Entries[0].LSN++ },
-		func(w *batchWire) { w.Entries[1].Epoch++ },
+		func(w *batchWire) { w.Epoch++ },
+		func(w *batchWire) { w.Records[1].Body = []byte(`{"epoch":2}`) },
 		func(w *batchWire) { w.After++ },
-		func(w *batchWire) { w.Entries = nil },
+		func(w *batchWire) { w.Records = nil },
 	} {
-		wire := batchWire{Root: batch.Root, Entries: batch.Entries()}
+		var wire batchWire
+		if err := jsonv2.Unmarshal(canonical, &wire); err != nil {
+			t.Fatal(err)
+		}
 		change(&wire)
 		data := controlValue(jsonv2.Marshal(wire))
-		var decoded Batch
-		if err := jsonv2.Unmarshal(data, &decoded); err == nil {
-			t.Fatalf("decoded invalid batch: %s", data)
+		decoded := batch
+		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, controlValue(jsonv2.Marshal(decoded))) {
+			t.Fatalf("invalid wire replaced the admitted batch: %s", data)
 		}
 	}
-	var entry Entry
-	if err := jsonv2.Unmarshal([]byte(`{"lsn":0,"epoch":1,"kind":"activated","body":{"epoch":1}}`), &entry); err == nil {
-		t.Fatal("decoded zero LSN")
+	for _, change := range []struct{ from, to string }{
+		{`"epoch":0,`, ``},
+		{`"after":0,`, ``},
+		{`"epoch":0`, `"epoch":null`},
+		{`"after":0`, `"after":null`},
+		{`"records":`, `"entries":`},
+		{`"records":[{`, `"records":[{"lsn":1,`},
+	} {
+		data := bytes.Replace(canonical, []byte(change.from), []byte(change.to), 1)
+		decoded := batch
+		if err := jsonv2.Unmarshal(data, &decoded); err == nil || !bytes.Equal(canonical, controlValue(jsonv2.Marshal(decoded))) {
+			t.Fatalf("missing or repeated coordinates replaced a batch: %s", data)
+		}
+	}
+	entry := log.Entries[0]
+	wire := controlValue(jsonv2.Marshal(entry))
+	for _, invalid := range [][]byte{
+		bytes.Replace(wire, []byte(`"epoch":0,`), nil, 1),
+		bytes.Replace(wire, []byte(`"lsn":1`), []byte(`"lsn":0`), 1),
+	} {
+		if err := jsonv2.Unmarshal(invalid, &entry); err == nil || !bytes.Equal(wire, controlValue(jsonv2.Marshal(entry))) {
+			t.Fatalf("invalid coordinates replaced an entry: %s", invalid)
+		}
+	}
+	entry.LSN = 0
+	if _, err := jsonv2.Marshal(entry); !errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("zero LSN was encodable: %v", err)
 	}
 }
 
@@ -420,8 +450,7 @@ type integrityStore struct {
 }
 
 func (i *integrityStore) Load(context.Context, ProcessID) (Log, bool, error) {
-	entries, err := cloneEntries(i.log.Entries)
-	return Log{Root: i.log.Root, Entries: entries}, true, err
+	return Log{Root: i.log.Root, Entries: cloneEntries(i.log.Entries)}, true, nil
 }
 
 func (i *integrityStore) Read(_ context.Context, _ ProcessID, after LSN) iter.Seq2[Entry, error] {
@@ -456,14 +485,18 @@ func integrityInitialLog(t *testing.T) Log {
 	_, program := integrityRuntime(t, NewMemoryStore())
 	root := controlValue(ParseProcessID("log-integrity"))
 	started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-	batch := Batch{Root: root, Records: []Record{started, Activated{Epoch: 1}}}
+	batch := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 	return Log{Root: root, Entries: batch.Entries()}
 }
 
 func integrityAppend(log Log, records ...Record) Log {
-	batch := Batch{Root: log.Root, Epoch: log.Epoch(), After: log.Head(), Records: records}
-	entries := append([]Entry(nil), log.Entries...)
-	entries = append(entries, batch.Entries()...)
+	// Recovery fixtures deliberately include records no live batch could admit.
+	previous := Entry{Epoch: log.Epoch(), LSN: log.Head()}
+	entries := slices.Clone(log.Entries)
+	for _, record := range records {
+		previous = previous.next(record)
+		entries = append(entries, previous)
+	}
 	return Log{Root: log.Root, Entries: entries}
 }
 

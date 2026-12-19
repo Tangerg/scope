@@ -54,25 +54,32 @@ func TestCorruptCoordinatesAndRecordKindsAreRejected(t *testing.T) {
 			t.Fatalf("accepted log position %q", text)
 		}
 	}
-	for _, input := range []struct{ lsn, epoch, kind string }{
-		{"-1", "1", "activated"},
-		{"1", "-1", "activated"},
-		{"1", "1", "unknown"},
+	for _, input := range []struct{ lsn, epoch string }{
+		{"-1", "1"},
+		{"1", "-1"},
 	} {
-		if _, err := decodeEntry(input.lsn, input.epoch, input.kind, []byte(`{"epoch":1}`)); err == nil {
-			t.Fatalf("accepted corrupt entry %+v", input)
+		if _, _, err := parseHead(input.lsn, input.epoch); err == nil {
+			t.Fatalf("accepted corrupt coordinates %+v", input)
 		}
+	}
+	unknown := run.EncodedEntry{LSN: 1, Epoch: 1, Kind: "unknown", Body: []byte(`{"epoch":1}`)}
+	if _, err := unknown.Decode(); !errors.Is(err, run.ErrInvalidLog) {
+		t.Fatalf("unknown kind: %v", err)
 	}
 }
 
 func TestRecordCoordinatesPreserveTheirCompleteUnsignedRange(t *testing.T) {
 	const largest = "18446744073709551615"
-	entry, err := decodeEntry(largest, largest, string(run.RecordKindActivated), []byte(`{"epoch":`+largest+`}`))
+	position, writer, err := parseHead(largest, largest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	activation, ok := entry.Record.(run.Activated)
-	if !ok || entry.LSN != ^run.LSN(0) || entry.Epoch != ^run.Epoch(0) || activation.Epoch != entry.Epoch {
+	entry, err := (run.EncodedEntry{LSN: position, Epoch: writer, Kind: run.RecordKindActivated, Body: []byte(`{}`)}).Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := entry.Record.(run.Activated)
+	if !ok || entry.LSN != ^run.LSN(0) || entry.Epoch != ^run.Epoch(0) {
 		t.Fatalf("numeric storage narrowed a legal unsigned coordinate: %+v", entry)
 	}
 }

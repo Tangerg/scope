@@ -2,120 +2,161 @@ package run
 
 import (
 	"bytes"
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"math"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
-// Batch is the unit a Store appends atomically: Records placed after After by
-// the writer holding Epoch. Entries derives each record's coordinates, so a
-// Store never assigns positions itself.
+// Batch is the immutable append proposed by one writer. Its entries and
+// their exact storage bytes are fixed together before any Store sees them.
 type Batch struct {
-	Root    ProcessID
-	Epoch   Epoch
-	After   LSN
-	Records []Record
+	root    ProcessID
+	epoch   Epoch
+	after   LSN
+	entries []batchEntry
 }
 
-// A creation batch carries the limits that govern its own records.
-func (b Batch) validateLimits(limits TreeLimits) error {
-	return b.validate(&limits)
+type batchEntry struct {
+	Entry
+	body json.RawMessage
 }
 
-func (b Batch) Validate() error { return b.validate(nil) }
+// NewBatch snapshots records after the given log position under the writer's
+// current epoch. A tree starts at position and epoch zero, with the root
+// Started followed by its first Activated. The root declaration bounds its
+// own creation batch. For later appends the Runtime owns the tree limits.
+func NewBatch(root ProcessID, epoch Epoch, after LSN, records ...Record) (Batch, error) {
+	return freezeBatch(root, epoch, after, TreeLimits{}, records)
+}
 
-func (b Batch) validate(limits *TreeLimits) error {
-	if !b.Root.Valid() || b.Root.Depth() != 0 || len(b.Records) == 0 || uint64(len(b.Records)) > math.MaxUint64-uint64(b.After) {
-		return ErrInvalidLog
+func freezeBatch(root ProcessID, epoch Epoch, after LSN, limits TreeLimits, records []Record) (Batch, error) {
+	if !root.IsRoot() || len(records) == 0 || uint64(len(records)) > math.MaxUint64-uint64(after) {
+		return Batch{}, ErrInvalidLog
 	}
-	// Creation commits the root Start and its activation atomically.
-	if b.After == 1 || b.After == 0 && len(b.Records) < 2 {
-		return ErrInvalidLog
+	if after == 1 || after == 0 && len(records) < 2 {
+		return Batch{}, ErrInvalidLog
 	}
-	previous := Entry{LSN: b.After, Epoch: b.Epoch}
-	for _, record := range b.Records {
+	batch := Batch{root: root, epoch: epoch, after: after, entries: make([]batchEntry, len(records))}
+	previous := Entry{LSN: after, Epoch: epoch}
+	for i, record := range records {
 		entry := previous.next(record)
-		if err := entry.ValidateFor(b.Root); err != nil {
-			return err
+		if err := entry.validateMember(root); err != nil {
+			return Batch{}, err
 		}
-		if !entry.followsEpoch(previous.Epoch) {
-			return ErrEpochConflict
+		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(records) != 1 {
+			return Batch{}, ErrInvalidLog
 		}
-		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(b.Records) != 1 {
-			return ErrInvalidLog
-		}
-		previous = entry
-		kind, encoded, err := encodeAdmittedRecord(entry.Record)
+		kind, encoded, err := encodeAdmittedRecord(record)
 		if err != nil {
-			return err
+			return Batch{}, err
 		}
-		if limits != nil {
-			if entry.LSN == 1 {
-				started := entry.Record.(Started)
-				limits = &started.Limits
-			}
-			if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
-				return err
-			}
+		if entry.LSN == 1 {
+			limits = record.(Started).Limits
 		}
+		if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
+			return Batch{}, err
+		}
+		batch.entries[i] = batchEntry{Entry: entry.detached(), body: encoded}
+		previous = entry
 	}
-	return nil
+	return batch, nil
 }
 
+func (b Batch) Valid() bool     { return len(b.entries) != 0 }
+func (b Batch) Root() ProcessID { return b.root }
+func (b Batch) Epoch() Epoch    { return b.epoch }
+func (b Batch) After() LSN      { return b.after }
+func (b Batch) Head() LSN       { return b.after + LSN(len(b.entries)) }
+
+// HasRecord tests for a log fact without copying or encoding the batch.
+func (b Batch) HasRecord(kind RecordKind) bool {
+	for _, entry := range b.entries {
+		if entry.Record.recordKind() == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// RecordBytes reports the total encoded record body size used for byte
+// admission, excluding store-specific framing.
+func (b Batch) RecordBytes() int {
+	var size int
+	for _, entry := range b.entries {
+		size += len(entry.body)
+	}
+	return size
+}
+
+// Entries returns independently owned entries for readers of domain facts.
 func (b Batch) Entries() []Entry {
-	entries := make([]Entry, len(b.Records))
-	previous := Entry{LSN: b.After, Epoch: b.Epoch}
-	for index, record := range b.Records {
-		previous = previous.next(record)
-		entries[index] = previous
+	entries := make([]Entry, len(b.entries))
+	for i, entry := range b.entries {
+		entries[i] = entry.detached()
 	}
 	return entries
 }
 
-// Admit is the one append decision every Store makes against its current
-// Epoch and head, given the stored entries the batch would occupy. It returns
-// the Epoch after the batch, or retry=true when an identical batch is already
-// stored and the append must be acknowledged without writing.
-func (b Batch) Admit(current Epoch, head LSN, existing []Entry) (next Epoch, retry bool, err error) {
-	if err := b.Validate(); err != nil {
-		return current, false, err
+// EncodedEntries returns independently owned bytes for a durable Store.
+// An append writes these bytes without re-encoding the records.
+func (b Batch) EncodedEntries() []EncodedEntry {
+	entries := make([]EncodedEntry, len(b.entries))
+	for i, entry := range b.entries {
+		entries[i] = EncodedEntry{LSN: entry.LSN, Epoch: entry.Epoch, Kind: entry.Record.recordKind(), Body: bytes.Clone(entry.body)}
 	}
-	return b.admitEntries(b.Entries(), current, head, existing)
+	return entries
 }
 
-// admitEntries consumes the validated batch's projection. MemoryStore already
-// owns it before taking the append lock.
-func (b Batch) admitEntries(entries []Entry, current Epoch, head LSN, existing []Entry) (next Epoch, retry bool, err error) {
-	next = entries[len(entries)-1].Epoch
-	activationRetry := b.After < head && next == current && next == b.Epoch+1
-	if b.Epoch != current && !activationRetry {
+// Admit compares the current writer and log head under the Store's append
+// lock. For an occupied range, existing must carry the exact persisted
+// entries in order. An identical retry succeeds without writing again.
+func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (next Epoch, retry bool, err error) {
+	if !b.Valid() {
+		return current, false, ErrInvalidLog
+	}
+	next = b.entries[len(b.entries)-1].Epoch
+	activationRetry := b.after < head && next == current && next != b.epoch
+	if b.epoch != current && !activationRetry {
 		return current, false, ErrEpochConflict
 	}
-	if b.After == head {
+	if b.after == head {
 		return next, false, nil
 	}
-	if b.After > head || len(existing) != len(entries) {
+	if b.Head() > head || len(existing) != len(b.entries) {
 		return current, false, ErrCommitConflict
 	}
-	for index, entry := range entries {
-		left, encodeErr := jsonv2.Marshal(entry)
-		if encodeErr != nil {
-			return current, false, encodeErr
-		}
-		right, encodeErr := jsonv2.Marshal(existing[index])
-		if encodeErr != nil || !bytes.Equal(left, right) {
+	for i, entry := range b.entries {
+		stored := existing[i]
+		if entry.LSN != stored.LSN || entry.Epoch != stored.Epoch || entry.Record.recordKind() != stored.Kind || !bytes.Equal(entry.body, stored.Body) {
 			return current, false, ErrCommitConflict
 		}
 	}
 	return current, true, nil
 }
 
+type batchWire struct {
+	Root    ProcessID    `json:"root"`
+	Epoch   Epoch        `json:"epoch" jsonwire:"required"`
+	After   LSN          `json:"after" jsonwire:"required"`
+	Records []recordWire `json:"records"`
+}
+
+type recordWire struct {
+	Kind RecordKind      `json:"kind"`
+	Body json.RawMessage `json:"body"`
+}
+
 func (b Batch) MarshalJSON() ([]byte, error) {
-	if err := b.Validate(); err != nil {
-		return nil, err
+	if !b.Valid() {
+		return nil, ErrInvalidLog
 	}
-	return jsonv2.Marshal(batchWire{Root: b.Root, Epoch: b.Epoch, After: b.After, Entries: b.Entries()})
+	wire := batchWire{Root: b.root, Epoch: b.epoch, After: b.after, Records: make([]recordWire, len(b.entries))}
+	for i, entry := range b.entries {
+		wire.Records[i] = recordWire{Kind: entry.Record.recordKind(), Body: entry.body}
+	}
+	return jsonv2.Marshal(wire)
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
@@ -123,41 +164,17 @@ func (b *Batch) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	value := Batch{Root: wire.Root, Epoch: wire.Epoch, After: wire.After, Records: make([]Record, len(wire.Entries))}
-	for index, entry := range wire.Entries {
-		value.Records[index] = entry.Record
-	}
-	if err := value.Validate(); err != nil {
-		return err
-	}
-	for index, entry := range value.Entries() {
-		if entry.LSN != wire.Entries[index].LSN || entry.Epoch != wire.Entries[index].Epoch {
-			return ErrInvalidLog
+	records := make([]Record, len(wire.Records))
+	for i, record := range wire.Records {
+		records[i], err = decodeRecord(record.Kind, record.Body)
+		if err != nil {
+			return err
 		}
+	}
+	value, err := NewBatch(wire.Root, wire.Epoch, wire.After, records...)
+	if err != nil {
+		return err
 	}
 	*b = value
 	return nil
-}
-
-type batchWire struct {
-	Root    ProcessID `json:"root"`
-	Epoch   Epoch     `json:"epoch"`
-	After   LSN       `json:"after"`
-	Entries []Entry   `json:"entries"`
-}
-
-func (b Batch) Clone() (Batch, error) {
-	if err := b.Validate(); err != nil {
-		return Batch{}, err
-	}
-	owned := b
-	owned.Records = make([]Record, len(b.Records))
-	var err error
-	for index, record := range b.Records {
-		owned.Records[index], err = cloneRecord(record)
-		if err != nil {
-			return Batch{}, err
-		}
-	}
-	return owned, nil
 }

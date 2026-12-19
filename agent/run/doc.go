@@ -16,6 +16,11 @@
 //
 // # Steps, Effects, and recovery
 //
+// [NewBatch] fixes the records and their exact bytes before [Store.Append].
+// Stores compare a retry through [Batch.Admit] against the occupied range
+// as persisted, including each record's body. A [Batch] carries the writer's
+// epoch and starting position once and derives all entry coordinates.
+//
 // Store.Append acknowledges every Step, whose Transition is the only record of
 // the Effects it declares, before any of them is dispatched, and every
 // settlement before another Step consumes it. NewDispatcherEffect declares each

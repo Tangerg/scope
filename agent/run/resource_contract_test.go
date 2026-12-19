@@ -79,12 +79,24 @@ func TestInitialBatchUsesTheLimitsDeclaredByItsRoot(t *testing.T) {
 	initial := integrityInitialLog(t)
 	started := initial.Entries[0].Record.(Started)
 	started.Limits.MaxRecordBytes = NewQuota(1)
-	batch := Batch{Root: initial.Root, Records: []Record{started, initial.Entries[1].Record}}
-	if err := batch.Validate(); err != nil {
-		t.Fatalf("structurally valid batch: %v", err)
+	for _, next := range []Record{initial.Entries[1].Record, nil} {
+		batch, err := NewBatch(initial.Root, 0, 0, started, next)
+		if !errors.Is(err, ErrResourceLimitExceeded) || batch.Valid() {
+			t.Fatalf("initial batch bypassed its record size limit: %v", err)
+		}
 	}
-	if err := batch.validateLimits(DefaultTreeLimits()); !errors.Is(err, ErrResourceLimitExceeded) {
-		t.Fatalf("initial batch bypassed its record size limit: %v", err)
+}
+
+func TestOversizedStartNeverReachesTheStore(t *testing.T) {
+	store := NewMemoryStore()
+	runtime := kernelRuntime(t, Config{Store: store, TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(1)}})
+	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+	id := hostStartID()
+	if _, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: id}); !errors.Is(err, ErrResourceLimitExceeded) {
+		t.Fatalf("oversized start: %v", err)
+	}
+	if _, found, err := store.Load(t.Context(), id.Root()); err != nil || found {
+		t.Fatalf("oversized start advanced the log: found=%v err=%v", found, err)
 	}
 }
 

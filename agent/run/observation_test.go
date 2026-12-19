@@ -549,11 +549,13 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 
 func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
 	base := publicBoundaryLog(t, false)
-	pause := ControlRequested{Process: base.Root, Origin: ControlOriginHost, Kind: ControlPause, At: recordedNow()}
-	extended := integrityAppend(base, pause, Activated{Epoch: base.Epoch() + 1})
+	pause := ControlRequested{Process: base.Root, Origin: ControlOriginHost, Kind: ControlPause, Reason: "pause between snapshots", At: recordedNow()}
+	extended := integrityAppend(base, pause, Activated{})
+	if err := extended.Validate(); err != nil {
+		t.Fatalf("invalid history before changing the epoch: %v", err)
+	}
 	bad := extended.Entries[len(extended.Entries)-1]
 	bad.Epoch++
-	bad.Record = Activated{Epoch: bad.Epoch}
 	if err := bad.ValidateFor(base.Root); err != nil {
 		t.Fatalf("fixture must be a valid entry in the wrong epoch: %v", err)
 	}

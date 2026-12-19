@@ -275,7 +275,7 @@ func (s *simultaneousStartStore) Read(ctx context.Context, root ProcessID, after
 }
 
 func (s *simultaneousStartStore) Append(ctx context.Context, batch Batch) error {
-	if batch.After == 0 {
+	if batch.After() == 0 {
 		s.arrived <- struct{}{}
 		select {
 		case <-s.release:
@@ -391,7 +391,7 @@ func (p publicationStore) Append(ctx context.Context, batch Batch) error {
 	if err := p.store.Append(ctx, batch); err != nil {
 		return err
 	}
-	if batch.After == 0 {
+	if batch.After() == 0 {
 		close(p.accepted)
 		select {
 		case <-p.release:
@@ -545,7 +545,7 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 		}
 	}
 	corrupted := NewMemoryStore()
-	if appendErr := corrupted.Append(ctx, Batch{Root: log.Root, Records: records}); appendErr != nil {
+	if appendErr := corrupted.Append(ctx, controlValue(NewBatch(log.Root, 0, 0, records...))); appendErr != nil {
 		t.Fatal(appendErr)
 	}
 	replacement := kernelRuntime(t, Config{Store: corrupted})

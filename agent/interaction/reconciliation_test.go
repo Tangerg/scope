@@ -326,7 +326,7 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 	for i, entry := range archived.Entries {
 		records[i] = entry.Record
 	}
-	if err := store.Append(t.Context(), run.Batch{Root: archived.Root, Records: records}); err != nil {
+	if err := store.Append(t.Context(), mustValue(run.NewBatch(archived.Root, 0, 0, records...))); err != nil {
 		t.Fatal(err)
 	}
 	replacement := conformancetest.Runtime(t, run.Config{Store: store})

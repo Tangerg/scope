@@ -15,6 +15,9 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 	root := (StartID{Scope: "tests", Key: "path"}).Root()
 	child := controlValue(root.Child(controlValue(ParseChildKey("worker"))))
 	grandchild := controlValue(child.Child(controlValue(ParseChildKey("task"))))
+	if !root.IsRoot() || child.IsRoot() || grandchild.IsRoot() || (ProcessID{}).IsRoot() {
+		t.Fatal("only a valid path without ancestors can own a log")
+	}
 	if grandchild.Root() != root || grandchild.Depth() != 2 || !root.Contains(grandchild) || !child.Contains(grandchild) || grandchild.Contains(root) {
 		t.Fatal("ancestry was not derived from the path")
 	}

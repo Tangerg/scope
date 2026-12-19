@@ -563,18 +563,15 @@ func (l *lifecycleFaultStore) Read(ctx context.Context, root ProcessID, after LS
 }
 
 func (l *lifecycleFaultStore) Append(ctx context.Context, batch Batch) error {
-	for _, record := range batch.Records {
-		if record.recordKind() != l.kind || !l.failed.CompareAndSwap(false, true) {
-			continue
-		}
-		if l.commitFirst {
-			if err := l.store.Append(ctx, batch); err != nil {
-				return err
-			}
-		}
-		return l.cause
+	if !batch.HasRecord(l.kind) || !l.failed.CompareAndSwap(false, true) {
+		return l.store.Append(ctx, batch)
 	}
-	return l.store.Append(ctx, batch)
+	if l.commitFirst {
+		if err := l.store.Append(ctx, batch); err != nil {
+			return err
+		}
+	}
+	return l.cause
 }
 
 func TestRuntimeErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) {

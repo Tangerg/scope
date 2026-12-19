@@ -26,7 +26,7 @@ func BenchmarkTreeSignalCommit(b *testing.B) {
 				records[index] = entry.Record
 			}
 			store := NewMemoryStore()
-			if err := store.Append(b.Context(), Batch{Root: log.Root, Records: records}); err != nil {
+			if err := store.Append(b.Context(), controlValue(NewBatch(log.Root, 0, 0, records...))); err != nil {
 				b.Fatal(err)
 			}
 			runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: store}))

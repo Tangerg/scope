@@ -82,18 +82,7 @@ func (a *appendBarrier) Read(ctx context.Context, root run.ProcessID, after run.
 }
 
 func (a *appendBarrier) Append(ctx context.Context, batch run.Batch) error {
-	selected := false
-	for _, record := range batch.Records {
-		kind, _, err := run.EncodeRecord(record)
-		if err != nil {
-			return err
-		}
-		if kind == a.kind {
-			selected = true
-			break
-		}
-	}
-	if !selected || !a.selected.CompareAndSwap(false, true) {
+	if !batch.HasRecord(a.kind) || !a.selected.CompareAndSwap(false, true) {
 		return a.store.Append(ctx, batch)
 	}
 	if a.cut == cutAfterAppend {
@@ -146,10 +135,10 @@ func runRecoveryConformance(t *testing.T, factory func(*testing.T) run.Store) {
 // assertCutHead checks that a crash left exactly the acknowledged prefix.
 func assertCutHead(t *testing.T, log run.Log, batch run.Batch, cut appendCut) {
 	t.Helper()
-	if cut == cutBeforeAppend && log.Head() != batch.After {
-		t.Fatalf("before-append cut advanced head: %d, want %d", log.Head(), batch.After)
+	if cut == cutBeforeAppend && log.Head() != batch.After() {
+		t.Fatalf("before-append cut advanced head: %d, want %d", log.Head(), batch.After())
 	}
-	if cut == cutAfterAppend && log.Head() != batch.After+run.LSN(len(batch.Records)) {
+	if cut == cutAfterAppend && log.Head() != batch.Head() {
 		t.Fatal("lost acknowledgment did not leave the exact committed batch")
 	}
 }
@@ -187,7 +176,7 @@ func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
 		started <- recoveryStart{handle: handle, err: err}
 	}()
 	batch := gate.await(t)
-	log, found, err := store.Load(t.Context(), batch.Root)
+	log, found, err := store.Load(t.Context(), batch.Root())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +197,7 @@ func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
 		t.Fatal("dispatcher ran before its Step was acknowledged")
 	}
 	assertCutHead(t, log, batch, crash.cut)
-	recoverAfterCut(t, store, definition, dispatcher, batch.Root, crash)
+	recoverAfterCut(t, store, definition, dispatcher, batch.Root(), crash)
 	gate.abort()
 	awaitOriginalCrash(t, started)
 }
@@ -261,8 +250,8 @@ func checkReplayAfterStep(t *testing.T, store run.Store) {
 	}
 	batch := gate.await(t)
 	var intended run.EffectID
-	for _, record := range batch.Records {
-		if step, ok := record.(run.Stepped); ok {
+	for _, entry := range batch.Entries() {
+		if step, ok := entry.Record.(run.Stepped); ok {
 			for _, intent := range step.Intents() {
 				intended = intent.ID
 			}

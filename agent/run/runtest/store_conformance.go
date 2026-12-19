@@ -53,13 +53,13 @@ func RunStoreConformance(t *testing.T, factory func(*testing.T) run.Store) {
 }
 
 func checkStoreRoundTrip(t *testing.T, store run.Store, batch run.Batch) error {
-	if _, found, err := store.Load(t.Context(), batch.Root); err != nil || found {
+	if _, found, err := store.Load(t.Context(), batch.Root()); err != nil || found {
 		return errors.Join(fmt.Errorf("absent log: found=%t", found), err)
 	}
 	if err := store.Append(t.Context(), batch); err != nil {
 		return fmt.Errorf("append initial records: %w", err)
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -73,14 +73,14 @@ func checkStoreRoundTrip(t *testing.T, store run.Store, batch run.Batch) error {
 }
 
 func checkStoreRetry(t *testing.T, store run.Store, batch run.Batch) error {
-	first := storeSignalBatch(t, batch.Root, 1, 2, "first", "accepted")
-	second := storeSignalBatch(t, batch.Root, 1, 3, "second", "later")
+	first := storeSignalBatch(t, batch.Root(), 1, 2, "first", "accepted")
+	second := storeSignalBatch(t, batch.Root(), 1, 3, "second", "later")
 	for _, attempt := range []run.Batch{batch, batch, first, second, first} {
 		if err := store.Append(t.Context(), attempt); err != nil {
-			return fmt.Errorf("idempotent append after %d: %w", attempt.After, err)
+			return fmt.Errorf("idempotent append after %d: %w", attempt.After(), err)
 		}
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -90,13 +90,13 @@ func checkStoreRetry(t *testing.T, store run.Store, batch run.Batch) error {
 	if compareErr := compareStoreEntries(log.Entries[2:3], first.Entries()); compareErr != nil {
 		return compareErr
 	}
-	activation := run.Batch{Root: batch.Root, Epoch: 1, After: 4, Records: []run.Record{run.Activated{Epoch: 2}}}
+	activation := storeBatch(t, batch.Root(), 1, 4, run.Activated{})
 	for range 2 {
 		if appendErr := store.Append(t.Context(), activation); appendErr != nil {
 			return fmt.Errorf("idempotent activation: %w", appendErr)
 		}
 	}
-	log, err = readStoreLog(t.Context(), store, batch.Root)
+	log, err = readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -107,21 +107,21 @@ func checkStoreRetry(t *testing.T, store run.Store, batch run.Batch) error {
 }
 
 func checkStoreConflict(t *testing.T, store run.Store, batch run.Batch) error {
-	first := storeSignalBatch(t, batch.Root, 1, 2, "one", "accepted")
+	first := storeSignalBatch(t, batch.Root(), 1, 2, "one", "accepted")
 	for _, accepted := range []run.Batch{batch, first} {
 		if err := store.Append(t.Context(), accepted); err != nil {
 			return fmt.Errorf("append accepted records: %w", err)
 		}
 	}
-	conflict := storeSignalBatch(t, batch.Root, 1, 2, "one", "different")
+	conflict := storeSignalBatch(t, batch.Root(), 1, 2, "one", "different")
 	if err := store.Append(t.Context(), conflict); !errors.Is(err, run.ErrCommitConflict) {
 		return errors.Join(errors.New("occupied position did not return a commit conflict"), err)
 	}
-	gap := storeSignalBatch(t, batch.Root, 1, 4, "two", "gap")
+	gap := storeSignalBatch(t, batch.Root(), 1, 4, "two", "gap")
 	if err := store.Append(t.Context(), gap); !errors.Is(err, run.ErrCommitConflict) {
 		return errors.Join(errors.New("log gap did not return a commit conflict"), err)
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -132,23 +132,23 @@ func checkStoreConflict(t *testing.T, store run.Store, batch run.Batch) error {
 }
 
 func checkStoreFencing(t *testing.T, store run.Store, batch run.Batch) error {
-	first := storeSignalBatch(t, batch.Root, 1, 2, "one", "accepted")
-	activation := run.Batch{Root: batch.Root, Epoch: 1, After: 3, Records: []run.Record{run.Activated{Epoch: 2}}}
+	first := storeSignalBatch(t, batch.Root(), 1, 2, "one", "accepted")
+	activation := storeBatch(t, batch.Root(), 1, 3, run.Activated{})
 	for _, accepted := range []run.Batch{batch, first, activation} {
 		if err := store.Append(t.Context(), accepted); err != nil {
 			return fmt.Errorf("append before fencing: %w", err)
 		}
 	}
-	for _, stale := range []run.Batch{batch, first, storeSignalBatch(t, batch.Root, 1, 4, "two", "stale")} {
+	for _, stale := range []run.Batch{batch, first, storeSignalBatch(t, batch.Root(), 1, 4, "two", "stale")} {
 		if err := store.Append(t.Context(), stale); !errors.Is(err, run.ErrEpochConflict) {
 			return errors.Join(errors.New("fenced writer did not return an epoch conflict"), err)
 		}
 	}
-	next := storeSignalBatch(t, batch.Root, 2, 4, "two", "current")
+	next := storeSignalBatch(t, batch.Root(), 2, 4, "two", "current")
 	if err := store.Append(t.Context(), next); err != nil {
 		return fmt.Errorf("current writer append: %w", err)
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -163,8 +163,8 @@ func checkStoreConcurrentAppend(t *testing.T, store run.Store, batch run.Batch) 
 		return fmt.Errorf("append initial records: %w", err)
 	}
 	attempts := []run.Batch{
-		storeSignalBatch(t, batch.Root, 1, 2, "left", "left"),
-		storeSignalBatch(t, batch.Root, 1, 2, "right", "right"),
+		storeSignalBatch(t, batch.Root(), 1, 2, "left", "left"),
+		storeSignalBatch(t, batch.Root(), 1, 2, "right", "right"),
 	}
 	start := make(chan struct{})
 	var group sync.WaitGroup
@@ -191,7 +191,7 @@ func checkStoreConcurrentAppend(t *testing.T, store run.Store, batch run.Batch) 
 	if winner == -1 {
 		return fmt.Errorf("neither append succeeded: %v", failures)
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -204,10 +204,10 @@ func checkStoreCancellation(t *testing.T, store run.Store, batch run.Batch) erro
 	if err := store.Append(ctx, batch); !errors.Is(err, context.Canceled) {
 		return errors.Join(errors.New("canceled append did not return context cancellation"), err)
 	}
-	if _, found, err := store.Load(t.Context(), batch.Root); err != nil || found {
+	if _, found, err := store.Load(t.Context(), batch.Root()); err != nil || found {
 		return errors.Join(fmt.Errorf("canceled append changed storage: found=%t", found), err)
 	}
-	if _, _, err := store.Load(ctx, batch.Root); !errors.Is(err, context.Canceled) {
+	if _, _, err := store.Load(ctx, batch.Root()); !errors.Is(err, context.Canceled) {
 		return errors.Join(errors.New("canceled load did not return context cancellation"), err)
 	}
 	return nil
@@ -217,18 +217,10 @@ func checkInvalidStoreBatch(t *testing.T, store run.Store, initial run.Batch) er
 	if err := store.Append(t.Context(), initial); err != nil {
 		return fmt.Errorf("append initial records: %w", err)
 	}
-	var absent *run.Started
-	invalid := storeSignalBatch(t, initial.Root, 1, 2, "invalid", "not committed")
-	invalid.Records = append(invalid.Records, absent)
-	if err := store.Append(t.Context(), invalid); !errors.Is(err, run.ErrInvalidLog) {
-		return errors.Join(errors.New("typed nil record did not reject the batch"), err)
+	if err := store.Append(t.Context(), run.Batch{}); !errors.Is(err, run.ErrInvalidLog) {
+		return errors.Join(errors.New("absent batch was not rejected"), err)
 	}
-	mixed := storeSignalBatch(t, initial.Root, 1, 2, "mixed", "not committed")
-	mixed.Records = append(mixed.Records, run.Activated{Epoch: 2})
-	if err := store.Append(t.Context(), mixed); !errors.Is(err, run.ErrInvalidLog) {
-		return errors.Join(errors.New("activation mixed with ordinary records was not rejected"), err)
-	}
-	log, err := readStoreLog(t.Context(), store, initial.Root)
+	log, err := readStoreLog(t.Context(), store, initial.Root())
 	if err != nil {
 		return err
 	}
@@ -254,20 +246,28 @@ func checkStoreOwnership(t *testing.T, store run.Store, batch run.Batch) error {
 		return fmt.Errorf("append initial records: %w", err)
 	}
 	want := batch.Entries()
-	batch.Records[0] = run.Activated{Epoch: 999}
-	first, err := readStoreLog(t.Context(), store, batch.Root)
+	first, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
 	if compareErr := compareStoreEntries(first.Entries, want); compareErr != nil {
 		return compareErr
 	}
-	first.Entries[0].Record = run.Activated{Epoch: 998}
-	second, err := readStoreLog(t.Context(), store, batch.Root)
+	first.Entries[0].Record = run.Activated{}
+	second, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
 	return compareStoreEntries(second.Entries, want)
+}
+
+func storeBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN, records ...run.Record) run.Batch {
+	t.Helper()
+	batch, err := run.NewBatch(root, epoch, after, records...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return batch
 }
 
 func storeInitialBatch(t *testing.T) run.Batch {
@@ -291,28 +291,27 @@ func storeInitialBatch(t *testing.T) run.Batch {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.Batch{Root: root, Records: []run.Record{
+	return storeBatch(t, root, 0, 0,
 		run.Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
-		run.Activated{Epoch: 1},
-	}}
+		run.Activated{})
 }
 
 func checkStoreRecoveryCut(t *testing.T, store run.Store, batch run.Batch) error {
 	checkpoint := storeCheckpoint(t, batch)
 	sequence := []run.Batch{
 		batch,
-		storeSignalBatch(t, batch.Root, 1, 2, "before", "accepted"),
-		{Root: batch.Root, Epoch: 1, After: 3, Records: []run.Record{checkpoint}},
-		storeSignalBatch(t, batch.Root, 1, 4, "between", "accepted"),
-		{Root: batch.Root, Epoch: 1, After: 5, Records: []run.Record{checkpoint}},
-		storeSignalBatch(t, batch.Root, 1, 6, "after", "accepted"),
+		storeSignalBatch(t, batch.Root(), 1, 2, "before", "accepted"),
+		storeBatch(t, batch.Root(), 1, 3, checkpoint),
+		storeSignalBatch(t, batch.Root(), 1, 4, "between", "accepted"),
+		storeBatch(t, batch.Root(), 1, 5, checkpoint),
+		storeSignalBatch(t, batch.Root(), 1, 6, "after", "accepted"),
 	}
 	for _, appended := range sequence {
 		if err := store.Append(t.Context(), appended); err != nil {
-			return fmt.Errorf("append at %d: %w", appended.After, err)
+			return fmt.Errorf("append at %d: %w", appended.After(), err)
 		}
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -324,16 +323,16 @@ func checkStoreRecoveryCut(t *testing.T, store run.Store, batch run.Batch) error
 }
 
 func checkStoreHistoryRead(t *testing.T, store run.Store, batch run.Batch) error {
-	sequence := []run.Batch{batch, storeSignalBatch(t, batch.Root, 1, 2, "first", "accepted"), storeSignalBatch(t, batch.Root, 1, 3, "second", "accepted")}
+	sequence := []run.Batch{batch, storeSignalBatch(t, batch.Root(), 1, 2, "first", "accepted"), storeSignalBatch(t, batch.Root(), 1, 3, "second", "accepted")}
 	var history []run.Entry
 	for _, appended := range sequence {
 		if err := store.Append(t.Context(), appended); err != nil {
-			return fmt.Errorf("append at %d: %w", appended.After, err)
+			return fmt.Errorf("append at %d: %w", appended.After(), err)
 		}
 		history = append(history, appended.Entries()...)
 	}
 	for _, after := range []run.LSN{0, 2, 4} {
-		got, err := readStoreHistory(t.Context(), store, batch.Root, after)
+		got, err := readStoreHistory(t.Context(), store, batch.Root(), after)
 		if err != nil {
 			return err
 		}
@@ -357,30 +356,30 @@ func checkStoreNumericOrder(t *testing.T, store run.Store, batch run.Batch) erro
 		return fmt.Errorf("append initial records: %w", err)
 	}
 	for after := run.LSN(2); after < 8; after++ {
-		single := storeSignalBatch(t, batch.Root, 1, after, fmt.Sprintf("single-%d", after), "accepted")
+		single := storeSignalBatch(t, batch.Root(), 1, after, fmt.Sprintf("single-%d", after), "accepted")
 		if err := store.Append(t.Context(), single); err != nil {
 			return fmt.Errorf("append at %d: %w", after, err)
 		}
 		history = append(history, single.Entries()...)
 	}
-	crossing := run.Batch{Root: batch.Root, Epoch: 1, After: 8}
+	var records []run.Record
 	for index := range 4 {
-		signal := storeSignalBatch(t, batch.Root, 1, 8, fmt.Sprintf("crossing-%d", index), "accepted")
-		crossing.Records = append(crossing.Records, signal.Records...)
+		records = append(records, storeSignal(t, batch.Root(), fmt.Sprintf("crossing-%d", index), "accepted"))
 	}
+	crossing := storeBatch(t, batch.Root(), 1, 8, records...)
 	for range 2 {
 		if err := store.Append(t.Context(), crossing); err != nil {
 			return fmt.Errorf("append batch crossing position 10: %w", err)
 		}
 	}
 	history = append(history, crossing.Entries()...)
-	last := storeSignalBatch(t, batch.Root, 1, 12, "after-crossing", "accepted")
+	last := storeSignalBatch(t, batch.Root(), 1, 12, "after-crossing", "accepted")
 	if err := store.Append(t.Context(), last); err != nil {
 		return fmt.Errorf("append after the crossing batch: %w", err)
 	}
 	history = append(history, last.Entries()...)
 	for _, after := range []run.LSN{0, 9} {
-		got, err := readStoreHistory(t.Context(), store, batch.Root, after)
+		got, err := readStoreHistory(t.Context(), store, batch.Root(), after)
 		if err != nil {
 			return err
 		}
@@ -388,7 +387,7 @@ func checkStoreNumericOrder(t *testing.T, store run.Store, batch run.Batch) erro
 			return fmt.Errorf("read after %d: %w", after, err)
 		}
 	}
-	log, err := readStoreLog(t.Context(), store, batch.Root)
+	log, err := readStoreLog(t.Context(), store, batch.Root())
 	if err != nil {
 		return err
 	}
@@ -414,10 +413,15 @@ func storeCheckpoint(t *testing.T, batch run.Batch) run.Checkpoint {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: batch.Records[0].(run.Started), State: state}}}
+	return run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: batch.Entries()[0].Record.(run.Started), State: state}}}
 }
 
 func storeSignalBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN, id, value string) run.Batch {
+	t.Helper()
+	return storeBatch(t, root, epoch, after, storeSignal(t, root, id, value))
+}
+
+func storeSignal(t *testing.T, root run.ProcessID, id, value string) run.SignalAdmitted {
 	t.Helper()
 	payload, err := run.EncodePayload(value)
 	if err != nil {
@@ -427,9 +431,7 @@ func storeSignalBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after r
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.Batch{Root: root, Epoch: epoch, After: after, Records: []run.Record{
-		run.SignalAdmitted{Process: root, Signal: run.Signal{ID: signalID, Payload: payload}, At: time.Unix(0, 0).UTC()},
-	}}
+	return run.SignalAdmitted{Process: root, Signal: run.Signal{ID: signalID, Payload: payload}, At: time.Unix(0, 0).UTC()}
 }
 
 func appendStoreBatch(t *testing.T, store run.Store, batch run.Batch) {

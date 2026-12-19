@@ -20,7 +20,7 @@ type Checkpoint struct {
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
 func (c Checkpoint) valid() bool {
-	if len(c.Processes) == 0 || c.Processes[0].Started.Process.Depth() != 0 {
+	if len(c.Processes) == 0 || !c.Processes[0].Started.Process.IsRoot() {
 		return false
 	}
 	// Children precede their parent in reverse canonical order. Count each
@@ -156,7 +156,7 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 // A live process is exactly one that still owns ExecutionState; only a
 // terminal process can have exited.
 func (p ProcessCheckpoint) valid(retained uint64) bool {
-	if !p.Started.valid() || (p.SpawnLSN == 0) != (p.Started.Process.Depth() == 0) {
+	if !p.Started.valid() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
 	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {

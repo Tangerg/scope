@@ -142,7 +142,7 @@ func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 // head moved or a step, child start or external dispatch can still advance it.
 // Unknown effects remain unknown and need no synthetic settlement.
 func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
-	if h.id.Depth() != 0 || observed.Root != h.id || observed.Epoch != h.epoch || !ControlPause.admits(reason, "") {
+	if !h.id.IsRoot() || observed.Root != h.id || observed.Epoch != h.epoch || !ControlPause.admits(reason, "") {
 		return Log{}, false, ErrInvalidProcessControl
 	}
 	reply, err := h.request(ctx, h.id, quiesceCommand{head: observed.Head, reason: reason})

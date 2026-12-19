@@ -110,14 +110,14 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 						signal.Wait, signal.Payload = kernelWait().Key, controlValue(EncodePayload(42))
 						waits[0].Pending = false
 					}
-					records := []Record{started, Activated{Epoch: 1}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
+					records := []Record{started, Activated{}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
 							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: Inbox{signal},
 							Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
 						}}})
 					}
-					if err := store.Append(t.Context(), Batch{Root: root, Records: records}); err != nil {
+					if err := store.Append(t.Context(), controlValue(NewBatch(root, 0, 0, records...))); err != nil {
 						t.Fatal(err)
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -148,7 +148,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 				Started: started, Terminal: &test.termination, ExitedAt: &started.At,
 			}}}
-			records := []Record{started, Activated{Epoch: 1}}
+			records := []Record{started, Activated{}}
 			switch test.termination.Status() {
 			case StatusCompleted:
 				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
@@ -160,7 +160,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			}
 			records = append(records, Exited{Process: log.Root, Termination: test.termination, At: started.At}, checkpoint)
 			store := NewMemoryStore()
-			if err := store.Append(t.Context(), Batch{Root: log.Root, Records: records}); err != nil {
+			if err := store.Append(t.Context(), controlValue(NewBatch(log.Root, 0, 0, records...))); err != nil {
 				t.Fatal(err)
 			}
 			runtime, program := integrityRuntime(t, store)

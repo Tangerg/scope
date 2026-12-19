@@ -162,15 +162,22 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 			value.Process = otherRoot
 			log.Entries[0].Record = value
 		}},
-		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{Epoch: 1} }},
-		{"first epoch skipped", func(log *Log) { log.Entries[1].Record = Activated{Epoch: 2}; log.Entries[1].Epoch = 2 }},
+		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{} }},
+		{"first epoch skipped", func(log *Log) { log.Entries[1].Epoch = 2 }},
 		{"first activation replaced", func(log *Log) {
 			log.Entries[1].Record = Reaped{Process: controlValue(log.Root.Child(controlValue(ParseChildKey("child"))))}
 		}},
 		{"LSN gap", func(log *Log) { log.Entries[1].LSN++ }},
-		{"entry from another epoch", func(log *Log) { log.Entries[1].Epoch++ }},
+		{"unadvanced epoch", func(log *Log) {
+			*log = integrityAppend(*log, Activated{}, Activated{})
+			log.Entries[3].Epoch--
+		}},
 		{"absent record", func(log *Log) { log.Entries[1].Record = nil }},
-		{"activation jump", func(log *Log) { *log = integrityAppend(*log, Activated{Epoch: 3}) }},
+		{"activation jump", func(log *Log) {
+			pause := ControlRequested{Process: log.Root, Origin: ControlOriginHost, Kind: ControlPause, Reason: "pause for recovery", At: recordedNow()}
+			*log = integrityAppend(*log, pause, Activated{})
+			log.Entries[3].Epoch++
+		}},
 		{"foreign process fact", func(log *Log) {
 			*log = integrityAppend(*log, ExecutionFailed{Process: otherRoot, Failure: controlValue(NewFailure(FailureKindExecution, "test.failure", "failed")), At: log.Entries[0].Record.(Started).At})
 		}},
@@ -206,41 +213,88 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	initial := Batch{Root: log.Root, Records: []Record{started, Activated{Epoch: 1}}}
+	initial := controlValue(NewBatch(log.Root, 0, 0, started, Activated{}))
 	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("request")), Payload: started.Input}, At: started.At}
 	for _, batch := range []Batch{
 		initial,
-		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{signal}},
-		{Root: log.Root, Epoch: 1, After: 3, Records: []Record{Activated{Epoch: 2}}},
+		controlValue(NewBatch(log.Root, 1, 2, signal)),
+		controlValue(NewBatch(log.Root, 1, 3, Activated{})),
 	} {
 		wire := controlValue(jsonv2.Marshal(batch))
 		var restored Batch
 		if err := jsonv2.Unmarshal(wire, &restored); err != nil || !bytes.Equal(wire, controlValue(jsonv2.Marshal(restored))) {
 			t.Fatalf("batch changed across persistence: %s %v", wire, err)
 		}
-		entries := restored.Entries()
+		entries := restored.EncodedEntries()
 		head := entries[len(entries)-1]
+		total := 0
+		for _, entry := range entries {
+			if entry.Kind == RecordKindActivated && (!bytes.Equal(entry.Body, []byte("{}")) || entry.Epoch != batch.Epoch()+1) {
+				t.Fatalf("activation must derive the next epoch from the writer: %+v", entry)
+			}
+			total += len(entry.Body)
+		}
+		if restored.RecordBytes() != total || head.LSN != restored.Head() {
+			t.Fatalf("commit coordinates changed: bytes=%d head=%d", restored.RecordBytes(), restored.Head())
+		}
 		if epoch, retry, err := restored.Admit(head.Epoch, head.LSN, entries); err != nil || !retry || epoch != head.Epoch {
 			t.Fatalf("exact acknowledgment retry failed: epoch=%d retry=%t error=%v", epoch, retry, err)
 		}
 	}
 	foreign := signal
 	foreign.Process = hostStartID().Root()
-	for _, batch := range []Batch{
-		{Root: log.Root, Records: []Record{signal}},
-		{Root: log.Root, Records: []Record{started}},
-		{Root: log.Root, Epoch: 1, Records: initial.Records},
-		{Root: log.Root, Records: []Record{started, Activated{Epoch: 2}}},
-		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{foreign}},
-		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{Activated{Epoch: 3}}},
-		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{Activated{Epoch: 2}, Activated{Epoch: 3}}},
-		{Root: log.Root, Epoch: Epoch(math.MaxUint64), After: 2, Records: []Record{Activated{Epoch: 1}}},
+	var absent *Started
+	for _, sample := range []struct {
+		epoch   Epoch
+		after   LSN
+		records []Record
+	}{
+		{0, 0, nil},
+		{0, 0, []Record{signal}},
+		{0, 0, []Record{started}},
+		{1, 0, []Record{started, Activated{}}},
+		{0, 0, []Record{started, signal}},
+		{1, 2, []Record{foreign}},
+		{2, 2, []Record{Activated{}}},
+		{1, 2, []Record{Activated{}, Activated{}}},
+		{1, 2, []Record{signal, absent}},
+		{1, 2, []Record{signal, Activated{}}},
+		{Epoch(math.MaxUint64), 2, []Record{Activated{}}},
+		{1, LSN(math.MaxUint64), []Record{signal}},
 	} {
-		if err := batch.Validate(); err == nil {
-			t.Fatalf("invalid batch admitted: %+v", batch)
+		batch, err := NewBatch(log.Root, sample.epoch, sample.after, sample.records...)
+		if err == nil || batch.Valid() || len(batch.Entries()) != 0 {
+			t.Fatalf("invalid batch admitted: %+v", sample)
 		}
-		if _, _, err := batch.Admit(batch.Epoch, batch.After, nil); err == nil {
-			t.Fatal("writer admission bypassed batch validity")
+		if _, _, err := batch.Admit(sample.epoch, sample.after, nil); !errors.Is(err, ErrInvalidLog) {
+			t.Fatalf("writer admission bypassed batch validity: %v", err)
+		}
+	}
+}
+
+func TestRetryComparesTheEntireStoredRange(t *testing.T) {
+	log := integrityInitialLog(t)
+	batch := controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
+	for _, test := range []struct {
+		name string
+		edit func([]EncodedEntry)
+	}{
+		{"position", func(entries []EncodedEntry) { entries[0].LSN++ }},
+		{"epoch", func(entries []EncodedEntry) { entries[1].Epoch++ }},
+		{"kind", func(entries []EncodedEntry) { entries[0].Kind = RecordKindActivated }},
+		{"equivalent JSON", func(entries []EncodedEntry) { entries[1].Body = append(entries[1].Body, ' ') }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			entries := batch.EncodedEntries()
+			test.edit(entries)
+			if epoch, retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrCommitConflict) || retry || epoch != 1 {
+				t.Fatalf("mismatched range: epoch=%d retry=%t error=%v", epoch, retry, err)
+			}
+		})
+	}
+	for _, head := range []LSN{1, batch.Head()} {
+		if _, retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrCommitConflict) || retry {
+			t.Fatalf("partial write at %d acknowledged: retry=%t error=%v", head, retry, err)
 		}
 	}
 }

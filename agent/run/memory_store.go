@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"iter"
+	"slices"
 	"sync"
 )
 
@@ -20,16 +21,25 @@ func (m *MemoryStore) Append(ctx context.Context, batch Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	owned, err := batch.Clone()
-	if err != nil {
+	m.mu.Lock()
+	if stream := m.logs[batch.root]; stream != nil {
+		m.mu.Unlock()
+		return stream.append(ctx, batch)
+	}
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	entries := owned.Entries()
-	stream, created, err := m.stream(ctx, owned, entries)
-	if err != nil || created {
+	if _, _, err := batch.Admit(0, 0, nil); err != nil {
 		return err
 	}
-	return stream.append(ctx, owned, entries)
+	if m.logs == nil {
+		m.logs = make(map[ProcessID]*memoryLog)
+	}
+	stream := &memoryLog{}
+	stream.extend(batch)
+	m.logs[batch.root] = stream
+	return nil
 }
 
 func (m *MemoryStore) Load(ctx context.Context, root ProcessID) (Log, bool, error) {
@@ -37,11 +47,7 @@ func (m *MemoryStore) Load(ctx context.Context, root ProcessID) (Log, bool, erro
 	if err != nil || stream == nil {
 		return Log{}, false, err
 	}
-	entries, err := stream.cut()
-	if err != nil {
-		return Log{}, false, err
-	}
-	return Log{Root: root, Entries: entries}, true, nil
+	return Log{Root: root, Entries: cloneEntries(stream.cut())}, true, nil
 }
 
 func (m *MemoryStore) Read(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
@@ -59,46 +65,18 @@ func (m *MemoryStore) Read(ctx context.Context, root ProcessID, after LSN) iter.
 				yield(Entry{}, err)
 				return
 			}
-			owned, err := entry.Clone()
-			if err != nil {
-				yield(Entry{}, err)
-				return
-			}
-			if !yield(owned, nil) {
+			if !yield(entry.detached(), nil) {
 				return
 			}
 		}
 	}
 }
 
-// stream returns the log for batch.Root, creating it when batch starts the
-// tree. created reports that the batch has already been applied.
-func (m *MemoryStore) stream(ctx context.Context, batch Batch, owned []Entry) (*memoryLog, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	if stream := m.logs[batch.Root]; stream != nil {
-		return stream, false, nil
-	}
-	if _, _, err := batch.admitEntries(owned, 0, 0, nil); err != nil {
-		return nil, false, err
-	}
-	if m.logs == nil {
-		m.logs = make(map[ProcessID]*memoryLog)
-	}
-	stream := &memoryLog{}
-	stream.extend(owned)
-	m.logs[batch.Root] = stream
-	return stream, true, nil
-}
-
 func (m *MemoryStore) existing(ctx context.Context, root ProcessID) (*memoryLog, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !root.Valid() || root.Depth() != 0 {
+	if !root.IsRoot() {
 		return nil, ErrInvalidIdentity
 	}
 	m.mu.Lock()
@@ -113,38 +91,49 @@ type memoryLog struct {
 	checkpoint int
 }
 
-func (m *memoryLog) append(ctx context.Context, batch Batch, owned []Entry) error {
+func (m *memoryLog) append(ctx context.Context, batch Batch) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	head := LSN(len(m.entries))
-	var existing []Entry
-	if end := batch.After + LSN(len(batch.Records)); batch.After < head && end <= head {
-		existing = m.entries[batch.After:end]
+	var existing []EncodedEntry
+	if batch.after < head && batch.Head() <= head {
+		// Keep only typed facts in memory. A retry is the only operation
+		// that needs the committed records' byte representation.
+		stored := m.entries[batch.after:batch.Head()]
+		existing = make([]EncodedEntry, len(stored))
+		for i, entry := range stored {
+			wire, err := entry.encoded()
+			if err != nil {
+				return err
+			}
+			existing[i] = wire
+		}
 	}
-	_, duplicate, err := batch.admitEntries(owned, m.entries[len(m.entries)-1].Epoch, head, existing)
+	_, duplicate, err := batch.Admit(m.entries[len(m.entries)-1].Epoch, head, existing)
 	if err != nil || duplicate {
 		return err
 	}
-	m.extend(owned)
+	m.extend(batch)
 	return nil
 }
 
-func (m *memoryLog) extend(entries []Entry) {
-	for _, entry := range entries {
+func (m *memoryLog) extend(batch Batch) {
+	m.entries = slices.Grow(m.entries, len(batch.entries))
+	for _, entry := range batch.entries {
 		if _, checkpoint := entry.Record.(Checkpoint); checkpoint {
 			m.checkpoint = len(m.entries)
 		}
-		m.entries = append(m.entries, entry)
+		m.entries = append(m.entries, entry.Entry)
 	}
 }
 
-func (m *memoryLog) cut() ([]Entry, error) {
+func (m *memoryLog) cut() []Entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return cloneEntries(m.entries[m.checkpoint:])
+	return m.entries[m.checkpoint:len(m.entries):len(m.entries)]
 }
 
 func (m *memoryLog) after(position LSN) []Entry {

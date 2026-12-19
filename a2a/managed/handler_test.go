@@ -526,7 +526,7 @@ func (l *lostStartReply) Append(ctx context.Context, batch run.Batch) error {
 	if err := l.MemoryStore.Append(ctx, batch); err != nil {
 		return err
 	}
-	if batch.After == 0 && l.attempts.Add(1) == 1 {
+	if batch.After() == 0 && l.attempts.Add(1) == 1 {
 		return errors.New("private-backend-diagnostic")
 	}
 	return nil

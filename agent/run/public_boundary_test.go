@@ -365,7 +365,7 @@ func TestEffectPolicyAndWaitSchemasRemainOwned(t *testing.T) {
 	}
 }
 
-func TestLogBatchAndEntryClonesDetachEveryMutableContainer(t *testing.T) {
+func TestBatchProjectionsAndLogClonesDetachEveryMutableContainer(t *testing.T) {
 	for _, completed := range []bool{false, true} {
 		name := "pending"
 		if completed {
@@ -380,16 +380,24 @@ func TestLogBatchAndEntryClonesDetachEveryMutableContainer(t *testing.T) {
 			if !bytes.Equal(before, controlValue(jsonv2.Marshal(original))) || original.Validate() != nil {
 				t.Fatal("Log.Clone exposed mutable committed facts")
 			}
-			batch := Batch{Root: original.Root, Records: make([]Record, len(original.Entries))}
-			for index, entry := range original.Entries {
-				batch.Records[index] = entry.Record
+			input := cloneEntries(original.Entries)
+			records := make([]Record, len(input))
+			for i, entry := range input {
+				records[i] = entry.Record
 			}
+			batch := controlValue(NewBatch(original.Root, 0, 0, records...))
 			batchBefore := controlValue(jsonv2.Marshal(batch))
-			batchClone := controlValue(batch.Clone())
-			publicBoundaryMutateRecords(batchClone.Entries())
-			batchClone.Records[0] = Activated{Epoch: 5}
-			if !bytes.Equal(batchBefore, controlValue(jsonv2.Marshal(batch))) || !bytes.Equal(before, controlValue(jsonv2.Marshal(original))) {
-				t.Fatal("Batch.Clone exposed caller-owned facts")
+			publicBoundaryMutateRecords(input)
+			records[0] = Activated{}
+			view := batch.Entries()
+			publicBoundaryMutateRecords(view)
+			view[0] = Entry{}
+			encoded := batch.EncodedEntries()
+			encoded[0].Body[0] = '!'
+			encoded[1].Epoch++
+			if !bytes.Equal(batchBefore, controlValue(jsonv2.Marshal(batch))) ||
+				!bytes.Equal(before, controlValue(jsonv2.Marshal(Log{Root: batch.Root(), Entries: batch.Entries()}))) {
+				t.Fatal("batch exposed mutable facts or wire bytes")
 			}
 			entries := make([]Entry, len(original.Entries))
 			for index, entry := range original.Entries {
@@ -407,8 +415,8 @@ func TestLogBatchAndEntryClonesDetachEveryMutableContainer(t *testing.T) {
 	if clone, err := (Log{}).Clone(); !errors.Is(err, ErrInvalidLog) || len(clone.Entries) != 0 {
 		t.Fatalf("invalid log cloned into evidence: %+v, %v", clone, err)
 	}
-	if clone, err := (Batch{}).Clone(); !errors.Is(err, ErrInvalidLog) || len(clone.Records) != 0 {
-		t.Fatalf("invalid batch cloned into evidence: %+v, %v", clone, err)
+	if (Batch{}).Valid() {
+		t.Fatal("absent batch advertised a commit")
 	}
 }
 

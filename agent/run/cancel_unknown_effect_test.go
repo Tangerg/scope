@@ -71,8 +71,8 @@ type lostCancelAcknowledgement struct {
 }
 
 func (l *lostCancelAcknowledgement) Append(ctx context.Context, batch run.Batch) error {
-	for _, record := range batch.Records {
-		control, ok := record.(run.ControlRequested)
+	for _, entry := range batch.Entries() {
+		control, ok := entry.Record.(run.ControlRequested)
 		if !ok || control.Origin != run.ControlOriginHost || control.Kind != run.ControlCancel || !l.lost.CompareAndSwap(false, true) {
 			continue
 		}
@@ -167,7 +167,7 @@ func TestRecoveredCancellationExitsWithItsEffectStillUnknown(t *testing.T) {
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
 		case run.Activated:
-			if record.Epoch == recovered.Epoch() {
+			if entry.Epoch == recovered.Epoch() {
 				recovery = entry.LSN
 			}
 		case run.Stepped:

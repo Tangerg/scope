@@ -1,11 +1,10 @@
 package run
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"time"
-
-	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
@@ -56,7 +55,13 @@ func (s *Started) UnmarshalJSON(data []byte) error {
 func (Started) recordKind() RecordKind { return RecordKindStarted }
 
 func (s Started) valid() bool {
-	return s.Process.Valid() && s.Program.Valid() && s.Input.Valid() && !s.At.IsZero() && (s.Process.Depth() > 0 && s.Limits == (TreeLimits{}) || s.Process.Depth() == 0 && s.Limits.Valid())
+	if !s.Program.Valid() || !s.Input.Valid() || s.At.IsZero() {
+		return false
+	}
+	if s.Process.IsRoot() {
+		return s.Limits.Valid()
+	}
+	return s.Process.Valid() && s.Limits == (TreeLimits{})
 }
 
 // permits is the one rule deciding whether this process may prepare an Effect
@@ -72,7 +77,7 @@ func (s Started) permits(policy EffectPolicy) error {
 // IntentDigest is derived from the accepted declaration. Persisting a separately
 // writable digest would let a stale cache accept a conflicting idempotent Start.
 func (s Started) IntentDigest() (Digest, error) {
-	if s.Process.Depth() != 0 || !s.valid() {
+	if !s.Process.IsRoot() || !s.valid() {
 		return Digest{}, ErrInvalidStart
 	}
 	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
@@ -91,12 +96,12 @@ type startIntent struct {
 	Capabilities CapabilitySet
 }
 
-type Activated struct {
-	Epoch Epoch `json:"epoch"`
-}
+// Activated advances the writer by one epoch. The resulting epoch is
+// an entry coordinate, never a second input supplied by the writer.
+type Activated struct{}
 
 func (Activated) recordKind() RecordKind { return RecordKindActivated }
-func (a Activated) valid() bool          { return a.Epoch > 0 }
+func (Activated) valid() bool            { return true }
 
 type SignalAdmitted struct {
 	Process ProcessID `json:"process"`
@@ -186,7 +191,7 @@ type Reaped struct {
 }
 
 func (Reaped) recordKind() RecordKind { return RecordKindReaped }
-func (r Reaped) valid() bool          { return r.Process.Valid() && r.Process.Depth() > 0 }
+func (r Reaped) valid() bool          { return r.Process.Valid() && !r.Process.IsRoot() }
 
 type ControlKind string
 
@@ -264,23 +269,26 @@ func (c ControlRequested) valid() bool {
 	if !c.Process.Valid() || !c.Kind.Valid() || !c.Origin.Valid() || c.At.IsZero() {
 		return false
 	}
-	if c.Origin == ControlOriginParent && (c.Process.Depth() == 0 || c.Kind != ControlCancel && c.Kind != ControlDeadline) {
+	if c.Origin == ControlOriginParent && (c.Process.IsRoot() || c.Kind != ControlCancel && c.Kind != ControlDeadline) {
 		return false
 	}
 	return c.Kind.admits(c.Reason, c.CorrelationID)
 }
 
-func validateRecord(record Record) error {
-	if lo.IsNil(record) {
-		return ErrInvalidLog
-	}
+// Only concrete value variants can be frozen. A pointer or an embedding
+// can satisfy Record without providing the corresponding value semantics.
+func knownRecord(record Record) bool {
 	switch record.(type) {
 	case Started, Activated, SignalAdmitted, Stepped, EffectSettled,
 		Exited, Reaped, Checkpoint, ControlRequested, ExecutionFailed:
+		return true
 	default:
-		return ErrInvalidLog
+		return false
 	}
-	if !record.valid() {
+}
+
+func validateRecord(record Record) error {
+	if !knownRecord(record) || !record.valid() {
 		return ErrInvalidLog
 	}
 	return nil
@@ -304,6 +312,22 @@ func encodeAdmittedRecord(record Record) (RecordKind, []byte, error) {
 }
 
 func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
+	record, err := decodeRecord(kind, data)
+	if err != nil {
+		return nil, err
+	}
+	if !record.valid() {
+		return nil, ErrInvalidLog
+	}
+	return record, nil
+}
+
+func decodeRecord(kind RecordKind, data []byte) (Record, error) {
+	// All record bodies are objects. In particular, null cannot stand in
+	// for an empty activation, even though both decode to a zero struct.
+	if jsontext.Value(data).Kind() != '{' {
+		return nil, ErrInvalidLog
+	}
 	var value Record
 	var err error
 	switch kind {
@@ -335,9 +359,6 @@ func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidLog, err)
 	}
-	if !value.valid() {
-		return nil, ErrInvalidLog
-	}
 	return value, nil
 }
 
@@ -363,23 +384,5 @@ func recordProcess(record Record) ProcessID {
 		return value.root()
 	default:
 		return ProcessID{}
-	}
-}
-
-// Value objects already freeze their bytes. Only exported containers and
-// pointers need copies, so reading long histories never re-encodes payloads.
-func cloneRecord(record Record) (Record, error) {
-	switch value := record.(type) {
-	case Started, Activated, SignalAdmitted, Stepped, Exited, Reaped, ControlRequested, ExecutionFailed:
-		return value, nil
-	case EffectSettled:
-		if value.Failure != nil {
-			value.Failure = new(*value.Failure)
-		}
-		return value, nil
-	case Checkpoint:
-		return value.clone(), nil
-	default:
-		return nil, ErrInvalidLog
 	}
 }

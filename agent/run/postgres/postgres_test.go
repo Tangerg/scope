@@ -183,7 +183,7 @@ func TestHostMutationCommitsExactlyOnceWithItsAppend(t *testing.T) {
 	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
 		prepared.Add(1)
 		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root.String(), uint64(batch.After), "owned")
+			_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "owned")
 			return err
 		}}, nil
 	})
@@ -204,7 +204,7 @@ func TestFailedHostMutationRollsBackLog(t *testing.T) {
 	cause := errors.New("host write rejected")
 	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
 		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			if _, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root.String(), uint64(batch.After), "rollback"); err != nil {
+			if _, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "rollback"); err != nil {
 				return err
 			}
 			return cause
@@ -214,7 +214,7 @@ func TestFailedHostMutationRollsBackLog(t *testing.T) {
 	if err := store.Append(t.Context(), batch); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
-	if _, found, err := store.Load(t.Context(), batch.Root); err != nil || found {
+	if _, found, err := store.Load(t.Context(), batch.Root()); err != nil || found {
 		t.Fatalf("rolled back append found=%t error=%v", found, err)
 	}
 	if fixture.businessRows(t) != 0 {
@@ -239,7 +239,7 @@ func TestCorruptDatabaseRecordsCannotBecomeAcceptedHistory(t *testing.T) {
 			if _, err := fixture.pool.Exec(t.Context(), corruption.sql); err != nil {
 				t.Fatal(err)
 			}
-			if _, found, err := store.Load(t.Context(), batch.Root); err == nil || found {
+			if _, found, err := store.Load(t.Context(), batch.Root()); err == nil || found {
 				t.Fatalf("corrupt log accepted found=%t error=%v", found, err)
 			}
 		})
@@ -261,7 +261,7 @@ func TestStorageDeadlineInterruptsRootLockWait(t *testing.T) {
 			t.Error(rollbackErr)
 		}
 	}()
-	if _, lockErr := tx.Exec(t.Context(), rootLockSQL, store.log, batch.Root.String(), rootLockSeed); lockErr != nil {
+	if _, lockErr := tx.Exec(t.Context(), rootLockSQL, store.log, batch.Root().String(), rootLockSeed); lockErr != nil {
 		t.Fatal(lockErr)
 	}
 	if err := store.Append(t.Context(), batch); !errors.Is(err, context.DeadlineExceeded) {
@@ -285,7 +285,7 @@ func TestRootLocksAreConfinedToTheStoreNamespace(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if _, err := tx.Exec(t.Context(), rootLockSQL, firstStore.log, batch.Root.String(), rootLockSeed); err != nil {
+	if _, err := tx.Exec(t.Context(), rootLockSQL, firstStore.log, batch.Root().String(), rootLockSeed); err != nil {
 		t.Fatal(err)
 	}
 	if err := secondStore.Append(t.Context(), batch); err != nil {
@@ -328,7 +328,11 @@ func postgresInitialBatch(t *testing.T) run.Batch {
 	if err != nil || !found {
 		t.Fatalf("fixture log found=%t error=%v", found, err)
 	}
-	return run.Batch{Root: handle.ID(), Records: []run.Record{log.Entries[0].Record, log.Entries[1].Record}}
+	batch, err := run.NewBatch(handle.ID(), 0, 0, log.Entries[0].Record, log.Entries[1].Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return batch
 }
 
 type postgresDefinition struct{ descriptor run.Descriptor }
@@ -361,18 +365,35 @@ func (p *postgresExecution) Snapshot() (run.ExecutionState, error) {
 func TestHostPrepareCannotRewriteTheAcceptedBatch(t *testing.T) {
 	fixture := newPostgresFixture(t)
 	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
-		batch.Records[1] = run.Activated{Epoch: 999}
+		batch.Entries()[1].Epoch = 999
+		batch.EncodedEntries()[1].Body[0] = '!'
 		return Mutation{Apply: func(context.Context, Writer) error { return nil }}, nil
 	})
 	batch := postgresInitialBatch(t)
 	if err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	log, found, err := store.Load(t.Context(), batch.Root)
+	log, found, err := store.Load(t.Context(), batch.Root())
 	if err != nil || !found || log.Head() != 2 || log.Epoch() != 1 {
 		t.Fatalf("Prepare rewrote accepted records: found=%t head=%d epoch=%d error=%v", found, log.Head(), log.Epoch(), err)
 	}
-	if activation := batch.Records[1].(run.Activated); activation.Epoch != 1 {
+	if batch.Entries()[1].Epoch != 1 {
 		t.Fatal("Prepare mutated its caller's batch")
+	}
+}
+
+func TestRetryRequiresIdenticalStoredRecordBytes(t *testing.T) {
+	fixture := newPostgresFixture(t)
+	store := fixture.store(t, nil)
+	batch := postgresInitialBatch(t)
+	if err := store.Append(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := fixture.pool.Exec(t.Context(), "UPDATE log SET body = body || decode('20','hex') WHERE lsn=2")
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("altered wire: %v %v", tag, err)
+	}
+	if err := store.Append(t.Context(), batch); !errors.Is(err, run.ErrCommitConflict) {
+		t.Fatalf("different record bytes acknowledged as identical: %v", err)
 	}
 }

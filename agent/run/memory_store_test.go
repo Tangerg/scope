@@ -14,10 +14,11 @@ import (
 func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 	original := publicBoundaryLog(t, false)
 	want := controlValue(original.Clone())
-	batch := Batch{Root: original.Root, Records: make([]Record, len(original.Entries))}
-	for index, entry := range original.Entries {
-		batch.Records[index] = entry.Record
+	records := make([]Record, len(original.Entries))
+	for i, entry := range original.Entries {
+		records[i] = entry.Record
 	}
+	batch := controlValue(NewBatch(original.Root, 0, 0, records...))
 	store := NewMemoryStore()
 	if err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
@@ -30,12 +31,12 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(read) == 0 {
-			if err := store.Append(t.Context(), Batch{Root: want.Root, Epoch: want.Epoch(), After: want.Head(), Records: []Record{later}}); err != nil {
+			if err := store.Append(t.Context(), controlValue(NewBatch(want.Root, want.Epoch(), want.Head(), later))); err != nil {
 				t.Fatal(err)
 			}
 			publicBoundaryMutateRecords(batch.Entries())
 		}
-		owned := controlValue(cloneEntries([]Entry{entry}))
+		owned := cloneEntries([]Entry{entry})
 		read = append(read, owned[0])
 		publicBoundaryMutateRecords([]Entry{entry})
 	}
@@ -58,7 +59,7 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 func TestMemoryStoreReadObservesCancellationBetweenEntries(t *testing.T) {
 	log := integrityInitialLog(t)
 	store := NewMemoryStore()
-	if err := store.Append(t.Context(), Batch{Root: log.Root, Records: []Record{log.Entries[0].Record, log.Entries[1].Record}}); err != nil {
+	if err := store.Append(t.Context(), controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -88,14 +89,14 @@ func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			store := NewMemoryStore()
-			if err := store.Append(b.Context(), Batch{Root: root, Records: []Record{started, Activated{Epoch: 1}}}); err != nil {
+			if err := store.Append(b.Context(), controlValue(NewBatch(root, 0, 0, started, Activated{}))); err != nil {
 				b.Fatal(err)
 			}
 			records := make([]Record, laterEntries)
 			for index := range records {
 				records[index] = SignalAdmitted{Process: root, Signal: Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(index))}, At: started.At}
 			}
-			if err := store.Append(b.Context(), Batch{Root: root, Epoch: 1, After: 2, Records: records}); err != nil {
+			if err := store.Append(b.Context(), controlValue(NewBatch(root, 1, 2, records...))); err != nil {
 				b.Fatal(err)
 			}
 			b.ReportAllocs()
@@ -127,11 +128,11 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 			}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := Batch{Root: root, Records: []Record{started, Activated{Epoch: 1}}}
+			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 			payload := controlValue(EncodePayload(strings.Repeat("a", payloadBytes-2)))
-			batch := Batch{Root: root, Epoch: 1, After: 2, Records: []Record{SignalAdmitted{
+			signal := SignalAdmitted{
 				Process: root, Signal: Signal{ID: controlValue(ParseSignalID("benchmark")), Payload: payload}, At: started.At,
-			}}}
+			}
 			b.SetBytes(int64(payloadBytes))
 			b.ReportAllocs()
 			for b.Loop() {
@@ -141,10 +142,40 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
+				batch := controlValue(NewBatch(root, 1, 2, signal))
 				if err := store.Append(b.Context(), batch); err != nil {
 					b.Fatal(err)
 				}
 			}
 		})
+	}
+}
+
+type rewritingBatchStore struct{ *MemoryStore }
+
+func (r *rewritingBatchStore) Append(ctx context.Context, batch Batch) error {
+	if err := r.MemoryStore.Append(ctx, batch); err != nil {
+		return err
+	}
+	if batch.After() == 0 {
+		batch.Entries()[1].Epoch = 999
+	}
+	return nil
+}
+
+func TestRunFoldsTheSameBatchTheStoreAccepted(t *testing.T) {
+	store := &rewritingBatchStore{NewMemoryStore()}
+	runtime := kernelRuntime(t, Config{Store: store})
+	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	h, err := runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := h.Await(ctx)
+	log, found, loadErr := store.Load(ctx, h.ID())
+	if err != nil || loadErr != nil || !found || log.Epoch() != 1 || result.Termination().Status() != StatusCompleted {
+		t.Fatalf("Await returned %v after Store committed epoch %v (found=%v, load error=%v)", err, log.Epoch(), found, loadErr)
 	}
 }

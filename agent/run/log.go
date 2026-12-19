@@ -16,9 +16,8 @@ var (
 
 // Store owns one append-only log per root tree. Recovery and history are
 // separate reads so neither pays for the other's range: Load skips the prefix
-// covered by the newest checkpoint, and Read is incremental. A batch shares
-// values with its caller and a returned entry with its reader, so a Store that
-// retains records in memory keeps them through Batch.Clone and Entry.Clone.
+// covered by the newest checkpoint, and Read is incremental. An immutable
+// Batch may be retained directly. Load and Read return caller-owned entries.
 type Store interface {
 	// Append is the only operation that advances a tree. It must atomically
 	// compare the writer Epoch and the head position before extending the log,
@@ -42,7 +41,7 @@ type Log struct {
 // Complete reports whether the log begins at the tree's Start rather than at a
 // Checkpoint, which history projections require.
 func (l Log) Complete() bool {
-	return len(l.Entries) > 0 && l.Root.Valid() && l.Root.Depth() == 0 && l.Entries[0].startsTree(l.Root)
+	return len(l.Entries) > 0 && l.Root.IsRoot() && l.Entries[0].startsTree(l.Root)
 }
 
 func (l Log) Head() LSN {
@@ -60,7 +59,7 @@ func (l Log) Epoch() Epoch {
 }
 
 func (l Log) rootStarted() (Started, error) {
-	if len(l.Entries) == 0 {
+	if !l.Root.IsRoot() || len(l.Entries) == 0 {
 		return Started{}, ErrInvalidLog
 	}
 	switch first := l.Entries[0].Record.(type) {
@@ -112,11 +111,7 @@ func (l Log) Clone() (Log, error) {
 	if err := l.Validate(); err != nil {
 		return Log{}, err
 	}
-	entries, err := cloneEntries(l.Entries)
-	if err != nil {
-		return Log{}, err
-	}
-	return Log{Root: l.Root, Entries: entries}, nil
+	return Log{Root: l.Root, Entries: cloneEntries(l.Entries)}, nil
 }
 
 // Walk visits each committed entry and returns the final root inspection.

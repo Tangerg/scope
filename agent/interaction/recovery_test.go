@@ -28,8 +28,9 @@ type toolSettlementBarrier struct {
 }
 
 func (t *toolSettlementBarrier) Append(ctx context.Context, batch run.Batch) error {
-	for _, record := range batch.Records {
-		step, ok := record.(run.Stepped)
+	entries := batch.Entries()
+	for _, entry := range entries {
+		step, ok := entry.Record.(run.Stepped)
 		if !ok {
 			continue
 		}
@@ -44,8 +45,8 @@ func (t *toolSettlementBarrier) Append(ctx context.Context, batch run.Batch) err
 		}
 	}
 	selected := false
-	for _, record := range batch.Records {
-		if settled, ok := record.(run.EffectSettled); ok && settled.ID == t.tool && !t.blocked {
+	for _, entry := range entries {
+		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == t.tool && !t.blocked {
 			selected = true
 			t.blocked = true
 			break

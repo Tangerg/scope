@@ -16,17 +16,17 @@ type Entry struct {
 // ValidateFor checks the record, its tree and the coordinates an entry of
 // this kind can occupy. Continuity and replay still require the owning Log.
 func (e Entry) ValidateFor(root ProcessID) error {
-	if !root.Valid() || root.Depth() != 0 || !e.validPosition(root) {
+	if !root.IsRoot() {
 		return ErrInvalidLog
 	}
-	return validateRecordForRoot(e.Record, root)
+	return e.validateMember(root)
 }
 
 func (e Entry) validateAt(root ProcessID, next LSN) error {
 	if e.LSN != next {
 		return ErrInvalidLog
 	}
-	return e.ValidateFor(root)
+	return e.validateMember(root)
 }
 
 func (e Entry) startsTree(root ProcessID) bool {
@@ -47,10 +47,7 @@ func (e Entry) validPosition(root ProcessID) bool {
 	// The first two entries are the root Start and its activation. Each later
 	// epoch needs a distinct activation after them. A non-activation needs
 	// one additional position of its own, even when its prefix is unavailable.
-	if activation, ok := e.Record.(Activated); ok {
-		if activation.Epoch != e.Epoch {
-			return false
-		}
+	if _, ok := e.Record.(Activated); ok {
 		if e.Epoch == 1 {
 			return e.LSN == 2
 		}
@@ -61,33 +58,27 @@ func (e Entry) validPosition(root ProcessID) bool {
 
 // next assigns coordinates when a writer appends record after e.
 func (e Entry) next(record Record) Entry {
-	epoch := e.Epoch
-	if activation, ok := record.(Activated); ok {
-		epoch = activation.Epoch
-	}
-	return Entry{LSN: e.LSN + 1, Epoch: epoch, Record: record}
-}
-
-func (e Entry) followsEpoch(previous Epoch) bool {
-	if _, ok := e.Record.(Activated); ok {
-		return e.Epoch > previous && e.Epoch-1 == previous
-	}
-	return e.Epoch == previous
+	return Entry{LSN: e.LSN + 1, Epoch: e.Epoch.after(record), Record: record}
 }
 
 // admitAfter checks the writer and byte budgets of an already validated entry.
 func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
-	if !e.followsEpoch(previous) {
+	if e.Epoch != previous.after(e.Record) {
 		return ErrInvalidLog
 	}
 	return limits.admitRecord(e.Record)
 }
 
-func validateRecordForRoot(record Record, root ProcessID) error {
-	if err := validateRecord(record); err != nil {
+// Each batch or log segment admits its root once, then checks membership
+// and the allowed position of each record against that root.
+func (e Entry) validateMember(root ProcessID) error {
+	if !e.validPosition(root) {
+		return ErrInvalidLog
+	}
+	if err := validateRecord(e.Record); err != nil {
 		return err
 	}
-	process := recordProcess(record)
+	process := recordProcess(e.Record)
 	if process.Valid() && process.Root() != root {
 		return ErrInvalidLog
 	}
@@ -96,52 +87,87 @@ func validateRecordForRoot(record Record, root ProcessID) error {
 
 // Clone detaches the entry from every value its record shares with the caller.
 func (e Entry) Clone() (Entry, error) {
-	record, err := cloneRecord(e.Record)
-	if err != nil {
-		return Entry{}, err
+	if !knownRecord(e.Record) {
+		return Entry{}, ErrInvalidLog
 	}
-	e.Record = record
-	return e, nil
+	return e.detached(), nil
 }
 
-func cloneEntries(entries []Entry) ([]Entry, error) {
-	cloned := make([]Entry, len(entries))
-	for index, entry := range entries {
-		var err error
-		if cloned[index], err = entry.Clone(); err != nil {
-			return nil, err
+// Only these records expose mutable containers. All other admitted
+// variants already own their nested data.
+func (e Entry) detached() Entry {
+	switch value := e.Record.(type) {
+	case EffectSettled:
+		if value.Failure != nil {
+			value.Failure = new(*value.Failure)
+			e.Record = value
 		}
+	case Checkpoint:
+		e.Record = value.clone()
 	}
-	return cloned, nil
+	return e
+}
+
+func cloneEntries(entries []Entry) []Entry {
+	cloned := make([]Entry, len(entries))
+	for i, entry := range entries {
+		cloned[i] = entry.detached()
+	}
+	return cloned
 }
 
 func (e Entry) MarshalJSON() ([]byte, error) {
-	kind, body, err := EncodeRecord(e.Record)
+	if e.LSN == 0 {
+		return nil, ErrInvalidLog
+	}
+	if err := validateRecord(e.Record); err != nil {
+		return nil, err
+	}
+	wire, err := e.encoded()
 	if err != nil {
 		return nil, err
 	}
-	return jsonv2.Marshal(entryWire{LSN: e.LSN, Epoch: e.Epoch, Kind: kind, Body: body})
+	return jsonv2.Marshal(wire)
 }
 
 func (e *Entry) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[entryWire](data)
+	wire, err := jsonwire.Decode[EncodedEntry](data)
 	if err != nil {
 		return err
 	}
-	record, err := DecodeRecord(wire.Kind, wire.Body)
+	entry, err := wire.Decode()
 	if err != nil {
 		return err
 	}
-	if wire.LSN == 0 {
-		return ErrInvalidLog
-	}
-	*e = Entry{LSN: wire.LSN, Epoch: wire.Epoch, Record: record}
+	*e = entry
 	return nil
 }
 
-type entryWire struct {
+// EncodedEntry is a Store's exact representation of an entry. Body is
+// the complete record JSON, independent of the entry envelope.
+type EncodedEntry struct {
 	LSN   LSN             `json:"lsn"`
-	Epoch Epoch           `json:"epoch"`
+	Epoch Epoch           `json:"epoch" jsonwire:"required"`
 	Kind  RecordKind      `json:"kind"`
 	Body  json.RawMessage `json:"body"`
+}
+
+func (e Entry) encoded() (EncodedEntry, error) {
+	kind, body, err := encodeAdmittedRecord(e.Record)
+	if err != nil {
+		return EncodedEntry{}, err
+	}
+	return EncodedEntry{LSN: e.LSN, Epoch: e.Epoch, Kind: kind, Body: body}, nil
+}
+
+// Decode admits a standalone record. Its log owns continuity and tree membership.
+func (e EncodedEntry) Decode() (Entry, error) {
+	if e.LSN == 0 {
+		return Entry{}, ErrInvalidLog
+	}
+	record, err := DecodeRecord(e.Kind, e.Body)
+	if err != nil {
+		return Entry{}, err
+	}
+	return Entry{LSN: e.LSN, Epoch: e.Epoch, Record: record}, nil
 }

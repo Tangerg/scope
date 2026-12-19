@@ -119,8 +119,8 @@ func omitEveryAppend(probe *storeProbe, _ run.Store) {
 
 func omitEffectStep(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if step, ok := record.(run.Stepped); ok && len(step.Intents()) != 0 {
+		for _, entry := range batch.Entries() {
+			if step, ok := entry.Record.(run.Stepped); ok && len(step.Intents()) != 0 {
 				return nil
 			}
 		}
@@ -130,26 +130,31 @@ func omitEffectStep(probe *storeProbe, store run.Store) {
 
 func omitSignalReceipt(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if _, ok := record.(run.SignalAdmitted); ok {
-				return nil
-			}
+		if batch.HasRecord(run.RecordKindSignalAdmitted) {
+			return nil
 		}
 		return store.Append(ctx, batch)
 	}
 }
 
+func batchRecords(batch run.Batch) []run.Record {
+	entries := batch.Entries()
+	records := make([]run.Record, len(entries))
+	for i, entry := range entries {
+		records[i] = entry.Record
+	}
+	return records
+}
+
 func authorizeReplay(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		changed, err := batch.Clone()
-		if err != nil {
-			return err
-		}
-		for index, record := range changed.Records {
+		records := batchRecords(batch)
+		for index, record := range records {
 			step, ok := record.(run.Stepped)
 			if !ok || step.Transition.Kind() != run.TransitionKindYield || len(step.Intents()) == 0 {
 				continue
 			}
+			var err error
 			effects := step.Transition.Effects()
 			for effectIndex, effect := range effects {
 				if effect.Target() != run.EffectTargetDispatcher {
@@ -164,7 +169,11 @@ func authorizeReplay(probe *storeProbe, store run.Store) {
 			if step.Transition, err = run.Yield(step.Transition.Consumed(), effects, step.Transition.Waits()...); err != nil {
 				return err
 			}
-			changed.Records[index] = step
+			records[index] = step
+		}
+		changed, err := run.NewBatch(batch.Root(), batch.Epoch(), batch.After(), records...)
+		if err != nil {
+			return err
 		}
 		return store.Append(ctx, changed)
 	}
@@ -172,11 +181,8 @@ func authorizeReplay(probe *storeProbe, store run.Store) {
 
 func rewriteSettlement(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		changed, err := batch.Clone()
-		if err != nil {
-			return err
-		}
-		for index, record := range changed.Records {
+		records := batchRecords(batch)
+		for index, record := range records {
 			if settled, ok := record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusSucceeded {
 				failure, err := run.NewFailure(run.FailureKindExternal, "test.outcome.changed", "injected failure")
 				if err != nil {
@@ -187,8 +193,12 @@ func rewriteSettlement(probe *storeProbe, store run.Store) {
 					return err
 				}
 				settled.Outcome = outcome
-				changed.Records[index] = settled
+				records[index] = settled
 			}
+		}
+		changed, err := run.NewBatch(batch.Root(), batch.Epoch(), batch.After(), records...)
+		if err != nil {
+			return err
 		}
 		return store.Append(ctx, changed)
 	}
@@ -246,8 +256,8 @@ func refuseSteppedLoad(probe *storeProbe, store run.Store) {
 
 func refuseChildAdmission(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if started, ok := record.(run.Started); ok && started.Process.Depth() > 0 {
+		for _, entry := range batch.Entries() {
+			if started, ok := entry.Record.(run.Started); ok && started.Process.Depth() > 0 {
 				return errors.New("probe cannot commit child admission")
 			}
 		}
@@ -257,8 +267,8 @@ func refuseChildAdmission(probe *storeProbe, store run.Store) {
 
 func refuseChildExit(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if exited, ok := record.(run.Exited); ok && exited.Process.Depth() > 0 {
+		for _, entry := range batch.Entries() {
+			if exited, ok := entry.Record.(run.Exited); ok && exited.Process.Depth() > 0 {
 				return errors.New("probe cannot commit child exit")
 			}
 		}
@@ -268,10 +278,8 @@ func refuseChildExit(probe *storeProbe, store run.Store) {
 
 func refuseSignalReceipt(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if _, ok := record.(run.SignalAdmitted); ok {
-				return errors.New("probe cannot admit signal")
-			}
+		if batch.HasRecord(run.RecordKindSignalAdmitted) {
+			return errors.New("probe cannot admit signal")
 		}
 		return store.Append(ctx, batch)
 	}
@@ -279,8 +287,8 @@ func refuseSignalReceipt(probe *storeProbe, store run.Store) {
 
 func refuseActivation(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if activation, ok := record.(run.Activated); ok && activation.Epoch > 1 {
+		for _, entry := range batch.Entries() {
+			if _, ok := entry.Record.(run.Activated); ok && entry.Epoch > 1 {
 				return errors.New("probe cannot activate writer")
 			}
 		}
@@ -290,8 +298,8 @@ func refuseActivation(probe *storeProbe, store run.Store) {
 
 func refuseResolution(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, record := range batch.Records {
-			if settled, ok := record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusSucceeded {
+		for _, entry := range batch.Entries() {
+			if settled, ok := entry.Record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusSucceeded {
 				return errors.New("probe cannot reconcile outcome")
 			}
 		}

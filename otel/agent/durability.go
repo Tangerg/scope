@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"iter"
 
@@ -35,13 +34,13 @@ type observedStore struct {
 }
 
 func (o *observedStore) Append(ctx context.Context, batch run.Batch) (err error) {
-	ctx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, logSpanName(logAppendOperation), trace.SpanKindInternal, processRootIDAttribute.String(batch.Root.String()), uint64Attribute(epochAttribute, uint64(batch.Epoch)), uint64Attribute(lsnAttribute, uint64(batch.After)))
+	ctx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, logSpanName(logAppendOperation), trace.SpanKindInternal, processRootIDAttribute.String(batch.Root().String()), uint64Attribute(epochAttribute, uint64(batch.Epoch())), uint64Attribute(lsnAttribute, uint64(batch.After())))
 	defer errortelemetry.Finish(&err, func(observed error) {
 		o.record(ctx, measurement, logAppendOperation, observed)
 	})
 	err = o.next.Append(ctx, batch)
-	if encoded, encodeErr := jsonv2.Marshal(batch); encodeErr == nil {
-		o.middleware.durabilityBytes.Record(ctx, int64(len(encoded)))
+	if batch.Valid() {
+		o.middleware.durabilityBytes.Record(ctx, int64(batch.RecordBytes()))
 	}
 	return err
 }

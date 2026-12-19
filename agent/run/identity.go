@@ -59,8 +59,7 @@ func (identity) JSONSchemaModel() any { return "" }
 type ProcessID struct{ path string }
 
 func ParseProcessID(value string) (ProcessID, error) {
-	parts := strings.Split(value, pathSeparator)
-	for _, part := range parts {
+	for part := range strings.SplitSeq(value, pathSeparator) {
 		if !validIdentity(part) {
 			return ProcessID{}, ErrInvalidIdentity
 		}
@@ -74,6 +73,10 @@ func (p ProcessID) String() string { return p.path }
 func (p ProcessID) compare(other ProcessID) int { return strings.Compare(p.path, other.path) }
 func (p ProcessID) Valid() bool                 { return p.path != "" }
 func (p ProcessID) IsZero() bool                { return !p.Valid() }
+
+// IsRoot reports whether p names a tree's root process. A missing ID
+// has no ancestors either, but cannot own a log.
+func (p ProcessID) IsRoot() bool { return p.Valid() && p.Root() == p }
 
 func (p ProcessID) Root() ProcessID {
 	root, _, _ := strings.Cut(p.path, pathSeparator)
@@ -294,6 +297,13 @@ type effectIDWire EffectID
 // Epoch fences writers: each Activated advances it, and a Store rejects any
 // batch appended under an older one.
 type Epoch uint64
+
+func (e Epoch) after(record Record) Epoch {
+	if _, activated := record.(Activated); activated {
+		return e + 1
+	}
+	return e
+}
 
 // LSN is a record's 1-based position in its tree's log, and therefore also a
 // resumable observation cursor.

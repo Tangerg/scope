@@ -267,7 +267,7 @@ func TestObservationCursorResumesWithoutRepeatingRecords(t *testing.T) {
 func TestObservationRejectsNoncontiguousPositions(t *testing.T) {
 	h := newObserverHarness(t)
 	root, _ := run.ParseProcessID("root")
-	cursor, err := h.observer.Consume(t.Context(), recordedSource{root, []run.Entry{{LSN: 2, Epoch: 1, Record: run.Activated{Epoch: 1}}}}, 0)
+	cursor, err := h.observer.Consume(t.Context(), recordedSource{root, []run.Entry{{LSN: 2, Epoch: 1, Record: run.Activated{}}}}, 0)
 	if cursor != 0 || !errors.Is(err, agentotel.ErrObservationSequence) {
 		t.Fatal(cursor, err)
 	}
@@ -328,7 +328,7 @@ func TestStoreDecorationPreservesErrorsAndDoesNotLeakDiagnostics(t *testing.T) {
 			next := &rejectedStore{cause: cause}
 			store := h.middleware.Store(next)
 			root, _ := run.ParseProcessID("root")
-			if err := store.Append(t.Context(), run.Batch{Root: root}); !errors.Is(err, cause) {
+			if err := store.Append(t.Context(), observedBatch(t, root)); !errors.Is(err, cause) {
 				t.Fatal(err)
 			}
 			if _, found, err := store.Load(t.Context(), root); !errors.Is(err, cause) || found {
@@ -374,7 +374,7 @@ func TestMiddlewareDecoratesNothingWithoutAValueAndFailsUnconstructed(t *testing
 	next := &rejectedStore{}
 	store := zero.Store(next)
 	root, _ := run.ParseProcessID("root")
-	if err := store.Append(t.Context(), run.Batch{Root: root}); !errors.Is(err, agentotel.ErrInvalidConfig) {
+	if err := store.Append(t.Context(), observedBatch(t, root)); !errors.Is(err, agentotel.ErrInvalidConfig) {
 		t.Fatalf("Append = %v", err)
 	}
 	if _, found, err := store.Load(t.Context(), root); !errors.Is(err, agentotel.ErrInvalidConfig) || found {
@@ -393,10 +393,49 @@ func TestMiddlewareDecoratesNothingWithoutAValueAndFailsUnconstructed(t *testing
 	}
 }
 
+func observedBatch(t testing.TB, root run.ProcessID) run.Batch {
+	t.Helper()
+	batch, err := run.NewBatch(root, 1, 2, run.ControlRequested{Origin: run.ControlOriginHost, Process: root, Kind: run.ControlPause, Reason: "pause", At: time.Unix(1, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return batch
+}
+
+func TestBatchMetricMeasuresEncodedRecordBodies(t *testing.T) {
+	h := newObserverHarness(t)
+	root, err := run.ParseProcessID("root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := observedBatch(t, root)
+	store := h.middleware.Store(&rejectedStore{})
+	if err := store.Append(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	var metrics metricdata.ResourceMetrics
+	if err := h.metrics.Collect(t.Context(), &metrics); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range metrics.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			if metric.Name != "agent.log.batch.bytes" {
+				continue
+			}
+			points := metric.Data.(metricdata.Histogram[int64]).DataPoints
+			if len(points) != 1 || points[0].Count != 1 || points[0].Sum != int64(len(batch.EncodedEntries()[0].Body)) {
+				t.Fatalf("record body histogram: %+v", points)
+			}
+			return
+		}
+	}
+	t.Fatal("missing record body histogram")
+}
+
 func BenchmarkLogObservation(b *testing.B) {
 	h := newObserverHarness(b)
 	root, _ := run.ParseProcessID("root")
-	batch := run.Batch{Root: root, Epoch: 1, After: 2, Records: []run.Record{run.ControlRequested{Origin: run.ControlOriginHost, Process: root, Kind: run.ControlPause, Reason: "benchmark", At: time.Unix(1, 0)}}}
+	batch := observedBatch(b, root)
 	store := h.middleware.Store(&rejectedStore{})
 	b.ReportAllocs()
 	for b.Loop() {

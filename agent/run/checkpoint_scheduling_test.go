@@ -38,8 +38,8 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			}))
 			root := hostStartID().Root()
 			started := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			initial := Batch{Root: root, Records: []Record{started, Activated{Epoch: 1}}}
-			committed := Batch{Root: root, Epoch: 1, After: 2, Records: []Record{Stepped{Process: root, Step: 1, Transition: transition, At: started.At}}}
+			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
+			committed := controlValue(NewBatch(root, 1, 2, Stepped{Process: root, Step: 1, Transition: transition, At: started.At}))
 			for _, batch := range []Batch{initial, committed} {
 				if err := store.Append(t.Context(), batch); err != nil {
 					t.Fatal(err)

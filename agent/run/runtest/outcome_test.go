@@ -28,22 +28,14 @@ func (o *outcomeStore) Read(ctx context.Context, root run.ProcessID, after run.L
 }
 
 func (o *outcomeStore) Append(ctx context.Context, batch run.Batch) error {
-	for _, record := range batch.Records {
-		if _, control := record.(run.ControlRequested); control && o.cancelError != nil {
-			return o.cancelError
-		}
+	if o.cancelError != nil && batch.HasRecord(run.RecordKindControlRequested) {
+		return o.cancelError
 	}
 	if err := o.store.Append(ctx, batch); err != nil {
 		return err
 	}
-	for _, record := range batch.Records {
-		kind, _, err := run.EncodeRecord(record)
-		if err != nil {
-			return err
-		}
-		if kind == o.readyKind {
-			o.once.Do(func() { o.ready <- batch.Root })
-		}
+	if batch.HasRecord(o.readyKind) {
+		o.once.Do(func() { o.ready <- batch.Root() })
 	}
 	return nil
 }

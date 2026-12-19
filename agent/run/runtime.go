@@ -193,7 +193,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 	root := started.Process
 	state := newTreeState(started)
 	tree := newTreeRuntime(work, r, state)
-	if err := tree.append(ctx, []Record{started, Activated{Epoch: 1}}); err != nil {
+	if err := tree.append(ctx, []Record{started, Activated{}}); err != nil {
 		tree.cancel()
 		if appendConflict(err) {
 			if current, exists, loadErr := r.load(ctx, root); loadErr == nil && exists {
@@ -268,7 +268,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		return nil, err
 	}
 	tree := newTreeRuntime(context.WithoutCancel(ctx), r, state)
-	if err := tree.append(ctx, []Record{Activated{Epoch: state.epoch + 1}}); err != nil {
+	if err := tree.append(ctx, []Record{Activated{}}); err != nil {
 		tree.cancel()
 		return nil, err
 	}
@@ -456,7 +456,7 @@ func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 }
 
 func (r *Runtime) claim(ctx context.Context, root ProcessID) (context.Context, func(), error) {
-	if !root.Valid() || root.Depth() != 0 {
+	if !root.IsRoot() {
 		return nil, nil, ErrInvalidIdentity
 	}
 	for {
@@ -600,6 +600,9 @@ func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, throug
 // scanUntil reports whether the reader reached its requested boundary.
 // Exhausting the store snapshot alone does not prove a bounded read complete.
 func (r *Runtime) scanUntil(ctx context.Context, root ProcessID, after LSN, visit func(Entry) (bool, error)) (bool, error) {
+	if !root.IsRoot() {
+		return false, ErrInvalidIdentity
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.storeTimeout)
 	defer cancel()
 	return invokeCallback("Store.Read", func() (bool, error) {

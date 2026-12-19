@@ -26,10 +26,10 @@ func TestEntryValidationPreservesTheZeroEpochRootStart(t *testing.T) {
 		{"missing root", ProcessID{}, log.Entries[0]},
 		{"non-root owner", child, log.Entries[0]},
 		{"foreign root", foreign, log.Entries[0]},
-		{"zero position", log.Root, Entry{Epoch: 1, Record: Activated{Epoch: 1}}},
+		{"zero position", log.Root, Entry{Epoch: 1, Record: Activated{}}},
 		{"missing record", log.Root, Entry{LSN: 1}},
 		{"invalid record", log.Root, Entry{LSN: 1, Record: Stepped{}}},
-		{"pointer record", log.Root, Entry{LSN: 1, Record: new(Activated{Epoch: 1})}},
+		{"pointer record", log.Root, Entry{LSN: 1, Record: new(Activated{})}},
 		{"foreign variant", log.Root, Entry{LSN: 1, Record: foreignIntegrityRecord{}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -73,8 +73,7 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 			if err := candidate.ValidateFor(log.Root); !errors.Is(err, ErrInvalidLog) {
 				t.Fatal("entry admitted foreign process facts", err)
 			}
-			batch := Batch{Root: log.Root, Epoch: log.Epoch(), After: log.Head(), Records: []Record{test.checkpoint}}
-			if err := batch.Validate(); !errors.Is(err, ErrInvalidLog) {
+			if _, err := NewBatch(log.Root, log.Epoch(), log.Head(), test.checkpoint); !errors.Is(err, ErrInvalidLog) {
 				t.Fatal("batch admitted foreign process facts", err)
 			}
 			if err := integrityAppend(log, test.checkpoint).Validate(); !errors.Is(err, ErrInvalidLog) {
@@ -136,12 +135,16 @@ func TestCheckpointCannotSubstituteForTreeCreation(t *testing.T) {
 func TestAppendAndEntryEnforceTheSameCreationCoordinates(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	for _, sample := range []Batch{
-		{Root: log.Root, Epoch: 0, After: 1, Records: []Record{Activated{Epoch: 1}}},
-		{Root: log.Root, Epoch: 1, After: 2, Records: []Record{started}},
-		{Root: log.Root, Epoch: 0, After: 2, Records: []Record{Activated{Epoch: 1}}},
+	for _, sample := range []struct {
+		epoch  Epoch
+		after  LSN
+		record Record
+	}{
+		{0, 1, Activated{}},
+		{1, 2, started},
+		{0, 2, Activated{}},
 	} {
-		if err := sample.Validate(); !errors.Is(err, ErrInvalidLog) {
+		if _, err := NewBatch(log.Root, sample.epoch, sample.after, sample.record); !errors.Is(err, ErrInvalidLog) {
 			t.Errorf("admitted misplaced tree creation: %+v err=%v", sample, err)
 		}
 	}

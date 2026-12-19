@@ -73,9 +73,9 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "record 0 changed"},
 		{"initial retry rejected", checkStoreRetry, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if _, found, err := store.Load(ctx, batch.Root); err != nil {
+				if _, found, err := store.Load(ctx, batch.Root()); err != nil {
 					return err
-				} else if found && batch.After == 0 {
+				} else if found && batch.After() == 0 {
 					return run.ErrCommitConflict
 				}
 				return store.Append(ctx, batch)
@@ -83,11 +83,11 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "idempotent append after 0"},
 		{"historical retry rejected", checkStoreRetry, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				log, found, err := store.Load(ctx, batch.Root)
+				log, found, err := store.Load(ctx, batch.Root())
 				if err != nil {
 					return err
 				}
-				if found && batch.Epoch > 0 && batch.After < log.Head() {
+				if found && batch.Epoch() > 0 && batch.After() < log.Head() {
 					return run.ErrCommitConflict
 				}
 				return store.Append(ctx, batch)
@@ -95,11 +95,11 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "idempotent append after 2"},
 		{"activation acknowledgment cannot retry", checkStoreRetry, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				log, found, err := store.Load(ctx, batch.Root)
+				log, found, err := store.Load(ctx, batch.Root())
 				if err != nil {
 					return err
 				}
-				if _, activation := batch.Records[0].(run.Activated); activation && found && log.Head() > batch.After {
+				if _, activation := batch.Entries()[0].Record.(run.Activated); activation && found && log.Head() > batch.After() {
 					return run.ErrEpochConflict
 				}
 				return store.Append(ctx, batch)
@@ -107,7 +107,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "idempotent activation"},
 		{"activation is acknowledged without persistence", checkStoreRetry, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if _, activation := batch.Records[0].(run.Activated); activation {
+				if _, activation := batch.Entries()[0].Record.(run.Activated); activation {
 					return nil
 				}
 				return store.Append(ctx, batch)
@@ -116,11 +116,11 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		{"position conflict falsely acknowledged", checkStoreConflict, acknowledgeConflict, "occupied position"},
 		{"gap falsely acknowledged", checkStoreConflict, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				log, found, err := store.Load(ctx, batch.Root)
+				log, found, err := store.Load(ctx, batch.Root())
 				if err != nil {
 					return err
 				}
-				if found && batch.After > log.Head() {
+				if found && batch.After() > log.Head() {
 					return nil
 				}
 				return store.Append(ctx, batch)
@@ -129,10 +129,13 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		{"rejected gap still commits", checkStoreConflict, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				err := store.Append(ctx, batch)
-				log, found, loadErr := store.Load(ctx, batch.Root)
-				if errors.Is(err, run.ErrCommitConflict) && loadErr == nil && found && batch.After > log.Head() {
-					batch.After = log.Head()
-					if appendErr := store.Append(ctx, batch); appendErr != nil {
+				log, found, loadErr := store.Load(ctx, batch.Root())
+				if errors.Is(err, run.ErrCommitConflict) && loadErr == nil && found && batch.After() > log.Head() {
+					misplaced, buildErr := run.NewBatch(batch.Root(), batch.Epoch(), log.Head(), batchRecords(batch)...)
+					if buildErr != nil {
+						return buildErr
+					}
+					if appendErr := store.Append(ctx, misplaced); appendErr != nil {
 						return appendErr
 					}
 				}
@@ -150,7 +153,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "fenced writer"},
 		{"new writer is incorrectly fenced", checkStoreFencing, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if batch.Epoch == 2 {
+				if batch.Epoch() == 2 {
 					return run.ErrEpochConflict
 				}
 				return store.Append(ctx, batch)
@@ -158,7 +161,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "current writer append"},
 		{"new writer receives false acknowledgment", checkStoreFencing, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if batch.Epoch == 2 {
+				if batch.Epoch() == 2 {
 					return nil
 				}
 				return store.Append(ctx, batch)
@@ -176,7 +179,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "losing writer"},
 		{"all concurrent writes refused", checkStoreConcurrentAppend, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if batch.Epoch > 0 {
+				if batch.Epoch() > 0 {
 					return run.ErrCommitConflict
 				}
 				return store.Append(ctx, batch)
@@ -202,32 +205,12 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		}, "canceled load"},
 		{"malformed batch acknowledged", checkInvalidStoreBatch, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if batch.Validate() != nil {
+				if !batch.Valid() {
 					return nil
 				}
 				return store.Append(ctx, batch)
 			}
-		}, "typed nil record"},
-		{"malformed batch commits a prefix", checkInvalidStoreBatch, func(probe *storeProbe, store run.Store) {
-			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if _, typedNil := batch.Records[len(batch.Records)-1].(*run.Started); typedNil {
-					batch.Records = batch.Records[:1]
-					if err := store.Append(ctx, batch); err != nil {
-						return err
-					}
-					return run.ErrInvalidLog
-				}
-				return store.Append(ctx, batch)
-			}
-		}, "invalid batch partially appended"},
-		{"activation mixed with ordinary facts", checkInvalidStoreBatch, func(probe *storeProbe, store run.Store) {
-			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if _, activation := batch.Records[len(batch.Records)-1].(run.Activated); activation && batch.Epoch > 0 {
-					return nil
-				}
-				return store.Append(ctx, batch)
-			}
-		}, "activation mixed"},
+		}, "absent batch"},
 		{"append invents an absent tree", checkInvalidStoreBatch, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				err := store.Append(ctx, batch)
@@ -242,7 +225,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				err := store.Append(ctx, batch)
 				if errors.Is(err, run.ErrEpochConflict) {
-					leaked = batch.Root
+					leaked = batch.Root()
 				}
 				return err
 			}
@@ -261,19 +244,6 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 				return store.Load(ctx, root)
 			}
 		}, "invalid root did not return an identity error"},
-		{"caller owns committed batch slice", checkStoreOwnership, func(probe *storeProbe, store run.Store) {
-			var retained run.Batch
-			probe.append = func(ctx context.Context, batch run.Batch) error {
-				if err := store.Append(ctx, batch); err != nil {
-					return err
-				}
-				retained = batch
-				return nil
-			}
-			probe.load = func(context.Context, run.ProcessID) (run.Log, bool, error) {
-				return run.Log{Root: retained.Root, Entries: retained.Entries()}, true, nil
-			}
-		}, "loaded log is invalid"},
 		{"load exposes committed slice", checkStoreOwnership, func(probe *storeProbe, store run.Store) {
 			var retained run.Log
 			probe.load = func(ctx context.Context, root run.ProcessID) (run.Log, bool, error) {
@@ -315,7 +285,7 @@ func TestStoreConformanceRetainsUnexpectedStorageErrors(t *testing.T) {
 	batch := storeInitialBatch(t)
 	appendStoreBatch(t, store, batch)
 	probe := &storeProbe{append: store.Append, load: func(context.Context, run.ProcessID) (run.Log, bool, error) { return run.Log{}, false, cause }, read: store.Read}
-	if _, err := readStoreLog(t.Context(), probe, batch.Root); !errors.Is(err, cause) {
+	if _, err := readStoreLog(t.Context(), probe, batch.Root()); !errors.Is(err, cause) {
 		t.Fatalf("load diagnosis lost underlying error: %v", err)
 	}
 }
