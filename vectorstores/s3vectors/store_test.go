@@ -65,11 +65,11 @@ func newProtocolFixture(t *testing.T, docs ...*document.Document) *protocolFixtu
 	for _, doc := range docs {
 		fixture.records = append(fixture.records, fixture.record(doc, .5))
 	}
-	fixture.server = httptest.NewServer(http.HandlerFunc(fixture.serveHTTP))
-	t.Cleanup(fixture.server.Close)
+	fixture.server = httptest.NewTestServer(t, http.HandlerFunc(fixture.serveHTTP))
+	client := fixture.server.Client()
 	fixture.client = awss3.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}, func(options *awss3.Options) {
+		options.HTTPClient = client
 		options.BaseEndpoint = aws.String(fixture.server.URL)
-		options.HTTPClient = fixture.server.Client()
 		options.RetryMaxAttempts = 1
 	})
 	return fixture

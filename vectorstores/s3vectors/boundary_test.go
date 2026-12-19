@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
@@ -142,7 +144,7 @@ func TestNativeQueryPagesValidateToCompletionAndOwnRank(t *testing.T) {
 	}
 }
 
-func TestNativeResultCountAndKeyGroups(t *testing.T) {
+func TestNativeKeyGroupsAcrossFreshConnections(t *testing.T) {
 	fixture := newProtocolFixture(t)
 	// This test verifies continuation tokens across independent requests. Each page
 	// must remain correct when the peer closes its connection after the response.
@@ -151,9 +153,20 @@ func TestNativeResultCountAndKeyGroups(t *testing.T) {
 	for i := range 1201 {
 		fixture.records = append(fixture.records, fixture.record(&document.Document{ID: fmt.Sprintf("id-%04d", i), Text: "text"}, .5))
 	}
-	response, err := fixture.store().Query(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1201}})
+	var fresh atomic.Int32
+	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		GotConn: func(conn httptrace.GotConnInfo) {
+			if !conn.Reused {
+				fresh.Add(1)
+			}
+		},
+	})
+	response, err := fixture.store().Query(ctx, &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1201}})
 	if err != nil || len(response.Results) != 1201 || len(fixture.queries) != 13 {
 		t.Fatalf("native key selection groups = %v, %v, %d queries", response, err, len(fixture.queries))
+	}
+	if int(fresh.Load()) != len(fixture.queries) {
+		t.Fatalf("used %d fresh connections for %d pages", fresh.Load(), len(fixture.queries))
 	}
 	for i, result := range response.Results {
 		if result.Document.ID != fmt.Sprintf("id-%04d", i) {
