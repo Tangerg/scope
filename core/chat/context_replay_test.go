@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -89,6 +90,23 @@ func TestContextReplayPreservesExchangeBoundaries(t *testing.T) {
 				t.Fatalf("admitted fabricated exchange: %v", err)
 			}
 		})
+	}
+}
+
+func TestReplayCannotSkipPartiallyMatchedNativeExchange(t *testing.T) {
+	proposal := chat.NewAssistantMessage(
+		chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"}),
+		chat.NewToolCallPart(chat.ToolCall{ID: "b", Name: "read"}),
+	)
+	signed := chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read"})
+	if err := signed.Metadata.Set("provider/receipt", "issued"); err != nil {
+		t.Fatal(err)
+	}
+	ok := chat.NewToolMessage(chat.ToolResult{ID: "b", Name: "read"})
+	failed := chat.NewToolMessage(chat.ToolResult{ID: "b", Name: "read", IsError: true})
+	history := []chat.Message{proposal, signed, ok, proposal, signed, failed}
+	if err := chat.ValidateContextReplacement(history, history[3:], false); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("dropped the first signed reply on a partial match: %v", err)
 	}
 }
 
@@ -186,4 +204,88 @@ func TestReplayChecksBothSidesAndStopsIterationAtACallerBoundary(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("visited %d results", count)
 	}
+}
+
+func TestReplayAcceptsEquivalentServerAction(t *testing.T) {
+	action := chat.NewAssistantMessage()
+	if err := action.Metadata.Set("provider/action", "done"); err != nil {
+		t.Fatal(err)
+	}
+	copyOfAction := action.Clone()
+	copyOfAction.Parts = []chat.Part{}
+	if err := chat.ValidateContextReplacement([]chat.Message{action}, []chat.Message{copyOfAction}, true); err != nil {
+		t.Fatalf("equivalent server action: %v", err)
+	}
+	if err := copyOfAction.Metadata.Set("provider/action", "forged"); err != nil {
+		t.Fatal(err)
+	}
+	if err := chat.ValidateContextReplacement([]chat.Message{action}, []chat.Message{copyOfAction}, true); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("changed server action: %v", err)
+	}
+}
+
+func TestReplayChecksBorrowedAndDroppedEvidence(t *testing.T) {
+	proposal := chat.NewAssistantMessage(
+		chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"}),
+		chat.NewToolCallPart(chat.ToolCall{ID: "b", Name: "lookup"}),
+	)
+	invalid := chat.ToolResult{ID: "b", Name: "lookup", Output: tool.NewTextOutput("\xff"), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"read"}}}
+	records := []chat.Message{proposal, chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read"}, invalid)}
+	for _, native := range []bool{false, true} {
+		if err := chat.ValidateContextReplacement(nil, records, native); !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Errorf("invalid replacement (native=%t): %v", native, err)
+		}
+		if err := chat.ValidateContextReplacement(records, records, native); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Errorf("invalid retained result (native=%t): %v", native, err)
+		}
+	}
+	if err := chat.ValidateContextReplacement(records, nil, false); !errors.Is(err, tool.ErrInvalidOutput) {
+		t.Errorf("invalid dropped disclosure: %v", err)
+	}
+	badSignature := []chat.Message{chat.NewAssistantMessage(chat.NewReasoningPart("\xff", []byte("state")))}
+	if err := chat.ValidateContextReplacement(badSignature, badSignature, true); !errors.Is(err, chat.ErrInvalidMessage) {
+		t.Errorf("malformed signed message: %v", err)
+	}
+	request := chat.Request{Messages: records}
+	var visited int
+	for result, err := range request.ReducibleToolResults() {
+		visited++
+		if result != nil || !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Fatalf("exposed a sibling of an invalid disclosure: %v, %v", result, err)
+		}
+	}
+	if visited != 1 {
+		t.Fatalf("got %d results, want one error", visited)
+	}
+}
+
+func BenchmarkReplaySignedHistory(b *testing.B) {
+	var request chat.Request
+	signature := []byte(strings.Repeat("s", 64<<10))
+	for range 4 {
+		request.Messages = append(request.Messages,
+			chat.NewAssistantMessage(chat.NewReasoningPart("reason", signature), chat.NewToolCallPart(chat.ToolCall{ID: "a", Name: "read"})),
+			chat.NewToolMessage(chat.ToolResult{ID: "a", Name: "read", Output: tool.NewTextOutput("answer")}))
+	}
+	for _, snapshot := range []struct {
+		name     string
+		messages []chat.Message
+	}{{"retained", request.Messages}, {"cloned", request.Clone().Messages}} {
+		b.Run(snapshot.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := chat.ValidateContextReplacement(request.Messages, snapshot.messages, true); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+	b.Run("reducible", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			for result, err := range request.ReducibleToolResults() {
+				b.Fatal(result, err)
+			}
+		}
+	})
 }

@@ -5,7 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
+	"reflect"
 )
 
 var ErrContextReplay = errors.New("chat: invalid context replay")
@@ -14,7 +14,8 @@ var ErrContextReplay = errors.New("chat: invalid context replay")
 // A replacement may drop ordinary call/result pairs and shorten ordinary
 // output. Retained pairs must keep their issuing proposal, order, and the
 // evidence for any disclosure. Messages with opaque provider state must stay
-// intact with their tool results.
+// intact with their tool results. The enclosing request's encoder enforces
+// its own size and nesting limits.
 func ValidateContextReplacement(original, replacement []Message, nativeDiscovery bool) error {
 	source := replayCursor{messages: original, nativeDiscovery: nativeDiscovery}
 	target := replayCursor{messages: replacement, nativeDiscovery: nativeDiscovery}
@@ -23,17 +24,19 @@ func ValidateContextReplacement(original, replacement []Message, nativeDiscovery
 		return err
 	}
 	for len(source.messages) > 0 {
-		prior, err := source.next()
+		prior, err := source.scan()
 		if err != nil {
 			return err
 		}
-		if len(next) > 0 && prior.contains(next) {
+		matched, err := prior.match(next)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrContextReplay, err)
+		}
+		if matched {
 			next, err = target.next()
 			if err != nil {
 				return err
 			}
-		} else if prior.hasNative() {
-			return fmt.Errorf("%w: replacement removed or changed a native replay record", ErrContextReplay)
 		}
 	}
 	if len(next) != 0 {
@@ -46,29 +49,36 @@ func ValidateContextReplacement(original, replacement []Message, nativeDiscovery
 // differently in another exchange.
 type replayExchange []replayRecord
 
-func (r replayExchange) hasNative() bool {
-	return slices.ContainsFunc(r, func(record replayRecord) bool { return record.portable == nil })
-}
-
-func (r replayExchange) contains(next replayExchange) bool {
+// A native record cannot be skipped, even when the rest of its exchange
+// does not match the replacement.
+func (r replayExchange) match(next replayExchange) (bool, error) {
+	var consumed int
+	matchedNative := false
 	for _, record := range r {
-		if len(next) > 0 && record.matches(next[0]) {
-			next = next[1:]
-		} else if record.portable == nil {
-			return false
+		if consumed < len(next) && record.sameOutcome(next[consumed]) {
+			equal, err := record.sameEvidence(next[consumed])
+			if err != nil {
+				return false, err
+			}
+			if equal {
+				matchedNative = matchedNative || record.portable == nil
+				consumed++
+				continue
+			}
+		} else if err := record.validateEvidence(); err != nil {
+			return false, err
+		}
+		if record.portable == nil {
+			return false, errChangedReplay
 		}
 	}
-	return len(next) == 0
+	if matchedNative && consumed < len(next) {
+		return false, errChangedReplay
+	}
+	return consumed > 0 && consumed == len(next), nil
 }
 
-func (r *replayExchange) addNative(value jsonv2.MarshalerTo) error {
-	wire, err := jsonv2.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrContextReplay, err)
-	}
-	*r = append(*r, replayRecord{evidence: wire})
-	return nil
-}
+var errChangedReplay = errors.New("replacement removed or changed a native replay record")
 
 func (r *replayExchange) addPortable(p *Part) error {
 	record := replayRecord{portable: p}
@@ -84,28 +94,28 @@ func (r *replayExchange) addPortable(p *Part) error {
 			return err
 		}
 		if p.ToolResult.Discovery != nil {
-			wire, err := jsonv2.Marshal(&p.ToolResult.Output)
-			if err != nil {
-				return err
-			}
-			record.evidence = wire
+			record.evidence = &p.ToolResult.Output
 		}
 	}
 	*r = append(*r, record)
 	return nil
 }
 
-// A portable record can be omitted with its pair. Evidence is the exact
-// output of a portable disclosure, or the full wire of a mandatory record.
-type replayRecord struct {
-	portable *Part
-	evidence []byte
+// Evidence borrows a message, part, or disclosed output. Each value owns
+// both its validation and its deterministic protocol encoding.
+type replayEvidence interface {
+	jsonv2.MarshalerTo
+	Validate() error
 }
 
-func (r replayRecord) matches(other replayRecord) bool {
-	if !bytes.Equal(r.evidence, other.evidence) {
-		return false
-	}
+// Only portable parts can be dropped. A portable disclosure additionally
+// protects its exact output, while a native record protects the whole value.
+type replayRecord struct {
+	portable *Part
+	evidence replayEvidence
+}
+
+func (r replayRecord) sameOutcome(other replayRecord) bool {
 	p, q := r.portable, other.portable
 	if p == nil || q == nil {
 		return p == q
@@ -119,14 +129,54 @@ func (r replayRecord) matches(other replayRecord) bool {
 	return p.ToolResult.sameOutcome(q.ToolResult)
 }
 
+func (r replayRecord) validateEvidence() error {
+	if r.evidence == nil {
+		return nil
+	}
+	return r.evidence.Validate()
+}
+
+func (r replayRecord) sameEvidence(other replayRecord) (bool, error) {
+	// The replacement is already validated. Distinct Go representations
+	// (such as nil and empty parts) can still have identical wire evidence.
+	if reflect.DeepEqual(r.evidence, other.evidence) {
+		return true, nil
+	}
+	left, err := jsonv2.Marshal(r.evidence)
+	if err != nil {
+		return false, err
+	}
+	right, err := jsonv2.Marshal(other.evidence)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(left, right), nil
+}
+
 type replayCursor struct {
 	messages        []Message
 	nativeDiscovery bool
 	records         replayExchange
 }
 
-// next borrows the messages and reuses the previous exchange's storage.
+// Validate the entire exchange before offering a writable result or
+// matching a replacement, including one with no corresponding source.
 func (r *replayCursor) next() (replayExchange, error) {
+	records, err := r.scan()
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if err := record.validateEvidence(); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
+		}
+	}
+	return records, nil
+}
+
+// scan borrows one exchange and reuses its storage. A source exchange
+// checks its evidence during matching, including records omitted by a reducer.
+func (r *replayCursor) scan() (replayExchange, error) {
 	r.records = r.records[:0]
 	pending := make(pendingCalls)
 	var nativeProposal bool
@@ -145,9 +195,7 @@ func (r *replayCursor) next() (replayExchange, error) {
 			nativeProposal = native
 		}
 		if native {
-			if err := r.records.addNative(message); err != nil {
-				return nil, err
-			}
+			r.records = append(r.records, replayRecord{evidence: message})
 		}
 		for i := range message.Parts {
 			part := &message.Parts[i]
@@ -161,9 +209,7 @@ func (r *replayCursor) next() (replayExchange, error) {
 				continue
 			}
 			if result := part.ToolResult; result != nil && (nativeProposal || r.nativeDiscovery && result.Discovery != nil) {
-				if err := r.records.addNative(part); err != nil {
-					return nil, err
-				}
+				r.records = append(r.records, replayRecord{evidence: part})
 			} else if err := r.records.addPortable(part); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrContextReplay, err)
 			}
