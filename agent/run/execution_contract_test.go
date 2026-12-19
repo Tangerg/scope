@@ -236,7 +236,7 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect, effect})
 		}
-		if len(turn.Messages) != 2 {
+		if turn.Messages.Len() != 2 {
 			return Yield(0, nil)
 		}
 		return Complete(2, controlValue(EncodePayload(7)))

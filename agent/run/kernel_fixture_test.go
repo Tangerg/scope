@@ -81,7 +81,7 @@ func (t *treeFixtureExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	if !t.state.ChildStarted && len(t.definition.children) > 0 {
 		t.state.ChildStarted = true
 		effects := make([]Effect, len(t.definition.children))
@@ -90,7 +90,7 @@ func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, e
 		}
 		return Yield(consumed, effects)
 	}
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		if _, ok := message.(Exit); ok {
 			t.state.Exits++
 		}

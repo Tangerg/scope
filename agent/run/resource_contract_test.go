@@ -167,13 +167,13 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{controlValue(NewChildStartEffect(spec))})
 				}
-				for _, message := range turn.Messages {
+				for _, message := range turn.Messages.All {
 					if completion, ok := message.(Completion); ok {
 						admitted := 0
 						if completion.Outcome.Status() == SettlementStatusSucceeded {
 							admitted = 1
 						}
-						return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(admitted)))
+						return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(admitted)))
 					}
 				}
 				return Transition{}, ErrInvalidMessage

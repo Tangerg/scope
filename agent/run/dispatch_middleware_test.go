@@ -238,7 +238,7 @@ func TestStepEncodesEachEffectOnce(t *testing.T) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(7)))
+		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
 	}}
 	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))

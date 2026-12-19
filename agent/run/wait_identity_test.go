@@ -91,9 +91,9 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 		case 1:
 			return Yield(0, nil, original)
 		case 2:
-			return Yield(uint32(len(turn.Messages)), nil, other)
+			return Yield(uint32(turn.Messages.Len()), nil, other)
 		default:
-			return Yield(uint32(len(turn.Messages)), nil, changed)
+			return Yield(uint32(turn.Messages.Len()), nil, changed)
 		}
 	}}
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})

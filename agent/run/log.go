@@ -133,7 +133,7 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 		return nil, err
 	}
 	if _, checkpoint := l.Entries[0].Record.(Checkpoint); checkpoint && visit != nil {
-		if err := visit(l.Entries[0], nil); err != nil {
+		if err := visit(l.Entries[0], Inbox{}); err != nil {
 			return nil, err
 		}
 	}

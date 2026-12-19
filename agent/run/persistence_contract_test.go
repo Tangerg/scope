@@ -167,7 +167,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		{"missing started record", func(log *Log) { log.Entries[0].Record = Activated{} }},
 		{"first epoch skipped", func(log *Log) { log.Entries[1].Epoch = 2 }},
 		{"first activation replaced", func(log *Log) {
-			log.Entries[1].Record = Reaped{Process: controlValue(log.Root.Child(controlValue(ParseChildKey("child"))))}
+			log.Entries[1].Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0)), At: recordedNow()}
 		}},
 		{"LSN gap", func(log *Log) { log.Entries[1].LSN++ }},
 		{"unadvanced epoch", func(log *Log) {
@@ -313,7 +313,6 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 		EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
 		Exited{Process: missing, Termination: Termination{output: started.Input}, At: started.At},
 		ExecutionFailed{Process: missing, Failure: failure, At: started.At},
-		Reaped{Process: missing},
 		ControlRequested{Origin: ControlOriginHost, Process: missing, Kind: ControlPause, Reason: "pause", At: started.At},
 	} {
 		if _, _, err := EncodeRecord(record); err != nil {

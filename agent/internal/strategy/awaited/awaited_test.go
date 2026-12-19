@@ -64,25 +64,37 @@ func TestSettlementReadsOnlyTheAwaitedCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, settledFailure, err := pending.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, errProtocol)
+	inbox := func(messages ...run.Message) run.Inbox {
+		t.Helper()
+		delivery, admissionErr := run.NewInbox(messages...)
+		if admissionErr != nil {
+			t.Fatal(admissionErr)
+		}
+		return delivery
+	}
+	value, settledFailure, err := pending.Settlement[int](inbox(run.Completion{Effect: effect, Outcome: succeeded}), errProtocol)
 	if err != nil || settledFailure != nil || value != 7 {
 		t.Fatalf("success = %d, %v, %v", value, settledFailure, err)
 	}
-	_, settledFailure, err = pending.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: failed}}, errProtocol)
+	_, settledFailure, err = pending.Settlement[int](inbox(run.Completion{Effect: effect, Outcome: failed}), errProtocol)
 	if err != nil || settledFailure == nil || *settledFailure != failure {
 		t.Fatalf("failure = %v, %v", settledFailure, err)
+	}
+	signalID, err := run.ParseSignalID("unexpected")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for name, messages := range map[string][]run.Message{
 		"none":         nil,
 		"two":          {run.Completion{Effect: effect, Outcome: succeeded}, run.Completion{Effect: effect, Outcome: succeeded}},
 		"other effect": {run.Completion{Effect: other, Outcome: succeeded}},
-		"signal":       {run.Signal{}},
+		"signal":       {run.Signal{ID: signalID, Payload: payload}},
 	} {
-		if _, _, err := pending.Settlement[int](messages, errProtocol); !errors.Is(err, errProtocol) {
+		if _, _, err := pending.Settlement[int](inbox(messages...), errProtocol); !errors.Is(err, errProtocol) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, err := pending.Settlement[string]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, errProtocol); !errors.Is(err, errProtocol) {
+	if _, _, err := pending.Settlement[string](inbox(run.Completion{Effect: effect, Outcome: succeeded}), errProtocol); !errors.Is(err, errProtocol) {
 		t.Errorf("undecodable payload: %v", err)
 	}
 }

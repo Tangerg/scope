@@ -442,7 +442,7 @@ func (p *projectedCall) settle(definition *definition, result *toolCallResult, a
 }
 
 func (p *projectedCall) resume(effect run.Effect, consumed run.Inbox, tools toolManifest) error {
-	for _, message := range consumed {
+	for _, message := range consumed.All {
 		signal, ok := message.(run.Signal)
 		if !ok {
 			continue

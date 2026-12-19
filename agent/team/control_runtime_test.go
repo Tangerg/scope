@@ -27,25 +27,17 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 			handle := require(runtime.Start(t.Context(), compileTeam(t, runtime, coordinator, worker), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: operation}, Input: "initial"}))
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			next, stop := iter.Pull2(handle.Observe(ctx, 0))
+			next, stop := iter.Pull2(runtime.Watch(ctx, handle.ID()))
 			defer stop()
-			waits := make(map[run.ProcessID]run.Wait)
-			reaped := make(map[run.ProcessID]bool)
+			var tree run.TreeInspection
 			observeUntil := func(done func() bool) {
 				t.Helper()
 				for !done() {
-					entry, err, open := next()
+					snapshot, err, open := next()
 					if err != nil || !open {
-						t.Fatalf("team stopped before the expected fact: open=%v error=%v", open, err)
+						t.Fatalf("team stopped before the expected state: open=%v error=%v", open, err)
 					}
-					switch record := entry.Record.(type) {
-					case run.Stepped:
-						for _, wait := range record.Transition.Waits() {
-							waits[record.Process] = wait
-						}
-					case run.Reaped:
-						reaped[record.Process] = true
-					}
+					tree = snapshot
 				}
 			}
 			awaitWait := func(parent run.ProcessID) (run.ProcessID, run.Wait) {
@@ -53,9 +45,9 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 				var process run.ProcessID
 				var question run.Wait
 				observeUntil(func() bool {
-					for id, wait := range waits {
-						if parent.Contains(id) {
-							process, question = id, wait
+					for _, child := range tree.Processes {
+						if parent.Contains(child.ID) && len(child.Waits) != 0 {
+							process, question = child.ID, child.Waits[0]
 							return true
 						}
 					}
@@ -83,7 +75,7 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 				t.Fatal("coordinator did not observe the admitted task")
 			}
 			answer(workerID, workerQuestion, "finished")
-			observeUntil(func() bool { return reaped[taskID] })
+			observeUntil(func() bool { _, active := tree.Process(taskID); return !active })
 			control := Control{Task: visible.Tasks[0].Request.Key}
 			if operation == "signal" {
 				control.Signal = &run.Signal{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}

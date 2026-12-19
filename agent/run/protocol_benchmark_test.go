@@ -43,7 +43,7 @@ func BenchmarkProtocol(b *testing.B) {
 	child := controlValue(root.Child(controlValue(ParseChildKey("worker"))))
 	data := controlValue(EncodePayload(42))
 	signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: data}
-	inbox := make(Inbox, 0, 96)
+	inbox := make([]Message, 0, 96)
 	effects := make([]Effect, 0, 96)
 	for index := range 32 {
 		inbox = append(inbox,
@@ -57,7 +57,7 @@ func BenchmarkProtocol(b *testing.B) {
 			controlValue(NewChildCancelEffect(child, "finished")),
 		)
 	}
-	wire := controlValue(jsonv2.Marshal(inbox))
+	wire := controlValue(jsonv2.Marshal(controlValue(NewInbox(inbox...))))
 	declared := controlValue(Yield(0, effects))
 	encoded := controlValue(jsonv2.Marshal(declared))
 	b.Run("restore_effects", func(b *testing.B) {

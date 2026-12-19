@@ -533,7 +533,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := testTurn(2)
-	second.Messages = []run.Message{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}}
+	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
 	if _, stepErr := execution.Step(t.Context(), second); stepErr != nil {
 		t.Fatal(stepErr)
 	}
@@ -551,7 +551,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 		t.Fatal(err)
 	}
 	fourth := testTurn(4)
-	fourth.Messages = []run.Message{run.Completion{Effect: third.EffectID(0), Outcome: settlement}}
+	fourth.Messages = mustValue(run.NewInbox(run.Completion{Effect: third.EffectID(0), Outcome: settlement}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third, fourth, testTurn(5)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", State: state, Turn: fourth, FollowingTurns: []run.Turn{testTurn(5)}}}})
 }
 

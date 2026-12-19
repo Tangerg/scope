@@ -391,10 +391,10 @@ func (m *managedBranchExecution) Step(_ context.Context, turn run.Turn) (run.Tra
 		m.Phase = 1
 		return run.Yield(0, []run.Effect{effect})
 	case 1:
-		if len(turn.Messages) != 1 {
+		if turn.Messages.Len() != 1 {
 			return run.Transition{}, errors.New("managed branch expected one settlement Signal")
 		}
-		output := turn.Messages[0].(run.Completion).Outcome.Payload()
+		output := turn.Messages.At(0).(run.Completion).Outcome.Payload()
 		m.Phase = 2
 		return run.Complete(1, output)
 	default:

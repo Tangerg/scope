@@ -144,5 +144,5 @@ func (r *rejectionExecution) Step(_ context.Context, turn run.Turn) (run.Transit
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(uint32(len(turn.Messages)), output)
+	return run.Complete(uint32(turn.Messages.Len()), output)
 }

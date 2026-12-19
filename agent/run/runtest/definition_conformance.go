@@ -6,7 +6,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -165,7 +164,7 @@ func verifyRejectedStep(
 		if err != nil {
 			return err
 		}
-		transition, stepErr := callStep(ctx, execution, cloneTurn(sample.Turn))
+		transition, stepErr := callStep(ctx, execution, sample.Turn)
 		if stepErr == nil {
 			return fmt.Errorf(
 				"runtest: rejected case %q attempt %d returned Transition %v instead of a classified Failure",
@@ -198,11 +197,6 @@ func validateConformanceTurns(first run.Turn, following ...run.Turn) error {
 		}
 	}
 	return nil
-}
-
-func cloneTurn(turn run.Turn) run.Turn {
-	turn.Messages = slices.Clone(turn.Messages)
-	return turn
 }
 
 // callConcurrently runs call twice at once so a Definition that shares
@@ -332,7 +326,7 @@ func verifyExecutionStep(
 	if err != nil {
 		return false, err
 	}
-	restoredTransition, err := callStep(ctx, restored, cloneTurn(turn))
+	restoredTransition, err := callStep(ctx, restored, turn)
 	if err != nil {
 		return false, err
 	}
@@ -402,11 +396,11 @@ func snapshotEquivalentPair(label string, left, right run.Execution) (run.Execut
 }
 
 func callValidStep(ctx context.Context, execution run.Execution, turn run.Turn) (run.Transition, error) {
-	transition, err := callStep(ctx, execution, cloneTurn(turn))
+	transition, err := callStep(ctx, execution, turn)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if err := validateTransition(transition, len(turn.Messages)); err != nil {
+	if err := validateTransition(transition, turn.Messages.Len()); err != nil {
 		return run.Transition{}, err
 	}
 	return transition, nil

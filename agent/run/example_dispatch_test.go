@@ -88,10 +88,10 @@ func (c *callExecution) Step(_ context.Context, turn run.Turn) (run.Transition, 
 		c.state.Called = true
 		return run.Yield(0, []run.Effect{effect})
 	}
-	if len(turn.Messages) != 1 {
+	if turn.Messages.Len() != 1 {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	completion, ok := turn.Messages[0].(run.Completion)
+	completion, ok := turn.Messages.At(0).(run.Completion)
 	if !ok {
 		return run.Transition{}, run.ErrInvalidMessage
 	}

@@ -159,7 +159,7 @@ func (p ProcessCheckpoint) valid(retained uint64) bool {
 	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {
 		return false
 	}
-	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded) {
+	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded || p.Inbox.Len() != 0) {
 		return false
 	}
 	return p.ExitedAt == nil || p.Terminal != nil && !p.ExitedAt.IsZero()
@@ -211,7 +211,7 @@ func (p ProcessCheckpoint) inboxValid() bool {
 	signals := make(map[SignalID]struct{})
 	effects := make(map[EffectID]struct{})
 	children := make(map[ProcessID]struct{})
-	for _, message := range p.Inbox {
+	for _, message := range p.Inbox.All {
 		switch value := message.(type) {
 		case Signal:
 			if !p.signalAdmitted(value) || !claim(signals, value.ID) {
@@ -222,7 +222,7 @@ func (p ProcessCheckpoint) inboxValid() bool {
 				return false
 			}
 		case Exit:
-			if parent, child := value.Child.Parent(); !value.Valid() || !child || parent != p.Started.Process || !claim(children, value.Child) {
+			if parent, child := value.Child.Parent(); !child || parent != p.Started.Process || !claim(children, value.Child) {
 				return false
 			}
 		default:
@@ -260,7 +260,7 @@ func (p ProcessCheckpoint) signalAdmitted(signal Signal) bool {
 // completionOwed requires an undelivered completion to settle an Effect this
 // process prepared and no longer holds as pending.
 func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
-	if !completion.Valid() || !p.prepared(completion.Effect) {
+	if !p.prepared(completion.Effect) {
 		return false
 	}
 	_, pending := slices.BinarySearchFunc(p.Pending, completion.Effect, func(pending PendingCheckpoint, id EffectID) int { return pending.Intent.ID.Compare(id) })
@@ -285,7 +285,9 @@ func (p ProcessCheckpoint) reapedChildrenValid() bool {
 func (p ProcessCheckpoint) process() *processState {
 	process := newProcessState(p.Started)
 	process.spawnLSN = p.SpawnLSN
-	process.inbox, process.usage = slices.Clone(p.Inbox), p.Usage
+	// Recovery branches can share an immutable prefix, but each new writer
+	// must append to its own storage.
+	process.messages, process.usage = slices.Clip(p.Inbox.messages), p.Usage
 	process.paused, process.yielded = p.Paused, p.Yielded
 	for _, receipt := range p.Receipts {
 		process.receipts.index(receipt)
@@ -316,7 +318,6 @@ func (p ProcessCheckpoint) process() *processState {
 }
 
 func (p ProcessCheckpoint) clone() ProcessCheckpoint {
-	p.Inbox = slices.Clone(p.Inbox)
 	p.Receipts = slices.Clone(p.Receipts)
 	p.ReapedChildren = slices.Clone(p.ReapedChildren)
 	for index := range p.ReapedChildren {

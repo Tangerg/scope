@@ -58,7 +58,7 @@ func (e *execution) continueToolRound(ctx context.Context, turn run.Turn) (run.T
 	return e.advanceToolCallBatch(ctx, turn, consumed)
 }
 
-func (e *execution) acceptSteer(signals []run.Message) (uint32, error) {
+func (e *execution) acceptSteer(signals run.Inbox) (uint32, error) {
 	steer, consumed, err := collectSteerSignals(signals)
 	if err != nil {
 		return 0, err
@@ -345,9 +345,9 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 }
 
-func collectSteerSignals(messages []run.Message) (steerBatch, uint32, error) {
+func collectSteerSignals(messages run.Inbox) (steerBatch, uint32, error) {
 	var batch steerBatch
-	for _, message := range messages {
+	for _, message := range messages.All {
 		recognized, err := batch.collectSignal(message)
 		if err != nil {
 			return steerBatch{}, 0, err
@@ -356,7 +356,7 @@ func collectSteerSignals(messages []run.Message) (steerBatch, uint32, error) {
 			return steerBatch{}, 0, ErrInvalidSteer
 		}
 	}
-	return batch, uint32(len(messages)), nil
+	return batch, uint32(messages.Len()), nil
 }
 
 // effectArrival is what one Step received while awaiting a pending Effect.
@@ -370,9 +370,9 @@ type effectArrival struct {
 	consumed uint32
 }
 
-func (e *execution) collectEffectResult(messages []run.Message, expected operation) (effectArrival, error) {
-	arrival := effectArrival{consumed: uint32(len(messages))}
-	for _, message := range messages {
+func (e *execution) collectEffectResult(messages run.Inbox, expected operation) (effectArrival, error) {
+	arrival := effectArrival{consumed: uint32(messages.Len())}
+	for _, message := range messages.All {
 		switch value := message.(type) {
 		case run.Signal:
 			if err := arrival.steer.collectInput(value); err != nil {
@@ -442,7 +442,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 	batch := e.state.ToolRound.Batch
 	var effects []run.Effect
 	var steer steerBatch
-	for offset, message := range turn.Messages {
+	for offset, message := range turn.Messages.All {
 		if recognized, steerErr := steer.collectSignal(message); steerErr != nil {
 			return run.Transition{}, steerErr
 		} else if recognized {
@@ -471,7 +471,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 		}
 	}
 	e.state.addSteer(steer)
-	return e.scheduleCalls(ctx, turn, uint32(len(turn.Messages)), effects)
+	return e.scheduleCalls(ctx, turn, uint32(turn.Messages.Len()), effects)
 }
 
 func (e *execution) acceptCall(turn run.Turn, message run.Message, call chat.ToolCall, invocation *callInvocation, effects *[]run.Effect) (bool, *run.Failure, error) {

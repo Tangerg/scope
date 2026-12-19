@@ -118,7 +118,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_fast"), step: func(ctx context.Context, turn Turn) (Transition, error) {
 						fastSteps.Add(1)
 						if turn.Step > 1 {
-							return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(2)))
+							return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(2)))
 						}
 						select {
 						case <-ctx.Done():

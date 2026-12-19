@@ -72,10 +72,10 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		e.state.Phase++
 		return run.Yield(0, nil, e.wait)
 	}
-	if e.state.Phase != 1 || len(turn.Messages) != 1 {
+	if e.state.Phase != 1 || turn.Messages.Len() != 1 {
 		return run.Transition{}, run.ErrInvalidExecutionState
 	}
-	answer, ok := turn.Messages[0].(run.Signal)
+	answer, ok := turn.Messages.At(0).(run.Signal)
 	if !ok || answer.Wait != e.wait.Key {
 		return run.Transition{}, run.ErrInvalidMessage
 	}

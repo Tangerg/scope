@@ -15,10 +15,10 @@ import (
 func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[int, int] {
 	t.Helper()
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
-		if len(turn.Messages) == 0 {
+		if turn.Messages.Len() == 0 {
 			return Yield(0, nil, kernelWait())
 		}
-		signal, ok := turn.Messages[0].(Signal)
+		signal, ok := turn.Messages.At(0).(Signal)
 		if !ok {
 			return Transition{}, ErrInvalidMessage
 		}
@@ -34,7 +34,7 @@ func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, d
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(7)))
+		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
 	}}
 	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 }
@@ -136,7 +136,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				if turn.Step == 1 {
 					started <- turn.Process
 				}
-				return Yield(uint32(len(turn.Messages)), nil, kernelWait())
+				return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
 			}}
 			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
 			ctx, cancel := context.WithCancel(t.Context())
@@ -435,7 +435,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
-	var childStarted, childAnswered, childReaped LSN
+	var childStarted, childAnswered, childExited LSN
 	for entry, err := range handle.Observe(ctx, 0) {
 		if err != nil {
 			t.Fatal(err)
@@ -454,34 +454,39 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	if err := childHandle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatal(err)
 	}
-	for entry, err := range handle.Observe(ctx, 0) {
-		if err != nil {
-			t.Fatal(err)
+	for {
+		committed := handle.tree.nextCommit()
+		if _, retained := runtime.Process(childID); !retained {
+			break
 		}
+		select {
+		case <-committed:
+		case <-ctx.Done():
+			t.Fatal("drained child still owns active process state", ctx.Err())
+		}
+	}
+	history := controlValue(runtime.History(ctx, handle.ID()))
+	for _, entry := range history.Entries {
 		if answer, ok := entry.Record.(SignalAdmitted); ok && answer.Process == childID {
 			childAnswered = entry.LSN
 		}
-		if reaped, ok := entry.Record.(Reaped); ok && reaped.Process == childID {
-			childReaped = entry.LSN
-			break
+		if exited, ok := entry.Record.(Exited); ok && exited.Process == childID {
+			childExited = entry.LSN
 		}
-	}
-	if _, found := runtime.Process(childID); found {
-		t.Fatal("drained child still owns active process state")
 	}
 	store.span.Store(nil)
 	if err := childHandle.Answer(ctx, kernelWait().Key, 42); err != nil {
 		t.Fatalf("reaped child lost acknowledged answer receipt: %v", err)
 	}
-	if span := store.span.Load(); span == nil || span.after != childStarted-1 || span.last != childReaped {
-		t.Fatalf("receipt lookup read %+v, want the child's lifetime (%d, %d]", span, childStarted-1, childReaped)
+	if span := store.span.Load(); span == nil || span.after != childStarted-1 || span.last != childExited {
+		t.Fatalf("receipt lookup read %+v, want the child's lifetime (%d, %d]", span, childStarted-1, childExited)
 	}
 	absent := controlValue(handle.ID().Child(controlValue(ParseChildKey("never-started"))))
 	if _, err := runtime.Answered(ctx, absent, kernelWait().Key, controlValue(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
 		t.Fatalf("unstarted child answered with %v", err)
 	}
 	if err := childHandle.Answer(ctx, kernelWait().Key, 43); !errors.Is(err, ErrSignalConflict) {
-		t.Fatalf("changed answer after Reaped=%v", err)
+		t.Fatalf("changed answer after reaping=%v", err)
 	}
 	missing := controlValue(childID.Child(controlValue(ParseChildKey("never-started"))))
 	if _, err := runtime.Answered(ctx, missing, kernelWait().Key, controlValue(EncodePayload(42))); !errors.Is(err, ErrProcessNotFound) {
@@ -493,8 +498,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	if _, err := handle.Await(ctx); err != nil {
 		t.Fatal(err)
 	}
-	history := controlValue(runtime.History(ctx, handle.ID()))
-	lifetime := history.Entries[childStarted-1 : childReaped]
+	lifetime := history.Entries[childStarted-1 : childExited]
 	admitted := history.Entries[childAnswered-1].Record.(SignalAdmitted)
 	changed := admitted
 	changed.Signal.Payload = controlValue(EncodePayload(43))
@@ -511,7 +515,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		answer  Payload
 	}{
 		{"missing start", replace(childStarted, admitted), admitted.Signal.Payload},
-		{"truncated before reap", lifetime[:len(lifetime)-1], admitted.Signal.Payload},
+		{"truncated before exit", lifetime[:len(lifetime)-1], admitted.Signal.Payload},
 		{"repeated start", replace(childAnswered+1, lifetime[0].Record), admitted.Signal.Payload},
 		{"repeated receipt", replace(childAnswered+1, admitted), admitted.Signal.Payload},
 		{"changed signal", replace(childAnswered+1, changed), changed.Signal.Payload},
@@ -753,17 +757,17 @@ func (c *childControlExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	switch c.phase {
 	case childControlPrepareStart:
 		c.phase = childControlAwaitStart
 		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("controlled")), ProgramRef: c.definition.child.ProgramRef(), Input: controlValue(EncodePayload(0))}))
 		return Yield(0, []Effect{childStart})
 	case childControlAwaitStart:
-		if len(turn.Messages) != 1 {
+		if turn.Messages.Len() != 1 {
 			return Transition{}, ErrInvalidMessage
 		}
-		completion, ok := turn.Messages[0].(Completion)
+		completion, ok := turn.Messages.At(0).(Completion)
 		if !ok || completion.Outcome.Status() != SettlementStatusSucceeded {
 			return Transition{}, ErrInvalidMessage
 		}
@@ -778,7 +782,7 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 		c.phase = childControlAwaitExit
 		return Yield(consumed, []Effect{effect})
 	default:
-		for _, message := range turn.Messages {
+		for _, message := range turn.Messages.All {
 			if _, ok := message.(Exit); ok {
 				return Complete(consumed, controlValue(EncodePayload(1)))
 			}
@@ -881,7 +885,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 						}
 						return Yield(0, []Effect{controlValue(test.control(recipient))})
 					}
-					completion, ok := turn.Messages[0].(Completion)
+					completion, ok := turn.Messages.At(0).(Completion)
 					if !ok || completion.Outcome.Status() != SettlementStatusFailed {
 						return Transition{}, errors.New("unauthorized framework operation succeeded")
 					}
@@ -1053,9 +1057,17 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 	if result.Termination().Status() != StatusCanceled || calls.Load() != 2 {
 		t.Fatalf("termination=%+v calls=%d", result.Termination(), calls.Load())
 	}
-	log, _, err := store.Load(ctx, handle.ID())
-	if err != nil || log.Validate() != nil {
+	log, found, err := store.Load(ctx, handle.ID())
+	if err != nil || !found {
+		t.Fatalf("load after replay: found=%t, error=%v", found, err)
+	}
+	state, err := log.fold(nil)
+	if err != nil {
 		t.Fatalf("log invalid after a replay settled during termination: %v", err)
+	}
+	cut := controlValue(state.rootProcess.checkpoint())
+	if cut.Inbox.Len() != 0 || len(cut.Pending) != 0 || cut.Usage.AcceptedMessages != 1 {
+		t.Fatalf("late settlement was not counted exactly once and retired: %+v", cut)
 	}
 	var settledAt, exitedAt LSN
 	for _, entry := range log.Entries {
@@ -1095,7 +1107,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 			sibling := controlValue(parent.Child(controlValue(ParseChildKey("child-0"))))
 			return Yield(1, []Effect{controlValue(NewChildCancelEffect(sibling, "outside my subtree"))})
 		default:
-			completion := turn.Messages[0].(Completion)
+			completion := turn.Messages.At(0).(Completion)
 			failure, failed := completion.Outcome.Failure()
 			if !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
 				return Transition{}, errors.New("sibling cancellation was not rejected")

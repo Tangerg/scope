@@ -42,7 +42,7 @@ func compositionValue[T any](value T, err error) T {
 }
 
 func compositionTurn(step uint64, messages ...agentrun.Message) agentrun.Turn {
-	return agentrun.Turn{Process: compositionValue(agentrun.ParseProcessID("composition-test")), Step: step, Messages: messages}
+	return agentrun.Turn{Process: compositionValue(agentrun.ParseProcessID("composition-test")), Step: step, Messages: compositionValue(agentrun.NewInbox(messages...))}
 }
 
 func TestRun(t *testing.T) {
@@ -73,7 +73,7 @@ func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testin
 	input := compositionValue(agentrun.EncodePayload(textInput{Text: "once"}))
 	execution := compositionValue(program.Definition().Start(input))
 	before := compositionValue(execution.Snapshot())
-	if _, err := execution.Step(t.Context(), compositionTurn(1, agentrun.Signal{})); !errors.Is(err, agentrun.ErrInvalidMessage) {
+	if _, err := execution.Step(t.Context(), compositionTurn(1, agentrun.Signal{ID: compositionValue(agentrun.ParseSignalID("unexpected")), Payload: input})); !errors.Is(err, agentrun.ErrInvalidMessage) {
 		t.Fatal(err)
 	}
 	if after := compositionValue(execution.Snapshot()); !after.Payload().Equal(before.Payload()) {

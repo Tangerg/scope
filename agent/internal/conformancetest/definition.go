@@ -93,7 +93,6 @@ func (r *recordingDefinition) Restore(ctx context.Context, state run.ExecutionSt
 func (r *recordingDefinition) record(state run.ExecutionState, turn run.Turn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	turn.Messages = slices.Clone(turn.Messages)
 	r.cases = append(r.cases, runtest.ExecutionConformanceCase{Name: fmt.Sprintf("step_%d", turn.Step), State: state, Turn: turn})
 }
 

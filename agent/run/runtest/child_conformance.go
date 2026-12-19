@@ -75,22 +75,36 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 }
 
 func checkReapRecovery(t *testing.T, store run.Store) {
-	gate := newAppendBarrier(store, run.RecordKindReaped, cutAfterAppend)
+	gate := newAppendBarrier(store, func(batch run.Batch) bool {
+		for _, entry := range batch.Entries() {
+			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Transition.Kind() == run.TransitionKindComplete {
+				return true
+			}
+		}
+		return false
+	}, cutAfterAppend)
 	defer gate.abort()
 	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1})
 	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "reap"}, Input: conformanceInput(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := gate.await(t)
-	var child run.ProcessID
-	for _, entry := range batch.Entries() {
-		if reaped, ok := entry.Record.(run.Reaped); ok {
-			child = reaped.Process
-		}
+	gate.await(t)
+	log, err := runtime.History(t.Context(), handle.ID())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !child.Valid() {
-		t.Fatal("reap barrier lost its child")
+	var child run.ProcessID
+	view, err := log.Walk(func(entry run.Entry, consumed run.Inbox) error {
+		for _, message := range consumed.All {
+			if exit, ok := message.(run.Exit); ok {
+				child = exit.Child
+			}
+		}
+		return nil
+	})
+	if err != nil || !child.Valid() || view.Status != run.StatusDraining {
+		t.Fatalf("parent has not consumed the exit: %v, %v", child, err)
 	}
 	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1})
 	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
@@ -288,7 +302,7 @@ type childExecution struct {
 }
 
 func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	count := uint32(1)
 	if c.definition.duplicate {
 		count = 2
@@ -309,7 +323,7 @@ func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition,
 		}
 		return run.Yield(consumed, effects)
 	}
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		switch value := message.(type) {
 		case run.Completion:
 			if c.state.Retry {

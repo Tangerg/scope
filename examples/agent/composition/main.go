@@ -156,7 +156,7 @@ type uppercaseExecution struct {
 }
 
 func (u *uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentrun.Transition, error) {
-	if len(turn.Messages) != 0 {
+	if turn.Messages.Len() != 0 {
 		return agentrun.Transition{}, agentrun.ErrInvalidMessage
 	}
 	value, err := agentrun.EncodePayload(textOutput{Text: strings.ToUpper(u.Text)})

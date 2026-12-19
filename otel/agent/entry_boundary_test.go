@@ -17,7 +17,7 @@ func TestObservationRejectsInvalidRecordsBeforeProjection(t *testing.T) {
 	}
 	for _, record := range []run.Record{
 		nil, (*run.Started)(nil), run.Started{}, run.Activated{}, run.SignalAdmitted{}, run.Stepped{},
-		run.EffectSettled{}, run.Exited{}, run.Reaped{}, run.Checkpoint{}, run.ControlRequested{}, run.ExecutionFailed{},
+		run.EffectSettled{}, run.Exited{}, run.Checkpoint{}, run.ControlRequested{}, run.ExecutionFailed{},
 	} {
 		t.Run(fmt.Sprintf("%T", record), func(t *testing.T) {
 			harness := newObserverHarness(t)
@@ -61,14 +61,6 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	childKey, err := run.ParseChildKey("child")
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, err := started.Process.Child(childKey)
-	if err != nil {
-		t.Fatal(err)
-	}
 	failure, err := run.NewFailure(run.FailureKindExecution, "test.failure", "failed")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +69,6 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 		run.SignalAdmitted{Process: started.Process, Signal: run.Signal{ID: signalID, Payload: started.Input}, At: started.At},
 		run.ControlRequested{Process: started.Process, Kind: run.ControlCancel, Origin: run.ControlOriginHost, Reason: "stop", At: started.At},
 		run.ExecutionFailed{Process: started.Process, Failure: failure, At: started.At},
-		run.Reaped{Process: child},
 		run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, Terminal: &exited.Termination, ExitedAt: &exited.At}}},
 	)
 	for _, record := range records {

@@ -297,7 +297,7 @@ func requireUnknownBeforeExit(t *testing.T, log run.Log) {
 }
 
 func checkCheckpointWait(t *testing.T, store run.Store) {
-	gate := newAppendBarrier(store, run.RecordKindCheckpoint, cutAfterAppend)
+	gate := newAppendBarrier(store, containsRecord(run.RecordKindCheckpoint), cutAfterAppend)
 	defer gate.abort()
 	definition := newRecoveryDefinition(t, recoveryWait)
 	original, err := run.New(t.Context(), run.Config{Build: conformanceBuild, Store: gate, CheckpointInterval: 1})

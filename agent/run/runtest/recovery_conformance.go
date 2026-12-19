@@ -65,7 +65,7 @@ func (r recoveryCut) dispatches() int {
 
 type appendBarrier struct {
 	store    run.Store
-	kind     run.RecordKind
+	match    func(run.Batch) bool
 	cut      appendCut
 	seen     chan run.Batch
 	release  chan struct{}
@@ -73,8 +73,11 @@ type appendBarrier struct {
 	closed   sync.Once
 }
 
-func newAppendBarrier(store run.Store, kind run.RecordKind, cut appendCut) *appendBarrier {
-	return &appendBarrier{store: store, kind: kind, cut: cut, seen: make(chan run.Batch, 1), release: make(chan struct{})}
+func newAppendBarrier(store run.Store, match func(run.Batch) bool, cut appendCut) *appendBarrier {
+	return &appendBarrier{store: store, match: match, cut: cut, seen: make(chan run.Batch, 1), release: make(chan struct{})}
+}
+func containsRecord(kind run.RecordKind) func(run.Batch) bool {
+	return func(batch run.Batch) bool { return batch.HasRecord(kind) }
 }
 
 func (a *appendBarrier) Read(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
@@ -82,7 +85,7 @@ func (a *appendBarrier) Read(ctx context.Context, root run.ProcessID, after run.
 }
 
 func (a *appendBarrier) Append(ctx context.Context, batch run.Batch) error {
-	if !batch.HasRecord(a.kind) || !a.selected.CompareAndSwap(false, true) {
+	if !a.match(batch) || !a.selected.CompareAndSwap(false, true) {
 		return a.store.Append(ctx, batch)
 	}
 	if a.cut == cutAfterAppend {
@@ -113,7 +116,7 @@ func (a *appendBarrier) await(t *testing.T) run.Batch {
 	case batch := <-a.seen:
 		return batch
 	case <-ctx.Done():
-		t.Fatalf("append barrier %s was not reached: %v", a.kind, ctx.Err())
+		t.Fatalf("append barrier was not reached: %v", ctx.Err())
 		return run.Batch{}
 	}
 }
@@ -161,7 +164,7 @@ func resolveRetainedUnknown(t *testing.T, recovered *run.Handle[run.Payload], ro
 }
 
 func checkRecoveryCut(t *testing.T, store run.Store, crash recoveryCut) {
-	gate := newAppendBarrier(store, crash.kind, crash.cut)
+	gate := newAppendBarrier(store, containsRecord(crash.kind), crash.cut)
 	defer gate.abort()
 	dispatcher := conformanceDispatcher(t)
 	definition := newRecoveryDefinition(t, recoveryEffect)
@@ -238,7 +241,7 @@ func awaitOriginalCrash(t *testing.T, started <-chan recoveryStart) {
 }
 
 func checkReplayAfterStep(t *testing.T, store run.Store) {
-	gate := newAppendBarrier(store, run.RecordKindStepped, cutAfterAppend)
+	gate := newAppendBarrier(store, containsRecord(run.RecordKindStepped), cutAfterAppend)
 	defer gate.abort()
 	dispatcher := conformanceDispatcher(t)
 	definition := newRecoveryDefinition(t, recoveryEffect)
@@ -544,7 +547,7 @@ type recoveryExecution struct {
 }
 
 func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	switch r.definition.mode {
 	case recoveryComplete:
 		return run.Complete(consumed, r.state.Input)
@@ -567,13 +570,13 @@ func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 			}
 			return run.Yield(consumed, []run.Effect{effect})
 		}
-		if len(turn.Messages) == 0 {
+		if turn.Messages.Len() == 0 {
 			return run.Yield(0, nil)
 		}
-		if len(turn.Messages) != 1 {
+		if turn.Messages.Len() != 1 {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		completion, ok := turn.Messages[0].(run.Completion)
+		completion, ok := turn.Messages.At(0).(run.Completion)
 		if !ok || completion.Outcome.Status() != run.SettlementStatusSucceeded {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
@@ -588,10 +591,10 @@ func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 			r.state.Waiting = true
 			return run.Yield(consumed, nil, run.Wait{Key: key})
 		}
-		if len(turn.Messages) != 1 {
+		if turn.Messages.Len() != 1 {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		signal, ok := turn.Messages[0].(run.Signal)
+		signal, ok := turn.Messages.At(0).(run.Signal)
 		if !ok || signal.Wait != key {
 			return run.Transition{}, run.ErrInvalidMessage
 		}

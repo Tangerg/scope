@@ -673,11 +673,11 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceip
 }
 
 // reapedReceipts reads history only across the lifetime of the reaped subtree
-// that contains process: from its Started record to its Reaped record.
+// that contains process: from its Started record to its Exited record.
 func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, bool, error) {
 	var receipts signalReceipts
 	found := false
-	reaped, err := r.scanUntil(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
+	exited, err := r.scanUntil(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
 		if entry.LSN == started {
 			start, ok := entry.Record.(Started)
 			if !ok || start.Process != subtree {
@@ -701,7 +701,7 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 					return false, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 				}
 			}
-		case Reaped:
+		case Exited:
 			if record.Process == process {
 				return true, nil
 			}
@@ -718,7 +718,7 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 	if err != nil {
 		return signalReceipts{}, false, err
 	}
-	if !found || !reaped {
+	if !found || !exited {
 		return signalReceipts{}, false, ErrInvalidLog
 	}
 	return receipts, true, nil
@@ -876,7 +876,7 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 			return err
 		}
 	}
-	for _, message := range process.inbox {
+	for _, message := range process.inbox().All {
 		if signal, ok := message.(Signal); ok && !signal.Wait.Valid() {
 			if err := bound.descriptor.ValidateSignal(signal.Payload); err != nil {
 				return err

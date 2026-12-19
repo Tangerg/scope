@@ -355,7 +355,7 @@ func (p *postgresDefinition) Restore(_ context.Context, state run.ExecutionState
 type postgresExecution struct{ input run.Payload }
 
 func (p *postgresExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	return run.Complete(uint32(len(turn.Messages)), p.input)
+	return run.Complete(uint32(turn.Messages.Len()), p.input)
 }
 
 func (p *postgresExecution) Snapshot() (run.ExecutionState, error) {

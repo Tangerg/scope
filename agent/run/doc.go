@@ -64,8 +64,10 @@
 // published only after every descendant has exited and no Step, dispatch, or
 // child start remains in flight, including after cancellation or failure. A
 // terminated process does not wait for Host resolution: its Unknown Effects stay
-// Unknown in its history, which Exit closes. A child's state leaves the tree once
-// its parent consumes its Exit and Reaped is appended.
+// Unknown in its history, which Exit closes. An exited child leaves the tree when
+// its parent consumes the Exit or terminates, whichever comes first. If the
+// parent has already terminated, the child leaves at its own Exit. A Step's
+// [Inbox] is an immutable snapshot of exactly the messages it was offered.
 //
 // # Waits
 //

@@ -59,7 +59,7 @@ func (u *unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run
 		}
 		return run.Yield(0, nil, wait)
 	}
-	signal, ok := turn.Messages[0].(run.Signal)
+	signal, ok := turn.Messages.At(0).(run.Signal)
 	if !ok {
 		return run.Transition{}, run.ErrInvalidMessage
 	}

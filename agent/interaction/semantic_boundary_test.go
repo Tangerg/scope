@@ -59,7 +59,7 @@ func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T
 		execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 		advance(t, execution, 1)
 		turn := testTurn(2)
-		turn.Messages = []run.Message{signal}
+		turn.Messages = mustValue(run.NewInbox(signal))
 		if transition, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidSteer) || transition.Valid() {
 			t.Fatal("invalid external guidance changed the pending model operation", err)
 		}
@@ -100,7 +100,7 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 			return run.Completion{Effect: effect, Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}
 		}, ErrInvalidProtocol},
 		{"unrequested child exit", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return run.Exit{Child: mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("foreign")))), Termination: mustValue(mustValue(run.ParsePayload([]byte(`{"output":null}`))).Decode[run.Termination]())}
+			return foreignExit()
 		}, ErrInvalidProtocol},
 		{"tool result masquerading as steering", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
 			return run.Signal{ID: mustValue(run.ParseSignalID("forged")), Payload: mustValue(run.ParsePayload(questionOutcome.Payload().JSON()))}
@@ -127,7 +127,7 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 			}
 			before := mustValue(execution.Snapshot())
 			turn := testTurn(5)
-			turn.Messages = []run.Message{row.message(effect, key)}
+			turn.Messages = mustValue(run.NewInbox(row.message(effect, key)))
 			transition, err := execution.Step(t.Context(), turn)
 			if !errors.Is(err, row.failure) || transition.Valid() {
 				t.Fatal("unrelated message advanced a tool obligation", transition, err)
@@ -143,4 +143,8 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 	if !found || transition.Kind() != run.TransitionKindFail || transition.Consumed() != 1 || failure.Classification() != FailureDispatchRejected || failure.Message() != "dispatcher refused" {
 		t.Fatal("definite dispatch failure lost its committed classification")
 	}
+}
+
+func foreignExit() run.Exit {
+	return run.Exit{Child: mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("foreign")))), Termination: mustValue(mustValue(run.ParsePayload([]byte(`{"output":null}`))).Decode[run.Termination]())}
 }

@@ -34,11 +34,11 @@ func (t *treeState) apply(entry Entry) (Inbox, error) {
 	// its owner's counter is rejected before any of its transition applies.
 	counted, usage, err := t.countUsage(entry.Record)
 	if err != nil {
-		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
 	consumed, err := t.applyRecord(entry)
 	if err != nil {
-		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
 	if counted != nil {
 		counted.usage = usage
@@ -68,30 +68,28 @@ func (t *treeState) countUsage(record Record) (*processState, Usage, error) {
 func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	record := entry.Record
 	if err := t.admitDuringChildStart(record); err != nil {
-		return nil, err
+		return Inbox{}, err
 	}
 	switch value := record.(type) {
 	case Started:
-		return nil, t.start(value, entry.LSN)
+		return Inbox{}, t.start(value, entry.LSN)
 	case Activated:
 		// The admitted entry already carries the writer epoch.
-		return nil, nil
+		return Inbox{}, nil
 	case EffectSettled:
-		return nil, t.settle(value)
+		return Inbox{}, t.settle(value)
 	case Exited:
-		return nil, t.exit(value)
-	case Reaped:
-		return nil, t.reap(value)
+		return Inbox{}, t.exit(value)
 	case ControlRequested:
-		return nil, t.control(value)
+		return Inbox{}, t.control(value)
 	case Checkpoint:
 		// A checkpoint materializes its own prefix; folding the prefix already
 		// produced that state, so the record adds nothing to replay.
-		return nil, nil
+		return Inbox{}, nil
 	case SignalAdmitted, Stepped, ExecutionFailed:
 		return t.applyToProcess(value)
 	default:
-		return nil, ErrInvalidLog
+		return Inbox{}, ErrInvalidLog
 	}
 }
 
@@ -111,17 +109,17 @@ func (t *treeState) admitDuringChildStart(record Record) error {
 func (t *treeState) applyToProcess(record Record) (Inbox, error) {
 	p, err := t.process(recordProcess(record))
 	if err != nil {
-		return nil, err
+		return Inbox{}, err
 	}
 	switch value := record.(type) {
 	case SignalAdmitted:
-		return nil, p.admit(value.Signal, t.limits)
+		return Inbox{}, p.admit(value.Signal, t.limits)
 	case Stepped:
 		return p.advance(value, t.limits)
 	case ExecutionFailed:
-		return nil, p.failExecution(value.Failure)
+		return Inbox{}, p.failExecution(value.Failure)
 	default:
-		return nil, ErrInvalidLog
+		return Inbox{}, ErrInvalidLog
 	}
 }
 
@@ -130,10 +128,10 @@ func (t *treeState) applyToProcess(record Record) (Inbox, error) {
 // inputs, so continuing would diverge from what the log already promised.
 func (t *treeState) verifyStep(ctx context.Context, stepped Stepped) error {
 	p := t.lookup(stepped.Process)
-	if p == nil || p.execution == nil || int(stepped.Delivered) > len(p.inbox) {
+	if p == nil || p.execution == nil || uint64(stepped.Delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidLog
 	}
-	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: slices.Clone([]Message(p.inbox[:stepped.Delivered]))}
+	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
 	transition, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
 		return ctxErr
@@ -288,36 +286,17 @@ func (t *treeState) exit(exited Exited) error {
 	if p.exited() || !p.drained() || !p.terminal.equal(exited.Termination) {
 		return ErrInvalidLog
 	}
-	if parentID, child := exited.Process.Parent(); child {
-		parent := t.lookup(parentID)
-		parent.inbox = append(parent.inbox, Exit{Child: exited.Process, Termination: p.terminal})
-		parent.yielded = false
-	}
 	p.exitedAt = exited.At
 	close(p.done)
-	return nil
-}
-
-func (t *treeState) reap(reaped Reaped) error {
-	child, err := t.process(reaped.Process)
-	if err != nil || !child.exited() {
-		return ErrInvalidLog
-	}
-	parentID, ok := reaped.Process.Parent()
-	if !ok {
-		return ErrInvalidLog
-	}
-	parent := t.lookup(parentID)
-	for _, message := range parent.inbox {
-		if exit, ok := message.(Exit); ok && exit.Child == reaped.Process && !parent.terminal.Valid() {
-			return ErrInvalidLog
+	if parentID, child := exited.Process.Parent(); child {
+		parent := t.lookup(parentID)
+		if parent.terminal.Valid() {
+			key, _ := exited.Process.Key()
+			parent.reapChild(key)
+		} else {
+			parent.deliver(Exit{Child: exited.Process, Termination: p.terminal})
 		}
 	}
-	if parent.terminal.Valid() {
-		parent.inbox = slices.DeleteFunc(parent.inbox, func(message Message) bool { exit, ok := message.(Exit); return ok && exit.Child == reaped.Process })
-	}
-	key, _ := reaped.Process.Key()
-	parent.reapChild(key, child)
 	return nil
 }
 
@@ -332,6 +311,7 @@ func (t *treeState) control(control ControlRequested) error {
 	switch control.Kind {
 	case ControlPause:
 		p.paused = true
+		p.compactInbox()
 	case ControlResume:
 		p.paused = false
 	default:
@@ -409,7 +389,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 
 func (t *treeState) checkpointExitsValid(process *processState) bool {
 	var exits uint64
-	for _, message := range process.inbox {
+	for _, message := range process.inbox().All {
 		if exit, ok := message.(Exit); ok {
 			child := t.lookup(exit.Child)
 			if child == nil || !child.exited() || !exit.Termination.equal(child.terminal) {

@@ -60,7 +60,7 @@ func validationConfig(t testing.TB) Config {
 }
 
 func validationTurn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: planningValue(run.ParseProcessID("planning-validation")), Step: step, Messages: messages}
+	return run.Turn{Process: planningValue(run.ParseProcessID("planning-validation")), Step: step, Messages: planningValue(run.NewInbox(messages...))}
 }
 
 func validationWorld(t testing.TB) WorldState {

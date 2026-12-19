@@ -524,7 +524,7 @@ func (s *storeDefinition) Restore(_ context.Context, state run.ExecutionState) (
 type storeExecution struct{ input run.Payload }
 
 func (s *storeExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	return run.Complete(uint32(len(turn.Messages)), s.input)
+	return run.Complete(uint32(turn.Messages.Len()), s.input)
 }
 
 func (s *storeExecution) Snapshot() (run.ExecutionState, error) {

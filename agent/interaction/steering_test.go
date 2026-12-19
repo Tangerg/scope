@@ -21,7 +21,7 @@ func steer(t testing.TB, name string) run.Signal {
 func advance(t testing.TB, execution run.Execution, step uint64, messages ...run.Message) run.Transition {
 	t.Helper()
 	turn := testTurn(step)
-	turn.Messages = messages
+	turn.Messages = mustValue(run.NewInbox(messages...))
 	transition, err := execution.Step(t.Context(), turn)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 	input := mustValue(run.EncodePayload(testInput()))
 	final := mustValue((modelCallResult{Response: finalResponse("answer")}).settlement())
 	for _, messages := range [][]run.Message{
-		{run.Exit{}},
+		{foreignExit()},
 		{run.Completion{Effect: testTurn(9).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}},
@@ -120,15 +120,15 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 		execution := mustValue(definition.Start(input))
 		advance(t, execution, 1)
 		turn := testTurn(2)
-		turn.Messages = messages
+		turn.Messages = mustValue(run.NewInbox(messages...))
 		if _, err := execution.Step(t.Context(), turn); err == nil {
 			t.Fatalf("foreign message admitted: %+v", messages)
 		}
 	}
-	for _, message := range []run.Message{run.Completion{}, run.Exit{}, run.Signal{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))}} {
+	for _, message := range []run.Message{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, foreignExit(), run.Signal{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))}} {
 		execution := mustValue(definition.Start(input))
 		turn := testTurn(1)
-		turn.Messages = []run.Message{message}
+		turn.Messages = mustValue(run.NewInbox(message))
 		if _, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidSteer) {
 			t.Fatal("non-steering message crossed initial admission", err)
 		}

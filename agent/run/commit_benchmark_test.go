@@ -97,6 +97,41 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	return program, log
 }
 
+// A step can consume just one message. Replaying a backlog must not copy
+// the entire undelivered suffix on every step.
+func BenchmarkReplayOneMessageAtATime(b *testing.B) {
+	runtime := kernelRuntime(b, Config{})
+	definition := &boundaryDefinition{
+		descriptor: kernelDescriptor(b, "test.delivery"),
+		step:       func(context.Context, Turn) (Transition, error) { return Continue(1) },
+	}
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	root := hostStartID().Root()
+	input := controlValue(EncodePayload(1))
+	now := time.Unix(1, 0).UTC()
+	start := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: now}
+	initial := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{})).Entries()}
+	for _, count := range []int{1, 64, 4096} {
+		records := make([]Record, 0, 2*count)
+		for index := range count {
+			signal := Signal{ID: controlValue(ParseSignalID(strconv.Itoa(index))), Payload: input}
+			records = append(records, SignalAdmitted{Process: root, Signal: signal, At: now})
+		}
+		for index := range count {
+			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: uint32(count - index), Transition: controlValue(Continue(1)), At: now})
+		}
+		log := integrityAppend(initial, records...)
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := runtime.restore(b.Context(), program.Erase(), log); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 const benchmarkEffectCount = 10_000
 const benchmarkEarlyEffect = 100
 const benchmarkSampleWindow = 40
@@ -179,13 +214,13 @@ func (e *effectCommitExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (e *effectCommitExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		if _, ok := message.(Completion); !ok {
 			return Transition{}, fmt.Errorf("unexpected benchmark message %T", message)
 		}
 		e.completed++
 	}
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	if e.completed == benchmarkEffectCount {
 		return Complete(consumed, controlValue(EncodePayload(e.completed)))
 	}
@@ -265,8 +300,8 @@ func (b *boundedEffectExecution) Snapshot() (ExecutionState, error) {
 }
 
 func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	b.completed += len(turn.Messages)
-	consumed := uint32(len(turn.Messages))
+	b.completed += turn.Messages.Len()
+	consumed := uint32(turn.Messages.Len())
 	if b.completed == b.effects {
 		return Complete(consumed, controlValue(EncodePayload(b.completed)))
 	}

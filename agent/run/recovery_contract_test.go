@@ -46,18 +46,18 @@ func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, 
 		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), ProgramRef: d.definition.child, Input: controlValue(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
 		return Yield(0, []Effect{childStart})
 	}
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		switch value := message.(type) {
 		case Exit:
 			d.exited = true
 		case Signal:
-			return Complete(uint32(len(turn.Messages)), value.Payload)
+			return Complete(uint32(turn.Messages.Len()), value.Payload)
 		}
 	}
 	if d.exited {
-		return Yield(uint32(len(turn.Messages)), nil, kernelWait())
+		return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
 	}
-	return Yield(uint32(len(turn.Messages)), nil)
+	return Yield(uint32(turn.Messages.Len()), nil)
 }
 
 func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
@@ -225,10 +225,10 @@ func (contextExecution) Step(ctx context.Context, turn Turn) (Transition, error)
 	if ctx.Value(contextValueKey{}) != nil {
 		return Transition{}, errors.New("host context became an unrecorded Step input")
 	}
-	if len(turn.Messages) == 0 {
+	if turn.Messages.Len() == 0 {
 		return Yield(0, nil, kernelWait())
 	}
-	return Complete(1, turn.Messages[0].(Signal).Payload)
+	return Complete(1, turn.Messages.At(0).(Signal).Payload)
 }
 
 func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {

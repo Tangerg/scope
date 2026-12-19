@@ -116,7 +116,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(1)))
+		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(1)))
 	}}
 	var calls atomic.Uint32
 	dispatcher := DispatcherFunc(func(_ context.Context, _ EffectRequest, emit DeltaEmitter) (Settlement, error) {
@@ -246,7 +246,7 @@ func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 			close(continued)
 			return Yield(0, nil, kernelWait())
 		default:
-			return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(1)))
+			return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(1)))
 		}
 	}}
 	dispatcher := DispatcherFunc(func(ctx context.Context, _ EffectRequest, _ DeltaEmitter) (Settlement, error) {
@@ -269,7 +269,7 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	unexpectedStep := make(chan struct{}, 1)
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.yield"), step: func(_ context.Context, turn Turn) (Transition, error) {
-		if len(turn.Messages) == 2 {
+		if turn.Messages.Len() == 2 {
 			return Complete(2, controlValue(EncodePayload(2)))
 		}
 		if turn.Step > 2 {
@@ -312,12 +312,12 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 			close(entered)
 			select {
 			case <-release:
-				return Yield(uint32(len(turn.Messages)), nil, kernelWait())
+				return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
 			case <-ctx.Done():
 				return Transition{}, ctx.Err()
 			}
 		default:
-			signal := turn.Messages[0].(Signal)
+			signal := turn.Messages.At(0).(Signal)
 			return Complete(1, signal.Payload)
 		}
 	}}

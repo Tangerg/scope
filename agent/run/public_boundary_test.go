@@ -548,9 +548,7 @@ func publicBoundaryMutateRecords(entries []Entry) {
 		}
 		for index := range record.Processes {
 			process := &record.Processes[index]
-			for index := range process.Inbox {
-				process.Inbox[index] = nil
-			}
+			process.Inbox = Inbox{}
 			clear(process.Receipts)
 			clear(process.Waits)
 			clear(process.Pending)
@@ -573,7 +571,7 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(uint32(len(turn.Messages)), controlValue(EncodePayload(7)))
+		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
 	}}
 	requests := make(chan EffectRequest, 1)
 	dispatcher := DispatcherFunc(func(_ context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error) {

@@ -59,7 +59,7 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			}}
 			if exited {
 				checkpoint.Processes[1].ExitedAt = &child.At
-				checkpoint.Processes[0].Inbox = Inbox{Exit{Child: child.Process, Termination: terminal}}
+				checkpoint.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: child.Process, Termination: terminal}))
 				checkpoint.Processes[0].Usage.AcceptedMessages++
 				checkpoint.Processes[0].Yielded = false
 			}
@@ -96,7 +96,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					}))
 					waiting := controlValue(Yield(0, nil, kernelWait()))
 					definition := &boundaryDefinition{descriptor: descriptor, step: func(_ context.Context, turn Turn) (Transition, error) {
-						if len(turn.Messages) == 0 {
+						if turn.Messages.Len() == 0 {
 							return waiting, nil
 						}
 						return Complete(1, controlValue(EncodePayload(42)))
@@ -113,7 +113,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					records := []Record{started, Activated{}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
-							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: Inbox{signal},
+							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: controlValue(NewInbox(signal)),
 							Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
 						}}})
 					}
@@ -187,7 +187,7 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: started, State: controlValue(NewExecutionState("fixture", started.Input)),
-					Inbox: Inbox{signal}, Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{AcceptedMessages: 1},
+					Inbox: controlValue(NewInbox(signal)), Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{AcceptedMessages: 1},
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}

@@ -181,7 +181,7 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalid := definitionTurn(1)
-	invalid.Messages = run.Inbox{run.Signal{}}
+	invalid.Step = 0
 	for _, test := range []struct {
 		name   string
 		mutate func(*DefinitionConformanceConfig)

@@ -41,7 +41,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		return e.advanceChild(turn)
 	case e.state.Action != nil:
 		return e.acceptAction(turn)
-	case len(turn.Messages) != 0:
+	case turn.Messages.Len() != 0:
 		return run.Transition{}, fmt.Errorf("%w: initial sensing does not accept Signals", ErrInvalidProtocol)
 	default:
 		return e.requestSense(turn, 0, "")
@@ -203,7 +203,7 @@ func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 	name, invocation := e.state.Action.Name, e.state.Action.Child
 	var consumed uint32
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		accepted, err := invocation.Accept(message)
 		if err != nil {
 			return run.Transition{}, err

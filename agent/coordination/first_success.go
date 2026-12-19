@@ -119,7 +119,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	}
 	selecting := f.state.Winner == nil && f.state.admitted()
 	var exits []int
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		index, err := f.accept(message)
 		if err != nil {
 			return run.Transition{}, err
@@ -148,7 +148,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 			}
 		}
 	}
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	if f.state.drained() {
 		return f.complete(consumed)
 	}
@@ -156,7 +156,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 }
 
 func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
-	if len(turn.Messages) != 0 {
+	if turn.Messages.Len() != 0 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	effects := make([]run.Effect, 0, len(f.state.Proposals))

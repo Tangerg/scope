@@ -90,11 +90,11 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))
-	inbox := Inbox{
+	inbox := controlValue(NewInbox(
 		Signal{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))},
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
 		Exit{Child: child, Termination: Termination{output: controlValue(EncodePayload(0))}},
-	}
+	))
 	wire := controlValue(jsonv2.Marshal(inbox))
 	var restored Inbox
 	if err := jsonv2.Unmarshal(wire, &restored); err != nil {
@@ -103,17 +103,22 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if !(Turn{Process: root, Step: 2, Messages: restored}).Valid() {
 		t.Fatal("valid typed messages did not survive persistence")
 	}
-	if _, ok := restored[0].(Signal); !ok {
+	if _, ok := restored.At(0).(Signal); !ok {
 		t.Fatal("a user signal's identifier or payload changed its kind")
 	}
-	for _, bad := range []Inbox{{nil}, {new(Signal)}, {Signal{}}, {Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}}, {Exit{}}} {
-		if _, err := jsonv2.Marshal(bad); err == nil || (Turn{Process: root, Step: 1, Messages: bad}).Valid() {
-			t.Fatalf("invalid message admitted: %#v", bad)
+	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}} {
+		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || value.Len() != 0 {
+			t.Fatalf("invalid message %#v admitted: %v", bad, err)
 		}
 	}
+	replaced := restored
+	replacement := controlValue(jsonv2.Marshal(controlValue(NewInbox(inbox.At(2)))))
+	if err := jsonv2.Unmarshal(replacement, &replaced); err != nil || replaced.Len() != 1 || string(controlValue(jsonv2.Marshal(restored))) != string(wire) {
+		t.Fatalf("replacing one inbox changed a retained copy: %v", err)
+	}
 	mixed := controlValue(jsonv2.Marshal([]messageWire{
-		{Signal: new(inbox[0].(Signal))},
-		{Signal: new(inbox[0].(Signal)), Completion: new(inbox[1].(Completion))},
+		{Signal: new(inbox.At(0).(Signal))},
+		{Signal: new(inbox.At(0).(Signal)), Completion: new(inbox.At(1).(Completion))},
 	}))
 	if err := jsonv2.Unmarshal(mixed, &restored); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("signal and completion accepted together: %v", err)

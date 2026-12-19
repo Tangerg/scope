@@ -64,10 +64,10 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		e.Phase++
 		return run.Yield(0, nil, run.Wait{Key: key, Question: question, AnswerSchema: schema})
 	case e.Text == "ask":
-		if len(turn.Messages) != 1 {
+		if turn.Messages.Len() != 1 {
 			return run.Transition{}, errors.New("missing answer")
 		}
-		answer, ok := turn.Messages[0].(run.Signal)
+		answer, ok := turn.Messages.At(0).(run.Signal)
 		if !ok {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
@@ -88,7 +88,7 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Complete(uint32(len(turn.Messages)), payload)
+		return run.Complete(uint32(turn.Messages.Len()), payload)
 	}
 }
 

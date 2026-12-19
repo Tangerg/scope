@@ -40,7 +40,7 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 }
 
 func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	if len(turn.Messages) != 0 {
+	if turn.Messages.Len() != 0 {
 		return run.Transition{}, fmt.Errorf("%w: Stage %q does not accept unsolicited Signals", ErrInvalidProtocol, e.stage().id)
 	}
 	stage := e.stage()
@@ -110,7 +110,7 @@ func (e *execution) stageInvocationLabel() string {
 func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 	invocation := &e.state.Child.Invocation
 	var consumed uint32
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		accepted, err := invocation.Accept(message)
 		if err != nil {
 			return run.Transition{}, err
@@ -230,7 +230,7 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 
 func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	batch := e.state.Fanout.batch()
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		position, err := batch.Accept(message)
 		if err != nil {
 			return run.Transition{}, err
@@ -239,7 +239,7 @@ func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Trans
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	window := e.state.Fanout.Window
 	for _, invocation := range window {
 		if !invocation.Done() {

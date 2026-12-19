@@ -33,7 +33,7 @@ type treeRuntime struct {
 	stopOnce        sync.Once
 	queue           []ProcessID
 	jobs            map[EffectID]*dispatchJob
-	steps           map[ProcessID]*stepJob
+	steps           map[ProcessID]context.CancelFunc
 	emitters        map[EffectID]*deltaEmitter
 	childQueue      []EffectID
 	preparing       *childPreparation
@@ -59,7 +59,7 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 		commit:        make(chan struct{}),
 		stopRequested: make(chan struct{}),
 		jobs:          make(map[EffectID]*dispatchJob),
-		steps:         make(map[ProcessID]*stepJob),
+		steps:         make(map[ProcessID]context.CancelFunc),
 		emitters:      make(map[EffectID]*deltaEmitter),
 	}
 }
@@ -126,7 +126,7 @@ func (t *treeRuntime) wake(record Record) {
 	switch record.(type) {
 	case Activated, Checkpoint:
 		return
-	case Exited, Reaped:
+	case Exited:
 		parent, ok := id.Parent()
 		if ok {
 			t.enqueue(t.state.lookup(parent))
@@ -362,13 +362,13 @@ func (t *treeRuntime) advance(id ProcessID) error {
 		failure, _ := StepFailure(ErrCounterExhausted)
 		return t.reject(p, failure)
 	}
-	turn := Turn{Process: id, Step: p.usage.CommittedSteps + 1, Messages: slices.Clone([]Message(p.inbox))}
+	turn := Turn{Process: id, Step: p.usage.CommittedSteps + 1, Messages: p.inbox()}
 	ctx, cancel := context.WithCancel(t.ctx)
-	t.steps[id] = &stepJob{turn: turn, cancel: cancel}
+	t.steps[id] = cancel
 	execution := p.execution
 	go func() {
 		transition, err := stepExecution(restoreContext{Context: ctx}, execution, turn)
-		t.results <- stepResult{process: id, transition: transition, err: err}
+		t.results <- stepResult{turn: turn, transition: transition, err: err}
 	}()
 	return nil
 }
@@ -385,23 +385,23 @@ func (t *treeRuntime) completed(result jobResult) {
 }
 
 func (t *treeRuntime) stepped(result stepResult) {
-	job := t.steps[result.process]
-	if job == nil {
+	turn := result.turn
+	cancel := t.steps[turn.Process]
+	if cancel == nil {
 		t.fail(ErrInvalidTransition)
 		return
 	}
-	delete(t.steps, result.process)
-	job.cancel()
+	delete(t.steps, turn.Process)
+	cancel()
 	if !t.accepting() {
 		return
 	}
-	p := t.state.lookup(result.process)
+	p := t.state.lookup(turn.Process)
 	if p == nil {
 		t.fail(ErrProcessNotFound)
 		return
 	}
 	if p.terminal.Valid() {
-		p.execution = nil
 		t.enqueue(p)
 		return
 	}
@@ -417,25 +417,20 @@ func (t *treeRuntime) stepped(result stepResult) {
 		t.failOn(t.reject(p, failure))
 		return
 	}
-	t.failOn(t.commitStep(p, job.turn, result.transition))
+	t.failOn(t.commitStep(p, turn, result.transition))
 }
 
 func (t *treeRuntime) commitStep(p *processState, turn Turn, transition Transition) error {
-	if err := p.admitTransition(transition, t.state.limits, uint32(len(turn.Messages))); err != nil {
+	delivered := uint32(turn.Messages.Len())
+	if err := p.admitTransition(transition, t.state.limits, delivered); err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
 			failure = newRuntimeFailure(transitionClassification(err), err)
 		}
 		return t.reject(p, failure)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(len(turn.Messages)), Transition: transition, At: recordedNow()}
-	records := []Record{step}
-	for _, message := range turn.Messages[:transition.consumed] {
-		if exit, ok := message.(Exit); ok {
-			records = append(records, Reaped{Process: exit.Child})
-		}
-	}
-	if err := t.append(t.ctx, records); err != nil {
+	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: delivered, Transition: transition, At: recordedNow()}
+	if err := t.append(t.ctx, []Record{step}); err != nil {
 		return err
 	}
 	for intent := range step.Intents() {
@@ -472,9 +467,7 @@ func (t *treeRuntime) finish(p *processState) error {
 	var records []Record
 	for _, child := range orderedProcesses(maps.Values(p.children)) {
 		id := child.started.Process
-		if child.exited() {
-			records = append(records, Reaped{Process: id})
-		} else if !child.terminal.Valid() {
+		if !child.terminal.Valid() {
 			records = append(records, ControlRequested{Origin: ControlOriginParent, Process: id, Kind: ControlCancel, Reason: reasonParentFinished, At: recordedNow()})
 		}
 	}
@@ -509,8 +502,8 @@ func (t *treeRuntime) cancelWork(p *processState) {
 	if t.preparing != nil && t.preparing.id.Process == id {
 		t.preparing.cancel()
 	}
-	if job := t.steps[id]; job != nil {
-		job.cancel()
+	if cancel := t.steps[id]; cancel != nil {
+		cancel()
 	}
 	for effect := range p.pending {
 		if job := t.jobs[effect]; job != nil {
@@ -945,13 +938,8 @@ type jobResult interface{ jobResult() }
 
 func (dispatchResult) jobResult() {}
 
-type stepJob struct {
-	turn   Turn
-	cancel context.CancelFunc
-}
-
 type stepResult struct {
-	process    ProcessID
+	turn       Turn
 	transition Transition
 	err        error
 }

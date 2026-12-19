@@ -25,7 +25,6 @@ const (
 	RecordKindStepped          RecordKind = "stepped"
 	RecordKindEffectSettled    RecordKind = "effect_settled"
 	RecordKindExited           RecordKind = "exited"
-	RecordKindReaped           RecordKind = "reaped"
 	RecordKindCheckpoint       RecordKind = "checkpoint"
 	RecordKindControlRequested RecordKind = "control_requested"
 	RecordKindExecutionFailed  RecordKind = "execution_failed"
@@ -188,13 +187,6 @@ func (e ExecutionFailed) valid() bool {
 	return e.Process.Valid() && e.Failure.Valid() && !e.At.IsZero()
 }
 
-type Reaped struct {
-	Process ProcessID `json:"process"`
-}
-
-func (Reaped) recordKind() RecordKind { return RecordKindReaped }
-func (r Reaped) valid() bool          { return r.Process.Valid() && !r.Process.IsRoot() }
-
 type ControlKind string
 
 const (
@@ -282,7 +274,7 @@ func (c ControlRequested) valid() bool {
 func knownRecord(record Record) bool {
 	switch record.(type) {
 	case Started, Activated, SignalAdmitted, Stepped, EffectSettled,
-		Exited, Reaped, Checkpoint, ControlRequested, ExecutionFailed:
+		Exited, Checkpoint, ControlRequested, ExecutionFailed:
 		return true
 	default:
 		return false
@@ -349,8 +341,6 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 		value, err = jsonwire.Decode[Exited](data)
 	case RecordKindExecutionFailed:
 		value, err = jsonwire.Decode[ExecutionFailed](data)
-	case RecordKindReaped:
-		value, err = jsonwire.Decode[Reaped](data)
 	case RecordKindCheckpoint:
 		value, err = jsonwire.Decode[Checkpoint](data)
 	case RecordKindControlRequested:
@@ -377,8 +367,6 @@ func recordProcess(record Record) ProcessID {
 	case Exited:
 		return value.Process
 	case ExecutionFailed:
-		return value.Process
-	case Reaped:
 		return value.Process
 	case ControlRequested:
 		return value.Process

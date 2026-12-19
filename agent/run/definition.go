@@ -40,7 +40,7 @@ type Execution interface {
 type Turn struct {
 	Process  ProcessID
 	Step     uint64
-	Messages []Message
+	Messages Inbox
 }
 
 // EffectID is the identity the Runtime gives the Effect at index in the
@@ -56,13 +56,5 @@ func (t Turn) NextEffectID(effects []Effect) EffectID {
 }
 
 func (t Turn) Valid() bool {
-	if !t.Process.Valid() || t.Step == 0 {
-		return false
-	}
-	for _, message := range t.Messages {
-		if !validMessage(message) {
-			return false
-		}
-	}
-	return true
+	return t.Process.Valid() && t.Step != 0
 }

@@ -83,10 +83,10 @@ func (s *senderExecution) Step(_ context.Context, turn run.Turn) (run.Transition
 		s.message = nil
 		return run.Yield(0, []run.Effect{effect})
 	}
-	if len(turn.Messages) != 1 {
+	if turn.Messages.Len() != 1 {
 		return run.Transition{}, ErrInvalidMessage
 	}
-	completion, ok := turn.Messages[0].(run.Completion)
+	completion, ok := turn.Messages.At(0).(run.Completion)
 	if !ok || completion.Effect != *s.pending {
 		return run.Transition{}, ErrInvalidMessage
 	}

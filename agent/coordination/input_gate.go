@@ -78,7 +78,7 @@ func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 		return run.Transition{}, err
 	}
 	if i.state.Request.Valid() {
-		if len(turn.Messages) != 0 {
+		if turn.Messages.Len() != 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 		wait := i.definition.wait
@@ -86,10 +86,10 @@ func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 		i.state.Request = run.Payload{}
 		return run.Yield(0, nil, wait)
 	}
-	if len(turn.Messages) != 1 {
+	if turn.Messages.Len() != 1 {
 		return run.Transition{}, ErrInvalidProtocol
 	}
-	answer, ok := turn.Messages[0].(run.Signal)
+	answer, ok := turn.Messages.At(0).(run.Signal)
 	if !ok || answer.Wait != i.definition.wait.Key {
 		return run.Transition{}, fmt.Errorf("%w: answer does not address input gate", ErrInvalidProtocol)
 	}

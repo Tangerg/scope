@@ -42,46 +42,45 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			wait := kernelWait()
 			signal := answerSignal(wait.Key, controlValue(EncodePayload("not an integer")))
 			p.Waits = []WaitCheckpoint{{Wait: wait}}
-			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, Inbox{signal}, 1
+			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, controlValue(NewInbox(signal)), 1
 		}},
 		{"answer outside its original size bound", func(p *ProcessCheckpoint) {
 			wait := kernelWait()
 			wait.MaxAnswerBytes = 1
 			signal := answerSignal(wait.Key, controlValue(EncodePayload(42)))
 			p.Waits = []WaitCheckpoint{{Wait: wait}}
-			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, Inbox{signal}, 1
+			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, controlValue(NewInbox(signal)), 1
 		}},
 		{"signal without receipt", func(p *ProcessCheckpoint) {
-			p.Inbox = Inbox{Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}}
+			p.Inbox = controlValue(NewInbox(Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"signal disagrees with receipt", func(p *ProcessCheckpoint) {
 			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}
 			p.Receipts = []SignalReceipt{controlValue(signal.receipt())}
 			signal.Payload = controlValue(EncodePayload("different"))
-			p.Inbox, p.Usage.AcceptedMessages = Inbox{signal}, 1
+			p.Inbox, p.Usage.AcceptedMessages = controlValue(NewInbox(signal)), 1
 		}},
 		{"duplicate inbox signal", func(p *ProcessCheckpoint) {
 			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}
 			p.Receipts = []SignalReceipt{controlValue(signal.receipt())}
-			p.Inbox, p.Usage.AcceptedMessages = Inbox{signal, signal}, 2
+			p.Inbox, p.Usage.AcceptedMessages = controlValue(NewInbox(signal, signal)), 2
 		}},
 		{"foreign completion owner", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			pending.Intent.ID.Process = controlValue(ParseProcessID("foreign"))
-			p.Inbox = Inbox{Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}}
+			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"duplicate inbox completion", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			completion := Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}
-			p.Inbox, p.Usage.AcceptedMessages = Inbox{completion, completion}, 2
+			p.Inbox, p.Usage.AcceptedMessages = controlValue(NewInbox(completion, completion)), 2
 		}},
 		{"foreign exit owner", func(p *ProcessCheckpoint) {
-			p.Inbox = Inbox{Exit{Child: controlValue(ParseProcessID("foreign/child")), Termination: Termination{output: p.Started.Input}}}
+			p.Inbox = controlValue(NewInbox(Exit{Child: controlValue(ParseProcessID("foreign/child")), Termination: Termination{output: p.Started.Input}}))
 			p.Usage.AcceptedMessages = 1
 		}},
-		{"missing inbox message", func(p *ProcessCheckpoint) { p.Inbox, p.Usage.AcceptedMessages = Inbox{nil}, 1 }},
 		{"pending without intent", func(p *ProcessCheckpoint) { p.Pending = []PendingCheckpoint{{}} }},
 		{"foreign pending owner", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
@@ -112,7 +111,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		{"pending completion", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			p.Pending = []PendingCheckpoint{pending}
-			p.Inbox = Inbox{Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}}
+			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"used step exceeds grant", func(p *ProcessCheckpoint) {
@@ -126,11 +125,13 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		}},
 		{"inbox exceeds admission capacity", func(p *ProcessCheckpoint) {
 			p.Started.Limits.MaxPendingMessages = 1
+			var messages []Message
 			for _, id := range []string{"first", "second"} {
 				signal := Signal{ID: controlValue(ParseSignalID(id)), Payload: p.Started.Input}
 				p.Receipts = append(p.Receipts, controlValue(signal.receipt()))
-				p.Inbox = append(p.Inbox, signal)
+				messages = append(messages, signal)
 			}
+			p.Inbox = controlValue(NewInbox(messages...))
 			p.Usage.AcceptedMessages = 2
 		}},
 		{"terminal wait", func(p *ProcessCheckpoint) {
@@ -161,7 +162,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 	exit := Exit{Child: child.Process, Termination: terminal}
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 		{Started: parent, State: controlValue(NewExecutionState("fixture", parent.Input)),
-			Inbox: Inbox{exit}, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}},
+			Inbox: controlValue(NewInbox(exit)), Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}},
 		{Started: child, SpawnLSN: 5, Terminal: &terminal, ExitedAt: &child.At},
 	}}
 	cut := Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}
@@ -172,12 +173,19 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 		name   string
 		change func(*Checkpoint)
 	}{
+		{"missing exit", func(c *Checkpoint) {
+			c.Processes[0].Inbox = Inbox{}
+		}},
+		{"terminal parent still retains an exit", func(c *Checkpoint) {
+			c.Processes[0].Terminal = &terminal
+			c.Processes[0].State = ExecutionState{}
+		}},
 		{"duplicate exit", func(c *Checkpoint) {
-			c.Processes[0].Inbox = append(c.Processes[0].Inbox, exit)
+			c.Processes[0].Inbox = controlValue(NewInbox(exit, exit))
 			c.Processes[0].Usage.AcceptedMessages++
 		}},
 		{"changed termination", func(c *Checkpoint) {
-			c.Processes[0].Inbox = Inbox{Exit{Child: child.Process, Termination: Termination{output: controlValue(EncodePayload("changed"))}}}
+			c.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: child.Process, Termination: Termination{output: controlValue(EncodePayload("changed"))}}))
 		}},
 		{"exited child still owns an effect", func(c *Checkpoint) {
 			pending := checkpointPending(&c.Processes[1])
@@ -254,7 +262,7 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 			c.Processes[0].ReapedChildren = []ReapedChild{{Key: controlValue(ParseChildKey("child")), SpawnLSN: 5, Descendants: 1}}
 		}},
 		{"exit for a live child", func(c *Checkpoint) {
-			c.Processes[0].Inbox = Inbox{Exit{Child: c.Processes[1].Started.Process, Termination: Termination{output: c.Processes[1].Started.Input}}}
+			c.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: c.Processes[1].Started.Process, Termination: Termination{output: c.Processes[1].Started.Input}}))
 			c.Processes[0].Usage.AcceptedMessages = 1
 		}},
 		{"exited child lacks its parent message", func(c *Checkpoint) {
@@ -293,5 +301,60 @@ func TestCheckpointUsageOwnsTheNextStepIdentity(t *testing.T) {
 	step := Stepped{Process: log.Root, Step: 8, Transition: controlValue(Yield(0, nil, kernelWait())), At: recordedNow()}
 	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: step}); err != nil || process.usage.CommittedSteps != 8 {
 		t.Fatalf("recovered usage did not own step admission: usage=%+v error=%v", process.usage, err)
+	}
+}
+
+func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
+	log := integrityInitialLog(t)
+	parent := log.Entries[0].Record.(Started)
+	key := controlValue(ParseChildKey("child"))
+	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
+	started := EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At}
+	log = integrityAppend(log,
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: parent.At},
+		child, started,
+		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: child.At})
+	exit := Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At}
+	after := integrityAppend(log, exit)
+	complete := Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Complete(0, parent.Input)), At: parent.At}
+	partial := integrityAppend(after, Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: controlValue(Continue(1)), At: parent.At})
+	checkpoint := controlValue(partial.fold(nil))
+	if checkpoint.lookup(child.Process) == nil {
+		t.Fatal("consuming the start completion also retired the child")
+	}
+	captured := checkpoint.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))
+	if captured.Inbox.Len() != 1 || captured.Inbox.At(0).(Exit).Child != child.Process {
+		t.Fatal("retirement discarded a pending exit")
+	}
+	failure := controlValue(NewFailure(FailureKindExecution, "test.failure", "rejected"))
+	for _, test := range []struct {
+		name    string
+		history Log
+	}{
+		{"consumed", integrityAppend(partial, Stepped{Process: log.Root, Step: 3, Delivered: 1, Transition: controlValue(Continue(1)), At: parent.At})},
+		{"finished before exit", integrityAppend(log, complete, exit)},
+		{"finished after exit", integrityAppend(after, complete)},
+		{"execution rejected", integrityAppend(after, ExecutionFailed{Process: log.Root, Failure: failure, At: parent.At})},
+		{"host canceled", integrityAppend(after, ControlRequested{Process: log.Root, Origin: ControlOriginHost, Kind: ControlCancel, Reason: "stop", At: parent.At})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			state := controlValue(test.history.fold(nil))
+			if state.lookup(child.Process) != nil {
+				t.Fatal("the parent retained the finished child")
+			}
+			var snapshot ExecutionState
+			if !state.rootProcess.terminal.Valid() {
+				snapshot = controlValue(NewExecutionState("fixture", parent.Input))
+			}
+			process := state.rootProcess.materialize(snapshot)
+			if process.Inbox.Len() != 0 || len(process.ReapedChildren) != 1 || process.ReapedChildren[0].Key != key || process.ReapedChildren[0].SpawnLSN != 4 || process.Usage.AcceptedMessages != 2 {
+				t.Fatalf("retired child changed its messages or accounting: %+v", process)
+			}
+			cut := Log{Root: log.Root, Entries: []Entry{{LSN: test.history.Head() + 1, Epoch: test.history.Epoch(), Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
+			if err := cut.Validate(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

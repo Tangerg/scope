@@ -47,12 +47,12 @@ func (s *Single) UnmarshalJSON(data []byte) error {
 // exactly its Completion. A failed settlement returns its Failure; a
 // successful one decodes its payload as T. Every protocol violation wraps
 // invalidProtocol.
-func (s Single) Settlement[T any](messages []run.Message, invalidProtocol error) (T, *run.Failure, error) {
+func (s Single) Settlement[T any](messages run.Inbox, invalidProtocol error) (T, *run.Failure, error) {
 	var zero T
-	if len(messages) != 1 {
+	if messages.Len() != 1 {
 		return zero, nil, fmt.Errorf("%w: exactly the awaited Completion is required", invalidProtocol)
 	}
-	completion, ok := messages[0].(run.Completion)
+	completion, ok := messages.At(0).(run.Completion)
 	if !ok || completion.Effect != s.ID() {
 		return zero, nil, fmt.Errorf("%w: message does not settle the awaited Effect", invalidProtocol)
 	}

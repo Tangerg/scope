@@ -93,7 +93,7 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{start})
 		}
-		completion, ok := turn.Messages[0].(Completion)
+		completion, ok := turn.Messages.At(0).(Completion)
 		failure, failed := completion.Outcome.Failure()
 		if !ok || !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
 			return Transition{}, errors.New("expected a rejected child start")

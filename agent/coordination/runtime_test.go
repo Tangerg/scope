@@ -22,7 +22,7 @@ func require[T any](value T, err error) T {
 }
 
 func turn(step uint64, messages ...run.Message) run.Turn {
-	return run.Turn{Process: require(run.ParseProcessID("coordination-test")), Step: step, Messages: messages}
+	return run.Turn{Process: require(run.ParseProcessID("coordination-test")), Step: step, Messages: require(run.NewInbox(messages...))}
 }
 
 func settled(value any) run.Settlement {

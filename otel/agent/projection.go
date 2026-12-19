@@ -78,7 +78,7 @@ func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
 		if process, present := l.processes[fact.Process]; present {
 			process.span.AddEvent("agent.execution.failed", trace.WithTimestamp(fact.At), trace.WithAttributes(semconv.ErrorTypeKey.String(fact.Failure.Code())))
 		}
-	case run.Activated, run.Reaped, run.Checkpoint, run.ControlRequested:
+	case run.Activated, run.Checkpoint, run.ControlRequested:
 	default:
 		return run.ErrInvalidLog
 	}

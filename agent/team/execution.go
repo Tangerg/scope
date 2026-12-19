@@ -25,12 +25,12 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	for _, message := range turn.Messages {
+	for _, message := range turn.Messages.All {
 		if err := e.accept(message); err != nil {
 			return run.Transition{}, err
 		}
 	}
-	consumed := uint32(len(turn.Messages))
+	consumed := uint32(turn.Messages.Len())
 	if e.state.Coordinator == nil {
 		return e.advance(turn, consumed)
 	}

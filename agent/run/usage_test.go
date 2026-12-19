@@ -31,7 +31,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: recordedNow()},
 		Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At},
 		Stepped{Process: log.Root, Step: 2, Delivered: 3, Transition: controlValue(Complete(3, parent.Input)), At: recordedNow()},
-		Reaped{Process: child.Process}, Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
+		Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
 	inspection := controlValue(log.Inspect())
 	root, found := inspection.Process(log.Root)
 	if !found || len(inspection.Processes) != 1 || root.Usage != (Usage{CommittedSteps: 2, PreparedEffects: 2, AcceptedMessages: 4}) {

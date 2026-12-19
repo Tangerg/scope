@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -129,14 +130,44 @@ func validMessage(message Message) bool {
 	}
 }
 
-type Inbox []Message
+// Inbox is an immutable, ordered delivery. Its zero value is empty. Strategies
+// and log visitors may retain the whole delivery or individual messages.
+type Inbox struct {
+	messages []Message
+}
+
+// NewInbox snapshots admitted message values for a host-constructed Turn.
+func NewInbox(messages ...Message) (Inbox, error) {
+	for _, message := range messages {
+		if !validMessage(message) {
+			return Inbox{}, ErrInvalidMessage
+		}
+	}
+	return Inbox{messages: slices.Clone(messages)}, nil
+}
+
+func (i Inbox) prefix(count uint32) Inbox {
+	// A zero-length slice would still retain every queued payload.
+	if count == 0 {
+		return Inbox{}
+	}
+	return Inbox{messages: i.messages[:count:count]}
+}
+
+func (i Inbox) Len() int             { return len(i.messages) }
+func (i Inbox) At(index int) Message { return i.messages[index] }
+
+func (i Inbox) All(yield func(int, Message) bool) {
+	for index, message := range i.messages {
+		if !yield(index, message) {
+			return
+		}
+	}
+}
 
 func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	wire := make([]messageWire, len(*i))
-	for index, message := range *i {
-		if !validMessage(message) {
-			return ErrInvalidMessage
-		}
+	wire := make([]messageWire, i.Len())
+	for index, message := range i.messages {
 		switch value := message.(type) {
 		case Signal:
 			wire[index].Signal = &value
@@ -154,7 +185,7 @@ func (i *Inbox) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	value := make(Inbox, len(wire))
+	value := make([]Message, len(wire))
 	for index, item := range wire {
 		if !jsonwire.ExactlyOne(item.Signal != nil, item.Completion != nil, item.Exit != nil) {
 			return fmt.Errorf("%w: exactly one message variant is required", ErrInvalidMessage)
@@ -171,7 +202,7 @@ func (i *Inbox) UnmarshalJSON(data []byte) error {
 			return ErrInvalidMessage
 		}
 	}
-	*i = value
+	*i = Inbox{messages: value}
 	return nil
 }
 

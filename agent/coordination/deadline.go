@@ -82,7 +82,7 @@ func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transi
 	if d.state.Timer.Valid() {
 		return d.acceptTimer(turn.Messages)
 	}
-	if len(turn.Messages) != 0 {
+	if turn.Messages.Len() != 0 {
 		return run.Transition{}, fmt.Errorf("%w: deadline does not accept external Signals", ErrInvalidProtocol)
 	}
 	effect, err := newTimerEffect(d.state.Deadline)
@@ -93,7 +93,7 @@ func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transi
 	return run.Yield(0, []run.Effect{effect})
 }
 
-func (d *deadlineExecution) acceptTimer(messages []run.Message) (run.Transition, error) {
+func (d *deadlineExecution) acceptTimer(messages run.Inbox) (run.Transition, error) {
 	_, failure, err := d.state.Timer.Settlement[timerReached](messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
