@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
@@ -34,15 +35,11 @@ func duplicateRequest() *chat.Request {
 
 func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 	request := duplicateRequest()
-	before := request.Clone()
-	reducer := duplicateToolOutputReducer{}
-	messages, err := reducer.reduce(t.Context(), request)
-	if err != nil {
+	effective := request.Clone()
+	if err := reduceDuplicateOutputs(effective); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(request, before) {
-		t.Fatal("reduction mutated its input")
-	}
+	messages := effective.Messages
 	expected := request.Clone()
 	encoded, err := jsonv2.Marshal(duplicateOutputReference{ToolCallID: "first"})
 	if err != nil {
@@ -54,13 +51,11 @@ func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 	if !reflect.DeepEqual(messages, expected.Messages) {
 		t.Fatal("reduction changed more than duplicate output bodies")
 	}
-	effective := request.Clone()
-	effective.Messages = messages
 	if validateErr := effective.Validate(); validateErr != nil {
 		t.Fatal(validateErr)
 	}
-	again, err := reducer.reduce(t.Context(), effective)
-	if err != nil || !reflect.DeepEqual(again, messages) {
+	again := effective.Clone()
+	if err := reduceDuplicateOutputs(again); err != nil || !reflect.DeepEqual(again, effective) {
 		t.Fatalf("reduction is not idempotent: %v", err)
 	}
 	messages[0].Parts[0].Text = "changed"
@@ -79,7 +74,9 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 		change func(*chat.Request)
 	}{
 		{"different output", func(r *chat.Request) { r.Messages[5].Parts[0].ToolResult.Output.Content[0].Text += "new evidence" }},
-		{"different tool", func(r *chat.Request) { r.Messages[5].Parts[0].ToolResult.Name = "another_reader" }},
+		{"different tool", func(r *chat.Request) {
+			r.Messages[4].Parts[0].ToolCall.Name, r.Messages[5].Parts[0].ToolResult.Name = "another_reader", "another_reader"
+		}},
 		{"error", func(r *chat.Request) { r.Messages[5].Parts[0].ToolResult.IsError = true }},
 		{"media", func(r *chat.Request) {
 			r.Messages[5].Parts[0].ToolResult.Output.Content = []corecontent.Block{{Kind: corecontent.Media, Media: attachment}}
@@ -102,14 +99,23 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 		{"message metadata", func(r *chat.Request) {
 			r.Messages[5].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
 		}},
+		{"native proposal", func(r *chat.Request) {
+			r.Messages[4].Metadata = modeltest.Metadata(t, map[string]bool{"native": true})
+		}},
+		{"search evidence", func(r *chat.Request) {
+			r.Messages[5].Parts[0].ToolResult.Discovery = &chat.ToolDiscoveryResult{Loaded: []string{"report"}}
+		}},
 		{"small output", func(r *chat.Request) {
 			for _, index := range []int{3, 5} {
 				r.Messages[index].Parts[0].ToolResult.Output = toolcontract.NewTextOutput("short")
 			}
 		}},
-		{"ambiguous identity", func(r *chat.Request) { r.Messages[5].Parts[0].ToolResult.ID = "first" }},
+		{"ambiguous identity", func(r *chat.Request) {
+			r.Messages[4].Parts[0].ToolCall.ID, r.Messages[5].Parts[0].ToolResult.ID = "first", "first"
+		}},
 		{"large reference", func(r *chat.Request) {
-			r.Messages[3].Parts[0].ToolResult.ID = strings.Repeat("a", minimumDuplicateBytes)
+			id := strings.Repeat("a", minimumDuplicateBytes)
+			r.Messages[2].Parts[0].ToolCall.ID, r.Messages[3].Parts[0].ToolResult.ID = id, id
 		}},
 		{"escaping expands reference", func(r *chat.Request) {
 			id := strings.Repeat("\\", 450)
@@ -123,8 +129,8 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 			request := duplicateRequest()
 			request.Messages = request.Messages[:6]
 			test.change(request)
-			messages, err := (duplicateToolOutputReducer{}).reduce(t.Context(), request)
-			if err != nil || !reflect.DeepEqual(messages, request.Messages) {
+			working := request.Clone()
+			if err := reduceDuplicateOutputs(working); err != nil || !reflect.DeepEqual(working, request) {
 				t.Fatalf("protected evidence changed: %v", err)
 			}
 		})
@@ -133,12 +139,17 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 
 func TestDuplicateOutputReductionRejectsInvalidOrCanceledInput(t *testing.T) {
 	reducer := duplicateToolOutputReducer{}
-	if _, err := reducer.reduce(t.Context(), nil); !errors.Is(err, chat.ErrInvalidRequest) {
+	if _, err := reducer.PrepareContext(t.Context(), interaction.ContextInvocation{}); !errors.Is(err, chat.ErrInvalidRequest) {
 		t.Fatalf("invalid input: %v", err)
+	}
+	unpaired := duplicateRequest()
+	unpaired.Messages[5].Parts[0].ToolResult.ID = "first"
+	if err := reduceDuplicateOutputs(unpaired); !errors.Is(err, chat.ErrContextReplay) {
+		t.Fatalf("unpaired result: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := reducer.reduce(ctx, duplicateRequest()); !errors.Is(err, context.Canceled) {
+	if _, err := reducer.PrepareContext(ctx, interaction.ContextInvocation{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled input: %v", err)
 	}
 }
@@ -154,7 +165,7 @@ func BenchmarkDuplicateToolOutputReduction(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := (duplicateToolOutputReducer{}).reduce(b.Context(), request); err != nil {
+		if err := reduceDuplicateOutputs(request.Clone()); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 
 	"github.com/Tangerg/scope/core/internal/wirejson"
@@ -80,6 +81,28 @@ func (r *Request) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
 	return nil
+}
+
+// ReducibleToolResults visits the ordinary tool results whose output may
+// change during context reduction. It borrows the request. Callers can edit
+// each Output in place on their own snapshot, keeping the outcome intact.
+// An incomplete or ambiguous exchange stops iteration with ErrContextReplay.
+func (r *Request) ReducibleToolResults() iter.Seq2[*ToolResult, error] {
+	return func(yield func(*ToolResult, error) bool) {
+		cursor := replayCursor{messages: r.Messages, nativeDiscovery: r.Discovery != nil}
+		for len(cursor.messages) > 0 {
+			records, err := cursor.next()
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, record := range records {
+				if record.evidence == nil && record.portable.Kind == PartToolResult && !yield(record.portable.ToolResult, nil) {
+					return
+				}
+			}
+		}
+	}
 }
 
 func (r *Request) validateTools() (map[string]struct{}, error) {

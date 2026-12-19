@@ -3,7 +3,6 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -111,7 +110,7 @@ func (t toolManifest) validateProjection(name string, output tool.Output, record
 	if failure != "" {
 		return fmt.Errorf("%w: tool %q recorded a failure for a successful discovery projection", ErrInvalidProtocol, name)
 	}
-	if (projected == nil) != (recorded == nil) || projected != nil && !slices.Equal(projected.Loaded, recorded.Loaded) {
+	if !projected.SameDisclosure(recorded) {
 		return fmt.Errorf("%w: tool %q output disagrees with its disclosure", ErrInvalidProtocol, name)
 	}
 	return nil

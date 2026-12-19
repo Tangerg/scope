@@ -82,6 +82,17 @@ func TestWindowReaderKeepsCompleteToolTurn(t *testing.T) {
 			t.Fatalf("window[%d] = %#v, want %#v", i, got[i], messages[i+2])
 		}
 	}
+	newer := []chat.Message{
+		chat.NewUserMessage(chat.NewTextPart("follow up")),
+		chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call-a", Name: "read", Arguments: "{}"})),
+		chat.NewToolMessage(chat.ToolResult{ID: "call-a", Name: "read", Output: toolcontract.NewTextOutput("a")}),
+	}
+	if _, err := appendMessages(t, base, "c", newer...); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := window.Read(t.Context(), "c"); !errors.Is(err, session.ErrInvalidWindow) || !errors.Is(err, chat.ErrContextReplay) || got != nil {
+		t.Fatalf("newer call displaced a signed turn: got %v, err %v", got, err)
+	}
 }
 
 func TestWindowReaderRejectsSplitNewestTurn(t *testing.T) {

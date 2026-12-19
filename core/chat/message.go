@@ -125,8 +125,22 @@ func (m Message) ToolCalls() []ToolCall {
 	return calls
 }
 
+func (m *Message) hasNativeReplay(nativeDiscovery bool) bool {
+	if m.Metadata.Len() != 0 {
+		return true
+	}
+	for i := range m.Parts {
+		p := &m.Parts[i]
+		if p.Metadata.Len() != 0 || len(p.ReasoningState) != 0 || p.Kind == PartDiscovery ||
+			nativeDiscovery && p.ToolCall != nil && p.ToolCall.Name == ToolSearchName {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate requires each tool call and result ID to be unique within its
-// message: the ID is how a result answers its call.
+// message. The ID is how a result answers its call.
 func (m Message) Validate() error {
 	if !m.Role.Valid() {
 		return fmt.Errorf("%w: unknown role %q", ErrInvalidMessage, m.Role)

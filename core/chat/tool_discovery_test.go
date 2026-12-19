@@ -263,3 +263,29 @@ func TestRequestBudgetCountsFullShapeAndReportsProviderErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestToolDiscoveryProjectionDistinguishesAnEmptySearchFromNoSearch(t *testing.T) {
+	var missing *chat.ToolDiscoveryResult
+	empty := &chat.ToolDiscoveryResult{}
+	if missing.SameDisclosure(empty) || empty.SameDisclosure(missing) || !missing.SameDisclosure(nil) || !empty.SameDisclosure(&chat.ToolDiscoveryResult{Loaded: []string{}}) {
+		t.Fatal("lost the distinction between no disclosure and an empty search")
+	}
+	original := chat.ToolDiscoveryItem{Provider: "test", Kind: chat.ToolDiscoveryOutput, ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"read", "write"}}}
+	projected := original.Clone()
+	projected.Wire = []byte(`{"native":true}`)
+	if !projected.SameProjection(original) {
+		t.Fatal("wire bytes changed the portable projection")
+	}
+	for _, change := range []func(*chat.ToolDiscoveryItem){
+		func(item *chat.ToolDiscoveryItem) { item.Provider = "other" },
+		func(item *chat.ToolDiscoveryItem) { item.Kind = chat.ToolDiscoveryCall },
+		func(item *chat.ToolDiscoveryItem) { item.IsError = true },
+		func(item *chat.ToolDiscoveryItem) { slices.Reverse(item.Loaded) },
+	} {
+		edited := original.Clone()
+		change(edited)
+		if edited.SameProjection(original) {
+			t.Errorf("accepted changed projection: %+v", edited)
+		}
+	}
+}

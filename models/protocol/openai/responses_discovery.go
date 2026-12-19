@@ -158,7 +158,7 @@ func (r *responsesDiscovery) replay(item *corechat.ToolDiscoveryItem) (responses
 	if err != nil {
 		return responses.ResponseInputItemUnionParam{}, err
 	}
-	if projected.Kind != item.Kind || projected.IsError != item.IsError || !slices.Equal(projected.Loaded, item.Loaded) {
+	if !projected.SameProjection(*item) {
 		return responses.ResponseInputItemUnionParam{}, fmt.Errorf("%w: discovery replay changes the loaded tools", corechat.ErrInvalidRequest)
 	}
 	return param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(projected.Wire)), nil

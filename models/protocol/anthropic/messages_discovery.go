@@ -162,7 +162,7 @@ func (m *messagesDiscovery) replay(item *corechat.ToolDiscoveryItem) (anthropics
 	if err != nil {
 		return anthropicsdk.ContentBlockParamUnion{}, err
 	}
-	if mapped.Kind != item.Kind || mapped.IsError != item.IsError || !slices.Equal(mapped.Loaded, item.Loaded) {
+	if !mapped.SameProjection(*item) {
 		return anthropicsdk.ContentBlockParamUnion{}, fmt.Errorf("%w: discovery replay changes the loaded tools", corechat.ErrInvalidRequest)
 	}
 	return param.Override[anthropicsdk.ContentBlockParamUnion](mapped.Wire), nil

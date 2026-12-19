@@ -169,6 +169,12 @@ func (t *ToolDiscoveryItem) Clone() *ToolDiscoveryItem {
 	return &clone
 }
 
+// SameProjection compares the portable facts a binding reads from the wire.
+// Bindings use it to verify a replay against the original discovery item.
+func (t ToolDiscoveryItem) SameProjection(other ToolDiscoveryItem) bool {
+	return t.Provider == other.Provider && t.Kind == other.Kind && t.IsError == other.IsError && t.SameDisclosure(&other.ToolDiscoveryResult)
+}
+
 func (t ToolDiscoveryItem) Validate() error {
 	if t.Provider == "" || !utf8.ValidString(t.Provider) || strings.TrimSpace(t.Provider) != t.Provider || strings.Contains(t.Provider, "/") {
 		return fmt.Errorf("%w: tool discovery requires a provider identity", ErrInvalidPart)
@@ -206,4 +212,13 @@ func (t ToolDiscoveryResult) Validate() error {
 		seen[name] = struct{}{}
 	}
 	return nil
+}
+
+// SameDisclosure compares the ordered names disclosed by a completed search.
+// A search with no matches is distinct from the absence of a search result.
+func (t *ToolDiscoveryResult) SameDisclosure(other *ToolDiscoveryResult) bool {
+	if t == nil || other == nil {
+		return t == other
+	}
+	return slices.Equal(t.Loaded, other.Loaded)
 }

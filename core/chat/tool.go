@@ -89,6 +89,20 @@ func (t ToolResult) MarkedOutput() toolcontract.Output {
 }
 
 func (t ToolResult) Validate() error {
+	if err := t.validateOutcome(); err != nil {
+		return err
+	}
+	if err := t.Output.Validate(); err != nil {
+		return fmt.Errorf("%w: output: %w", ErrInvalidToolResult, err)
+	}
+	return nil
+}
+
+func (t ToolResult) sameOutcome(other *ToolResult) bool {
+	return t.ID == other.ID && t.Name == other.Name && t.IsError == other.IsError && t.Discovery.SameDisclosure(other.Discovery)
+}
+
+func (t ToolResult) validateOutcome() error {
 	if t.ID == "" {
 		return fmt.Errorf("%w: ID must not be empty", ErrInvalidToolResult)
 	}
@@ -97,9 +111,6 @@ func (t ToolResult) Validate() error {
 	}
 	if !utf8.ValidString(t.ID) || !utf8.ValidString(t.Name) {
 		return fmt.Errorf("%w: ID and name must be valid UTF-8", ErrInvalidToolResult)
-	}
-	if err := t.Output.Validate(); err != nil {
-		return fmt.Errorf("%w: output: %w", ErrInvalidToolResult, err)
 	}
 	if t.Discovery != nil {
 		if t.IsError {

@@ -139,12 +139,18 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 		messages, err := edit(request)
 		return PreparedContext{Messages: messages}, err
 	})
+	temporary := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		request := invocation.Request()
+		messages, err := edit(request)
+		return PreparedContext{Messages: request.Messages, Request: &Input{Messages: messages}}, err
+	})
 	for _, test := range []struct {
 		name   string
 		config Config
 		want   run.FailureClassification
 	}{
 		{"preparer", Config{ContextPreparer: preparer}, FailureDispatchRejected},
+		{"temporary", Config{ContextPreparer: temporary}, FailureDispatchRejected},
 		{"policy", Config{ContextPolicy: edit}, FailureContextPolicyFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -152,7 +158,12 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 			config := test.config
 			config.Revision = "prepare"
 			config.Tools = contextDiscoveryTools()
+			calls := 0
 			config.Model = CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+				calls++
+				if calls > 1 {
+					return finalResponse("accepted edited search evidence"), nil
+				}
 				return callResponse(requested("lookup", "lookup-1")), nil
 			}))
 			handle := startInteraction(t, runtime, compileTest(t, runtime, config))

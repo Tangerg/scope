@@ -75,6 +75,9 @@ func (c *contextProbe) PrepareContext(ctx context.Context, invocation interactio
 	if err != nil {
 		return interaction.PreparedContext{}, err
 	}
+	if !reflect.DeepEqual(request, invocation.Request()) {
+		return interaction.PreparedContext{}, errors.New("reducer mutated the original request")
+	}
 	effective, err := invocation.RequestFor(prepared)
 	if err != nil {
 		return interaction.PreparedContext{}, err

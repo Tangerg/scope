@@ -137,7 +137,7 @@ func (p Part) correlationID() (string, bool) {
 	}
 }
 
-func (p Part) Validate() error {
+func (p Part) validateShape() error {
 	fields := make([]string, 0, 7)
 	if p.Text != "" {
 		fields = append(fields, "text")
@@ -163,6 +163,13 @@ func (p Part) Validate() error {
 
 	if !partKinds.Matches(string(p.Kind), fields...) {
 		return fmt.Errorf("%w: payload does not match kind %q", ErrInvalidPart, p.Kind)
+	}
+	return nil
+}
+
+func (p Part) Validate() error {
+	if err := p.validateShape(); err != nil {
+		return err
 	}
 	if block, ok := p.Content(); ok {
 		if err := block.Validate(); err != nil {

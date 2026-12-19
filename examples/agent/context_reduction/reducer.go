@@ -40,41 +40,44 @@ func (duplicateToolOutputReducer) PreparationTrigger() func(uint64, *chat.Reques
 	return everyModelCall
 }
 
-func (r duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	if err := ctx.Err(); err != nil {
+		return interaction.PreparedContext{}, err
+	}
 	request := invocation.Request()
-	messages, err := r.reduce(ctx, request)
-	return interaction.PreparedContext{Messages: messages}, err
+	if request == nil {
+		return interaction.PreparedContext{}, chat.ErrInvalidRequest
+	}
+	if err := reduceDuplicateOutputs(request); err != nil {
+		return interaction.PreparedContext{}, err
+	}
+	return interaction.PreparedContext{Messages: request.Messages}, nil
 }
 
-func (duplicateToolOutputReducer) reduce(ctx context.Context, request *chat.Request) ([]chat.Message, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := request.Validate(); err != nil {
-		return nil, err
-	}
+// The invocation supplies a private snapshot. A failed reduction discards it.
+func reduceDuplicateOutputs(request *chat.Request) error {
 	resultCounts := countToolResults(request.Messages)
 	type outputKey struct{ name, text string }
 	first := make(map[outputKey]string)
-	messages := request.Clone().Messages
-	for _, message := range messages {
-		for _, part := range message.Parts {
-			text, eligible := duplicateCandidate(message, part, resultCounts)
-			if !eligible {
-				continue
-			}
-			key := outputKey{part.ToolResult.Name, text}
-			earlier, exists := first[key]
-			if !exists {
-				first[key] = part.ToolResult.ID
-				continue
-			}
-			if err := referenceEarlierOutput(part.ToolResult, earlier); err != nil {
-				return nil, err
-			}
+	for result, err := range request.ReducibleToolResults() {
+		if err != nil {
+			return err
+		}
+		text, eligible := duplicateCandidate(result, resultCounts)
+		if !eligible {
+			continue
+		}
+		key := outputKey{result.Name, text}
+		earlier, exists := first[key]
+		if !exists {
+			first[key] = result.ID
+			continue
+		}
+		if err := referenceEarlierOutput(result, earlier); err != nil {
+			return err
 		}
 	}
-	return messages, nil
+	return nil
 }
 
 func countToolResults(messages []chat.Message) map[string]int {
@@ -91,11 +94,7 @@ func countToolResults(messages []chat.Message) map[string]int {
 
 // duplicateCandidate admits only a uniquely identified, successful,
 // unannotated plain-text output large enough to be worth a reference.
-func duplicateCandidate(message chat.Message, part chat.Part, resultCounts map[string]int) (string, bool) {
-	if part.Kind != chat.PartToolResult || message.Metadata.Len() != 0 || part.Metadata.Len() != 0 {
-		return "", false
-	}
-	result := part.ToolResult
+func duplicateCandidate(result *chat.ToolResult, resultCounts map[string]int) (string, bool) {
 	if result.IsError || resultCounts[result.ID] != 1 || len(result.Output.Details) != 0 || len(result.Output.Content) != 1 {
 		return "", false
 	}
