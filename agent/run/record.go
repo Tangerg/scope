@@ -221,7 +221,7 @@ func (c ControlKind) admits(reason, correlationID string) bool {
 	if c == ControlResume {
 		return reason == ""
 	}
-	return c.Valid() && validateTerminationReason(reason) == nil
+	return c.Valid() && ValidTerminationReason(reason)
 }
 
 // terminationCause preserves the requester independently of the target path.

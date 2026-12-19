@@ -50,7 +50,10 @@ func NewSettlement(status SettlementStatus, payload Payload) (Settlement, error)
 	if status == SettlementStatusFailed {
 		return Settlement{}, fmt.Errorf("%w: failed settlements require a Failure", ErrInvalidSettlement)
 	}
-	return admitSettlement(status, payload, nil)
+	if !status.Valid() || !payload.Valid() {
+		return Settlement{}, ErrInvalidSettlement
+	}
+	return Settlement{status: status, payload: payload}, nil
 }
 
 func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
@@ -58,20 +61,6 @@ func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
 		return Settlement{}, ErrInvalidFailure
 	}
 	return Settlement{status: SettlementStatusFailed, payload: details, failure: failure}, nil
-}
-
-func admitSettlement(status SettlementStatus, payload Payload, failure *Failure) (Settlement, error) {
-	if !status.Valid() {
-		return Settlement{}, fmt.Errorf("%w: status is required", ErrInvalidSettlement)
-	}
-	settlement := Settlement{status: status, payload: payload}
-	if failure != nil {
-		settlement.failure = *failure
-	}
-	if !settlement.Valid() {
-		return Settlement{}, ErrInvalidSettlement
-	}
-	return settlement, nil
 }
 
 func (s Settlement) Status() SettlementStatus { return s.status }
@@ -87,12 +76,8 @@ func (s Settlement) Failure() (Failure, bool) {
 	return s.failure, s.status == SettlementStatusFailed
 }
 
-func (s Settlement) Valid() bool {
-	if s.status == SettlementStatusFailed {
-		return s.failure.Valid()
-	}
-	return s.status.Valid() && s.payload.Valid() && !s.failure.Valid()
-}
+// Valid distinguishes the zero value from an admitted settlement.
+func (s Settlement) Valid() bool { return s.status != SettlementStatusInvalid }
 
 // ValidWithRuntimeFailure reports whether s may be recorded as an Effect's outcome together
 // with failure, the runtime's explanation of an outcome it could not learn.
@@ -117,7 +102,15 @@ func (s *Settlement) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidSettlement, err)
 	}
-	value, err := admitSettlement(wire.Status, wire.Payload, wire.Failure)
+	var value Settlement
+	if wire.Failure != nil {
+		if wire.Status != SettlementStatusFailed {
+			return ErrInvalidSettlement
+		}
+		value, err = NewFailedSettlement(*wire.Failure, wire.Payload)
+	} else {
+		value, err = NewSettlement(wire.Status, wire.Payload)
+	}
 	if err != nil {
 		return err
 	}

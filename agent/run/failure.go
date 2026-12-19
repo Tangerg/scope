@@ -66,7 +66,7 @@ func (f FailureClassification) Kind() FailureKind { return f.kind }
 func (f FailureClassification) Code() string { return f.code }
 
 func (f FailureClassification) Valid() bool {
-	return f.kind.Valid() && QualifiedName(f.code).Valid()
+	return f.kind != FailureKindInvalid
 }
 
 // NewFailureClassification declares a classification that a Strategy records
@@ -74,18 +74,18 @@ func (f FailureClassification) Valid() bool {
 // Failure.Classification. An invalid kind or code is a programming error and
 // panics.
 func NewFailureClassification(kind FailureKind, code string) FailureClassification {
-	classification := FailureClassification{kind: kind, code: code}
-	if err := classification.validate(); err != nil {
+	classification, err := admitClassification(kind, code)
+	if err != nil {
 		panic(err)
 	}
 	return classification
 }
 
-func (f FailureClassification) validate() error {
-	if !f.Valid() {
-		return fmt.Errorf("%w: kind is required and code must be a lowercase qualified name containing at most %d bytes", ErrInvalidFailure, maxQualifiedNameBytes)
+func admitClassification(kind FailureKind, code string) (FailureClassification, error) {
+	if !kind.Valid() || !QualifiedName(code).Valid() {
+		return FailureClassification{}, fmt.Errorf("%w: kind is required and code must be a lowercase qualified name containing at most %d bytes", ErrInvalidFailure, maxQualifiedNameBytes)
 	}
-	return nil
+	return FailureClassification{kind: kind, code: code}, nil
 }
 
 // Failure separates stable codes from diagnostic text so wording changes cannot
@@ -99,20 +99,11 @@ type Failure struct {
 // NewFailure records message as NormalizeDiagnostic renders it, so any error's
 // text forms a valid Failure. Callers remain responsible for excluding secrets.
 func NewFailure(kind FailureKind, code, message string) (Failure, error) {
-	return strictFailure(kind, code, NormalizeDiagnostic(message))
-}
-
-// strictFailure is the form decoding uses: persisted text must already be
-// normalized, because normalizing it would change what the log recorded.
-func strictFailure(kind FailureKind, code, message string) (Failure, error) {
-	classification := FailureClassification{kind: kind, code: code}
-	if err := classification.validate(); err != nil {
+	classification, err := admitClassification(kind, code)
+	if err != nil {
 		return Failure{}, err
 	}
-	if !ValidDiagnostic(message) {
-		return Failure{}, fmt.Errorf("%w: message must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidFailure, MaxDiagnosticBytes)
-	}
-	return Failure{classification: classification, message: message}, nil
+	return Failure{classification: classification, message: NormalizeDiagnostic(message)}, nil
 }
 
 func (f Failure) Kind() FailureKind { return f.classification.kind }
@@ -127,7 +118,7 @@ func (f Failure) String() string { return f.classification.code + ": " + f.messa
 
 func (f Failure) Classification() FailureClassification { return f.classification }
 
-func (f Failure) Valid() bool { return f.classification.kind.Valid() }
+func (f Failure) Valid() bool { return f.classification.Valid() }
 
 func failureKindForError(err error, fallback FailureKind) FailureKind {
 	if sealed, ok := errors.AsType[*callbackError](err); ok && sealed != nil && sealed.panicked {
@@ -144,11 +135,11 @@ func newRuntimeFailure(classification FailureClassification, err error) Failure 
 	if err != nil {
 		message = err.Error()
 	}
-	failure, failureErr := NewFailure(failureKindForError(err, classification.kind), classification.code, message)
-	if failureErr != nil {
-		panic(failureErr)
+	if !classification.Valid() {
+		panic(ErrInvalidFailure)
 	}
-	return failure
+	classification.kind = failureKindForError(err, classification.kind)
+	return Failure{classification: classification, message: NormalizeDiagnostic(message)}
 }
 
 func (f Failure) MarshalJSON() ([]byte, error) {
@@ -163,11 +154,15 @@ func (f *Failure) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidFailure, err)
 	}
-	value, err := strictFailure(wire.Kind, wire.Code, wire.Message)
+	classification, err := admitClassification(wire.Kind, wire.Code)
 	if err != nil {
 		return err
 	}
-	*f = value
+	// Normalizing persisted text would change what the log recorded.
+	if !ValidDiagnostic(wire.Message) {
+		return fmt.Errorf("%w: message must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidFailure, MaxDiagnosticBytes)
+	}
+	*f = Failure{classification: classification, message: wire.Message}
 	return nil
 }
 

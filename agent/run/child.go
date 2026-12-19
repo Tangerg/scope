@@ -55,6 +55,13 @@ func (c ChildSpec) Equal(other ChildSpec) bool {
 		c.Capabilities.Equal(other.Capabilities) && c.Input.Equal(other.Input)
 }
 
+func (c *ChildSpec) effectWire() effectWire { return effectWire{ChildStart: c} }
+
+func (c *ChildSpec) equalOperation(other effectOperation) bool {
+	start, ok := other.(*ChildSpec)
+	return ok && c.Equal(*start)
+}
+
 func (c *ChildSpec) UnmarshalJSON(data []byte) error {
 	type wire ChildSpec
 	value, err := jsonwire.Decode[wire](data)
@@ -73,21 +80,29 @@ func NewChildStartEffect(spec ChildSpec) (Effect, error) {
 	if !spec.Valid() {
 		return Effect{}, ErrInvalidChildStart
 	}
-	return Effect{start: &spec}, nil
+	return Effect{operation: &spec}, nil
 }
 
 func NewChildSignalEffect(child ProcessID, signal Signal) (Effect, error) {
-	if !child.Valid() || !signal.Valid() {
+	return (&childSignal{Child: child, Signal: signal}).effect()
+}
+
+func (c *childSignal) effect() (Effect, error) {
+	if !c.Child.Valid() || !c.Signal.Valid() {
 		return Effect{}, ErrInvalidChildControl
 	}
-	return Effect{signal: &childSignal{Child: child, Signal: signal}}, nil
+	return Effect{operation: c}, nil
 }
 
 func NewChildCancelEffect(child ProcessID, reason string) (Effect, error) {
-	if !child.Valid() || validateTerminationReason(reason) != nil {
+	return (&childCancellation{Child: child, Reason: reason}).effect()
+}
+
+func (c *childCancellation) effect() (Effect, error) {
+	if !c.Child.Valid() || !ValidTerminationReason(c.Reason) {
 		return Effect{}, ErrInvalidChildControl
 	}
-	return Effect{cancel: &childCancellation{Child: child, Reason: reason}}, nil
+	return Effect{operation: c}, nil
 }
 
 type childSignal struct {
@@ -95,11 +110,21 @@ type childSignal struct {
 	Signal Signal    `json:"signal"`
 }
 
-func (c childSignal) equal(other childSignal) bool {
-	return c.Child == other.Child && c.Signal.equal(other.Signal)
+func (c *childSignal) effectWire() effectWire { return effectWire{ChildSignal: c} }
+
+func (c *childSignal) equalOperation(other effectOperation) bool {
+	signal, ok := other.(*childSignal)
+	return ok && c.Child == signal.Child && c.Signal.equal(signal.Signal)
 }
 
 type childCancellation struct {
 	Child  ProcessID `json:"child"`
 	Reason string    `json:"reason"`
+}
+
+func (c *childCancellation) effectWire() effectWire { return effectWire{ChildCancel: c} }
+
+func (c *childCancellation) equalOperation(other effectOperation) bool {
+	cancel, ok := other.(*childCancellation)
+	return ok && *c == *cancel
 }

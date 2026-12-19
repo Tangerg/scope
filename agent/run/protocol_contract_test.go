@@ -108,6 +108,16 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 			t.Fatalf("invalid message admitted: %#v", bad)
 		}
 	}
+	mixed := controlValue(jsonv2.Marshal([]messageWire{
+		{Signal: new(inbox[0].(Signal))},
+		{Signal: new(inbox[0].(Signal)), Completion: new(inbox[1].(Completion))},
+	}))
+	if err := jsonv2.Unmarshal(mixed, &restored); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("signal and completion accepted together: %v", err)
+	}
+	if string(controlValue(jsonv2.Marshal(restored))) != string(wire) {
+		t.Fatal("invalid message replaced the existing inbox")
+	}
 	for _, raw := range []string{`[{}]`, `[null]`, `[{"signal":null}]`, `[{"completion":{},"signal":{}}]`, `[{"opened":{}}]`} {
 		if err := jsonv2.Unmarshal([]byte(raw), &restored); err == nil {
 			t.Fatalf("unknown or mixed message accepted: %s", raw)
@@ -145,6 +155,13 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	}
 	if _, ok := effects[0].ChildStart(); ok {
 		t.Fatal("Call was decoded as a child start")
+	}
+	call := string(controlValue(jsonv2.Marshal(effects[0])))
+	cancel := string(controlValue(jsonv2.Marshal(effects[3])))
+	mixed := strings.TrimSuffix(call, "}") + "," + strings.TrimPrefix(cancel, "{")
+	original := effects[1]
+	if err := jsonv2.Unmarshal([]byte(mixed), &original); !errors.Is(err, ErrInvalidEffect) || !original.Equal(effects[1]) {
+		t.Fatalf("mixed effect changed the original operation or returned the wrong error: %v", err)
 	}
 	for _, raw := range []string{`{}`, `{"call":0,"child_start":{}}`, `{"operation":"wait","payload":{}}`, `{"child_signal":{"child":"root","signal":{}}}`, `{"child_cancel":{"child":"root","reason":" "}}`} {
 		var effect Effect

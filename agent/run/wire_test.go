@@ -119,7 +119,7 @@ func TestTypedWireRejectsInvalidUTF8BeforeEncoding(t *testing.T) {
 
 func TestTextBearingProtocolConstructorsRejectInvalidUTF8(t *testing.T) {
 	invalid := string([]byte{0xff})
-	if err := validateTerminationReason(invalid); err == nil {
+	if ValidTerminationReason(invalid) {
 		t.Fatal("control reason accepted invalid text")
 	}
 	if _, err := NewDescriptor(DescriptorConfig{Name: "test", Description: invalid, InputSchema: controlValue(jsonschema.For[wireFixture]()), OutputSchema: controlValue(jsonschema.For[wireFixture]())}); !errors.Is(err, ErrInvalidDescriptor) {

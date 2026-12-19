@@ -207,7 +207,7 @@ func (t *treeState) settle(settled EffectSettled) error {
 }
 
 func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outcome Settlement) error {
-	if start := effect.start; start != nil {
+	if start, ok := effect.operation.(*ChildSpec); ok {
 		child, _, err := outcome.ChildStartResult()
 		if err != nil || child != t.unsettledChild {
 			return ErrInvalidChildStart
@@ -222,7 +222,7 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 	if _, err := outcome.payload.Decode[struct{}](); err != nil {
 		return ErrInvalidChildControl
 	}
-	if signal := effect.signal; signal != nil {
+	if signal, ok := effect.operation.(*childSignal); ok {
 		child, err := t.child(parent, signal.Child)
 		if err != nil {
 			return err
@@ -233,7 +233,7 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 		}
 		return nil
 	}
-	if cancel := effect.cancel; cancel != nil {
+	if cancel, ok := effect.operation.(*childCancellation); ok {
 		child, err := t.child(parent, cancel.Child)
 		if err != nil {
 			return err

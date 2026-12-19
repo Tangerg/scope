@@ -83,3 +83,16 @@ func requiredMembers(t reflect.Type) []string {
 	cached, _ := requiredByType.LoadOrStore(t, names)
 	return cached.([]string)
 }
+
+// ExactlyOne checks the presence of the mutually exclusive members of a
+// union before the decoder publishes its single value.
+func ExactlyOne(present ...bool) bool {
+	found := false
+	for _, set := range present {
+		if set && found {
+			return false
+		}
+		found = found || set
+	}
+	return found
+}

@@ -576,7 +576,7 @@ func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
 	if p.terminal.Valid() {
 		return nil
 	}
-	if pending.Intent.Effect.start != nil {
+	if _, start := pending.Intent.Effect.operation.(*ChildSpec); start {
 		t.childQueue = append(t.childQueue, id)
 		return t.startNextChild()
 	}
@@ -664,19 +664,19 @@ func (t *treeRuntime) framework(parent *processState, intent EffectIntent) error
 }
 
 func (t *treeRuntime) childControl(parent *processState, effect Effect) ([]Record, error) {
-	switch {
-	case effect.signal != nil:
-		child, err := t.state.child(parent.started.Process, effect.signal.Child)
+	switch operation := effect.operation.(type) {
+	case *childSignal:
+		child, err := t.state.child(parent.started.Process, operation.Child)
 		if err != nil {
 			return nil, err
 		}
-		return t.signals(child, []Signal{effect.signal.Signal})
-	case effect.cancel != nil:
-		child, err := t.state.child(parent.started.Process, effect.cancel.Child)
+		return t.signals(child, []Signal{operation.Signal})
+	case *childCancellation:
+		child, err := t.state.child(parent.started.Process, operation.Child)
 		if err != nil || child.exited() {
 			return nil, err
 		}
-		return []Record{ControlRequested{Origin: ControlOriginParent, Process: effect.cancel.Child, Kind: ControlCancel, Reason: effect.cancel.Reason, At: recordedNow()}}, nil
+		return []Record{ControlRequested{Origin: ControlOriginParent, Process: operation.Child, Kind: ControlCancel, Reason: operation.Reason, At: recordedNow()}}, nil
 	default:
 		return nil, ErrInvalidEffect
 	}
@@ -702,7 +702,7 @@ func (t *treeRuntime) startNextChild() error {
 			}
 			continue
 		}
-		spec := *pending.Intent.Effect.start
+		spec, _ := pending.Intent.Effect.ChildStart()
 		if _, err := t.state.admitChild(parent, spec); err != nil {
 			if settleErr := t.settleChildRequest(id, nil, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
 				return settleErr
@@ -763,8 +763,8 @@ func (t *treeRuntime) childPrepared(result childResult) {
 		result.child = nil
 		result.failure = newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)
 	} else if result.child != nil {
-		spec := parent.pending[result.id].Intent.Effect.start
-		if _, err := t.state.admitChild(parent, *spec); err != nil {
+		spec, _ := parent.pending[result.id].Intent.Effect.ChildStart()
+		if _, err := t.state.admitChild(parent, spec); err != nil {
 			result.child = nil
 			result.failure = newRuntimeFailure(failureRuntimeChildRequestInvalid, err)
 		}

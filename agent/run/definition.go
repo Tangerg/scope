@@ -59,20 +59,7 @@ func (t Turn) Valid() bool {
 		return false
 	}
 	for _, message := range t.Messages {
-		switch value := message.(type) {
-		case Signal:
-			if !value.Valid() {
-				return false
-			}
-		case Completion:
-			if !value.Valid() {
-				return false
-			}
-		case Exit:
-			if !value.Valid() {
-				return false
-			}
-		default:
+		if !validMessage(message) {
 			return false
 		}
 	}

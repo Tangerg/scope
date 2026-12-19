@@ -1,7 +1,6 @@
 package run
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -83,69 +82,61 @@ type Exit struct {
 func (Exit) message()      {}
 func (e Exit) Valid() bool { return e.Child.Valid() && e.Termination.Valid() }
 
+// Message has value receivers, so pointers also satisfy the interface.
+// Only the three value forms can be delivered or retained in an inbox.
+func validMessage(message Message) bool {
+	switch value := message.(type) {
+	case Signal:
+		return value.Valid()
+	case Completion:
+		return value.Valid()
+	case Exit:
+		return value.Valid()
+	default:
+		return false
+	}
+}
+
 type Inbox []Message
 
 func (i Inbox) MarshalJSON() ([]byte, error) {
 	wire := make([]messageWire, len(i))
 	for index, message := range i {
+		if !validMessage(message) {
+			return nil, ErrInvalidMessage
+		}
 		switch value := message.(type) {
 		case Signal:
-			if !value.Valid() {
-				return nil, ErrInvalidMessage
-			}
 			wire[index].Signal = &value
 		case Completion:
-			if !value.Valid() {
-				return nil, ErrInvalidMessage
-			}
 			wire[index].Completion = &value
 		case Exit:
-			if !value.Valid() {
-				return nil, ErrInvalidMessage
-			}
 			wire[index].Exit = &value
-		default:
-			return nil, ErrInvalidMessage
 		}
 	}
 	return jsonv2.Marshal(wire)
 }
 
 func (i *Inbox) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[[]json.RawMessage](data)
+	wire, err := jsonwire.Decode[[]messageWire](data)
 	if err != nil {
 		return err
 	}
 	value := make(Inbox, len(wire))
-	for index, raw := range wire {
-		item, decodeErr := jsonwire.Decode[messageWire](raw)
-		if decodeErr != nil {
-			return decodeErr
-		}
-		count := 0
-		if item.Signal != nil {
-			if !item.Signal.Valid() {
-				return ErrInvalidMessage
-			}
-			value[index] = *item.Signal
-			count++
-		}
-		if item.Completion != nil {
-			if !item.Completion.Valid() {
-				return ErrInvalidMessage
-			}
-			value[index] = *item.Completion
-			count++
-		}
-		if item.Exit != nil {
-			if !item.Exit.Valid() {
-				return ErrInvalidMessage
-			}
-			value[index] = *item.Exit
-			count++
-		}
-		if count != 1 {
+	for index, item := range wire {
+		if !jsonwire.ExactlyOne(item.Signal != nil, item.Completion != nil, item.Exit != nil) {
 			return fmt.Errorf("%w: exactly one message variant is required", ErrInvalidMessage)
+		}
+		switch {
+		case item.Signal != nil:
+			value[index] = *item.Signal
+		case item.Completion != nil:
+			value[index] = *item.Completion
+		default:
+			value[index] = *item.Exit
+		}
+		if !validMessage(value[index]) {
+			return ErrInvalidMessage
 		}
 	}
 	*i = value

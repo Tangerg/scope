@@ -29,19 +29,7 @@ const (
 	TerminationCausePanic              TerminationCause = "panic"
 )
 
-func (t TerminationCause) Valid() bool {
-	switch t {
-	case TerminationCauseCompletion, TerminationCauseRuntimeKill,
-		TerminationCauseParentDeadline,
-		TerminationCauseHostDeadline, TerminationCauseParentCancellation,
-		TerminationCauseHostCancellation, TerminationCauseExecutionFailure,
-		TerminationCauseContractFailure, TerminationCauseExternalFailure,
-		TerminationCausePanic:
-		return true
-	default:
-		return false
-	}
-}
+func (t TerminationCause) Valid() bool { return t.status() != StatusInvalid }
 
 func (t TerminationCause) String() string { return enum.String(t) }
 
@@ -83,13 +71,6 @@ func ValidTerminationReason(reason string) bool {
 	return validBoundedText(reason, maxTerminationReasonBytes)
 }
 
-func validateTerminationReason(reason string) error {
-	if !ValidTerminationReason(reason) {
-		return fmt.Errorf("%w: reason must be non-empty, trimmed UTF-8 within %d bytes", errInvalidTermination, maxTerminationReasonBytes)
-	}
-	return nil
-}
-
 func (t Termination) Status() Status { return t.Cause().status() }
 
 func (t Termination) Cause() TerminationCause {
@@ -119,32 +100,24 @@ func (t Termination) CorrelationID() string { return t.correlationID }
 func (t Termination) Output() (Payload, bool) { return t.output, t.output.Valid() }
 
 func (t Termination) Failure() (Failure, bool) {
-	return t.failure, t.Status() == StatusFailed
+	return t.failure, t.failure.Valid()
 }
 
 // Valid rejects the zero Termination. The Runtime builds every other value
 // from admitted parts and the decoder admits only wellFormed values.
-func (t Termination) Valid() bool { return t.Status().Terminal() }
+func (t Termination) Valid() bool {
+	return t.cause != TerminationCauseInvalid || t.failure.Valid() || t.output.Valid()
+}
 
 func (t Termination) wellFormed() bool {
-	if t.correlationID != "" && (!validIdentity(t.correlationID) || t.Status() != StatusCanceled) {
+	if t.failure.Valid() || t.output.Valid() {
+		return t.failure.Valid() != t.output.Valid() && t.cause == TerminationCauseInvalid && t.reason == "" && t.correlationID == ""
+	}
+	status := t.cause.status()
+	if status != StatusCanceled && status != StatusTimedOut && status != StatusKilled {
 		return false
 	}
-	if !t.Status().Terminal() {
-		return false
-	}
-	switch {
-	case t.failure.Valid():
-		return t.cause == TerminationCauseInvalid && t.reason == "" && !t.output.Valid()
-	case t.failure != (Failure{}):
-		return false
-	case t.output.Valid():
-		return t.cause == TerminationCauseInvalid && t.reason == ""
-	default:
-		// Completion and failure causes are owned by Output and Failure.
-		return t.cause != TerminationCauseCompletion && t.Status() != StatusFailed &&
-			validateTerminationReason(t.reason) == nil
-	}
+	return ValidTerminationReason(t.reason) && (t.correlationID == "" || status == StatusCanceled && validIdentity(t.correlationID))
 }
 
 func (t Termination) MarshalJSON() ([]byte, error) {

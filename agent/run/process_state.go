@@ -230,7 +230,7 @@ func (p *processState) settle(pending PendingCheckpoint, settled EffectSettled) 
 // authorizesChild reports whether a pending child start declares exactly spec.
 func (p *processState) authorizesChild(spec ChildSpec) bool {
 	for _, pending := range p.pending {
-		if start := pending.Intent.Effect.start; start != nil && start.Equal(spec) {
+		if start, ok := pending.Intent.Effect.operation.(*ChildSpec); ok && start.Equal(spec) {
 			return true
 		}
 	}
@@ -497,12 +497,12 @@ func (p *processState) result() Result[Payload] {
 func (p *processState) effectReservations(effects []Effect) uint64 {
 	reserved := uint64(len(p.pending)) + uint64(len(effects))
 	for _, pending := range p.pending {
-		if pending.Intent.Effect.start != nil {
+		if _, start := pending.Intent.Effect.operation.(*ChildSpec); start {
 			reserved++
 		}
 	}
 	for _, effect := range effects {
-		if effect.start != nil {
+		if _, start := effect.operation.(*ChildSpec); start {
 			reserved++
 		}
 	}
