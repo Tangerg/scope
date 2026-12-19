@@ -123,7 +123,7 @@ func TestProviderFailureKeepsItsExecutionEvidence(t *testing.T) {
 }
 
 func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
-	failure := errors.New("generation receipt could not be delivered")
+	failure := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("generation receipt could not be delivered")}
 	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), questions(t).Questions[:1])
 	if err != nil {
 		t.Fatal(err)
@@ -141,8 +141,8 @@ func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
 			t.Fatal(err)
 		}
 		response, err := model.Call(t.Context(), request)
-		if !errors.Is(err, failure) {
-			t.Fatalf("lost postprocessing error: %v", err)
+		if !errors.Is(err, failure) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			t.Fatalf("lost postprocessing evidence: %v", err)
 		}
 		if body == "malformed" {
 			if response != nil || !errors.Is(err, decision.ErrInvalidResponse) {

@@ -49,41 +49,20 @@ func (m *Middleware) decision(ctx context.Context, direction Direction, match Ma
 	return &UnsafeError{Block: block}
 }
 
-type observedWork uint8
-
-const (
-	noExternalWork observedWork = iota
-	inputScreened
-	modelOutput
-)
-
-// A declined generation after an external check is a failed composite call.
-// Once the model produced output, a claim of non-execution is contradictory.
-func (o observedWork) failure(err error) error {
-	if err == nil || o == noExternalWork || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted {
-		return err
-	}
-	kind := invocation.FailureFailed
-	if o == modelOutput {
-		kind = invocation.FailureUnknown
-	}
-	return &invocation.Failure{Kind: kind, Cause: err}
-}
-
-func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (observedWork, error) {
+func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (invocation.Evidence, error) {
 	if !m.config.Scope.inspects(DirectionInput) {
-		return noExternalWork, nil
+		return invocation.NoEvidence, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return noExternalWork, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return invocation.NoEvidence, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if err := request.Validate(); err != nil {
-		return noExternalWork, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+		return invocation.NoEvidence, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	// Only the built-in substring check guarantees that a successful match
 	// stayed local. An arbitrary Matcher may have called a policy service.
 	_, local := m.config.Matcher.(*SubstringMatcher)
-	work := noExternalWork
+	work := invocation.NoEvidence
 	for index := range request.Messages {
 		message := &request.Messages[index]
 		if message.Role != chat.RoleSystem && message.Role != chat.RoleUser {
@@ -102,10 +81,10 @@ func (m *Middleware) screenInput(ctx context.Context, request *chat.Request) (ob
 			case matchErr == nil:
 				kind = invocation.FailureFailed
 			}
-			return work, work.failure(&invocation.Failure{Kind: kind, Cause: err})
+			return work, work.Reconcile(&invocation.Failure{Kind: kind, Cause: err})
 		}
 		if !local {
-			work = inputScreened
+			work = invocation.PrerequisiteCompleted
 		}
 	}
 	return work, nil
@@ -137,9 +116,9 @@ func (m *Middleware) Call(next chat.Model) chat.Model {
 			return nil, m.outputFailure(err, screeningErr)
 		}
 		if response != nil {
-			work = modelOutput
+			work = invocation.OutputObserved
 		}
-		return response, work.failure(err)
+		return response, work.Reconcile(err)
 	})
 }
 
@@ -166,11 +145,11 @@ func (m *Middleware) Stream(next chat.Streamer) chat.Streamer {
 			}
 			deliver := func(delta *chat.ResponseDelta, err error) bool {
 				if err != nil {
-					yield(nil, work.failure(err))
+					yield(nil, work.Reconcile(err))
 					return false
 				}
 				if delta != nil {
-					work = modelOutput
+					work = invocation.OutputObserved
 				}
 				return yield(delta, nil)
 			}

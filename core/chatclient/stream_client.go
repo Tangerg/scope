@@ -44,7 +44,17 @@ func (s StreamClient) Stream(ctx context.Context, request *chat.Request) iter.Se
 			yield(nil, chat.ErrNilStream)
 			return
 		}
-		sequence(yield)
+		work := invocation.NoEvidence
+		sequence(func(delta *chat.ResponseDelta, err error) bool {
+			if err != nil {
+				yield(nil, work.Reconcile(err))
+				return false
+			}
+			if delta != nil {
+				work = invocation.OutputObserved
+			}
+			return yield(delta, nil)
+		})
 	}
 }
 

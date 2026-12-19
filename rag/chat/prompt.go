@@ -60,7 +60,7 @@ func newModelPrompt[T any](
 		next := model
 		model = corechat.ModelFunc(func(ctx context.Context, request *corechat.Request) (*corechat.Response, error) {
 			response, err := next.Call(ctx, request)
-			return response, metering.RecordCall(ctx, metering.Chat(metering.Retrieval, "", response), err)
+			return response, metering.FromContext(ctx).RecordChat(metering.Retrieval, "", response, err)
 		})
 	}
 	client, err := chatclient.New(model)

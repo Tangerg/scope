@@ -12,6 +12,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
@@ -388,4 +389,41 @@ func textRequest(text string) *chat.Request {
 		panic(err)
 	}
 	return request
+}
+
+func TestClientsScopeGenerationErrorsToObservedOutput(t *testing.T) {
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("refused")}
+	request := textRequest("question")
+	output := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("seen"))), FinishReason: chat.FinishReasonStop}}
+	client, err := New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return output, refused }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, callErr := client.Call(t.Context(), request); got != output || !errors.Is(callErr, refused) || invocation.ClassifyFailure(callErr) != invocation.FailureUnknown {
+		t.Fatalf("call returned %v, %v", got, callErr)
+	}
+	streamer, err := NewStreamClient(chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+		return func(yield func(*chat.ResponseDelta, error) bool) {
+			if yield(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("seen")}}, nil) {
+				yield(nil, refused)
+			}
+		}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts, failures int
+	for delta, err := range streamer.Stream(t.Context(), request) {
+		if err == nil && delta != nil {
+			parts++
+			continue
+		}
+		if delta != nil || !errors.Is(err, refused) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			t.Fatalf("stream returned %v, %v", delta, err)
+		}
+		failures++
+	}
+	if parts != 1 || failures != 1 {
+		t.Fatalf("received %d parts and %d errors", parts, failures)
+	}
 }

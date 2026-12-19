@@ -125,17 +125,10 @@ func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Reques
 			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(err, validateErr))}
 		}
 	}
-	if err != nil {
-		kind := invocation.ClassifyFailure(err)
-		if kind == invocation.FailureFailed || kind == invocation.FailureNotExecuted {
-			return response, err
-		}
-		return response, fmt.Errorf("interaction: model outcome unknown: %w", err)
-	}
-	if response == nil {
+	if response == nil && err == nil {
 		return nil, errors.New("interaction: model outcome unknown: nil response")
 	}
-	return response, nil
+	return response, err
 }
 
 var _ run.Dispatcher = (*dispatcher)(nil)

@@ -2,7 +2,6 @@ package embeddingclient
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -52,11 +51,7 @@ func (c Client) EmbedTexts(ctx context.Context, texts []string) ([][]float64, er
 	}
 	request.Options = c.options
 	response, err := c.model.Call(ctx, request.Clone())
-	receipt := metering.Receipt{ID: rand.Text(), Source: metering.Embedding, Model: request.Options.Model}
-	if response != nil && response.Metadata != nil && response.Metadata.Usage != nil {
-		receipt.Counts = metering.Counts{Input: metering.Reported(response.Metadata.Usage.InputTokens), Output: metering.Reported(0)}
-	}
-	if err = metering.RecordCall(ctx, receipt, err); err != nil {
+	if err = metering.FromContext(ctx).RecordEmbedding(response, err); err != nil {
 		return nil, fmt.Errorf("embeddingclient: embed texts: %w", err)
 	}
 	if err := ctx.Err(); err != nil {

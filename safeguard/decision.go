@@ -55,7 +55,7 @@ func (d *DecisionMatcher) Match(ctx context.Context, text string) (Match, error)
 		return Match{}, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	response, err := d.model.Call(ctx, request)
-	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)
+	err = metering.FromContext(ctx).RecordDecision("", response, err)
 	if err != nil {
 		return Match{}, err
 	}

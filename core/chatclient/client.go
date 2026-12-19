@@ -64,7 +64,11 @@ func (c Client) callWithFormat(ctx context.Context, req *chat.Request, format *c
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	return c.model.Call(ctx, prepared)
+	response, err := c.model.Call(ctx, prepared)
+	if response != nil {
+		err = invocation.OutputObserved.Reconcile(err)
+	}
+	return response, err
 }
 
 func prepareRequest(request *chat.Request, outputFormat *chat.OutputFormat) (*chat.Request, error) {

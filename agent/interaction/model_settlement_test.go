@@ -109,7 +109,7 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			config := Config{Name: "usage.boundary", Description: "Meter nested model calls.", Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
 				for range 2 {
-					if err := metering.Record(ctx, receipt); err != nil {
+					if err := metering.FromContext(ctx).Record(receipt); err != nil {
 						return nil, err
 					}
 				}
@@ -158,13 +158,13 @@ func TestAuxiliaryUsageAcceptsOnlyIdenticalObservations(t *testing.T) {
 	ctx, observed := recordAuxiliary(t.Context())
 	reported := metering.Receipt{ID: "a", Source: metering.Decision, Counts: metering.Counts{Output: metering.Reported(7)}}
 	for range 2 {
-		if err := metering.Record(ctx, reported); err != nil {
+		if err := metering.FromContext(ctx).Record(reported); err != nil {
 			t.Fatal(err)
 		}
 	}
 	changed := reported
 	changed.Counts.Input = metering.Reported(0)
-	if err := metering.Record(ctx, changed); !errors.Is(err, ErrInvalidProtocol) {
+	if err := metering.FromContext(ctx).Record(changed); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("reclassified missing input as an explicit zero: %v", err)
 	}
 	if got := observed.receipts(); len(got) != 1 || got[0] != reported {

@@ -58,7 +58,7 @@ func (m Middleware) Call(next chat.Model) chat.Model {
 		}
 		response, err := next.Call(ctx, prepared)
 		if err != nil {
-			return response, m.generationError(err)
+			return response, m.generationError(err, response != nil)
 		}
 		if err := response.Validate(); err != nil {
 			return response, fmt.Errorf("session: middleware: model response: %w", err)
@@ -98,16 +98,21 @@ func (m Middleware) streamTurn(
 		return
 	}
 
-	stream := historyStream{yield: yield, natural: true}
+	var accumulator chat.ResponseAccumulator
 	for delta, streamErr := range sequence {
-		if !stream.consume(delta, m.generationError(streamErr)) {
-			break
+		if streamErr != nil {
+			yield(nil, m.generationError(streamErr, accumulator.HasDeltas()))
+			return
+		}
+		if addErr := accumulator.Add(delta); addErr != nil {
+			yield(nil, fmt.Errorf("session: middleware: accumulate stream: %w", addErr))
+			return
+		}
+		if !yield(delta, nil) {
+			return
 		}
 	}
-	if !stream.natural {
-		return
-	}
-	response, err := stream.accumulator.Response()
+	response, err := accumulator.Response()
 	if err != nil {
 		yield(nil, fmt.Errorf("session: middleware: complete stream: %w", err))
 		return
@@ -115,35 +120,6 @@ func (m Middleware) streamTurn(
 	if err := m.persist(ctx, fresh, response.Output.Message); err != nil {
 		yield(nil, err)
 	}
-}
-
-type historyStream struct {
-	yield       func(*chat.ResponseDelta, error) bool
-	accumulator chat.ResponseAccumulator
-	natural     bool
-}
-
-func (h *historyStream) consume(chunk *chat.ResponseDelta, streamErr error) bool {
-	if !h.natural {
-		return false
-	}
-	if streamErr != nil {
-		return h.stop(chunk, streamErr)
-	}
-	if err := h.accumulator.Add(chunk); err != nil {
-		return h.stop(nil, fmt.Errorf("session: middleware: accumulate stream: %w", err))
-	}
-	if !h.yield(chunk, nil) {
-		h.natural = false
-		return false
-	}
-	return true
-}
-
-func (h *historyStream) stop(response *chat.ResponseDelta, err error) bool {
-	h.natural = false
-	h.yield(response, err)
-	return false
 }
 
 func (m Middleware) prepare(
@@ -167,9 +143,12 @@ func (m Middleware) prepare(
 
 // An admitted budget may already have called the provider's counting endpoint.
 // A later generation rejection cannot prove the whole invocation did no work.
-func (m Middleware) generationError(err error) error {
-	if err != nil && m.budget.Valid() && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
-		return &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+func (m Middleware) generationError(err error, hasOutput bool) error {
+	if hasOutput {
+		return invocation.OutputObserved.Reconcile(err)
+	}
+	if m.budget.Valid() {
+		return invocation.PrerequisiteCompleted.Reconcile(err)
 	}
 	return err
 }

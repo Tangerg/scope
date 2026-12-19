@@ -47,7 +47,7 @@ func (c *ChatSummarizer) Summarize(ctx context.Context, messages []chat.Message)
 		chat.NewUserMessage(chat.NewTextPart(string(transcript))),
 	}}
 	response, err := c.config.Model.Call(ctx, request)
-	err = metering.RecordCall(ctx, metering.Chat(metering.Summary, "", response), err)
+	err = metering.FromContext(ctx).RecordChat(metering.Summary, "", response, err)
 	if err != nil {
 		return "", err
 	}

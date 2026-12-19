@@ -38,6 +38,11 @@ type Calibration struct {
 	Usage          []metering.Receipt
 }
 
+func (c *Calibration) record(receipt metering.Receipt) error {
+	c.Usage = append(c.Usage, receipt)
+	return nil
+}
+
 type Comparison struct {
 	Decision                             Calibration
 	Chat                                 Calibration
@@ -73,12 +78,13 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		Decision: Calibration{Samples: len(samples), Bins: make([]Bin, config.Bins)},
 		Chat:     Calibration{Samples: len(samples), Bins: make([]Bin, config.Bins)},
 	}
+	decisionUsage := metering.NewRecorder(result.Decision.record)
+	chatUsage := metering.NewRecorder(result.Chat.record)
 	// Keep the original generation receipt even if its output cannot be
 	// interpreted as a judgment. It can include chat-only token breakdowns.
 	baseline, err := chatmodel.New(chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
 		response, callErr := config.Baseline.Call(ctx, request)
-		result.Chat.Usage = append(result.Chat.Usage, metering.Chat(metering.Generation, "", response))
-		return response, callErr
+		return response, chatUsage.RecordChat(metering.Generation, "", response, callErr)
 	}))
 	if err != nil {
 		return Comparison{}, err
@@ -90,7 +96,7 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		}
 		request := sample.Request.Clone()
 		response, callErr := config.Model.Call(ctx, request)
-		result.Decision.Usage = append(result.Decision.Usage, metering.DecisionCall("", response))
+		callErr = decisionUsage.RecordDecision("", response, callErr)
 		decisionProbability := result.Decision.observe(sample, config.Threshold, response, callErr)
 		chatRequest := sample.Request.Clone()
 		chatRequest.Options = coredecision.Options{} // the independently configured baseline owns its model

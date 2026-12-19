@@ -95,7 +95,7 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 	if err := result.ValidateFor(request); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, err)}
 	}
-	return result, callErr
+	return result, invocation.OutputObserved.Reconcile(callErr)
 }
 
 func (m *Model) answers(raw *chat.Response, questions []decision.Question) ([]decision.Answer, error) {

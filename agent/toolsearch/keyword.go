@@ -3,7 +3,6 @@ package toolsearch
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"fmt"
 	"slices"
 	"strings"
@@ -62,7 +61,7 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 	if err != nil {
 		return nil, err
 	}
-	return names, metering.Record(ctx, metering.Receipt{ID: rand.Text(), Source: metering.ToolSearch, Counts: metering.Counts{Input: metering.Reported(0), Output: metering.Reported(0)}})
+	return names, metering.FromContext(ctx).RecordLocal(metering.ToolSearch)
 }
 
 // ClearIndex evicts only the search projection. Committed disclosures live

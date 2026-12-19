@@ -73,3 +73,27 @@ func ClassifyFailure(err error) FailureKind {
 	}
 	return failure.Kind
 }
+
+// Evidence describes the work a composition has observed before a failure.
+// The zero value leaves the nested call's classification intact.
+type Evidence uint8
+
+const (
+	NoEvidence Evidence = iota
+	PrerequisiteCompleted
+	OutputObserved
+)
+
+// Reconcile scopes a claim of non-execution to the complete invocation.
+// A prerequisite ran before a declined call, so the composition failed.
+// An output from the very call that claims not to have run leaves its
+// outcome unknown. In both cases the original failure remains inspectable.
+func (e Evidence) Reconcile(err error) error {
+	if err == nil || e == NoEvidence || ClassifyFailure(err) != FailureNotExecuted {
+		return err
+	}
+	if e == PrerequisiteCompleted {
+		return &Failure{Kind: FailureFailed, Cause: err}
+	}
+	return &Failure{Kind: FailureUnknown, Cause: fmt.Errorf("observed work contradicts non-execution: %w", err)}
+}

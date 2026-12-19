@@ -88,10 +88,10 @@ func TestEmbeddingFailureTracksTheProviderCall(t *testing.T) {
 	cause := errors.New("receipt sink rejected its own write")
 	rejected := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
 	var calls, receipts int
-	ctx := metering.WithRecorder(t.Context(), func(metering.Receipt) error {
+	ctx := metering.NewRecorder(func(metering.Receipt) error {
 		receipts++
 		return rejected
-	})
+	}).WithContext(t.Context())
 	client, err := embeddingclient.New(embeddingclient.Config{Model: embedding.ModelFunc(func(_ context.Context, req *embedding.Request) (*embedding.Response, error) {
 		calls++
 		return responseFor(req.Texts), nil
@@ -132,5 +132,30 @@ func TestClientValidatesResults(t *testing.T) {
 	})})
 	if _, err := client.EmbedTexts(t.Context(), []string{""}); err == nil {
 		t.Fatal("EmbedTexts accepted empty text")
+	}
+}
+
+func TestEmbeddingsRetainTheReportedModelAfterGeneration(t *testing.T) {
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	model := embedding.ModelFunc(func(_ context.Context, req *embedding.Request) (*embedding.Response, error) {
+		result := responseFor(req.Texts)
+		result.Metadata.Model = "resolved"
+		result.Metadata.Usage = &embedding.Usage{InputTokens: 5}
+		return result, refused
+	})
+	client, err := embeddingclient.New(embeddingclient.Config{Model: model, Options: embedding.Options{Model: "alias"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipts []metering.Receipt
+	ctx := metering.NewRecorder(func(receipt metering.Receipt) error {
+		receipts = append(receipts, receipt)
+		return nil
+	}).WithContext(t.Context())
+	if vector, err := client.EmbedText(ctx, "question"); vector != nil || !errors.Is(err, refused) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+		t.Fatalf("embedding returned %v, %v", vector, err)
+	}
+	if len(receipts) != 1 || receipts[0].Model != "resolved" || receipts[0].Counts != (metering.Counts{Input: metering.Reported(5), Output: metering.Reported(0)}) {
+		t.Fatalf("incorrect evidence: %+v", receipts)
 	}
 }

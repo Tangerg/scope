@@ -13,13 +13,13 @@ import (
 )
 
 func Example() {
-	ctx := metering.WithRecorder(context.Background(), func(receipt metering.Receipt) error {
+	ctx := metering.NewRecorder(func(receipt metering.Receipt) error {
 		known, complete := receipt.Counts.Total()
 		fmt.Println(receipt.Source, known, complete)
 		return nil
-	})
+	}).WithContext(context.Background())
 	response := &decision.Response{Metadata: &decision.ResponseMetadata{Usage: &decision.Usage{OutputTokens: new(int64(7))}}}
-	if err := metering.Record(ctx, metering.DecisionCall("provider", response)); err != nil {
+	if err := metering.FromContext(ctx).RecordDecision("provider", response, nil); err != nil {
 		panic(err)
 	}
 	// Output: decision 7 false
@@ -34,11 +34,11 @@ func TestReceiptFailurePreservesTheCallEvidence(t *testing.T) {
 			callErr = &invocation.Failure{Kind: kind, Cause: providerErr}
 		}
 		calls := 0
-		ctx := metering.WithRecorder(t.Context(), func(metering.Receipt) error {
+		recorder := metering.NewRecorder(func(metering.Receipt) error {
 			calls++
 			return &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: storeErr}
 		})
-		err := metering.RecordCall(ctx, metering.Receipt{Source: metering.Embedding, ID: "one"}, callErr)
+		err := recorder.RecordEmbedding(nil, callErr)
 		if kind == invocation.FailureNotExecuted {
 			if calls != 0 || !errors.Is(err, callErr) {
 				t.Fatalf("undispatched call: recorded=%d error=%v", calls, err)
@@ -70,12 +70,34 @@ func TestReceiptRetainsExplicitZeroAndDeduplicableIdentity(t *testing.T) {
 		}
 	}
 	received := 0
-	ctx := metering.WithRecorder(t.Context(), func(receipt metering.Receipt) error {
+	recorder := metering.NewRecorder(func(receipt metering.Receipt) error {
 		received++
 		receipt.Counts.Input = metering.Reported(10)
 		return nil
 	})
-	if err := metering.Record(ctx, a); err != nil || received != 1 || a.Counts.Input != metering.Reported(0) {
+	if err := recorder.Record(a); err != nil || received != 1 || a.Counts.Input != metering.Reported(0) {
 		t.Fatalf("recording mutated source: %+v %v", a, err)
+	}
+}
+
+func TestRecorderReconcilesResponseEvidenceEvenWithoutASink(t *testing.T) {
+	declined := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	failed := errors.New("sink unavailable")
+	var recorded []metering.Receipt
+	recorder := metering.NewRecorder(func(receipt metering.Receipt) error {
+		recorded = append(recorded, receipt)
+		return failed
+	})
+	for _, r := range []metering.Recorder{{}, recorder} {
+		err := r.RecordDecision("", &decision.Response{Metadata: &decision.ResponseMetadata{Usage: &decision.Usage{OutputTokens: new(int64(0))}}}, declined)
+		if !errors.Is(err, declined) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			t.Fatalf("provider evidence changed: %v", err)
+		}
+		if errors.Is(err, failed) != (len(recorded) != 0) {
+			t.Fatalf("sink error: %v", err)
+		}
+	}
+	if len(recorded) != 1 || recorded[0].Counts != (metering.Counts{Output: metering.Reported(0)}) {
+		t.Fatalf("lost partial report: %+v", recorded)
 	}
 }

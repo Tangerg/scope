@@ -22,11 +22,11 @@ func (meteredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (meteredPreparer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
-	request := invocation.Request()
+func (meteredPreparer) PrepareContext(ctx context.Context, call interaction.ContextInvocation) (interaction.PreparedContext, error) {
+	request := call.Request()
 	entry := metering.Receipt{ID: "summary-fixture", Source: metering.Summary, Counts: metering.Counts{Input: metering.Reported(14), Output: metering.Reported(3)}}
 	for range 2 {
-		if err := metering.Record(ctx, entry); err != nil {
+		if err := metering.FromContext(ctx).Record(entry); err != nil {
 			return interaction.PreparedContext{}, err
 		}
 	}
@@ -43,7 +43,7 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 		Name: "metered", Description: "Verify receipt evidence after failure.", Revision: "fixture-preparer",
 		ContextPreparer: meteredPreparer{},
 		Model: interaction.CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
-			if recordErr := metering.Record(ctx, metering.Receipt{ID: "judge", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(5), Output: metering.Reported(0)}}); recordErr != nil {
+			if recordErr := metering.FromContext(ctx).Record(metering.Receipt{ID: "judge", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(5), Output: metering.Reported(0)}}); recordErr != nil {
 				return nil, recordErr
 			}
 			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("definite provider failure without token evidence")}
@@ -102,7 +102,7 @@ func (m *meteredWeather) Call(ctx context.Context, request tool.Invocation) (too
 	attempt := m.calls.Add(1)
 	for _, id := range []string{"shared", fmt.Sprintf("attempt-%d", attempt)} {
 		receipt := metering.Receipt{ID: id, Source: metering.Retrieval, Counts: metering.Counts{Input: metering.Reported(3), Output: metering.Reported(0), CacheRead: metering.Reported(1)}}
-		if err := metering.Record(ctx, receipt); err != nil {
+		if err := metering.FromContext(ctx).Record(receipt); err != nil {
 			return tool.Result{}, err
 		}
 	}

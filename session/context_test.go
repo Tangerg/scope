@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/session"
@@ -33,7 +34,7 @@ func TestChatSummarizerRecordsUsageWithoutReadingBeyondItsLimit(t *testing.T) {
 		}
 	})
 	var receipts []metering.Receipt
-	ctx := metering.WithRecorder(t.Context(), func(receipt metering.Receipt) error { receipts = append(receipts, receipt); return nil })
+	ctx := metering.NewRecorder(func(receipt metering.Receipt) error { receipts = append(receipts, receipt); return nil }).WithContext(t.Context())
 	config := session.ChatSummarizerConfig{Model: model, MaxSourceBytes: 250}
 	summarizer, err := session.NewChatSummarizer(config)
 	if err != nil {
@@ -319,5 +320,30 @@ func TestAcceptTurnRejectsInconsistentSummaryBoundaries(t *testing.T) {
 		if _, err := session.AcceptTurn(intent, view); !errors.Is(err, session.ErrUnsafeCompaction) {
 			t.Errorf("accepted view %+v: %v", view, err)
 		}
+	}
+}
+
+func TestSummaryKeepsUsageAfterContradictoryFailure(t *testing.T) {
+	failure := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined after output")}
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		observed := response(chat.NewAssistantMessage(chat.NewTextPart("completed")))
+		observed.Metadata = &chat.ResponseMetadata{Usage: &chat.Usage{OutputTokens: 7}}
+		return observed, failure
+	})
+	summarizer, err := session.NewChatSummarizer(session.ChatSummarizerConfig{Model: model, MaxSourceBytes: 2048})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipts []metering.Receipt
+	ctx := metering.NewRecorder(func(receipt metering.Receipt) error {
+		receipts = append(receipts, receipt)
+		return nil
+	}).WithContext(t.Context())
+	summary, err := summarizer.Summarize(ctx, []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))})
+	if summary != "" || !errors.Is(err, failure) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+		t.Fatalf("summary: %q, %v", summary, err)
+	}
+	if len(receipts) != 1 || receipts[0].Source != metering.Summary || receipts[0].Counts.Output != metering.Reported(7) {
+		t.Fatalf("summary usage: %+v", receipts)
 	}
 }

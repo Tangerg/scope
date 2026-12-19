@@ -129,13 +129,11 @@ func modelFailureSettlement(response *chat.Response, cause error, receipts []met
 		return run.Settlement{}, ErrInvalidModelSettlement
 	}
 	evidence := failureEvidence{Response: response, Receipts: receipts}
-	kind := invocation.ClassifyFailure(cause)
-	if kind == invocation.FailureNotExecuted && evidence.confirmsExecution() {
-		kind = invocation.FailureUnknown
-		cause = fmt.Errorf("interaction: observed model work contradicts non-execution: %w", cause)
+	if evidence.confirmsExecution() {
+		cause = invocation.OutputObserved.Reconcile(cause)
 	}
 	diagnostic := run.NormalizeDiagnostic(cause.Error())
-	switch kind {
+	switch invocation.ClassifyFailure(cause) {
 	case invocation.FailureUnknown:
 		return (dispatchUncertainty{Model: &modelUncertainty{Diagnostic: diagnostic, Response: response}, Receipts: receipts}).settlement()
 	case invocation.FailureNotExecuted:

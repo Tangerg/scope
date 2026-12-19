@@ -18,7 +18,7 @@ type auxiliaryUsage struct {
 
 func recordAuxiliary(ctx context.Context) (context.Context, *auxiliaryUsage) {
 	usage := new(auxiliaryUsage)
-	return metering.WithRecorder(ctx, usage.record), usage
+	return metering.NewRecorder(usage.record).WithContext(ctx), usage
 }
 
 func (a *auxiliaryUsage) record(receipt metering.Receipt) error {

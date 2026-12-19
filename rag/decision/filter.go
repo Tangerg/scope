@@ -102,7 +102,7 @@ func relevance(ctx context.Context, model coredecision.Model, options coredecisi
 	}
 	request.Options = options
 	response, err := model.Call(ctx, request)
-	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)
+	err = metering.FromContext(ctx).RecordDecision("", response, err)
 	if err != nil {
 		return nil, err
 	}

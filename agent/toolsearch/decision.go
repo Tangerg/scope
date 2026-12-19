@@ -81,7 +81,7 @@ func (d *Decision) Search(ctx context.Context, query string, candidates []intera
 		return nil, err
 	}
 	response, err := d.model.Call(ctx, request)
-	err = metering.RecordCall(ctx, metering.DecisionCall("", response), err)
+	err = metering.FromContext(ctx).RecordDecision("", response, err)
 	if err != nil {
 		return nil, err
 	}

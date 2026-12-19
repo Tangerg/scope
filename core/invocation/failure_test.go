@@ -78,3 +78,26 @@ func TestInvalidFailureNeverEstablishesExecutionEvidence(t *testing.T) {
 		t.Fatal("invalid nil cause escaped the failure boundary")
 	}
 }
+
+func TestEvidenceReconcilesOnlyAClaimOfNonExecution(t *testing.T) {
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	wrapped := fmt.Errorf("request: %w", refused)
+	for _, test := range []struct {
+		evidence invocation.Evidence
+		want     invocation.FailureKind
+	}{
+		{invocation.NoEvidence, invocation.FailureNotExecuted},
+		{invocation.PrerequisiteCompleted, invocation.FailureFailed},
+		{invocation.OutputObserved, invocation.FailureUnknown},
+	} {
+		got := test.evidence.Reconcile(wrapped)
+		if !errors.Is(got, refused) || invocation.ClassifyFailure(got) != test.want {
+			t.Errorf("evidence %d: %v", test.evidence, got)
+		}
+		for _, other := range []error{nil, got, errors.Join(refused, errors.New("another failure")), &invocation.Failure{Kind: invocation.FailureFailed, Cause: refused}} {
+			if next := test.evidence.Reconcile(other); !errors.Is(next, other) || invocation.ClassifyFailure(next) != invocation.ClassifyFailure(other) {
+				t.Errorf("evidence %d rewrote %v as %v", test.evidence, other, next)
+			}
+		}
+	}
+}

@@ -13,8 +13,8 @@ import (
 
 type inputCounter func(context.Context, *chat.Request) (int64, error)
 
-func (c inputCounter) CountInputTokens(ctx context.Context, r *chat.Request) (int64, error) {
-	return c(ctx, r)
+func (i inputCounter) CountInputTokens(ctx context.Context, r *chat.Request) (int64, error) {
+	return i(ctx, r)
 }
 
 func TestSessionBudgetAdmitsTheReplayedRequestBeforeGeneration(t *testing.T) {
@@ -86,5 +86,47 @@ func TestSessionBudgetAdmitsTheReplayedRequestBeforeGeneration(t *testing.T) {
 	check(rejected, invocation.FailureFailed)
 	if _, writes := store.counts(); writes != 0 || calls != 2 || len(request.Messages) != 2 {
 		t.Fatalf("writes %d, generation calls %d, caller messages %d", writes, calls, len(request.Messages))
+	}
+}
+
+func TestObservedGenerationOutranksBudgetEvidence(t *testing.T) {
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined after output")}
+	request := mustRequest(t, chat.NewUserMessage(chat.NewTextPart("question")))
+	admitted, err := chat.NewRequestBudget(chat.RequestBudgetConfig{ContextTokens: 20, OutputReserve: 2, Counter: inputCounter(func(context.Context, *chat.Request) (int64, error) { return 4, nil })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, budget := range []chat.RequestBudget{{}, admitted} {
+		store := new(recordingStore)
+		m, err := session.NewMiddleware(session.MiddlewareConfig{Reader: store, Writer: store, ConversationID: "evidence", Budget: budget})
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := m.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+			return response(chat.NewAssistantMessage(chat.NewTextPart("observed"))), refused
+		}))
+		if got, err := call.Call(t.Context(), request); got == nil || !errors.Is(err, refused) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+			t.Fatalf("call with budget=%t returned %v, %v", budget.Valid(), got, err)
+		}
+		stream := m.Stream(chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+			return func(yield func(*chat.ResponseDelta, error) bool) {
+				if yield(chunk("partial", ""), nil) {
+					yield(chunk("invalid", ""), refused)
+				}
+			}
+		}))
+		count := 0
+		for delta, err := range stream.Stream(t.Context(), request) {
+			count++
+			if count == 1 && delta != nil && err == nil {
+				continue
+			}
+			if count != 2 || delta != nil || !errors.Is(err, refused) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+				t.Fatalf("stream with budget=%t returned %v, %v", budget.Valid(), delta, err)
+			}
+		}
+		if _, writes := store.counts(); writes != 0 || count != 2 {
+			t.Fatalf("got %d yields and %d writes", count, writes)
+		}
 	}
 }

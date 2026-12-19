@@ -179,23 +179,27 @@ func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
 	cause := errors.New("provider rejected its own request")
 	rejected := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
 	failed := &invocation.Failure{Kind: invocation.FailureFailed, Cause: cause}
+	observed := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("observed"))), FinishReason: chat.FinishReasonStop}}
 	for _, sample := range []struct {
 		name        string
 		admit       bool
 		vector      []float64
 		embedErr    error
+		generated   *chat.Response
 		generateErr error
 		want        invocation.FailureKind
 		wantCalls   int
 	}{
-		{"embedding rejected before dispatch", true, nil, rejected, nil, invocation.FailureNotExecuted, 0},
-		{"embedding failed after dispatch", true, nil, failed, nil, invocation.FailureFailed, 0},
-		{"embedding outcome unknown", true, nil, cause, nil, invocation.FailureUnknown, 0},
-		{"index rejects a zero direction", true, []float64{0, 0}, nil, nil, invocation.FailureFailed, 0},
-		{"generation rejected after embedding", true, []float64{1, 0}, nil, rejected, invocation.FailureFailed, 1},
-		{"generation rejected on bypass", false, nil, nil, rejected, invocation.FailureNotExecuted, 1},
-		{"empty generation on miss", true, []float64{1, 0}, nil, nil, invocation.FailureFailed, 1},
-		{"empty generation on bypass", false, nil, nil, nil, invocation.FailureFailed, 1},
+		{name: "embedding rejected before dispatch", admit: true, embedErr: rejected, want: invocation.FailureNotExecuted},
+		{name: "embedding failed after dispatch", admit: true, embedErr: failed, want: invocation.FailureFailed},
+		{name: "embedding outcome unknown", admit: true, embedErr: cause, want: invocation.FailureUnknown},
+		{name: "index rejects a zero direction", admit: true, vector: []float64{0, 0}, want: invocation.FailureFailed},
+		{name: "generation rejected after embedding", admit: true, vector: []float64{1, 0}, generateErr: rejected, want: invocation.FailureFailed, wantCalls: 1},
+		{name: "generation rejected on bypass", generateErr: rejected, want: invocation.FailureNotExecuted, wantCalls: 1},
+		{name: "empty generation on miss", admit: true, vector: []float64{1, 0}, want: invocation.FailureFailed, wantCalls: 1},
+		{name: "empty generation on bypass", want: invocation.FailureFailed, wantCalls: 1},
+		{name: "output contradicts rejection on miss", admit: true, vector: []float64{1, 0}, generated: observed, generateErr: rejected, want: invocation.FailureUnknown, wantCalls: 1},
+		{name: "output contradicts rejection on bypass", generated: observed, generateErr: rejected, want: invocation.FailureUnknown, wantCalls: 1},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			index, err := cache.NewMemory(1)
@@ -206,7 +210,7 @@ func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
 			model, err := cache.New(cache.Config{
 				Model: chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					generations++
-					return nil, sample.generateErr
+					return sample.generated, sample.generateErr
 				}),
 				Embedding: embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
 					encodings++
@@ -228,7 +232,7 @@ func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
 			if sample.admit {
 				wantEncodings = 1
 			}
-			if response != nil || invocation.ClassifyFailure(err) != sample.want || encodings != wantEncodings || generations != sample.wantCalls {
+			if response != sample.generated || invocation.ClassifyFailure(err) != sample.want || encodings != wantEncodings || generations != sample.wantCalls {
 				t.Fatalf("embedding calls=%d, generation calls=%d, response=%v, failure=%q (%v)", encodings, generations, response, invocation.ClassifyFailure(err), err)
 			}
 			if (sample.embedErr != nil || sample.generateErr != nil) && !errors.Is(err, cause) {

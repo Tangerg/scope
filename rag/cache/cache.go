@@ -42,7 +42,7 @@ func (e Entry) response() (*chat.Response, error) {
 }
 
 type Index interface {
-	Nearest(ctx context.Context, scope string, vector vector.Coordinates[float64], now time.Time) (Entry, float64, bool, error)
+	Nearest(ctx context.Context, scope string, coordinates vector.Coordinates[float64], now time.Time) (Entry, float64, bool, error)
 	Put(context.Context, Entry) error
 }
 
@@ -134,7 +134,7 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	}
 	query, admitted := pureQuery(request)
 	if !admitted || !m.admit(request.Clone()) {
-		return m.generate(ctx, request)
+		return m.generate(ctx, request, invocation.NoEvidence)
 	}
 	scope, err := m.scope.key(request)
 	if err != nil {
@@ -160,12 +160,8 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 			return response, ctx.Err()
 		}
 	}
-	response, err := m.generate(ctx, request)
+	response, err := m.generate(ctx, request, invocation.PrerequisiteCompleted)
 	if err != nil {
-		// The embedding already ran, even if the generator declined dispatch.
-		if invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
-			err = &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
-		}
 		return response, err
 	}
 	if response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
@@ -185,10 +181,13 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	return response, nil
 }
 
-func (m *Model) generate(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+func (m *Model) generate(ctx context.Context, request *chat.Request, work invocation.Evidence) (*chat.Response, error) {
 	response, err := m.model.Call(ctx, request)
 	if err != nil {
-		return response, err
+		if response != nil {
+			work = invocation.OutputObserved
+		}
+		return response, work.Reconcile(err)
 	}
 	if err := response.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}

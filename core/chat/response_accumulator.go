@@ -70,8 +70,8 @@ func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 		if err == nil {
 			continue
 		}
-		if accumulator.seen && invocation.ClassifyFailure(err) == invocation.FailureNotExecuted {
-			err = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("chat: admitted deltas contradict non-execution: %w", err)}
+		if accumulator.seen {
+			err = invocation.OutputObserved.Reconcile(err)
 		}
 		if accumulator.finishReason == "" {
 			return nil, err

@@ -2,12 +2,14 @@ package decision_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
 	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/eval/decision"
 )
@@ -103,5 +105,29 @@ func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
 	if len(c.Usage) != 3 || c.Usage[2].Counts.Output != metering.Reported(7) ||
 		c.Usage[2].Counts.Reasoning != metering.Reported(3) {
 		t.Fatalf("missing cost of malformed output: %+v", c.Usage)
+	}
+}
+
+func TestCompareCountsDeclinesWithoutChargingEitherModel(t *testing.T) {
+	for _, kind := range []invocation.FailureKind{invocation.FailureNotExecuted, invocation.FailureFailed, invocation.FailureUnknown} {
+		failure := &invocation.Failure{Kind: kind, Cause: errors.New("no answer")}
+		config := decision.Config{
+			Model:     coredecision.ModelFunc(func(context.Context, *coredecision.Request) (*coredecision.Response, error) { return nil, failure }),
+			Baseline:  chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return nil, failure }),
+			Threshold: .5, Bins: 5,
+		}
+		result, err := decision.Compare(t.Context(), config, []decision.Sample{{Request: predicateCase(`{"urgent":true}`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := 1
+		if kind == invocation.FailureNotExecuted {
+			expected = 0
+		}
+		for _, sample := range []decision.Calibration{result.Decision, result.Chat} {
+			if sample.Failed != 1 || len(sample.Usage) != expected {
+				t.Errorf("outcome %q: %+v", kind, sample)
+			}
+		}
 	}
 }
