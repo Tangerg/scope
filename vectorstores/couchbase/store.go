@@ -197,7 +197,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		results[i] = hit.result
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -303,9 +303,6 @@ func (s *Store) runStatement(ctx context.Context, stmt string, params map[string
 // DeleteMatching preflights the entire collection before the first mutation. CAS
 // prevents deletion of a replacement that was never evaluated by Core.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return fmt.Errorf("couchbase.Store.DeleteMatching: %w", err)
 	}

@@ -14,11 +14,8 @@ import (
 // comparison and its numeric precision limits. Unsupported expressions never
 // fall back to scrolling a collection or deleting by previously selected IDs.
 func nativeFilter(predicate filter.Predicate) (*qdrantclient.Filter, error) {
-	if predicate == nil {
+	if predicate.IsZero() {
 		return nil, nil
-	}
-	if err := predicate.Validate(); err != nil {
-		return nil, err
 	}
 	cond, err := nativeCondition(predicate)
 	if err != nil {
@@ -27,36 +24,32 @@ func nativeFilter(predicate filter.Predicate) (*qdrantclient.Filter, error) {
 	return &qdrantclient.Filter{Must: []*qdrantclient.Condition{cond}}, nil
 }
 
-func nativeCondition(expr filter.Expr) (*qdrantclient.Condition, error) {
-	switch e := expr.(type) {
-	case *filter.UnaryExpr:
-		if e.Operator() == filter.OpNot {
-			right, err := nativeCondition(e.Right())
-			if err != nil {
-				return nil, err
-			}
-			return mustNot(right), nil
-		}
-	case *filter.BinaryExpr:
-		if e.Operator() == filter.OpAnd || e.Operator() == filter.OpOr {
-			return nativeJunction(e)
-		}
-		condition, ok, err := keyword.Lower(e)
+func nativeCondition(expr filter.Predicate) (*qdrantclient.Condition, error) {
+	switch expr.Operator() {
+	case filter.OpNot:
+		right, err := nativeCondition(expr.Right())
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			term := qdrantclient.NewMatchKeyword(termsField, condition.Term)
-			if condition.Negated {
-				return mustNot(term), nil
-			}
-			return term, nil
-		}
+		return mustNot(right), nil
+	case filter.OpAnd, filter.OpOr:
+		return nativeJunction(expr)
 	}
-	return nil, fmt.Errorf("%w: qdrant cannot lower %s", vectorstore.ErrUnsupportedFilter, expr)
+	condition, ok, err := keyword.Lower(expr)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("%w: qdrant cannot lower %s", vectorstore.ErrUnsupportedFilter, expr)
+	}
+	term := qdrantclient.NewMatchKeyword(termsField, condition.Term)
+	if condition.Negated {
+		return mustNot(term), nil
+	}
+	return term, nil
 }
 
-func nativeJunction(e *filter.BinaryExpr) (*qdrantclient.Condition, error) {
+func nativeJunction(e filter.Predicate) (*qdrantclient.Condition, error) {
 	left, err := nativeCondition(e.Left())
 	if err != nil {
 		return nil, err

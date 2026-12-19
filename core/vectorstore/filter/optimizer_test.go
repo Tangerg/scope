@@ -137,13 +137,13 @@ func TestParseOptimizerCollapsesNestedDoubleNegation(t *testing.T) {
 }
 
 func TestValidateDoesNotRewriteProgrammaticPredicate(t *testing.T) {
-	comparison := filter.EQ("a", 1)
-	predicate := filter.And(comparison, comparison)
+	left, right := filter.EQ("a", 1), filter.EQ("a", 1)
+	predicate := filter.And(left, right)
 
 	if err := predicate.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if predicate.Operator() != filter.OpAnd || predicate.Left() != comparison || predicate.Right() != comparison {
+	if predicate.Operator() != filter.OpAnd || predicate.Left() != left || predicate.Right() != right {
 		t.Fatal("Validate rewrote the caller-owned predicate")
 	}
 }
@@ -153,7 +153,10 @@ func TestParseOptimizerPreservesMembershipOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := predicate.(*filter.BinaryExpr).Right().(*filter.ListLiteral)
+	list, err := predicate.List()
+	if err != nil {
+		t.Fatal(err)
+	}
 	values := list.Literals()
 	if len(values) != 3 || values[0].Text() != "active" || values[1].Text() != "active" {
 		t.Fatalf("membership values = %#v, want source order and duplicates preserved", values)

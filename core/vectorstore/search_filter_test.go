@@ -37,8 +37,7 @@ func TestSearchResponseValidateForEnforcesMetadataFilter(t *testing.T) {
 			response := &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{
 				{Document: &document.Document{ID: "doc", Text: "content", Metadata: facts}, Score: 1},
 			}}
-			request := &vectorstore.Query{Space: "fixture", Values: []float64{1}, Options: vectorstore.SearchOptions{Filter: test.predicate}}
-			err = request.ValidateResponse(response)
+			err = response.ValidateFor(vectorstore.SearchOptions{Filter: test.predicate})
 			if !test.wantError {
 				if err != nil {
 					t.Fatal(err)
@@ -52,15 +51,13 @@ func TestSearchResponseValidateForEnforcesMetadataFilter(t *testing.T) {
 	}
 }
 
-func TestSearchOptionsCloneOwnsItsFilter(t *testing.T) {
-	predicate := filter.EQ("tenant", "scope")
-	original := vectorstore.SearchOptions{TopK: 3, Filter: predicate}
-	clone := original.Clone()
-	*predicate = *filter.EQ("tenant", "other")
-	if clone.TopK != original.TopK || !clone.Filter.Equal(filter.EQ("tenant", "scope")) {
-		t.Fatalf("cloned search options changed with the original: %+v", clone)
-	}
-	if unfiltered := (vectorstore.SearchOptions{}).Clone(); unfiltered.Filter != nil {
-		t.Fatal("cloning an unfiltered query installed a predicate")
+func TestSearchOptionsOwnTheirFilter(t *testing.T) {
+	values := []filter.Literal{filter.NewLiteral("scope")}
+	original := vectorstore.SearchOptions{TopK: 3, Filter: filter.In("tenant", values)}
+	admitted := original
+	original.Filter = filter.Predicate{}
+	values[0] = filter.NewLiteral("other")
+	if !original.Filter.IsZero() || admitted.TopK != 3 || !admitted.Filter.Equal(filter.In("tenant", []string{"scope"})) {
+		t.Fatalf("admitted search options changed with the input: %+v", admitted)
 	}
 }

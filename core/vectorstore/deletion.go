@@ -8,7 +8,7 @@ import (
 
 type FilterDeleter interface {
 	// DeleteWhere removes every document matching predicate. Implementations return
-	// [ErrMissingFilter] for nil and reject invalid expressions.
+	// [filter.ErrMissingPredicate] for a zero predicate and reject invalid expressions.
 	DeleteWhere(ctx context.Context, predicate filter.Predicate) error
 }
 

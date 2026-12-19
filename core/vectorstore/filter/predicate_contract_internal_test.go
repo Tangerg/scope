@@ -1,6 +1,9 @@
 package filter
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestOperatorVocabulary(t *testing.T) {
 	tests := []struct {
@@ -67,14 +70,14 @@ func TestStringLiteralVocabulary(t *testing.T) {
 	if _, err := stringLiteral.AsBool(); err == nil {
 		t.Fatal("AsBool accepted a string")
 	}
-	if _, err := (*Literal)(nil).AsString(); err == nil {
-		t.Fatal("AsString accepted a nil literal")
+	if _, err := (Literal{}).AsString(); err == nil {
+		t.Fatal("AsString accepted a zero literal")
 	}
-	if _, err := (*Literal)(nil).AsNumber(); err == nil {
-		t.Fatal("AsNumber accepted a nil literal")
+	if _, err := (Literal{}).AsNumber(); err == nil {
+		t.Fatal("AsNumber accepted a zero literal")
 	}
-	if _, err := (*Literal)(nil).AsBool(); err == nil {
-		t.Fatal("AsBool accepted a nil literal")
+	if _, err := (Literal{}).AsBool(); err == nil {
+		t.Fatal("AsBool accepted a zero literal")
 	}
 }
 
@@ -83,18 +86,17 @@ func TestNumericAndBooleanLiteralVocabulary(t *testing.T) {
 	if got, err := numberLiteral.AsNumber(); err != nil || got.String() != "42" {
 		t.Fatalf("AsNumber() = %v, %v", got, err)
 	}
-	precise := &Literal{kind: LiteralNumber, text: "9007199254740993"}
+	precise := Literal{kind: LiteralNumber, text: "9007199254740993"}
 	if got, err := precise.AsNumber(); err != nil || got.String() != precise.text {
 		t.Fatalf("AsNumber() lost precision: %v, %v", got, err)
 	}
-	huge := &Literal{kind: LiteralNumber, text: "1e400"}
+	huge := Literal{kind: LiteralNumber, text: "1e400"}
 	if got, err := huge.AsNumber(); err != nil || got.String() != huge.text {
 		t.Fatalf("AsNumber() rejected exact large exponent: %v, %v", got, err)
 	}
-	if _, err := (&Literal{kind: LiteralNumber, text: "not-a-number"}).AsNumber(); err == nil {
+	if _, err := NewLiteral(math.Inf(1)).AsNumber(); err == nil {
 		t.Fatal("AsNumber accepted an invalid number")
 	}
-
 	boolLiteral := NewLiteral(true)
 	if !boolLiteral.IsBool() {
 		t.Fatal("bool literal not recognized")
@@ -102,17 +104,13 @@ func TestNumericAndBooleanLiteralVocabulary(t *testing.T) {
 	if got, err := boolLiteral.AsBool(); err != nil || !got {
 		t.Fatalf("AsBool() = %t, %v", got, err)
 	}
-	if _, err := (&Literal{kind: LiteralBool, text: "not-a-bool"}).AsBool(); err == nil {
-		t.Fatal("AsBool accepted an invalid boolean")
-	}
-
 	stringLiteral := NewLiteral("scope")
-	nullLiteral := &Literal{kind: LiteralNull, text: "null"}
+	nullLiteral := Literal{kind: LiteralNull, text: "null"}
 	if !nullLiteral.IsNull() || nullLiteral.IsSameKind(stringLiteral) || !stringLiteral.IsSameKind(NewLiteral("other")) {
 		t.Fatal("literal kind comparison is inconsistent")
 	}
-	if (*Literal)(nil).IsSameKind(stringLiteral) || stringLiteral.IsSameKind(nil) {
-		t.Fatal("nil literal kinds must not match")
+	if (Literal{}).IsSameKind(stringLiteral) || stringLiteral.IsSameKind(Literal{}) {
+		t.Fatal("zero literal kinds must not match")
 	}
 }
 
@@ -121,51 +119,30 @@ func TestLiteralAndListConstructors(t *testing.T) {
 	if got := NewLiteral(stringLiteral); got != stringLiteral {
 		t.Fatal("NewLiteral did not preserve an existing literal")
 	}
-	if got := NewLiterals([]string{"a", "b"}); len(got) != 2 || got[1].text != "b" {
-		t.Fatalf("NewLiterals() = %#v", got)
+	type priority int32
+	lists := []ListLiteral{
+		NewListLiteral([]int{1}), NewListLiteral([]int8{1}), NewListLiteral([]int16{1}), NewListLiteral([]int32{1}), NewListLiteral([]int64{1}),
+		NewListLiteral([]uint{1}), NewListLiteral([]uint8{1}), NewListLiteral([]uint16{1}), NewListLiteral([]uint32{1}), NewListLiteral([]uint64{1}),
+		NewListLiteral([]float32{1}), NewListLiteral([]float64{1}), NewListLiteral([]string{"a"}), NewListLiteral([]bool{true}),
+		NewListLiteral([]Literal{stringLiteral}), NewListLiteral([]priority{1}),
 	}
-	if _, err := literalOf(nil); err == nil {
-		t.Fatal("newLiteral accepted nil")
-	}
-	if _, err := literalOf(struct{}{}); err == nil {
-		t.Fatal("newLiteral accepted a struct")
-	}
-
-	listInputs := []any{
-		[]int{1}, []int8{1}, []int16{1}, []int32{1}, []int64{1},
-		[]uint{1}, []uint8{1}, []uint16{1}, []uint32{1}, []uint64{1},
-		[]float32{1}, []float64{1}, []string{"a"}, []bool{true},
-		[]*Literal{stringLiteral},
-	}
-	for _, input := range listInputs {
-		list, err := listLiteralOf(input)
-		if err != nil || len(list.values) != 1 {
-			t.Fatalf("newListLiteral(%T) = %#v, %v", input, list, err)
+	for _, list := range lists {
+		if first, err := list.First(); err != nil || list.Len() != 1 || first.Text() == "" {
+			t.Fatalf("new list = %v, %v", list, err)
 		}
 	}
-	existingList := &ListLiteral{values: []*Literal{stringLiteral}}
-	if got, err := listLiteralOf(existingList); err != nil || got != existingList {
-		t.Fatalf("newListLiteral(existing) = %#v, %v", got, err)
-	}
-	if _, err := listLiteralOf(struct{}{}); err == nil {
-		t.Fatal("newListLiteral accepted a struct")
-	}
-	if got := NewListLiteral([]int{1, 2}); len(got.values) != 2 {
-		t.Fatalf("NewListLiteral() = %#v", got)
+	if err := In("priority", []priority{1, 2}).Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestSemanticConstructorsCoverVocabulary(t *testing.T) {
 	ident := NewIdent("field")
-	if NewIdent(ident) != ident {
-		t.Fatal("NewIdent did not preserve an existing identifier")
-	}
-
 	index := Index("metadata", "author")
 	nested := Index(index, 0)
 	fromIdent := Index(ident, NewLiteral("key"))
-	if index.left == nil || nested.left != index || fromIdent.left != ident {
-		t.Fatal("Index did not preserve its left operand")
+	if !fromIdent.Equal(Index("field", "key")) || !nested.Equal(Index(Index("metadata", "author"), 0)) || !index.Equal(Index("metadata", "author")) {
+		t.Fatal("indexing changed its selector")
 	}
 
 	expressions := []Predicate{
@@ -183,75 +160,33 @@ func TestSemanticConstructorsCoverVocabulary(t *testing.T) {
 	}
 }
 
-func TestLeafSemanticNodeMethods(t *testing.T) {
-	start, end := Position{Line: 2, Column: 3}, Position{Line: 2, Column: 8}
-	if start.String() != "2:3" {
-		t.Fatalf("Position.String() = %q", start.String())
+func TestSemanticNodePositionsAndEquality(t *testing.T) {
+	parsed, err := Parse("\n  not (field['key'] in ('x', 'y'))")
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	ident := &Ident{name: "field", start: start, end: end}
-	if ident.Start() != start || ident.End() != end || !ident.Equal(&Ident{name: "field"}) || ident.Equal(NewLiteral("field")) {
-		t.Fatal("identifier methods are inconsistent")
+	expected := Not(In(Index("field", "key"), []string{"x", "y"}))
+	if !parsed.Equal(expected) || parsed.Start().String() != "2:3" || parsed.End().Line != 2 || parsed.End().Column <= parsed.Start().Column {
+		t.Fatalf("expression = %v at %s..%s", parsed, parsed.Start(), parsed.End())
 	}
-	var nilIdent, otherNilIdent *Ident
-	if nilIdent.Start() != (Position{}) || nilIdent.End() != (Position{}) || nilIdent.Equal(otherNilIdent) {
-		t.Fatal("nil identifier methods are inconsistent")
+	child := parsed.Right()
+	selector, err := child.Selector()
+	if err != nil || !selector.Equal(Index("field", "key")) || selector.Start() != child.Start() || selector.End().Column <= selector.Start().Column {
+		t.Fatalf("selector = %v at %s..%s, %v", selector, selector.Start(), selector.End(), err)
 	}
-
-	literal := &Literal{kind: LiteralString, text: "value", start: start, end: end}
-	if literal.Start() != start || literal.End() != end || !literal.Equal(NewLiteral("value")) || literal.Equal(NewLiteral("other")) {
-		t.Fatal("literal methods are inconsistent")
+	list, err := child.List()
+	if err != nil || !list.Equal(NewListLiteral([]string{"x", "y"})) || list.Equal(NewListLiteral([]string{"x", "z"})) || list.Equal(ListLiteral{}) || list.End() != child.End() {
+		t.Fatalf("list = %v at %s..%s, %v", list, list.Start(), list.End(), err)
 	}
-	var nilLiteral, otherNilLiteral *Literal
-	if nilLiteral.Start() != (Position{}) || nilLiteral.End() != (Position{}) || nilLiteral.Equal(otherNilLiteral) {
-		t.Fatal("nil literal methods are inconsistent")
+	literal, err := list.First()
+	if err != nil || !literal.Equal(NewLiteral("x")) || literal.Equal(NewLiteral("y")) || literal.Start().Column <= list.Start().Column || literal.End().Column >= list.End().Column {
+		t.Fatalf("literal = %v at %s..%s, %v", literal, literal.Start(), literal.End(), err)
 	}
-
-	list := &ListLiteral{values: []*Literal{literal}, start: start, end: end}
-	if list.Start() != start || list.End() != end || !list.Equal(&ListLiteral{values: []*Literal{NewLiteral("value")}}) {
-		t.Fatal("list methods are inconsistent")
+	if !parsed.Left().IsZero() || !child.Left().IsZero() || !child.Right().IsZero() {
+		t.Fatal("unexpected logical children")
 	}
-	if list.Equal(&ListLiteral{}) || list.Equal(&ListLiteral{values: []*Literal{NewLiteral("other")}}) || list.Equal(literal) {
-		t.Fatal("list equality accepted a mismatch")
-	}
-	var nilList, otherNilList *ListLiteral
-	if nilList.Start() != (Position{}) || nilList.End() != (Position{}) || nilList.Equal(otherNilList) {
-		t.Fatal("nil list methods are inconsistent")
-	}
-}
-
-func TestCompoundSemanticNodeMethods(t *testing.T) {
-	start, end := Position{Line: 2, Column: 3}, Position{Line: 2, Column: 8}
-	ident := &Ident{name: "field", start: start, end: end}
-	literal := &Literal{kind: LiteralString, text: "value", start: start, end: end}
-	binary := &BinaryExpr{left: ident, operator: OpEqual, right: literal, start: start, end: end}
-	if binary.Start() != start || binary.End() != end || !binary.Equal(&BinaryExpr{left: NewIdent("field"), operator: OpEqual, right: NewLiteral("value")}) {
-		t.Fatal("binary methods are inconsistent")
-	}
-	if (&BinaryExpr{left: ident}).Start() != (Position{}) || (&BinaryExpr{right: literal}).End() != (Position{}) {
-		t.Fatal("programmatic binary positions must remain zero")
-	}
-	if (&BinaryExpr{}).Start() != (Position{}) || (&BinaryExpr{}).End() != (Position{}) || (*BinaryExpr)(nil).Start() != (Position{}) || (*BinaryExpr)(nil).End() != (Position{}) {
-		t.Fatal("empty binary positions are inconsistent")
-	}
-
-	unary := &UnaryExpr{operator: OpNot, right: binary, start: start, end: end}
-	if unary.Start() != start || unary.End() != end || !unary.Equal(&UnaryExpr{operator: OpNot, right: binary}) {
-		t.Fatal("unary methods are inconsistent")
-	}
-	if (&UnaryExpr{right: binary}).End() != (Position{}) || (&UnaryExpr{}).End() != (Position{}) || (*UnaryExpr)(nil).Start() != (Position{}) || (*UnaryExpr)(nil).End() != (Position{}) {
-		t.Fatal("programmatic unary positions must remain zero")
-	}
-
-	indexed := &IndexExpr{left: ident, index: literal, start: start, end: end}
-	if indexed.Start() != start || indexed.End() != end || !indexed.Equal(&IndexExpr{left: NewIdent("field"), index: NewLiteral("value")}) {
-		t.Fatal("index methods are inconsistent")
-	}
-	if (&IndexExpr{left: ident}).Start() != (Position{}) || (&IndexExpr{}).Start() != (Position{}) || (*IndexExpr)(nil).Start() != (Position{}) || (*IndexExpr)(nil).End() != (Position{}) {
-		t.Fatal("programmatic index positions must remain zero")
-	}
-
-	if !equalExpr(nil, nil) || equalExpr(nil, ident) || !equalExpr((*Ident)(nil), (*Ident)(nil)) {
-		t.Fatal("nil expression equality is inconsistent")
+	var zero Predicate
+	if zero.Start() != (Position{}) || zero.End() != (Position{}) || zero.Equal(zero) || !zero.Left().IsZero() || !zero.Right().IsZero() || zero.Operator() != "" {
+		t.Fatal("absent expression exposed a semantic node")
 	}
 }

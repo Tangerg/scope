@@ -23,7 +23,7 @@ func (s ScanRequest) Validate() error {
 	if err := s.Budget.Validate(); err != nil {
 		return err
 	}
-	if s.Filter != nil {
+	if !s.Filter.IsZero() {
 		return s.Filter.Validate()
 	}
 	return nil

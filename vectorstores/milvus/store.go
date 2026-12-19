@@ -178,7 +178,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := admitOptions(opts); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -215,7 +215,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
-	if meter == nil && request.Options.Filter != nil {
+	if meter == nil && !request.Options.Filter.IsZero() {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	query, err := s.policy.vector(request.Values)
@@ -241,7 +241,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	for _, hit := range ranked[:min(request.Options.ResultLimit(), len(ranked))] {
 		response.Results = append(response.Results, hit.result)
 	}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -250,7 +250,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 // identityGroups bounds each native search: one unrestricted group without a
 // filter, otherwise the selected identities in groups the filter template admits.
 func (s *Store) identityGroups(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([][]string, error) {
-	if predicate == nil {
+	if predicate.IsZero() {
 		return [][]string{nil}, nil
 	}
 	candidates, err := s.selectDocuments(ctx, predicate, meter)

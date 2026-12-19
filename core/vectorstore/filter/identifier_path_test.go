@@ -46,12 +46,8 @@ func TestIdentifierPathRefusesWhatQueryTextCannotName(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse(%q) = %v", test.source, err)
 			}
-			binary, ok := expression.(*filter.BinaryExpr)
-			if !ok {
-				t.Fatalf("Parse(%q) = %T, want *filter.BinaryExpr", test.source, expression)
-			}
 
-			keys, err := binary.IdentifierPath()
+			keys, err := expression.IdentifierPath()
 			if test.wantErr != "" {
 				if err == nil {
 					t.Fatalf("IdentifierPath() = %v, want a refusal naming %s", keys, test.wantErr)
@@ -83,11 +79,7 @@ func TestPathStaysUnrestricted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary, ok := expression.(*filter.BinaryExpr)
-	if !ok {
-		t.Fatalf("Parse() = %T, want *filter.BinaryExpr", expression)
-	}
-	path, err := binary.Path()
+	path, err := expression.Path()
 	if err != nil {
 		t.Fatalf("Path() = %v, want nil", err)
 	}

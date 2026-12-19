@@ -45,17 +45,6 @@ type RetrieverConfig struct {
 	FilterFunc func(ctx context.Context, query rag.Query) (filter.Predicate, error)
 }
 
-func (r RetrieverConfig) validate() error {
-	if lo.IsNil(r.VectorStore) || r.Encoder == nil {
-		return errors.New("rag/vector: query source and encoder are required")
-	}
-	if err := (corevs.SearchOptions{TopK: r.TopK, MinScore: r.MinScore, Mode: r.SearchMode}).Validate(); err != nil {
-		return fmt.Errorf("rag: vector-store search options: %w", err)
-	}
-
-	return r.Encoder.Space().Validate()
-}
-
 var _ rag.Retriever = (*Retriever)(nil)
 
 type Retriever struct {
@@ -66,16 +55,17 @@ type Retriever struct {
 }
 
 func NewRetriever(config RetrieverConfig) (*Retriever, error) {
-	if err := config.validate(); err != nil {
+	if lo.IsNil(config.VectorStore) || config.Encoder == nil {
+		return nil, errors.New("rag/vector: query source and encoder are required")
+	}
+	options := corevs.SearchOptions{TopK: config.TopK, MinScore: config.MinScore, Mode: config.SearchMode}
+	if err := options.Validate(); err != nil {
+		return nil, fmt.Errorf("rag: vector-store search options: %w", err)
+	}
+	if err := config.Encoder.Space().Validate(); err != nil {
 		return nil, err
 	}
-
-	return &Retriever{
-		vectorStore: config.VectorStore,
-		encoder:     config.Encoder,
-		options:     corevs.SearchOptions{TopK: config.TopK, MinScore: config.MinScore, Mode: config.SearchMode},
-		filterFunc:  config.FilterFunc,
-	}, nil
+	return &Retriever{vectorStore: config.VectorStore, encoder: config.Encoder, options: options, filterFunc: config.FilterFunc}, nil
 }
 
 func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidates, error) {
@@ -86,33 +76,27 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		return nil, err
 	}
 
-	expr, err := r.buildFilter(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
-	}
-
 	options := r.options
-	options.Filter = expr
-	if validateErr := options.Validate(); validateErr != nil {
-		return nil, validateErr
+	if r.filterFunc != nil {
+		expr, err := r.filterFunc(ctx, query)
+		if err != nil {
+			return nil, fmt.Errorf("rag: build vector-store filter: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		options.Filter = expr
+		if err := options.Validate(); err != nil {
+			return nil, err
+		}
 	}
-	// A filter factory may reuse its tree; capture the grant before calling
-	// collaborators that can invoke application code.
-	grant := options.Clone()
-	if checkQueryErr := r.vectorStore.CheckQuery(ctx, r.encoder.Space(), grant.Clone()); checkQueryErr != nil {
+	if checkQueryErr := r.vectorStore.CheckQuery(ctx, r.encoder.Space(), options); checkQueryErr != nil {
 		return nil, checkQueryErr
 	}
-	request, err := r.encoder.EncodeQuery(ctx, query.Text(), grant)
+	request, err := r.encoder.EncodeQuery(ctx, query.Text(), options)
 	if err != nil {
 		return nil, err
 	}
-	// The encoder gives the store its own request. The retriever keeps the
-	// admitted options for checking the reply.
-	admitted := *request
-	admitted.Options = grant
 	response, err := r.vectorStore.Query(ctx, request)
 	if err != nil {
 		return nil, err
@@ -120,7 +104,7 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, ctxErr
 	}
-	if err := admitted.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(options); err != nil {
 		return nil, fmt.Errorf("rag: vector-store response: %w", err)
 	}
 	candidates := make(rag.Candidates, 0, len(response.Results))
@@ -128,15 +112,4 @@ func (r *Retriever) Retrieve(ctx context.Context, query rag.Query) (rag.Candidat
 		candidates = append(candidates, rag.Candidate{Document: result.Document.Clone(), Score: rag.Score(result.Score.Float64())})
 	}
 	return candidates, nil
-}
-
-func (r *Retriever) buildFilter(ctx context.Context, query rag.Query) (filter.Predicate, error) {
-	if r.filterFunc == nil {
-		return nil, nil
-	}
-	expr, err := r.filterFunc(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("rag: build vector-store filter: %w", err)
-	}
-	return expr, nil
 }

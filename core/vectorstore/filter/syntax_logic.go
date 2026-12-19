@@ -1,24 +1,13 @@
 package filter
 
-func logic[L Predicate, R Predicate](left L, right R, operator Operator) *BinaryExpr {
-	return &BinaryExpr{
-		left:     left,
-		operator: operator,
-		right:    right,
-	}
+func And(left, right Predicate) Predicate {
+	return junction(left, OpAnd, right, Position{}, Position{})
 }
 
-func And[L Predicate, R Predicate](left L, right R) *BinaryExpr {
-	return logic(left, right, OpAnd)
+func Or(left, right Predicate) Predicate {
+	return junction(left, OpOr, right, Position{}, Position{})
 }
 
-func Or[L Predicate, R Predicate](left L, right R) *BinaryExpr {
-	return logic(left, right, OpOr)
-}
-
-func Not[T Predicate](predicate T) *UnaryExpr {
-	return &UnaryExpr{
-		operator: OpNot,
-		right:    predicate,
-	}
+func Not(right Predicate) Predicate {
+	return negation(right, Position{}, Position{})
 }

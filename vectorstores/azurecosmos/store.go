@@ -214,7 +214,7 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -283,7 +283,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		}
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -342,8 +342,8 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) ([]*d
 // A replacement is protected by its native ETag. Deletes are individually
 // acknowledged, not atomic across a partition; failures return a WriteError.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
+	if predicate.IsZero() {
+		return filter.ErrMissingPredicate
 	}
 	selected, err := s.selectItems(ctx, vectorstore.ScanRequest{Budget: budget, Filter: predicate})
 	if err != nil {

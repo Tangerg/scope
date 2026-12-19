@@ -130,7 +130,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	slices.SortStableFunc(results, func(left, right *vectorstore.SearchResult) int { return cmp.Compare(right.Score, left.Score) })
 	results = results[:min(len(results), request.Options.ResultLimit())]
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -212,9 +212,6 @@ func (s *Store) admitHit(hit queryHit, ranking exactRanking) (*vectorstore.Searc
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}

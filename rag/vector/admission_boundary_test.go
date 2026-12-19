@@ -16,7 +16,7 @@ import (
 type rewritingSource struct{ fakeVectorSearcher }
 
 func (r *rewritingSource) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	q.Options.Filter = nil
+	q.Options.Filter = filter.Predicate{}
 	return r.fakeVectorSearcher.Query(ctx, q)
 }
 
@@ -67,14 +67,14 @@ type predicateRewriter struct {
 
 func (p *predicateRewriter) CheckQuery(_ context.Context, _ vectorstore.SpaceID, options vectorstore.SearchOptions) error {
 	if p.onAdmission {
-		*options.Filter.(*filter.BinaryExpr) = *filter.EQ("tenant", "blue")
+		return options.Filter.UnmarshalText([]byte("tenant == 'blue'"))
 	}
 	return nil
 }
 
 func (p *predicateRewriter) Query(ctx context.Context, query *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 	if !p.onAdmission {
-		*query.Options.Filter.(*filter.BinaryExpr) = *filter.EQ("tenant", "blue")
+		query.Options.Filter = filter.EQ("tenant", "blue")
 	}
 	return p.fakeVectorSearcher.Query(ctx, query)
 }
@@ -103,7 +103,7 @@ func TestRetrieverIsolatesPredicateAtEachSourceBoundary(t *testing.T) {
 func TestRetrieverKeepsGrantedFilterThroughEncoding(t *testing.T) {
 	policy := filter.EQ("tenant", "red")
 	binding := embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
-		*policy = *filter.EQ("tenant", "blue")
+		policy = filter.EQ("tenant", "blue")
 		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
 	})}
 	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "v1", Documents: binding, Queries: binding})
@@ -130,8 +130,26 @@ func TestEncodedQueryOwnsItsSearchPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*policy = *filter.EQ("tenant", "blue")
+	if err := policy.UnmarshalText([]byte("tenant == 'blue'")); err != nil {
+		t.Fatal(err)
+	}
 	if !query.Options.Filter.Equal(filter.EQ("tenant", "red")) {
 		t.Fatal("caller replaced the encoded query's policy")
+	}
+}
+
+func TestEncoderRejectsInvalidHybridTextBeforeEmbedding(t *testing.T) {
+	calls := 0
+	binding := embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
+		calls++
+		return embedding.NewResponse([]*embedding.Output{{Embedding: []float64{1}}}, nil)
+	})}
+	encoder, err := vector.NewEncoder(vector.EncoderConfig{Space: "fixture", Documents: binding, Queries: binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := encoder.EncodeQuery(t.Context(), " \t ", vectorstore.SearchOptions{Mode: vectorstore.SearchModeHybrid})
+	if !errors.Is(err, vectorstore.ErrInvalidRequest) || query != nil || calls != 0 {
+		t.Fatalf("invalid hybrid query = %v, %v, embedding calls = %d", query, err, calls)
 	}
 }

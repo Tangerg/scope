@@ -1,67 +1,51 @@
 package filter
 
-func compare[L IdentifierValue | *IndexExpr, R LiteralValue](left L, right R, operator Operator) *BinaryExpr {
-	return &BinaryExpr{
-		left:     leftOperand(left),
-		operator: operator,
-		right:    NewLiteral(right),
-	}
+func compare[L SelectorValue, R LiteralValue](left L, right R, operator Operator) Predicate {
+	return comparison(leftOperand(left), operator, NewLiteral(right), Position{}, Position{})
 }
 
-func EQ[L IdentifierValue | *IndexExpr, R LiteralValue](left L, right R) *BinaryExpr {
+func EQ[L SelectorValue, R LiteralValue](left L, right R) Predicate {
 	return compare(left, right, OpEqual)
 }
 
-func NE[L IdentifierValue | *IndexExpr, R LiteralValue](left L, right R) *BinaryExpr {
+func NE[L SelectorValue, R LiteralValue](left L, right R) Predicate {
 	return compare(left, right, OpNotEqual)
 }
 
-func LT[L IdentifierValue | *IndexExpr, R Number | *Literal](left L, right R) *BinaryExpr {
+func LT[L SelectorValue, R Number | Literal](left L, right R) Predicate {
 	return compare(left, right, OpLess)
 }
 
-func LE[L IdentifierValue | *IndexExpr, R Number | *Literal](left L, right R) *BinaryExpr {
+func LE[L SelectorValue, R Number | Literal](left L, right R) Predicate {
 	return compare(left, right, OpLessEqual)
 }
 
-func GT[L IdentifierValue | *IndexExpr, R Number | *Literal](left L, right R) *BinaryExpr {
+func GT[L SelectorValue, R Number | Literal](left L, right R) Predicate {
 	return compare(left, right, OpGreater)
 }
 
-func GE[L IdentifierValue | *IndexExpr, R Number | *Literal](left L, right R) *BinaryExpr {
+func GE[L SelectorValue, R Number | Literal](left L, right R) Predicate {
 	return compare(left, right, OpGreaterEqual)
 }
 
-func In[L IdentifierValue | *IndexExpr, R ListValue](left L, right R) *BinaryExpr {
-	return &BinaryExpr{
-		left:     leftOperand(left),
-		operator: OpIn,
-		right:    NewListLiteral(right),
-	}
+func In[L SelectorValue, R LiteralValue](left L, right []R) Predicate {
+	return membership(leftOperand(left), NewListLiteral(right), Position{}, Position{})
 }
 
 // Has tests whether a selected collection contains one complete scalar element.
 // In tests a selected scalar against a supplied list.
-func Has[L IdentifierValue | *IndexExpr, R LiteralValue](left L, right R) *BinaryExpr {
-	return &BinaryExpr{
-		left:     leftOperand(left),
-		operator: OpHas,
-		right:    NewLiteral(right),
-	}
+func Has[L SelectorValue, R LiteralValue](left L, right R) Predicate {
+	return comparison(leftOperand(left), OpHas, NewLiteral(right), Position{}, Position{})
 }
 
-func Like[L IdentifierValue | *IndexExpr, R string | *Literal](left L, right R) *BinaryExpr {
-	return &BinaryExpr{
-		left:     leftOperand(left),
-		operator: OpLike,
-		right:    NewLiteral(right),
-	}
+func Like[L SelectorValue, R string | Literal](left L, right R) Predicate {
+	return comparison(leftOperand(left), OpLike, NewLiteral(right), Position{}, Position{})
 }
 
-func IsNull[L IdentifierValue | *IndexExpr](left L) *BinaryExpr {
-	return &BinaryExpr{left: leftOperand(left), operator: OpIs, right: &Literal{kind: LiteralNull, text: string(LiteralNull)}}
+func IsNull[L SelectorValue](left L) Predicate {
+	return comparison(leftOperand(left), OpIs, Literal{kind: LiteralNull, text: string(LiteralNull)}, Position{}, Position{})
 }
 
-func IsNotNull[L IdentifierValue | *IndexExpr](left L) *UnaryExpr {
+func IsNotNull[L SelectorValue](left L) Predicate {
 	return Not(IsNull(left))
 }

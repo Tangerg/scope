@@ -197,7 +197,7 @@ func TestDeleteWhereUsesObservedETag(t *testing.T) {
 				fixture.records["two"] = json.RawMessage(`{"id":"two","metadata":{}}`)
 			}
 			if fault == "missing predicate" {
-				predicate = nil
+				predicate = filter.Predicate{}
 			}
 			err := store.DeleteMatching(t.Context(), predicate, testScanBudget())
 			if fault == "none" {

@@ -214,7 +214,7 @@ func validateNativeIdentifier(value string, allowEmpty bool) error {
 // positive top-level scalar string equality is compiled; no implicit list/fetch
 // is allowed for operators outside that proven subset.
 func nativeFilter(predicate filter.Predicate) (*pineconesdk.MetadataFilter, error) {
-	if predicate == nil {
+	if predicate.IsZero() {
 		return nil, nil
 	}
 	term, err := keyword.EqualString(predicate)

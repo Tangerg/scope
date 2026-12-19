@@ -144,7 +144,7 @@ func behaviorBudget() vectorstore.ScanBudget {
 }
 
 func behaviorQuery(ctx context.Context, store *elastic.Store, query *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	if query.Options.Filter != nil {
+	if !query.Options.Filter.IsZero() {
 		return store.QueryByScan(ctx, query, behaviorBudget())
 	}
 	return store.Query(ctx, query)
@@ -861,13 +861,13 @@ func TestStoreScanOperationsRequireTheirPredicateAndBudget(t *testing.T) {
 	index := newBehaviorIndex(t)
 	store := mustBehaviorStore(t, index)
 	ctx := t.Context()
-	if response, err := store.QueryByScan(ctx, nearest(vectorstore.SearchOptions{}), behaviorBudget()); !errors.Is(err, vectorstore.ErrMissingFilter) || response != nil {
+	if response, err := store.QueryByScan(ctx, nearest(vectorstore.SearchOptions{}), behaviorBudget()); !errors.Is(err, filter.ErrMissingPredicate) || response != nil {
 		t.Fatalf("scan without a predicate = %v, %v", response, err)
 	}
 	if response, err := store.QueryByScan(ctx, nearest(vectorstore.SearchOptions{Filter: filter.IsNull("tenant")}), vectorstore.ScanBudget{}); !errors.Is(err, vectorstore.ErrInvalidOptions) || response != nil {
 		t.Fatalf("scan without a budget = %v, %v", response, err)
 	}
-	if err := store.DeleteMatching(ctx, nil, behaviorBudget()); !errors.Is(err, vectorstore.ErrMissingFilter) {
+	if err := store.DeleteMatching(ctx, filter.Predicate{}, behaviorBudget()); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatalf("deletion without a predicate = %v", err)
 	}
 	if err := store.DeleteMatching(ctx, filter.IsNull("tenant"), vectorstore.ScanBudget{}); !errors.Is(err, vectorstore.ErrInvalidOptions) {

@@ -379,11 +379,11 @@ func TestNativeScanKeepsSnapshotAcrossPages(t *testing.T) {
 		changed = true
 		return store.Upsert(ctx, testBatch([]*document.Document{{ID: docs[512].ID, Text: "new"}}))
 	})
-	snap, err := reader.Scan(t.Context(), testScanRequest(nil))
+	snap, err := reader.Scan(t.Context(), testScanRequest(filter.Predicate{}))
 	if err != nil || !changed || len(snap) != 513 || snap[512].Text != "old" {
 		t.Fatalf("snapshot: count=%d changed=%v err=%v", len(snap), changed, err)
 	}
-	now, err := store.Scan(t.Context(), testScanRequest(nil))
+	now, err := store.Scan(t.Context(), testScanRequest(filter.Predicate{}))
 	if err != nil || len(now) != 513 || now[512].Text != "new" {
 		t.Fatalf("fresh snapshot: count=%d err=%v", len(now), err)
 	}

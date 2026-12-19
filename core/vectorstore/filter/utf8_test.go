@@ -12,8 +12,8 @@ func TestParseRejectsInvalidUTF8(t *testing.T) {
 		"name IN ('ok', '\xc0\xaf')",
 		"metadata['\xed\xa0\x80'] == 'ok'",
 	} {
-		if predicate, err := filter.Parse(input); err == nil || predicate != nil {
-			t.Errorf("Parse(%q) = %v, %v; want nil predicate and error", input, predicate, err)
+		if predicate, err := filter.Parse(input); err == nil || !predicate.IsZero() {
+			t.Errorf("Parse(%q) = %v, %v; want an absent predicate and error", input, predicate, err)
 		}
 	}
 }

@@ -46,20 +46,17 @@ func (e *Encoder) EncodeDocuments(ctx context.Context, texts []string) ([][]floa
 // EncodeQuery returns coordinates that can be reused across compatible native
 // indexes. Lexical text is retained only when the selected search requires it.
 func (e *Encoder) EncodeQuery(ctx context.Context, text string, options vectorstore.SearchOptions) (*vectorstore.Query, error) {
-	if err := options.Validate(); err != nil {
+	query := &vectorstore.Query{Space: e.space, Options: options}
+	if options.Mode == vectorstore.SearchModeHybrid {
+		query.LexicalText = text
+	}
+	if err := options.ValidateQuery(query.LexicalText); err != nil {
 		return nil, err
 	}
-	options = options.Clone()
 	values, err := e.queries.EmbedText(ctx, text)
 	if err != nil {
 		return nil, err
 	}
-	q := &vectorstore.Query{Space: e.space, Values: values, Options: options}
-	if options.Mode == vectorstore.SearchModeHybrid {
-		q.LexicalText = text
-	}
-	if checkErr := q.ValidateFor(e.space); checkErr != nil {
-		return nil, checkErr
-	}
-	return q, nil
+	query.Values = values
+	return query, nil
 }

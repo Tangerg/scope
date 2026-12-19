@@ -25,6 +25,7 @@ import (
 
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/vectorstores/protocol/sqlstore/sqlstoretest"
 )
 
@@ -158,7 +159,7 @@ func TestLiveSearchAfterReplacement(t *testing.T) {
 		if err := f.Install(t.Context(), docs); err != nil {
 			t.Fatal(err)
 		}
-		ids, err := f.Search(t.Context(), nil, len(docs))
+		ids, err := f.Search(t.Context(), filter.Predicate{}, len(docs))
 		slices.Sort(ids)
 		if err != nil || !slices.Equal(ids, want) {
 			stored, readErr := f.IDs(t.Context())

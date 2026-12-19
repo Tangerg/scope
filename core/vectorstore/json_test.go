@@ -9,6 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestModelErrorsAreClassifiable(t *testing.T) {
@@ -113,7 +114,7 @@ func TestSearchOptionsJSONPreservesFilterPolicy(t *testing.T) {
 		if err := jsonv2.Unmarshal([]byte(data), &decoded); err != nil {
 			t.Fatal(err)
 		}
-		if decoded.Filter != nil {
+		if !decoded.Filter.IsZero() {
 			t.Fatalf("absent filter retained previous policy: %v", decoded.Filter)
 		}
 	}
@@ -167,5 +168,20 @@ func roundTripJSON(t *testing.T, source, target any) {
 	}
 	if err := jsonv2.Unmarshal(data, target); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSearchOptionsSchemaKeepsOptionalFilterWire(t *testing.T) {
+	schema, err := jsonschema.For[vectorstore.SearchOptions]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wire := range []string{`{}`, `{"filter":null}`, `{"filter":"tenant == 'red'"}`} {
+		if err := schema.Validate([]byte(wire)); err != nil {
+			t.Errorf("schema rejected %s: %v", wire, err)
+		}
+	}
+	if err := schema.Validate([]byte(`{"filter":{}}`)); err == nil {
+		t.Error("schema accepted a filter object")
 	}
 }

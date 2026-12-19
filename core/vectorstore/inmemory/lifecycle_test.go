@@ -140,8 +140,8 @@ func TestSearchRejectsInvalidRequests(t *testing.T) {
 func TestDeleteWhereRequiresAFilter(t *testing.T) {
 	store := newStore(t)
 	indexDocuments(t, store, mustDoc(t, "1", "alpha", nil))
-	if err := store.DeleteWhere(t.Context(), nil); !errors.Is(err, vectorstore.ErrMissingFilter) {
-		t.Fatalf("DeleteWhere error = %v, want ErrMissingFilter", err)
+	if err := store.DeleteWhere(t.Context(), filter.Predicate{}); !errors.Is(err, filter.ErrMissingPredicate) {
+		t.Fatalf("DeleteWhere error = %v, want filter.ErrMissingPredicate", err)
 	}
 	if store.Len() != 1 {
 		t.Fatal("DeleteWhere removed records without a filter")

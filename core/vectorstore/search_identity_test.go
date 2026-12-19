@@ -14,8 +14,8 @@ func TestSearchResponseRejectsRepeatedDocumentIdentity(t *testing.T) {
 		{Document: &document.Document{ID: "same", Text: "first"}, Score: 0.9},
 		{Document: &document.Document{ID: "same", Text: "second"}, Score: 0.8},
 	}}
-	query := &vectorstore.Query{Space: "space", Values: []float64{1, 0}}
-	for _, validate := range []func() error{response.Validate, func() error { return query.ValidateResponse(response) }} {
+	var options vectorstore.SearchOptions
+	for _, validate := range []func() error{response.Validate, func() error { return response.ValidateFor(options) }} {
 		if err := validate(); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 			t.Fatalf("duplicate search identity admitted: %v", err)
 		}
@@ -24,7 +24,7 @@ func TestSearchResponseRejectsRepeatedDocumentIdentity(t *testing.T) {
 		t.Fatalf("duplicate search identity encoded: %v", err)
 	}
 	response.Results[1].Document.ID = "different"
-	if err := query.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(options); err != nil {
 		t.Fatalf("distinct identities rejected: %v", err)
 	}
 }

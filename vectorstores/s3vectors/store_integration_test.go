@@ -122,7 +122,7 @@ func waitForNativeKeys(ctx context.Context, store *Store, count int) error {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		keys, err := store.Scan(deadline, vectorstore.ScanRequest{Filter: nil, Budget: scanBudget()})
+		keys, err := store.Scan(deadline, vectorstore.ScanRequest{Budget: scanBudget()})
 		if err != nil {
 			return err
 		}

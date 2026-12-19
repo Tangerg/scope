@@ -175,12 +175,10 @@ func exportedErrorSentinelNames(t *testing.T, packageName string) []string {
 
 func TestFilterPublicFacadeKeepsFrontendInternalsPrivate(t *testing.T) {
 	for _, typ := range []reflect.Type{
-		reflect.TypeFor[filter.Ident](),
+		reflect.TypeFor[filter.Selector](),
 		reflect.TypeFor[filter.Literal](),
 		reflect.TypeFor[filter.ListLiteral](),
-		reflect.TypeFor[filter.UnaryExpr](),
-		reflect.TypeFor[filter.BinaryExpr](),
-		reflect.TypeFor[filter.IndexExpr](),
+		reflect.TypeFor[filter.Predicate](),
 	} {
 		for field := range typ.Fields() {
 			if containsInternalType(field.Type) {

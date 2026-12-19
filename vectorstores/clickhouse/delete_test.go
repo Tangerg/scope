@@ -7,7 +7,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
-	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
@@ -39,7 +38,7 @@ func TestFilterErrorRejectsDeletionBeforeAnyEffect(t *testing.T) {
 
 func TestDeleteRejectsMissingFilterAndEmptyIDsWithoutIO(t *testing.T) {
 	store, _ := mockStore(t)
-	if err := store.DeleteMatching(t.Context(), nil, testScanBudget()); !errors.Is(err, vectorstore.ErrMissingFilter) {
+	if err := store.DeleteMatching(t.Context(), filter.Predicate{}, testScanBudget()); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatal(err)
 	}
 	if err := store.DeleteIDs(t.Context(), nil); err != nil {

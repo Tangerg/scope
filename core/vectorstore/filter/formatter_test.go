@@ -71,9 +71,7 @@ func TestFormatterCanonicalDSL(t *testing.T) {
 }
 
 func TestMalformedPredicateHasNoStringRepresentation(t *testing.T) {
-	cycle := filter.Not(filter.EQ("a", 1))
-	*cycle = *filter.Not(cycle)
-	for _, predicate := range []filter.Predicate{&filter.BinaryExpr{}, filter.EQ("bad key", "blue"), cycle} {
+	for _, predicate := range []filter.Predicate{{}, filter.EQ("bad key", "blue"), filter.Not(filter.Predicate{})} {
 		if got := predicate.String(); got != "" {
 			t.Fatalf("malformed predicate formatted as %q", got)
 		}

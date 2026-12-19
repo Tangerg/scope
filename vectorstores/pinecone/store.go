@@ -163,7 +163,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 			response.Results = append(response.Results, hit.result)
 		}
 	}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -192,9 +192,6 @@ func (s *Store) rankHits(hits []*pineconesdk.ScoredVector) ([]scoredDocument, er
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}

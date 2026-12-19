@@ -14,15 +14,13 @@ func TestSelectorPathRejectsInvalidSelectors(t *testing.T) {
 		name     string
 		selector filter.Selector
 	}{
-		{"nil identifier", (*filter.Ident)(nil)},
+		{"zero", filter.Selector{}},
 		{"empty identifier", filter.NewIdent("")},
 		{"keyword", filter.NewIdent("AND")},
 		{"invalid identifier", filter.NewIdent("a b")},
-		{"nil index", (*filter.IndexExpr)(nil)},
-		{"zero index", &filter.IndexExpr{}},
 		{"invalid base", filter.Index("a b", "key")},
-		{"nil base", filter.Index((*filter.Ident)(nil), "key")},
-		{"nil key", filter.Index("field", (*filter.Literal)(nil))},
+		{"zero base", filter.Index(filter.Selector{}, "key")},
+		{"zero key", filter.Index("field", filter.Literal{})},
 		{"negative index", filter.Index("field", -1)},
 		{"fractional index", filter.Index("field", 1.5)},
 		{"oversized index", filter.Index("field", uint64(math.MaxInt64)+1)},
@@ -83,11 +81,7 @@ func TestSelectorPathKeepsSegmentKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary, ok := parsed.(*filter.BinaryExpr)
-	if !ok {
-		t.Fatalf("Parse() = %T, want *filter.BinaryExpr", parsed)
-	}
-	index, key := binary.Left().(*filter.BinaryExpr), binary.Right().(*filter.BinaryExpr)
+	index, key := parsed.Left(), parsed.Right()
 	indexPath, indexErr := index.Path()
 	keyPath, keyErr := key.Path()
 	if indexErr != nil || keyErr != nil || pathText(indexPath) != "items/[0]" || pathText(keyPath) != "items/0" {

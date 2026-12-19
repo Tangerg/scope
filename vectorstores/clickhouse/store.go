@@ -358,7 +358,7 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -397,7 +397,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 		return nil, err
 	}
 	response = &vectorstore.SearchResponse{Results: results}
-	if err = request.ValidateResponse(response); err != nil {
+	if err = response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -674,8 +674,8 @@ func (s *Store) Scan(ctx context.Context, request vectorstore.ScanRequest) (foun
 // DeleteMatching proves membership over the complete bounded snapshot before
 // buffering deletes on the same session. Only native COMMIT publishes them.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (err error) {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
+	if predicate.IsZero() {
+		return filter.ErrMissingPredicate
 	}
 	request := vectorstore.ScanRequest{Budget: budget, Filter: predicate}
 	if err = request.Validate(); err != nil {

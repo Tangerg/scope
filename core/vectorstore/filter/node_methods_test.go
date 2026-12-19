@@ -8,17 +8,16 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
-func mustParseBinary(t *testing.T, src string) *filter.BinaryExpr {
+func mustParseBinary(t *testing.T, src string) filter.Predicate {
 	t.Helper()
 	expr, err := filter.Parse(src)
 	if err != nil {
 		t.Fatalf("filter.Parse(%q): %v", src, err)
 	}
-	be, ok := expr.(*filter.BinaryExpr)
-	if !ok {
-		t.Fatalf("expected *filter.BinaryExpr, got %T", expr)
+	if !expr.Operator().IsBinaryOperator() {
+		t.Fatalf("expected binary operator, got %s", expr)
 	}
-	return be
+	return expr
 }
 
 func TestOperatorLogicalString(t *testing.T) {
@@ -33,18 +32,18 @@ func TestOperatorLogicalString(t *testing.T) {
 	}
 }
 
-func TestBinaryExprListNonEmpty(t *testing.T) {
+func TestPredicateListNonEmpty(t *testing.T) {
 	e := mustParseBinary(t, `a in (1, 2, 3)`)
 	list, err := e.List()
 	if err != nil {
-		t.Fatalf("BinaryExpr.List: %v", err)
+		t.Fatalf("Predicate.List: %v", err)
 	}
 	if got := list.Len(); got != 3 {
 		t.Fatalf("len = %d, want 3", got)
 	}
 }
 
-func TestBinaryExprListRejectsNonList(t *testing.T) {
+func TestPredicateListRejectsNonList(t *testing.T) {
 	e := mustParseBinary(t, `a == 1`)
 	_, err := e.List()
 	if err == nil || !strings.Contains(err.Error(), "list") {
@@ -52,11 +51,11 @@ func TestBinaryExprListRejectsNonList(t *testing.T) {
 	}
 }
 
-func TestBinaryExprPattern(t *testing.T) {
+func TestPredicatePattern(t *testing.T) {
 	e := mustParseBinary(t, `a like '%foo%'`)
 	got, err := e.Pattern()
 	if err != nil {
-		t.Fatalf("BinaryExpr.Pattern: %v", err)
+		t.Fatalf("Predicate.Pattern: %v", err)
 	}
 	if got != "%foo%" {
 		t.Fatalf("got %q, want %%foo%%", got)
@@ -157,9 +156,8 @@ func TestBinaryOperandsExposeSemanticValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	indexed, ok := selector.(*filter.IndexExpr)
-	if !ok || indexed.Left() == nil || indexed.Index() == nil {
-		t.Fatalf("selector = %#v, want populated IndexExpr", selector)
+	if !selector.Equal(filter.Index("profile", "name")) {
+		t.Fatalf("selector = %#v, want profile/name", selector)
 	}
 	path, err := expr.Path()
 	if err != nil || pathText(path) != "profile/name" {
@@ -170,11 +168,11 @@ func TestBinaryOperandsExposeSemanticValues(t *testing.T) {
 		t.Fatalf("Value() = %#v, %v", value, err)
 	}
 
-	if _, err := (*filter.BinaryExpr)(nil).Selector(); err == nil {
-		t.Fatal("nil BinaryExpr.Selector returned nil error")
+	if _, err := (filter.Predicate{}).Selector(); err == nil {
+		t.Fatal("absent Predicate.Selector returned nil error")
 	}
 	if _, err := filter.And(filter.EQ("a", 1), filter.EQ("b", 2)).Selector(); err == nil {
-		t.Fatal("logical BinaryExpr.Selector returned nil error")
+		t.Fatal("logical Predicate.Selector returned nil error")
 	}
 }
 
@@ -196,7 +194,7 @@ func TestListLiteralValuesBools(t *testing.T) {
 }
 
 func TestListValuesRejectMixedLiteralKinds(t *testing.T) {
-	for name, values := range map[string][]*filter.Literal{
+	for name, values := range map[string][]filter.Literal{
 		"signed":   {filter.NewLiteral(1), filter.NewLiteral("two")},
 		"unsigned": {filter.NewLiteral(uint64(1 << 63)), filter.NewLiteral(true)},
 		"decimal":  {filter.NewLiteral(1.5), filter.NewLiteral("two")},

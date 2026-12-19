@@ -21,8 +21,10 @@ func TestVectorAdmissionNeedsNoDatabaseCall(t *testing.T) {
 		p      filter.Predicate
 		e      error
 	}{
-		{"other", []float64{1, 0}, nil, vectorstore.ErrIncompatibleSpace}, {testSpace, []float64{1}, nil, vectorstore.ErrIncompatibleSpace},
-		{testSpace, []float64{1, 0}, filter.IsNull("unindexed"), vectorstore.ErrUnsupportedFilter}, {testSpace, []float64{math.MaxFloat64, 0}, nil, vectorstore.ErrInvalidRequest},
+		{"other", []float64{1, 0}, filter.Predicate{}, vectorstore.ErrIncompatibleSpace},
+		{testSpace, []float64{1}, filter.Predicate{}, vectorstore.ErrIncompatibleSpace},
+		{testSpace, []float64{1, 0}, filter.IsNull("unindexed"), vectorstore.ErrUnsupportedFilter},
+		{testSpace, []float64{math.MaxFloat64, 0}, filter.Predicate{}, vectorstore.ErrInvalidRequest},
 	} {
 		q := &vectorstore.Query{Space: tc.space, Values: tc.coords, Options: vectorstore.SearchOptions{Filter: tc.p}}
 		if got, err := s.Query(t.Context(), q); got != nil || !errors.Is(err, tc.e) {

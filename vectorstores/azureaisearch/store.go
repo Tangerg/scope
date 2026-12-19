@@ -293,7 +293,7 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 	if err := opts.RequireResultLimit(maximumResultsPerPage); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -341,7 +341,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		}
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil

@@ -23,46 +23,43 @@ func TestParse_ProducesCanonicalPredicates(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
-		check func(*testing.T, filter.Expr)
+		check func(*testing.T, filter.Predicate)
 	}{
 		{
 			name:  "single element IN is a list",
 			input: `status in ('active')`,
-			check: func(t *testing.T, expr filter.Expr) {
-				binary := expr.(*filter.BinaryExpr)
-				list, ok := binary.Right().(*filter.ListLiteral)
-				if !ok || list.Len() != 1 || list.Literals()[0].Text() != "active" {
-					t.Fatalf("right = %#v, want one-element ListLiteral", binary.Right())
+			check: func(t *testing.T, expr filter.Predicate) {
+				list, err := expr.List()
+				if err != nil || list.Len() != 1 || list.Literals()[0].Text() != "active" {
+					t.Fatalf("right = %#v, want one-element ListLiteral", list)
 				}
 			},
 		},
 		{
 			name:  "HAS is reverse collection membership",
 			input: `visible_to has 'user-42'`,
-			check: func(t *testing.T, expr filter.Expr) {
-				binary := expr.(*filter.BinaryExpr)
-				literal, ok := binary.Right().(*filter.Literal)
-				if binary.Operator() != filter.OpHas || !ok || literal.Text() != "user-42" {
-					t.Fatalf("expression = %#v, want HAS with scalar literal", binary)
+			check: func(t *testing.T, expr filter.Predicate) {
+				literal, err := expr.Literal()
+				if expr.Operator() != filter.OpHas || err != nil || literal.Text() != "user-42" {
+					t.Fatalf("expression = %#v, want HAS with scalar literal", expr)
 				}
 			},
 		},
 		{
 			name:  "grouping remains a predicate",
 			input: `(a == 1)`,
-			check: func(t *testing.T, expr filter.Expr) {
-				if _, ok := expr.(*filter.BinaryExpr); !ok {
-					t.Fatalf("expr = %T, want *filter.BinaryExpr", expr)
+			check: func(t *testing.T, expr filter.Predicate) {
+				if !expr.Equal(filter.EQ("a", 1)) {
+					t.Fatalf("expr = %v, want equality", expr)
 				}
 			},
 		},
 		{
 			name:  "scientific notation is canonicalized",
 			input: `score == 1e3`,
-			check: func(t *testing.T, expr filter.Expr) {
-				binary := expr.(*filter.BinaryExpr)
-				literal := binary.Right().(*filter.Literal)
-				if literal.Text() != "1000" {
+			check: func(t *testing.T, expr filter.Predicate) {
+				literal, err := expr.Literal()
+				if err != nil || literal.Text() != "1000" {
 					t.Fatalf("literal.Text() = %q, want 1000", literal.Text())
 				}
 			},
@@ -109,8 +106,8 @@ func TestParse_ValidExpression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expr == nil {
-		t.Fatal("nil AST")
+	if expr.IsZero() {
+		t.Fatal("missing predicate")
 	}
 }
 
@@ -139,8 +136,8 @@ func TestParse_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expr == nil {
-		t.Fatal("nil AST")
+	if expr.IsZero() {
+		t.Fatal("missing predicate")
 	}
 }
 
@@ -205,12 +202,8 @@ func TestParse_NotIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unary, ok := expr.(*filter.UnaryExpr)
-	if !ok {
-		t.Fatalf("NOT IN should be a UnaryExpr(NOT, ...), got %T", expr)
-	}
-	if _, ok := unary.Right().(*filter.BinaryExpr); !ok {
-		t.Fatalf("NOT IN inner should be a BinaryExpr(IN), got %T", unary.Right())
+	if expr.Operator() != filter.OpNot || expr.Right().Operator() != filter.OpIn {
+		t.Fatalf("NOT IN parsed as %v", expr)
 	}
 }
 
@@ -222,21 +215,24 @@ func TestParse_NotInRejectsNonIn(t *testing.T) {
 	}
 }
 
-func TestMatchAdmitsAnAbsentPredicateAndRejectsNilExpressions(t *testing.T) {
-	if matched, err := filter.Match(nil, nil); err != nil || !matched {
-		t.Fatalf("Match(nil) = %v, %v; want an absent predicate to admit the document", matched, err)
+func TestMatchDistinguishesAbsenceFromInvalidConstruction(t *testing.T) {
+	var absent filter.Predicate
+	if matched, err := filter.Match(absent, nil); err != nil || !matched || absent.Validate() == nil {
+		t.Fatalf("optional absent predicate = %v, %v, required = %v", matched, err, absent.Validate())
 	}
-	for _, predicate := range []filter.Predicate{(*filter.BinaryExpr)(nil), (*filter.UnaryExpr)(nil)} {
-		func() {
-			defer func() {
-				if value := recover(); value != nil {
-					t.Fatalf("Match panicked: %v", value)
-				}
-			}()
-			if matched, err := filter.Match(predicate, nil); err == nil || matched {
-				t.Fatalf("Match() = %v, %v; want false and error", matched, err)
-			}
-		}()
+	for _, predicate := range []filter.Predicate{
+		filter.Not(absent),
+		filter.And(absent, filter.EQ("a", 1)),
+		filter.Or(filter.IsNull("missing"), absent),
+		filter.Or(filter.IsNull("missing"), filter.In("a", []int{})),
+		filter.And(filter.EQ("a", 1), filter.Like("bad key", "x")),
+	} {
+		if predicate.IsZero() || predicate.Validate() == nil {
+			t.Fatalf("invalid predicate admitted as %v", predicate)
+		}
+		if matched, err := filter.Match(predicate, nil); err == nil || matched {
+			t.Fatalf("Match() = %v, %v; want false and error", matched, err)
+		}
 	}
 }
 
@@ -262,7 +258,7 @@ func TestParse_RejectsNestingBeyondTheDepthBound(t *testing.T) {
 }
 
 func TestValidate_RejectsProgrammaticTreesBeyondTheDepthBound(t *testing.T) {
-	var predicate filter.Predicate = filter.EQ("a", 1)
+	predicate := filter.EQ("a", 1)
 	for range 1024 {
 		predicate = filter.Not(predicate)
 	}
@@ -272,7 +268,7 @@ func TestValidate_RejectsProgrammaticTreesBeyondTheDepthBound(t *testing.T) {
 }
 
 func TestValidateCountsSharedSubtreeAtEveryDepth(t *testing.T) {
-	var shared filter.Predicate = filter.EQ("a", 1)
+	shared := filter.EQ("a", 1)
 	for range 511 {
 		shared = filter.Not(shared)
 	}

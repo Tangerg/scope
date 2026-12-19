@@ -73,7 +73,7 @@ func TestRetrieverAppliesTopKAndMinScore(t *testing.T) {
 	if store.got.Options.MinScore != 0.42 {
 		t.Fatalf("MinScore = %f, want 0.42", store.got.Options.MinScore)
 	}
-	if store.got.Options.Filter != nil {
+	if !store.got.Options.Filter.IsZero() {
 		t.Fatalf("filter = %v, want none without a filter func", store.got.Options.Filter)
 	}
 }
@@ -113,7 +113,7 @@ func TestRetrieverFilterFuncBuildsThePredicate(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filter.And(filter.EQ("tenant", "acme"), filter.GE("year", 2020))
-	if store.got.Options.Filter == nil || !want.Equal(store.got.Options.Filter) {
+	if store.got.Options.Filter.IsZero() || !want.Equal(store.got.Options.Filter) {
 		t.Fatalf("filter = %v, want %v", store.got.Options.Filter, want)
 	}
 }
@@ -124,7 +124,7 @@ func TestRetrieverPropagatesFilterFuncError(t *testing.T) {
 	r, err := ragvectorstore.NewRetriever(ragvectorstore.RetrieverConfig{
 		Encoder: demoEncoder(), VectorStore: store,
 		FilterFunc: func(context.Context, rag.Query) (filter.Predicate, error) {
-			return nil, want
+			return filter.Predicate{}, want
 		},
 	})
 	if err != nil {

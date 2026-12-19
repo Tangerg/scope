@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/internal/wirejson"
@@ -50,21 +52,11 @@ type SearchOptions struct {
 	MinScore Score `json:"min_score,omitzero"`
 	// Filter is encoded as its canonical filter DSL string. An omitted or null
 	// JSON filter means no predicate; a present string must parse successfully.
-	Filter filter.Predicate `json:"filter,omitempty"`
+	Filter filter.Predicate `json:"filter,omitzero"`
 	Mode   SearchMode       `json:"mode,omitempty"`
 }
 
-type searchOptionsWire struct {
-	TopK     int        `json:"top_k,omitzero"`
-	MinScore Score      `json:"min_score,omitzero"`
-	Filter   *string    `json:"filter,omitzero"`
-	Mode     SearchMode `json:"mode,omitempty"`
-}
-
-func (s SearchOptions) Clone() SearchOptions {
-	s.Filter = filter.Clone(s.Filter)
-	return s
-}
+type wireSearchOptions SearchOptions
 
 func (s SearchOptions) Validate() error {
 	if s.TopK < 0 {
@@ -79,10 +71,26 @@ func (s SearchOptions) Validate() error {
 	if s.Mode == SearchModeHybrid && s.MinScore != MinRelevanceScore {
 		return fmt.Errorf("%w: minimum score is not portable across hybrid fusion algorithms", ErrInvalidOptions)
 	}
-	if s.Filter != nil {
+	if !s.Filter.IsZero() {
 		if err := s.Filter.Validate(); err != nil {
 			return fmt.Errorf("%w: filter: %w", ErrInvalidOptions, err)
 		}
+	}
+	return nil
+}
+
+// ValidateQuery checks the search policy and its lexical input before
+// spending an embedding call or sending coordinates to a store.
+func (s SearchOptions) ValidateQuery(lexicalText string) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if s.Mode == SearchModeHybrid {
+		if !utf8.ValidString(lexicalText) || strings.TrimSpace(lexicalText) == "" {
+			return fmt.Errorf("%w: hybrid search requires non-blank UTF-8 lexical text", ErrInvalidRequest)
+		}
+	} else if lexicalText != "" {
+		return fmt.Errorf("%w: semantic search takes no lexical text", ErrInvalidRequest)
 	}
 	return nil
 }
@@ -116,31 +124,13 @@ func (s SearchOptions) MarshalJSON() ([]byte, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
-	wire := searchOptionsWire{TopK: s.TopK, MinScore: s.MinScore, Mode: s.Mode}
-	if s.Filter != nil {
-		wire.Filter = new(s.Filter.String())
-	}
-	return jsonv2.Marshal(wire)
+	return jsonv2.Marshal(wireSearchOptions(s))
 }
 
 func (s *SearchOptions) UnmarshalJSON(data []byte) error {
-	var decoded searchOptionsWire
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode search options: %w", ErrInvalidOptions, err)
-	}
-	candidate := SearchOptions{TopK: decoded.TopK, MinScore: decoded.MinScore, Mode: decoded.Mode}
-	if decoded.Filter != nil {
-		predicate, err := filter.Parse(*decoded.Filter)
-		if err != nil {
-			return fmt.Errorf("%w: filter: %w", ErrInvalidOptions, err)
-		}
-		candidate.Filter = predicate
-	}
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*s = candidate
-	return nil
+	return wirejson.Decode(data, (*wireSearchOptions)(s), ErrInvalidOptions, "search options", func(value *wireSearchOptions) error {
+		return SearchOptions(*value).Validate()
+	})
 }
 
 type SearchResult struct {
@@ -252,7 +242,9 @@ func (s *SearchResponse) UnmarshalJSON(data []byte) error {
 	})
 }
 
-func (s *SearchResponse) validateOptions(options SearchOptions) error {
+// ValidateFor checks a reply against the search options admitted before
+// execution. It never filters a truncated top-K result to mask a violation.
+func (s *SearchResponse) ValidateFor(options SearchOptions) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
@@ -292,7 +284,7 @@ func (s *SearchResponse) Documents() []*document.Document {
 	return documents
 }
 
-func (SearchOptions) JSONSchemaModel() any { return searchOptionsWire{} }
+func (SearchOptions) JSONSchemaModel() any { return wireSearchOptions{} }
 
 type wireSearchResult SearchResult
 

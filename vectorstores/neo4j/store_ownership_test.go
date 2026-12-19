@@ -15,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestDocumentPropertiesPreserveCoreMetadata(t *testing.T) {
@@ -192,7 +193,7 @@ func TestInvalidRequestsFailBeforeDriver(t *testing.T) {
 	if response != nil || !errors.Is(searchErr, vectorstore.ErrUnsupportedSearchMode) {
 		t.Fatalf("response=%v err=%v", response, searchErr)
 	}
-	if err := store.DeleteMatching(t.Context(), nil, fixtureBudget); !errors.Is(err, vectorstore.ErrMissingFilter) {
+	if err := store.DeleteMatching(t.Context(), filter.Predicate{}, fixtureBudget); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatal(err)
 	}
 	if err := store.DeleteIDs(t.Context(), nil); err != nil {

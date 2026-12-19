@@ -478,7 +478,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := opts.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -488,7 +488,7 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter != nil {
+	if !q.Options.Filter.IsZero() {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	return s.rank(ctx, q, nil)
@@ -498,8 +498,8 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter == nil {
-		return nil, vectorstore.ErrMissingFilter
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
 	}
 	if err := budget.Validate(); err != nil {
 		return nil, err
@@ -535,7 +535,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		results[index] = candidate.Result
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -634,9 +634,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
 	defer cancel()
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if validateErr := predicate.Validate(); validateErr != nil {
 		return fmt.Errorf("oracle.Store.DeleteMatching: %w", validateErr)
 	}

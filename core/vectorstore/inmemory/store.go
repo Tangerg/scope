@@ -7,8 +7,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -213,9 +211,6 @@ func (s *Store) searchCandidates(ctx context.Context, query []float64, options v
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {
-	if lo.IsNil(expr) {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := expr.Validate(); err != nil {
 		return fmt.Errorf("inmemory: delete by filter: %w", err)
 	}

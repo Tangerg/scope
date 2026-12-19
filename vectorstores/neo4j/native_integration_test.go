@@ -353,7 +353,7 @@ func TestNativeSearchUsesCapturedDocumentAndVector(t *testing.T) {
 	}
 	defer meter.Close()
 	value, err := store.transact(t.Context(), native.AccessModeRead, func(tx native.ManagedTransaction) (any, error) {
-		return store.selectNodes(t.Context(), tx, nil, false, meter, 1001)
+		return store.selectNodes(t.Context(), tx, filter.Predicate{}, false, meter, 1001)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -389,7 +389,7 @@ func TestNativeDeletePreflightRetainsNodeLock(t *testing.T) {
 				return nil, err
 			}
 			defer meter.Close()
-			nodes, err := store.selectNodes(t.Context(), tx, nil, true, meter, 1001)
+			nodes, err := store.selectNodes(t.Context(), tx, filter.Predicate{}, true, meter, 1001)
 			if err != nil {
 				return nil, err
 			}

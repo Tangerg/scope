@@ -173,7 +173,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := admitOptions(opts); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		if _, err := s.nativeTerm(opts.Filter); err != nil {
 			return err
 		}
@@ -192,8 +192,8 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter == nil {
-		return nil, vectorstore.ErrMissingFilter
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
 	}
 	if err := budget.Validate(); err != nil {
 		return nil, err
@@ -217,7 +217,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return nil, err
 	}
 	var nativeWhere bson.M
-	if budget == nil && request.Options.Filter != nil {
+	if budget == nil && !request.Options.Filter.IsZero() {
 		term, termErr := s.nativeTerm(request.Options.Filter)
 		if termErr != nil {
 			return nil, termErr
@@ -249,7 +249,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 			response.Results = append(response.Results, hit)
 		}
 	}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -354,9 +354,6 @@ func (s *Store) selectDocuments(ctx context.Context, predicate filter.Predicate,
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, predicate filter.Predicate) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}
@@ -380,9 +377,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
 	defer cancel()
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}

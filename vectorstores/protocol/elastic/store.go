@@ -223,7 +223,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := s.admitOptions(opts); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -243,7 +243,7 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err := q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter != nil {
+	if !q.Options.Filter.IsZero() {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	return s.rank(ctx, q, nil)
@@ -255,8 +255,8 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err := q.ValidateFor(s.config.Space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter == nil {
-		return nil, vectorstore.ErrMissingFilter
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
 	}
 	if err := budget.Validate(); err != nil {
 		return nil, err
@@ -280,7 +280,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err := s.admitOptions(request.Options); err != nil {
 		return nil, err
 	}
-	if request.Options.Filter != nil {
+	if !request.Options.Filter.IsZero() {
 		if err := s.index.schema.CheckFilteredSearch(); err != nil {
 			return nil, err
 		}
@@ -293,7 +293,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return nil, err
 	}
 	groups := [][]string{nil}
-	if request.Options.Filter != nil {
+	if !request.Options.Filter.IsZero() {
 		matches, selectErr := s.selectMatches(ctx, request.Options.Filter, *budget)
 		if selectErr != nil {
 			return nil, selectErr
@@ -325,7 +325,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		}
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -442,9 +442,6 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
 	defer cancel()
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}

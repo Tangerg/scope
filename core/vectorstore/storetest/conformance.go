@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 // Capabilities is the exact set of operations a backend implements.
@@ -73,8 +74,8 @@ func Run(t *testing.T, store any, expected Capabilities) {
 	}
 	if deleter, ok := store.(vectorstore.FilterDeleter); ok && expected.FilterDeleter {
 		t.Run("DeleteWhereRejectsMissingFilterBeforeIO", func(t *testing.T) {
-			if err := deleter.DeleteWhere(t.Context(), nil); !errors.Is(err, vectorstore.ErrMissingFilter) {
-				t.Fatalf("DeleteWhere(nil) error = %v, want %v", err, vectorstore.ErrMissingFilter)
+			if err := deleter.DeleteWhere(t.Context(), filter.Predicate{}); !errors.Is(err, filter.ErrMissingPredicate) {
+				t.Fatalf("DeleteWhere(zero) error = %v, want %v", err, filter.ErrMissingPredicate)
 			}
 		})
 	}

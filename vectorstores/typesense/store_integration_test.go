@@ -113,7 +113,7 @@ func TestNativeMetadataIdentityPaginationAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mode := range []vectorstore.SearchMode{vectorstore.SearchModeSemantic, vectorstore.SearchModeHybrid} {
-		for _, predicate := range []filter.Predicate{nil, filter.IsNull("unused")} {
+		for _, predicate := range []filter.Predicate{{}, filter.IsNull("unused")} {
 			response, err := store.QueryByScan(t.Context(), fixtureQuery("searchable", vectorstore.SearchOptions{TopK: len(docs), Mode: mode, Filter: predicate}), fixtureBudget())
 			if err != nil {
 				t.Fatal(err)

@@ -8,6 +8,31 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
+func BenchmarkMatch(b *testing.B) {
+	ids := make([]int, 256)
+	for i := range ids {
+		ids[i] = i
+	}
+	values := facts(b, map[string]any{"tenant": "red", "account": map[string]any{"id": 42}})
+	for _, test := range []struct {
+		name      string
+		predicate filter.Predicate
+	}{
+		{"single", filter.EQ("tenant", "red")},
+		{"nested", filter.EQ(filter.Index("account", "id"), 42)},
+		{"short_circuit", filter.Or(filter.EQ("tenant", "red"), filter.In(filter.Index("account", "id"), ids))},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if matched, err := filter.Match(test.predicate, values); err != nil || !matched {
+					b.Fatalf("Match = %t, %v", matched, err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkParse(b *testing.B) {
 	benchmarks := []struct {
 		name   string
@@ -100,11 +125,8 @@ func BenchmarkParseNestedDoubleNegationChain(b *testing.B) {
 }
 
 func BenchmarkSharedPredicate(b *testing.B) {
-	var predicate filter.Predicate = filter.EQ("tenant", "red")
-	for range 14 {
-		predicate = filter.And(predicate, predicate)
-	}
-	clone := filter.Clone(predicate)
+	predicate := sharedPredicate(14)
+	equivalent := sharedPredicate(14)
 	values := facts(b, map[string]any{"tenant": "red"})
 	b.Run("Match", func(b *testing.B) {
 		for b.Loop() {
@@ -115,8 +137,42 @@ func BenchmarkSharedPredicate(b *testing.B) {
 	})
 	b.Run("Equal", func(b *testing.B) {
 		for b.Loop() {
-			if !predicate.Equal(clone) {
-				b.Fatal("clone differs")
+			if !predicate.Equal(equivalent) {
+				b.Fatal("equivalent predicate differs")
+			}
+		}
+	})
+}
+
+func BenchmarkMembership(b *testing.B) {
+	ids := make([]int, 256)
+	for i := range ids {
+		ids[i] = i
+	}
+	predicate := filter.In("id", ids)
+	list, err := predicate.List()
+	if err != nil {
+		b.Fatal(err)
+	}
+	values := facts(b, map[string]any{"id": ids[len(ids)-1]})
+	b.Run("build", func(b *testing.B) {
+		for b.Loop() {
+			if err := filter.In("id", ids).Validate(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("values", func(b *testing.B) {
+		for b.Loop() {
+			if got, err := list.Values(); err != nil || len(got.([]int64)) != len(ids) {
+				b.Fatalf("Values returned %T, %v", got, err)
+			}
+		}
+	})
+	b.Run("last", func(b *testing.B) {
+		for b.Loop() {
+			if ok, err := filter.Match(predicate, values); err != nil || !ok {
+				b.Fatalf("Match = %t, %v", ok, err)
 			}
 		}
 	})

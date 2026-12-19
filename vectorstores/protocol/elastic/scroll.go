@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
@@ -62,7 +60,7 @@ func (s *Scroll) Select(ctx context.Context, predicate filter.Predicate) (select
 	if s == nil || s.client == nil || s.decode == nil {
 		return nil, errors.New("elastic: uninitialized scroll")
 	}
-	if !lo.IsNil(predicate) {
+	if !predicate.IsZero() {
 		if err = predicate.Validate(); err != nil {
 			return nil, err
 		}
@@ -170,7 +168,7 @@ func (s *Scroll) member(hit Hit, predicate filter.Predicate) (Version, bool, err
 	if doc.ID != hit.ID {
 		return Version{}, false, errors.New("elastic: decoded document changed native identity")
 	}
-	if !lo.IsNil(predicate) {
+	if !predicate.IsZero() {
 		matched, matchErr := filter.Match(predicate, doc.Metadata)
 		if matchErr != nil || !matched {
 			return Version{}, false, matchErr

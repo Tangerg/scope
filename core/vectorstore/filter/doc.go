@@ -5,9 +5,10 @@
 // [In], [Has], [And], and [Not], or parse the textual DSL with [Parse]. [In]
 // tests a selected scalar against a supplied list; [Has] tests
 // whether a selected collection contains one complete scalar element.
-// The returned [Predicate] tree contains only semantic nodes ([Ident], [Literal],
-// [ListLiteral], [UnaryExpr], [BinaryExpr], and [IndexExpr]); lexer tokens,
-// scanner state, and parser state are unexported implementation details.
+// [Predicate] is an immutable value. A zero predicate represents an absent
+// filter. Validate rejects it wherever a predicate is required, as well as
+// malformed constructor input. Left and Right select logical children.
+// Field tests expose a [Selector] and either a [Literal] or a [ListLiteral].
 //
 // Example:
 //

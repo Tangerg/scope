@@ -39,7 +39,7 @@ func fixtureBudget() vectorstore.ScanBudget {
 }
 
 func fixtureQuery(ctx context.Context, s *elastic.Store, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	if q.Options.Filter != nil {
+	if !q.Options.Filter.IsZero() {
 		return s.QueryByScan(ctx, q, fixtureBudget())
 	}
 	return s.Query(ctx, q)

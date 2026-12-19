@@ -19,8 +19,8 @@ func TestConstructorsBuildRichImmutableNodes(t *testing.T) {
 	if expr.Operator() != filter.OpAnd {
 		t.Fatalf("operator = %q, want and", expr.Operator())
 	}
-	left, ok := expr.Left().(*filter.BinaryExpr)
-	if !ok || left.Operator() != filter.OpEqual {
+	left := expr.Left()
+	if left.Operator() != filter.OpEqual {
 		t.Fatalf("left = %#v, want equality", expr.Left())
 	}
 	literal, err := left.Literal()
@@ -28,9 +28,9 @@ func TestConstructorsBuildRichImmutableNodes(t *testing.T) {
 		t.Fatalf("literal = %#v, %v", literal, err)
 	}
 
-	right, ok := expr.Right().(*filter.BinaryExpr)
-	if !ok {
-		t.Fatalf("right = %T, want binary", expr.Right())
+	right := expr.Right()
+	if right.Operator() != filter.OpIn {
+		t.Fatalf("right = %v, want IN", expr.Right())
 	}
 	list, err := right.List()
 	if err != nil {
@@ -48,15 +48,14 @@ func TestParseReturnsValidatedCanonicalTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary, ok := expr.(*filter.BinaryExpr)
-	if !ok || binary.Operator() != filter.OpGreaterEqual {
+	if expr.Operator() != filter.OpGreaterEqual {
 		t.Fatalf("parsed = %T %#v, want optimized comparison", expr, expr)
 	}
-	if binary.Start().Line != 1 || binary.Start().Column == 0 {
-		t.Fatalf("parsed position = %v, want source position", binary.Start())
+	if expr.Start().Line != 1 || expr.Start().Column == 0 {
+		t.Fatalf("parsed position = %v, want source position", expr.Start())
 	}
-	if binary.String() != "year >= 2020" {
-		t.Fatalf("String() = %q", binary.String())
+	if expr.String() != "year >= 2020" {
+		t.Fatalf("String() = %q", expr.String())
 	}
 }
 
@@ -146,7 +145,7 @@ func TestComparisonInverseIsImmutable(t *testing.T) {
 }
 
 func TestComparisonInverseIncludesNullDomain(t *testing.T) {
-	for _, predicate := range []*filter.BinaryExpr{filter.LT("x", 5), filter.LE("x", 5), filter.GT("x", 5), filter.GE("x", 5)} {
+	for _, predicate := range []filter.Predicate{filter.LT("x", 5), filter.LE("x", 5), filter.GT("x", 5), filter.GE("x", 5)} {
 		inverse, err := predicate.Inverse()
 		if err != nil {
 			t.Fatal(err)
@@ -161,53 +160,105 @@ func TestComparisonInverseIncludesNullDomain(t *testing.T) {
 	}
 }
 
-func TestClonedPredicatePreservesPositionsWithoutSharingNodes(t *testing.T) {
-	original, err := filter.Parse("NOT (tags[0] IN ('red', 'green') AND year > 2010)")
+func TestPredicateOwnsSelectorAndList(t *testing.T) {
+	ids := []filter.Literal{filter.NewLiteral(42), filter.NewLiteral(43)}
+	base := filter.Index("teams", 0)
+	selector := filter.Index(base, "id")
+	selected := filter.In(selector, ids)
+	ids[0] = filter.NewLiteral(404)
+	list, err := selected.List()
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone := filter.Clone(original)
-	if !clone.Equal(original) || clone.Start() != original.Start() || clone.End() != original.End() {
-		t.Fatalf("clone does not preserve the source tree: %v", clone)
+	list.Literals()[0] = filter.NewLiteral(500)
+	path, err := selected.Path()
+	if err != nil {
+		t.Fatal(err)
 	}
-	logic := clone.(*filter.UnaryExpr).Right().(*filter.BinaryExpr)
-	membership := logic.Left().(*filter.BinaryExpr)
-	selector := membership.Left().(*filter.IndexExpr)
-	*selector.Index() = *filter.NewLiteral(1)
-	*membership.Right().(*filter.ListLiteral).Literals()[0] = *filter.NewLiteral("blue")
-	kept := original.(*filter.UnaryExpr).Right().(*filter.BinaryExpr).Left().(*filter.BinaryExpr)
-	if !kept.Left().(*filter.IndexExpr).Index().Equal(filter.NewLiteral(0)) || !kept.Right().(*filter.ListLiteral).Literals()[0].Equal(filter.NewLiteral("red")) {
-		t.Fatal("clone shares selector or list elements with original")
+	path[0] = filter.PathSegment{}
+	sibling := filter.Index(base, "name")
+	if !sibling.Equal(filter.Index(filter.Index("teams", 0), "name")) || selected.String() != "teams[0]['id'] in (42, 43)" {
+		t.Fatalf("mutating inputs or projections changed the predicate: %s", selected)
+	}
+	got, err := filter.Match(selected, facts(t, map[string]any{"teams": []any{map[string]any{"id": 42}}}))
+	if err != nil || !got {
+		t.Fatalf("matching owned values = %v, %v", got, err)
 	}
 }
 
-func TestPredicateGraphRejectsCyclesAndRetainsSharedBranches(t *testing.T) {
-	leaf := filter.EQ("tenant", "red")
-	cycle := filter.Not(leaf)
-	*cycle = *filter.Not(cycle)
-	if err := filter.Clone(cycle).Validate(); err == nil {
-		t.Fatal("cyclic predicate was admitted")
+func TestReassigningInputsCannotChangeExistingPredicates(t *testing.T) {
+	path := filter.Index("tags", 0)
+	leaf := filter.EQ(path, "red")
+	parent := filter.Not(leaf)
+	path = filter.Index(path, 1)
+	leaf = filter.And(parent, filter.EQ(path, "blue"))
+	if err := leaf.Validate(); err != nil || parent.String() != "not (tags[0] == 'red')" {
+		t.Fatalf("reassigning inputs changed an existing predicate: %s, %v", parent, err)
 	}
-	index := filter.Index("tags", 0)
-	*index = *filter.Index(index, 1)
-	if err := filter.Clone(filter.EQ(index, "red")).Validate(); err == nil {
-		t.Fatal("cyclic selector was admitted")
+}
+
+func TestPredicateFoldsRepeatedOperandsBeforeTranslation(t *testing.T) {
+	shared := sharedPredicate(64)
+	if err := shared.Validate(); err != nil || shared.Operator() != filter.OpEqual || !shared.Left().IsZero() || !shared.Right().IsZero() {
+		t.Fatalf("shared comparison would be expanded: %v", err)
 	}
-	var shared filter.Predicate = leaf
-	for range 64 {
-		shared = filter.And(shared, shared)
-	}
-	cloned := filter.Clone(shared).(*filter.BinaryExpr)
-	if err := cloned.Validate(); err != nil || cloned.Left() != cloned.Right() || cloned.Left() == shared.(*filter.BinaryExpr).Left() {
-		t.Fatalf("copy lost shared-branch identity or isolation: %v", err)
-	}
-	if !shared.Equal(cloned) || cloned.String() != leaf.String() {
+	if !shared.Equal(sharedPredicate(64)) || shared.String() != filter.EQ("tenant", "red").String() {
 		t.Fatal("sharing changed the meaning of the repeated comparison")
 	}
 	for _, tenant := range []string{"red", "blue"} {
-		matched, err := filter.Match(cloned, facts(t, map[string]any{"tenant": tenant}))
+		matched, err := filter.Match(shared, facts(t, map[string]any{"tenant": tenant}))
 		if err != nil || matched != (tenant == "red") {
 			t.Fatalf("shared predicate for %q = %v, %v", tenant, matched, err)
 		}
+	}
+}
+
+func sharedPredicate(levels int) filter.Predicate {
+	predicate := filter.EQ("tenant", "red")
+	for range levels {
+		predicate = filter.And(predicate, predicate)
+	}
+	return predicate
+}
+
+func TestSharedBranchesMustFitExpandedTree(t *testing.T) {
+	// Each round makes two different parents of the previous term. A depth
+	// check alone accepts exponentially large wire queries.
+	p := filter.EQ("tenant", "red")
+	for range 13 {
+		left := filter.And(p, filter.EQ("a", "1"))
+		right := filter.And(p, filter.EQ("b", "2"))
+		p = filter.Or(left, right)
+	}
+	if err := p.Validate(); err != nil || p.Left().Left() != p.Right().Left() {
+		t.Fatalf("shared subtree was not retained: %v", err)
+	}
+	if ok, err := filter.Match(p, facts(t, map[string]any{"tenant": "red", "a": "1"})); err != nil || !ok {
+		t.Fatalf("admitted shared predicate = %v, %v", ok, err)
+	}
+	oversized := filter.And(p, filter.Not(p))
+	if oversized.IsZero() || oversized.Validate() == nil || oversized.String() != "" {
+		t.Fatal("unbounded expansion admitted")
+	}
+	if _, err := oversized.MarshalText(); err == nil {
+		t.Fatal("oversized expression serialized")
+	}
+	if ok, err := filter.Match(oversized, nil); err == nil || ok {
+		t.Fatalf("oversized predicate = %v, %v", ok, err)
+	}
+}
+
+func TestCanonicalNegationsStayWithinParserDepth(t *testing.T) {
+	p := filter.EQ("tenant", "red")
+	for range 1023 {
+		p = filter.Not(p)
+	}
+	text, err := p.MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded filter.Predicate
+	if err := decoded.UnmarshalText(text); err != nil || !decoded.Equal(filter.Not(filter.EQ("tenant", "red"))) {
+		t.Fatalf("deep negation failed round trip: %v, %v", decoded, err)
 	}
 }

@@ -11,14 +11,14 @@ import (
 func TestLiteralValue(t *testing.T) {
 	tests := []struct {
 		name    string
-		literal *filter.Literal
+		literal filter.Literal
 		wantErr bool
 	}{
 		{name: "string", literal: filter.NewLiteral("scope")},
 		{name: "negative integer", literal: filter.NewLiteral(-1)},
 		{name: "decimal", literal: filter.NewLiteral(1.5)},
 		{name: "bool", literal: filter.NewLiteral(true)},
-		{name: "nil", literal: nil, wantErr: true},
+		{name: "zero", wantErr: true},
 		{name: "non-finite", literal: filter.NewLiteral(math.Inf(1)), wantErr: true},
 	}
 
@@ -35,14 +35,14 @@ func TestLiteralValue(t *testing.T) {
 func TestListValuesRejectInvalidLists(t *testing.T) {
 	tests := []struct {
 		name string
-		list *filter.ListLiteral
+		list filter.ListLiteral
 	}{
-		{name: "nil", list: nil},
+		{name: "zero"},
 		{name: "empty", list: filter.NewListLiteral([]int{})},
-		{name: "nil first", list: filter.NewListLiteral([]*filter.Literal{nil})},
-		{name: "mixed kinds", list: filter.NewListLiteral([]*filter.Literal{filter.NewLiteral("a"), filter.NewLiteral(1)})},
-		{name: "decimal precision loss", list: filter.NewListLiteral([]*filter.Literal{filter.NewLiteral(1.5), filter.NewLiteral(int64(1<<53 + 1))})},
-		{name: "signed unsigned span", list: filter.NewListLiteral([]*filter.Literal{filter.NewLiteral(uint64(math.MaxUint64)), filter.NewLiteral(-1)})},
+		{name: "zero first", list: filter.NewListLiteral([]filter.Literal{{}})},
+		{name: "mixed kinds", list: filter.NewListLiteral([]filter.Literal{filter.NewLiteral("a"), filter.NewLiteral(1)})},
+		{name: "decimal precision loss", list: filter.NewListLiteral([]filter.Literal{filter.NewLiteral(1.5), filter.NewLiteral(int64(1<<53 + 1))})},
+		{name: "signed unsigned span", list: filter.NewListLiteral([]filter.Literal{filter.NewLiteral(uint64(math.MaxUint64)), filter.NewLiteral(-1)})},
 	}
 
 	for _, test := range tests {
@@ -67,7 +67,10 @@ func TestListDecimalValuesPreserveExactIntegers(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.input, func(t *testing.T) {
 			predicate := mustParseBinary(t, test.input)
-			list := predicate.Right().(*filter.ListLiteral)
+			list, err := predicate.List()
+			if err != nil {
+				t.Fatal(err)
+			}
 			values, err := list.Values()
 			if err != nil {
 				t.Fatal(err)
@@ -92,7 +95,7 @@ func TestExactNumberConversions(t *testing.T) {
 	t.Run("decimal numeral without exponent", func(t *testing.T) {
 		tests := []struct {
 			name    string
-			literal *filter.Literal
+			literal filter.Literal
 			want    string
 		}{
 			{name: "integral float", literal: filter.NewLiteral(1000000.0), want: "1000000"},

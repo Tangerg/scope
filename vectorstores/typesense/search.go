@@ -30,7 +30,7 @@ func newSearchSession(schema collectionSchema, options vectorstore.SearchOptions
 		schema: schema, options: options, query: query, page: 1,
 		seen: make(map[string]struct{}),
 	}
-	if options.Filter != nil {
+	if !options.Filter.IsZero() {
 		session.query.FilterBy = new(keyFilter(keys))
 	}
 	return session

@@ -153,7 +153,7 @@ func admitQuery(o vectorstore.SearchOptions) (*pb.Filters, error) {
 		return nil, err
 	}
 	var where *pb.Filters
-	if p := o.Filter; p != nil {
+	if p := o.Filter; !p.IsZero() {
 		term, err := keyword.EqualString(p)
 		if err != nil {
 			return nil, err
@@ -203,7 +203,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 			response.Results = append(response.Results, hit.result)
 		}
 	}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil

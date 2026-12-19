@@ -225,7 +225,7 @@ func TestConditionalDeleteRetainsConcurrentMetadataChange(t *testing.T) {
 	if native.points["changed"] == nil || native.points["unchanged"] != nil || len(native.deletes) != 0 {
 		t.Fatalf("deleted by stale identity: %v", native.points)
 	}
-	if err = store.DeleteWhere(t.Context(), nil); !errors.Is(err, vectorstore.ErrMissingFilter) {
+	if err = store.DeleteWhere(t.Context(), filter.Predicate{}); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatal(err)
 	}
 	native.deleteErr = errNativeFailure

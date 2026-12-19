@@ -2,14 +2,12 @@ package filter
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 type LiteralKind string
@@ -24,106 +22,72 @@ const (
 // Literal is an immutable scalar constant. Text is the canonical semantic
 // representation; typed methods reject mismatched kinds.
 type Literal struct {
-	kind  LiteralKind
-	text  string
-	start Position
-	end   Position
+	kind    LiteralKind
+	text    string
+	start   Position
+	end     Position
+	invalid error
 }
 
-func (l *Literal) snapshot(tree *treeSnapshot) Expr { return tree.retain(l) }
-
-func (l *Literal) Kind() LiteralKind {
-	if l == nil {
-		return ""
-	}
+func (l Literal) Kind() LiteralKind {
 	return l.kind
 }
 
-func (l *Literal) Text() string {
-	if l == nil {
-		return ""
-	}
+func (l Literal) Text() string {
 	return l.text
 }
 
-func (l *Literal) Start() Position {
-	if l == nil {
-		return Position{}
-	}
+func (l Literal) Start() Position {
 	return l.start
 }
 
-func (l *Literal) End() Position {
-	if l == nil {
-		return Position{}
-	}
+func (l Literal) End() Position {
 	return l.end
 }
 
-func (l *Literal) Equal(other Expr) bool {
-	o, ok := other.(*Literal)
-	return ok && l != nil && o != nil && l.kind == o.kind && l.text == o.text
+func (l Literal) Equal(o Literal) bool {
+	return l.kind != "" && l.kind == o.kind && l.text == o.text
 }
 
-func (l *Literal) IsString() bool { return l != nil && l.kind == LiteralString }
-func (l *Literal) IsNumber() bool { return l != nil && l.kind == LiteralNumber }
-func (l *Literal) IsBool() bool   { return l != nil && l.kind == LiteralBool }
-func (l *Literal) IsNull() bool   { return l != nil && l.kind == LiteralNull }
+func (l Literal) IsString() bool { return l.kind == LiteralString }
+func (l Literal) IsNumber() bool { return l.kind == LiteralNumber }
+func (l Literal) IsBool() bool   { return l.kind == LiteralBool }
+func (l Literal) IsNull() bool   { return l.kind == LiteralNull }
 
-func (l *Literal) IsSameKind(other *Literal) bool {
-	return l != nil && other != nil && l.kind == other.kind
+func (l Literal) IsSameKind(other Literal) bool {
+	return l.kind != "" && l.kind == other.kind
 }
 
-func (l *Literal) AsString() (string, error) {
-	if l == nil {
-		return "", errors.New("filter: read string literal: literal is nil")
-	}
+func (l Literal) AsString() (string, error) {
 	if !l.IsString() {
 		return "", fmt.Errorf("filter: read string literal: expected string, got %s", l.kind)
-	}
-	if !utf8.ValidString(l.text) {
-		return "", errors.New("filter: read string literal: invalid UTF-8")
 	}
 	return l.text, nil
 }
 
-func (l *Literal) AsNumber() (json.Number, error) {
-	if l == nil {
-		return "", errors.New("filter: read number literal: literal is nil")
-	}
+func (l Literal) AsNumber() (json.Number, error) {
 	if !l.IsNumber() {
 		return "", fmt.Errorf("filter: read number literal: expected number, got %s", l.kind)
 	}
-	var number json.Number
-	if err := jsonv2.Unmarshal([]byte(l.text), &number); err != nil {
-		return "", fmt.Errorf("filter: read number literal: parse %q: %w", l.text, err)
-	}
-	return number, nil
+	return json.Number(l.text), nil
 }
 
-func (l *Literal) AsBool() (bool, error) {
-	if l == nil {
-		return false, errors.New("filter: read boolean literal: literal is nil")
-	}
+func (l Literal) AsBool() (bool, error) {
 	if !l.IsBool() {
 		return false, fmt.Errorf("filter: read boolean literal: expected bool, got %s", l.kind)
 	}
-	b, err := strconv.ParseBool(l.text)
-	if err != nil {
-		return false, fmt.Errorf("filter: read boolean literal: parse %q: %w", l.text, err)
-	}
-	return b, nil
+	return l.text == "true", nil
 }
 
 // NumberText renders a plain decimal numeral for provider grammars that do not
 // accept exponent notation. Integral literals keep their exact digits; decimal
 // and exponent literals preserve the float64 selected during construction.
 // Text returns the canonical form, which may use an exponent.
-func (l *Literal) NumberText() (string, error) {
-	if _, err := l.numberRat(); err != nil {
-		return "", err
+func (l Literal) NumberText() (string, error) {
+	if !l.IsNumber() {
+		return "", fmt.Errorf("filter: expected number, got %s", l.kind)
 	}
-	if !strings.ContainsAny(l.text, ".eE") {
+	if l.numberForm() != decimalNumber {
 		return l.text, nil
 	}
 	number, err := strconv.ParseFloat(l.text, 64)
@@ -133,7 +97,7 @@ func (l *Literal) NumberText() (string, error) {
 	return strconv.FormatFloat(number, 'f', -1, 64), nil
 }
 
-func (l *Literal) IsInteger() (bool, error) {
+func (l Literal) IsInteger() (bool, error) {
 	number, err := l.numberRat()
 	if err != nil {
 		return false, err
@@ -142,7 +106,10 @@ func (l *Literal) IsInteger() (bool, error) {
 }
 
 // AsInt64 converts an integral number literal without rounding.
-func (l *Literal) AsInt64() (int64, error) {
+func (l Literal) AsInt64() (int64, error) {
+	if l.IsNumber() && l.numberForm() != decimalNumber {
+		return strconv.ParseInt(l.text, 10, 64)
+	}
 	number, err := l.numberRat()
 	if err != nil {
 		return 0, err
@@ -159,7 +126,7 @@ func (l *Literal) AsInt64() (int64, error) {
 
 // AsInt converts an integral number literal without rounding and rejects values
 // outside the platform int range.
-func (l *Literal) AsInt() (int, error) {
+func (l Literal) AsInt() (int, error) {
 	value, err := l.AsInt64()
 	if err != nil {
 		return 0, err
@@ -173,27 +140,19 @@ func (l *Literal) AsInt() (int, error) {
 
 // AsFloat64 preserves the float64 already selected for decimal and exponent
 // literals. Integer literals must be exactly representable in a double.
-func (l *Literal) AsFloat64() (float64, error) {
-	decoded, err := l.Value()
-	if err != nil {
-		return 0, err
+func (l Literal) AsFloat64() (float64, error) {
+	if !l.IsNumber() {
+		return 0, fmt.Errorf("filter: expected number, got %s", l.kind)
 	}
-	if value, floating := decoded.(float64); floating {
-		return value, nil
+	if l.numberForm() == decimalNumber {
+		return strconv.ParseFloat(l.text, 64)
 	}
 	number, err := l.numberRat()
 	if err != nil {
 		return 0, err
 	}
-	numberValue, err := l.AsNumber()
-	if err != nil {
-		return 0, err
-	}
-	value, err := numberValue.Float64()
-	if err != nil {
-		return 0, fmt.Errorf("filter: convert literal to float64: number %q is not a float64: %w", l.text, err)
-	}
-	if number.IsInt() && new(big.Rat).SetFloat64(value).Cmp(number) != 0 {
+	value, exact := number.Float64()
+	if !exact {
 		return 0, fmt.Errorf("filter: convert literal to float64: integer %q loses precision", l.text)
 	}
 	return value, nil
@@ -201,7 +160,7 @@ func (l *Literal) AsFloat64() (float64, error) {
 
 // AsFloat32 converts a number for provider APIs that accept a float. It rejects
 // overflow and integral values that would be rounded.
-func (l *Literal) AsFloat32() (float32, error) {
+func (l Literal) AsFloat32() (float32, error) {
 	value, err := l.AsFloat64()
 	if err != nil {
 		return 0, fmt.Errorf("filter: convert literal to float32: %w", err)
@@ -216,7 +175,7 @@ func (l *Literal) AsFloat32() (float32, error) {
 	return converted, nil
 }
 
-func (l *Literal) pathSegment() (PathSegment, error) {
+func (l Literal) pathSegment() (PathSegment, error) {
 	switch {
 	case l.IsString():
 		key, err := l.AsString()
@@ -237,9 +196,9 @@ func (l *Literal) pathSegment() (PathSegment, error) {
 
 // Value decodes the literal into a Go scalar. Decimal and exponent literals
 // use the float64 representation selected during literal construction.
-func (l *Literal) Value() (any, error) {
-	if l == nil {
-		return nil, errors.New("filter: decode literal value: literal is nil")
+func (l Literal) Value() (any, error) {
+	if err := l.validate(); err != nil {
+		return nil, err
 	}
 	switch {
 	case l.IsString():
@@ -253,33 +212,41 @@ func (l *Literal) Value() (any, error) {
 	}
 }
 
-func (l *Literal) decodeNumber() (any, error) {
+type numberForm uint8
+
+const (
+	signedInteger numberForm = iota
+	unsignedInteger
+	decimalNumber
+)
+
+var largestSignedInteger = strconv.FormatInt(math.MaxInt64, 10)
+
+// Canonical integers have no leading zeros. Classify by magnitude before
+// conversion so a numeric list can allocate its final slice directly.
+func (l Literal) numberForm() numberForm {
 	if strings.ContainsAny(l.text, ".eE") {
-		number, err := strconv.ParseFloat(l.text, 64)
-		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-			return nil, fmt.Errorf("filter: decode literal value: invalid number %q", l.text)
-		}
-		return number, nil
+		return decimalNumber
 	}
-	if strings.HasPrefix(l.text, "-") {
-		number, err := strconv.ParseInt(l.text, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("filter: decode literal value: invalid integer %q: %w", l.text, err)
-		}
-		return number, nil
+	if l.text[0] != '-' && (len(l.text) > len(largestSignedInteger) || len(l.text) == len(largestSignedInteger) && l.text > largestSignedInteger) {
+		return unsignedInteger
 	}
-	number, err := strconv.ParseUint(l.text, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("filter: decode literal value: invalid integer %q: %w", l.text, err)
-	}
-	if number <= math.MaxInt64 {
-		return int64(number), nil
-	}
-	return number, nil
+	return signedInteger
 }
 
-func (l *Literal) numberRat() (*big.Rat, error) {
-	if l == nil || !l.IsNumber() {
+func (l Literal) decodeNumber() (any, error) {
+	switch l.numberForm() {
+	case decimalNumber:
+		return strconv.ParseFloat(l.text, 64)
+	case unsignedInteger:
+		return strconv.ParseUint(l.text, 10, 64)
+	default:
+		return strconv.ParseInt(l.text, 10, 64)
+	}
+}
+
+func (l Literal) numberRat() (*big.Rat, error) {
+	if !l.IsNumber() {
 		return nil, fmt.Errorf("filter: expected number literal, got %v", l)
 	}
 	number, ok := new(big.Rat).SetString(l.text)
@@ -289,43 +256,20 @@ func (l *Literal) numberRat() (*big.Rat, error) {
 	return number, nil
 }
 
-func (l *Literal) integerIndex() (uint64, bool) {
-	if !l.IsNumber() {
+func (l Literal) integerIndex() (uint64, bool) {
+	index, err := l.AsInt64()
+	if err != nil || index < 0 {
 		return 0, false
 	}
-	number, ok := new(big.Rat).SetString(l.text)
-	if !ok || number.Sign() < 0 || !number.IsInt() || !number.Num().IsInt64() {
-		return 0, false
-	}
-	return number.Num().Uint64(), true
+	return uint64(index), true
 }
 
-func (l *Literal) validateNode() error {
-	if l == nil {
-		return errors.New("filter: literal is nil")
+func (l Literal) validate() error {
+	if l.invalid != nil {
+		return l.invalid
 	}
-
-	switch l.kind {
-	case LiteralString:
-		_, err := l.AsString()
-		return err
-	case LiteralNull:
-		if l.text != string(LiteralNull) {
-			return fmt.Errorf("filter: invalid NULL literal %q at %s", l.text, l.Start())
-		}
-		return nil
-	case LiteralNumber:
-		canonical, err := canonicalNumber(l.text)
-		if err != nil || canonical != l.text {
-			return fmt.Errorf("filter: invalid number literal %q at %s", l.text, l.Start())
-		}
-		return nil
-	case LiteralBool:
-		if l.text != "true" && l.text != "false" {
-			return fmt.Errorf("filter: invalid boolean literal %q at %s", l.text, l.Start())
-		}
-		return nil
-	default:
-		return fmt.Errorf("filter: invalid literal kind %q at %s", l.kind, l.Start())
+	if l.kind == "" {
+		return errors.New("filter: missing literal")
 	}
+	return nil
 }

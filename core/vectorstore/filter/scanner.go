@@ -5,17 +5,18 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type scanner struct {
-	input  []rune
+	input  string
 	offset int
 	line   int
 	column int
 }
 
-func newScanner(input string) *scanner {
-	return &scanner{input: []rune(input), line: 1, column: 1}
+func newScanner(input string) scanner {
+	return scanner{input: input, line: 1, column: 1}
 }
 
 func (s *scanner) next() (lexeme, error) {
@@ -42,7 +43,7 @@ func (s *scanner) next() (lexeme, error) {
 		return s.scanString(start)
 	case current == '-' || isASCIIDigit(current):
 		return s.scanNumber(start)
-	case unicode.IsLetter(current):
+	case identifierRune(current, true):
 		return s.scanIdentifier(start), nil
 	default:
 		return lexeme{}, newSyntaxError(start, string(current), "invalid character")
@@ -125,63 +126,59 @@ func unescape(r rune) (rune, bool) {
 }
 
 func (s *scanner) scanNumber(start Position) (lexeme, error) {
-	var raw strings.Builder
-	s.accept(&raw, '-')
-	if !s.takeDigits(&raw) {
+	begin := s.offset
+	s.accept('-')
+	if !s.takeDigits() {
 		return lexeme{}, newSyntaxError(start, "-", "expected digit after '-'")
 	}
-	if s.accept(&raw, '.') && !s.takeDigits(&raw) {
-		return lexeme{}, newSyntaxError(start, raw.String(), "expected digit after decimal point")
+	if s.accept('.') && !s.takeDigits() {
+		return lexeme{}, newSyntaxError(start, s.input[begin:s.offset], "expected digit after decimal point")
 	}
-	if s.accept(&raw, 'e', 'E') {
-		s.accept(&raw, '+', '-')
-		if !s.takeDigits(&raw) {
-			return lexeme{}, newSyntaxError(start, raw.String(), "expected digit in exponent")
+	if s.accept('e', 'E') {
+		s.accept('+', '-')
+		if !s.takeDigits() {
+			return lexeme{}, newSyntaxError(start, s.input[begin:s.offset], "expected digit in exponent")
 		}
 	}
 
-	number, err := canonicalNumber(raw.String())
+	number, err := canonicalNumber(s.input[begin:s.offset])
 	if err != nil {
-		return lexeme{}, newSyntaxError(start, raw.String(), err.Error())
+		return lexeme{}, newSyntaxError(start, s.input[begin:s.offset], err.Error())
 	}
 	return lexeme{kind: tokenNumber, literal: number, start: start, end: s.position()}, nil
 }
 
-func (s *scanner) accept(raw *strings.Builder, candidates ...rune) bool {
+func (s *scanner) accept(candidates ...rune) bool {
 	if s.done() || !slices.Contains(candidates, s.peek()) {
 		return false
 	}
-	raw.WriteRune(s.take())
+	s.take()
 	return true
 }
 
-func (s *scanner) takeDigits(raw *strings.Builder) bool {
+func (s *scanner) takeDigits() bool {
 	taken := false
 	for !s.done() && isASCIIDigit(s.peek()) {
-		raw.WriteRune(s.take())
+		s.take()
 		taken = true
 	}
 	return taken
 }
 
 func (s *scanner) scanIdentifier(start Position) lexeme {
-	var raw strings.Builder
-	for !s.done() {
-		current := s.peek()
-		if !unicode.IsLetter(current) && !unicode.IsDigit(current) && current != '_' {
-			break
-		}
-		raw.WriteRune(s.take())
+	begin := s.offset
+	for !s.done() && identifierRune(s.peek(), false) {
+		s.take()
 	}
-
-	literal := raw.String()
+	literal := s.input[begin:s.offset]
 	kind := keywordKind(literal)
-	if kind == tokenIdent {
-		return lexeme{kind: kind, literal: literal, start: start, end: s.position()}
-	}
-	if kind == tokenTrue || kind == tokenFalse {
+	switch kind {
+	case tokenIdent:
+		// A surviving selector must not retain the entire input after normalization.
+		literal = strings.Clone(literal)
+	case tokenTrue, tokenFalse:
 		literal = strings.ToLower(literal)
-	} else {
+	default:
 		literal = kind.string()
 	}
 	return lexeme{kind: kind, literal: literal, start: start, end: s.position()}
@@ -227,11 +224,11 @@ func (s *scanner) skipWhitespace() {
 
 func (s *scanner) done() bool { return s.offset >= len(s.input) }
 
-func (s *scanner) peek() rune { return s.input[s.offset] }
+func (s *scanner) peek() rune { r, _ := utf8.DecodeRuneInString(s.input[s.offset:]); return r }
 
 func (s *scanner) take() rune {
-	current := s.input[s.offset]
-	s.offset++
+	current, size := utf8.DecodeRuneInString(s.input[s.offset:])
+	s.offset += size
 	if current == '\n' {
 		s.line++
 		s.column = 1

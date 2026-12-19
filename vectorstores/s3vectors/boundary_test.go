@@ -63,7 +63,7 @@ func TestConstructorBindsNativeSchemaAndSearchValidatesReturnedRecords(t *testin
 				}
 				options := vectorstore.SearchOptions{}
 				if test == "vector width" {
-					if docs, scanErr := store.Scan(t.Context(), vectorstore.ScanRequest{Filter: nil, Budget: scanBudget()}); scanErr == nil || docs != nil {
+					if docs, scanErr := store.Scan(t.Context(), vectorstore.ScanRequest{Budget: scanBudget()}); scanErr == nil || docs != nil {
 						t.Fatal("invalid vector width accepted")
 					}
 					return
@@ -244,7 +244,7 @@ func TestInvalidOptionsAndNativeFailuresReturnNoResponse(t *testing.T) {
 		fixture.status[path] = 403
 		options := vectorstore.SearchOptions{}
 		if path == "/ListVectors" {
-			if docs, err := store.Scan(t.Context(), vectorstore.ScanRequest{Filter: nil, Budget: scanBudget()}); err == nil || docs != nil {
+			if docs, err := store.Scan(t.Context(), vectorstore.ScanRequest{Budget: scanBudget()}); err == nil || docs != nil {
 				t.Fatal("list failure became success")
 			}
 			delete(fixture.status, path)

@@ -143,7 +143,7 @@ func TestLiveSearchAfterReplacement(t *testing.T) {
 		if err := f.Install(t.Context(), docs); err != nil {
 			t.Fatal(err)
 		}
-		ids, err := f.Search(t.Context(), nil, len(docs))
+		ids, err := f.Search(t.Context(), filter.Predicate{}, len(docs))
 		slices.Sort(ids)
 		if err != nil || !slices.Equal(ids, want) {
 			stored, readErr := f.IDs(t.Context())

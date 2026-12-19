@@ -49,7 +49,7 @@ func (f *Fixture[S]) Batch(docs []*document.Document) *vectorstore.Batch {
 }
 
 func (f *Fixture[S]) Read(ctx context.Context, q *vectorstore.Query) (*vectorstore.SearchResponse, error) {
-	if q.Options.Filter != nil {
+	if !q.Options.Filter.IsZero() {
 		return f.Store.QueryByScan(ctx, q, f.Budget)
 	}
 	return f.Store.Query(ctx, q)

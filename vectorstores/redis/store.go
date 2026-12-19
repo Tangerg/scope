@@ -178,7 +178,7 @@ func acknowledgeReplacements(commands []goredis.Cmder, ids []string, err error) 
 }
 
 func (s *Store) queryPrefix(p filter.Predicate) (string, error) {
-	if p == nil {
+	if p.IsZero() {
 		return allDocumentsPrefix, nil
 	}
 	if !s.schema.indexedTerms {
@@ -218,8 +218,8 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, b vectors
 	if err := q.ValidateFor(s.space); err != nil {
 		return nil, err
 	}
-	if q.Options.Filter == nil {
-		return nil, vectorstore.ErrMissingFilter
+	if q.Options.Filter.IsZero() {
+		return nil, filter.ErrMissingPredicate
 	}
 	meter, err := b.Begin(ctx)
 	if err != nil {
@@ -270,7 +270,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 		}
 	}
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -395,9 +395,6 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, b vectorstore.ScanBudget) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return err
 	}

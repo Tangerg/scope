@@ -132,7 +132,7 @@ func (p panickingCapability) invoke(t *testing.T, operation string, traces trace
 		case "delete_ids":
 			_ = middleware.DeleteIDs(p).DeleteIDs(t.Context(), nil)
 		case "delete_where":
-			_ = middleware.DeleteWhere(p).DeleteWhere(t.Context(), nil)
+			_ = middleware.DeleteWhere(p).DeleteWhere(t.Context(), filter.Predicate{})
 		}
 	default:
 		t.Fatalf("unknown operation %q", operation)

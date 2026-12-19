@@ -539,7 +539,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	})
 	results = results[:min(len(results), request.Options.ResultLimit())]
 	response := &vectorstore.SearchResponse{Results: results}
-	if err := request.ValidateResponse(response); err != nil {
+	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	return response, nil
@@ -548,9 +548,6 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 // DeleteMatching validates the entire observed collection before any deletion.
 // Node write locks prevent an observed match being replaced before deletion.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if predicate == nil {
-		return vectorstore.ErrMissingFilter
-	}
 	if err := predicate.Validate(); err != nil {
 		return fmt.Errorf("neo4j: delete: %w", err)
 	}

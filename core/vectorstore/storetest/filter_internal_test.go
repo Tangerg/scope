@@ -13,17 +13,14 @@ import (
 func TestFilterCorpusCoversEveryOperator(t *testing.T) {
 	covered := make(map[filter.Operator]bool)
 	names := make(map[string]bool)
-	var collect func(filter.Expr)
-	collect = func(expr filter.Expr) {
-		switch node := expr.(type) {
-		case *filter.BinaryExpr:
-			covered[node.Operator()] = true
-			collect(node.Left())
-			collect(node.Right())
-		case *filter.UnaryExpr:
-			covered[node.Operator()] = true
-			collect(node.Right())
+	var collect func(filter.Predicate)
+	collect = func(node filter.Predicate) {
+		if node.IsZero() {
+			return
 		}
+		covered[node.Operator()] = true
+		collect(node.Left())
+		collect(node.Right())
 	}
 	for _, test := range filterCases() {
 		if test.name == "" || names[test.name] {

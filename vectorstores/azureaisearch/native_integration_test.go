@@ -86,7 +86,7 @@ func (n *nativeFixture) wait(ctx context.Context, want []string) error {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		got, err := scanIDs(waitCtx, n.store, nil)
+		got, err := scanIDs(waitCtx, n.store, filter.Predicate{})
 		if err != nil {
 			return err
 		}

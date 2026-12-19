@@ -158,13 +158,7 @@ func (q *Query) ValidateFor(space SpaceID) error {
 	if err := q.Values.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	if err := q.Options.Validate(); err != nil {
-		return err
-	}
-	if !utf8.ValidString(q.LexicalText) || q.Options.Mode == SearchModeHybrid && strings.TrimSpace(q.LexicalText) == "" || q.Options.Mode != SearchModeHybrid && q.LexicalText != "" {
-		return fmt.Errorf("%w: lexical text is required only for hybrid search", ErrInvalidRequest)
-	}
-	return nil
+	return q.Options.ValidateQuery(q.LexicalText)
 }
 
 // Upserter writes precomputed vectors without invoking an embedding model.
@@ -175,16 +169,6 @@ type Upserter interface {
 // Querier ranks precomputed vectors without invoking an embedding model.
 type Querier interface {
 	Query(context.Context, *Query) (*SearchResponse, error)
-}
-
-// ValidateResponse holds a response to the options of a query its store
-// already admitted with ValidateFor. It detects protocol violations and never
-// fixes incorrect membership by filtering a truncated top-K result.
-func (q *Query) ValidateResponse(result *SearchResponse) error {
-	if q == nil {
-		return fmt.Errorf("%w: nil vector query", ErrInvalidRequest)
-	}
-	return result.validateOptions(q.Options)
 }
 
 func (b Batch) MarshalJSON() ([]byte, error) {

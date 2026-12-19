@@ -98,13 +98,13 @@ func TestSearchOptionsZeroValueUsesDefaultLimit(t *testing.T) {
 }
 
 func TestSearchResponseValidate(t *testing.T) {
-	request := vectorstore.Query{Space: "fixture", Values: []float64{1}, Options: vectorstore.SearchOptions{TopK: 2, MinScore: 0.5}}
+	options := vectorstore.SearchOptions{TopK: 2, MinScore: 0.5}
 	first, _ := document.NewDocument("first", nil)
 	second, _ := document.NewDocument("second", nil)
 	first.ID = "first"
 	second.ID = "second"
 	valid := []*vectorstore.SearchResult{{Document: first, Score: 0.9}, {Document: second, Score: 0.5}}
-	if err := request.ValidateResponse(&vectorstore.SearchResponse{Results: valid}); err != nil {
+	if err := (&vectorstore.SearchResponse{Results: valid}).ValidateFor(options); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,7 +122,7 @@ func TestSearchResponseValidate(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if err := request.ValidateResponse(&vectorstore.SearchResponse{Results: test.results}); err == nil {
+			if err := (&vectorstore.SearchResponse{Results: test.results}).ValidateFor(options); err == nil {
 				t.Fatal("SearchResponse.Validate accepted invalid output")
 			}
 		})

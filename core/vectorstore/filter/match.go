@@ -10,63 +10,47 @@ import (
 
 // Match reports whether a document's metadata facts satisfy a predicate.
 // An absent predicate admits every document; whether a filter is required is
-// the caller's own rule. A typed nil expression is not absent but invalid.
+// the caller's own rule.
 // Numbers are compared exactly without conversion through float64. Invalid
 // predicates, undecodable facts and type mismatches return errors rather than
 // silently omitting matching documents.
 func Match(expr Predicate, facts metadata.Map) (bool, error) {
-	if expr == nil {
+	if expr.IsZero() {
 		return true, nil
+	}
+	if err := expr.Validate(); err != nil {
+		return false, err
 	}
 	values, err := facts.Values()
 	if err != nil {
 		return false, fmt.Errorf("filter: decode metadata: %w", err)
 	}
-	if err := validatePredicate(expr); err != nil {
-		return false, err
-	}
-	return make(predicateMatches).match(expr, values)
+	return match(expr, values)
 }
 
-// Results belong to one document. A shared predicate can otherwise be
-// evaluated exponentially many times even on a small, validated graph.
-type predicateMatches map[Predicate]bool
-
-func (p predicateMatches) match(predicate Predicate, values map[string]any) (bool, error) {
-	if result, found := p[predicate]; found {
-		return result, nil
-	}
-	result, err := p.evaluate(predicate, values)
-	if err == nil {
-		p[predicate] = result
-	}
-	return result, err
-}
-
-func (p predicateMatches) evaluate(predicate Predicate, values map[string]any) (bool, error) {
-	if negation, ok := predicate.(*UnaryExpr); ok {
-		matched, err := p.match(negation.right, values)
+func match(predicate Predicate, values map[string]any) (bool, error) {
+	switch predicate.operator {
+	case OpNot:
+		matched, err := match(predicate.right, values)
 		if err != nil {
 			return false, err
 		}
 		return !matched, nil
-	}
-	binary := predicate.(*BinaryExpr)
-	if binary.operator.IsLogicalOperator() {
-		left, err := p.match(binary.left.(Predicate), values)
-		if err != nil {
+	case OpAnd:
+		left, err := match(predicate.left, values)
+		if err != nil || !left {
 			return false, err
 		}
-		if (binary.operator == OpAnd && !left) || (binary.operator == OpOr && left) {
-			return left, nil
+		return match(predicate.right, values)
+	case OpOr:
+		left, err := match(predicate.left, values)
+		if err != nil || left {
+			return left, err
 		}
-		return p.match(binary.right.(Predicate), values)
+		return match(predicate.right, values)
+	default:
+		return matchField(predicate, lookupPath(values, predicate.field.selector.path))
 	}
-	path, err := binary.Path()
-	if err != nil {
-		return false, err
-	}
-	return matchField(binary, lookupPath(values, path))
 }
 
 // A missing key, an out-of-bounds index, or a segment applied to the wrong
@@ -94,18 +78,18 @@ func lookupPath(values map[string]any, path []PathSegment) any {
 	return current
 }
 
-func matchField(binary *BinaryExpr, value any) (bool, error) {
-	switch binary.operator {
+func matchField(test Predicate, value any) (bool, error) {
+	switch test.operator {
 	case OpIs:
 		return value == nil, nil
 	case OpEqual, OpNotEqual:
-		equal := matchesLiteral(value, binary.right.(*Literal))
-		if binary.operator == OpNotEqual {
+		equal := matchesLiteral(value, test.field.literal)
+		if test.operator == OpNotEqual {
 			return !equal, nil
 		}
 		return equal, nil
 	case OpIn:
-		for _, literal := range binary.right.(*ListLiteral).values {
+		for _, literal := range test.field.list.values {
 			if matchesLiteral(value, literal) {
 				return true, nil
 			}
@@ -113,7 +97,7 @@ func matchField(binary *BinaryExpr, value any) (bool, error) {
 		return false, nil
 	case OpHas:
 		elements, _ := value.([]any)
-		wanted := binary.right.(*Literal)
+		wanted := test.field.literal
 		for _, element := range elements {
 			if matchesLiteral(element, wanted) {
 				return true, nil
@@ -128,17 +112,17 @@ func matchField(binary *BinaryExpr, value any) (bool, error) {
 		if !ok {
 			return false, fmt.Errorf("filter: evaluate pattern: LIKE left operand must be string, got %T", value)
 		}
-		return likeMatch(text, binary.right.(*Literal).text), nil
+		return likeMatch(text, test.field.literal.text), nil
 	case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 		if value == nil {
 			return false, nil
 		}
 		number, ok := value.(json.Number)
 		if !ok {
-			return false, fmt.Errorf("filter: evaluate ordering expression: %s left operand must be numeric, got %T", binary.operator, value)
+			return false, fmt.Errorf("filter: evaluate ordering expression: %s left operand must be numeric, got %T", test.operator, value)
 		}
-		order := compareDecimals(number.String(), binary.right.(*Literal).text)
-		switch binary.operator {
+		order := compareDecimals(number.String(), test.field.literal.text)
+		switch test.operator {
 		case OpLess:
 			return order < 0, nil
 		case OpLessEqual:
@@ -149,10 +133,10 @@ func matchField(binary *BinaryExpr, value any) (bool, error) {
 			return order >= 0, nil
 		}
 	}
-	return false, fmt.Errorf("filter: unsupported field operator %s", binary.operator)
+	return false, fmt.Errorf("filter: unsupported field operator %s", test.operator)
 }
 
-func matchesLiteral(value any, literal *Literal) bool {
+func matchesLiteral(value any, literal Literal) bool {
 	switch typed := value.(type) {
 	case json.Number:
 		return literal.IsNumber() && compareDecimals(typed.String(), literal.text) == 0

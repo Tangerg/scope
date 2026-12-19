@@ -51,7 +51,7 @@ func TestStableTies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := q.ValidateResponse(r); err != nil {
+		if err := r.ValidateFor(q.Options); err != nil {
 			t.Fatal(err)
 		}
 		if len(r.Results) != q.Options.TopK {

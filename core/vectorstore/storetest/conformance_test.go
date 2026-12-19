@@ -28,7 +28,7 @@ func (validatingCapabilities) DeleteIDs(_ context.Context, ids []string) error {
 }
 
 func (validatingCapabilities) DeleteWhere(context.Context, filter.Predicate) error {
-	return vectorstore.ErrMissingFilter
+	return filter.ErrMissingPredicate
 }
 
 func TestRun(t *testing.T) {

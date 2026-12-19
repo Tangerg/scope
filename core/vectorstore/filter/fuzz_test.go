@@ -24,8 +24,8 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if expr == nil {
-			t.Fatal("Parse succeeded with a nil expression")
+		if expr.IsZero() {
+			t.Fatal("Parse succeeded without a predicate")
 		}
 		if validationErr := expr.Validate(); validationErr != nil {
 			t.Fatalf("Parse returned an invalid expression: %v", validationErr)

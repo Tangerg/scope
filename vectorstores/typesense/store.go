@@ -286,7 +286,7 @@ func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts 
 	if err := admitOptions(opts); err != nil {
 		return err
 	}
-	if opts.Filter != nil {
+	if !opts.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return s.checkBinding(ctx)
@@ -302,7 +302,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 	if err := admitOptions(request.Options); err != nil {
 		return nil, err
 	}
-	if meter == nil && request.Options.Filter != nil {
+	if meter == nil && !request.Options.Filter.IsZero() {
 		return nil, vectorstore.ErrUnsupportedFilter
 	}
 	query, err := s.schema.narrow(request.Values)
@@ -314,7 +314,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 		return nil, err
 	}
 	var keys []string
-	if request.Options.Filter != nil {
+	if !request.Options.Filter.IsZero() {
 		if meter == nil {
 			return nil, vectorstore.ErrUnsupportedFilter
 		}
@@ -343,7 +343,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 		}
 		if done {
 			response := &vectorstore.SearchResponse{Results: session.results}
-			if err := request.ValidateResponse(response); err != nil {
+			if err := response.ValidateFor(request.Options); err != nil {
 				return nil, err
 			}
 			return response, nil

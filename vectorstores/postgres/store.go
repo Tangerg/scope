@@ -160,7 +160,7 @@ func admitOptions(options vectorstore.SearchOptions) error {
 	if err := options.RequireMode(vectorstore.SearchModeSemantic); err != nil {
 		return err
 	}
-	if options.Filter != nil {
+	if !options.Filter.IsZero() {
 		return vectorstore.ErrUnsupportedFilter
 	}
 	return nil
@@ -200,7 +200,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 		return nil, err
 	}
 	response = &vectorstore.SearchResponse{Results: results}
-	if err = request.ValidateResponse(response); err != nil {
+	if err = response.ValidateFor(request.Options); err != nil {
 		return nil, err
 	}
 	if err = transaction.Commit(ctx); err != nil {

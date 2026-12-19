@@ -97,25 +97,21 @@ func TestLiteralIntegerIndexUsesExactArithmetic(t *testing.T) {
 
 func evaluateTruth(t *testing.T, predicate Predicate, assignment map[string]truth) truth {
 	t.Helper()
-	switch node := predicate.(type) {
-	case *UnaryExpr:
-		return trueTruth - evaluateTruth(t, node.right, assignment)
-	case *BinaryExpr:
-		if node.operator == OpAnd || node.operator == OpOr {
-			left := evaluateTruth(t, node.left.(Predicate), assignment)
-			right := evaluateTruth(t, node.right.(Predicate), assignment)
-			if node.operator == OpAnd {
-				return min(left, right)
-			}
-			return max(left, right)
+	switch predicate.Operator() {
+	case OpNot:
+		return trueTruth - evaluateTruth(t, predicate.Right(), assignment)
+	case OpAnd, OpOr:
+		left := evaluateTruth(t, predicate.Left(), assignment)
+		right := evaluateTruth(t, predicate.Right(), assignment)
+		if predicate.Operator() == OpAnd {
+			return min(left, right)
 		}
-		ident, ok := node.left.(*Ident)
-		if !ok {
-			t.Fatalf("atomic predicate left operand = %T", node.left)
-		}
-		return assignment[ident.name]
+		return max(left, right)
 	default:
-		t.Fatalf("predicate = %T", predicate)
-		return unknownTruth
+		path, err := predicate.IdentifierPath()
+		if err != nil || len(path) != 1 {
+			t.Fatalf("non-atomic test: %v, %v", predicate, err)
+		}
+		return assignment[path[0]]
 	}
 }

@@ -36,7 +36,7 @@ func TestRetrieverHonorsCancellationBeforeAndAfterDependencies(t *testing.T) {
 					if phase == "filter" {
 						cancel()
 					}
-					return nil, nil
+					return filter.Predicate{}, nil
 				},
 			})
 			if err != nil {

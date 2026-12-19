@@ -92,7 +92,7 @@ func TestScrollRejectsUntrustworthyPagesAndStillCleansUp(t *testing.T) {
 				transport.replies = append(transport.replies, wireReply{status: 200, body: page})
 			}
 			transport.replies = append(transport.replies, wireReply{status: 200, body: `{"succeeded":true,"num_freed":1}`})
-			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), nil)
+			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), filter.Predicate{})
 			if err == nil || selected != nil {
 				t.Fatalf("selection=%v error=%v", selected, err)
 			}
@@ -129,7 +129,7 @@ func TestScrollResponseBudgetPreservesCleanupCause(t *testing.T) {
 						config.Budget.MaxBytes = limit
 					}
 				})
-				selected, err := scroll.Select(t.Context(), nil)
+				selected, err := scroll.Select(t.Context(), filter.Predicate{})
 				if selected != nil || !errors.Is(err, cause) {
 					t.Fatalf("selection=%v error=%v", selected, err)
 				}
@@ -152,7 +152,7 @@ func TestScrollCleanupMustAcknowledgeRelease(t *testing.T) {
 	for _, receipt := range []string{`{`, `{}`, `{"succeeded":false,"num_freed":1}`, `{"succeeded":true,"num_freed":-1}`} {
 		t.Run(receipt, func(t *testing.T) {
 			transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: scrollPage("first", 0)}, {status: 200, body: receipt}}}
-			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), nil)
+			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), filter.Predicate{})
 			if selected != nil || err == nil {
 				t.Fatalf("selection=%v error=%v", selected, err)
 			}
@@ -177,7 +177,7 @@ func TestScrollAdmissionAndDecoderBoundary(t *testing.T) {
 		}
 	}
 	for _, scroll := range []*Scroll{nil, {}} {
-		if selected, err := scroll.Select(t.Context(), nil); selected != nil || err == nil {
+		if selected, err := scroll.Select(t.Context(), filter.Predicate{}); selected != nil || err == nil {
 			t.Fatalf("invalid scroll=%v error=%v", selected, err)
 		}
 	}
@@ -187,30 +187,30 @@ func TestScrollAdmissionAndDecoderBoundary(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if selected, err := scroll.Select(ctx, nil); selected != nil || !errors.Is(err, context.Canceled) || len(transport.requests) != 0 {
+	if selected, err := scroll.Select(ctx, filter.Predicate{}); selected != nil || !errors.Is(err, context.Canceled) || len(transport.requests) != 0 {
 		t.Fatalf("cancellation reached transport: %v %v", selected, err)
 	}
 	for _, doc := range []*document.Document{nil, {ID: "other", Text: "text"}, {ID: "one"}} {
 		transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: scrollPage("first", 1, scrollHit("one", "alpha"))}, {status: 200, body: `{"succeeded":true,"num_freed":1}`}}}
 		scroll := configuredScroll(t, transport, func(config *ScrollConfig) { config.Decode = func(Hit) (*document.Document, error) { return doc, nil } })
-		if selected, err := scroll.Select(t.Context(), nil); selected != nil || err == nil {
+		if selected, err := scroll.Select(t.Context(), filter.Predicate{}); selected != nil || err == nil {
 			t.Fatalf("invalid decoded document=%v error=%v", selected, err)
 		}
 	}
 }
 
-func TestScrollTreatsTypedNilPredicateAsAbsentAndRejectsInvalidPredicatesBeforeIO(t *testing.T) {
-	var predicate *filter.BinaryExpr
+func TestScrollTreatsZeroPredicateAsAbsentAndRejectsInvalidPredicatesBeforeIO(t *testing.T) {
+	var predicate filter.Predicate
 	transport := &scriptedTransport{t: t, replies: []wireReply{
 		{status: 200, body: scrollPage("first", 0)},
 		{status: 200, body: `{"succeeded":true,"num_freed":1}`},
 	}}
 	selected, err := configuredScroll(t, transport, nil).Select(t.Context(), predicate)
 	if err != nil || len(selected) != 0 {
-		t.Fatalf("typed nil: %v %v", selected, err)
+		t.Fatalf("zero predicate: %v %v", selected, err)
 	}
 	transport = &scriptedTransport{t: t}
-	selected, err = configuredScroll(t, transport, nil).Select(t.Context(), new(filter.BinaryExpr))
+	selected, err = configuredScroll(t, transport, nil).Select(t.Context(), filter.EQ("invalid name", 1))
 	if err == nil || selected != nil || len(transport.requests) != 0 {
 		t.Fatalf("invalid predicate reached transport: %v %v", selected, err)
 	}

@@ -91,7 +91,7 @@ func TestNativeCosmos(t *testing.T) {
 					t.Fatal("native metadata roundtrip changed its fact")
 				}
 			}
-			selected, selectErr := store.selectItems(ctx, testScanRequest(nil))
+			selected, selectErr := store.selectItems(ctx, testScanRequest(filter.Predicate{}))
 			if selectErr != nil || len(selected) != 1 {
 				t.Fatalf("native selection = %d, %v", len(selected), selectErr)
 			}

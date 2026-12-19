@@ -69,7 +69,8 @@ func TestScannerVocabulary(t *testing.T) {
 func TestScannerErrorsAndPositions(t *testing.T) {
 	for _, input := range []string{`=`, `!`, `-x`, `1.`, `1e`, `1e+`, `'unterminated`, `'bad\q'`, `１２`, `@`} {
 		t.Run(input, func(t *testing.T) {
-			if _, err := newScanner(input).next(); err == nil {
+			scanner := newScanner(input)
+			if _, err := scanner.next(); err == nil {
 				t.Fatal("expected scanner error")
 			}
 		})

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Number interface {
@@ -16,60 +16,53 @@ type Number interface {
 }
 
 type LiteralValue interface {
-	Number | string | bool | *Literal
+	Number | string | bool | Literal
 }
 
-func literalOf(value any) (*Literal, error) {
-	if value != nil {
-		reflected := reflect.ValueOf(value)
-		switch reflected.Kind() {
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			return &Literal{kind: LiteralNumber, text: strconv.FormatInt(reflected.Int(), 10)}, nil
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			return &Literal{kind: LiteralNumber, text: strconv.FormatUint(reflected.Uint(), 10)}, nil
-		case reflect.Float32, reflect.Float64:
-			number := reflected.Float()
-			// Canonical zero has no sign; preserving -0 would fail Validate.
-			if number == 0 {
-				return &Literal{kind: LiteralNumber, text: "0"}, nil
-			}
-			return &Literal{
-				kind: LiteralNumber,
-				text: strconv.FormatFloat(number, 'g', -1, reflected.Type().Bits()),
-			}, nil
-		}
-	}
-
-	switch typed := value.(type) {
+func NewLiteral[T LiteralValue](value T) Literal {
+	switch v := any(value).(type) {
+	case Literal:
+		return v
 	case string:
-		return &Literal{kind: LiteralString, text: typed}, nil
-
+		if !utf8.ValidString(v) {
+			return Literal{invalid: fmt.Errorf("filter: invalid UTF-8 in string literal")}
+		}
+		return Literal{kind: LiteralString, text: v}
 	case bool:
-		return &Literal{kind: LiteralBool, text: strconv.FormatBool(typed)}, nil
-
-	case *Literal:
-		return typed, nil
-
-	default:
-		return nil, fmt.Errorf("filter: create literal: unsupported literal type %T (%v)",
-			value, value)
+		return Literal{kind: LiteralBool, text: strconv.FormatBool(v)}
 	}
+
+	// Number also admits defined types, so use their underlying numeric kind.
+	n := reflect.ValueOf(value)
+	var text string
+	switch n.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		text = strconv.FormatInt(n.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		text = strconv.FormatUint(n.Uint(), 10)
+	case reflect.Float32, reflect.Float64:
+		f := n.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return Literal{invalid: fmt.Errorf("filter: invalid number literal %v", f)}
+		}
+		text = canonicalFloat(f, n.Type().Bits())
+	}
+	return Literal{kind: LiteralNumber, text: text}
 }
 
-func NewLiteral[T LiteralValue](value T) *Literal {
-	literal, err := literalOf(value)
-	if err != nil {
-		panic(err)
+func canonicalFloat(number float64, bits int) string {
+	if number == 0 {
+		return "0"
 	}
-	return literal
+	return strconv.FormatFloat(number, 'g', -1, bits)
 }
 
-func NewLiterals[T LiteralValue](values []T) []*Literal {
-	literals := make([]*Literal, 0, len(values))
-	for _, v := range values {
-		literals = append(literals, NewLiteral(v))
+func NewListLiteral[T LiteralValue](values []T) ListLiteral {
+	literals := make([]Literal, len(values))
+	for i, value := range values {
+		literals[i] = NewLiteral(value)
 	}
-	return literals
+	return newList(literals, Position{}, Position{})
 }
 
 func canonicalNumber(literal string) (string, error) {
@@ -92,45 +85,5 @@ func canonicalNumber(literal string) (string, error) {
 	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
 		return "", fmt.Errorf("invalid number %q", literal)
 	}
-	if number == 0 {
-		return "0", nil
-	}
-	return strconv.FormatFloat(number, 'g', -1, 64), nil
-}
-
-type ListValue interface {
-	[]int | []int8 | []int16 | []int32 | []int64 |
-		[]uint | []uint8 | []uint16 | []uint32 | []uint64 |
-		[]float32 | []float64 | []string | []bool |
-		[]*Literal | *ListLiteral
-}
-
-func listLiteralOf(value any) (*ListLiteral, error) {
-	switch typed := value.(type) {
-	case *ListLiteral:
-		return typed, nil
-	case []*Literal:
-		return &ListLiteral{values: slices.Clone(typed)}, nil
-	}
-	reflected := reflect.ValueOf(value)
-	if reflected.Kind() != reflect.Slice {
-		return nil, fmt.Errorf("filter: create list literal: unsupported list type %T (%v)", value, value)
-	}
-	values := make([]*Literal, reflected.Len())
-	for index := range values {
-		literal, err := literalOf(reflected.Index(index).Interface())
-		if err != nil {
-			return nil, err
-		}
-		values[index] = literal
-	}
-	return &ListLiteral{values: values}, nil
-}
-
-func NewListLiteral[T ListValue](value T) *ListLiteral {
-	list, err := listLiteralOf(value)
-	if err != nil {
-		panic(err)
-	}
-	return list
+	return canonicalFloat(number, 64), nil
 }

@@ -22,7 +22,7 @@ func TestNativeTermsRejectLossyPredicates(t *testing.T) {
 			t.Fatalf("%v: %s %v", p, term, err)
 		}
 	}
-	if _, err := keyword.EqualString(nil); !errors.Is(err, vectorstore.ErrMissingFilter) {
+	if _, err := keyword.EqualString(filter.Predicate{}); !errors.Is(err, filter.ErrMissingPredicate) {
 		t.Fatal(err)
 	}
 	if terms, err := keyword.Project(metadata.Map{"bad": json.RawMessage("broken")}); terms != nil || err == nil {
@@ -32,7 +32,7 @@ func TestNativeTermsRejectLossyPredicates(t *testing.T) {
 
 func TestLowerKeepsOnlyExactTermConditions(t *testing.T) {
 	for _, test := range []struct {
-		comparison *filter.BinaryExpr
+		comparison filter.Predicate
 		want       keyword.Condition
 	}{
 		{filter.EQ("code", "001"), keyword.Condition{Term: keyword.String("code", "001")}},
@@ -44,7 +44,7 @@ func TestLowerKeepsOnlyExactTermConditions(t *testing.T) {
 			t.Fatalf("%v: %+v %v %v", test.comparison, got, ok, err)
 		}
 	}
-	for _, comparison := range []*filter.BinaryExpr{filter.EQ("code", 1), filter.GT("code", 1), filter.EQ(filter.Index("tags", 0), "a")} {
+	for _, comparison := range []filter.Predicate{filter.EQ("code", 1), filter.GT("code", 1), filter.EQ(filter.Index("tags", 0), "a")} {
 		if got, ok, err := keyword.Lower(comparison); ok || err != nil {
 			t.Fatalf("%v lowered to %+v %v", comparison, got, err)
 		}
