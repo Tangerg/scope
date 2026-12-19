@@ -181,12 +181,12 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	conformancetest.CheckRestoreCancellation(t, definition, initial)
 	for _, state := range []firstSuccessState{
 		{Proposals: []run.ChildSpec{a, a}},
-		{Proposals: []run.ChildSpec{a, b}, Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(0))}}}},
+		{Proposals: []run.ChildSpec{a, b}, Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending(turn(1).EffectID(0))}}},
 		{Calls: []candidateCall{{Key: a.Key}, {Key: b.Key}}},
-		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(0))}}, {Key: a.Key, Invocation: child.Invocation{Request: new(turn(1).EffectID(1))}}}},
+		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Pending(turn(1).EffectID(0))}, {Key: a.Key, Invocation: child.Pending(turn(1).EffectID(1))}}},
 		{Proposals: []run.ChildSpec{a, b}, Winner: new(uint32(0))},
-		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Invocation{Termination: new(ended(1))}}}, Winner: new(uint32(0))},
-		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Invocation{Rejection: new(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}}},
+		{Calls: []candidateCall{{Key: a.Key, Invocation: child.Exited(ended(1))}}, Winner: new(uint32(0))},
+		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}},
 	} {
 		encoded := require(run.EncodeExecutionState(firstSuccessStateKind, state))
 		if _, err := definition.Restore(t.Context(), encoded); !errors.Is(err, ErrInvalidExecutionState) {
@@ -319,18 +319,18 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 		name  string
 		state firstSuccessState
 	}{
-		{"duplicate child start identity", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: new(turn(1).EffectID(0))})}},
-		{"swapped child start identity", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(1))}, child.Invocation{Request: new(turn(1).EffectID(0))})}},
-		{"different child start turn", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: new(turn(2).EffectID(1))})}},
-		{"different child start parent", firstSuccessState{Calls: calls(child.Invocation{Request: new(turn(1).EffectID(0))}, child.Invocation{Request: &otherRequest})}},
-		{"duplicate child", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &processA})}},
-		{"undeclared child", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &foreign})}},
-		{"different child parent", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &otherChild})}},
-		{"winner before admission", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Request: new(turn(1).EffectID(1))}), Winner: new(uint32(0))}},
-		{"cancellation without winner", firstSuccessState{Calls: calls(child.Invocation{Process: &processA}, child.Invocation{Process: &processB}), Cancellations: []run.EffectID{turn(2).EffectID(0)}}},
-		{"cancellation for different parent", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{otherRequest}}},
-		{"cancellation outside loser range", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(1)}}},
-		{"duplicate cancellation", firstSuccessState{Calls: calls(child.Invocation{Termination: &termination}, child.Invocation{Process: &processB}), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
+		{"duplicate child start identity", firstSuccessState{Calls: calls(child.Pending(turn(1).EffectID(0)), child.Pending(turn(1).EffectID(0)))}},
+		{"swapped child start identity", firstSuccessState{Calls: calls(child.Pending(turn(1).EffectID(1)), child.Pending(turn(1).EffectID(0)))}},
+		{"different child start turn", firstSuccessState{Calls: calls(child.Pending(turn(1).EffectID(0)), child.Pending(turn(2).EffectID(1)))}},
+		{"different child start parent", firstSuccessState{Calls: calls(child.Pending(turn(1).EffectID(0)), child.Pending(otherRequest))}},
+		{"duplicate child", firstSuccessState{Calls: calls(child.Running(processA), child.Running(processA))}},
+		{"undeclared child", firstSuccessState{Calls: calls(child.Running(processA), child.Running(foreign))}},
+		{"different child parent", firstSuccessState{Calls: calls(child.Running(processA), child.Running(otherChild))}},
+		{"winner before admission", firstSuccessState{Calls: calls(child.Exited(termination), child.Pending(turn(1).EffectID(1))), Winner: new(uint32(0))}},
+		{"cancellation without winner", firstSuccessState{Calls: calls(child.Running(processA), child.Running(processB)), Cancellations: []run.EffectID{turn(2).EffectID(0)}}},
+		{"cancellation for different parent", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{otherRequest}}},
+		{"cancellation outside loser range", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(1)}}},
+		{"duplicate cancellation", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			state := require(run.EncodeExecutionState(firstSuccessStateKind, sample.state))
@@ -400,7 +400,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	}{
 		{"declined winner", func(s *firstSuccessState) { s.Winner = new(uint32(0)) }},
 		{"missing winner", func(s *firstSuccessState) { s.Winner = nil }},
-		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1].Invocation.Termination = new(ended("invalid")) }},
+		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1].Invocation = child.Exited(ended("invalid")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := state

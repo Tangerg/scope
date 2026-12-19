@@ -39,11 +39,11 @@ func (f FirstSuccess) firstAccepted(ctx context.Context, candidates iter.Seq2[in
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		outcome := candidate.Invocation.Termination
-		if outcome == nil || outcome.Status() != run.StatusCompleted {
+		outcome := candidate.Invocation.Termination()
+		if outcome.Status() != run.StatusCompleted {
 			continue
 		}
-		accepted, err := f.Accept(candidate.Key, *outcome)
+		accepted, err := f.Accept(candidate.Key, outcome)
 		if err != nil {
 			return nil, err
 		}
@@ -200,10 +200,11 @@ func (f *firstSuccessExecution) accept(message run.Message) (int, error) {
 func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, error) {
 	var effects []run.Effect
 	for _, call := range f.state.Calls {
-		if call.Invocation.Process == nil {
+		process := call.Invocation.Process()
+		if !process.Valid() {
 			continue
 		}
-		effect, err := run.NewChildCancelEffect(*call.Invocation.Process, competitionWonReason)
+		effect, err := run.NewChildCancelEffect(process, competitionWonReason)
 		if err != nil {
 			return nil, err
 		}

@@ -130,7 +130,7 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 		}},
 		{"dispatcher retains child", func(s *executionState) {
 			s.Action.Effect = awaited.Single{}
-			s.Action.Child = &child.Invocation{Process: new(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey(s.Action.Name, 1)))))}
+			s.Action.Child = new(child.Running(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey(s.Action.Name, 1))))))
 		}},
 		{"missing effect", func(s *executionState) { s.Action.Effect = awaited.Single{} }},
 		{"initial observation repeats attempts", func(s *executionState) {
@@ -158,7 +158,7 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 	key := planningValue(planningChildKey(config.Actions[0].Action().Name(), 1))
 	newState := func() executionState {
 		return executionState{Input: planningValue(run.EncodePayload("task")), WorldState: validationWorld(t),
-			Action: &awaitedAction{Name: config.Actions[0].Action().Name(), Child: &child.Invocation{Process: new(planningValue(validationTurn(1).Process.Child(key)))}}}
+			Action: &awaitedAction{Name: config.Actions[0].Action().Name(), Child: new(child.Running(planningValue(validationTurn(1).Process.Child(key))))}}
 	}
 	if _, err := definition.Restore(t.Context(), planningValue(newState().snapshot())); err != nil {
 		t.Fatalf("valid child ownership rejected: %v", err)
@@ -170,15 +170,15 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 	}{
 		{"missing child", func(s *executionState) { s.Action.Child = nil }},
 		{"wrong action identity", func(s *executionState) {
-			s.Action.Child.Process = new(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey("action.other", 1)))))
+			s.Action.Child = new(child.Running(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey("action.other", 1))))))
 		}},
 		{"wrong attempt identity", func(s *executionState) {
-			s.Action.Child.Process = new(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey(s.Action.Name, 2)))))
+			s.Action.Child = new(child.Running(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey(s.Action.Name, 2))))))
 		}},
 		{"wrong request ordinal", func(s *executionState) {
-			s.Action.Child = &child.Invocation{Request: new(validationTurn(2).EffectID(1))}
+			s.Action.Child = new(child.Pending(validationTurn(2).EffectID(1)))
 		}},
-		{"already rejected", func(s *executionState) { s.Action.Child = &child.Invocation{Rejection: &failed} }},
+		{"already rejected", func(s *executionState) { s.Action.Child = new(child.Rejected(failed)) }},
 		{"child beside its Effect", func(s *executionState) { s.Action.Effect = awaited.From(validationTurn(2)) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -17,7 +17,7 @@ func pendingTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 	worker := config.Workers[0].Program.Descriptor().Name()
 	state := executionState{
 		WorkingState: input("working"), TurnNumber: 1,
-		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Invocation{Request: new(testTurn(1).EffectID(0))}}},
+		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Pending(testTurn(1).EffectID(0))}},
 	}
 	return definition, require(run.EncodeExecutionState(stateKind, state))
 }

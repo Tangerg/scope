@@ -21,10 +21,10 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 			for index := range calls {
 				key := require(run.ParseChildKey(fmt.Sprintf("candidate-%d", index)))
 				id := start.EffectID(uint32(index))
-				calls[index] = candidateCall{Key: key, Invocation: child.Invocation{Request: &id}}
+				calls[index] = candidateCall{Key: key, Invocation: child.Pending(id)}
 				process := require(start.Process.Child(key))
 				messages[size-1-index] = run.Completion{Effect: id, Outcome: settled(process)}
-				running[index] = candidateCall{Key: key, Invocation: child.Invocation{Process: &process}}
+				running[index] = candidateCall{Key: key, Invocation: child.Running(process)}
 				if index > 0 {
 					exits[size-1-index] = run.Exit{Child: process, Termination: finished}
 				}

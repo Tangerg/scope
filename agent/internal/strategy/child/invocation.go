@@ -2,6 +2,8 @@ package child
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -15,16 +17,87 @@ import (
 // whether or not the strategy adds its own context.
 var ErrInvalidMessage = run.NewClassifiedError(run.FailureKindContract, "strategy.child.message_invalid", "child: message does not answer the pending invocation")
 
-// Invocation retains only the outstanding obligation. The runtime owns child
-// membership; replacing one variant discards facts the next variant supersedes.
-// Start, Accept and decoding are its only sources, and each leaves exactly one
-// valid obligation. A member absent from a record never reaches the decoder,
-// so a holder of a value Invocation checks Valid when it restores one.
+// Invocation owns exactly one obligation. A copy can advance independently:
+// the value behind current is immutable, including across projections.
 type Invocation struct {
-	Request     *run.EffectID    `json:"request,omitzero"`
-	Process     *run.ProcessID   `json:"process,omitzero"`
-	Termination *run.Termination `json:"termination,omitzero"`
-	Rejection   *run.Failure     `json:"rejection,omitzero"`
+	current obligation
+}
+
+type obligation interface{ valid() bool }
+
+// JSON needs exported embedded pointers to allocate only the selected
+// shape during decoding. The same shape encodes directly on a snapshot.
+// Only Invocation can replace its private obligation.
+type StartRequest struct {
+	ID run.EffectID `json:"request"`
+}
+
+type RunningChild struct {
+	ID run.ProcessID `json:"process"`
+}
+
+type ChildExit struct {
+	Outcome run.Termination `json:"termination"`
+}
+
+type StartRejection struct {
+	Failure run.Failure `json:"rejection"`
+}
+
+type invocationWire struct {
+	*StartRequest
+	*RunningChild
+	*ChildExit
+	*StartRejection
+}
+
+func (s *StartRequest) valid() bool { return s.ID.Valid() }
+
+func (r *RunningChild) valid() bool {
+	_, child := r.ID.Parent()
+	return child
+}
+
+func (c *ChildExit) valid() bool      { return c.Outcome.Valid() }
+func (s *StartRejection) valid() bool { return s.Failure.Valid() }
+
+func Pending(id run.EffectID) Invocation  { return Invocation{current: &StartRequest{ID: id}} }
+func Running(id run.ProcessID) Invocation { return Invocation{current: &RunningChild{ID: id}} }
+
+func Exited(outcome run.Termination) Invocation {
+	return Invocation{current: &ChildExit{Outcome: outcome}}
+}
+
+func Rejected(failure run.Failure) Invocation {
+	return Invocation{current: &StartRejection{Failure: failure}}
+}
+
+func (i Invocation) Request() run.EffectID {
+	if request, ok := i.current.(*StartRequest); ok {
+		return request.ID
+	}
+	return run.EffectID{}
+}
+
+func (i Invocation) Process() run.ProcessID {
+	if process, ok := i.current.(*RunningChild); ok {
+		return process.ID
+	}
+	return run.ProcessID{}
+}
+
+func (i Invocation) Termination() run.Termination {
+	if exit, ok := i.current.(*ChildExit); ok {
+		return exit.Outcome
+	}
+	return run.Termination{}
+}
+
+func (i Invocation) Rejection() run.Failure {
+	if rejection, ok := i.current.(*StartRejection); ok {
+		return rejection.Failure
+	}
+	return run.Failure{}
 }
 
 // Start prepares the child start Effect the Runtime will commit as request.
@@ -33,61 +106,56 @@ func Start(request run.EffectID, spec run.ChildSpec) (Invocation, run.Effect, er
 	if err != nil {
 		return Invocation{}, run.Effect{}, err
 	}
-	return Invocation{Request: &request}, effect, nil
+	return Pending(request), effect, nil
 }
 
-func (i Invocation) Valid() bool {
-	count := 0
-	if i.Request != nil {
-		if !i.Request.Valid() {
-			return false
-		}
-		count++
-	}
-	if i.Process != nil {
-		_, hasParent := i.Process.Parent()
-		if !i.Process.Valid() || !hasParent {
-			return false
-		}
-		count++
-	}
-	if i.Termination != nil {
-		if !i.Termination.Valid() {
-			return false
-		}
-		count++
-	}
-	if i.Rejection != nil {
-		if !i.Rejection.Valid() {
-			return false
-		}
-		count++
-	}
-	return count == 1
+func (i Invocation) Valid() bool { return i.current != nil && i.current.valid() }
+
+func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsonv2.MarshalEncode(encoder, i.current)
 }
 
-// UnmarshalJSON admits only an invocation in exactly one state, so a restored
-// strategy can never hold a contradictory obligation.
 func (i *Invocation) UnmarshalJSON(data []byte) error {
-	type wire Invocation
-	decoded, err := jsonwire.Decode[wire](data)
+	wire, err := jsonwire.Decode[invocationWire](data)
 	if err != nil {
 		return err
 	}
-	if !Invocation(decoded).Valid() {
-		return errors.New("child: invocation must hold exactly one valid obligation")
+	if !jsonwire.ExactlyOne(wire.StartRequest != nil, wire.RunningChild != nil, wire.ChildExit != nil, wire.StartRejection != nil) {
+		return errors.New("child: invocation must hold exactly one obligation")
 	}
-	*i = Invocation(decoded)
+	var current obligation
+	switch {
+	case wire.StartRequest != nil:
+		current = wire.StartRequest
+	case wire.RunningChild != nil:
+		current = wire.RunningChild
+	case wire.ChildExit != nil:
+		current = wire.ChildExit
+	default:
+		current = wire.StartRejection
+	}
+	if !current.valid() {
+		return errors.New("child: invalid obligation")
+	}
+	i.current = current
 	return nil
 }
 
-func (i Invocation) Done() bool { return i.Termination != nil || i.Rejection != nil }
+func (i Invocation) Done() bool {
+	switch i.current.(type) {
+	case *ChildExit, *StartRejection:
+		return true
+	default:
+		return false
+	}
+}
 
 // Accept applies message to the invocation it answers.
 func (i *Invocation) Accept(message run.Message) (bool, error) {
 	switch value := message.(type) {
 	case run.Completion:
-		if i.Request == nil || value.Effect != *i.Request {
+		request, ok := i.current.(*StartRequest)
+		if !ok || value.Effect != request.ID {
 			return false, nil
 		}
 		child, rejection, err := value.Outcome.ChildStartResult()
@@ -95,26 +163,27 @@ func (i *Invocation) Accept(message run.Message) (bool, error) {
 			return false, fmt.Errorf("%w: %w", ErrInvalidMessage, err)
 		}
 		if !child.Valid() {
-			*i = Invocation{Rejection: &rejection}
+			*i = Rejected(rejection)
 			return true, nil
 		}
-		if parent, _ := child.Parent(); parent != i.Request.Process {
+		if parent, _ := child.Parent(); parent != request.ID.Process {
 			return false, ErrInvalidMessage
 		}
-		*i = Invocation{Process: &child}
+		*i = Running(child)
 		return true, nil
 	case run.Exit:
-		return i.acceptExit(value), nil
+		return i.acceptExit(&value), nil
 	default:
 		return false, nil
 	}
 }
 
-func (i *Invocation) acceptExit(exit run.Exit) bool {
-	if i.Process == nil || exit.Child != *i.Process {
+func (i *Invocation) acceptExit(exit *run.Exit) bool {
+	process, ok := i.current.(*RunningChild)
+	if !ok || exit.Child != process.ID {
 		return false
 	}
-	*i = Invocation{Termination: new(exit.Termination)}
+	*i = Exited(exit.Termination)
 	return true
 }
 
@@ -133,19 +202,19 @@ func (i Invocation) declaration(position int, expectedKey func(int) (run.ChildKe
 	if !i.Valid() {
 		return run.ProcessID{}, 0, errInvalidBatch
 	}
-	switch {
-	case i.Request != nil:
-		if uint64(i.Request.Index) != uint64(position) {
+	switch value := i.current.(type) {
+	case *StartRequest:
+		if uint64(value.ID.Index) != uint64(position) {
 			return run.ProcessID{}, 0, errInvalidBatch
 		}
-		return i.Request.Process, i.Request.Step, nil
-	case i.Process != nil:
-		key, _ := i.Process.Key()
+		return value.ID.Process, value.ID.Step, nil
+	case *RunningChild:
+		key, _ := value.ID.Key()
 		expected, err := expectedKey(position)
 		if err != nil || key != expected {
 			return run.ProcessID{}, 0, errInvalidBatch
 		}
-		parent, _ := i.Process.Parent()
+		parent, _ := value.ID.Parent()
 		return parent, 0, nil
 	default:
 		return run.ProcessID{}, 0, nil
@@ -176,7 +245,7 @@ func (b Batch) Accept(message run.Message) (int, error) {
 		return position, nil
 	case run.Exit:
 		for position := range b.Size {
-			if b.At(position).acceptExit(value) {
+			if b.At(position).acceptExit(&value) {
 				return position, nil
 			}
 		}

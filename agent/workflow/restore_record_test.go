@@ -19,7 +19,7 @@ func singleChildRecord(t testing.TB) (*definition, executionState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{Child: &singleChild{Invocation: child.Invocation{Request: new(testTurn(1).EffectID(0))}}}
+	state := executionState{Child: &singleChild{Invocation: child.Pending(testTurn(1).EffectID(0))}}
 	return mustDefinition(t, "test.call", stage), state
 }
 

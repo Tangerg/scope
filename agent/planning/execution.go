@@ -229,13 +229,14 @@ func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 
 // childFailure explains a finished child Action that did not complete.
 func childFailure(invocation child.Invocation) (string, bool) {
-	if rejection := invocation.Rejection; rejection != nil {
+	if rejection := invocation.Rejection(); rejection.Valid() {
 		return rejection.String(), true
 	}
-	if failure, failed := invocation.Termination.Failure(); failed {
+	outcome := invocation.Termination()
+	if failure, failed := outcome.Failure(); failed {
 		return failure.String(), true
 	}
-	if outcome := invocation.Termination; outcome.Status() != run.StatusCompleted {
+	if outcome.Status() != run.StatusCompleted {
 		return outcome.Reason(), true
 	}
 	return "", false

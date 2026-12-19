@@ -144,7 +144,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference}
 		}},
 		{"delegate invocation for ordinary tool", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Child: &child.Invocation{Request: &reference}}
+			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Child: new(child.Pending(reference))}
 		}},
 		{"two owners of one obligation", round, func(value *executionState) {
 			value.ToolRound.Batch.Invocations[0].Input = &inputWait{Effect: reference, Request: request}
@@ -195,8 +195,8 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 	base := func() executionState {
 		return executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(firstCall, secondCall), Batch: &callBatch{Invocations: []callInvocation{
-				{Reference: firstRef, Child: &child.Invocation{Request: &firstRef}},
-				{Reference: secondRef, Child: &child.Invocation{Request: &secondRef}},
+				{Reference: firstRef, Child: new(child.Pending(firstRef))},
+				{Reference: secondRef, Child: new(child.Pending(secondRef))},
 			}},
 		}}
 	}
@@ -212,18 +212,18 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 		}},
 		{"undeclared child key", func(state *executionState) {
 			process := mustValue(firstRef.Process.Child(mustValue(run.ParseChildKey("unrelated"))))
-			state.ToolRound.Batch.Invocations[0].Child = &child.Invocation{Process: &process}
+			state.ToolRound.Batch.Invocations[0].Child = new(child.Running(process))
 		}},
 		{"another call's child", func(state *executionState) {
-			state.ToolRound.Batch.Invocations[0].Child = &child.Invocation{Process: &secondProcess}
+			state.ToolRound.Batch.Invocations[0].Child = new(child.Running(secondProcess))
 		}},
 		{"child start index differs from call slot", func(state *executionState) {
 			changed := testTurn(3).EffectID(2)
-			state.ToolRound.Batch.Invocations[0] = callInvocation{Reference: changed, Child: &child.Invocation{Request: &changed}}
+			state.ToolRound.Batch.Invocations[0] = callInvocation{Reference: changed, Child: new(child.Pending(changed))}
 		}},
 		{"spawns claim separate steps", func(state *executionState) {
 			changed := testTurn(4).EffectID(1)
-			state.ToolRound.Batch.Invocations[1] = callInvocation{Reference: changed, Child: &child.Invocation{Request: &changed}}
+			state.ToolRound.Batch.Invocations[1] = callInvocation{Reference: changed, Child: new(child.Pending(changed))}
 		}},
 		{"successful result violates child output", func(state *executionState) {
 			state.ToolRound.Batch.Invocations[0] = callInvocation{Reference: firstRef, Result: &toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: []byte(`"wrong child shape"`)}}}

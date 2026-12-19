@@ -27,15 +27,12 @@ func (t taskState) validate(definition *definition) error {
 	if !t.Invocation.Valid() {
 		return ErrInvalidExecutionState
 	}
-	if t.Invocation.Process != nil {
-		if key, _ := t.Invocation.Process.Key(); key != t.Request.Key {
+	if process := t.Invocation.Process(); process.Valid() {
+		if key, _ := process.Key(); key != t.Request.Key {
 			return ErrInvalidExecutionState
 		}
 	}
-	if t.Invocation.Termination == nil {
-		return nil
-	}
-	output, completed := t.Invocation.Termination.Output()
+	output, completed := t.Invocation.Termination().Output()
 	if !completed {
 		return nil
 	}
@@ -43,18 +40,31 @@ func (t taskState) validate(definition *definition) error {
 }
 
 func (t taskState) project() Task {
-	return Task{Request: t.Request, Process: t.Invocation.Process, Outcome: t.Invocation.Termination, Rejection: t.Invocation.Rejection}
+	task := Task{Request: t.Request}
+	if process := t.Invocation.Process(); process.Valid() {
+		task.Process = new(process)
+	}
+	if outcome := t.Invocation.Termination(); outcome.Valid() {
+		task.Outcome = new(outcome)
+	}
+	if rejection := t.Invocation.Rejection(); rejection.Valid() {
+		task.Rejection = new(rejection)
+	}
+	return task
 }
 
 func (t taskState) processID(parent run.ProcessID) (run.ProcessID, bool) {
-	if t.Invocation.Process == nil && t.Invocation.Termination == nil {
+	if process := t.Invocation.Process(); process.Valid() {
+		owner, _ := process.Parent()
+		key, _ := process.Key()
+		return process, owner == parent && key == t.Request.Key
+	}
+	if !t.Invocation.Termination().Valid() {
 		return run.ProcessID{}, false
 	}
+	// The task may have exited during the coordinator's turn.
 	id, err := parent.Child(t.Request.Key)
-	if err != nil || t.Invocation.Process != nil && *t.Invocation.Process != id {
-		return run.ProcessID{}, false
-	}
-	return id, true
+	return id, err == nil
 }
 
 type controlState struct {
@@ -108,7 +118,7 @@ func (e executionState) nextTurnDue() bool {
 
 func (e executionState) unapplied() bool {
 	for _, task := range e.Tasks {
-		if task.Invocation.Request != nil {
+		if task.Invocation.Request().Valid() {
 			return true
 		}
 	}
@@ -148,7 +158,7 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 	}
 	for _, control := range e.Controls {
 		task := tasks[control.Control.Task]
-		if task == nil || !control.valid() || task.Invocation.Request != nil || task.Invocation.Rejection != nil {
+		if task == nil || !control.valid() || task.Invocation.Request().Valid() || task.Invocation.Rejection().Valid() {
 			return ErrInvalidExecutionState
 		}
 	}
@@ -167,7 +177,7 @@ func (e executionState) validateObligations(ctx context.Context) error {
 		if !claims.claimInvocation(task.Invocation) {
 			return ErrInvalidExecutionState
 		}
-		if request := task.Invocation.Request; request != nil {
+		if request := task.Invocation.Request(); request.Valid() {
 			if uint64(request.Index) > uint64(index) || !claims.claimBatchStart(uint64(index)-uint64(request.Index)) {
 				return ErrInvalidExecutionState
 			}

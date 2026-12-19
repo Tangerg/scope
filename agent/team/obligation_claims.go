@@ -38,11 +38,11 @@ func (o *obligationClaims) claimEffect(effect run.EffectID) bool {
 }
 
 func (o *obligationClaims) claimInvocation(invocation child.Invocation) bool {
-	if invocation.Request != nil {
-		return o.claimEffect(*invocation.Request)
+	if request := invocation.Request(); request.Valid() {
+		return o.claimEffect(request)
 	}
-	if invocation.Process != nil {
-		parent, _ := invocation.Process.Parent()
+	if process := invocation.Process(); process.Valid() {
+		parent, _ := process.Parent()
 		return o.claimParent(parent)
 	}
 	return true

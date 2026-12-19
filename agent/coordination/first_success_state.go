@@ -144,7 +144,7 @@ func (f firstSuccessState) drained() bool {
 
 func (f firstSuccessState) admitted() bool {
 	for _, call := range f.Calls {
-		if call.Invocation.Request != nil {
+		if call.Invocation.Request().Valid() {
 			return false
 		}
 	}
@@ -154,7 +154,11 @@ func (f firstSuccessState) admitted() bool {
 func (f firstSuccessState) result() FirstSuccessResult {
 	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, len(f.Calls))}
 	for index, call := range f.Calls {
-		result.Candidates[index] = CandidateResult{Outcome: call.Invocation.Termination, Rejection: call.Invocation.Rejection}
+		if outcome := call.Invocation.Termination(); outcome.Valid() {
+			result.Candidates[index].Outcome = &outcome
+		} else {
+			result.Candidates[index].Rejection = new(call.Invocation.Rejection())
+		}
 	}
 	return result
 }

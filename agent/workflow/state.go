@@ -122,10 +122,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 		if !invocation.Done() {
 			waiting = true
 		}
-		if invocation.Termination == nil {
-			continue
-		}
-		if output, completed := invocation.Termination.Output(); completed {
+		if output, completed := invocation.Termination().Output(); completed {
 			if err := schema.Validate(output.JSON()); err != nil {
 				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, err)
 			}

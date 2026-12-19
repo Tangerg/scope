@@ -41,13 +41,13 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 // decision; a coordinator that ends without one ends the collaboration.
 func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
 	invocation := e.state.Coordinator
-	if invocation.Rejection != nil {
-		return run.Fail(consumed, *invocation.Rejection)
+	if rejection := invocation.Rejection(); rejection.Valid() {
+		return run.Fail(consumed, rejection)
 	}
-	if invocation.Termination == nil {
+	termination := invocation.Termination()
+	if !termination.Valid() {
 		return run.Yield(consumed, nil)
 	}
-	termination := *invocation.Termination
 	if failure, failed := termination.Failure(); failed {
 		return run.Fail(consumed, failure)
 	}
@@ -63,7 +63,7 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consum
 }
 
 func (e *execution) accept(message run.Message) error {
-	if e.state.Coordinator != nil && !e.state.Coordinator.Done() {
+	if e.state.Coordinator != nil {
 		matched, err := e.state.Coordinator.Accept(message)
 		if err != nil {
 			return err
@@ -74,15 +74,12 @@ func (e *execution) accept(message run.Message) error {
 	}
 	for index := range e.state.Tasks {
 		invocation := &e.state.Tasks[index].Invocation
-		if invocation.Done() {
-			continue
-		}
 		matched, err := invocation.Accept(message)
 		if err != nil {
 			return err
 		}
 		if matched {
-			if invocation.Termination != nil {
+			if _, exited := message.(run.Exit); exited {
 				e.state.OutcomeArrived = true
 			}
 			return nil
@@ -92,8 +89,7 @@ func (e *execution) accept(message run.Message) error {
 		for index := range e.state.Controls {
 			control := &e.state.Controls[index]
 			if control.Effect != nil && *control.Effect == completion.Effect {
-				control.Effect = nil
-				control.Result = &completion.Outcome
+				*control = controlState{Control: control.Control, Result: new(completion.Outcome)}
 				return nil
 			}
 		}

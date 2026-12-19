@@ -20,7 +20,13 @@ func TestInvocationRetainsOnlyOutstandingObligation(t *testing.T) {
 	parent := value(run.ParseProcessID("root"))
 	process := value(parent.Child(value(run.ParseChildKey("worker"))))
 	id := run.EffectID{Process: parent, Step: 3, Index: 1}
-	invocation := Invocation{Request: &id}
+	invocation := Pending(id)
+	checkpoint := invocation
+	projected := invocation.Request()
+	projected.Index++
+	if invocation.Request() != id || projected == id {
+		t.Fatal("a projected request modified the outstanding obligation")
+	}
 	other := run.Completion{Effect: run.EffectID{Process: parent, Step: 3, Index: 0}, Outcome: value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(process))))}
 	if matched, err := invocation.Accept(other); matched || err != nil {
 		t.Fatalf("unrelated completion=%t %v", matched, err)
@@ -30,7 +36,7 @@ func TestInvocationRetainsOnlyOutstandingObligation(t *testing.T) {
 	if matched, err := invocation.Accept(completion); !matched || err != nil {
 		t.Fatal(matched, err)
 	}
-	if invocation.Request != nil || invocation.Process == nil || *invocation.Process != process || invocation.Done() {
+	if invocation.Request().Valid() || !invocation.Process().Valid() || invocation.Process() != process || invocation.Done() {
 		t.Fatal("child start receipt retained duplicate lifecycle")
 	}
 	var termination run.Termination
@@ -40,7 +46,10 @@ func TestInvocationRetainsOnlyOutstandingObligation(t *testing.T) {
 	if matched, err := invocation.Accept(run.Exit{Child: process, Termination: termination}); !matched || err != nil {
 		t.Fatal(matched, err)
 	}
-	if invocation.Process != nil || !invocation.Done() || invocation.Termination == nil {
+	if checkpoint.Request() != id || checkpoint.Done() {
+		t.Fatal("advancing the child modified a prior snapshot")
+	}
+	if invocation.Process().Valid() || !invocation.Done() || !invocation.Termination().Valid() {
 		t.Fatal("exit retained active membership")
 	}
 }
@@ -49,17 +58,22 @@ func TestInvocationRejectsContradictoryStateAndForeignParent(t *testing.T) {
 	parent := value(run.ParseProcessID("root"))
 	id := run.EffectID{Process: parent, Step: 1}
 	process := value(run.ParseProcessID("other/worker"))
-	for _, invalid := range []Invocation{{}, {Request: &id, Process: &process}, {Process: &parent}, {Request: new(run.EffectID)}} {
-		if invalid.Valid() {
-			t.Fatalf("accepted %+v", invalid)
+	invocation := Pending(id)
+	for _, invalid := range []invocationWire{
+		{},
+		{StartRequest: &StartRequest{ID: id}, RunningChild: &RunningChild{ID: process}},
+		{RunningChild: &RunningChild{ID: parent}},
+	} {
+		wire := value(jsonv2.Marshal(invalid))
+		if err := jsonv2.Unmarshal(wire, &invocation); err == nil || !invocation.Request().Valid() || invocation.Request() != id {
+			t.Fatalf("invalid state changed the request: %s, %v", wire, err)
 		}
 	}
-	invocation := Invocation{Request: &id}
 	completion := run.Completion{Effect: id, Outcome: value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(process))))}
 	if matched, err := invocation.Accept(completion); matched || err == nil {
 		t.Fatal("foreign child was accepted")
 	}
-	if invocation.Request == nil || invocation.Process != nil {
+	if !invocation.Request().Valid() || invocation.Process().Valid() {
 		t.Fatal("rejected completion advanced state")
 	}
 }
@@ -69,7 +83,7 @@ func TestChildProtocolRejectsMalformedOrOutOfPhaseMessages(t *testing.T) {
 	process := value(run.ParseProcessID("root/child"))
 	id := run.EffectID{Process: parent, Step: 1}
 	failure := value(run.NewFailure(run.FailureKindExternal, "test.refused", "refused"))
-	for _, invalid := range []Invocation{{Termination: new(run.Termination)}, {Rejection: new(run.Failure)}, {Process: new(run.ProcessID)}} {
+	for _, invalid := range []Invocation{{}, Exited(run.Termination{}), Rejected(run.Failure{}), Running(run.ProcessID{}), Pending(run.EffectID{})} {
 		if invalid.Valid() {
 			t.Fatal("invalid obligation accepted")
 		}
@@ -79,16 +93,16 @@ func TestChildProtocolRejectsMalformedOrOutOfPhaseMessages(t *testing.T) {
 		run.Completion{Effect: id, Outcome: value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.ParsePayload([]byte(`3`)))))},
 		run.Completion{Effect: id, Outcome: value(run.NewSettlement(run.SettlementStatusUnknown, value(run.ParsePayload([]byte(`null`)))))},
 	} {
-		invocation := Invocation{Request: &id}
+		invocation := Pending(id)
 		if accepted, err := invocation.Accept(message); accepted || err == nil {
 			t.Fatal("invalid completion accepted", message)
 		}
 	}
-	invocation := Invocation{Request: &id}
-	if accepted, err := invocation.Accept(run.Completion{Effect: id, Outcome: value(run.NewFailedSettlement(failure, run.Payload{}))}); !accepted || err != nil || invocation.Request != nil || invocation.Rejection == nil {
+	invocation := Pending(id)
+	if accepted, err := invocation.Accept(run.Completion{Effect: id, Outcome: value(run.NewFailedSettlement(failure, run.Payload{}))}); !accepted || err != nil || invocation.Request().Valid() || !invocation.Rejection().Valid() {
 		t.Fatal("admission failure was not transferred", err)
 	}
-	invocation = Invocation{Process: &process}
+	invocation = Running(process)
 	if accepted, err := invocation.Accept(run.Signal{}); accepted || err != nil {
 		t.Fatal("external input consumed as child message")
 	}
@@ -104,7 +118,7 @@ func TestChildProtocolRejectsMalformedOrOutOfPhaseMessages(t *testing.T) {
 // Failure the Runtime records stays the one this package declares.
 func TestInvalidMessageCarriesOneContractClassification(t *testing.T) {
 	id := run.EffectID{Process: value(run.ParseProcessID("root")), Step: 1}
-	invocation := Invocation{Request: &id}
+	invocation := Pending(id)
 	_, err := invocation.Accept(run.Completion{Effect: id, Outcome: value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.ParsePayload([]byte(`{"not":"a child start result"}`)))))})
 	failure, classified := run.StepFailure(fmt.Errorf("strategy context: %w", err))
 	if !classified || failure.Kind() != run.FailureKindContract || failure.Code() != "strategy.child.message_invalid" {
@@ -118,10 +132,10 @@ func TestBatchParentAdmitsOnlyOneDeclaredBatch(t *testing.T) {
 	keys := []run.ChildKey{value(run.ParseChildKey("a")), value(run.ParseChildKey("b"))}
 	expected := func(position int) (run.ChildKey, error) { return keys[position], nil }
 	request := func(process run.ProcessID, step uint64, index uint32) Invocation {
-		return Invocation{Request: &run.EffectID{Process: process, Step: step, Index: index}}
+		return Pending(run.EffectID{Process: process, Step: step, Index: index})
 	}
 	started := func(process run.ProcessID, key run.ChildKey) Invocation {
-		return Invocation{Process: new(value(process.Child(key)))}
+		return Running(value(process.Child(key)))
 	}
 	view := func(items ...Invocation) Batch {
 		return Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
@@ -147,7 +161,7 @@ func TestBatchRoutesOnlyTheExactRequestAndRunningChild(t *testing.T) {
 	process := value(run.ParseProcessID("parent/second"))
 	first := run.EffectID{Process: parent, Step: 2}
 	second := run.EffectID{Process: parent, Step: 2, Index: 1}
-	items := []Invocation{{Request: &first}, {Request: &second}}
+	items := []Invocation{Pending(first), Pending(second)}
 	batch := Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
 	success := value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(process))))
 	for _, wrong := range []run.EffectID{
@@ -176,7 +190,7 @@ func TestBatchRoutesOnlyTheExactRequestAndRunningChild(t *testing.T) {
 			t.Fatalf("%T matched slot %d, want %d: %v", step.message, got, step.want, err)
 		}
 	}
-	if items[0].Request == nil || *items[0].Request != first || !items[1].Done() {
+	if !items[0].Request().Valid() || items[0].Request() != first || !items[1].Done() {
 		t.Fatal("receipts advanced the wrong child")
 	}
 }

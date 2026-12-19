@@ -57,13 +57,13 @@ func TestFanoutRestoreAdmitsSuccessAndFailureVariants(t *testing.T) {
 				name       string
 				invocation child.Invocation
 			}{
-				{"completed", child.Invocation{Termination: new(fanoutTermination(t, `{"output":1}`))}},
-				{"failed", child.Invocation{Termination: new(fanoutTermination(t, `{"failure":{"kind":"external","code":"test.child.failed","message":"child failed"}}`))}},
-				{"canceled", child.Invocation{Termination: new(fanoutTermination(t, `{"cause":"parent_cancellation","reason":"parent stopped"}`))}},
-				{"rejected", child.Invocation{Rejection: &failure}},
+				{"completed", child.Exited(fanoutTermination(t, `{"output":1}`))},
+				{"failed", child.Exited(fanoutTermination(t, `{"failure":{"kind":"external","code":"test.child.failed","message":"child failed"}}`))},
+				{"canceled", child.Exited(fanoutTermination(t, `{"cause":"parent_cancellation","reason":"parent stopped"}`))},
+				{"rejected", child.Rejected(failure)},
 			} {
 				t.Run(row.name, func(t *testing.T) {
-					state := executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{row.invocation, {Request: new(testTurn(2).EffectID(1))}}}}
+					state := executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{row.invocation, child.Pending(testTurn(2).EffectID(1))}}}
 					snapshot, err := state.snapshot()
 					if err != nil {
 						t.Fatal(err)
@@ -88,15 +88,15 @@ func TestFanoutRecoveryRejectsInvalidProgressBeforeActivation(t *testing.T) {
 				state executionState
 			}{
 				{"already drained", executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{
-					{Termination: new(fanoutTermination(t, `{"output":1}`))},
-					{Termination: new(fanoutTermination(t, `{"output":2}`))},
+					child.Exited(fanoutTermination(t, `{"output":1}`)),
+					child.Exited(fanoutTermination(t, `{"output":2}`)),
 				}}}},
 				{"active", executionState{CurrentValue: input, Fanout: &fanoutProgress{Window: []child.Invocation{
-					{Termination: new(fanoutTermination(t, `{"output":"wrong schema"}`))},
-					{Request: new(testTurn(2).EffectID(1))},
+					child.Exited(fanoutTermination(t, `{"output":"wrong schema"}`)),
+					child.Pending(testTurn(2).EffectID(1)),
 				}}}},
 				{"archived", executionState{CurrentValue: input, Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, "wrong schema"), mustPayload(t, 2)},
-					Window: []child.Invocation{{Request: new(testTurn(2).EffectID(0))}}}}},
+					Window: []child.Invocation{child.Pending(testTurn(2).EffectID(0))}}}},
 			} {
 				t.Run(row.name, func(t *testing.T) {
 					snapshot, err := row.state.snapshot()

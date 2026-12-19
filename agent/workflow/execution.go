@@ -123,13 +123,14 @@ func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 			break
 		}
 	}
-	if invocation.Rejection != nil {
-		return run.Fail(consumed, *invocation.Rejection)
+	if rejection := invocation.Rejection(); rejection.Valid() {
+		return run.Fail(consumed, rejection)
 	}
-	if invocation.Termination == nil {
+	termination := invocation.Termination()
+	if !termination.Valid() {
 		return run.Yield(consumed, nil)
 	}
-	failure, output, err := childOutcome(*invocation.Termination, e.stage().failureCode, "Child Process for Stage "+e.stageInvocationLabel())
+	failure, output, err := childOutcome(termination, e.stage().failureCode, "Child Process for Stage "+e.stageInvocationLabel())
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -252,10 +253,10 @@ func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Trans
 	}
 	start := uint32(len(e.state.Fanout.Completed))
 	for index, invocation := range window {
-		if invocation.Rejection != nil {
-			return run.Fail(consumed, *invocation.Rejection)
+		if rejection := invocation.Rejection(); rejection.Valid() {
+			return run.Fail(consumed, rejection)
 		}
-		failure, output, err := e.stage().fanoutOutcome(start+uint32(index), *invocation.Termination)
+		failure, output, err := e.stage().fanoutOutcome(start+uint32(index), invocation.Termination())
 		if err != nil {
 			return run.Transition{}, err
 		}

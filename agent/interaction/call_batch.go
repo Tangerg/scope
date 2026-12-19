@@ -78,11 +78,10 @@ func (c *callInvocation) acceptDelegate(message run.Message) (bool, error) {
 	if err != nil || !matched {
 		return matched, err
 	}
-	switch {
-	case c.Child.Rejection != nil:
-		*c = callInvocation{Reference: c.Reference, Result: new(rejectedDelegateStartResult(*c.Child.Rejection))}
-	case c.Child.Termination != nil:
-		result, err := delegateCallResult(*c.Child.Termination)
+	if rejection := c.Child.Rejection(); rejection.Valid() {
+		*c = callInvocation{Reference: c.Reference, Result: new(rejectedDelegateStartResult(rejection))}
+	} else if outcome := c.Child.Termination(); outcome.Valid() {
+		result, err := delegateCallResult(outcome)
 		if err != nil {
 			return false, err
 		}
@@ -167,20 +166,18 @@ func (c callInvocation) validateDelegate(call chat.ToolCall, sequence uint64) er
 	if c.Child == nil {
 		return ErrInvalidExecutionState
 	}
-	if c.Child.Request != nil && *c.Child.Request == c.Reference {
+	if c.Child.Request() == c.Reference {
 		return nil
 	}
-	if c.Child.Process == nil {
-		return ErrInvalidExecutionState
-	}
-	if parent, _ := c.Child.Process.Parent(); parent != c.Reference.Process {
+	process := c.Child.Process()
+	if parent, _ := process.Parent(); parent != c.Reference.Process {
 		return ErrInvalidExecutionState
 	}
 	expected, err := DelegateChildKey(sequence, call)
 	if err != nil {
 		return fmt.Errorf("%w: delegated identity: %w", ErrInvalidExecutionState, err)
 	}
-	if actual, _ := c.Child.Process.Key(); actual != expected {
+	if actual, _ := process.Key(); actual != expected {
 		return ErrInvalidExecutionState
 	}
 	return nil
