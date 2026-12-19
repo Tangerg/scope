@@ -9,5 +9,7 @@
 // wire, honoring [Modeler], [Enumerator], [Patterned], and [Constrained] where
 // a type's wire differs from its Go shape. [Parse] admits an external schema
 // document. A [Schema] validates raw JSON with exact numbers, so admission never
-// rounds a value that the encoder would emit unchanged.
+// rounds a value that the encoder would emit unchanged. The
+// [github.com/Tangerg/scope/jsonschema/jsoncodec] package preserves that same
+// representation for custom protocol codecs on shared JSON streams.
 package jsonschema

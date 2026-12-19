@@ -89,7 +89,7 @@ func (r *responsesDiscovery) tools(request *corechat.Request) ([]responses.ToolU
 			return nil, err
 		}
 		return append(tools, responses.ToolUnionParam{OfToolSearch: &responses.ToolSearchToolParam{
-			Execution: responsesSearchClient, Description: openaisdk.String(search.Description), Parameters: search.InputSchema,
+			Execution: responsesSearchClient, Description: openaisdk.String(search.Description), Parameters: search.InputSchema.JSON(),
 		}}), nil
 	}
 	tools, err := r.projectTools(slices.Concat(request.Tools, request.Discovery.Deferred))

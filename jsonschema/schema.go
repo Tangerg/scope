@@ -13,6 +13,8 @@ import (
 
 	reflection "github.com/invopop/jsonschema"
 	validation "github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
@@ -238,7 +240,7 @@ func Parse(raw []byte) (Schema, error) {
 	if schema, ok := sharedDocuments.lookup(normalized); ok {
 		return schema, nil
 	}
-	document, err := decodeInstance(normalized)
+	document, err := jsoncodec.Unmarshal[any](normalized)
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: decode: %w", ErrInvalid, err)
 	}
@@ -272,6 +274,9 @@ func MustParse(raw []byte) Schema {
 	return schema
 }
 
+// JSON returns a detached copy of the schema document. Pass this value to
+// SDKs that use their own encoders. Schema itself implements [encoding/json/v2.MarshalerTo]
+// through a pointer receiver.
 func (s Schema) JSON() json.RawMessage { return bytes.Clone(s.raw) }
 
 // Type is the root's single "type" keyword, or empty when the root declares
@@ -291,7 +296,7 @@ func (s Schema) Validate(raw []byte) error {
 	if !s.Valid() {
 		return ErrInvalid
 	}
-	value, err := decodeInstance(raw)
+	value, err := jsoncodec.Unmarshal[any](raw)
 	if err != nil {
 		return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, cause: err}
 	}
@@ -301,11 +306,11 @@ func (s Schema) Validate(raw []byte) error {
 	return nil
 }
 
-func (s Schema) MarshalJSON() ([]byte, error) {
+func (s *Schema) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
-		return nil, ErrInvalid
+		return ErrInvalid
 	}
-	return bytes.Clone(s.raw), nil
+	return jsoncodec.WriteValue(encoder, s.raw)
 }
 
 func (s *Schema) UnmarshalJSON(raw []byte) error {

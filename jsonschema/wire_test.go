@@ -130,8 +130,8 @@ func TestZeroSchemaIsUnusable(t *testing.T) {
 	if err := zero.Validate([]byte(`{}`)); !errors.Is(err, jsonschema.ErrInvalid) {
 		t.Fatalf("Validate error = %v, want ErrInvalid", err)
 	}
-	if _, err := zero.MarshalJSON(); !errors.Is(err, jsonschema.ErrInvalid) {
-		t.Fatalf("MarshalJSON error = %v, want ErrInvalid", err)
+	if _, err := jsonv2.Marshal(zero); !errors.Is(err, jsonschema.ErrInvalid) {
+		t.Fatalf("marshal error = %v, want ErrInvalid", err)
 	}
 }
 
@@ -289,5 +289,17 @@ func TestSchemaValidationSeparatesSchemaAndValueFailures(t *testing.T) {
 		if err := schema.Validate([]byte(raw)); !errors.Is(err, jsonschema.ErrValidation) {
 			t.Fatalf("Validate(%q) error = %v", raw, err)
 		}
+	}
+}
+
+func TestSchemaEncodingPreservesTheValidationDomain(t *testing.T) {
+	schema := jsonschema.MustParse([]byte(`{"const":9007199254740993}`))
+	raw, err := jsonv2.Marshal(schema, jsontext.CanonicalizeRawInts(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored jsonschema.Schema
+	if err := jsonv2.Unmarshal(raw, &restored); err != nil || !restored.Equal(schema) || restored.Validate([]byte("9007199254740993")) != nil || restored.Validate([]byte("9007199254740992")) == nil {
+		t.Fatalf("changed the accepted integer: %s, %v", raw, err)
 	}
 }

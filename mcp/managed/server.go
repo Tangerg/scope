@@ -100,10 +100,7 @@ func Register[I, O any](server *sdk.Server, config Config[I, O]) error {
 		return err
 	}
 	b := &binding[I, O]{cfg: config, issuer: signer}
-	return registration.Register(server, registration.Tool{
-		Descriptor: &sdk.Tool{Name: definition.Name, Description: definition.Description, InputSchema: definition.InputSchema},
-		Handler:    b.call,
-	})
+	return registration.Register(server, registration.NewTool(definition, b.call))
 }
 
 type admittedCall[I any] struct {
