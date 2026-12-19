@@ -324,7 +324,8 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	}
 	var sequences []uint64
 	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-		call, model, err := ModelCallFromEffect(intent.Effect)
+		declared, err := DecodeDispatchIntent(intent.Effect)
+		call, model := declared.(ModelCallIntent)
 		if err != nil {
 			t.Fatal(err)
 		}

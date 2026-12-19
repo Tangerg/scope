@@ -18,52 +18,46 @@ import (
 func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 	model := effectEnvelope{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 41, Request: testInput(), Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}}
 	modelEffect := mustValue(model.effect(unrepeatable))
-	request, recognized, err := ModelCallFromEffect(modelEffect)
+	declared, err := DecodeDispatchIntent(modelEffect)
+	request, recognized := declared.(ModelCallIntent)
 	if err != nil || !recognized || request.Sequence != 41 || len(request.Request.Tools) != 1 || request.Request.Tools[0].Name != "echo" {
 		t.Fatalf("model intent=%+v recognized=%t error=%v", request, recognized, err)
 	}
 	request.Request.Messages[0].Parts[0].Text = "mutated"
-	retained, _, decodeErr := ModelCallFromEffect(modelEffect)
-	if decodeErr != nil || retained.Request.Messages[0].Parts[0].Text != "work" {
+	decoded, decodeErr := DecodeDispatchIntent(modelEffect)
+	retained, ok := decoded.(ModelCallIntent)
+	if decodeErr != nil || !ok || retained.Request.Messages[0].Parts[0].Text != "work" {
 		t.Fatal("model projection changed the persisted request", decodeErr)
 	}
 	if !retained.Request.Tools[0].InputSchema.Equal(scriptTool{name: "echo"}.Definition().InputSchema) {
 		t.Fatal("model projection changed the persisted tool contract")
-	}
-	if _, toolCall, decodeErr := ToolCallFromEffect(modelEffect); decodeErr != nil || toolCall {
-		t.Fatal("model intent became a tool call", decodeErr)
 	}
 	call := requested("echo", "one")
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":true}`)))
 	reference := testTurn(1).EffectID(1)
 	for _, resume := range []*toolResume{nil, {InputRequest: question, Reference: reference, InputResponse: []byte(`true`)}} {
 		effect := mustValue(toolDispatchRequest{Call: call, Resume: resume}.effect(toolManifest{}))
-		observed, present, decodeErr := ToolCallFromEffect(effect)
+		value, decodeErr := DecodeDispatchIntent(effect)
+		observed, present := value.(ToolCallIntent)
 		origin := observed.ContinuationOf
 		if decodeErr != nil || !present || observed.Call != call || (resume != nil) != origin.Valid() || resume != nil && origin != reference {
 			t.Fatal("tool intent lost its exact call or continuation", observed, decodeErr)
 		}
-		if _, isModel, decodeErr := ModelCallFromEffect(effect); decodeErr != nil || isModel {
-			t.Fatal("tool intent became a model request", decodeErr)
-		}
 	}
 	child := mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("child"))))
 	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &model.ModelCall.modelRequest})), unrepeatable))
-	for _, effect := range []run.Effect{{}, mustValue(run.NewChildCancelEffect(child, "finished")), preparation} {
-		if value, found, decodeErr := ModelCallFromEffect(effect); decodeErr != nil || found || value.Request != nil || value.Sequence != 0 {
-			t.Fatal("kernel effect acquired model semantics", decodeErr)
-		}
-		if _, found, decodeErr := ToolCallFromEffect(effect); decodeErr != nil || found {
-			t.Fatal("kernel effect acquired tool semantics", decodeErr)
+	if preparationIntent, ok := mustValue(DecodeDispatchIntent(preparation)).(PreparationIntent); !ok || preparationIntent.Sequence != 41 {
+		t.Fatal("preparation lost its model sequence")
+	}
+	for _, effect := range []run.Effect{{}, mustValue(run.NewChildCancelEffect(child, "finished"))} {
+		if intent, err := DecodeDispatchIntent(effect); err != nil || intent != nil {
+			t.Fatal("kernel effect acquired interaction semantics", err)
 		}
 	}
 	for _, raw := range []string{`null`, `{}`, `{"model_call":{}}`, `{"tool_call":{}}`, `{"model_call":{},"tool_call":{}}`} {
 		effect := mustValue(run.NewDispatcherEffect(mustValue(run.ParsePayload([]byte(raw))), unrepeatable))
-		if _, _, decodeErr := ModelCallFromEffect(effect); decodeErr == nil {
-			t.Fatal("malformed model protocol admitted", raw)
-		}
-		if _, _, decodeErr := ToolCallFromEffect(effect); decodeErr == nil {
-			t.Fatal("malformed tool protocol admitted", raw)
+		if intent, err := DecodeDispatchIntent(effect); err == nil || intent != nil {
+			t.Fatal("malformed dispatcher operation admitted", raw)
 		}
 	}
 }

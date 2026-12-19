@@ -85,7 +85,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	var intents []run.EffectIntent
 	for _, intent := range loggedIntents(log) {
-		if _, recognized, _ := ToolCallFromEffect(intent.Effect); recognized {
+		if _, recognized := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); recognized {
 			intents = append(intents, intent)
 		}
 	}
@@ -316,9 +316,10 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	var model, invocation run.EffectIntent
 	for _, intent := range loggedIntents(log) {
-		if _, isTool, _ := ToolCallFromEffect(intent.Effect); isTool {
+		switch mustValue(DecodeDispatchIntent(intent.Effect)).(type) {
+		case ToolCallIntent:
 			invocation = intent
-		} else if _, isModel, _ := ModelCallFromEffect(intent.Effect); isModel {
+		case ModelCallIntent:
 			model = intent
 		}
 	}

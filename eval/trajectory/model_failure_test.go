@@ -13,6 +13,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/eval/trajectory"
 )
@@ -287,4 +288,120 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 		}
 	}
 	t.Fatal("unknown record absent")
+}
+
+func investigatedFailure(t *testing.T, class run.FailureClassification) run.Settlement {
+	t.Helper()
+	failure, err := run.NewFailure(class.Kind(), class.Code(), "investigation result")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := run.NewFailedSettlement(failure, run.Payload{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outcome
+}
+
+func TestNonExecutionCannotEraseWorkObservedBeforeResolution(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		response    *chat.Response
+		nested      int64
+		wantTokens  int64
+		wantMissing int
+		canRuleOut  bool
+	}{
+		{name: "generated", response: completedResponse("generated", &chat.Usage{InputTokens: 13, OutputTokens: 2}), wantTokens: 15},
+		{name: "generated without counts", wantMissing: 1, response: completedResponse("generated", nil)},
+		{name: "metered middleware", nested: 10, wantTokens: 10, wantMissing: 1},
+		{name: "no evidence", canRuleOut: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			model := chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+				if test.nested > 0 {
+					if err := metering.Record(ctx, metering.Receipt{Source: metering.Decision, ID: "decision", Tokens: &chat.Usage{InputTokens: test.nested}}); err != nil {
+						return nil, err
+					}
+				}
+				return test.response, errors.New("middleware lost the acknowledgment")
+			})
+			handle, runtime, _ := startInteraction(t, model, nil, run.NewMemoryStore())
+			pending := awaitUnknown(t, runtime, handle.ID())
+			before, inspectErr := handle.Inspect(t.Context())
+			if inspectErr != nil {
+				t.Fatal(inspectErr)
+			}
+			resolutionErr := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), investigatedFailure(t, interaction.FailureModelNotExecuted))
+			if test.canRuleOut {
+				if resolutionErr != nil {
+					t.Fatal(resolutionErr)
+				}
+			} else {
+				if !errors.Is(resolutionErr, interaction.ErrInvalidProtocol) {
+					t.Fatalf("contradictory resolution: %v", resolutionErr)
+				}
+				if after, err := handle.Inspect(t.Context()); err != nil || before.Head != after.Head {
+					t.Fatalf("rejected resolution changed history: %d -> %d, %v", before.Head, after.Head, err)
+				}
+				if err := handle.ResolveUnknownEffect(t.Context(), pending.Request.ID(), investigatedFailure(t, interaction.FailureModelFailed)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := handle.Await(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			actual := captureInteraction(t, runtime, handle.ID())
+			report, err := actual.UsageReport()
+			if err != nil || report.KnownTokens != test.wantTokens || report.Missing != test.wantMissing {
+				t.Fatalf("usage=%+v, %v", report, err)
+			}
+			_, err = actual.TotalTokens()
+			if test.wantMissing == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(err, trajectory.ErrIncompleteRecording) {
+				t.Fatalf("absent counts became a known zero: %v", err)
+			}
+		})
+	}
+}
+
+func TestContradictoryModelResolutionIsRejectedOnImportAndRecovery(t *testing.T) {
+	store := run.NewMemoryStore()
+	handle, runtime, program := startInteraction(t, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		return completedResponse("observed", nil), errors.New("unconfirmed")
+	}), nil, store)
+	pending := awaitUnknown(t, runtime, handle.ID())
+	log, err := runtime.History(t.Context(), handle.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr := runtime.Close(t.Context()); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	outcome := investigatedFailure(t, interaction.FailureModelNotExecuted)
+	batch, err := run.NewBatch(handle.ID(), log.Epoch(), log.Head(), run.EffectSettled{ID: pending.Request.ID(), Outcome: outcome, At: log.Entries[0].Record.(run.Started).At})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Entries = append(log.Entries, batch.Entries()...)
+	if _, importErr := trajectory.New(trajectory.Config{Log: log, Coverage: interactionCoverage(t, log)}); !errors.Is(importErr, trajectory.ErrInvalidTrajectory) || !errors.Is(importErr, interaction.ErrInvalidProtocol) {
+		t.Fatalf("trajectory admitted conflicting evidence: %v", importErr)
+	}
+	projection, err := interaction.NewHistoryProjection(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := projection.SettledResults(log); !errors.Is(err, interaction.ErrInvalidProtocol) {
+		t.Fatalf("tool history accepted conflicting evidence: %v", err)
+	}
+	if err := store.Append(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	restored := newRuntime(t, store)
+	if _, err := restored.Recover(t.Context(), program, handle.ID()); !errors.Is(err, interaction.ErrInvalidProtocol) {
+		t.Fatalf("recovery admitted conflicting evidence: %v", err)
+	}
 }

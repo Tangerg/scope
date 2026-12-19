@@ -88,6 +88,8 @@ func (e Effect) Policy() EffectPolicy {
 	return EffectPolicy{}
 }
 
+func (e Effect) permitsReplay() bool { return e.Policy().Replay == ReplayPolicySameIdentity }
+
 func (e Effect) Payload() Payload {
 	if call, ok := e.operation.(*dispatcherCall); ok {
 		return call.Payload

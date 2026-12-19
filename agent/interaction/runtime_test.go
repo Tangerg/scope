@@ -571,7 +571,8 @@ func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, found, err := ModelCallFromEffect(transition.Effects()[0])
+	declared, err := DecodeDispatchIntent(transition.Effects()[0])
+	request, found := declared.(ModelCallIntent)
 	if err != nil || !found || request.Sequence != 1 || !reflect.DeepEqual(request.Request.Messages, testInput().Messages) {
 		t.Fatalf("request=%+v found=%v err=%v", request, found, err)
 	}

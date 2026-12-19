@@ -15,11 +15,12 @@ type Definition interface {
 }
 
 // ResolutionValidator checks a definite outcome that replaces an Unknown
-// against the original dispatcher Effect. The Runtime checks host and
-// redispatched resolutions before committing them and again on log replay.
+// against the original dispatcher Effect and its last unknown result.
+// The Runtime checks both host and redispatched resolutions before committing
+// them and again on log replay.
 // Validation must be deterministic, bounded, and free of I/O and side effects.
 type ResolutionValidator interface {
-	ValidateResolution(Effect, Settlement) error
+	ValidateResolution(effect Effect, unknown, resolution Settlement) error
 }
 
 // Execution is single-use past a failed Step: once Step returns an error, or

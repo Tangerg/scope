@@ -51,6 +51,14 @@ func (a *auxiliaryUsage) receipts() []metering.Receipt {
 	return receipts
 }
 
+func cloneReceipts(receipts []metering.Receipt) []metering.Receipt {
+	cloned := slices.Clone(receipts)
+	for i := range cloned {
+		cloned[i] = cloned[i].Clone()
+	}
+	return cloned
+}
+
 func validateReceipts(receipts []metering.Receipt) error {
 	for index, receipt := range receipts {
 		if err := receipt.Validate(); err != nil {
@@ -63,20 +71,12 @@ func validateReceipts(receipts []metering.Receipt) error {
 	return nil
 }
 
-// AuxiliaryReceipts projects evidence from the committed settlement of an
-// Interaction dispatcher Effect, including attempts with uncertain outcomes.
-func AuxiliaryReceipts(effect run.Effect, outcome run.Settlement) ([]metering.Receipt, error) {
-	if effect.Target() != run.EffectTargetDispatcher {
-		return nil, nil
-	}
-	intent, err := decodeEffect(effect.Payload())
-	if err != nil {
-		return nil, err
-	}
-	op := intent.operation()
+// DecodePreparationReceipts returns the usage recorded during one attempt
+// to prepare context, even when the preparation itself did not succeed.
+func DecodePreparationReceipts(outcome run.Settlement) ([]metering.Receipt, error) {
 	switch outcome.Status() {
 	case run.SettlementStatusSucceeded:
-		details, err := op.decodeResult(outcome.Payload())
+		details, err := operationPrepare.decodeResult(outcome.Payload())
 		return details.Receipts, err
 	case run.SettlementStatusUnknown:
 		if _, interrupted := outcome.Interruption(); interrupted {
@@ -89,12 +89,12 @@ func AuxiliaryReceipts(effect run.Effect, outcome run.Settlement) ([]metering.Re
 		if _, err := details.diagnostic(); err != nil {
 			return nil, err
 		}
-		if op == operationPrepare && details.Preparation == "" || op == operationModelCall && details.Model == nil || op == operationToolCall && details.Tool == nil {
+		if details.Preparation == "" {
 			return nil, ErrInvalidProtocol
 		}
 		return details.Receipts, nil
 	case run.SettlementStatusFailed:
-		evidence, err := op.failedEvidence(outcome)
+		evidence, err := operationPrepare.failedEvidence(outcome)
 		return evidence.Receipts, err
 	}
 	return nil, ErrInvalidProtocol

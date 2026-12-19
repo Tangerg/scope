@@ -190,6 +190,10 @@ func (t *treeState) settle(settled EffectSettled) error {
 		return err
 	}
 	effect := pending.effect
+	// Only a replay can produce another Unknown. A host resolution must be definite.
+	if pending.unknown.Valid() && settled.Outcome.Status() == SettlementStatusUnknown && !effect.permitsReplay() {
+		return ErrEffectReplayForbidden
+	}
 	if effect.Target() == EffectTargetFramework {
 		switch settled.Outcome.Status() {
 		case SettlementStatusUnknown:

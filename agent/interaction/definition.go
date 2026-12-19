@@ -242,16 +242,18 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 	return envelope, run.Failure{}, err
 }
 
-func (d *definition) ValidateResolution(effect run.Effect, outcome run.Settlement) error {
+func (d *definition) ValidateResolution(effect run.Effect, unknown, outcome run.Settlement) error {
 	intent, err := decodeEffect(effect.Payload())
 	if err != nil {
 		return err
 	}
 	result, failure, err := d.decodeSettlement(intent.operation(), outcome)
-	if err != nil || failure.Valid() {
+	if err != nil {
 		return err
 	}
 	switch {
+	case failure.Valid():
+		return checkModelResolution(unknown, failure)
 	case result.Prepared != nil:
 		_, err := result.Prepared.admit(d, intent.Preparation)
 		return err

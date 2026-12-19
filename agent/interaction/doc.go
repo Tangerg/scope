@@ -10,9 +10,11 @@
 // whole proposal is validated before any of its calls execute. Tools and
 // delegates keep their results in proposal order even when they complete out of
 // order. Decorators read the enclosing dispatch with [ModelInvocationFromContext]
-// and [ToolInvocationFromContext]; [ModelCallFromEffect], [ToolCallFromEffect],
-// [DecodeModelSettlement], and [DecodeToolSettlement] decode committed
-// outcomes. Streaming deltas (ModelResponseDelta and ToolProgressDelta, told apart
+// and [ToolInvocationFromContext]. Use [DecodeDispatchIntent] to identify the
+// committed operation. [DecodeModelSettlement], [DecodeToolSettlement], and
+// [DecodePreparationReceipts] return its evidence, including auxiliary usage.
+// A resolution cannot declare previously observed model work unexecuted.
+// Streaming deltas (ModelResponseDelta and ToolProgressDelta, told apart
 // by ParseDelta) never establish results.
 //
 // A tool call's first EffectID identifies it across continuations, and every

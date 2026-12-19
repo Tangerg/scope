@@ -24,24 +24,29 @@ type UsageReport struct {
 	Missing     int
 }
 
-// UsageReport retains known costs even when other calls lack counts. Assistant
-// generation is derived from the committed response and auxiliary calls from
-// their own receipts, including evidence recorded before reconciliation.
-func (t Trajectory) UsageReport() (UsageReport, error) {
-	if err := t.CheckCoverage(); err != nil {
-		return UsageReport{}, err
+// A receipt ID identifies one charge, even across several attempts.
+// The ledger borrows admitted evidence from the owned recording.
+type usageLedger map[string]UsageEntry
+
+func (u usageLedger) entries() []UsageEntry {
+	var entries []UsageEntry
+	entries = slices.Grow(entries, len(u))
+	for _, entry := range u {
+		entry.Receipt = entry.Receipt.Clone()
+		entries = append(entries, entry)
 	}
-	var report UsageReport
-	for _, entry := range t.calls.usage {
-		report.Entries = append(report.Entries, UsageEntry{EffectID: entry.EffectID, Receipt: entry.Receipt.Clone()})
-	}
-	slices.SortFunc(report.Entries, func(left, right UsageEntry) int {
+	slices.SortFunc(entries, func(left, right UsageEntry) int {
 		if order := left.EffectID.Compare(right.EffectID); order != 0 {
 			return order
 		}
 		return cmp.Compare(left.Receipt.ID, right.Receipt.ID)
 	})
-	for _, entry := range report.Entries {
+	return entries
+}
+
+func (u usageLedger) summary() (UsageReport, error) {
+	var report UsageReport
+	for _, entry := range u {
 		if entry.Receipt.Tokens == nil || entry.Receipt.InputUnknown || entry.Receipt.OutputUnknown {
 			report.Missing++
 		}
@@ -55,24 +60,25 @@ func (t Trajectory) UsageReport() (UsageReport, error) {
 	return report, nil
 }
 
-func (c *callProjection) addUsage(entry UsageEntry) error {
-	id := entry.Receipt.ID
-	if previous, found := c.usage[id]; found {
-		if !reflect.DeepEqual(previous.Receipt, entry.Receipt) {
-			return fmt.Errorf("%w: conflicting evidence for one usage receipt", ErrInvalidTrajectory)
+func (u usageLedger) recordReceipts(effect run.EffectID, receipts []metering.Receipt) error {
+	for _, receipt := range receipts {
+		if previous, found := u[receipt.ID]; found {
+			if !reflect.DeepEqual(previous.Receipt, receipt) {
+				return fmt.Errorf("%w: conflicting evidence for one usage receipt", ErrInvalidTrajectory)
+			}
+			continue
 		}
-		return nil
+		u[receipt.ID] = UsageEntry{EffectID: effect, Receipt: receipt}
 	}
-	c.usage[id] = entry
 	return nil
 }
 
 // An investigated settlement can resolve uncertainty without adding token
 // counts. Keep any usage already observed for this exact model effect.
-func (c *callProjection) recordGeneration(effect run.EffectID, settlement interaction.ModelSettlement) error {
+func (u usageLedger) recordGeneration(effect run.EffectID, settlement interaction.ModelSettlement) error {
 	entry := generationUsage(effect, settlement.Response)
 	id := entry.Receipt.ID
-	prior, found := c.usage[id]
+	prior, found := u[id]
 	if found && (prior.EffectID != effect || prior.Receipt.Source != metering.Generation) {
 		return fmt.Errorf("%w: usage receipt %q already belongs to another call", ErrInvalidTrajectory, id)
 	}
@@ -80,10 +86,10 @@ func (c *callProjection) recordGeneration(effect run.EffectID, settlement intera
 		return nil
 	}
 	if settlement.Outcome == interaction.ModelOutcomeNotExecuted {
-		delete(c.usage, id)
+		delete(u, id)
 		return nil
 	}
-	c.usage[id] = entry
+	u[id] = entry
 	return nil
 }
 
@@ -93,5 +99,5 @@ func generationUsage(effect run.EffectID, response *chat.Response) UsageEntry {
 		r.Model = response.Metadata.Model
 		r.Tokens = response.Metadata.Usage
 	}
-	return UsageEntry{EffectID: effect, Receipt: r.Clone()}
+	return UsageEntry{EffectID: effect, Receipt: r}
 }

@@ -35,7 +35,8 @@ func (t *toolSettlementBarrier) Append(ctx context.Context, batch run.Batch) err
 			continue
 		}
 		for intent := range step.Intents() {
-			_, isTool, err := ToolCallFromEffect(intent.Effect)
+			declared, err := DecodeDispatchIntent(intent.Effect)
+			_, isTool := declared.(ToolCallIntent)
 			if err != nil {
 				return err
 			}

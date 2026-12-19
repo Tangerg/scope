@@ -547,3 +547,30 @@ func TestPendingEffectsFollowDeclarationOrder(t *testing.T) {
 		t.Fatalf("pending order %v is not declaration order", steps)
 	}
 }
+
+func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
+	for _, policy := range []EffectPolicy{replayNever, replaySameIdentity} {
+		t.Run(policy.Replay.String(), func(t *testing.T) {
+			log := integrityInitialLog(t)
+			started := log.Entries[0].Record.(Started)
+			effect := controlValue(NewDispatcherEffect(started.Input, policy))
+			id := EffectID{Process: log.Root, Step: 1}
+			unknown := controlValue(NewSettlement(SettlementStatusUnknown, started.Input))
+			log = integrityAppend(log,
+				Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect})), At: started.At},
+				EffectSettled{ID: id, Outcome: unknown, At: started.At})
+			if err := log.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			repeated := integrityAppend(log, EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: started.At})
+			err := repeated.Validate()
+			if policy.Replay == ReplayPolicyNever {
+				if !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrEffectReplayForbidden) {
+					t.Fatalf("unrepeatable evidence replaced: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("valid replay rejected: %v", err)
+			}
+		})
+	}
+}

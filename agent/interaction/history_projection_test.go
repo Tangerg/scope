@@ -94,7 +94,7 @@ func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, isTool, _ := ToolCallFromEffect(intent.Effect); isTool != found {
+		if _, isTool := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool != found {
 			t.Fatalf("Effect %s attributed=%t, Tool call=%t", intent.ID, found, isTool)
 		}
 		if found {

@@ -185,6 +185,7 @@ type projectedRound struct {
 }
 
 type projectedDispatch struct {
+	unknown run.Settlement
 	intent  effectEnvelope
 	visible toolNames
 }
@@ -355,12 +356,17 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	}
 	op := dispatch.intent.operation()
 	if settled.Outcome.Status() == run.SettlementStatusUnknown {
+		dispatch.unknown = settled.Outcome
+		process.pending[settled.ID] = dispatch
 		return h.definition.validateSettlementSize(op, settled.Outcome)
 	}
 	delete(process.pending, settled.ID)
 	envelope, failure, err := h.definition.decodeSettlement(op, settled.Outcome)
-	if err != nil || failure.Valid() {
+	if err != nil {
 		return err
+	}
+	if failure.Valid() {
+		return checkModelResolution(dispatch.unknown, failure)
 	}
 	switch op {
 	case operationPrepare:

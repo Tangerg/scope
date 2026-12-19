@@ -213,7 +213,7 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 		return nil
 	}
 	return invokeCallbackErr("Definition.ValidateResolution", func() error {
-		return validator.ValidateResolution(pending.effect, outcome)
+		return validator.ValidateResolution(pending.effect, pending.unknown, outcome)
 	})
 }
 

@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -33,8 +34,20 @@ func (t ToolOutcome) Valid() bool {
 
 // ToolSettlement is a detached projection of a committed tool Effect.
 type ToolSettlement struct {
-	Outcome  ToolOutcome      `json:"outcome"`
-	Result   *chat.ToolResult `json:"result,omitzero"`
-	Failure  string           `json:"failure,omitzero"`
-	Evidence *tool.Output     `json:"evidence,omitzero"`
+	Outcome  ToolOutcome        `json:"outcome"`
+	Result   *chat.ToolResult   `json:"result,omitzero"`
+	Failure  string             `json:"failure,omitzero"`
+	Evidence *tool.Output       `json:"evidence,omitzero"`
+	Receipts []metering.Receipt `json:"usage_receipts,omitzero"`
+}
+
+func (t ToolSettlement) Clone() ToolSettlement {
+	if t.Result != nil {
+		t.Result = new(t.Result.Clone())
+	}
+	if t.Evidence != nil {
+		t.Evidence = new(t.Evidence.Clone())
+	}
+	t.Receipts = cloneReceipts(t.Receipts)
+	return t
 }

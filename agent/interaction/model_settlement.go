@@ -3,11 +3,10 @@ package interaction
 import (
 	"fmt"
 
-	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metering"
-
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 // ModelOutcome belongs to the complete model invocation, including middleware.
@@ -31,17 +30,63 @@ func (m ModelOutcome) Valid() bool {
 	}
 }
 
+func failedModelOutcome(failure run.Failure) ModelOutcome {
+	if failure.Classification() == FailureModelNotExecuted {
+		return ModelOutcomeNotExecuted
+	}
+	return ModelOutcomeFailed
+}
+
 // ModelSettlement is a detached projection of the committed Effect settlement.
 // Response retains generation even when postprocessing failed or is uncertain;
 // its presence cannot prove middleware success. Only NotExecuted establishes
-// that no provider work ran.
+// that no provider work ran. Receipts are the auxiliary calls of this attempt.
 type ModelSettlement struct {
-	Outcome  ModelOutcome   `json:"outcome"`
-	Response *chat.Response `json:"response,omitzero"`
-	Failure  string         `json:"failure,omitzero"`
+	Outcome  ModelOutcome       `json:"outcome"`
+	Response *chat.Response     `json:"response,omitzero"`
+	Failure  string             `json:"failure,omitzero"`
+	Receipts []metering.Receipt `json:"usage_receipts,omitzero"`
+}
+
+func (m ModelSettlement) Clone() ModelSettlement {
+	m.Response = m.Response.Clone()
+	m.Receipts = cloneReceipts(m.Receipts)
+	return m
+}
+
+func (m ModelSettlement) evidence() failureEvidence {
+	return failureEvidence{Response: m.Response, Receipts: m.Receipts}
+}
+
+// ValidateResolution checks a proposed classification against the work
+// already observed for this call. Only an unknown can be resolved.
+func (m ModelSettlement) ValidateResolution(next ModelOutcome) error {
+	if m.Outcome != ModelOutcomeUnknown || !next.Valid() || next == ModelOutcomeUnknown {
+		return ErrInvalidProtocol
+	}
+	if next == ModelOutcomeNotExecuted && m.evidence().confirmsExecution() {
+		return ErrInvalidProtocol
+	}
+	return nil
+}
+
+// Only a non-execution claim needs to decode the previous attempt.
+func checkModelResolution(unknown run.Settlement, failure run.Failure) error {
+	next := failedModelOutcome(failure)
+	if !unknown.Valid() || next != ModelOutcomeNotExecuted {
+		return nil
+	}
+	previous, err := DecodeModelSettlement(unknown)
+	if err != nil {
+		return err
+	}
+	return previous.ValidateResolution(next)
 }
 
 func (m ModelSettlement) Validate() error {
+	if err := validateReceipts(m.Receipts); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidModelSettlement, err)
+	}
 	if m.Failure != "" && !run.ValidDiagnostic(m.Failure) {
 		return fmt.Errorf("%w: failure must be a bounded diagnostic", ErrInvalidModelSettlement)
 	}
@@ -56,8 +101,8 @@ func (m ModelSettlement) Validate() error {
 			return fmt.Errorf("%w: success requires only a response", ErrInvalidModelSettlement)
 		}
 	case ModelOutcomeNotExecuted:
-		if m.Response != nil || m.Failure == "" {
-			return fmt.Errorf("%w: non-execution requires only a diagnostic", ErrInvalidModelSettlement)
+		if m.evidence().confirmsExecution() || m.Failure == "" {
+			return fmt.Errorf("%w: non-execution requires a diagnostic and no observed work", ErrInvalidModelSettlement)
 		}
 	case ModelOutcomeFailed:
 		if m.Failure == "" {

@@ -3,7 +3,11 @@ package trajectory_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync/atomic"
 	"testing"
+
+	"github.com/Tangerg/scope/core/tool"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
@@ -74,7 +78,84 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 	if generation, judge := report.Entries[1], report.Entries[2]; generation.Receipt.Source != metering.Generation || judge.Receipt.Source != metering.Decision || generation.EffectID != judge.EffectID {
 		t.Fatalf("decision receipt lost its originating model effect: %+v", report.Entries)
 	}
+	calls := record.ModelCalls()
+	if len(calls) != 1 || calls[0].Settlement == nil || len(calls[0].Settlement.Receipts) != 1 {
+		t.Fatal("model projection lost its auxiliary decision")
+	}
+	calls[0].Settlement.Receipts[0].Tokens.InputTokens = 0
+	if record.ModelCalls()[0].Settlement.Receipts[0].Tokens.InputTokens != 5 {
+		t.Fatal("model projection exposed a mutable receipt")
+	}
 	if _, err := record.TotalTokens(); !errors.Is(err, trajectory.ErrIncompleteRecording) {
 		t.Fatalf("unknown generation became a proven zero: %v", err)
+	}
+}
+
+type meteredWeather struct{ calls atomic.Int32 }
+
+func (*meteredWeather) Definition() tool.Definition {
+	definition := (fixtureWeatherTool{}).Definition()
+	definition.Effect = tool.EffectIdempotent
+	return definition
+}
+
+func (m *meteredWeather) Call(ctx context.Context, request tool.Invocation) (tool.Result, error) {
+	attempt := m.calls.Add(1)
+	for _, id := range []string{"shared", fmt.Sprintf("attempt-%d", attempt)} {
+		receipt := metering.Receipt{ID: id, Source: metering.Retrieval, Tokens: &chat.Usage{InputTokens: 3, CacheReadInputTokens: new(int64(1))}}
+		if err := metering.Record(ctx, receipt); err != nil {
+			return tool.Result{}, err
+		}
+	}
+	if attempt == 1 {
+		return (uncertainWeatherTool{}).Call(ctx, request)
+	}
+	return (fixtureWeatherTool{}).Call(ctx, request)
+}
+
+func TestReplayedToolBillsEachReceiptOnceAndKeepsAttemptsDetached(t *testing.T) {
+	weather := new(meteredWeather)
+	model := &fixtureInteractionClient{usage: &chat.Usage{OutputTokens: 1}}
+	handle, runtime, _ := startInteraction(t, model, []tool.Tool{weather}, run.NewMemoryStore())
+	pending := awaitUnknown(t, runtime, handle.ID())
+	first := captureInteraction(t, runtime, handle.ID())
+	if err := handle.ReplayUnknownEffect(t.Context(), pending.Request.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handle.Await(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	completed := captureInteraction(t, runtime, handle.ID())
+	if weather.calls.Load() != 2 {
+		t.Fatal("expected two tool attempts")
+	}
+	for i, record := range []trajectory.Trajectory{first, completed} {
+		calls := record.ToolCalls()
+		if len(calls) != 1 || calls[0].Settlement == nil {
+			t.Fatalf("attempt %d lost its call", i+1)
+		}
+		receipts := calls[0].Settlement.Receipts
+		if len(receipts) != 2 || receipts[0].ID != fmt.Sprintf("attempt-%d", i+1) || receipts[1].ID != "shared" {
+			t.Fatalf("wrong receipt set for attempt %d: %+v", i+1, receipts)
+		}
+		*receipts[0].Tokens.CacheReadInputTokens = 2
+		receipts[1] = metering.Receipt{}
+		again := record.ToolCalls()[0].Settlement.Receipts
+		if *again[0].Tokens.CacheReadInputTokens != 1 || again[1].ID != "shared" {
+			t.Fatal("mutating a tool call changed its trajectory")
+		}
+	}
+	report, err := completed.UsageReport()
+	if err != nil || report.KnownTokens != 11 || report.Missing != 0 || len(report.Entries) != 5 {
+		t.Fatalf("incorrect charges: %+v, %v", report, err)
+	}
+	for _, entry := range report.Entries {
+		if entry.Receipt.Source == metering.Retrieval && entry.EffectID != pending.Request.ID() {
+			t.Fatal("receipt moved to another effect")
+		}
+		entry.Receipt.Tokens.InputTokens = 99
+	}
+	if count, err := completed.TotalTokens(); err != nil || count != 11 {
+		t.Fatalf("report mutated retained cost: %d, %v", count, err)
 	}
 }

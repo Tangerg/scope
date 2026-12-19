@@ -158,21 +158,30 @@ func (t Trajectory) CheckCoverage() error {
 	if t.calls.undeclared.Valid() {
 		return fmt.Errorf("%w: dispatcher effect %s runs an undeclared Program", ErrIncompleteRecording, t.calls.undeclared)
 	}
-	for _, call := range t.calls.models {
-		if call.Settlement == nil {
-			return fmt.Errorf("%w: model effect %s is pending", ErrIncompleteRecording, call.EffectID)
-		}
-	}
-	for _, call := range t.calls.tools {
-		if call.Settlement == nil {
-			return fmt.Errorf("%w: tool effect %s is pending", ErrIncompleteRecording, call.EffectID)
-		}
-	}
+	// run admits an Exit only after every declared effect has settled.
 	return nil
 }
 
+func (t Trajectory) usageSummary() (UsageReport, error) {
+	if err := t.CheckCoverage(); err != nil {
+		return UsageReport{}, err
+	}
+	return t.calls.usage.summary()
+}
+
+// UsageReport retains known costs even when some calls lack counts. It
+// includes auxiliary receipts observed before reconciliation.
+func (t Trajectory) UsageReport() (UsageReport, error) {
+	report, err := t.usageSummary()
+	if err != nil {
+		return UsageReport{}, err
+	}
+	report.Entries = t.calls.usage.entries()
+	return report, nil
+}
+
 func (t Trajectory) TotalTokens() (int64, error) {
-	usage, err := t.UsageReport()
+	usage, err := t.usageSummary()
 	if err != nil {
 		return 0, err
 	}

@@ -74,6 +74,11 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 		{name: "invalid failure response", settlement: ModelSettlement{Outcome: ModelOutcomeFailed, Response: &chat.Response{}, Failure: "failed"}},
 		{name: "failure without diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeFailed}},
 		{name: "not executed with response", settlement: ModelSettlement{Outcome: ModelOutcomeNotExecuted, Response: response, Failure: "rejected"}},
+		{name: "not executed after metered work", settlement: ModelSettlement{
+			Outcome: ModelOutcomeNotExecuted, Failure: "rejected",
+			Receipts: []metering.Receipt{{ID: "judge", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 1}}},
+		}},
+		{name: "invalid auxiliary charge", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response, Receipts: []metering.Receipt{{}}}},
 		{name: "unknown with response", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Response: response}},
 		{name: "untrimmed diagnostic", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: " failed "}},
 	} {
@@ -89,7 +94,6 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 7}}
 	call := &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}
-	effect := mustValue((effectEnvelope{ModelCall: call}).effect(unrepeatable))
 	for _, scenario := range []struct {
 		name      string
 		failure   invocation.FailureKind
@@ -121,7 +125,7 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 			d := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
 			settlement := mustValue(d.dispatchModel(t.Context(), call, nil))
 			evidence := mustValue(DecodeModelSettlement(settlement))
-			receipts := mustValue(AuxiliaryReceipts(effect, settlement))
+			receipts := evidence.Receipts
 			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Tokens.InputTokens != 7 || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
 				t.Fatalf("model = %+v, receipts = %+v", evidence, receipts)
 			}

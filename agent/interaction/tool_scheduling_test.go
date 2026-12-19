@@ -262,8 +262,8 @@ func TestProposalAdmissionRejectsTheWholeBatchBeforeAnyToolEffect(t *testing.T) 
 				t.Fatalf("admission ran a valid prefix: writes=%d models=%d", writes.Load(), models)
 			}
 			for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
-				if _, isTool, err := ToolCallFromEffect(intent.Effect); err != nil || isTool {
-					t.Fatalf("rejected proposal committed a tool intent: %v", err)
+				if _, isTool := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool {
+					t.Fatal("rejected proposal committed a tool intent")
 				}
 			}
 		})

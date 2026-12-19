@@ -71,7 +71,7 @@ func (d dispatchUncertainty) modelSettlement() (ModelSettlement, error) {
 	if d.Model == nil {
 		return ModelSettlement{}, ErrInvalidProtocol
 	}
-	return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: diagnostic, Response: d.Model.Response}, nil
+	return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: diagnostic, Response: d.Model.Response, Receipts: d.Receipts}, nil
 }
 
 func (d dispatchUncertainty) toolSettlement() (ToolSettlement, error) {
@@ -82,7 +82,7 @@ func (d dispatchUncertainty) toolSettlement() (ToolSettlement, error) {
 	if d.Tool == nil {
 		return ToolSettlement{}, ErrInvalidProtocol
 	}
-	return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: diagnostic, Evidence: d.Tool.Evidence}, nil
+	return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: diagnostic, Evidence: d.Tool.Evidence, Receipts: d.Receipts}, nil
 }
 
 func (d dispatchUncertainty) settlement() (run.Settlement, error) {
@@ -96,11 +96,20 @@ func (d dispatchUncertainty) settlement() (run.Settlement, error) {
 	return run.NewSettlement(run.SettlementStatusUnknown, payload)
 }
 
-// Sequence comes from the committed intent; observers must not reconstruct it
-// from a filtered history or use a presentation ordinal as a child identity.
-// Request is the request the call sends. AppliedSteerSignalIDs name the steer
-// Signals whose messages this call carries first, and Annotation is what its
-// context preparation committed for the Host, zero without one.
+// DispatchIntent describes the declared operation of an Interaction dispatcher
+// Effect. DecodeDispatchIntent returns a PreparationIntent, ModelCallIntent,
+// or ToolCallIntent, each detached from the committed effect.
+type DispatchIntent interface{ dispatchIntent() }
+
+// PreparationIntent identifies the model call a context preparation serves.
+type PreparationIntent struct{ Sequence uint64 }
+
+func (PreparationIntent) dispatchIntent() {}
+
+// ModelCallIntent describes the request as sent. The committed sequence
+// preserves child identity even in a filtered history. AppliedSteerSignalIDs
+// identify the signals whose messages the call carries first. Annotation is
+// the context preparer's committed note for the host, zero without one.
 type ModelCallIntent struct {
 	Sequence              uint64
 	Request               *chat.Request
@@ -108,19 +117,7 @@ type ModelCallIntent struct {
 	Annotation            run.Payload
 }
 
-func ModelCallFromEffect(effect run.Effect) (ModelCallIntent, bool, error) {
-	if effect.Target() != run.EffectTargetDispatcher {
-		return ModelCallIntent{}, false, nil
-	}
-	envelope, err := decodeEffect(effect.Payload())
-	if err != nil {
-		return ModelCallIntent{}, false, err
-	}
-	if envelope.operation() != operationModelCall {
-		return ModelCallIntent{}, false, nil
-	}
-	return envelope.ModelCall.intent(), true, nil
-}
+func (ModelCallIntent) dispatchIntent() {}
 
 // ToolCallIntent is the call a committed tool Effect dispatches.
 // ContinuationOf is the Effect of the original call when this Effect resumes it
@@ -130,22 +127,31 @@ type ToolCallIntent struct {
 	ContinuationOf run.EffectID
 }
 
-func ToolCallFromEffect(effect run.Effect) (ToolCallIntent, bool, error) {
+func (ToolCallIntent) dispatchIntent() {}
+
+// DecodeDispatchIntent decodes the one declared operation. Framework effects
+// do not use this protocol and return a nil intent.
+func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 	if effect.Target() != run.EffectTargetDispatcher {
-		return ToolCallIntent{}, false, nil
+		return nil, nil
 	}
 	envelope, err := decodeEffect(effect.Payload())
 	if err != nil {
-		return ToolCallIntent{}, false, err
+		return nil, err
 	}
-	if envelope.operation() != operationToolCall {
-		return ToolCallIntent{}, false, nil
+	switch {
+	case envelope.ModelCall != nil:
+		return envelope.ModelCall.intent(), nil
+	case envelope.ToolCall != nil:
+		call := envelope.ToolCall
+		intent := ToolCallIntent{Call: call.Call}
+		if call.Resume != nil {
+			intent.ContinuationOf = call.Resume.Reference
+		}
+		return intent, nil
+	default:
+		return PreparationIntent{Sequence: envelope.Preparation.ModelCallSequence}, nil
 	}
-	intent := ToolCallIntent{Call: envelope.ToolCall.Call}
-	if envelope.ToolCall.Resume != nil {
-		intent.ContinuationOf = envelope.ToolCall.Resume.Reference
-	}
-	return intent, true, nil
 }
 
 // DecodeModelSettlement projects a committed model outcome, including an
@@ -167,17 +173,16 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 			return ModelSettlement{}, err
 		}
 		failure, _ := outcome.Failure()
-		result := ModelSettlement{Outcome: ModelOutcomeFailed, Failure: failure.Message(), Response: evidence.Response}
-		if failure.Classification() == FailureModelNotExecuted {
-			result.Outcome = ModelOutcomeNotExecuted
-		}
-		return result, nil
+		return ModelSettlement{
+			Outcome: failedModelOutcome(failure), Failure: failure.Message(),
+			Response: evidence.Response, Receipts: evidence.Receipts,
+		}, nil
 	case run.SettlementStatusSucceeded:
 		envelope, err := operationModelCall.decodeResult(outcome.Payload())
 		if err != nil {
 			return ModelSettlement{}, err
 		}
-		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult.Response}, nil
+		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult.Response, Receipts: envelope.Receipts}, nil
 	}
 	return ModelSettlement{}, ErrInvalidProtocol
 }
@@ -189,10 +194,11 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 		return ToolSettlement{}, ErrInvalidProtocol
 	}
 	if failure, failed := outcome.Failure(); failed {
-		if _, err := operationToolCall.failedEvidence(outcome); err != nil {
+		details, err := operationToolCall.failedEvidence(outcome)
+		if err != nil {
 			return ToolSettlement{}, err
 		}
-		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message()}, nil
+		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message(), Receipts: details.Receipts}, nil
 	}
 	if outcome.Status() == run.SettlementStatusUnknown {
 		if cause, interrupted := outcome.Interruption(); interrupted {
@@ -210,8 +216,8 @@ func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettl
 		return ToolSettlement{}, err
 	}
 	if envelope.ToolResult.InputRequest != nil {
-		return ToolSettlement{Outcome: ToolOutcomeInputRequired}, nil
+		return ToolSettlement{Outcome: ToolOutcomeInputRequired, Receipts: envelope.Receipts}, nil
 	}
 	completion := envelope.ToolResult.Completion
-	return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call))}, nil
+	return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call)), Receipts: envelope.Receipts}, nil
 }
