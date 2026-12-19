@@ -320,7 +320,7 @@ func TestNonExecutionCannotEraseWorkObservedBeforeResolution(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			model := chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
 				if test.nested > 0 {
-					if err := metering.Record(ctx, metering.Receipt{Source: metering.Decision, ID: "decision", Tokens: &chat.Usage{InputTokens: test.nested}}); err != nil {
+					if err := metering.Record(ctx, metering.Receipt{Source: metering.Decision, ID: "decision", Counts: metering.Counts{Input: metering.Reported(test.nested), Output: metering.Reported(0)}}); err != nil {
 						return nil, err
 					}
 				}

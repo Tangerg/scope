@@ -8,6 +8,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	coredecision "github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/eval/decision"
 )
 
@@ -99,8 +100,8 @@ func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
 		c.TruePositives != 1 || c.FalsePositives != 1 || c.Answered() != 2 || c.Refused != 0 || c.Failed != 1 || result.Paired != 2 {
 		t.Fatalf("unexpected comparison: %+v", result)
 	}
-	if len(c.Usage) != 3 || c.Usage[2].Tokens == nil || c.Usage[2].Tokens.OutputTokens != 7 ||
-		c.Usage[2].Tokens.ReasoningTokens == nil || *c.Usage[2].Tokens.ReasoningTokens != 3 {
+	if len(c.Usage) != 3 || c.Usage[2].Counts.Output != metering.Reported(7) ||
+		c.Usage[2].Counts.Reasoning != metering.Reported(3) {
 		t.Fatalf("missing cost of malformed output: %+v", c.Usage)
 	}
 }

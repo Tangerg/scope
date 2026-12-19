@@ -1,10 +1,14 @@
 // Package metering carries evidence for auxiliary calls across one execution
-// boundary. It borrows chat.Usage for counts and distinguishes missing values.
+// boundary. A missing token count is distinct from a reported zero.
 package metering
 
 import (
-	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,7 +16,7 @@ import (
 
 	"github.com/Tangerg/scope/core/chat"
 	coredecision "github.com/Tangerg/scope/core/decision"
-	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/internal/wirejson"
 )
 
 type Source string
@@ -26,58 +30,99 @@ const (
 	Embedding  Source = "embedding"
 )
 
+const maxIDBytes = 512
+
 // Receipt identifies one underlying call. Reusing the same provider-assigned
 // identity lets multiple projections refer to a single chargeable invocation.
+// All fields are values, so repeated observations can be compared directly.
 type Receipt struct {
-	ID            string      `json:"id"`
-	Source        Source      `json:"source"`
-	Model         string      `json:"model,omitzero"`
-	Tokens        *chat.Usage `json:"tokens,omitzero"`
-	InputUnknown  bool        `json:"input_unknown,omitzero"`
-	OutputUnknown bool        `json:"output_unknown,omitzero"`
+	ID     string `json:"id"`
+	Source Source `json:"source"`
+	Model  string `json:"model,omitzero"`
+	Counts Counts `json:"counts,omitzero"`
 }
 
+var ErrInvalidReceipt = errors.New("metering: invalid receipt")
+
 func (r Receipt) Validate() error {
-	if strings.TrimSpace(r.ID) != r.ID || r.ID == "" || !utf8.ValidString(r.ID) || len(r.ID) > 512 || !utf8.ValidString(r.Model) {
-		return errors.New("metering: invalid receipt identity")
+	if len(r.ID) > maxIDBytes || r.ID == "" || strings.TrimSpace(r.ID) != r.ID || !utf8.ValidString(r.ID) || !utf8.ValidString(r.Model) {
+		return fmt.Errorf("%w: invalid identity", ErrInvalidReceipt)
 	}
 	switch r.Source {
 	case Generation, Summary, Decision, Retrieval, ToolSearch, Embedding:
 	default:
-		return fmt.Errorf("metering: invalid source %q", r.Source)
+		return fmt.Errorf("%w: invalid source %q", ErrInvalidReceipt, r.Source)
 	}
-	if r.Tokens == nil {
-		if r.InputUnknown || r.OutputUnknown {
-			return errors.New("metering: absent usage already conveys missing counts")
-		}
-		return nil
+	if err := r.Counts.validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidReceipt, err)
 	}
-	if r.InputUnknown && r.Tokens.InputTokens != 0 || r.OutputUnknown && r.Tokens.OutputTokens != 0 {
-		return errors.New("metering: an unknown dimension cannot carry a count")
-	}
-	return r.Tokens.Validate()
+	return nil
 }
 
-func (r Receipt) Clone() Receipt {
-	if r.Tokens != nil {
-		r.Tokens = new(r.Tokens.Clone())
+func (r *Receipt) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
 	}
-	return r
+	return wirejson.Encode(encoder, (*wireReceipt)(r))
+}
+
+// An outer decoder must not reinterpret the recorded measurements.
+var receiptDecoding = jsonv2.JoinOptions(jsonv2.DefaultOptionsV2(), jsonv2.RejectUnknownMembers(true), jsonv2.WithUnmarshalers(nil))
+
+func (r *Receipt) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	var candidate wireReceipt
+	if err := jsonv2.UnmarshalDecode(decoder, &candidate, receiptDecoding); err != nil {
+		return fmt.Errorf("%w: decode receipt: %w", ErrInvalidReceipt, err)
+	}
+	if err := (*Receipt)(&candidate).Validate(); err != nil {
+		return err
+	}
+	*r = Receipt(candidate)
+	return nil
+}
+
+type wireReceipt Receipt
+
+func (Receipt) JSONSchemaModel() any { return wireReceipt{} }
+
+func chatReceipt(source Source, response *chat.Response) (Receipt, string) {
+	r := Receipt{Source: source}
+	if response == nil || response.Metadata == nil {
+		return r, ""
+	}
+	meta := response.Metadata
+	r.Model = meta.Model
+	if u := meta.Usage; u != nil {
+		r.Counts = Counts{
+			Input:      Reported(u.InputTokens),
+			Output:     Reported(u.OutputTokens),
+			Reasoning:  optional(u.ReasoningTokens),
+			CacheRead:  optional(u.CacheReadInputTokens),
+			CacheWrite: optional(u.CacheWriteInputTokens),
+		}
+	}
+	return r, meta.ID
 }
 
 // Chat derives a receipt from a completed or partially observed model call.
 // Use a namespace identifying the provider binding when it supplies IDs.
 func Chat(source Source, binding string, response *chat.Response) Receipt {
-	r := Receipt{Source: source}
-	if response != nil && response.Metadata != nil {
-		r.ID = response.Metadata.ID
-		r.Model = response.Metadata.Model
-		r.Tokens = response.Metadata.Usage
-	}
-	r.ID = identity(binding, r.ID)
-	return r.Clone()
+	r, id := chatReceipt(source, response)
+	r.ID = providerIdentity(binding, id)
+	return r
 }
 
+// GenerationReceipt uses the logical call identity across investigation and
+// recovery, even when no provider response or usage was returned.
+func GenerationReceipt(call string, response *chat.Response) Receipt {
+	r, _ := chatReceipt(Generation, response)
+	if call != "" {
+		r.ID = identity("", call)
+	}
+	return r
+}
+
+// DecisionCall preserves either reported dimension even if the other is missing.
 func DecisionCall(binding string, response *coredecision.Response) Receipt {
 	r := Receipt{Source: Decision}
 	var id string
@@ -85,60 +130,37 @@ func DecisionCall(binding string, response *coredecision.Response) Receipt {
 		metadata := response.Metadata
 		r.Model = metadata.Model
 		id = metadata.ID
-		if metadata.Usage != nil {
-			r.Tokens = &chat.Usage{}
-			r.InputUnknown = metadata.Usage.InputTokens == nil
-			r.OutputUnknown = metadata.Usage.OutputTokens == nil
-			if !r.InputUnknown {
-				r.Tokens.InputTokens = *metadata.Usage.InputTokens
-			}
-			if !r.OutputUnknown {
-				r.Tokens.OutputTokens = *metadata.Usage.OutputTokens
-			}
+		if u := metadata.Usage; u != nil {
+			r.Counts = Counts{Input: optional(u.InputTokens), Output: optional(u.OutputTokens)}
 		}
 	}
-	r.ID = identity(binding, id)
+	r.ID = providerIdentity(binding, id)
 	return r
 }
 
-func identity(binding, providerID string) string {
-	if providerID == "" || binding == "" {
+func providerIdentity(binding, id string) string {
+	// An unscoped provider ID cannot identify one invocation across bindings.
+	// Reserve the empty namespace for logical generation calls.
+	if binding == "" || id == "" {
 		return rand.Text()
 	}
-	return fmt.Sprintf("%d:%s%s", len(binding), binding, providerID)
+	return identity(binding, id)
 }
 
-type recordKey struct{}
-
-// WithRecorder passes an optional evidence sink to nested calls. It carries no
-// execution authority. A result or settlement still owns the durable evidence.
-func WithRecorder(ctx context.Context, record func(Receipt) error) context.Context {
-	return context.WithValue(ctx, recordKey{}, record)
-}
-
-func Record(ctx context.Context, receipt Receipt) error {
-	record, ok := ctx.Value(recordKey{}).(func(Receipt) error)
-	if !ok || record == nil {
-		return nil
-	}
-	if err := receipt.Validate(); err != nil {
-		return err
-	}
-	return record(receipt.Clone())
-}
-
-// RecordCall records a dispatched or possibly dispatched model call. A recorder
-// failure cannot change the provider's execution evidence or erase its error.
-func RecordCall(ctx context.Context, receipt Receipt, callErr error) error {
-	kind := invocation.ClassifyFailure(callErr)
-	if kind == invocation.FailureNotExecuted {
-		return callErr
-	}
-	if err := Record(ctx, receipt); err != nil {
-		if callErr == nil {
-			kind = invocation.FailureFailed
+// Frame the two strings before hashing. Provider IDs and process paths
+// can both exceed the receipt bound, so consume them with bounded storage.
+func identity(namespace, id string) string {
+	h := sha256.New()
+	var block [1024]byte
+	binary.BigEndian.PutUint64(block[:], uint64(len(namespace)))
+	h.Write(block[:8])
+	for _, part := range [...]string{namespace, id} {
+		for len(part) > 0 {
+			n := copy(block[:], part)
+			h.Write(block[:n])
+			part = part[n:]
 		}
-		return &invocation.Failure{Kind: kind, Cause: errors.Join(callErr, err)}
 	}
-	return callErr
+	var digest [sha256.Size]byte
+	return string(hex.AppendEncode(block[:0], h.Sum(digest[:0])))
 }

@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -50,7 +51,7 @@ type ModelSettlement struct {
 
 func (m ModelSettlement) Clone() ModelSettlement {
 	m.Response = m.Response.Clone()
-	m.Receipts = cloneReceipts(m.Receipts)
+	m.Receipts = slices.Clone(m.Receipts)
 	return m
 }
 
@@ -84,8 +85,13 @@ func checkModelResolution(unknown run.Settlement, failure run.Failure) error {
 }
 
 func (m ModelSettlement) Validate() error {
-	if err := validateReceipts(m.Receipts); err != nil {
+	if err := validateReceiptOrder(m.Receipts); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidModelSettlement, err)
+	}
+	for _, receipt := range m.Receipts {
+		if err := receipt.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidModelSettlement, err)
+		}
 	}
 	if m.Failure != "" && !run.ValidDiagnostic(m.Failure) {
 		return fmt.Errorf("%w: failure must be a bounded diagnostic", ErrInvalidModelSettlement)

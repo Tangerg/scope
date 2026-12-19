@@ -10,7 +10,6 @@ import (
 	"unicode"
 
 	"github.com/Tangerg/scope/agent/interaction"
-	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -63,7 +62,7 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 	if err != nil {
 		return nil, err
 	}
-	return names, metering.Record(ctx, metering.Receipt{ID: rand.Text(), Source: metering.ToolSearch, Tokens: &chat.Usage{}})
+	return names, metering.Record(ctx, metering.Receipt{ID: rand.Text(), Source: metering.ToolSearch, Counts: metering.Counts{Input: metering.Reported(0), Output: metering.Reported(0)}})
 }
 
 // ClearIndex evicts only the search projection. Committed disclosures live

@@ -259,7 +259,7 @@ func (r resultEnvelope) operation() operation {
 }
 
 func (r resultEnvelope) validate() error {
-	if err := validateReceipts(r.Receipts); err != nil {
+	if err := validateReceiptOrder(r.Receipts); err != nil {
 		return err
 	}
 	switch r.operation() {
@@ -343,7 +343,7 @@ func (f failureEvidence) confirmsExecution() bool {
 		return true
 	}
 	for _, receipt := range f.Receipts {
-		if receipt.Tokens != nil && receipt.Tokens.TotalTokens() > 0 {
+		if known, _ := receipt.Counts.Total(); known > 0 {
 			return true
 		}
 	}
@@ -362,7 +362,7 @@ func (f failureEvidence) validate(class run.FailureClassification) error {
 			return err
 		}
 	}
-	return validateReceipts(f.Receipts)
+	return validateReceiptOrder(f.Receipts)
 }
 
 func (f failureEvidence) settlement(class run.FailureClassification, diagnostic string) (run.Settlement, error) {

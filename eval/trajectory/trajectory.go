@@ -8,6 +8,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -166,7 +167,18 @@ func (t Trajectory) usageSummary() (UsageReport, error) {
 	if err := t.CheckCoverage(); err != nil {
 		return UsageReport{}, err
 	}
-	return t.calls.usage.summary()
+	var report UsageReport
+	for _, entry := range t.calls.usage {
+		tokens, complete := entry.Receipt.Counts.Total()
+		if !complete {
+			report.Missing++
+		}
+		if tokens > math.MaxInt64-report.KnownTokens {
+			return UsageReport{}, fmt.Errorf("%w: total model tokens overflow int64", ErrInvalidTrajectory)
+		}
+		report.KnownTokens += tokens
+	}
+	return report, nil
 }
 
 // UsageReport retains known costs even when some calls lack counts. It
@@ -176,7 +188,10 @@ func (t Trajectory) UsageReport() (UsageReport, error) {
 	if err != nil {
 		return UsageReport{}, err
 	}
-	report.Entries = t.calls.usage.entries()
+	report.Entries = slices.Grow(report.Entries, len(t.calls.usage))
+	for _, entry := range t.calls.usage {
+		report.Entries = append(report.Entries, *entry)
+	}
 	return report, nil
 }
 

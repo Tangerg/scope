@@ -1,6 +1,8 @@
 package interaction
 
 import (
+	"slices"
+
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
@@ -48,6 +50,6 @@ func (t ToolSettlement) Clone() ToolSettlement {
 	if t.Evidence != nil {
 		t.Evidence = new(t.Evidence.Clone())
 	}
-	t.Receipts = cloneReceipts(t.Receipts)
+	t.Receipts = slices.Clone(t.Receipts)
 	return t
 }

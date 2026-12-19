@@ -14,6 +14,7 @@ import (
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
@@ -37,6 +38,7 @@ func TestProtocolJSONRejectsUnknownMembersWithoutChangingReceiver(t *testing.T) 
 		name  string
 		value any
 	}{
+		{"usage receipt", &metering.Receipt{ID: "one", Source: metering.Decision, Counts: metering.Counts{Output: metering.Reported(0)}}},
 		{"chat request", &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}},
 		{"chat response", &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}},
 		{"chat delta", &chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("answer")}}},

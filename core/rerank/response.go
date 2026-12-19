@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/tokencount"
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -111,8 +112,8 @@ type Usage struct {
 }
 
 func (u Usage) validate() error {
-	if u.InputTokens < 0 {
-		return fmt.Errorf("%w: input tokens must not be negative", ErrInvalidResponse)
+	if err := tokencount.Validate(&u.InputTokens, nil); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }
@@ -125,21 +126,7 @@ func (u *Usage) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (u *Usage) UnmarshalJSON(data []byte) error {
-	var decoded struct {
-		InputTokens *int64 `json:"input_tokens"`
-	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode usage: %w", ErrInvalidResponse, err)
-	}
-	if decoded.InputTokens == nil {
-		return fmt.Errorf("%w: usage requires input_tokens", ErrInvalidResponse)
-	}
-	candidate := Usage{InputTokens: *decoded.InputTokens}
-	if err := candidate.validate(); err != nil {
-		return err
-	}
-	*u = candidate
-	return nil
+	return tokencount.DecodeInput(data, &u.InputTokens, ErrInvalidResponse)
 }
 
 type ResponseMetadata struct {

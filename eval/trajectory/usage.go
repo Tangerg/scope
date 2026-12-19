@@ -3,13 +3,10 @@ package trajectory
 import (
 	"cmp"
 	"fmt"
-	"math"
-	"reflect"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -25,17 +22,17 @@ type UsageReport struct {
 }
 
 // A receipt ID identifies one charge, even across several attempts.
-// The ledger borrows admitted evidence from the owned recording.
-type usageLedger map[string]UsageEntry
+type usageLedger map[string]*UsageEntry
 
-func (u usageLedger) entries() []UsageEntry {
-	var entries []UsageEntry
+// The identity index is needed only while reconciling the log. Retain
+// the ordered values for all subsequent reads.
+func (u usageLedger) entries() []*UsageEntry {
+	var entries []*UsageEntry
 	entries = slices.Grow(entries, len(u))
 	for _, entry := range u {
-		entry.Receipt = entry.Receipt.Clone()
 		entries = append(entries, entry)
 	}
-	slices.SortFunc(entries, func(left, right UsageEntry) int {
+	slices.SortFunc(entries, func(left, right *UsageEntry) int {
 		if order := left.EffectID.Compare(right.EffectID); order != 0 {
 			return order
 		}
@@ -44,60 +41,38 @@ func (u usageLedger) entries() []UsageEntry {
 	return entries
 }
 
-func (u usageLedger) summary() (UsageReport, error) {
-	var report UsageReport
-	for _, entry := range u {
-		if entry.Receipt.Tokens == nil || entry.Receipt.InputUnknown || entry.Receipt.OutputUnknown {
-			report.Missing++
-		}
-		if tokens := entry.Receipt.Tokens; tokens != nil {
-			if tokens.TotalTokens() > math.MaxInt64-report.KnownTokens {
-				return UsageReport{}, fmt.Errorf("%w: total model tokens overflow int64", ErrInvalidTrajectory)
-			}
-			report.KnownTokens += tokens.TotalTokens()
-		}
-	}
-	return report, nil
-}
-
 func (u usageLedger) recordReceipts(effect run.EffectID, receipts []metering.Receipt) error {
 	for _, receipt := range receipts {
 		if previous, found := u[receipt.ID]; found {
-			if !reflect.DeepEqual(previous.Receipt, receipt) {
+			if previous.Receipt != receipt {
 				return fmt.Errorf("%w: conflicting evidence for one usage receipt", ErrInvalidTrajectory)
 			}
 			continue
 		}
-		u[receipt.ID] = UsageEntry{EffectID: effect, Receipt: receipt}
+		u[receipt.ID] = &UsageEntry{EffectID: effect, Receipt: receipt}
 	}
 	return nil
 }
 
-// An investigated settlement can resolve uncertainty without adding token
-// counts. Keep any usage already observed for this exact model effect.
-func (u usageLedger) recordGeneration(effect run.EffectID, settlement interaction.ModelSettlement) error {
-	entry := generationUsage(effect, settlement.Response)
-	id := entry.Receipt.ID
-	prior, found := u[id]
-	if found && (prior.EffectID != effect || prior.Receipt.Source != metering.Generation) {
-		return fmt.Errorf("%w: usage receipt %q already belongs to another call", ErrInvalidTrajectory, id)
-	}
-	if entry.Receipt.Tokens == nil && prior.Receipt.Tokens != nil {
-		return nil
+// Only a later settlement of the same logical call can update a generation.
+// An auxiliary receipt may also have Source Generation, so its label never
+// proves ownership of the charge.
+func (u usageLedger) recordGeneration(call ModelCall, settlement interaction.ModelSettlement) error {
+	receipt := metering.GenerationReceipt(call.EffectID.String(), settlement.Response)
+	if prior, found := u[receipt.ID]; found {
+		if call.Settlement == nil {
+			return fmt.Errorf("%w: usage receipt %q already belongs to another call", ErrInvalidTrajectory, receipt.ID)
+		}
+		// Investigation can supply an answer without re-reporting its metadata.
+		receipt.Model = cmp.Or(receipt.Model, prior.Receipt.Model)
+		if receipt.Counts == (metering.Counts{}) {
+			receipt.Counts = prior.Receipt.Counts
+		}
 	}
 	if settlement.Outcome == interaction.ModelOutcomeNotExecuted {
-		delete(u, id)
+		delete(u, receipt.ID)
 		return nil
 	}
-	u[id] = entry
+	u[receipt.ID] = &UsageEntry{EffectID: call.EffectID, Receipt: receipt}
 	return nil
-}
-
-func generationUsage(effect run.EffectID, response *chat.Response) UsageEntry {
-	r := metering.Receipt{ID: "generation:" + effect.String(), Source: metering.Generation}
-	if response != nil && response.Metadata != nil {
-		r.Model = response.Metadata.Model
-		r.Tokens = response.Metadata.Usage
-	}
-	return UsageEntry{EffectID: effect, Receipt: r}
 }

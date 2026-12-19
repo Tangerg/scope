@@ -41,7 +41,7 @@ func TestChatSummarizerRecordsUsageWithoutReadingBeyondItsLimit(t *testing.T) {
 	}
 	input := []chat.Message{chat.NewUserMessage(chat.NewTextPart("Please use metric units."))}
 	got, err := summarizer.Summarize(ctx, input)
-	if err != nil || got != "Use metric units." || len(receipts) != 1 || receipts[0].Tokens.InputTokens != 11 {
+	if err != nil || got != "Use metric units." || len(receipts) != 1 || receipts[0].Counts.Input != metering.Reported(11) {
 		t.Fatalf("summary = %q %v, receipts=%+v", got, err, receipts)
 	}
 	for _, expected := range []error{temporary, chat.ErrInvalidResponse, session.ErrUnsafeCompaction} {

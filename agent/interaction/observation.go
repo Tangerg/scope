@@ -45,7 +45,7 @@ type dispatchUncertainty struct {
 }
 
 func (d dispatchUncertainty) diagnostic() (string, error) {
-	if err := validateReceipts(d.Receipts); err != nil {
+	if err := validateReceiptOrder(d.Receipts); err != nil {
 		return "", err
 	}
 	if d.Preparation != "" {

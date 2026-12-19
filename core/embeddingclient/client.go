@@ -9,7 +9,6 @@ import (
 
 	"github.com/samber/lo"
 
-	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
@@ -55,7 +54,7 @@ func (c Client) EmbedTexts(ctx context.Context, texts []string) ([][]float64, er
 	response, err := c.model.Call(ctx, request.Clone())
 	receipt := metering.Receipt{ID: rand.Text(), Source: metering.Embedding, Model: request.Options.Model}
 	if response != nil && response.Metadata != nil && response.Metadata.Usage != nil {
-		receipt.Tokens = &chat.Usage{InputTokens: response.Metadata.Usage.InputTokens}
+		receipt.Counts = metering.Counts{Input: metering.Reported(response.Metadata.Usage.InputTokens), Output: metering.Reported(0)}
 	}
 	if err = metering.RecordCall(ctx, receipt, err); err != nil {
 		return nil, fmt.Errorf("embeddingclient: embed texts: %w", err)

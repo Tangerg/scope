@@ -76,7 +76,7 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 		{name: "not executed with response", settlement: ModelSettlement{Outcome: ModelOutcomeNotExecuted, Response: response, Failure: "rejected"}},
 		{name: "not executed after metered work", settlement: ModelSettlement{
 			Outcome: ModelOutcomeNotExecuted, Failure: "rejected",
-			Receipts: []metering.Receipt{{ID: "judge", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 1}}},
+			Receipts: []metering.Receipt{{ID: "judge", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(1), Output: metering.Reported(0)}}},
 		}},
 		{name: "invalid auxiliary charge", settlement: ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: response, Receipts: []metering.Receipt{{}}}},
 		{name: "unknown with response", settlement: ModelSettlement{Outcome: ModelOutcomeUnknown, Response: response}},
@@ -92,7 +92,7 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 }
 
 func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
-	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Tokens: &chat.Usage{InputTokens: 7}}
+	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(7), Output: metering.Reported(0)}}
 	call := &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}
 	for _, scenario := range []struct {
 		name      string
@@ -126,7 +126,7 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 			settlement := mustValue(d.dispatchModel(t.Context(), call, nil))
 			evidence := mustValue(DecodeModelSettlement(settlement))
 			receipts := evidence.Receipts
-			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Tokens.InputTokens != 7 || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
+			if len(receipts) != 1 || receipts[0].ID != receipt.ID || receipts[0].Counts.Input != metering.Reported(7) || evidence.Outcome != scenario.outcome || (evidence.Response != nil) != scenario.completed {
 				t.Fatalf("model = %+v, receipts = %+v", evidence, receipts)
 			}
 			config.MaxResponseBytes = settlement.Payload().Size() - 1
@@ -135,5 +135,39 @@ func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 				t.Fatalf("oversize model evidence survived: %+v %v", got, err)
 			}
 		})
+	}
+}
+
+func TestSettlementAdmitsOnlyUniqueOrderedReceipts(t *testing.T) {
+	a := metering.Receipt{ID: "a", Source: metering.Decision}
+	b := metering.Receipt{ID: "b", Source: metering.Summary}
+	for _, receipts := range [][]metering.Receipt{{b, a}, {a, a}} {
+		result := resultEnvelope{ModelResult: &modelCallResult{Response: finalResponse("yes")}, Receipts: receipts}
+		if _, err := result.settlement(); !errors.Is(err, ErrInvalidProtocol) {
+			t.Fatalf("published noncanonical receipts %v: %v", receipts, err)
+		}
+		raw := mustValue(run.EncodePayload(result))
+		settled := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, raw))
+		if _, err := DecodeModelSettlement(settled); !errors.Is(err, ErrInvalidProtocol) {
+			t.Fatalf("imported noncanonical receipts %v: %v", receipts, err)
+		}
+	}
+}
+
+func TestAuxiliaryUsageAcceptsOnlyIdenticalObservations(t *testing.T) {
+	ctx, observed := recordAuxiliary(t.Context())
+	reported := metering.Receipt{ID: "a", Source: metering.Decision, Counts: metering.Counts{Output: metering.Reported(7)}}
+	for range 2 {
+		if err := metering.Record(ctx, reported); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := reported
+	changed.Counts.Input = metering.Reported(0)
+	if err := metering.Record(ctx, changed); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatalf("reclassified missing input as an explicit zero: %v", err)
+	}
+	if got := observed.receipts(); len(got) != 1 || got[0] != reported {
+		t.Fatalf("receipt was replaced: %+v", got)
 	}
 }

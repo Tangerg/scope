@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/core/internal/modelid"
+	"github.com/Tangerg/scope/core/internal/tokencount"
 	"github.com/Tangerg/scope/core/internal/wirejson"
 	"github.com/Tangerg/scope/core/metadata"
 )
@@ -135,8 +136,8 @@ func (u Usage) validate() error {
 	if u.InputTokens == nil && u.OutputTokens == nil {
 		return fmt.Errorf("%w: usage requires a reported token count", ErrInvalidResponse)
 	}
-	if u.InputTokens != nil && *u.InputTokens < 0 || u.OutputTokens != nil && *u.OutputTokens < 0 {
-		return fmt.Errorf("%w: token counts must be nonnegative", ErrInvalidResponse)
+	if err := tokencount.Validate(u.InputTokens, u.OutputTokens); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }

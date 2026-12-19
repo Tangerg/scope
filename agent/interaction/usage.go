@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"reflect"
 	"slices"
 	"sync"
 
@@ -25,8 +24,11 @@ func recordAuxiliary(ctx context.Context) (context.Context, *auxiliaryUsage) {
 func (a *auxiliaryUsage) record(receipt metering.Receipt) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if previous, found := a.records[receipt.ID]; found && !reflect.DeepEqual(previous, receipt) {
-		return fmt.Errorf("%w: conflicting usage receipt", ErrInvalidProtocol)
+	if previous, found := a.records[receipt.ID]; found {
+		if previous != receipt {
+			return fmt.Errorf("%w: conflicting usage receipt", ErrInvalidProtocol)
+		}
+		return nil
 	}
 	if a.records == nil {
 		a.records = make(map[string]metering.Receipt)
@@ -51,20 +53,11 @@ func (a *auxiliaryUsage) receipts() []metering.Receipt {
 	return receipts
 }
 
-func cloneReceipts(receipts []metering.Receipt) []metering.Receipt {
-	cloned := slices.Clone(receipts)
-	for i := range cloned {
-		cloned[i] = cloned[i].Clone()
-	}
-	return cloned
-}
-
-func validateReceipts(receipts []metering.Receipt) error {
-	for index, receipt := range receipts {
-		if err := receipt.Validate(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidProtocol, err)
-		}
-		if index > 0 && receipts[index-1].ID >= receipt.ID {
+// The receipt codec admits each call. The interaction additionally owns
+// the order and uniqueness of the complete set.
+func validateReceiptOrder(receipts []metering.Receipt) error {
+	for i := 1; i < len(receipts); i++ {
+		if receipts[i-1].ID >= receipts[i].ID {
 			return fmt.Errorf("%w: usage receipts require unique ordered identities", ErrInvalidProtocol)
 		}
 	}

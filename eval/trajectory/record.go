@@ -64,7 +64,7 @@ func (t ToolCall) Outcome() interaction.ToolOutcome {
 type callProjection struct {
 	models map[run.EffectID]ModelCall
 	tools  map[run.EffectID]ToolCall
-	usage  usageLedger
+	usage  []*UsageEntry
 	// undeclared is the first dispatcher Effect whose Program the Coverage does
 	// not name, or zero when every one is declared.
 	undeclared run.EffectID
@@ -77,13 +77,13 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 	projection := callProjection{
 		models: make(map[run.EffectID]ModelCall),
 		tools:  make(map[run.EffectID]ToolCall),
-		usage:  make(usageLedger),
 	}
 	protocols, err := coverage.protocols()
 	if err != nil {
 		return callProjection{}, err
 	}
 	programs := make(map[run.ProcessID]protocol)
+	usage := make(usageLedger)
 	preparations := make(map[run.EffectID]bool)
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
@@ -96,11 +96,12 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 				}
 			}
 		case run.EffectSettled:
-			if err := projection.settle(record, preparations); err != nil {
+			if err := projection.settle(record, preparations, usage); err != nil {
 				return callProjection{}, err
 			}
 		}
 	}
+	projection.usage = usage.entries()
 	return projection, nil
 }
 
@@ -129,7 +130,7 @@ func (c *callProjection) intended(intent run.EffectIntent, declaredProtocol prot
 	return nil
 }
 
-func (c *callProjection) settle(record run.EffectSettled, preparations map[run.EffectID]bool) error {
+func (c *callProjection) settle(record run.EffectSettled, preparations map[run.EffectID]bool, usage usageLedger) error {
 	if call, found := c.models[record.ID]; found {
 		settlement, err := interaction.DecodeModelSettlement(record.Outcome)
 		if err != nil {
@@ -140,10 +141,10 @@ func (c *callProjection) settle(record run.EffectSettled, preparations map[run.E
 				return fmt.Errorf("%w: model resolution %s: %w", ErrInvalidTrajectory, record.ID, err)
 			}
 		}
-		if err := c.usage.recordReceipts(record.ID, settlement.Receipts); err != nil {
+		if err := usage.recordReceipts(record.ID, settlement.Receipts); err != nil {
 			return err
 		}
-		if err := c.usage.recordGeneration(record.ID, settlement); err != nil {
+		if err := usage.recordGeneration(call, settlement); err != nil {
 			return err
 		}
 		call.Settlement = &settlement
@@ -157,7 +158,7 @@ func (c *callProjection) settle(record run.EffectSettled, preparations map[run.E
 		}
 		call.Settlement = &settlement
 		c.tools[record.ID] = call
-		return c.usage.recordReceipts(record.ID, settlement.Receipts)
+		return usage.recordReceipts(record.ID, settlement.Receipts)
 	}
 	if preparations[record.ID] {
 		receipts, err := interaction.DecodePreparationReceipts(record.Outcome)
@@ -167,7 +168,7 @@ func (c *callProjection) settle(record run.EffectSettled, preparations map[run.E
 		if record.Outcome.Status() != run.SettlementStatusUnknown {
 			delete(preparations, record.ID)
 		}
-		return c.usage.recordReceipts(record.ID, receipts)
+		return usage.recordReceipts(record.ID, receipts)
 	}
 	return nil
 }

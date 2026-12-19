@@ -204,6 +204,7 @@ func TestDecisionAdmissionRejectsInvalidAnswersAndUsage(t *testing.T) {
 	}
 	for _, meta := range []decision.ResponseMetadata{
 		{Model: " between "},
+		{Usage: &decision.Usage{InputTokens: new(int64(math.MaxInt64)), OutputTokens: new(int64(1))}},
 		{Usage: &decision.Usage{}},
 		{Usage: &decision.Usage{OutputTokens: new(int64(-1))}},
 	} {
