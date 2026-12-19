@@ -49,14 +49,10 @@ func (c Checkpoint) root() ProcessID {
 }
 
 // tree attaches a checkpoint's canonically ordered processes parent first.
-func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
-	if len(c.Processes) == 0 || c.Processes[0].Started.Process != root {
-		return nil, ErrInvalidLog
-	}
-	state := newTreeState(root)
-	state.head, state.epoch = entry.LSN, entry.Epoch
+func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
+	state := newTreeState(c.Processes[0].Started)
+	state.head, state.epoch = head, epoch
 	state.rootProcess = c.Processes[0].process()
-	state.limits = state.rootProcess.started.Limits
 	for _, captured := range c.Processes[1:] {
 		id := captured.Started.Process
 		parentID, _ := id.Parent()
@@ -67,7 +63,7 @@ func (c Checkpoint) tree(root ProcessID, entry Entry) (*treeState, error) {
 		}
 		parent.retain(key, captured.process())
 	}
-	if err := state.restoreAccounting(entry.LSN); err != nil {
+	if err := state.restoreAccounting(head); err != nil {
 		return nil, err
 	}
 	return state, nil

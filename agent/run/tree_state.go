@@ -21,14 +21,15 @@ type treeState struct {
 	unsettledChild   ProcessID
 }
 
-func newTreeState(root ProcessID) *treeState {
-	return &treeState{root: root}
+// The root declaration fixes the tree's identity and limits, including
+// the byte budget of the first record itself.
+func newTreeState(started Started) *treeState {
+	return &treeState{root: started.Process, limits: started.Limits}
 }
 
+// apply advances a contiguous, structurally admitted entry. Batch assigns
+// positions on commit, and Log or the Store reader checks them before replay.
 func (t *treeState) apply(entry Entry) (Inbox, error) {
-	if entry.LSN != t.head+1 {
-		return nil, ErrInvalidLog
-	}
 	// Usage is the one counting rule: a record whose contribution would exhaust
 	// its owner's counter is rejected before any of its transition applies.
 	counted, usage, err := t.countUsage(entry.Record)
@@ -247,15 +248,8 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 }
 
 func (t *treeState) start(started Started, lsn LSN) error {
-	if !started.valid() || started.Process.Root() != t.root {
-		return ErrInvalidChildStart
-	}
 	parentID, child := started.Process.Parent()
 	if !child {
-		if t.rootProcess != nil {
-			return ErrInvalidChildStart
-		}
-		t.limits = started.Limits
 		t.rootProcess = newProcessState(started)
 	} else {
 		parent, err := t.process(parentID)

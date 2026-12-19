@@ -186,7 +186,7 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 // another writer is not an error when that writer accepted the same intent.
 func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*Handle[Payload], error) {
 	root := started.Process
-	state := newTreeState(root)
+	state := newTreeState(started)
 	tree := newTreeRuntime(work, r, state)
 	if err := tree.append(ctx, []Record{started, Activated{Epoch: 1}}); err != nil {
 		tree.cancel()
@@ -209,13 +209,11 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 }
 
 func (r *Runtime) accepted(log Log, intent Digest) (*Handle[Payload], error) {
-	if err := log.Validate(); err != nil {
-		return nil, err
-	}
-	started, err := log.rootStarted()
+	state, err := log.fold(nil)
 	if err != nil {
 		return nil, err
 	}
+	started := state.rootProcess.started
 	acceptedIntent, err := started.IntentDigest()
 	if err != nil {
 		return nil, err
@@ -223,10 +221,10 @@ func (r *Runtime) accepted(log Log, intent Digest) (*Handle[Payload], error) {
 	if acceptedIntent != intent {
 		return nil, &StartConflictError{Root: log.Root, Intent: acceptedIntent}
 	}
-	if local, ok := r.Process(log.Root); ok && local.Epoch() == log.Epoch() {
+	if local, ok := r.Process(log.Root); ok && local.Epoch() == state.epoch {
 		return local, nil
 	}
-	return &Handle[Payload]{runtime: r, id: log.Root, program: started.Program, epoch: log.Epoch()}, nil
+	return &Handle[Payload]{runtime: r, id: log.Root, program: started.Program, epoch: state.epoch}, nil
 }
 
 func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], root ProcessID) (*Handle[O], error) {
@@ -549,9 +547,6 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 		for through == 0 || after < through {
 			commit := r.localTree(root).nextCommit()
 			entries, err := r.readEntries(ctx, root, after, through)
-			if err == nil && through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
-				err = ErrInvalidLog
-			}
 			if err != nil {
 				yield(nil, err)
 				return
@@ -588,7 +583,13 @@ func (r *Runtime) readEntries(ctx context.Context, root ProcessID, after, throug
 		entries = append(entries, entry)
 		return through == 0 || entry.LSN < through
 	})
-	return entries, err
+	if err != nil {
+		return nil, err
+	}
+	if through != 0 && (len(entries) == 0 || entries[len(entries)-1].LSN != through) {
+		return nil, ErrInvalidLog
+	}
+	return entries, nil
 }
 
 // scan visits root's history after an LSN until visit returns false, so a
@@ -602,10 +603,7 @@ func (r *Runtime) scan(ctx context.Context, root ProcessID, after LSN, visit fun
 			if err != nil {
 				return err
 			}
-			if entry.LSN != next {
-				return ErrInvalidLog
-			}
-			if err := entry.ValidateFor(root); err != nil {
+			if err := entry.validateAt(root, next); err != nil {
 				return err
 			}
 			next++
@@ -731,10 +729,16 @@ func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN) (Log
 		return Log{}, ErrTreeNotFound
 	}
 	history := Log{Root: root, Entries: entries}
-	if through != 0 && history.Head() != through {
-		return Log{}, ErrInvalidLog
+	started, err := history.rootStarted()
+	if err != nil {
+		return Log{}, err
 	}
-	return history, history.Validate()
+	// scan already admitted each entry and its position. As in Watch,
+	// validate the epochs, budgets and transitions before publishing the cut.
+	if err := newTreeState(started).advanceSnapshot(entries); err != nil {
+		return Log{}, err
+	}
+	return history, nil
 }
 
 func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef) (Program[Payload, Payload], error) {
@@ -761,13 +765,6 @@ func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef
 // it, so recovery never pays to replay its covered history. Each replayed Step
 // must reproduce its committed Transition.
 func (r *Runtime) restore(ctx context.Context, program Program[Payload, Payload], log Log) (*treeState, error) {
-	started, err := log.rootStarted()
-	if err != nil {
-		return nil, err
-	}
-	if started.Program != program.ProgramRef() {
-		return nil, ErrInvalidProgram
-	}
 	state, rest, err := log.base()
 	if err != nil {
 		return nil, err
@@ -837,6 +834,8 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		if err != nil {
 			return err
 		}
+	} else if process.started.Program != root.ProgramRef() {
+		return ErrInvalidProgram
 	}
 	if err := bound.descriptor.ValidateInput(process.started.Input); err != nil {
 		return err

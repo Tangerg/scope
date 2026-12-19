@@ -208,7 +208,7 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 		{"parent deadline", child, ControlOriginParent, ControlDeadline, TerminationCauseParentDeadline},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			state := newTreeState(root)
+			state := newTreeState(Started{Process: root})
 			state.rootProcess = newProcessState(Started{Process: root})
 			childState := newProcessState(Started{Process: child})
 			childKey, _ := child.Key()

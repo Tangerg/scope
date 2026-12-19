@@ -189,6 +189,10 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 			if inspection, err := log.Inspect(); err == nil || len(inspection.Processes) != 0 {
 				t.Fatal("invalid history became a public read model")
 			}
+			reader := kernelRuntime(t, Config{Store: &integrityStore{log: log}})
+			if history, err := reader.History(t.Context(), log.Root); err == nil || len(history.Entries) != 0 {
+				t.Fatalf("invalid history published %d entries: %v", len(history.Entries), err)
+			}
 			if cloned, err := log.Clone(); err == nil || cloned.Head() != 0 {
 				t.Fatal("invalid history was reissued as an owned log")
 			}
@@ -318,6 +322,9 @@ func TestRecoveredLogCannotExceedItsAcceptedByteLimits(t *testing.T) {
 		}
 		store := &integrityStore{log: log}
 		runtime, program := integrityRuntime(t, store)
+		if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrResourceLimitExceeded) || history.Head() != 0 {
+			t.Fatalf("over-budget history published through %d: %v", history.Head(), err)
+		}
 		if _, err := runtime.Recover(t.Context(), program, log.Root); !errors.Is(err, ErrResourceLimitExceeded) || store.appends != 0 {
 			t.Fatalf("oversized log acquired a new writer: error=%v appends=%d", err, store.appends)
 		}

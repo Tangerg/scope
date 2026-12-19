@@ -22,6 +22,13 @@ func (e Entry) ValidateFor(root ProcessID) error {
 	return validateRecordForRoot(e.Record, root)
 }
 
+func (e Entry) validateAt(root ProcessID, next LSN) error {
+	if e.LSN != next {
+		return ErrInvalidLog
+	}
+	return e.ValidateFor(root)
+}
+
 func (e Entry) startsTree(root ProcessID) bool {
 	started, ok := e.Record.(Started)
 	return ok && started.Process == root && e.LSN == 1 && e.Epoch == 0

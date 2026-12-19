@@ -65,7 +65,8 @@ func (l Log) rootStarted() (Started, error) {
 	}
 	switch first := l.Entries[0].Record.(type) {
 	case Started:
-		if first.Process == l.Root {
+		// Creation commits the Start and its activation together.
+		if first.Process == l.Root && len(l.Entries) >= 2 {
 			return first, nil
 		}
 	case Checkpoint:
@@ -84,26 +85,20 @@ func (l Log) base() (*treeState, []Entry, error) {
 		return nil, nil, err
 	}
 	first := l.Entries[0]
-	if _, isStart := first.Record.(Started); isStart && len(l.Entries) < 2 {
-		return nil, nil, ErrInvalidLog
-	}
 	if err := l.validateEntries(first.LSN, first.Epoch, started.Limits); err != nil {
 		return nil, nil, err
 	}
 	if checkpoint, ok := first.Record.(Checkpoint); ok {
-		state, err := checkpoint.tree(l.Root, first)
+		state, err := checkpoint.tree(first.LSN, first.Epoch)
 		return state, l.Entries[1:], err
 	}
-	return newTreeState(l.Root), l.Entries, nil
+	return newTreeState(started), l.Entries, nil
 }
 
 func (l Log) validateEntries(first LSN, epoch Epoch, limits TreeLimits) error {
 	for index, entry := range l.Entries {
-		if err := entry.ValidateFor(l.Root); err != nil {
+		if err := entry.validateAt(l.Root, first+LSN(index)); err != nil {
 			return err
-		}
-		if entry.LSN != first+LSN(index) {
-			return ErrInvalidLog
 		}
 		if err := entry.admitAfter(epoch, limits); err != nil {
 			return err
