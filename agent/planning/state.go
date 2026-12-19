@@ -35,19 +35,6 @@ type awaitedAction struct {
 	Child  *child.Invocation `json:"child,omitzero"`
 }
 
-// currentAction names the attempt still unrecorded: an Action in flight or one
-// awaiting confirmation.
-func (e executionState) currentAction() string {
-	switch {
-	case e.Action != nil:
-		return e.Action.Name
-	case e.Sense != nil:
-		return e.Sense.Confirms
-	default:
-		return ""
-	}
-}
-
 func (e executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -55,7 +42,7 @@ func (e executionState) restore(ctx context.Context, definition *definition, exc
 	if err := definition.descriptor.ValidateInput(e.Input); err != nil {
 		return fmt.Errorf("%w: input schema: %w", ErrInvalidExecutionState, err)
 	}
-	if !definition.maxActionAttempts.Allows(e.attemptCount()) {
+	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts))) {
 		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
 	}
 	for index, attempt := range e.Attempts {
@@ -74,35 +61,39 @@ func (e executionState) restore(ctx context.Context, definition *definition, exc
 		}
 		excluded.record(attempt)
 	}
-	if err := e.validateAwaited(definition); err != nil {
-		return err
-	}
-	return e.validateCurrentAction(definition, excluded)
-}
-
-func (e executionState) validateAwaited(definition *definition) error {
-	switch {
-	case e.Sense != nil && e.Action != nil:
+	if e.Sense != nil && e.Action != nil {
 		return fmt.Errorf("%w: an observation and an Action are awaited at once", ErrInvalidExecutionState)
+	}
+	switch {
 	case e.Sense != nil:
-		if !e.Sense.Effect.Valid() {
+		if !singleEffect(e.Sense.Effect) {
 			return fmt.Errorf("%w: observation Effect is invalid", ErrInvalidExecutionState)
 		}
+		if e.Sense.Confirms != "" {
+			_, err := e.pendingAction(definition, excluded, e.Sense.Confirms)
+			return err
+		}
 	case e.Action != nil:
-		return e.Action.validate(definition, uint64(len(e.Attempts))+1)
+		binding, err := e.pendingAction(definition, excluded, e.Action.Name)
+		if err != nil {
+			return err
+		}
+		return e.Action.validate(binding, uint64(len(e.Attempts))+1)
 	case len(e.Attempts) != 0:
 		return fmt.Errorf("%w: only the initial observation awaits nothing", ErrInvalidExecutionState)
 	}
 	return nil
 }
 
-func (a awaitedAction) validate(definition *definition, attempt uint64) error {
-	binding, found := definition.binding(a.Name)
-	if !found {
-		return fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, a.Name)
-	}
+// Planning declares one Effect per Step, including the observation that
+// follows an Action. Consuming earlier messages does not change its index.
+func singleEffect(effect run.EffectID) bool {
+	return effect.Valid() && effect.Index == 0
+}
+
+func (a awaitedAction) validate(binding actionDeclaration, attempt uint64) error {
 	if !binding.delegatesToChild() {
-		if !a.Effect.Valid() || a.Child != nil {
+		if !singleEffect(a.Effect) || a.Child != nil {
 			return fmt.Errorf("%w: dispatcher Action requires exactly its Effect", ErrInvalidExecutionState)
 		}
 		return nil
@@ -116,52 +107,30 @@ func (a awaitedAction) validate(definition *definition, attempt uint64) error {
 	return nil
 }
 
-// needsPlan reports whether the goal is unmet and another Action attempt is
-// still admitted, so the Planner must be asked for one.
-func (e executionState) needsPlan(definition *definition) bool {
-	return !definition.goal.SatisfiedBy(e.WorldState) && definition.maxActionAttempts.Allows(e.attemptCount(), 1)
-}
-
-func (e executionState) attemptCount() uint64 {
-	count := uint64(len(e.Attempts))
-	if e.currentAction() != "" {
-		count++
-	}
-	return count
-}
-
-func (e executionState) validateCurrentAction(definition *definition, excluded excludedActions) error {
-	name := e.currentAction()
-	if name == "" {
-		return nil
+// The last observation and completed attempts are the evidence that admitted
+// a pending Action. They stay unchanged until its confirmation arrives.
+func (e executionState) pendingAction(definition *definition, excluded excludedActions, name string) (actionDeclaration, error) {
+	if _, stop := e.beforePlanning(definition); stop {
+		return actionDeclaration{}, fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
 	}
 	binding, found := definition.binding(name)
 	if !found {
-		return fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, name)
+		return actionDeclaration{}, fmt.Errorf("%w: unknown current Action %q", ErrInvalidExecutionState, name)
 	}
-	if excluded[name] {
-		return fmt.Errorf("%w: current Action is excluded", ErrInvalidExecutionState)
+	if excluded[name] || !binding.action.Applicable(e.WorldState) {
+		return actionDeclaration{}, fmt.Errorf("%w: current Action %q was excluded or inapplicable", ErrInvalidExecutionState, name)
 	}
-	if !binding.action.Applicable(e.WorldState) {
-		return fmt.Errorf("%w: current Action was not applicable to its observed WorldState", ErrInvalidExecutionState)
-	}
-	return nil
+	return binding, nil
 }
 
-// output classifies completion: a completion that still needed a plan
-// followed a planning pass that found none, otherwise the attempt limit
-// admitted no further pass.
-func (e executionState) output(definition *definition) Output {
-	outcome := OutcomeExhausted
-	switch {
-	case definition.goal.SatisfiedBy(e.WorldState):
-		outcome = OutcomeAchieved
-	case len(e.Attempts) == 0:
-		outcome = OutcomeUnreachable
-	case e.needsPlan(definition):
-		outcome = OutcomeStuck
+func (e executionState) beforePlanning(definition *definition) (Outcome, bool) {
+	if definition.goal.SatisfiedBy(e.WorldState) {
+		return OutcomeAchieved, true
 	}
-	return Output{Outcome: outcome, WorldState: e.WorldState, Attempts: e.Attempts}
+	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts)), 1) {
+		return OutcomeExhausted, true
+	}
+	return OutcomeInvalid, false
 }
 
 func (e executionState) snapshot() (run.ExecutionState, error) {

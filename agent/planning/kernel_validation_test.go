@@ -95,6 +95,17 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 		{"unknown confirmed action", func(s *executionState) {
 			s.Action, s.Sense = nil, &awaitedSense{Effect: validationTurn(2).EffectID(0), Confirms: "action.unknown"}
 		}},
+		{"dispatcher action in a second slot", func(s *executionState) { s.Action.Effect.Index = 1 }},
+		{"observation in a second slot", func(s *executionState) {
+			s.Action, s.Sense = nil, &awaitedSense{Effect: validationTurn(2).EffectID(1)}
+		}},
+		{"action after reaching the goal", func(s *executionState) {
+			s.WorldState = planningValue(s.WorldState.Apply(config.Goal.Conditions()...))
+		}},
+		{"confirmation of an action started after reaching the goal", func(s *executionState) {
+			s.WorldState = planningValue(s.WorldState.Apply(config.Goal.Conditions()...))
+			s.Action, s.Sense = nil, &awaitedSense{Effect: validationTurn(3).EffectID(0), Confirms: s.Action.Name}
+		}},
 		{"inapplicable action", func(s *executionState) { s.WorldState = WorldState{} }},
 		{"excluded current action", func(s *executionState) {
 			s.Attempts = []Attempt{{ActionName: run.QualifiedName(s.Action.Name), Status: AttemptFailed, Diagnostic: "refused"}}
@@ -169,6 +180,48 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 			test.change(&state)
 			if _, err := definition.Restore(t.Context(), planningValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored child ownership outside its declared action: %v", err)
+			}
+		})
+	}
+}
+
+func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		confirm  bool
+		want     Outcome
+		searches int
+	}{
+		{"no plan on the first observation", false, OutcomeUnreachable, 1},
+		{"last allowed attempt reached the goal", true, OutcomeAchieved, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			searches := 0
+			config := validationConfig(t)
+			config.MaxActionAttempts = run.NewQuota(1)
+			config.Planner = PlannerFunc(func(context.Context, Problem) (Plan, bool, error) {
+				searches++
+				return Plan{}, false, nil
+			})
+			definition := planningValue(validationDefinition(config))
+			request := validationTurn(3).EffectID(0)
+			state := executionState{Input: planningValue(run.EncodePayload("work")), Sense: &awaitedSense{Effect: request}}
+			observed := validationWorld(t)
+			if test.confirm {
+				state.Sense.Confirms = config.Actions[0].Action().Name()
+				state.WorldState = observed
+				observed = planningValue(observed.Apply(config.Goal.Conditions()...))
+			}
+			execution := planningValue(definition.Restore(t.Context(), planningValue(state.snapshot())))
+			completion := run.Completion{Effect: request, Outcome: planningValue(senseSettlement(observed, nil))}
+			next := planningValue(execution.Step(t.Context(), validationTurn(4, completion)))
+			payload, completed := next.Output()
+			if !completed {
+				t.Fatalf("observation left a pending transition: %v", next.Kind())
+			}
+			result := planningValue(payload.Decode[Output]())
+			if err := result.Validate(); err != nil || result.Outcome != test.want || searches != test.searches {
+				t.Fatalf("outcome %v, planner calls %d: %v", result.Outcome, searches, err)
 			}
 		})
 	}

@@ -55,11 +55,11 @@ func NewAction(config ActionConfig) (Action, error) {
 	if !run.ValidDescription(config.Description) {
 		return Action{}, fmt.Errorf("%w: Description must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidAction, run.MaxDescriptionBytes)
 	}
-	preconditions, err := canonicalConditions(config.Preconditions)
+	preconditions, err := canonicalizeConditions(slices.Clone(config.Preconditions))
 	if err != nil {
 		return Action{}, fmt.Errorf("%w: preconditions: %w", ErrInvalidAction, err)
 	}
-	effects, err := canonicalConditions(config.Effects)
+	effects, err := canonicalizeConditions(slices.Clone(config.Effects))
 	if err != nil {
 		return Action{}, fmt.Errorf("%w: effects: %w", ErrInvalidAction, err)
 	}
@@ -142,8 +142,8 @@ func (a Action) changesState() bool {
 	return false
 }
 
-func canonicalConditions(conditions []Condition) ([]Condition, error) {
-	values := slices.Clone(conditions)
+// canonicalizeConditions owns the slice and can sort it in place.
+func canonicalizeConditions(values []Condition) ([]Condition, error) {
 	for index, condition := range values {
 		if !condition.Valid() {
 			return nil, fmt.Errorf("condition %d: %w", index, ErrInvalidCondition)

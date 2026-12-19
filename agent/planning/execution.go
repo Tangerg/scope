@@ -110,8 +110,8 @@ func (e *execution) problem() Problem {
 }
 
 func (e *execution) decide(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
-	if !e.state.needsPlan(e.definition) {
-		return e.complete(consumedMessages)
+	if outcome, stop := e.state.beforePlanning(e.definition); stop {
+		return e.complete(consumedMessages, outcome)
 	}
 	problem := e.problem()
 	plan, found, err := e.definition.planner.Plan(ctx, problem)
@@ -122,7 +122,10 @@ func (e *execution) decide(ctx context.Context, turn run.Turn, consumedMessages 
 		return e.failPlanning(consumedMessages, run.FailureKindExecution, failureCodePlanningPlannerFailed, err)
 	}
 	if !found {
-		return e.complete(consumedMessages)
+		if len(e.state.Attempts) == 0 {
+			return e.complete(consumedMessages, OutcomeUnreachable)
+		}
+		return e.complete(consumedMessages, OutcomeStuck)
 	}
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
 		return e.failPlanning(consumedMessages, run.FailureKindContract, failureCodePlanningPlannerContract, err)
@@ -238,8 +241,8 @@ func childFailure(invocation child.Invocation) (string, bool) {
 	return "", false
 }
 
-func (e *execution) complete(consumedMessages uint32) (run.Transition, error) {
-	erased, err := run.EncodePayload(e.state.output(e.definition))
+func (e *execution) complete(consumedMessages uint32, outcome Outcome) (run.Transition, error) {
+	erased, err := run.EncodePayload(Output{Outcome: outcome, WorldState: e.state.WorldState, Attempts: e.state.Attempts})
 	if err != nil {
 		return run.Transition{}, err
 	}

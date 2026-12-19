@@ -29,7 +29,7 @@ func NewGoal(config GoalConfig) (Goal, error) {
 	if !run.ValidDescription(config.Description) {
 		return Goal{}, fmt.Errorf("%w: Description must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidGoal, run.MaxDescriptionBytes)
 	}
-	conditions, err := canonicalConditions(config.Conditions)
+	conditions, err := canonicalizeConditions(slices.Clone(config.Conditions))
 	if err != nil {
 		return Goal{}, fmt.Errorf("%w: conditions: %w", ErrInvalidGoal, err)
 	}

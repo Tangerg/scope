@@ -19,7 +19,11 @@ type WorldState struct {
 }
 
 func NewWorldState(conditions ...Condition) (WorldState, error) {
-	values, err := canonicalConditions(conditions)
+	return worldStateFromOwned(slices.Clone(conditions))
+}
+
+func worldStateFromOwned(conditions []Condition) (WorldState, error) {
+	values, err := canonicalizeConditions(conditions)
 	if err != nil {
 		return WorldState{}, fmt.Errorf("%w: %w", ErrInvalidWorldState, err)
 	}
@@ -130,7 +134,7 @@ func (w *WorldState) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidWorldState, err)
 	}
-	value, err := NewWorldState(wire.Conditions...)
+	value, err := worldStateFromOwned(wire.Conditions)
 	if err != nil {
 		return err
 	}
