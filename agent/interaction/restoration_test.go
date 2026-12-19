@@ -284,6 +284,31 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			if len(issued) != row.concurrency {
 				t.Fatalf("snapshot recorded %d invocations for %d issued Effects", len(issued), row.concurrency)
 			}
+			for _, misplaced := range []run.EffectID{
+				testTurn(3).EffectID(uint32(row.concurrency)),
+				testTurn(4).EffectID(0),
+			} {
+				state := mustValue(snapshot.Payload().Decode[executionState]())
+				state.ToolRound.Batch.Invocations[len(issued)-1] = callInvocation{Reference: misplaced, Pending: &misplaced}
+				if _, err := definition.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+					t.Errorf("restored a first batch split across slots or steps: %v, %v", misplaced, err)
+				}
+			}
+			continued := testTurn(4).EffectID(0)
+			shared := mustValue(snapshot.Payload().Decode[executionState]())
+			shared.ToolRound.Batch.Invocations[0].Pending = &continued
+			shared.ToolRound.Batch.Invocations[1].Pending = &continued
+			if _, err := definition.Restore(t.Context(), mustValue(shared.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("two continuations claimed one receipt", err)
+			}
+			shared.ToolRound.Batch.Invocations[1].Pending = new(testTurn(4).EffectID(1))
+			if _, err := definition.Restore(t.Context(), mustValue(shared.snapshot())); err != nil {
+				t.Fatal("distinct continuations failed to restore", err)
+			}
+			shared.ToolRound.Batch.Invocations[1].Pending = new(testTurn(4).EffectID(uint32(row.concurrency)))
+			if _, err := definition.Restore(t.Context(), mustValue(shared.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("continuation occupied a slot beyond the concurrency limit", err)
+			}
 			first := mustValue(run.EncodePayload(issued[0]))
 			gap := bytes.Replace(snapshot.Payload().JSON(), first.JSON(), []byte("null"), 1)
 			broken := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(gap))))
