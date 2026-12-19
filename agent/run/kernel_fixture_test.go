@@ -111,11 +111,21 @@ func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, hol
 	for index := range children {
 		children[index] = child.Erase()
 	}
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: holdRoot}, Children: children, Revision: "parent", Configuration: struct {
-		Count  int
-		Hold   bool
-		Budget Budget
-	}{count, holdRoot, budget}}))
+	return treeFixtureParent(t, runtime, holdRoot, budget, children...)
+}
+
+func treeFixtureParent(t testing.TB, runtime *Runtime, hold bool, budget Budget, children ...Program[Payload, Payload]) Program[int, int] {
+	t.Helper()
+	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: hold},
+		Children:   children,
+		Revision:   "parent",
+		Configuration: struct {
+			Count  int
+			Hold   bool
+			Budget Budget
+		}{len(children), hold, budget},
+	}))
 }
 
 type boundaryDefinition struct {

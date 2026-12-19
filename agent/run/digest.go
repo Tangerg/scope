@@ -3,6 +3,7 @@ package run
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -31,6 +32,17 @@ func ParseDigest(value string) (Digest, error) {
 func ComputeDigest(data []byte) Digest {
 	sum := sha256.Sum256(data)
 	return digestFromSum(sum[:])
+}
+
+// digestJSON hashes a deterministic wire value without retaining its encoded
+// bytes. Callers with canonical Payload bytes use ComputeDigest directly.
+func digestJSON(value any) (Digest, error) {
+	hash := sha256.New()
+	if err := jsonv2.MarshalWrite(hash, value, jsonv2.Deterministic(true)); err != nil {
+		return Digest{}, err
+	}
+	var sum [sha256.Size]byte
+	return digestFromSum(hash.Sum(sum[:0])), nil
 }
 
 func digestFromSum(sum []byte) Digest {

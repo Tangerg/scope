@@ -60,6 +60,60 @@ func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, 
 	return Yield(uint32(len(turn.Messages)), nil)
 }
 
+func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	bind := func(runtime *Runtime, dispatcher Dispatcher) Program[int, int] {
+		child := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
+		return treeFixtureParent(t, runtime, false, Budget{}, child.Erase(), child.Erase())
+	}
+	store := NewMemoryStore()
+	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
+	program := bind(runtime, DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		return NewSettlement(SettlementStatusUnknown, nullPayload)
+	}))
+	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	var pending []EffectID
+	for entry, err := range handle.Observe(ctx, 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settled, ok := entry.Record.(EffectSettled); ok && settled.Outcome.Status() == SettlementStatusUnknown {
+			pending = append(pending, settled.ID)
+			if len(pending) == 2 {
+				break
+			}
+		}
+	}
+	if err := runtime.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cut, found, err := store.Load(ctx, handle.ID())
+	if err != nil || !found {
+		t.Fatalf("load recovery log: found=%t err=%v", found, err)
+	}
+	if checkpoint, ok := cut.Entries[0].Record.(Checkpoint); !ok || len(checkpoint.Processes) != 3 {
+		t.Fatal("expected a checkpoint retaining both children")
+	}
+	replacement := kernelRuntime(t, Config{Store: store})
+	var journal dispatchJournal
+	rebuilt := bind(replacement, succeedingDispatcher(&journal))
+	history := controlValue(replacement.History(ctx, handle.ID()))
+	if err := replacement.Restorable(ctx, rebuilt, history); err != nil {
+		t.Fatalf("replay with fresh bindings: %v", err)
+	}
+	recovered := controlValue(replacement.Recover(ctx, rebuilt, handle.ID()))
+	for _, id := range pending {
+		if err := recovered.ReplayUnknownEffect(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := controlValue(recovered.Await(ctx))
+	if exits := controlValue(result.Output()); exits != 2 || len(journal.snapshot()) != 2 {
+		t.Fatalf("recovered exits=%d, fresh dispatches=%v", exits, journal.snapshot())
+	}
+}
+
 func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing.T) {
 	store := NewMemoryStore()
 	var child Program[int, int]

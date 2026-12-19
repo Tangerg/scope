@@ -12,11 +12,14 @@ import (
 // and must never accept an invalid value as evidence.
 func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
-	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+	definition := newTypedFixtureDefinition[int](t, "test.leaf")
+	bind := func(revision string) ProgramRef {
+		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: revision})).ProgramRef()
+	}
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	sibling := controlValue(root.Child(controlValue(ParseChildKey("sibling"))))
-	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: program.ProgramRef(), Input: controlValue(EncodePayload(0))}
+	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: bind("one"), Input: controlValue(EncodePayload(0))}
 	signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}
 	call := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
 	childStart := controlValue(NewChildStartEffect(spec))
@@ -53,8 +56,6 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	if !owned.Equal(controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"n":1}`))), replayNever))) {
 		t.Error("caller bytes changed a constructed effect")
 	}
-	otherProgram := spec.ProgramRef
-	otherProgram.revision += "-other"
 	otherCapabilities := spec
 	otherCapabilities.Capabilities = controlValue(NewCapabilitySet(controlValue(ParseCapability("tests.write"))))
 	wait := controlValue(ParseWaitKey("answer"))
@@ -62,7 +63,7 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 		"literal 1 and 1.0":   controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`1`))), replayNever)),
 		"null payload":        controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`null`))), replayNever)),
 		"child start key":     controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("other")), ProgramRef: spec.ProgramRef, Input: spec.Input})),
-		"child start program": controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: otherProgram, Input: spec.Input})),
+		"child start program": controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: bind("two"), Input: spec.Input})),
 		"child start input":   controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: spec.ProgramRef, Input: controlValue(EncodePayload(1))})),
 		"child start budget":  controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: spec.ProgramRef, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
 		"child start grants":  controlValue(NewChildStartEffect(otherCapabilities)),

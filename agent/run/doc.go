@@ -9,6 +9,11 @@
 // configured resolver. Changing Build, Revision, a declaration, or a child
 // reference changes the Program reference.
 //
+// Within a parent, each static [ProgramRef] must resolve to one binding.
+// Compile a shared child once and reuse its [Program] in each role. Give
+// distinct receivers distinct stable program names. Other parents and hosts
+// rebuilding a tree for recovery can bind the same declarations independently.
+//
 // # Steps, Effects, and recovery
 //
 // Store.Append acknowledges every Step, whose Transition is the only record of

@@ -49,6 +49,10 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	bind := func(revision string, value any) Program[int, int] {
 		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
 	}
+	unconfigured := bind("one", nil).ProgramRef()
+	if unconfigured != bind("one", json.RawMessage("null")).ProgramRef() || unconfigured == bind("one", []int(nil)).ProgramRef() {
+		t.Fatal("configuration identity must distinguish JSON null from an empty array")
+	}
 	original := bind("one", configuration)
 	configuration["limit"] = 7
 	if original.ProgramRef() != bind("one", map[string]int{"limit": 3}).ProgramRef() {

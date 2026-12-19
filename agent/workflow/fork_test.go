@@ -32,6 +32,32 @@ type forkOutput struct {
 	Total    int      `json:"total"`
 }
 
+func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
+	compiler := conformancetest.Compiler(t)
+	left := newManagedBranchProgram(t, "review", newBranchTracker("review"))
+	right := newManagedBranchProgram(t, "review", newBranchTracker("review"))
+	if left.ProgramRef() != right.ProgramRef() {
+		t.Fatal("changing the dispatcher changed the branch reference")
+	}
+	a := ForkBranch{ID: "a", Child: run.ChildBinding{Program: left}}
+	b := ForkBranch{ID: "b", Child: run.ChildBinding{Program: right}}
+	for _, branches := range [][]ForkBranch{{a, b}, {b, a}} {
+		stage, err := Fork(ForkConfig[forkInput, branchOutput, branchOutput]{
+			ID: "reviews", Branches: branches, WindowSize: 2,
+			Reduce: func(_ forkInput, outputs []branchOutput) (branchOutput, error) { return outputs[0], nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		program, err := Compile[forkInput, branchOutput](compiler, Config{
+			Name: "test.reviews", Description: "Run two reviews.", Stages: []Stage{stage}, Revision: "first",
+		})
+		if !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
+			t.Errorf("first branch %q: ambiguous fork compiled with valid=%t err=%v", branches[0].ID, program.Valid(), err)
+		}
+	}
+}
+
 func TestForkUsesBoundedWindowsAndDeclarationOrder(t *testing.T) {
 	synctest.Test(t, testForkUsesBoundedWindowsAndDeclarationOrder)
 }

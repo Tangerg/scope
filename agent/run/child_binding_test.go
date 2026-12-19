@@ -1,9 +1,114 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
+
+func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
+	compiler := kernelRuntime(t, Config{}).Compiler()
+	child := BindingConfig{
+		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.child")},
+		Dispatcher: succeedingDispatcher(&dispatchJournal{}),
+		Revision:   "one",
+	}
+	first := controlValue(Bind[int, int](compiler, child))
+	independent := controlValue(Bind[int, int](compiler, child))
+	child.Revision = "two"
+	revised := controlValue(Bind[int, int](compiler, child))
+	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")}
+	bind := func(children ...Program[Payload, Payload]) (Program[int, int], error) {
+		return Bind[int, int](compiler, BindingConfig{Definition: parent, Children: children, Revision: "parent"})
+	}
+
+	if first.ProgramRef() != independent.ProgramRef() {
+		t.Fatal("binding the same declaration twice changed its reference")
+	}
+	if program, err := bind(first.Erase(), revised.Erase(), independent.Erase()); !errors.Is(err, ErrInvalidProgram) || program.Valid() {
+		t.Fatalf("independent bindings for one child reference accepted: valid=%t err=%v", program.Valid(), err)
+	}
+	copied := first
+	original := controlValue(bind(first.Erase(), revised.Erase()))
+	repeated := controlValue(bind(revised.Erase(), copied.Erase(), first.Erase().Erase()))
+	if original.ProgramRef() != repeated.ProgramRef() {
+		t.Fatal("reordering or repeating a binding changed the parent reference")
+	}
+}
+
+func TestStaticChildDispatchIsLocalToEachParent(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	parent := func(journal *dispatchJournal) Program[int, int] {
+		child := lifecycleCallProgram(t, runtime, replayNever, succeedingDispatcher(journal))
+		return treeFixtureParent(t, runtime, false, Budget{}, child.Erase(), child.Erase())
+	}
+	var a, b dispatchJournal
+	first, second := parent(&a), parent(&b)
+	if first.ProgramRef() != second.ProgramRef() {
+		t.Fatal("a dispatcher changed the parent reference")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	check := func(program Program[int, int], wantA, wantB int) {
+		t.Helper()
+		exits := controlValue(runtime.Run(ctx, program, 0))
+		left, right := len(a.snapshot()), len(b.snapshot())
+		if exits != 2 || left != wantA || right != wantB {
+			t.Fatalf("exits=%d calls=(%d, %d), want 2 exits and (%d, %d) calls", exits, left, right, wantA, wantB)
+		}
+	}
+	check(first, 2, 0)
+	check(second, 2, 2)
+}
+
+func TestStaticChildrenResolveDistinctRevisions(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	first := newTypedFixtureDefinition[int](t, "test.leaf")
+	second := newTypedFixtureDefinition[int](t, "test.leaf")
+	one := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: first, Revision: "one"}))
+	two := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: second, Revision: "two"}))
+	parent := treeFixtureParent(t, runtime, false, Budget{}, two.Erase(), one.Erase(), two.Erase())
+
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	exits, err := runtime.Run(ctx, parent, 0)
+	if err != nil || exits != 3 || first.starts != 1 || second.starts != 2 {
+		t.Fatalf("exits=%d starts=(%d, %d) err=%v", exits, first.starts, second.starts, err)
+	}
+}
+
+func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
+	var child Program[int, int]
+	var resolutions int
+	runtime := kernelRuntime(t, Config{ProgramResolver: recoveryResolver(func(ProgramRef) (Program[Payload, Payload], error) {
+		resolutions++
+		return child.Erase(), nil
+	})})
+	leaf := newTypedFixtureDefinition[int](t, "test.leaf")
+	child = controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "one"}))
+	requested := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "two"})).ProgramRef()
+	spec := ChildSpec{Key: controlValue(ParseChildKey("leaf")), ProgramRef: requested, Input: controlValue(EncodePayload(1))}
+	start := controlValue(NewChildStartEffect(spec))
+	parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		if turn.Step == 1 {
+			return Yield(0, []Effect{start})
+		}
+		completion, ok := turn.Messages[0].(Completion)
+		failure, failed := completion.Outcome.Failure()
+		if !ok || !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+			return Transition{}, errors.New("expected a rejected child start")
+		}
+		return Complete(1, controlValue(EncodePayload(0)))
+	}}
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		Definition: parent, Children: []Program[Payload, Payload]{child.Erase()}, Revision: "parent", Configuration: spec,
+	}))
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	if _, err := runtime.Run(ctx, program, 0); err != nil || leaf.starts != 0 || resolutions != 1 {
+		t.Fatalf("mismatched child: starts=%d resolutions=%d err=%v", leaf.starts, resolutions, err)
+	}
+}
 
 func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})

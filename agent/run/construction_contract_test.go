@@ -39,7 +39,13 @@ func TestInvalidBindingsCannotStartDurableWork(t *testing.T) {
 	if _, err := Bind[int, string](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("mismatched output port: %v", err)
 	}
+}
 
+func TestZeroProgramHasNoBinding(t *testing.T) {
+	var program Program[int, int]
+	if program.Valid() || program.ProgramRef().Valid() || program.Descriptor().Valid() || program.Definition() != nil || program.Erase().Valid() {
+		t.Fatal("an unbound program exposed a binding")
+	}
 }
 
 func TestInitializationDefectsNeverPublishStarted(t *testing.T) {

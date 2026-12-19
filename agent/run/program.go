@@ -20,19 +20,23 @@ var ErrInvalidProgram = errors.New("run: invalid program")
 // Effect-side collaborators do not affect replay.
 type BindingConfig struct {
 	Definition Definition
-	// Children are the static programs this binding can resolve without a resolver.
-	// Bind copies the set; its order and repeated references do not affect identity.
+	// Children lists this parent's static programs. Bind freezes the set
+	// and rejects independent bindings for one ProgramRef with ErrInvalidProgram.
+	// Copies and calls to Erase share a binding. Order and repeated uses of
+	// the same binding do not affect the set's digest.
 	Children      []Program[Payload, Payload]
 	Dispatcher    Dispatcher
 	Revision      string
 	Configuration any
 }
 
-// Program is an immutable binding of one Definition, its optional external
-// Dispatcher, and an exact value reference used by Process logs.
+// Program is a typed view of one immutable binding. Each call to Bind creates
+// a distinct binding, even when the declarations yield the same ProgramRef.
+// The zero value is unbound.
 type Program[I, O any] struct {
-	_ [0]*func(I) O
-	binding
+	// Preserve the port types and leave equality to ProgramRef.
+	_ [0]func(I) O
+	*binding
 }
 
 type binding struct {
@@ -40,10 +44,13 @@ type binding struct {
 	descriptor Descriptor
 	definition Definition
 	dispatcher Dispatcher
-	// children are the canonical static child bindings, ordered by
-	// reference digest. Their references make up reference's bindings digest.
-	children []Program[Payload, Payload]
+	children   childBindings
 }
+
+var (
+	emptyChildDigest        = lo.Must(childBindings(nil).digest())
+	nullConfigurationDigest = lo.Must(configurationDigest(nil))
+)
 
 func Bind[I, O any](compiler *Compiler, config BindingConfig) (Program[I, O], error) {
 	if compiler == nil || compiler.build == "" {
@@ -65,28 +72,39 @@ func Bind[I, O any](compiler *Compiler, config BindingConfig) (Program[I, O], er
 	if operationErr := matchesPort[O](descriptor.OutputSchema()); operationErr != nil {
 		return Program[I, O]{}, fmt.Errorf("%w: output: %w", ErrInvalidProgram, operationErr)
 	}
-	children, bindings, err := bindChildren(compiler.build, config.Children)
+	children, childDigest, err := bindChildren(compiler.build, config.Children)
 	if err != nil {
 		return Program[I, O]{}, err
 	}
-	configuration, err := EncodePayload(config.Configuration)
-	if err != nil {
-		return Program[I, O]{}, fmt.Errorf("%w: configuration: %w", ErrInvalidProgram, err)
+	configuration := nullConfigurationDigest
+	if config.Configuration != nil {
+		configuration, err = configurationDigest(config.Configuration)
+		if err != nil {
+			return Program[I, O]{}, fmt.Errorf("%w: configuration: %w", ErrInvalidProgram, err)
+		}
 	}
 	reference, err := newProgramRef(programIdentityWire{
 		Name: descriptor.Name(), Build: compiler.build, Contract: descriptor.Digest(),
-		Configuration: ComputeDigest(configuration.data), Revision: config.Revision, Children: bindings,
+		Configuration: configuration, Revision: config.Revision, Children: childDigest,
 	})
 	if err != nil {
 		return Program[I, O]{}, fmt.Errorf("%w: %w", ErrInvalidProgram, err)
 	}
-	return Program[I, O]{binding: binding{
+	return Program[I, O]{binding: &binding{
 		reference:  reference,
 		descriptor: descriptor,
 		definition: config.Definition,
 		dispatcher: config.Dispatcher,
 		children:   children,
 	}}, nil
+}
+
+func configurationDigest(value any) (Digest, error) {
+	payload, err := EncodePayload(value)
+	if err != nil {
+		return Digest{}, err
+	}
+	return ComputeDigest(payload.data), nil
 }
 
 // Erase preserves the same frozen binding for heterogeneous child graphs.
@@ -108,54 +126,92 @@ func matchesPort[T any](schema jsonschema.Schema) error {
 	return nil
 }
 
-func (p Program[I, O]) ProgramRef() ProgramRef { return p.reference }
-
-func (p Program[I, O]) Descriptor() Descriptor { return p.descriptor }
-
-func (p Program[I, O]) Definition() Definition { return p.definition }
-
-func (p Program[I, O]) boundChild(reference ProgramRef) (Program[Payload, Payload], bool) {
-	index, found := slices.BinarySearchFunc(p.children, reference, compareBoundChild)
-	if !found {
-		return Program[Payload, Payload]{}, false
+func (p Program[I, O]) ProgramRef() ProgramRef {
+	if !p.Valid() {
+		return ProgramRef{}
 	}
-	return p.children[index], true
+	return p.reference
+}
+
+func (p Program[I, O]) Descriptor() Descriptor {
+	if !p.Valid() {
+		return Descriptor{}
+	}
+	return p.descriptor
+}
+
+func (p Program[I, O]) Definition() Definition {
+	if !p.Valid() {
+		return nil
+	}
+	return p.definition
 }
 
 // Valid reports whether Bind admitted this program.
 func (p Program[I, O]) Valid() bool {
-	return p.reference.Valid()
+	return p.binding != nil
 }
 
-func bindChildren(build string, declared []Program[Payload, Payload]) ([]Program[Payload, Payload], Digest, error) {
-	children := slices.Clone(declared)
-	for _, child := range children {
+// childBindings is immutable and strictly ordered by the digest derived by
+// newProgramRef. Each search key names one binding within this parent.
+type childBindings []*binding
+
+func bindChildren(build string, declared []Program[Payload, Payload]) (childBindings, Digest, error) {
+	if len(declared) == 0 {
+		return nil, emptyChildDigest, nil
+	}
+	children := make(childBindings, len(declared))
+	for i, child := range declared {
 		if !child.Valid() {
 			return nil, Digest{}, fmt.Errorf("%w: child binding is invalid", ErrInvalidProgram)
 		}
-		if child.ProgramRef().Build() != build {
+		if child.reference.Build() != build {
 			return nil, Digest{}, fmt.Errorf("%w: child build differs from compiler build", ErrInvalidProgram)
 		}
+		children[i] = child.binding
 	}
-	slices.SortFunc(children, func(left, right Program[Payload, Payload]) int {
-		return compareBoundChild(left, right.reference)
-	})
-	children = slices.CompactFunc(children, func(left, right Program[Payload, Payload]) bool { return left.reference == right.reference })
-	references := make([]ProgramRef, len(children))
-	for index, child := range children {
-		references[index] = child.reference
+	compare := func(left, right *binding) int {
+		return left.compareDigest(right.reference.Digest())
 	}
-	bindings, err := childBindingsDigest(references)
+	slices.SortFunc(children, compare)
+	// Compact only repeated uses of the same binding. Equal declarations
+	// can carry different dispatchers, which are absent from ProgramRef.
+	children = slices.Compact(children)
+	for i := 1; i < len(children); i++ {
+		if compare(children[i-1], children[i]) == 0 {
+			return nil, Digest{}, fmt.Errorf("%w: multiple bindings for child program %q", ErrInvalidProgram, children[i].reference.Name())
+		}
+	}
+	// Compact clears duplicates but retains a slot per call site for the
+	// lifetime of the parent. Keep storage proportional to the binding set.
+	if len(children) < len(declared) {
+		children = slices.Clone(children)
+	}
+	digest, err := children.digest()
 	if err != nil {
 		return nil, Digest{}, fmt.Errorf("%w: bindings digest: %w", ErrInvalidProgram, err)
 	}
-	return children, bindings, nil
+	return children, digest, nil
 }
 
-// compareBoundChild orders static bindings by reference digest, so equal
-// binding sets always produce the same bindings digest.
-func compareBoundChild(child Program[Payload, Payload], reference ProgramRef) int {
-	return strings.Compare(child.reference.digest.String(), reference.digest.String())
+func (b *binding) compareDigest(digest Digest) int {
+	return strings.Compare(b.reference.Digest().String(), digest.String())
+}
+
+func (c childBindings) lookup(digest Digest) (Program[Payload, Payload], bool) {
+	i, found := slices.BinarySearchFunc(c, digest, (*binding).compareDigest)
+	if !found {
+		return Program[Payload, Payload]{}, false
+	}
+	return Program[Payload, Payload]{binding: c[i]}, true
+}
+
+func (c childBindings) digest() (Digest, error) {
+	references := make([]*programIdentityWire, len(c))
+	for i, child := range c {
+		references[i] = &child.reference.declaration
+	}
+	return digestJSON(references)
 }
 
 func definitionDescriptor(definition Definition) (Descriptor, error) {

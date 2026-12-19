@@ -46,11 +46,12 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 		t.Run(name, func(t *testing.T) {
 			store := &integrityStore{}
 			runtime := kernelRuntime(t, Config{Store: store})
-			program := treeFixtureProgram(t, runtime, 1, false, false, Budget{})
+			leaf := lifecycleEchoProgram(t, runtime, "test.leaf")
+			program := treeFixtureParent(t, runtime, false, Budget{}, leaf.Erase())
 			root := controlValue(ParseProcessID("child-output-contract"))
 			key := controlValue(ParseChildKey("child-0"))
 			parent := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			child := Started{Process: controlValue(root.Child(key)), Program: program.children[0].ProgramRef(), Input: parent.Input, At: parent.At}
+			child := Started{Process: controlValue(root.Child(key)), Program: leaf.ProgramRef(), Input: parent.Input, At: parent.At}
 			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 				{Started: parent, State: controlValue(EncodeExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}, Yielded: true},

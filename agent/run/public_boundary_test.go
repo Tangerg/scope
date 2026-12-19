@@ -33,6 +33,10 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 	if reference.String() != reference.Name()+"+"+reference.Digest().String() || (ProgramRef{}).String() != "<invalid-program-ref>" {
 		t.Fatal("program reference display lost its validity or digest")
 	}
+	var declaration programIdentityWire
+	if err := jsonv2.Unmarshal(encoded, &declaration); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name   string
 		change func(*programIdentityWire)
@@ -45,10 +49,10 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		{"children", func(w *programIdentityWire) { w.Children = ComputeDigest([]byte("changed-children")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			wire := reference.wire()
+			wire := declaration
 			test.change(&wire)
 			changed := controlValue(jsonv2.Marshal(wire))
-			var candidate ProgramRef
+			candidate := reference
 			if err := jsonv2.Unmarshal(changed, &candidate); err != nil {
 				t.Fatal(err)
 			}
@@ -67,6 +71,32 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		decoded = reference
 		if err := jsonv2.Unmarshal([]byte(invalid), &decoded); err == nil || decoded != reference {
 			t.Fatalf("invalid declaration replaced a valid reference: %s, %v", invalid, err)
+		}
+	}
+}
+
+func TestStaticChildDigestCoversTheOrderedSetOfWireReferences(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	a := lifecycleEchoProgram(t, runtime, "test.a")
+	b := lifecycleEchoProgram(t, runtime, "test.b")
+	parent := treeFixtureParent(t, runtime, false, Budget{}, b.Erase(), a.Erase(), b.Erase())
+	ordered := []ProgramRef{a.ProgramRef(), b.ProgramRef()}
+	if ordered[0].Digest().String() > ordered[1].Digest().String() {
+		ordered[0], ordered[1] = ordered[1], ordered[0]
+	}
+	for _, test := range []struct {
+		program  ProgramRef
+		children []ProgramRef
+	}{{a.ProgramRef(), []ProgramRef{}}, {parent.ProgramRef(), ordered}} {
+		var wire struct {
+			Children Digest `json:"children"`
+		}
+		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(test.program)), &wire); err != nil {
+			t.Fatal(err)
+		}
+		want := ComputeDigest(controlValue(jsonv2.Marshal(test.children)))
+		if wire.Children != want {
+			t.Fatalf("%s: children digest = %s, want %s", test.program, wire.Children, want)
 		}
 	}
 }

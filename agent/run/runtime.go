@@ -110,6 +110,11 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	return typedHandle[O](handle), nil
 }
 
+// Run waits for the result and stops local work when ctx is canceled.
+// Without cancellation it can wait indefinitely for an answer or resolution
+// of an unknown effect. When intervention is expected, use [Runtime.Start],
+// follow committed changes with [Runtime.Watch] and call [Handle.Await] for
+// the final result.
 func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], input I) (O, error) {
 	var zero O
 	if r == nil {
@@ -737,7 +742,7 @@ func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef
 	if reference == parent.ProgramRef() {
 		return parent, nil
 	}
-	if child, found := parent.boundChild(reference); found {
+	if child, found := parent.children.lookup(reference.Digest()); found {
 		return child, nil
 	}
 	if r.resolver == nil {
@@ -747,10 +752,10 @@ func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef
 	if err != nil {
 		return Program[Payload, Payload]{}, err
 	}
-	if program.ProgramRef() != reference {
+	if !program.Valid() || program.reference != reference {
 		return Program[Payload, Payload]{}, ErrInvalidProgram
 	}
-	return program, r.validateProgram(program)
+	return program, nil
 }
 
 // restore resumes from the Log's base and re-executes only the Steps after
@@ -833,9 +838,6 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		if err != nil {
 			return err
 		}
-	}
-	if bound.ProgramRef() != process.started.Program {
-		return ErrInvalidProgram
 	}
 	if err := bound.descriptor.ValidateInput(process.started.Input); err != nil {
 		return err
