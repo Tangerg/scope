@@ -60,8 +60,8 @@ func (d *deadlineDefinition) Restore(ctx context.Context, state run.ExecutionSta
 // deadlineState is ready until its one timer is armed; the timer Effect alone
 // records that it was, so no separate phase can disagree with it.
 type deadlineState struct {
-	Deadline time.Time    `json:"deadline"`
-	Timer    run.EffectID `json:"timer,omitzero"`
+	Deadline time.Time      `json:"deadline"`
+	Timer    awaited.Single `json:"timer,omitzero"`
 }
 
 // validate states the rule without classifying it: Start reports a breach as
@@ -89,12 +89,12 @@ func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transi
 	if err != nil {
 		return run.Transition{}, err
 	}
-	d.state.Timer = turn.EffectID(0)
+	d.state.Timer = awaited.From(turn)
 	return run.Yield(0, []run.Effect{effect})
 }
 
 func (d *deadlineExecution) acceptTimer(messages []run.Message) (run.Transition, error) {
-	_, failure, err := awaited.Settlement[timerReached](messages, d.state.Timer, ErrInvalidProtocol)
+	_, failure, err := d.state.Timer.Settlement[timerReached](messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
@@ -182,7 +183,7 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
 			state := executionState{WorkingContext: testInput(), ModelCallCount: test.count}
 			if test.count > 0 {
-				state.PendingEffect = testTurn(5).EffectID(0)
+				state.PendingEffect = awaited.From(testTurn(5))
 			}
 			if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); err != nil {
 				t.Fatalf("base checkpoint: %v", err)

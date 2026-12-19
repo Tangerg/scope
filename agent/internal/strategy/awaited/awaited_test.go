@@ -1,6 +1,7 @@
 package awaited_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -10,12 +11,41 @@ import (
 
 var errProtocol = errors.New("test: invalid protocol")
 
+func TestSinglePersistsTheDeclaredEffectID(t *testing.T) {
+	process, err := run.ParseProcessID("root/child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := run.Turn{Process: process, Step: 17}
+	pending := awaited.From(turn)
+	wire, err := jsonv2.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id run.EffectID
+	if err = jsonv2.Unmarshal(wire, &id); err != nil || id != turn.EffectID(0) {
+		t.Fatalf("wire changed the declared EffectID: %v, %v", id, err)
+	}
+	var restored awaited.Single
+	if err = jsonv2.Unmarshal(wire, &restored); err != nil || restored != pending {
+		t.Fatalf("restore changed the pending Effect: %v, %v", restored, err)
+	}
+	wrong, err := jsonv2.Marshal(turn.EffectID(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = jsonv2.Unmarshal(wrong, &restored); !errors.Is(err, run.ErrInvalidIdentity) || restored != pending {
+		t.Fatalf("another slot replaced the pending Effect or returned the wrong error: %v", err)
+	}
+}
+
 func TestSettlementReadsOnlyTheAwaitedCompletion(t *testing.T) {
 	process, err := run.ParseProcessID("root")
 	if err != nil {
 		t.Fatal(err)
 	}
-	effect := run.Turn{Process: process, Step: 1}.EffectID(0)
+	pending := awaited.From(run.Turn{Process: process, Step: 1})
+	effect := pending.ID()
 	other := run.Turn{Process: process, Step: 1}.EffectID(1)
 	payload, err := run.EncodePayload(7)
 	if err != nil {
@@ -34,11 +64,11 @@ func TestSettlementReadsOnlyTheAwaitedCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, settledFailure, err := awaited.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, effect, errProtocol)
+	value, settledFailure, err := pending.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, errProtocol)
 	if err != nil || settledFailure != nil || value != 7 {
 		t.Fatalf("success = %d, %v, %v", value, settledFailure, err)
 	}
-	_, settledFailure, err = awaited.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: failed}}, effect, errProtocol)
+	_, settledFailure, err = pending.Settlement[int]([]run.Message{run.Completion{Effect: effect, Outcome: failed}}, errProtocol)
 	if err != nil || settledFailure == nil || *settledFailure != failure {
 		t.Fatalf("failure = %v, %v", settledFailure, err)
 	}
@@ -48,11 +78,11 @@ func TestSettlementReadsOnlyTheAwaitedCompletion(t *testing.T) {
 		"other effect": {run.Completion{Effect: other, Outcome: succeeded}},
 		"signal":       {run.Signal{}},
 	} {
-		if _, _, err := awaited.Settlement[int](messages, effect, errProtocol); !errors.Is(err, errProtocol) {
+		if _, _, err := pending.Settlement[int](messages, errProtocol); !errors.Is(err, errProtocol) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, err := awaited.Settlement[string]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, effect, errProtocol); !errors.Is(err, errProtocol) {
+	if _, _, err := pending.Settlement[string]([]run.Message{run.Completion{Effect: effect, Outcome: succeeded}}, errProtocol); !errors.Is(err, errProtocol) {
 		t.Errorf("undecodable payload: %v", err)
 	}
 }

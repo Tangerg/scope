@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -44,7 +45,7 @@ func BenchmarkActionHistory(b *testing.B) {
 			definition := binding.Definition.(*definition)
 			captured := executionState{
 				Input: planningValue(run.EncodePayload("work")), Attempts: attempts,
-				Sense: &awaitedSense{Effect: validationTurn(1).EffectID(0)},
+				Sense: &awaitedSense{Effect: awaited.From(validationTurn(1))},
 			}
 			b.ReportAllocs()
 			for b.Loop() {

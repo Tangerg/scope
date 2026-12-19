@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -63,7 +64,16 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	steerID := mustValue(run.ParseSignalID("guidance"))
 	validArtifact := artifactRecord{ModelCallSequence: 1, ToolCallID: "evidence", DelegateName: "worker", Output: mustValue(run.EncodePayload(delegateValue{Value: 1}))}
 	state := func() executionState {
-		return executionState{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: testTurn(1).EffectID(0)}
+		return executionState{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))}
+	}
+	valid := mustValue(state().snapshot())
+	if _, err := definition.Restore(t.Context(), valid); err != nil {
+		t.Fatal("valid pending model failed to restore", err)
+	}
+	misplaced := bytes.Replace(valid.Payload().JSON(), []byte(`"index":0`), []byte(`"index":1`), 1)
+	wrongSlot := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(misplaced))))
+	if _, err := definition.Restore(t.Context(), wrongSlot); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("a lone model request occupied a second slot", err)
 	}
 	round := func() executionState {
 		return executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{Response: callResponse(call), Batch: &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}}}}
@@ -73,7 +83,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		base   func() executionState
 		change func(*executionState)
 	}{
-		{"missing pending model", state, func(value *executionState) { value.PendingEffect = run.EffectID{} }},
+		{"missing pending model", state, func(value *executionState) { value.PendingEffect = awaited.Single{} }},
 		{"invalid working context", state, func(value *executionState) { value.WorkingContext = Input{} }},
 		{"past model quota", state, func(value *executionState) { value.ModelCallCount = 5 }},
 		{"unidentified steering", state, func(value *executionState) { value.PendingSteer = &steerBatch{Messages: testInput().Messages} }},
@@ -82,7 +92,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		}},
 		{"fresh state with unapplied steering", state, func(value *executionState) {
 			value.ModelCallCount = 0
-			value.PendingEffect = run.EffectID{}
+			value.PendingEffect = awaited.Single{}
 			value.PendingSteer = &steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID}}
 		}},
 		{"undeclared preparation", state, func(value *executionState) { value.Preparation = new(contextPreparation) }},

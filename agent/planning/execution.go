@@ -60,12 +60,12 @@ func (e *execution) requestSense(turn run.Turn, consumedMessages uint32, confirm
 		return run.Transition{}, err
 	}
 	e.state.Action = nil
-	e.state.Sense = &awaitedSense{Effect: turn.EffectID(0), Confirms: confirms}
+	e.state.Sense = &awaitedSense{Effect: awaited.From(turn), Confirms: confirms}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
 func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	sensed, failure, err := awaited.Settlement[senseResult](turn.Messages, e.state.Sense.Effect, ErrInvalidProtocol)
+	sensed, failure, err := e.state.Sense.Effect.Settlement[senseResult](turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -151,7 +151,7 @@ func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding 
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.Action = &awaitedAction{Name: binding.action.name, Effect: turn.EffectID(0)}
+	e.state.Action = &awaitedAction{Name: binding.action.name, Effect: awaited.From(turn)}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -184,7 +184,7 @@ func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding a
 
 func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	name := e.state.Action.Name
-	_, failure, err := awaited.Settlement[actionCompleted](turn.Messages, e.state.Action.Effect, ErrInvalidProtocol)
+	_, failure, err := e.state.Action.Effect.Settlement[actionCompleted](turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}

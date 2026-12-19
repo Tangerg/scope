@@ -105,7 +105,10 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	}
 	waiting := require(execution.Snapshot())
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	for _, raw := range []string{`{}`, `{"timer":{}}`, `{"deadline":"2027-01-02T03:04:05Z","phase":"ready"}`} {
+	for _, raw := range []string{
+		`{}`, `{"timer":{}}`, `{"deadline":"2027-01-02T03:04:05Z","phase":"ready"}`,
+		`{"deadline":"2027-01-02T03:04:05Z","timer":{"process":"coordination-test","step":1,"index":1}}`,
+	} {
 		state := require(run.NewExecutionState(deadlineStateKind, require(run.ParsePayload([]byte(raw)))))
 		if _, err := definition.Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid deadline state admitted: %s, %v", raw, err)

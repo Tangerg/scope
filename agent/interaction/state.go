@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -29,7 +30,7 @@ type contextPreparation struct {
 // executionState is the complete Strategy-owned recovery state. WorkingContext
 // owns messages and options; the Program owns Tools. ToolRound owns each pending round.
 type executionState struct {
-	PendingEffect   run.EffectID        `json:"pending_effect,omitzero"`
+	PendingEffect   awaited.Single      `json:"pending_effect,omitzero"`
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	WorkingContext  Input               `json:"working_context"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`

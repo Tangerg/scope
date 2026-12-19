@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
@@ -125,7 +126,7 @@ func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call *
 		return run.Transition{}, err
 	}
 	e.state.WorkingContext = call.Request
-	e.state.PendingEffect = turn.EffectID(0)
+	e.state.PendingEffect = awaited.From(turn)
 	e.state.ModelCallCount = call.ModelCallSequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -137,7 +138,7 @@ func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.PendingEffect = turn.EffectID(0)
+	e.state.PendingEffect = awaited.From(turn)
 	e.state.Preparation = &contextPreparation{Applied: slices.Clone(call.AppliedSteerSignalIDs)}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -150,7 +151,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if !arrival.settled {
 		return e.awaitPendingEffect(arrival)
 	}
-	e.state.PendingEffect = run.EffectID{}
+	e.state.PendingEffect = awaited.Single{}
 	if arrival.failure.Valid() {
 		return run.Fail(arrival.consumed, arrival.failure)
 	}
@@ -188,7 +189,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		return e.awaitPendingEffect(arrival)
 	}
 	consumedMessages := arrival.consumed
-	e.state.PendingEffect = run.EffectID{}
+	e.state.PendingEffect = awaited.Single{}
 	if arrival.failure.Valid() {
 		return run.Fail(consumedMessages, arrival.failure)
 	}
@@ -382,7 +383,7 @@ func (e *execution) collectEffectResult(messages []run.Message, expected operati
 				return effectArrival{}, err
 			}
 		case run.Completion:
-			if arrival.settled || value.Effect != e.state.PendingEffect {
+			if arrival.settled || value.Effect != e.state.PendingEffect.ID() {
 				return effectArrival{}, ErrInvalidProtocol
 			}
 			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)

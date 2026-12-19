@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -23,15 +24,15 @@ type executionState struct {
 // Action whose effects it checks; it is empty for the initial observation and
 // after a failed attempt.
 type awaitedSense struct {
-	Effect   run.EffectID `json:"effect"`
-	Confirms string       `json:"confirms,omitempty"`
+	Effect   awaited.Single `json:"effect"`
+	Confirms string         `json:"confirms,omitempty"`
 }
 
 // awaitedAction is an Action in flight. Its binding decides whether it runs as
 // a dispatcher Effect or as a child Process, and exactly that one is recorded.
 type awaitedAction struct {
 	Name   string            `json:"name"`
-	Effect run.EffectID      `json:"effect,omitzero"`
+	Effect awaited.Single    `json:"effect,omitzero"`
 	Child  *child.Invocation `json:"child,omitzero"`
 }
 
@@ -66,7 +67,7 @@ func (e executionState) restore(ctx context.Context, definition *definition, exc
 	}
 	switch {
 	case e.Sense != nil:
-		if !singleEffect(e.Sense.Effect) {
+		if !e.Sense.Effect.Valid() {
 			return fmt.Errorf("%w: observation Effect is invalid", ErrInvalidExecutionState)
 		}
 		if e.Sense.Confirms != "" {
@@ -85,15 +86,9 @@ func (e executionState) restore(ctx context.Context, definition *definition, exc
 	return nil
 }
 
-// Planning declares one Effect per Step, including the observation that
-// follows an Action. Consuming earlier messages does not change its index.
-func singleEffect(effect run.EffectID) bool {
-	return effect.Valid() && effect.Index == 0
-}
-
 func (a awaitedAction) validate(binding actionDeclaration, attempt uint64) error {
 	if !binding.delegatesToChild() {
-		if !singleEffect(a.Effect) || a.Child != nil {
+		if !a.Effect.Valid() || a.Child != nil {
 			return fmt.Errorf("%w: dispatcher Action requires exactly its Effect", ErrInvalidExecutionState)
 		}
 		return nil

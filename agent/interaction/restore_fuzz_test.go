@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -14,7 +15,7 @@ func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 	reference := testTurn(3).EffectID(0)
 	seeds := []executionState{
 		{WorkingContext: testInput()},
-		{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: testTurn(1).EffectID(0)},
+		{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))},
 		{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(requested("echo", "call")),
 			Batch:    &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}},
