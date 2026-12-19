@@ -103,7 +103,9 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	if err != nil {
 		return nil, err
 	}
-	handle, err := r.startErased(ctx, context.WithoutCancel(ctx), program.Erase(), request.ID, input)
+	handle, err := r.startErased(ctx, context.WithoutCancel(ctx), program.Erase(), StartRequest[Payload]{
+		ID: request.ID, Input: input, RequireExisting: request.RequireExisting,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +126,7 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	if err != nil {
 		return zero, err
 	}
-	handle, err := r.startErased(ctx, ctx, program.Erase(), foregroundStartID(), payload)
+	handle, err := r.startErased(ctx, ctx, program.Erase(), StartRequest[Payload]{ID: foregroundStartID(), Input: payload})
 	if err != nil {
 		return zero, err
 	}
@@ -145,21 +147,21 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	return result.Output()
 }
 
-func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload, Payload], id StartID, input Payload) (*Handle[Payload], error) {
+func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload, Payload], request StartRequest[Payload]) (*Handle[Payload], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if err := r.validateProgram(program); err != nil {
 		return nil, err
 	}
-	root := id.Root()
+	root := request.ID.Root()
 	claimed, release, err := r.claim(ctx, root)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	ctx = claimed
-	started := Started{Process: root, Program: program.ProgramRef(), Input: input, Budget: r.budget, Capabilities: r.capabilities, Limits: r.limits, At: recordedNow()}
+	started := Started{Process: root, Program: program.ProgramRef(), Input: request.Input, Budget: r.budget, Capabilities: r.capabilities, Limits: r.limits, At: recordedNow()}
 	intent, err := started.IntentDigest()
 	if err != nil {
 		return nil, err
@@ -171,11 +173,14 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	if found {
 		return r.accepted(log, intent)
 	}
-	admission := ProcessAdmission{start: id, process: root, program: program.ProgramRef(), descriptor: program.descriptor, budget: r.budget, capabilities: r.capabilities}
+	if request.RequireExisting {
+		return nil, ErrTreeNotFound
+	}
+	admission := ProcessAdmission{start: request.ID, process: root, program: program.ProgramRef(), descriptor: program.descriptor, budget: r.budget, capabilities: r.capabilities}
 	if admissionErr := requestProcessAdmission(ctx, r.admitter, admission); admissionErr != nil {
 		return nil, admissionErr
 	}
-	execution, _, err := initializeExecution(ctx, program.definition, input)
+	execution, _, err := initializeExecution(ctx, program.definition, request.Input)
 	if err != nil {
 		return nil, err
 	}

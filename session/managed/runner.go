@@ -49,22 +49,17 @@ type Input struct {
 // Runtime log while this turn identity is available for reconnection.
 func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	start := r.startID(input.Key)
-	root := start.Root()
 	turn, err := r.config.Turns.BeginTurn(ctx, input.Key, session.TurnIntent{
-		RunRef: root.String(), Binding: r.config.Program.ProgramRef().String(),
+		RunRef: start.Root().String(), Binding: r.config.Program.ProgramRef().String(),
 		System: input.System, User: input.User, Options: input.Options,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if turn.CompletionDigest != "" {
-		if _, lookupErr := r.config.Runtime.Inspect(ctx, root); lookupErr != nil {
-			return nil, lookupErr
-		}
-	}
 	modelInput := turn.Input()
 	handle, err := r.config.Runtime.Start(ctx, r.config.Program, run.StartRequest[interaction.Input]{
 		ID: start, Input: interaction.Input{Messages: modelInput.Messages, Options: modelInput.Options},
+		RequireExisting: turn.CompletionDigest != "",
 	})
 	if err != nil {
 		return nil, err

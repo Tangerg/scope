@@ -31,6 +31,9 @@ func (s StartID) Root() ProcessID {
 type StartRequest[I any] struct {
 	ID    StartID
 	Input I
+	// RequireExisting reconnects to a prior acceptance with the same intent.
+	// If the log is absent, Start returns ErrTreeNotFound without admitting work.
+	RequireExisting bool
 }
 
 type StartConflictError struct {

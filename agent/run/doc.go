@@ -35,11 +35,12 @@
 //
 // # Processes
 //
-// Start is durable and detached from the request context once admitted; retry it
-// with the same StartID, and a conflicting declaration is rejected. Recover
-// acquires a new writer Epoch, and a duplicate Start never takes over another
-// writer. Run instead binds the operation to its context and releases its
-// anonymous local writer before returning; an interrupted Run returns a
+// Start detaches from the request context once admitted. Retry with the same
+// StartID and intent. Set StartRequest.RequireExisting when a prior acceptance
+// is known and missing history must prevent a new execution. A duplicate Start
+// never takes over another writer. Recover acquires a new writer Epoch.
+// Run binds the operation to its context and releases its anonymous local
+// writer before returning. An interrupted Run returns a
 // RuntimeError carrying the durable recovery identity. Await re-checks its
 // context before returning, so a concurrent completion cannot hide the caller's
 // cancellation. Close cancels and joins local work without declaring pending

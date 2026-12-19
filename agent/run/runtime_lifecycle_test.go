@@ -258,6 +258,38 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 	}
 }
 
+func TestStartReconnectionRequiresAnExistingMatchingIntent(t *testing.T) {
+	ctx := t.Context()
+	var admissions atomic.Int32
+	runtime := kernelRuntime(t, Config{ProcessAdmitter: ProcessAdmitterFunc(func(context.Context, ProcessAdmission) error {
+		admissions.Add(1)
+		return nil
+	})})
+	program := lifecycleEchoProgram(t, runtime, "test.reconnect")
+	req := StartRequest[int]{ID: hostStartID(), Input: 7, RequireExisting: true}
+	if handle, err := runtime.Start(ctx, program, req); handle != nil || !errors.Is(err, ErrTreeNotFound) || admissions.Load() != 0 {
+		t.Fatalf("missing log: handle=%v err=%v admissions=%d", handle, err, admissions.Load())
+	}
+	start := req
+	start.RequireExisting = false
+	original := controlValue(runtime.Start(ctx, program, start))
+	attached := controlValue(runtime.Start(ctx, program, req))
+	if attached.ID() != original.ID() || attached.Epoch() != original.Epoch() || admissions.Load() != 1 {
+		t.Fatalf("reconnected to %v at epoch %d with %d admissions", attached.ID(), attached.Epoch(), admissions.Load())
+	}
+	req.Input++
+	failed, err := runtime.Start(ctx, program, req)
+	if conflict, ok := errors.AsType[*StartConflictError](err); !ok || failed != nil || conflict.Root != original.ID() {
+		t.Fatalf("conflicting intent: handle=%v err=%v", failed, err)
+	}
+	if err = original.Cancel(ctx, Cancellation{Target: original.ID(), Reason: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = original.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConcurrentDuplicateStartSharesOneAdmissionAndEpoch(t *testing.T) {
 	store := NewMemoryStore()
 	entered, release := make(chan struct{}), make(chan struct{})

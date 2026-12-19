@@ -133,7 +133,7 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 	}
 	var invocations atomic.Int32
 	ctx := t.Context()
-	logs := &retiredLog{MemoryStore: run.NewMemoryStore()}
+	logs := &retiringLog{MemoryStore: run.NewMemoryStore()}
 	runner, runtime, err := newRunner(ctx, new(inmemory.Store), logs, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		invocations.Add(1)
 		return finalResponse("done"), nil
@@ -153,7 +153,16 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 	if releaseErr := runtime.ReleaseTree(ctx, handle.RuntimeHandle().ID()); releaseErr != nil {
 		t.Fatal(releaseErr)
 	}
-	logs.retired.Store(true)
+	// ReleaseTree has joined the writer. Retire its durable log immediately
+	// after the next read observes the completed execution.
+	logs.retireAfterLoad = true
+	again, err := runner.Start(ctx, intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, waitErr := again.Await(ctx); !errors.Is(waitErr, run.ErrTreeNotFound) || invocations.Load() != 1 {
+		t.Fatalf("log retired while reconnecting: %v, calls=%d", waitErr, invocations.Load())
+	}
 	if _, recoverErr := runner.Recover(ctx, intent.Key); !errors.Is(recoverErr, run.ErrTreeNotFound) {
 		t.Fatalf("recovered a missing log: %v", recoverErr)
 	}
@@ -210,16 +219,18 @@ func TestRecoverChecksTheAdmittedProgramAndStartScope(t *testing.T) {
 	}
 }
 
-type retiredLog struct {
+type retiringLog struct {
 	*run.MemoryStore
-	retired atomic.Bool
+	retireAfterLoad bool
 }
 
-func (r *retiredLog) Load(ctx context.Context, id run.ProcessID) (run.Log, bool, error) {
-	if r.retired.Load() {
-		return run.Log{}, false, nil
+func (r *retiringLog) Load(ctx context.Context, id run.ProcessID) (run.Log, bool, error) {
+	log, found, err := r.MemoryStore.Load(ctx, id)
+	if r.retireAfterLoad {
+		r.MemoryStore = run.NewMemoryStore()
+		r.retireAfterLoad = false
 	}
-	return r.MemoryStore.Load(ctx, id)
+	return log, found, err
 }
 
 var errLostCompletion = errors.New("completion acknowledgment lost")
