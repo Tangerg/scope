@@ -190,8 +190,8 @@ func (h historyStore) Read(ctx context.Context, conversationID coresession.Conve
 }
 
 func (h historyStore) Append(ctx context.Context, batch coresession.Batch) (receipt coresession.Receipt, err error) {
-	ctx, observation := h.middleware.start(ctx, operationAppend, batch.ConversationID(),
-		attribute.Int(messageCountAttribute, batch.Len()),
+	ctx, observation := h.middleware.start(ctx, operationAppend, batch.Receipt().ConversationID,
+		attribute.Int(messageCountAttribute, batch.Transcript().Len()),
 	)
 	defer errortelemetry.Finish(&err, observation.finish)
 	return h.next.Append(ctx, batch)

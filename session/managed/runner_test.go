@@ -79,7 +79,7 @@ func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testin
 	}
 	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
 	intent := inputFor("first", "Original")
-	if _, startErr := runner.Recover(ctx, intent); !errors.Is(startErr, session.ErrTurnNotFound) {
+	if _, startErr := runner.Recover(ctx, intent.Key); !errors.Is(startErr, session.ErrTurnNotFound) {
 		t.Fatalf("recovery before admission = %v", startErr)
 	}
 	first, err := runner.Start(ctx, intent)
@@ -110,7 +110,7 @@ func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testin
 	if _, awaitErr := second.Await(ctx); !errors.Is(awaitErr, errLostCompletion) {
 		t.Fatalf("first completion = %v", awaitErr)
 	}
-	third, err := runner.Recover(ctx, intent)
+	third, err := runner.Recover(ctx, intent.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestTurnReconnectsAfterObservationAndCompletionAcknowledgmentLoss(t *testin
 	if _, startErr := runner.Start(ctx, intent); startErr != nil {
 		t.Fatal(startErr)
 	}
-	messages, err := store.Read(ctx, intent.Conversation)
+	messages, err := store.Read(ctx, intent.Key.Conversation)
 	if err != nil || len(messages) != 2 || messages[0].Text() != "Original" || messages[1].Text() != "Original" {
 		t.Fatalf("committed messages = %v, %v", messages, err)
 	}
@@ -154,8 +154,59 @@ func TestMissingTerminalRunCannotBecomeANewExecution(t *testing.T) {
 		t.Fatal(releaseErr)
 	}
 	logs.retired.Store(true)
+	if _, recoverErr := runner.Recover(ctx, intent.Key); !errors.Is(recoverErr, run.ErrTreeNotFound) {
+		t.Fatalf("recovered a missing log: %v", recoverErr)
+	}
 	if _, startErr := runner.Start(ctx, intent); !errors.Is(startErr, run.ErrTreeNotFound) || invocations.Load() != 1 {
 		t.Fatalf("retired run started again: %v, calls=%d", startErr, invocations.Load())
+	}
+}
+
+func TestRecoverChecksTheAdmittedProgramAndStartScope(t *testing.T) {
+	ctx := t.Context()
+	runtime, err := run.New(ctx, run.Config{Build: "fixture", Store: run.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		return finalResponse("done"), nil
+	})
+	compile := func(name string) run.Program[interaction.Input, interaction.Output] {
+		t.Helper()
+		program, compileErr := interaction.Compile(runtime.Compiler(), interaction.Config{
+			Name: name, Description: "Answer one turn.", Model: interaction.CallModel(model),
+		})
+		if compileErr != nil {
+			t.Fatal(compileErr)
+		}
+		return program
+	}
+	cfg := managed.RunnerConfig{Turns: new(inmemory.Store), Runtime: runtime, Program: compile("chat"), StartScope: "first"}
+	other := compile("other")
+	runner, err := managed.NewRunner(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := inputFor("one", "Original")
+	handle, err := runner.Start(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = handle.Await(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wrongScope, wrongProgram := cfg, cfg
+	wrongScope.StartScope = "second"
+	wrongProgram.Program = other
+	for _, config := range []managed.RunnerConfig{wrongScope, wrongProgram} {
+		foreign, err := managed.NewRunner(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = foreign.Recover(ctx, input.Key); !errors.Is(err, session.ErrTurnConflict) {
+			t.Fatalf("foreign recovery = %v", err)
+		}
 	}
 }
 
@@ -178,8 +229,8 @@ type lostCompletion struct {
 	called bool
 }
 
-func (l *lostCompletion) CompleteTurn(ctx context.Context, completion session.TurnCompletion) error {
-	if err := l.Store.CompleteTurn(ctx, completion); err != nil {
+func (l *lostCompletion) CompleteTurn(ctx context.Context, key session.TurnKey, completion session.TurnCompletion) error {
+	if err := l.Store.CompleteTurn(ctx, key, completion); err != nil {
 		return err
 	}
 	if !l.called {
@@ -204,7 +255,7 @@ func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, mod
 }
 
 func inputFor(id session.TurnID, text string) managed.Input {
-	return managed.Input{Conversation: "conversation", Turn: id, User: chat.NewUserMessage(chat.NewTextPart(text))}
+	return managed.Input{Key: session.TurnKey{Conversation: "conversation", ID: id}, User: chat.NewUserMessage(chat.NewTextPart(text))}
 }
 
 func finalResponse(text string) *chat.Response {

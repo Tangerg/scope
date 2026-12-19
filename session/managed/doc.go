@@ -3,6 +3,7 @@
 // execution, including tool outcomes and terminal results. Hosts retain run
 // logs while their turns can be submitted or recovered.
 // Start can retry an admitted turn whose run has yet to commit or reconnect to
-// an existing run. Recover takes writer ownership for an existing run once
-// the Host has established that a previous writer should be superseded.
+// an existing run. Recover needs only the admitted turn key. It verifies the
+// stored program and run reference before taking writer ownership. The Host
+// must establish that the previous writer should be superseded.
 package managed

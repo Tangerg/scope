@@ -416,7 +416,7 @@ func TestAppendCommitsCanonicalBatchWithGate(t *testing.T) {
 	if err := jsonv2.Unmarshal(first[1].ResourceBody, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if first[0].OperationType != "Create" || first[1].OperationType != "Create" || payload.Messages != string(batch.EncodedMessages()) || payload.Digest != batch.Digest() || payload.TTL != -1 {
+	if first[0].OperationType != "Create" || first[1].OperationType != "Create" || payload.Messages != batch.Transcript().JSON() || payload.Digest != batch.Receipt().Digest || payload.TTL != -1 {
 		t.Fatalf("payload=%+v operations=%v", payload, first)
 	}
 	if repeated := peer.operations[1][0]; repeated.OperationType != "Replace" || repeated.IfMatch == "" {
@@ -440,7 +440,7 @@ func TestLostAcknowledgmentRetriesTheSameDurableIdentity(t *testing.T) {
 	if count := peer.payloadCount("conversation"); count != 1 {
 		t.Fatalf("payloads=%d", count)
 	}
-	if messages, err := store.Read(t.Context(), "conversation"); err != nil || !reflect.DeepEqual(messages, batch.Messages()) {
+	if messages, err := store.Read(t.Context(), "conversation"); err != nil || !reflect.DeepEqual(messages, []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}) {
 		t.Fatalf("messages=%v error=%v", messages, err)
 	}
 }
@@ -518,7 +518,7 @@ func TestOpaqueAppendIDsDoNotBecomeNativeItemPaths(t *testing.T) {
 	if _, err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	id := "append:" + base64.RawURLEncoding.EncodeToString([]byte(batch.ID()))
+	id := "append:" + base64.RawURLEncoding.EncodeToString([]byte(batch.Receipt().ID))
 	peer.mutex.Lock()
 	defer peer.mutex.Unlock()
 	if _, found := peer.items["conversation"][id]; !found {

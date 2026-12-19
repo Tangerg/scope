@@ -436,8 +436,12 @@ func (r *recordingStore) Append(_ context.Context, batch session.Batch) (session
 	if r.writeErr != nil {
 		return session.Receipt{}, r.writeErr
 	}
-	r.writes = append(r.writes, batch.Messages())
-	return session.Receipt{ConversationID: batch.ConversationID(), ID: batch.ID(), Digest: batch.Digest()}, nil
+	messages, err := batch.Transcript().Messages()
+	if err != nil {
+		return session.Receipt{}, err
+	}
+	r.writes = append(r.writes, messages)
+	return batch.Receipt(), nil
 }
 
 func (r *recordingStore) counts() (int, int) {

@@ -63,6 +63,21 @@ type ContextView struct {
 	Messages []chat.Message
 }
 
+// ValidateBoundary checks a stored summary and the start of its retained
+// history. Only raw ranges may begin inside a tool exchange.
+func (c ContextView) ValidateBoundary() error {
+	if c.Revision.Covered == 0 {
+		if c.Summary != "" {
+			return fmt.Errorf("%w: summary without covered history", ErrUnsafeCompaction)
+		}
+		return nil
+	}
+	if err := validateSummary(c.Summary); err != nil {
+		return err
+	}
+	return validateTurnStart(c.Messages, 0)
+}
+
 func (c ContextView) Prompt() []chat.Message {
 	if c.Summary == "" {
 		return historyMessages(c.Messages).clone()
@@ -89,10 +104,24 @@ func (c Compaction) ValidateFor(view ContextView) error {
 	if c.Expected != view.Revision {
 		return ErrContextConflict
 	}
-	if strings.TrimSpace(c.Summary) == "" || len(c.Summary) > maxSummaryBytes || !utf8.ValidString(c.Summary) {
-		return fmt.Errorf("%w: invalid compaction summary", ErrUnsafeCompaction)
+	if err := validateSummary(c.Summary); err != nil {
+		return err
 	}
 	return validateCompactionPrefix(view, c.Covered)
+}
+
+func validateSummary(summary string) error {
+	if len(summary) > maxSummaryBytes || strings.TrimSpace(summary) == "" || !utf8.ValidString(summary) {
+		return fmt.Errorf("%w: invalid compaction summary", ErrUnsafeCompaction)
+	}
+	return nil
+}
+
+func validateTurnStart(messages []chat.Message, index Cursor) error {
+	if index >= Cursor(len(messages)) || messages[index].Role != chat.RoleUser {
+		return fmt.Errorf("%w: the boundary must preserve the start of a user turn", ErrUnsafeCompaction)
+	}
+	return nil
 }
 
 func validateCompactionPrefix(view ContextView, covered Cursor) error {
@@ -100,8 +129,8 @@ func validateCompactionPrefix(view ContextView, covered Cursor) error {
 		return fmt.Errorf("%w: invalid compaction extent", ErrUnsafeCompaction)
 	}
 	count := covered - view.Revision.Covered
-	if count >= Cursor(len(view.Messages)) || view.Messages[count].Role != chat.RoleUser {
-		return fmt.Errorf("%w: the boundary must preserve the start of a user turn", ErrUnsafeCompaction)
+	if err := validateTurnStart(view.Messages, count); err != nil {
+		return err
 	}
 	if err := chat.ValidateContextReplacement(view.Messages, view.Messages[count:], true); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsafeCompaction, err)

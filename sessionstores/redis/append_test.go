@@ -62,8 +62,8 @@ func TestAppendProjectsOnlyAcknowledgedReceipts(t *testing.T) {
 			} else if receipt != (session.Receipt{}) || err == nil || test.wantErr != nil && !errors.Is(err, test.wantErr) {
 				t.Fatalf("receipt=%+v error=%v", receipt, err)
 			}
-			want := []any{operationAppend, batch.ID().String(), batch.Digest(), string(batch.EncodedMessages()), int64(0)}
-			if client.calls != 1 || !reflect.DeepEqual(client.keys, store.scriptKeys(batch.ConversationID())) || !reflect.DeepEqual(client.arguments, want) {
+			want := []any{operationAppend, batch.Receipt().ID.String(), batch.Receipt().Digest, batch.Transcript().JSON(), int64(0)}
+			if client.calls != 1 || !reflect.DeepEqual(client.keys, store.scriptKeys(batch.Receipt().ConversationID)) || !reflect.DeepEqual(client.arguments, want) {
 				t.Fatalf("calls=%d keys=%v arguments=%v", client.calls, client.keys, client.arguments)
 			}
 		})

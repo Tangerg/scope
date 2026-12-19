@@ -276,8 +276,8 @@ func TestAppendRequiresCommitAndUsesCanonicalBatch(t *testing.T) {
 	for _, failCommit := range []bool{false, true} {
 		t.Run(fmt.Sprint(failCommit), func(t *testing.T) {
 			batch := appendBatch(t)
-			step := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "NOT c.closed AND existing IS NULL", "a.digest AS digest"}, fields: []string{"closed", "digest"}, records: [][]any{{false, batch.Digest()}}, commitFailure: failCommit, assert: func(wire []byte) {
-				if !bytes.Contains(wire, []byte(batch.EncodedMessages())) || !bytes.Contains(wire, []byte(batch.Digest())) {
+			step := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "NOT c.closed AND existing IS NULL", "a.digest AS digest"}, fields: []string{"closed", "digest"}, records: [][]any{{false, batch.Receipt().Digest}}, commitFailure: failCommit, assert: func(wire []byte) {
+				if !bytes.Contains(wire, []byte(batch.Transcript().JSON())) || !bytes.Contains(wire, []byte(batch.Receipt().Digest)) {
 					t.Error("query did not preserve the canonical Batch")
 				}
 			}}
@@ -304,7 +304,7 @@ func TestAppendHonorsClosureAndStoredReceipt(t *testing.T) {
 		record []any
 		want   error
 	}{
-		{name: "duplicate", record: []any{false, batch.Digest()}},
+		{name: "duplicate", record: []any{false, batch.Receipt().Digest}},
 		{name: "conflict", record: []any{false, strings.Repeat("0", 64)}, want: session.ErrAppendConflict},
 		{name: "closed before digest", record: []any{true, nil}, want: session.ErrConversationClosed},
 	} {
@@ -330,14 +330,14 @@ func TestAppendHonorsClosureAndStoredReceipt(t *testing.T) {
 
 func TestReadAndClearUseTheSameConversationGate(t *testing.T) {
 	batch := appendBatch(t)
-	read := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "WHERE NOT c.closed", "ORDER BY seq"}, fields: []string{"seq", "messages"}, records: [][]any{{int64(1), string(batch.EncodedMessages())}}}
+	read := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "WHERE NOT c.closed", "ORDER BY seq"}, fields: []string{"seq", "messages"}, records: [][]any{{int64(1), batch.Transcript().JSON()}}}
 	clear := boltStep{contains: []string{"SET c._scope_lock = true REMOVE c._scope_lock", "SET c.closed = true"}, fields: []string{"closed"}, records: [][]any{{true}}}
 	store, err := neo4jstore.NewStore(t.Context(), neo4jstore.StoreConfig{Driver: boltDriver(t, schemaStep(), read, clear, boltStep{contains: []string{"WHERE c.closed", "REMOVE a.messages"}, fields: []string{"closed"}, records: [][]any{{true}}})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	messages, err := store.Read(t.Context(), "conversation")
-	if err != nil || !reflect.DeepEqual(messages, batch.Messages()) {
+	if err != nil || !reflect.DeepEqual(messages, []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello")), chat.NewAssistantMessage(chat.NewTextPart("reply"))}) {
 		t.Fatalf("messages=%v error=%v", messages, err)
 	}
 	if err := store.Clear(t.Context(), "conversation"); err != nil {

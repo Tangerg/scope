@@ -117,7 +117,7 @@ func TestCompletionValidationPreservesFullToolExchanges(t *testing.T) {
 	call := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "id", Name: "lookup"}))
 	result := chat.NewToolMessage(chat.ToolResult{ID: "id", Name: "lookup", Output: tool.NewTextOutput("Found")})
 	final := chat.NewAssistantMessage(chat.NewTextPart("Finished"))
-	base := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run"}
+	base := session.TurnCompletion{RunRef: "run"}
 	base.Messages = []chat.Message{call, result, final}
 	if err := base.Validate(); err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestCompletionMatchesOnlyTheIssuingExchange(t *testing.T) {
 		{issue, second, first},
 		{issue, second, first, issue, first, second},
 	} {
-		completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run", Messages: messages}
+		completion := session.TurnCompletion{RunRef: "run", Messages: messages}
 		if err := completion.Validate(); err != nil {
 			t.Errorf("complete results rejected: %v", err)
 		}
@@ -152,7 +152,7 @@ func TestCompletionMatchesOnlyTheIssuingExchange(t *testing.T) {
 		{issue, second, issue, first},
 		{issue, first, chat.NewAssistantMessage(chat.NewTextPart("skipped")), second},
 	} {
-		completion := session.TurnCompletion{Conversation: "c", ID: "one", RunRef: "run", Messages: messages}
+		completion := session.TurnCompletion{RunRef: "run", Messages: messages}
 		if err := completion.Validate(); !errors.Is(err, chat.ErrContextReplay) {
 			t.Errorf("invalid exchange returned %v", err)
 		}
@@ -277,7 +277,7 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 }
 
 func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
-	request := session.TurnRequest{Conversation: "c", ID: "turn", RunRef: "run", Binding: "program",
+	request := session.TurnIntent{RunRef: "run", Binding: "program",
 		System: []chat.Message{chat.NewSystemMessage("policy")}, User: chat.NewUserMessage(chat.NewTextPart("question"))}
 	view := session.ContextView{Revision: session.ViewRevision{Head: 1}, Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("history"))}}
 	turn, err := session.AcceptTurn(request, view)
@@ -287,7 +287,7 @@ func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 	request.System[0].Parts[0].Text = "new policy"
 	view.Messages[0].Parts[0].Text = "different history"
 	copyOfTurn := turn.Clone()
-	copyOfTurn.User.Parts[0].Text = "different question"
+	copyOfTurn.Intent.User.Parts[0].Text = "different question"
 	input := turn.Input()
 	if len(input.Messages) != 3 || input.Messages[0].Text() != "policy" || input.Messages[1].Text() != "history" || input.Messages[2].Text() != "question" {
 		t.Fatalf("accepted input changed: %v", input.Messages)
@@ -303,6 +303,21 @@ func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 		view.Messages[0] = tc.message
 		if _, err = session.AcceptTurn(request, view); !errors.Is(err, tc.want) {
 			t.Fatalf("history %v: %v", tc.message, err)
+		}
+	}
+}
+
+func TestAcceptTurnRejectsInconsistentSummaryBoundaries(t *testing.T) {
+	intent := session.TurnIntent{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("next"))}
+	previous := []chat.Message{chat.NewUserMessage(chat.NewTextPart("previous"))}
+	for _, view := range []session.ContextView{
+		{Revision: session.ViewRevision{Head: 1}, Summary: "unexpected summary", Messages: previous},
+		{Revision: session.ViewRevision{Covered: 1, Head: 2}, Summary: " ", Messages: previous},
+		{Revision: session.ViewRevision{Covered: 1, Head: 1}, Summary: "no retained turn"},
+		{Revision: session.ViewRevision{Covered: 1, Head: 2}, Summary: "split", Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("answer"))}},
+	} {
+		if _, err := session.AcceptTurn(intent, view); !errors.Is(err, session.ErrUnsafeCompaction) {
+			t.Errorf("accepted view %+v: %v", view, err)
 		}
 	}
 }

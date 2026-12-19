@@ -160,14 +160,16 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	err := s.writeConversation(ctx, batch.ConversationID(), func(ctx context.Context, gate conversationGate) error {
+	receipt := batch.Receipt()
+	id := batchID(receipt)
+	err := s.writeConversation(ctx, receipt.ConversationID, func(ctx context.Context, gate conversationGate) error {
 		if gate.Closed {
 			return session.ErrConversationClosed
 		}
 		var existing appendRecord
-		err := s.collection.FindOne(ctx, bson.D{{Key: fieldID, Value: batchID(batch)}}).Decode(&existing)
+		err := s.collection.FindOne(ctx, bson.D{{Key: fieldID, Value: id}}).Decode(&existing)
 		if err == nil {
-			if existing.Digest != batch.Digest() {
+			if existing.Digest != receipt.Digest {
 				return session.ErrAppendConflict
 			}
 			return nil
@@ -178,7 +180,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 		if gate.NextSequence == math.MaxInt64 {
 			return errors.New("mongodb: conversation sequence exhausted")
 		}
-		record := appendRecord{ID: batchID(batch), ConversationID: batch.ConversationID().String(), Kind: kindAppend, AppendID: batch.ID().String(), Digest: batch.Digest(), Sequence: gate.NextSequence + 1, Messages: string(batch.EncodedMessages())}
+		record := appendRecord{ID: id, ConversationID: receipt.ConversationID.String(), Kind: kindAppend, AppendID: receipt.ID.String(), Digest: receipt.Digest, Sequence: gate.NextSequence + 1, Messages: batch.Transcript().JSON()}
 		result, err := s.collection.InsertOne(ctx, record)
 		if err != nil {
 			return err
@@ -186,7 +188,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 		if !result.Acknowledged {
 			return errUnacknowledged("append")
 		}
-		updated, err := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(batch.ConversationID())}}, bson.D{{Key: operatorSet, Value: bson.D{{Key: fieldNextSequence, Value: record.Sequence}}}})
+		updated, err := s.collection.UpdateOne(ctx, bson.D{{Key: fieldID, Value: gateID(receipt.ConversationID)}}, bson.D{{Key: operatorSet, Value: bson.D{{Key: fieldNextSequence, Value: record.Sequence}}}})
 		if err != nil {
 			return err
 		}
@@ -198,7 +200,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("mongodb: append transaction: %w", err)
 	}
-	return batch.Receipt(), nil
+	return receipt, nil
 }
 
 func (s *Store) Read(ctx context.Context, id session.ConversationID) ([]chat.Message, error) {
@@ -336,8 +338,8 @@ func gateID(id session.ConversationID) bson.Binary {
 	return bson.Binary{Data: []byte(kindConversation + ":" + base64.RawURLEncoding.EncodeToString([]byte(id)))}
 }
 
-func batchID(batch session.Batch) bson.Binary {
-	return bson.Binary{Data: []byte(kindAppend + ":" + base64.RawURLEncoding.EncodeToString([]byte(batch.ConversationID())) + ":" + base64.RawURLEncoding.EncodeToString([]byte(batch.ID())))}
+func batchID(receipt session.Receipt) bson.Binary {
+	return bson.Binary{Data: []byte(kindAppend + ":" + base64.RawURLEncoding.EncodeToString([]byte(receipt.ConversationID)) + ":" + base64.RawURLEncoding.EncodeToString([]byte(receipt.ID)))}
 }
 
 type conversationGate struct {

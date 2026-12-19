@@ -58,7 +58,7 @@ func TestAppendACLFailureLeavesTheSameBatchRetrySafe(t *testing.T) {
 					t.Fatalf("same-batch retry=%+v error=%v", receipt, err)
 				}
 			}
-			messages, err := store.Read(t.Context(), batch.ConversationID())
+			messages, err := store.Read(t.Context(), batch.Receipt().ConversationID)
 			if err != nil || len(messages) != 1 || messages[0].Text() != "exactly once" {
 				t.Fatalf("retried history=%v error=%v", messages, err)
 			}
@@ -73,13 +73,13 @@ func TestClearCleanupFailureKeepsConversationClosed(t *testing.T) {
 	if _, err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Clear(t.Context(), batch.ConversationID()); err == nil {
+	if err := store.Clear(t.Context(), batch.Receipt().ConversationID); err == nil {
 		t.Fatal("denied physical removal succeeded")
 	}
 	if receipt, err := store.Append(t.Context(), batch); receipt != (session.Receipt{}) || !errors.Is(err, session.ErrConversationClosed) {
 		t.Fatalf("closed append=%+v error=%v", receipt, err)
 	}
-	if messages, err := store.Read(t.Context(), batch.ConversationID()); err != nil || len(messages) != 0 {
+	if messages, err := store.Read(t.Context(), batch.Receipt().ConversationID); err != nil || len(messages) != 0 {
 		t.Fatalf("closed history=%v error=%v", messages, err)
 	}
 	if ids, err := store.Conversations(t.Context()); err != nil || ids == nil || len(ids) != 0 {
@@ -88,7 +88,7 @@ func TestClearCleanupFailureKeepsConversationClosed(t *testing.T) {
 	if err := server.admin.Do(t.Context(), "ACL", "SETUSER", "history-fixture", "+del").Err(); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Clear(t.Context(), batch.ConversationID()); err != nil {
+	if err := store.Clear(t.Context(), batch.Receipt().ConversationID); err != nil {
 		t.Fatal(err)
 	}
 	if count, err := server.admin.DBSize(t.Context()).Result(); err != nil || count != 1 {

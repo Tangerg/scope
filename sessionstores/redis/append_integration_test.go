@@ -63,10 +63,10 @@ func TestAppendIdentitySurvivesConcurrencyAndMessageExpiry(t *testing.T) {
 		})
 	}
 	workers.Wait()
-	if messages, err := store.Read(t.Context(), batch.ConversationID()); err != nil || len(messages) != 1 {
+	if messages, err := store.Read(t.Context(), batch.Receipt().ConversationID); err != nil || len(messages) != 1 {
 		t.Fatalf("Read = %v, %v", messages, err)
 	}
-	conflict := historyBatch(t, batch.ConversationID().String(), batch.ID().String(), "changed")
+	conflict := historyBatch(t, batch.Receipt().ConversationID.String(), batch.Receipt().ID.String(), "changed")
 	if receipt, err := store.Append(t.Context(), conflict); receipt != (session.Receipt{}) || !errors.Is(err, session.ErrAppendConflict) {
 		t.Fatalf("conflict = %+v, %v", receipt, err)
 	}
@@ -74,7 +74,7 @@ func TestAppendIdentitySurvivesConcurrencyAndMessageExpiry(t *testing.T) {
 	if receipt, err := other.Append(t.Context(), batch); err != nil || receipt.ValidateFor(batch) != nil {
 		t.Fatalf("expired replay = %+v, %v", receipt, err)
 	}
-	if messages, err := store.Read(t.Context(), batch.ConversationID()); err != nil || messages == nil || len(messages) != 0 {
+	if messages, err := store.Read(t.Context(), batch.Receipt().ConversationID); err != nil || messages == nil || len(messages) != 0 {
 		t.Fatalf("old batch resurrected = %v, %v", messages, err)
 	}
 	if ids, err := store.Conversations(t.Context()); err != nil || ids == nil || len(ids) != 0 {
@@ -92,18 +92,18 @@ func TestClearPermanentlyClosesEvenUnknownConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := store.Clear(t.Context(), batch.ConversationID()); err != nil {
+		if err := store.Clear(t.Context(), batch.Receipt().ConversationID); err != nil {
 			t.Fatal(err)
 		}
 		for range 2 {
 			if receipt, err := store.Append(t.Context(), batch); receipt != (session.Receipt{}) || !errors.Is(err, session.ErrConversationClosed) {
 				t.Fatalf("closed append = %+v, %v", receipt, err)
 			}
-			if err := store.Clear(t.Context(), batch.ConversationID()); err != nil {
+			if err := store.Clear(t.Context(), batch.Receipt().ConversationID); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if messages, err := store.Read(t.Context(), batch.ConversationID()); err != nil || messages == nil || len(messages) != 0 {
+		if messages, err := store.Read(t.Context(), batch.Receipt().ConversationID); err != nil || messages == nil || len(messages) != 0 {
 			t.Fatalf("closed Read = %v, %v", messages, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestSDKRetryAfterLostReplyAppendsExactlyOnce(t *testing.T) {
 	if err != nil || receipt.ValidateFor(batch) != nil || dialer.attempts.Load() < 2 {
 		t.Fatalf("Append = %+v, %v; attempts=%d", receipt, err, dialer.attempts.Load())
 	}
-	if messages, err := store.Read(t.Context(), batch.ConversationID()); err != nil || len(messages) != 1 || messages[0].Text() != "once" {
+	if messages, err := store.Read(t.Context(), batch.Receipt().ConversationID); err != nil || len(messages) != 1 || messages[0].Text() != "once" {
 		t.Fatalf("Read = %v, %v", messages, err)
 	}
 }

@@ -18,32 +18,38 @@ var (
 
 type TurnID string
 
-func (id TurnID) Validate() error {
-	if err := validateIdentifier(string(id)); err != nil {
+func (t TurnID) Validate() error {
+	if err := validateIdentifier(string(t)); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidTurnID, err)
 	}
 	return nil
 }
 
-// TurnRequest is the immutable host intent. Binding and RunRef identify the
-// exact managed program and its durable run, respectively.
-type TurnRequest struct {
-	Conversation ConversationID `json:"conversation"`
-	ID           TurnID         `json:"turn_id"`
-	Binding      string         `json:"binding"`
-	RunRef       string         `json:"run_ref"`
-	System       []chat.Message `json:"system,omitempty"`
-	User         chat.Message   `json:"user"`
-	Options      chat.Options   `json:"options,omitzero"`
+// TurnKey identifies an admission within a conversation. Its namespace is
+// independent of direct append IDs.
+type TurnKey struct {
+	Conversation ConversationID
+	ID           TurnID
 }
 
-func (t TurnRequest) Validate() error {
+func (t TurnKey) Validate() error {
 	if err := t.Conversation.Validate(); err != nil {
 		return err
 	}
-	if err := t.ID.Validate(); err != nil {
-		return err
-	}
+	return t.ID.Validate()
+}
+
+// TurnIntent is the input supplied at admission. Binding and RunRef identify
+// the exact managed program and its durable run.
+type TurnIntent struct {
+	Binding string         `json:"binding"`
+	RunRef  string         `json:"run_ref"`
+	System  []chat.Message `json:"system,omitempty"`
+	User    chat.Message   `json:"user"`
+	Options chat.Options   `json:"options,omitzero"`
+}
+
+func (t TurnIntent) Validate() error {
 	for _, value := range []string{t.Binding, t.RunRef} {
 		if err := validateIdentifier(value); err != nil {
 			return fmt.Errorf("session: invalid turn identity: %w", err)
@@ -66,18 +72,16 @@ func (t TurnRequest) Validate() error {
 	return t.Options.Validate()
 }
 
-func (t TurnRequest) Clone() TurnRequest {
+func (t TurnIntent) Clone() TurnIntent {
 	t.System = historyMessages(t.System).clone()
 	t.User = t.User.Clone()
 	t.Options = t.Options.Clone()
 	return t
 }
 
-func (t TurnRequest) Matches(request TurnRequest) error {
-	if err := request.Validate(); err != nil {
-		return err
-	}
-	want, err := canonicalWire(request)
+// Matches compares two admitted intents using the same rules as append retries.
+func (t TurnIntent) Matches(other TurnIntent) error {
+	want, err := canonicalWire(other)
 	if err != nil {
 		return err
 	}
@@ -94,13 +98,16 @@ func (t TurnRequest) Matches(request TurnRequest) error {
 // Turn freezes the admitted intent and selected history before any run effects.
 // CompletionDigest is projected from the store's atomic completion record.
 type Turn struct {
-	TurnRequest
+	Intent           TurnIntent     `json:"intent"`
 	History          []chat.Message `json:"history,omitempty"`
 	CompletionDigest string         `json:"-"`
 }
 
-func AcceptTurn(request TurnRequest, view ContextView) (Turn, error) {
-	turn := Turn{TurnRequest: request.Clone(), History: view.Prompt()}
+func AcceptTurn(intent TurnIntent, view ContextView) (Turn, error) {
+	if err := view.ValidateBoundary(); err != nil {
+		return Turn{}, err
+	}
+	turn := Turn{Intent: intent.Clone(), History: view.Prompt()}
 	if err := turn.Validate(); err != nil {
 		return Turn{}, err
 	}
@@ -108,7 +115,7 @@ func AcceptTurn(request TurnRequest, view ContextView) (Turn, error) {
 }
 
 func (t Turn) Validate() error {
-	if err := t.TurnRequest.Validate(); err != nil {
+	if err := t.Intent.Validate(); err != nil {
 		return err
 	}
 	return historyMessages(t.History).validate()
@@ -116,17 +123,17 @@ func (t Turn) Validate() error {
 
 // Input projects an independent model request from the frozen acceptance.
 func (t Turn) Input() *chat.Request {
-	messages := make([]chat.Message, 0, len(t.System)+len(t.History)+1)
-	for _, prefix := range [][]chat.Message{t.System, t.History} {
+	messages := make([]chat.Message, 0, len(t.Intent.System)+len(t.History)+1)
+	for _, prefix := range [][]chat.Message{t.Intent.System, t.History} {
 		for _, message := range prefix {
 			messages = append(messages, message.Clone())
 		}
 	}
-	return &chat.Request{Messages: append(messages, t.User.Clone()), Options: t.Options.Clone()}
+	return &chat.Request{Messages: append(messages, t.Intent.User.Clone()), Options: t.Intent.Options.Clone()}
 }
 
 func (t Turn) Clone() Turn {
-	t.TurnRequest = t.TurnRequest.Clone()
+	t.Intent = t.Intent.Clone()
 	t.History = historyMessages(t.History).clone()
 	return t
 }
@@ -134,49 +141,50 @@ func (t Turn) Clone() Turn {
 // TurnCompletion projects a terminal run after the admitted user input. Only
 // assistant and tool messages may appear, with every proposed call answered.
 type TurnCompletion struct {
-	Conversation ConversationID
-	ID           TurnID
-	RunRef       string
-	Messages     []chat.Message
+	RunRef   string
+	Messages []chat.Message
 }
 
-// BatchFor freezes the complete transcript behind this turn, including its
-// admitted user input. Stores compare the same digest on every retry.
-func (t TurnCompletion) BatchFor(turn Turn) (Batch, error) {
-	if t.Conversation != turn.Conversation || t.ID != turn.ID || t.RunRef != turn.RunRef {
-		return Batch{}, ErrTurnConflict
+// TranscriptFor binds the result to the user message admitted by the store.
+// An empty result still commits that user message.
+func (t TurnCompletion) TranscriptFor(intent TurnIntent) (Transcript, error) {
+	if t.RunRef != intent.RunRef {
+		return Transcript{}, ErrTurnConflict
 	}
-	if err := t.Validate(); err != nil {
-		return Batch{}, err
+	if err := t.validateRoles(); err != nil {
+		return Transcript{}, err
 	}
-	return NewBatch(turn.Conversation, AppendID(turn.ID), append([]chat.Message{turn.User}, t.Messages...)...)
+	messages := make([]chat.Message, 1, 1+len(t.Messages))
+	messages[0] = intent.User
+	return freezeTranscript(append(messages, t.Messages...))
 }
 
 func (t TurnCompletion) Validate() error {
-	if err := t.Conversation.Validate(); err != nil {
-		return err
-	}
-	if err := t.ID.Validate(); err != nil {
-		return err
-	}
 	if err := validateIdentifier(t.RunRef); err != nil {
 		return err
 	}
+	if err := t.validateRoles(); err != nil {
+		return err
+	}
+	return chat.ValidateTranscript(t.Messages)
+}
+
+func (t TurnCompletion) validateRoles() error {
 	for i := range t.Messages {
 		message := &t.Messages[i]
 		if message.Role != chat.RoleAssistant && message.Role != chat.RoleTool {
 			return fmt.Errorf("session: turn completion only accepts assistant and tool messages")
 		}
 	}
-	return chat.ValidateTranscript(t.Messages)
+	return nil
 }
 
 type TurnStore interface {
 	// BeginTurn admits exactly one active turn, or returns the prior acceptance
 	// for the same intent. Context selection and admission share one boundary.
-	BeginTurn(context.Context, TurnRequest) (Turn, error)
-	LoadTurn(context.Context, ConversationID, TurnID) (Turn, error)
+	BeginTurn(context.Context, TurnKey, TurnIntent) (Turn, error)
+	LoadTurn(context.Context, TurnKey) (Turn, error)
 	// CompleteTurn records the terminal projection and releases the active slot
 	// atomically. Repeating an identical completion is safe.
-	CompleteTurn(context.Context, TurnCompletion) error
+	CompleteTurn(context.Context, TurnKey, TurnCompletion) error
 }

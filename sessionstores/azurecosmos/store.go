@@ -93,8 +93,8 @@ func (s *Store) readConversation(ctx context.Context, id session.ConversationID)
 	return document, response.ETag, true, nil
 }
 
-func (s *Store) readAppend(ctx context.Context, batch session.Batch, id string) (appendDocument, bool, error) {
-	response, err := s.container.ReadItem(ctx, azcosmos.NewPartitionKeyString(batch.ConversationID().String()), id, strongItemOptions())
+func (s *Store) readAppend(ctx context.Context, receipt session.Receipt, id string) (appendDocument, bool, error) {
+	response, err := s.container.ReadItem(ctx, azcosmos.NewPartitionKeyString(receipt.ConversationID.String()), id, strongItemOptions())
 	if responseStatus(err) == http.StatusNotFound {
 		return appendDocument{}, false, nil
 	}
@@ -105,10 +105,10 @@ func (s *Store) readAppend(ctx context.Context, batch session.Batch, id string) 
 	if err := jsonv2.Unmarshal(response.Value, &document); err != nil {
 		return document, false, fmt.Errorf("azurecosmos: decode receipt: %w", err)
 	}
-	if err := document.validate(batch.ConversationID()); err != nil {
+	if err := document.validate(receipt.ConversationID); err != nil {
 		return document, false, err
 	}
-	if document.AppendID != batch.ID().String() {
+	if document.AppendID != receipt.ID.String() {
 		return document, false, errors.New("azurecosmos: receipt belongs to a different append")
 	}
 	return document, true, nil
@@ -158,11 +158,12 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	id, err := appendDocumentID(batch.ID())
+	receipt := batch.Receipt()
+	id, err := appendDocumentID(receipt.ID)
 	if err != nil {
 		return session.Receipt{}, err
 	}
-	payload := appendDocument{ID: id, Kind: appendKind, ConversationID: batch.ConversationID().String(), AppendID: batch.ID().String(), Digest: batch.Digest(), Messages: string(batch.EncodedMessages()), Sequence: formatSequence(0), TTL: permanentTTL}
+	payload := appendDocument{ID: id, Kind: appendKind, ConversationID: receipt.ConversationID.String(), AppendID: receipt.ID.String(), Digest: receipt.Digest, Messages: batch.Transcript().JSON(), Sequence: formatSequence(0), TTL: permanentTTL}
 	body, err := jsonv2.Marshal(payload)
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("azurecosmos: encode append: %w", err)
@@ -174,12 +175,12 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 		if err := ctx.Err(); err != nil {
 			return session.Receipt{}, err
 		}
-		applied, err := s.appendAttempt(ctx, batch, payload)
+		applied, err := s.appendAttempt(ctx, receipt, payload)
 		if err != nil {
 			return session.Receipt{}, err
 		}
 		if applied {
-			return batch.Receipt(), nil
+			return receipt, nil
 		}
 	}
 }
@@ -189,15 +190,15 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 // already stored. applied is false when another writer moved the conversation
 // first, so the caller reads again. A stored append with another digest is
 // reported only once the fence confirms the read it came from.
-func (s *Store) appendAttempt(ctx context.Context, batch session.Batch, payload appendDocument) (applied bool, err error) {
-	conversation, etag, exists, err := s.readConversation(ctx, batch.ConversationID())
+func (s *Store) appendAttempt(ctx context.Context, receipt session.Receipt, payload appendDocument) (applied bool, err error) {
+	conversation, etag, exists, err := s.readConversation(ctx, receipt.ConversationID)
 	if err != nil {
 		return false, err
 	}
 	if conversation.closed() {
 		return false, session.ErrConversationClosed
 	}
-	stored, duplicate, err := s.readAppend(ctx, batch, payload.ID)
+	stored, duplicate, err := s.readAppend(ctx, receipt, payload.ID)
 	if err != nil {
 		return false, err
 	}
@@ -210,7 +211,7 @@ func (s *Store) appendAttempt(ctx context.Context, batch session.Batch, payload 
 	if err != nil {
 		return false, fmt.Errorf("azurecosmos: encode conversation: %w", err)
 	}
-	transaction := s.container.NewTransactionalBatch(azcosmos.NewPartitionKeyString(batch.ConversationID().String()))
+	transaction := s.container.NewTransactionalBatch(azcosmos.NewPartitionKeyString(receipt.ConversationID.String()))
 	if exists {
 		transaction.ReplaceItem(conversation.ID, gate, &azcosmos.TransactionalBatchItemOptions{IfMatchETag: &etag})
 	} else {
@@ -229,7 +230,7 @@ func (s *Store) appendAttempt(ctx context.Context, batch session.Batch, payload 
 	if applied, err = s.apply(ctx, transaction, operations); err != nil || !applied {
 		return false, err
 	}
-	if duplicate && stored.Digest != batch.Digest() {
+	if duplicate && stored.Digest != receipt.Digest {
 		return false, session.ErrAppendConflict
 	}
 	return true, nil

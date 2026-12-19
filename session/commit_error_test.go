@@ -85,7 +85,7 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 					err = failure
 				}
 				failure, ok := errors.AsType[*session.CommitError](err)
-				if !ok || !errors.Is(err, cause) || failure.Batch().ConversationID() != "conversation-1" || failure.Batch().ID() == "" {
+				if !ok || !errors.Is(err, cause) || failure.Batch().Receipt().ConversationID != "conversation-1" || failure.Batch().Receipt().ID == "" {
 					t.Fatalf("missing retry identity: %v", err)
 				}
 				kind := invocation.FailureUnknown
@@ -100,9 +100,9 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 				}
 				want := []chat.Message{chat.NewUserMessage(chat.NewTextPart("question")), chat.NewAssistantMessage(chat.NewTextPart("answer"))}
 				request.Messages[0].Parts[0].Text = "mutated"
-				messages := failure.Batch().Messages()
+				messages := batchMessages(t, failure.Batch())
 				messages[0].Parts[0].Text = "mutated copy"
-				if !reflect.DeepEqual(failure.Batch().Messages(), want) {
+				if !reflect.DeepEqual(batchMessages(t, failure.Batch()), want) {
 					t.Fatal("retry batch retained mutable caller state")
 				}
 				encoded, encodeErr := jsonv2.Marshal(failure.Batch())
@@ -119,7 +119,7 @@ func TestCommitErrorRetriesTheSameCompleteBatchWithoutRegeneration(t *testing.T)
 						t.Fatal(receipt, retryErr)
 					}
 				}
-				saved, readErr := store.Read(t.Context(), retry.ConversationID())
+				saved, readErr := store.Read(t.Context(), retry.Receipt().ConversationID)
 				if readErr != nil || !reflect.DeepEqual(saved, want) || calls != 1 {
 					t.Fatalf("retry duplicated history or generation: saved=%v calls=%d error=%v", saved, calls, readErr)
 				}
@@ -148,12 +148,13 @@ func TestCommitRejectsUnacknowledgedSuccess(t *testing.T) {
 type rewritingStore struct{ recordingStore }
 
 func (*rewritingStore) Append(_ context.Context, batch session.Batch) (session.Receipt, error) {
-	messages := batch.Messages()
+	messages, err := batch.Transcript().Messages()
+	if err != nil {
+		return session.Receipt{}, err
+	}
 	for index := range messages {
 		messages[index].Parts[0].Text = "rewritten"
 	}
-	encoded := batch.EncodedMessages()
-	encoded[0] = 'x'
 	return session.Receipt{}, errors.New("store disconnected")
 }
 
@@ -166,5 +167,5 @@ func TestWriterCannotRewriteGenerationOrReconciliationEvidence(t *testing.T) {
 	if !ok || generated.Text() != "model answer" {
 		t.Fatalf("writer rewrote completed generation: %v", err)
 	}
-	assertMessages(t, failure.Batch().Messages(), messageKey{chat.RoleUser, "question"}, messageKey{chat.RoleAssistant, "model answer"})
+	assertMessages(t, batchMessages(t, failure.Batch()), messageKey{chat.RoleUser, "question"}, messageKey{chat.RoleAssistant, "model answer"})
 }

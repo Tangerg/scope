@@ -40,10 +40,10 @@ func TestConditionalAppendSharesGatePartitionAndCanonicalPayload(t *testing.T) {
 	if !strings.Contains(gate.Stmt, "IF closed = false AND sequence = ?") || !strings.HasSuffix(appendEntry.Stmt, "IF NOT EXISTS USING TTL 0") {
 		t.Fatalf("missing conditional boundary: %v", transaction.Entries)
 	}
-	if !reflect.DeepEqual(gate.Args, []any{int64(5), batch.ConversationID().String(), recordConversation, conversationRecordID, int64(4)}) {
+	if !reflect.DeepEqual(gate.Args, []any{int64(5), batch.Receipt().ConversationID.String(), recordConversation, conversationRecordID, int64(4)}) {
 		t.Fatalf("gate arguments = %v", gate.Args)
 	}
-	if !reflect.DeepEqual(appendEntry.Args, []any{batch.ConversationID().String(), recordAppend, batch.ID().String(), int64(5), batch.Digest(), string(batch.EncodedMessages())}) {
+	if !reflect.DeepEqual(appendEntry.Args, []any{batch.Receipt().ConversationID.String(), recordAppend, batch.Receipt().ID.String(), int64(5), batch.Receipt().Digest, batch.Transcript().JSON()}) {
 		t.Fatalf("append arguments = %v", appendEntry.Args)
 	}
 	if !strings.Contains(store.createCQL, "PRIMARY KEY ((conversation_id), record_kind, record_id)") || strings.Contains(store.clearCQL, "record_id") {
@@ -71,19 +71,19 @@ func TestIdentityWritesOverrideTableTTL(t *testing.T) {
 func TestReadDecodesOnlyTheCapturedSequence(t *testing.T) {
 	first := batchFor(t, "first", "one")
 	second := batchFor(t, "second", "two")
-	messages, err := decodeRecords([]appendRecord{{sequence: 2, messages: string(second.EncodedMessages())}, {sequence: 3, messages: "not in snapshot"}, {sequence: 1, messages: string(first.EncodedMessages())}}, 2)
+	messages, err := decodeRecords([]appendRecord{{sequence: 2, messages: second.Transcript().JSON()}, {sequence: 3, messages: "not in snapshot"}, {sequence: 1, messages: first.Transcript().JSON()}}, 2)
 	if err != nil || len(messages) != 2 || messages[0].Text() != "one" || messages[1].Text() != "two" {
 		t.Fatalf("snapshot = %v, %v", messages, err)
 	}
 	messages[0] = chat.NewUserMessage(chat.NewTextPart("changed"))
-	unchanged, err := decodeRecords([]appendRecord{{sequence: 1, messages: string(first.EncodedMessages())}}, 1)
+	unchanged, err := decodeRecords([]appendRecord{{sequence: 1, messages: first.Transcript().JSON()}}, 1)
 	if err != nil || unchanged[0].Text() != "one" {
 		t.Fatal("decoded snapshot aliases stored data")
 	}
 }
 
 func TestReadRejectsCorruptAppendRows(t *testing.T) {
-	encoded := string(batchFor(t, "batch", "one").EncodedMessages())
+	encoded := batchFor(t, "batch", "one").Transcript().JSON()
 	for name, records := range map[string][]appendRecord{
 		"zero sequence":      {{sequence: 0, messages: encoded}},
 		"duplicate sequence": {{sequence: 1, messages: encoded}, {sequence: 1, messages: encoded}},

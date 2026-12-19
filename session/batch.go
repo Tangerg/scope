@@ -1,9 +1,6 @@
 package session
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -45,17 +42,12 @@ func (a AppendID) Validate() error {
 	return nil
 }
 
-// Batch freezes the complete append before its first write. Canonical encoding
-// and its digest come from this owner, so adapters cannot disagree about whether
-// a repeated identity carries the same content. Object key order and insignificant
-// JSON whitespace do not affect identity; string values and number spellings do.
-// Tool-call arguments are strings and retain the model's exact text.
+// Batch binds a frozen transcript to a direct append identity. Its zero value
+// cannot be written. Managed turns bind their transcripts to turn IDs instead.
 type Batch struct {
 	conversationID ConversationID
 	id             AppendID
-	messages       historyMessages
-	encoded        json.RawMessage
-	digest         string
+	transcript     Transcript
 }
 
 func NewBatch(conversationID ConversationID, id AppendID, messages ...chat.Message) (Batch, error) {
@@ -65,76 +57,34 @@ func NewBatch(conversationID ConversationID, id AppendID, messages ...chat.Messa
 	if err := id.Validate(); err != nil {
 		return Batch{}, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
 	}
-	encoded, err := canonicalWire(messages)
-	if err != nil {
-		return Batch{}, fmt.Errorf("%w: encode messages: %w", ErrInvalidBatch, err)
-	}
-	snapshot, err := DecodeMessages(encoded)
+	transcript, err := freezeTranscript(messages)
 	if err != nil {
 		return Batch{}, err
 	}
-	digest := sha256.Sum256(encoded)
-	return Batch{conversationID: conversationID, id: id, messages: snapshot, encoded: encoded, digest: hex.EncodeToString(digest[:])}, nil
+	return Batch{conversationID: conversationID, id: id, transcript: transcript}, nil
 }
 
-// Retry identity ignores object order, including inside raw provider values.
-// Number spellings and strings, such as tool arguments, remain exact.
-func canonicalWire(value any) (json.RawMessage, error) {
-	encoded, err := jsonv2.Marshal(value, jsonv2.Deterministic(true))
-	if err != nil {
-		return nil, err
-	}
-	wire := jsontext.Value(encoded)
-	if err := wire.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(wire), nil
-}
-
-// DecodeMessages admits complete stored append payloads through the same message
-// codecs as Batch. Storage adapters own their envelopes, not message validity.
-func DecodeMessages(data []byte) ([]chat.Message, error) {
-	var messages []chat.Message
-	if err := jsonv2.Unmarshal(data, &messages, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("%w: decode messages: %w", ErrInvalidBatch, err)
-	}
-	if len(messages) == 0 {
-		return nil, fmt.Errorf("%w: messages must not be empty", ErrInvalidBatch)
-	}
-	if err := historyMessages(messages).rejectSystemMessages(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
-	}
-	if err := chat.ValidateToolExchanges(messages); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
-	}
-	return messages, nil
-}
-
-func (b Batch) ConversationID() ConversationID   { return b.conversationID }
-func (b Batch) ID() AppendID                     { return b.id }
-func (b Batch) Messages() []chat.Message         { return b.messages.clone() }
-func (b Batch) EncodedMessages() json.RawMessage { return bytes.Clone(b.encoded) }
-func (b Batch) Digest() string                   { return b.digest }
-func (b Batch) Len() int                         { return len(b.messages) }
+func (b Batch) Transcript() Transcript { return b.transcript }
 
 // Receipt is the acknowledgment a Writer returns once this batch's atomic
 // append is committed.
 func (b Batch) Receipt() Receipt {
-	return Receipt{ConversationID: b.conversationID, ID: b.id, Digest: b.digest}
+	return Receipt{ConversationID: b.conversationID, ID: b.id, Digest: b.transcript.Digest()}
 }
 
 func (b Batch) Validate() error {
-	if len(b.encoded) == 0 {
+	if b.transcript.Len() == 0 {
 		return ErrInvalidBatch
 	}
 	return nil
 }
 
-func (b Batch) MarshalJSON() ([]byte, error) {
+func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := b.Validate(); err != nil {
-		return nil, err
+		return err
 	}
-	return jsonv2.Marshal(batchWire[json.RawMessage]{ConversationID: b.conversationID, ID: b.id, Messages: b.encoded})
+	wire := batchWire[json.RawMessage]{ConversationID: b.conversationID, ID: b.id, Messages: b.transcript.data}
+	return jsonv2.MarshalEncode(encoder, &wire, jsonv2.WithMarshalers(nil))
 }
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
@@ -168,7 +118,7 @@ type Receipt struct {
 }
 
 func (r Receipt) ValidateFor(batch Batch) error {
-	if batch.Validate() != nil || r.ConversationID != batch.ConversationID() || r.ID != batch.ID() || r.Digest != batch.Digest() {
+	if batch.Validate() != nil || r != batch.Receipt() {
 		return ErrInvalidReceipt
 	}
 	return nil

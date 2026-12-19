@@ -40,7 +40,7 @@ func checkConcurrentRetries(t *testing.T, store session.Store) {
 			t.Error(err)
 		}
 	}
-	atomicRead(t, store, conversation, batch.Messages())
+	atomicRead(t, store, conversation, atomicMessages("first", "second"))
 }
 
 func checkAppendIdentity(t *testing.T, store session.Store) {
@@ -53,7 +53,7 @@ func checkAppendIdentity(t *testing.T, store session.Store) {
 	}
 	distinct := atomicBatch(t, conversation, "another", "original")
 	atomicAppend(t, store, distinct)
-	atomicRead(t, store, conversation, append(batch.Messages(), distinct.Messages()...))
+	atomicRead(t, store, conversation, atomicMessages("original", "original"))
 }
 
 func checkBatchAtomicity(t *testing.T, store session.Store) {
@@ -72,8 +72,8 @@ func checkBatchAtomicity(t *testing.T, store session.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forward := append(first.Messages(), second.Messages()...)
-	reverse := append(second.Messages(), first.Messages()...)
+	forward := atomicMessages("first.1", "first.2", "first.3", "second.1", "second.2", "second.3")
+	reverse := atomicMessages("second.1", "second.2", "second.3", "first.1", "first.2", "first.3")
 	if !reflect.DeepEqual(messages, forward) && !reflect.DeepEqual(messages, reverse) {
 		t.Fatalf("concurrent append interleaved batches: %v", messages)
 	}
@@ -153,13 +153,17 @@ func atomicConversation(t *testing.T, store session.Clearer) session.Conversatio
 	return id
 }
 
-func atomicBatch(t *testing.T, conversation session.ConversationID, id session.AppendID, texts ...string) session.Batch {
-	t.Helper()
+func atomicMessages(texts ...string) []chat.Message {
 	messages := make([]chat.Message, len(texts))
 	for index, text := range texts {
 		messages[index] = chat.NewUserMessage(chat.NewTextPart(text))
 	}
-	batch, err := session.NewBatch(conversation, id, messages...)
+	return messages
+}
+
+func atomicBatch(t *testing.T, conversation session.ConversationID, id session.AppendID, texts ...string) session.Batch {
+	t.Helper()
+	batch, err := session.NewBatch(conversation, id, atomicMessages(texts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +173,7 @@ func atomicBatch(t *testing.T, conversation session.ConversationID, id session.A
 func atomicAppend(t *testing.T, store session.Writer, batch session.Batch) {
 	t.Helper()
 	if err := appendWithReceipt(t.Context(), store, batch); err != nil {
-		t.Fatalf("append %s: %v", batch.ID(), err)
+		t.Fatalf("append %s: %v", batch.Receipt().ID, err)
 	}
 }
 

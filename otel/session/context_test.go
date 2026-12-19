@@ -17,15 +17,16 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	const id session.ConversationID = "private-session"
 	turns := middleware.Turns(store)
 	user := chat.NewUserMessage(chat.NewTextPart("Private text"))
-	request := session.TurnRequest{Conversation: id, ID: "private-turn", RunRef: "private-run", Binding: "fixture", User: user}
-	turn, err := turns.BeginTurn(t.Context(), request)
+	key := session.TurnKey{Conversation: id, ID: "private-turn"}
+	intent := session.TurnIntent{RunRef: "private-run", Binding: "fixture", User: user}
+	turn, err := turns.BeginTurn(t.Context(), key, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, loadErr := turns.LoadTurn(t.Context(), id, turn.ID); loadErr != nil {
+	if _, loadErr := turns.LoadTurn(t.Context(), key); loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if completeErr := turns.CompleteTurn(t.Context(), session.TurnCompletion{Conversation: id, ID: turn.ID, RunRef: turn.RunRef}); completeErr != nil {
+	if completeErr := turns.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: turn.Intent.RunRef}); completeErr != nil {
 		t.Fatal(completeErr)
 	}
 	view, err := middleware.Context(store).View(t.Context(), id)
@@ -65,9 +66,9 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 		func() error { return invalid.Context(store).Compact(t.Context(), id, session.Compaction{}) },
 		func() error { _, err := invalid.Range(store).ReadRange(t.Context(), id, session.Range{}); return err },
 		func() error { _, err := invalid.Recall(recall).Search(t.Context(), session.RecallQuery{}); return err },
-		func() error { _, err := invalid.Turns(store).LoadTurn(t.Context(), id, turn.ID); return err },
-		func() error { _, err := invalid.Turns(store).BeginTurn(t.Context(), request); return err },
-		func() error { return invalid.Turns(store).CompleteTurn(t.Context(), session.TurnCompletion{}) },
+		func() error { _, err := invalid.Turns(store).LoadTurn(t.Context(), key); return err },
+		func() error { _, err := invalid.Turns(store).BeginTurn(t.Context(), key, intent); return err },
+		func() error { return invalid.Turns(store).CompleteTurn(t.Context(), key, session.TurnCompletion{}) },
 	} {
 		if err := invalidCall(); !errors.Is(err, telemetry.ErrInvalidConfig) {
 			t.Fatal(err)

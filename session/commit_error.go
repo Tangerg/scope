@@ -12,7 +12,8 @@ type CommitError struct {
 }
 
 func (c *CommitError) Error() string {
-	return fmt.Sprintf("session: append %q to conversation %q after model completion: %v", c.batch.ID(), c.batch.ConversationID(), c.cause)
+	receipt := c.batch.Receipt()
+	return fmt.Sprintf("session: append %q to conversation %q after model completion: %v", receipt.ID, receipt.ConversationID, c.cause)
 }
 
 func (c *CommitError) Unwrap() error    { return c.cause }

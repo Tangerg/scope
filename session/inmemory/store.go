@@ -32,7 +32,7 @@ type conversation struct {
 	history   history
 	appends   map[session.AppendID]string
 	completed map[session.TurnID]admission
-	active    *admission
+	active    *pendingTurn
 }
 
 // Appends only extend the slice. Readers can detach a captured prefix after
@@ -43,8 +43,13 @@ type history struct {
 	summary  string
 }
 
-func (h *history) append(batch session.Batch) {
-	h.messages = append(h.messages, batch.Messages()...)
+func (h *history) append(transcript session.Transcript) error {
+	messages, err := transcript.Messages()
+	if err != nil {
+		return err
+	}
+	h.messages = append(h.messages, messages...)
+	return nil
 }
 
 func (h history) view() session.ContextView {
@@ -58,7 +63,7 @@ func (h history) view() session.ContextView {
 // The transcript is append-only. A turn freezes its bounds and the summary
 // it saw, without retaining a separate copy of every earlier message.
 type admission struct {
-	request  session.TurnRequest
+	intent   session.TurnIntent
 	revision session.ViewRevision
 	summary  string
 	digest   string
@@ -70,12 +75,17 @@ func (a admission) snapshot(messages []chat.Message) session.Turn {
 		Summary:  a.summary,
 		Messages: messages[a.revision.Covered:a.revision.Head],
 	}
-	return session.Turn{TurnRequest: a.request.Clone(), History: view.Prompt(), CompletionDigest: a.digest}
+	return session.Turn{Intent: a.intent.Clone(), History: view.Prompt(), CompletionDigest: a.digest}
+}
+
+type pendingTurn struct {
+	id        session.TurnID
+	admission admission
 }
 
 func (c *conversation) turn(id session.TurnID) (admission, bool) {
-	if c.active != nil && c.active.request.ID == id {
-		return *c.active, true
+	if c.active != nil && c.active.id == id {
+		return c.active.admission, true
 	}
 	turn, ok := c.completed[id]
 	return turn, ok
@@ -147,26 +157,29 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	stored, err := s.lockWriter(ctx, batch.ConversationID())
+	receipt := batch.Receipt()
+	stored, err := s.lockWriter(ctx, receipt.ConversationID)
 	if err != nil {
 		return session.Receipt{}, err
 	}
 	defer stored.mu.Unlock()
-	if digest, found := stored.appends[batch.ID()]; found {
-		if digest != batch.Digest() {
+	if digest, found := stored.appends[receipt.ID]; found {
+		if digest != receipt.Digest {
 			return session.Receipt{}, session.ErrAppendConflict
 		}
-		return batch.Receipt(), nil
+		return receipt, nil
 	}
 	if stored.active != nil {
 		return session.Receipt{}, session.ErrTurnInProgress
 	}
+	if err := stored.history.append(batch.Transcript()); err != nil {
+		return session.Receipt{}, err
+	}
 	if stored.appends == nil {
 		stored.appends = make(map[session.AppendID]string)
 	}
-	stored.history.append(batch)
-	stored.appends[batch.ID()] = batch.Digest()
-	return batch.Receipt(), nil
+	stored.appends[receipt.ID] = receipt.Digest
+	return receipt, nil
 }
 
 func (s *Store) Read(ctx context.Context, conversationID session.ConversationID) ([]chat.Message, error) {
@@ -242,46 +255,46 @@ func (s *Store) Compact(ctx context.Context, id session.ConversationID, compacti
 	return nil
 }
 
-func (s *Store) BeginTurn(ctx context.Context, request session.TurnRequest) (session.Turn, error) {
-	if err := request.Validate(); err != nil {
+func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent session.TurnIntent) (session.Turn, error) {
+	if err := key.Validate(); err != nil {
+		return session.Turn{}, err
+	}
+	if err := intent.Validate(); err != nil {
 		return session.Turn{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return session.Turn{}, err
 	}
-	turn, messages, err := s.admit(ctx, request)
+	turn, messages, err := s.admit(ctx, key, intent)
 	if err != nil {
 		return session.Turn{}, err
 	}
 	return turn.snapshot(messages), nil
 }
 
-func (s *Store) admit(ctx context.Context, request session.TurnRequest) (admission, []chat.Message, error) {
-	c, err := s.lockWriter(ctx, request.Conversation)
+func (s *Store) admit(ctx context.Context, key session.TurnKey, intent session.TurnIntent) (admission, []chat.Message, error) {
+	c, err := s.lockWriter(ctx, key.Conversation)
 	if err != nil {
 		return admission{}, nil, err
 	}
 	defer c.mu.Unlock()
-	if previous, found := c.turn(request.ID); found {
-		return previous, c.history.messages, previous.request.Matches(request)
+	if previous, found := c.turn(key.ID); found {
+		return previous, c.history.messages, previous.intent.Matches(intent)
 	}
 	if c.active != nil {
 		return admission{}, nil, session.ErrTurnInProgress
 	}
 	view := c.history.view()
-	turn := admission{request: request.Clone(), revision: view.Revision, summary: view.Summary}
-	c.active = &turn
+	turn := admission{intent: intent.Clone(), revision: view.Revision, summary: view.Summary}
+	c.active = &pendingTurn{id: key.ID, admission: turn}
 	return turn, c.history.messages, nil
 }
 
-func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID session.TurnID) (session.Turn, error) {
-	if err := id.Validate(); err != nil {
+func (s *Store) LoadTurn(ctx context.Context, key session.TurnKey) (session.Turn, error) {
+	if err := key.Validate(); err != nil {
 		return session.Turn{}, err
 	}
-	if err := turnID.Validate(); err != nil {
-		return session.Turn{}, err
-	}
-	c, err := s.lookup(ctx, id)
+	c, err := s.lookup(ctx, key.Conversation)
 	if err != nil {
 		return session.Turn{}, err
 	}
@@ -290,7 +303,7 @@ func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID 
 	}
 
 	c.mu.RLock()
-	turn, found := c.turn(turnID)
+	turn, found := c.turn(key.ID)
 	messages := c.history.messages
 	c.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
@@ -302,11 +315,11 @@ func (s *Store) LoadTurn(ctx context.Context, id session.ConversationID, turnID 
 	return turn.snapshot(messages), nil
 }
 
-func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnCompletion) error {
-	if err := completion.Validate(); err != nil {
+func (s *Store) CompleteTurn(ctx context.Context, key session.TurnKey, completion session.TurnCompletion) error {
+	if err := key.Validate(); err != nil {
 		return err
 	}
-	stored, err := s.lookup(ctx, completion.Conversation)
+	stored, err := s.lookup(ctx, key.Conversation)
 	if err != nil {
 		return err
 	}
@@ -319,26 +332,28 @@ func (s *Store) CompleteTurn(ctx context.Context, completion session.TurnComplet
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	turn, found := stored.turn(completion.ID)
+	turn, found := stored.turn(key.ID)
 	if !found {
 		return session.ErrTurnNotFound
 	}
-	batch, err := completion.BatchFor(session.Turn{TurnRequest: turn.request})
+	transcript, err := completion.TranscriptFor(turn.intent)
 	if err != nil {
 		return err
 	}
 	if turn.digest != "" {
-		if batch.Digest() != turn.digest {
+		if transcript.Digest() != turn.digest {
 			return session.ErrTurnConflict
 		}
 		return nil
 	}
-	stored.history.append(batch)
-	turn.digest = batch.Digest()
+	if err := stored.history.append(transcript); err != nil {
+		return err
+	}
+	turn.digest = transcript.Digest()
 	if stored.completed == nil {
 		stored.completed = make(map[session.TurnID]admission)
 	}
-	stored.completed[completion.ID] = turn
+	stored.completed[key.ID] = turn
 	stored.active = nil
 	return nil
 }

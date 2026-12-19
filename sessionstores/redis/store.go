@@ -121,11 +121,12 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
+	receipt := batch.Receipt()
 	ttl := int64(0)
 	if s.ttl > 0 {
 		ttl = max(1, s.ttl.Milliseconds())
 	}
-	status, err := s.client.Eval(ctx, historyScript, s.scriptKeys(batch.ConversationID()), operationAppend, batch.ID().String(), batch.Digest(), string(batch.EncodedMessages()), ttl).Int64()
+	status, err := s.client.Eval(ctx, historyScript, s.scriptKeys(receipt.ConversationID), operationAppend, receipt.ID.String(), receipt.Digest, batch.Transcript().JSON(), ttl).Int64()
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("redis: append batch: %w", err)
 	}
@@ -135,7 +136,7 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	case scriptClosed:
 		return session.Receipt{}, session.ErrConversationClosed
 	case scriptAccepted:
-		return batch.Receipt(), nil
+		return receipt, nil
 	default:
 		return session.Receipt{}, fmt.Errorf("redis: unexpected append acknowledgment %d", status)
 	}

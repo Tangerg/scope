@@ -1,7 +1,6 @@
 package postgres_test
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -131,11 +130,11 @@ func protocolPool(t *testing.T, steps ...protocolStep) *pgxpool.Pool {
 	return pool
 }
 
-const schemaQuery = `SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.intent, t.history_head, t.history_covered, t.history_summary, t.completion_digest FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) LEFT JOIN "public"."chat_history_turns" AS t USING (conversation_id) LIMIT 0`
+const schemaQuery = `SELECT a.messages, a.message_end, a.append_id, a.digest, c.closed, c.covered, c.summary, t.turn_id, t.intent, t.history_head, t.history_covered, t.history_summary, t.completion_end FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) LEFT JOIN "public"."chat_history_turns" AS t USING (conversation_id) LIMIT 0`
 
 func schemaDescription(messageOID uint32) []pgproto3.BackendMessage {
-	names := []string{"messages", "message_end", "append_id", "digest", "closed", "covered", "summary", "turn_id", "intent", "history_head", "history_covered", "history_summary", "completion_digest"}
-	oids := []uint32{messageOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.ByteaOID, pgtype.Int8OID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID}
+	names := []string{"messages", "message_end", "append_id", "digest", "closed", "covered", "summary", "turn_id", "intent", "history_head", "history_covered", "history_summary", "completion_end"}
+	oids := []uint32{messageOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.BoolOID, pgtype.Int8OID, pgtype.TextOID, pgtype.TextOID, pgtype.TextOID, pgtype.Int8OID, pgtype.Int8OID, pgtype.TextOID, pgtype.Int8OID}
 	fields := make([]pgproto3.FieldDescription, len(names))
 	for i, name := range names {
 		fields[i] = pgproto3.FieldDescription{Name: []byte(name), DataTypeOID: oids[i], DataTypeSize: -1, TypeModifier: -1}
@@ -155,13 +154,13 @@ func commandReply(tag string) []pgproto3.BackendMessage {
 	return []pgproto3.BackendMessage{&pgproto3.CommandComplete{CommandTag: []byte(tag)}}
 }
 
-func TestNewStoreRejectsNonBinarySchema(t *testing.T) {
-	for _, oid := range []uint32{pgtype.JSONBOID, pgtype.JSONOID, pgtype.TextOID} {
+func TestNewStoreRejectsNonTextSchema(t *testing.T) {
+	for _, oid := range []uint32{pgtype.JSONBOID, pgtype.JSONOID, pgtype.ByteaOID} {
 		t.Run(fmt.Sprint(oid), func(t *testing.T) {
 			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(oid)})
 			store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool})
 			if store != nil || err == nil || !strings.Contains(err.Error(), "messages") {
-				t.Fatalf("non-binary schema accepted: store=%v error=%v", store, err)
+				t.Fatalf("non-text schema accepted: store=%v error=%v", store, err)
 			}
 		})
 	}
@@ -172,7 +171,7 @@ func TestNewStorePreservesSchemaFailures(t *testing.T) {
 		t.Run(fmt.Sprint(afterDescription), func(t *testing.T) {
 			replies := []pgproto3.BackendMessage{}
 			if afterDescription {
-				replies = append(replies, schemaDescription(pgtype.ByteaOID)[0])
+				replies = append(replies, schemaDescription(pgtype.TextOID)[0])
 			}
 			replies = append(replies, &pgproto3.ErrorResponse{Severity: "ERROR", Code: "42P01", Message: "table absent"})
 			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: replies})
@@ -193,12 +192,12 @@ func initializationSteps() []protocolStep {
 		{prefix: `CREATE TABLE IF NOT EXISTS "public"."chat_history"`, status: 'T', replies: commandReply("CREATE TABLE")},
 		{prefix: `CREATE TABLE IF NOT EXISTS "public"."chat_history_turns"`, status: 'T', replies: commandReply("CREATE TABLE")},
 		{prefix: `CREATE UNIQUE INDEX IF NOT EXISTS "chat_history_active_turn_idx"`, status: 'T', replies: commandReply("CREATE INDEX")},
-		{query: schemaQuery, status: 'T', replies: schemaDescription(pgtype.ByteaOID)},
+		{query: schemaQuery, status: 'T', replies: schemaDescription(pgtype.TextOID)},
 		{query: "commit", replies: commandReply("COMMIT")},
 	}
 }
 
-func TestNewStoreInitializesBinarySchema(t *testing.T) {
+func TestNewStoreInitializesTextSchema(t *testing.T) {
 	pool := protocolPool(t, initializationSteps()...)
 	if store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool, InitializeSchema: true}); err != nil || store == nil {
 		t.Fatalf("initialization: store=%v error=%v", store, err)
@@ -231,7 +230,7 @@ func receiptStep(digests ...string) protocolStep {
 }
 
 func insertQuery(batch session.Batch) string {
-	return fmt.Sprintf(`INSERT INTO "public"."chat_history" (conversation_id, append_id, digest, messages, message_end) SELECT 'conversation' , 'append' , '%s' , '\x%s' ::bytea, COALESCE(MAX(message_end), 0) + '%d' FROM "public"."chat_history" WHERE conversation_id = 'conversation'`, batch.Digest(), hex.EncodeToString(batch.EncodedMessages()), batch.Len())
+	return fmt.Sprintf(`INSERT INTO "public"."chat_history" (conversation_id, append_id, digest, messages, message_end) SELECT 'conversation' , 'append' , '%s' , '%s' ::text, COALESCE(MAX(message_end), 0) + '%d' FROM "public"."chat_history" WHERE conversation_id = 'conversation' RETURNING message_end`, batch.Receipt().Digest, batch.Transcript().JSON(), batch.Transcript().Len())
 }
 
 func TestAppendRequiresNativeAcknowledgment(t *testing.T) {
@@ -243,14 +242,14 @@ func TestAppendRequiresNativeAcknowledgment(t *testing.T) {
 		final               []pgproto3.BackendMessage
 		success, rolledBack bool
 	}{
-		{name: "committed", insert: commandReply("INSERT 0 1"), finalSQL: "commit", final: commandReply("COMMIT"), success: true},
-		{name: "missing row", insert: commandReply("INSERT 0 0"), finalSQL: "rollback", final: commandReply("ROLLBACK")},
+		{name: "committed", insert: scalarRows("message_end", pgtype.Int8OID, "2"), finalSQL: "commit", final: commandReply("COMMIT"), success: true},
+		{name: "missing row", insert: scalarRows("message_end", pgtype.Int8OID), finalSQL: "rollback", final: commandReply("ROLLBACK")},
 		{name: "execution failure", insert: []pgproto3.BackendMessage{&pgproto3.ErrorResponse{Severity: "ERROR", Code: "23514", Message: "constraint failed"}}, finalSQL: "rollback", final: commandReply("ROLLBACK")},
-		{name: "commit acknowledgment loss", insert: commandReply("INSERT 0 1"), finalSQL: "commit", final: []pgproto3.BackendMessage{&pgproto3.ErrorResponse{Severity: "ERROR", Code: "08007", Message: "commit result unknown"}}},
-		{name: "commit rollback", insert: commandReply("INSERT 0 1"), finalSQL: "commit", final: commandReply("ROLLBACK"), rolledBack: true},
+		{name: "commit acknowledgment loss", insert: scalarRows("message_end", pgtype.Int8OID, "2"), finalSQL: "commit", final: []pgproto3.BackendMessage{&pgproto3.ErrorResponse{Severity: "ERROR", Code: "08007", Message: "commit result unknown"}}},
+		{name: "commit rollback", insert: scalarRows("message_end", pgtype.Int8OID, "2"), finalSQL: "commit", final: commandReply("ROLLBACK"), rolledBack: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}}
+			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}}
 			steps = append(steps, lockedConversationSteps(false)...)
 			steps = append(steps, receiptStep(), protocolStep{prefix: `SELECT EXISTS (SELECT 1 FROM "public"."chat_history_turns"`, status: 'T', replies: scalarRows("exists", pgtype.BoolOID, "f")}, protocolStep{query: insertQuery(batch), replies: test.insert, status: 'T'}, protocolStep{query: test.finalSQL, replies: test.final})
 			store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: protocolPool(t, steps...)})
@@ -280,12 +279,12 @@ func TestAppendChecksClosureBeforeReceipt(t *testing.T) {
 		digest string
 		want   error
 	}{
-		{name: "duplicate", digest: batch.Digest()},
+		{name: "duplicate", digest: batch.Receipt().Digest},
 		{name: "conflict", digest: strings.Repeat("0", 64), want: session.ErrAppendConflict},
 		{name: "closed", closed: true, want: session.ErrConversationClosed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}}
+			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}}
 			steps = append(steps, lockedConversationSteps(test.closed)...)
 			if !test.closed {
 				steps = append(steps, receiptStep(test.digest))
@@ -312,11 +311,11 @@ func TestAppendChecksClosureBeforeReceipt(t *testing.T) {
 
 func TestLostCommitAcknowledgmentReconcilesWithoutAnotherInsert(t *testing.T) {
 	batch := newBatch(t, chat.NewUserMessage(chat.NewTextPart("hello")))
-	steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}}
+	steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}}
 	steps = append(steps, lockedConversationSteps(false)...)
-	steps = append(steps, receiptStep(), protocolStep{prefix: `SELECT EXISTS (SELECT 1 FROM "public"."chat_history_turns"`, status: 'T', replies: scalarRows("exists", pgtype.BoolOID, "f")}, protocolStep{query: insertQuery(batch), replies: commandReply("INSERT 0 1"), status: 'T'}, protocolStep{query: "commit", replies: []pgproto3.BackendMessage{&pgproto3.ErrorResponse{Severity: "ERROR", Code: "08007", Message: "acknowledgment lost"}}})
+	steps = append(steps, receiptStep(), protocolStep{prefix: `SELECT EXISTS (SELECT 1 FROM "public"."chat_history_turns"`, status: 'T', replies: scalarRows("exists", pgtype.BoolOID, "f")}, protocolStep{query: insertQuery(batch), replies: scalarRows("message_end", pgtype.Int8OID, "1"), status: 'T'}, protocolStep{query: "commit", replies: []pgproto3.BackendMessage{&pgproto3.ErrorResponse{Severity: "ERROR", Code: "08007", Message: "acknowledgment lost"}}})
 	steps = append(steps, lockedConversationSteps(false)...)
-	steps = append(steps, receiptStep(batch.Digest()), protocolStep{query: "rollback", replies: commandReply("ROLLBACK")})
+	steps = append(steps, receiptStep(batch.Receipt().Digest), protocolStep{query: "rollback", replies: commandReply("ROLLBACK")})
 	store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: protocolPool(t, steps...)})
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +331,7 @@ func TestLostCommitAcknowledgmentReconcilesWithoutAnotherInsert(t *testing.T) {
 func TestClearCommitsClosureBeforeRemovingPayload(t *testing.T) {
 	for _, closed := range []bool{false, true} {
 		t.Run(fmt.Sprint(closed), func(t *testing.T) {
-			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}}
+			steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}}
 			steps = append(steps, lockedConversationSteps(closed)...)
 			steps = append(steps,
 				protocolStep{query: `UPDATE "public"."chat_history_conversations" SET closed = true, covered = 0, summary = '' WHERE conversation_id = 'conversation'`, replies: commandReply("UPDATE 1"), status: 'T'},
@@ -357,20 +356,16 @@ func TestReadValidatesCanonicalWireAndNativeColumn(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		oid     uint32
-		raw     []byte
+		raw     string
 		invalid bool
 	}{
-		{name: "canonical", oid: pgtype.ByteaOID, raw: batch.EncodedMessages()},
-		{name: "invalid message", oid: pgtype.ByteaOID, raw: []byte(`[{}]`), invalid: true},
-		{name: "empty append", oid: pgtype.ByteaOID, raw: []byte(`[]`), invalid: true},
-		{name: "replaced column", oid: pgtype.JSONBOID, raw: batch.EncodedMessages(), invalid: true},
+		{name: "canonical", oid: pgtype.TextOID, raw: batch.Transcript().JSON()},
+		{name: "invalid message", oid: pgtype.TextOID, raw: `[{}]`, invalid: true},
+		{name: "empty append", oid: pgtype.TextOID, raw: `[]`, invalid: true},
+		{name: "replaced column", oid: pgtype.JSONBOID, raw: batch.Transcript().JSON(), invalid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			value := `\x` + hex.EncodeToString(test.raw)
-			if test.oid == pgtype.JSONBOID {
-				value = string(test.raw)
-			}
-			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}, protocolStep{query: `SELECT a.message_end, a.messages, 0::bigint AS range_start FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) WHERE a.conversation_id = 'conversation' AND NOT c.closed ORDER BY a.message_end`, replies: contextProtocolRow([]string{"message_end", "messages", "start"}, []uint32{pgtype.Int8OID, test.oid, pgtype.Int8OID}, []string{"1", value, "0"})})
+			pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}, protocolStep{query: `SELECT a.message_end, a.messages, 0::bigint AS range_start FROM "public"."chat_history" AS a JOIN "public"."chat_history_conversations" AS c USING (conversation_id) WHERE a.conversation_id = 'conversation' AND NOT c.closed ORDER BY a.message_end`, replies: contextProtocolRow([]string{"message_end", "messages", "start"}, []uint32{pgtype.Int8OID, test.oid, pgtype.Int8OID}, []string{"1", test.raw, "0"})})
 			store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool})
 			if err != nil {
 				t.Fatal(err)
@@ -391,7 +386,7 @@ func TestReadValidatesCanonicalWireAndNativeColumn(t *testing.T) {
 
 func TestCleanupFailureDoesNotRollBackClosure(t *testing.T) {
 	batch := newBatch(t, chat.NewUserMessage(chat.NewTextPart("retry")))
-	steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)}}
+	steps := []protocolStep{{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)}}
 	steps = append(steps, lockedConversationSteps(false)...)
 	steps = append(steps,
 		protocolStep{query: `UPDATE "public"."chat_history_conversations" SET closed = true, covered = 0, summary = '' WHERE conversation_id = 'conversation'`, replies: commandReply("UPDATE 1"), status: 'T'},

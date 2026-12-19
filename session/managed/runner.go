@@ -39,26 +39,26 @@ func NewRunner(config RunnerConfig) (*Runner, error) {
 }
 
 type Input struct {
-	Conversation session.ConversationID
-	Turn         session.TurnID
-	System       []chat.Message
-	User         chat.Message
-	Options      chat.Options
+	Key     session.TurnKey
+	System  []chat.Message
+	User    chat.Message
+	Options chat.Options
 }
 
 // Start admits or reconnects to the same turn. The Host retains the associated
 // Runtime log while this turn identity is available for reconnection.
 func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
-	start, request := r.request(input)
-	turn, err := r.config.Turns.BeginTurn(ctx, request)
+	start := r.startID(input.Key)
+	root := start.Root()
+	turn, err := r.config.Turns.BeginTurn(ctx, input.Key, session.TurnIntent{
+		RunRef: root.String(), Binding: r.config.Program.ProgramRef().String(),
+		System: input.System, User: input.User, Options: input.Options,
+	})
 	if err != nil {
 		return nil, err
 	}
-	if checkErr := turn.Matches(request); checkErr != nil {
-		return nil, checkErr
-	}
 	if turn.CompletionDigest != "" {
-		if _, lookupErr := r.config.Runtime.Inspect(ctx, start.Root()); lookupErr != nil {
+		if _, lookupErr := r.config.Runtime.Inspect(ctx, root); lookupErr != nil {
 			return nil, lookupErr
 		}
 	}
@@ -69,44 +69,37 @@ func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handle{runner: r, turn: turn, run: handle}, nil
+	return &Handle{runner: r, key: input.Key, run: handle}, nil
 }
 
 // Recover acquires a new writer for an existing run. Call it when the Host has
 // established that another writer should be superseded.
-func (r *Runner) Recover(ctx context.Context, input Input) (*Handle, error) {
-	start, request := r.request(input)
-	if err := request.Validate(); err != nil {
-		return nil, err
-	}
-	turn, err := r.config.Turns.LoadTurn(ctx, input.Conversation, input.Turn)
+func (r *Runner) Recover(ctx context.Context, key session.TurnKey) (*Handle, error) {
+	turn, err := r.config.Turns.LoadTurn(ctx, key)
 	if err != nil {
 		return nil, err
 	}
-	if checkErr := turn.Matches(request); checkErr != nil {
-		return nil, checkErr
+	root := r.startID(key).Root()
+	if turn.Intent.RunRef != root.String() || turn.Intent.Binding != r.config.Program.ProgramRef().String() {
+		return nil, session.ErrTurnConflict
 	}
-	handle, err := r.config.Runtime.Recover(ctx, r.config.Program, start.Root())
+	handle, err := r.config.Runtime.Recover(ctx, r.config.Program, root)
 	if err != nil {
 		return nil, err
 	}
-	return &Handle{runner: r, turn: turn, run: handle}, nil
+	return &Handle{runner: r, key: key, run: handle}, nil
 }
 
-func (r *Runner) request(input Input) (run.StartID, session.TurnRequest) {
+func (r *Runner) startID(key session.TurnKey) run.StartID {
 	// Accepted identifiers exclude controls, so NUL separates the two values
 	// without introducing a second serialization contract for identity.
-	digest := sha256.Sum256([]byte(string(input.Conversation) + "\x00" + string(input.Turn)))
-	start := run.StartID{Scope: r.config.StartScope, Key: hex.EncodeToString(digest[:])}
-	return start, session.TurnRequest{
-		Conversation: input.Conversation, ID: input.Turn, RunRef: start.Root().String(), Binding: r.config.Program.ProgramRef().String(),
-		System: input.System, User: input.User, Options: input.Options,
-	}
+	digest := sha256.Sum256([]byte(string(key.Conversation) + "\x00" + string(key.ID)))
+	return run.StartID{Scope: r.config.StartScope, Key: hex.EncodeToString(digest[:])}
 }
 
 type Handle struct {
 	runner *Runner
-	turn   session.Turn
+	key    session.TurnKey
 	run    *run.Handle[interaction.Output]
 }
 
@@ -120,7 +113,7 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 	if err != nil {
 		return result, err
 	}
-	completion := session.TurnCompletion{Conversation: h.turn.Conversation, ID: h.turn.ID, RunRef: result.ProcessID().String()}
+	completion := session.TurnCompletion{RunRef: result.ProcessID().String()}
 	if _, succeeded := result.Termination().Output(); succeeded {
 		log, err := h.runner.config.Runtime.History(ctx, result.ProcessID())
 		if err != nil {
@@ -138,5 +131,5 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 			completion.Messages = append(completion.Messages, *output.ModelResponse.Output.Message)
 		}
 	}
-	return result, h.runner.config.Turns.CompleteTurn(ctx, completion)
+	return result, h.runner.config.Turns.CompleteTurn(ctx, h.key, completion)
 }

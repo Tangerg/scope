@@ -167,7 +167,8 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	result, err := s.query(ctx, s.appendQuery, map[string]any{fieldConversationID: batch.ConversationID().String(), fieldAppendID: batch.ID().String(), fieldDigest: batch.Digest(), fieldMessages: string(batch.EncodedMessages())})
+	receipt := batch.Receipt()
+	result, err := s.query(ctx, s.appendQuery, map[string]any{fieldConversationID: receipt.ConversationID.String(), fieldAppendID: receipt.ID.String(), fieldDigest: receipt.Digest, fieldMessages: batch.Transcript().JSON()})
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("neo4j: append: %w", err)
 	}
@@ -185,10 +186,10 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err != nil {
 		return session.Receipt{}, fmt.Errorf("neo4j: append: malformed receipt: %w", err)
 	}
-	if digest != batch.Digest() {
+	if digest != receipt.Digest {
 		return session.Receipt{}, session.ErrAppendConflict
 	}
-	return batch.Receipt(), nil
+	return receipt, nil
 }
 
 func (s *Store) Read(ctx context.Context, conversationID session.ConversationID) ([]chat.Message, error) {

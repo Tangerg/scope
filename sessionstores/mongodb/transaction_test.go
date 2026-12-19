@@ -115,7 +115,7 @@ func TestAppendPublishesBatchAndReceiptInOneNativeTransaction(t *testing.T) {
 	if err := bson.Unmarshal(raw, &record); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(record.ID.Data, batchID(batch).Data) || record.AppendID != batch.ID().String() || record.Digest != batch.Digest() || record.Messages != string(batch.EncodedMessages()) || record.Sequence != 1 {
+	if !bytes.Equal(record.ID.Data, batchID(batch.Receipt()).Data) || record.AppendID != batch.Receipt().ID.String() || record.Digest != batch.Receipt().Digest || record.Messages != batch.Transcript().JSON() || record.Sequence != 1 {
 		t.Fatalf("persisted record diverged from Batch: %+v", record)
 	}
 }
@@ -127,7 +127,7 @@ func TestAppendRetryUsesReceiptAndRejectsConflicts(t *testing.T) {
 		digest string
 		want   error
 	}{
-		{name: "same batch", digest: batch.Digest()},
+		{name: "same batch", digest: batch.Receipt().Digest},
 		{name: "changed payload", digest: "different", want: session.ErrAppendConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -218,8 +218,8 @@ func TestClearCommitsClosureBeforeCleanup(t *testing.T) {
 
 func TestReadUsesOneSnapshotAndPreservesBatchOrder(t *testing.T) {
 	batch := appendBatch(t)
-	store, commands := transactionStore(t, gateResponse(conversationGate{}), cursorResponse(appendRecord{Sequence: 1, Messages: string(batch.EncodedMessages())}), commandOK())
-	messages, err := store.Read(t.Context(), batch.ConversationID())
+	store, commands := transactionStore(t, gateResponse(conversationGate{}), cursorResponse(appendRecord{Sequence: 1, Messages: batch.Transcript().JSON()}), commandOK())
+	messages, err := store.Read(t.Context(), batch.Receipt().ConversationID)
 	if err != nil || len(messages) != 2 || messages[0].Text() != "first" || messages[1].Text() != "second" {
 		t.Fatalf("Read = %v, %v", messages, err)
 	}
@@ -283,7 +283,7 @@ func TestTransientTransactionConflictRetriesTheSameBatch(t *testing.T) {
 	if err := bson.Unmarshal(raw, &record); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(record.ID.Data, batchID(batch).Data) || record.Digest != batch.Digest() || record.Messages != string(batch.EncodedMessages()) || record.Sequence != 6 {
+	if !bytes.Equal(record.ID.Data, batchID(batch.Receipt()).Data) || record.Digest != batch.Receipt().Digest || record.Messages != batch.Transcript().JSON() || record.Sequence != 6 {
 		t.Fatalf("retry changed batch identity: %+v", record)
 	}
 }

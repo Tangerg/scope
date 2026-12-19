@@ -137,9 +137,10 @@ func (s *Store) gate(ctx context.Context, id session.ConversationID) (conversati
 }
 
 func (s *Store) conditionalAppend(batch session.Batch, sequence int64) *gocql.Batch {
+	receipt := batch.Receipt()
 	transaction := s.session.Batch(gocql.LoggedBatch).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).DefaultTimestamp(false)
-	transaction.Query(s.advanceCQL, sequence+1, batch.ConversationID().String(), recordConversation, conversationRecordID, sequence)
-	transaction.Query(s.appendCQL, batch.ConversationID().String(), recordAppend, batch.ID().String(), sequence+1, batch.Digest(), string(batch.EncodedMessages()))
+	transaction.Query(s.advanceCQL, sequence+1, receipt.ConversationID.String(), recordConversation, conversationRecordID, sequence)
+	transaction.Query(s.appendCQL, receipt.ConversationID.String(), recordAppend, receipt.ID.String(), sequence+1, receipt.Digest, batch.Transcript().JSON())
 	return transaction
 }
 
@@ -150,15 +151,15 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 	if err := batch.Validate(); err != nil {
 		return session.Receipt{}, err
 	}
-	if err := s.initialize(ctx, batch.ConversationID(), false); err != nil {
+	receipt := batch.Receipt()
+	if err := s.initialize(ctx, receipt.ConversationID, false); err != nil {
 		return session.Receipt{}, fmt.Errorf("cassandra: append gate: %w", err)
 	}
-	receipt := batch.Receipt()
 	for {
 		if err := ctx.Err(); err != nil {
 			return session.Receipt{}, err
 		}
-		gate, err := s.gate(ctx, batch.ConversationID())
+		gate, err := s.gate(ctx, receipt.ConversationID)
 		if err != nil {
 			return session.Receipt{}, fmt.Errorf("cassandra: append gate: %w", err)
 		}
@@ -166,9 +167,9 @@ func (s *Store) Append(ctx context.Context, batch session.Batch) (session.Receip
 			return session.Receipt{}, session.ErrConversationClosed
 		}
 		var digest string
-		err = s.session.Query(s.receiptCQL, batch.ConversationID().String(), recordAppend, batch.ID().String()).Consistency(gocql.Serial).ScanContext(ctx, &digest)
+		err = s.session.Query(s.receiptCQL, receipt.ConversationID.String(), recordAppend, receipt.ID.String()).Consistency(gocql.Serial).ScanContext(ctx, &digest)
 		if err == nil {
-			if digest != batch.Digest() {
+			if digest != receipt.Digest {
 				return session.Receipt{}, session.ErrAppendConflict
 			}
 			return receipt, nil

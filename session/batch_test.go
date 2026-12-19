@@ -1,12 +1,12 @@
 package session_test
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -47,6 +47,9 @@ func TestBatchAdmitsOnlyCompleteIdentifiedAppends(t *testing.T) {
 	if err := (session.Batch{}).Validate(); !errors.Is(err, session.ErrInvalidBatch) {
 		t.Fatal(err)
 	}
+	if messages, err := (session.Transcript{}).Messages(); messages != nil || !errors.Is(err, session.ErrInvalidBatch) {
+		t.Fatalf("empty transcript produced %v, %v", messages, err)
+	}
 	if _, err := jsonv2.Marshal(session.Batch{}); !errors.Is(err, session.ErrInvalidBatch) {
 		t.Fatal(err)
 	}
@@ -61,13 +64,13 @@ func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {
 	}
 	first := mustBatch(t, "conversation", "append", left)
 	second := mustBatch(t, "conversation", "append", right)
-	if first.Digest() != second.Digest() || !bytes.Equal(first.EncodedMessages(), second.EncodedMessages()) {
-		t.Fatalf("equivalent object representations conflict:\n%s\n%s", first.EncodedMessages(), second.EncodedMessages())
+	if first.Receipt().Digest != second.Receipt().Digest || first.Transcript().JSON() != second.Transcript().JSON() {
+		t.Fatalf("equivalent object representations conflict:\n%s\n%s", first.Transcript().JSON(), second.Transcript().JSON())
 	}
-	if !bytes.Contains(first.EncodedMessages(), []byte("9007199254740993")) {
-		t.Fatalf("exact integer was rounded: %s", first.EncodedMessages())
+	if !strings.Contains(first.Transcript().JSON(), "9007199254740993") {
+		t.Fatalf("exact integer was rounded: %s", first.Transcript().JSON())
 	}
-	if !reflect.DeepEqual(first.Messages(), second.Messages()) {
+	if !reflect.DeepEqual(batchMessages(t, first), batchMessages(t, second)) {
 		t.Fatal("message projections differ from their canonical wire owner")
 	}
 }
@@ -80,27 +83,28 @@ func TestBatchPreservesToolArgumentText(t *testing.T) {
 	first := mustBatch(t, "conversation", "append", message, result)
 	message.Parts[0].ToolCall.Arguments = ` { "a": 1, "b": 2 } `
 	second := mustBatch(t, "conversation", "append", message, result)
-	if first.Digest() == second.Digest() {
+	if first.Receipt().Digest == second.Receipt().Digest {
 		t.Fatal("history discarded the model's distinct argument text")
 	}
 	message.Parts[0].ToolCall.Arguments = `{"incomplete":`
 	malformed := mustBatch(t, "conversation", "malformed", message, result)
-	if got := malformed.Messages()[0].Parts[0].ToolCall.Arguments; got != message.Parts[0].ToolCall.Arguments {
+	if got := batchMessages(t, malformed)[0].Parts[0].ToolCall.Arguments; got != message.Parts[0].ToolCall.Arguments {
 		t.Fatalf("untrusted proposal changed: %q", got)
 	}
 }
 
 func TestDecodeMessagesAdmitsOnlyCompletePayloads(t *testing.T) {
 	batch := mustBatch(t, "conversation", "append", chat.NewUserMessage(chat.NewTextPart("question")))
-	messages, err := session.DecodeMessages(batch.EncodedMessages())
-	if err != nil || !reflect.DeepEqual(messages, batch.Messages()) {
+	raw := batch.Transcript().JSON()
+	messages, err := session.DecodeMessages([]byte(raw))
+	if err != nil || !reflect.DeepEqual(messages, batchMessages(t, batch)) {
 		t.Fatalf("decoded messages = %#v, error = %v", messages, err)
 	}
 	for _, malformed := range []string{
 		``, `null`, `[]`, `{}`, `[{}]`, `[{"role":"unknown","parts":[]}]`,
 		`[{"role":"user","parts":[{"kind":"text","text":"question"}],"unknown":true}]`,
-		string(batch.EncodedMessages()) + ` []`,
-		string(batch.EncodedMessages()[:len(batch.EncodedMessages())-1]),
+		raw + ` []`,
+		raw[:len(raw)-1],
 	} {
 		if decoded, err := session.DecodeMessages([]byte(malformed)); !errors.Is(err, session.ErrInvalidBatch) || decoded != nil {
 			t.Fatalf("DecodeMessages(%q) = %#v, %v", malformed, decoded, err)
@@ -147,22 +151,25 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	message := chat.NewUserMessage(chat.NewTextPart("question"))
 	message.Metadata = modeltest.Metadata(t, map[string]json.RawMessage{"source": json.RawMessage(`{"name":"original"}`)})
 	batch := mustBatch(t, "conversation", "append", message)
-	if batch.Len() != 1 {
-		t.Fatalf("batch length = %d", batch.Len())
+	if batch.Transcript().Len() != 1 {
+		t.Fatalf("batch length = %d", batch.Transcript().Len())
 	}
-	want := batch.Messages()
-	digest := batch.Digest()
+	want := batchMessages(t, batch)
+	digest := batch.Receipt().Digest
 	message.Parts[0].Text = "mutated input"
 	message.Metadata.Delete("source")
-	messages := batch.Messages()
+	messages := batchMessages(t, batch)
 	messages[0].Parts[0].Text = "mutated projection"
 	messages[0].Metadata.Delete("source")
-	encoded := batch.EncodedMessages()
-	encoded[0] = 'x'
-	if batch.Digest() != digest || !reflect.DeepEqual(batch.Messages(), want) {
+	encoded := batch.Transcript().JSON()
+	if batch.Receipt().Digest != digest || !reflect.DeepEqual(batchMessages(t, batch), want) {
 		t.Fatal("batch shares mutable caller memory")
 	}
-	wire, err := jsonv2.Marshal(batch)
+	rewrite := jsonv2.MarshalFunc(func(raw json.RawMessage) ([]byte, error) {
+		clear(raw)
+		return []byte("null"), nil
+	})
+	wire, err := jsonv2.Marshal(batch, jsonv2.WithMarshalers(rewrite))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,14 +179,14 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(payload.Messages, batch.EncodedMessages()) {
+	if string(payload.Messages) != encoded || batch.Transcript().JSON() != encoded {
 		t.Fatalf("serialized append changed the canonical messages: %s", payload.Messages)
 	}
 	var recovered session.Batch
 	if err := jsonv2.Unmarshal(wire, &recovered); err != nil {
 		t.Fatal(err)
 	}
-	if recovered.ID() != batch.ID() || recovered.ConversationID() != batch.ConversationID() || recovered.Digest() != batch.Digest() || !reflect.DeepEqual(recovered.Messages(), want) {
+	if recovered.Receipt() != batch.Receipt() || !reflect.DeepEqual(batchMessages(t, recovered), want) {
 		t.Fatal("serialized batch lost retry identity or content")
 	}
 	for _, malformed := range []string{
@@ -189,7 +196,7 @@ func TestBatchOwnsItsSnapshotAndSurvivesSerialization(t *testing.T) {
 		if err := jsonv2.Unmarshal([]byte(malformed), &recovered); !errors.Is(err, session.ErrInvalidBatch) {
 			t.Fatalf("invalid wire accepted: %s: %v", malformed, err)
 		}
-		if recovered.Digest() != batch.Digest() {
+		if recovered.Receipt().Digest != batch.Receipt().Digest {
 			t.Fatal("failed admission replaced the prior batch")
 		}
 	}
@@ -214,6 +221,15 @@ func TestReceiptConfirmsOnlyItsExactBatch(t *testing.T) {
 	if err := receipt.ValidateFor(session.Batch{}); !errors.Is(err, session.ErrInvalidReceipt) {
 		t.Fatal(err)
 	}
+}
+
+func batchMessages(t testing.TB, batch session.Batch) []chat.Message {
+	t.Helper()
+	messages, err := batch.Transcript().Messages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return messages
 }
 
 func mustBatch(t testing.TB, conversation session.ConversationID, id session.AppendID, messages ...chat.Message) session.Batch {

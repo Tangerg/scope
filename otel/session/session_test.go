@@ -32,7 +32,11 @@ func (h *historyRecorder) Read(context.Context, session.ConversationID) ([]chat.
 
 func (h *historyRecorder) Append(_ context.Context, batch session.Batch) (session.Receipt, error) {
 	h.batch = batch
-	h.messages = batch.Messages()
+	messages, err := batch.Transcript().Messages()
+	if err != nil {
+		return session.Receipt{}, err
+	}
+	h.messages = messages
 	return h.receipt, h.err
 }
 
@@ -104,7 +108,7 @@ func TestStorePreservesResultsAndRecordsOperations(t *testing.T) {
 	if receipt, err := wrapped.Append(t.Context(), batch); !errors.Is(err, wantErr) || receipt != (session.Receipt{}) {
 		t.Fatalf("Append() receipt/error = %v/%v", receipt, err)
 	}
-	if store.batch.ID() != batch.ID() || store.batch.Digest() != batch.Digest() {
+	if store.batch.Receipt() != batch.Receipt() {
 		t.Fatal("telemetry replaced the append identity or content")
 	}
 	if _, err := wrapped.Read(t.Context(), "conversation"); !errors.Is(err, wantErr) {
@@ -155,11 +159,11 @@ func TestAppendPreservesTheBackendReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := session.Receipt{ConversationID: batch.ConversationID(), ID: batch.ID(), Digest: batch.Digest()}
+	want := batch.Receipt()
 	backend := &historyRecorder{receipt: want}
 	middleware, _ := newHistoryMiddleware(t)
 	got, err := middleware.Store(backend).Append(t.Context(), batch)
-	if err != nil || got != want || backend.batch.ID() != want.ID || backend.batch.Digest() != want.Digest {
+	if err != nil || got != want || backend.batch.Receipt() != want {
 		t.Fatalf("append identity or acknowledgment changed: %v, %v", got, err)
 	}
 }

@@ -72,7 +72,7 @@ func verifyPermanentIdentity(t *testing.T, native *gocql.Session, store *Store, 
 	}
 	gateTTL := "SELECT TTL(closed), TTL(sequence) FROM " + table + " WHERE conversation_id = ? AND record_kind = ? AND record_id = ?"
 	var closedTTL, sequenceTTL *int
-	if err := native.Query(gateTTL, batch.ConversationID().String(), recordConversation, conversationRecordID).Consistency(gocql.Serial).ScanContext(t.Context(), &closedTTL, &sequenceTTL); err != nil {
+	if err := native.Query(gateTTL, batch.Receipt().ConversationID.String(), recordConversation, conversationRecordID).Consistency(gocql.Serial).ScanContext(t.Context(), &closedTTL, &sequenceTTL); err != nil {
 		t.Fatal(err)
 	}
 	if closedTTL != nil || sequenceTTL != nil {
@@ -80,13 +80,13 @@ func verifyPermanentIdentity(t *testing.T, native *gocql.Session, store *Store, 
 	}
 	var digestTTL, messagesTTL *int
 	appendTTL := "SELECT TTL(sequence), TTL(digest), TTL(messages) FROM " + table + " WHERE conversation_id = ? AND record_kind = ? AND record_id = ?"
-	if err := native.Query(appendTTL, batch.ConversationID().String(), recordAppend, batch.ID().String()).Consistency(gocql.Serial).ScanContext(t.Context(), &sequenceTTL, &digestTTL, &messagesTTL); err != nil {
+	if err := native.Query(appendTTL, batch.Receipt().ConversationID.String(), recordAppend, batch.Receipt().ID.String()).Consistency(gocql.Serial).ScanContext(t.Context(), &sequenceTTL, &digestTTL, &messagesTTL); err != nil {
 		t.Fatal(err)
 	}
 	if sequenceTTL != nil || digestTTL != nil || messagesTTL != nil {
 		t.Fatalf("append inherits TTL: sequence=%v digest=%v messages=%v", sequenceTTL, digestTTL, messagesTTL)
 	}
-	for _, id := range []session.ConversationID{batch.ConversationID(), "never-written"} {
+	for _, id := range []session.ConversationID{batch.Receipt().ConversationID, "never-written"} {
 		if err := store.Clear(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}

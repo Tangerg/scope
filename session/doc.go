@@ -4,13 +4,15 @@
 //
 // # Appends
 //
-// A Batch owns an immutable append identity and message snapshot. Tool calls
-// and their results must be appended together. Results match by ID and name
-// within the issuing exchange, even across multiple tool messages. Writer appends
-// a Batch atomically and returns a Receipt. Retrying the same identity returns
-// that receipt or conflicts if the content differs. A missing acknowledgment never
-// justifies a new identity. Clear permanently closes a ConversationID, so delayed
-// appends cannot resurrect it.
+// A [Transcript] owns the canonical messages of a single append. A [Batch]
+// binds one to a direct append ID. Managed turns use their [TurnKey] instead.
+// Submit each assistant proposal with all its results, matched by ID and name
+// within the exchange. Results may arrive in any order across tool messages.
+//
+// [Writer] appends a Batch atomically. The same identity returns the original
+// [Receipt] or conflicts if the content differs. Retry the original Batch after
+// a missing acknowledgment. Clear permanently closes a ConversationID so a
+// delayed append cannot resurrect it.
 //
 // # Middleware
 //

@@ -30,15 +30,16 @@ func (p *pausedContext) Err() error {
 
 func TestStalledTurnDoesNotSerializeOtherConversations(t *testing.T) {
 	store := new(inmemory.Store)
-	req := session.TurnRequest{Conversation: "slow", ID: "first", Binding: "chat", RunRef: "slow-run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
-	if _, err := store.BeginTurn(t.Context(), req); err != nil {
+	key := session.TurnKey{Conversation: "slow", ID: "first"}
+	req := session.TurnIntent{Binding: "chat", RunRef: "slow-run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	if _, err := store.BeginTurn(t.Context(), key, req); err != nil {
 		t.Fatal(err)
 	}
 	other := testBatch(t, "fast", "one", chat.NewUserMessage(chat.NewTextPart("ready")))
 	paused := &pausedContext{Context: t.Context(), entered: make(chan struct{}), resume: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- store.CompleteTurn(paused, session.TurnCompletion{Conversation: req.Conversation, ID: req.ID, RunRef: req.RunRef})
+		done <- store.CompleteTurn(paused, key, session.TurnCompletion{RunRef: req.RunRef})
 	}()
 	select {
 	case <-paused.entered:
@@ -69,37 +70,38 @@ func TestStalledTurnDoesNotSerializeOtherConversations(t *testing.T) {
 
 func TestFailedAccessCannotPublishAnEmptyConversation(t *testing.T) {
 	store := new(inmemory.Store)
-	req := session.TurnRequest{Conversation: "missing", ID: "first", Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
-	if _, err := store.Read(t.Context(), req.Conversation); err != nil {
+	key := session.TurnKey{Conversation: "missing", ID: "first"}
+	req := session.TurnIntent{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	if _, err := store.Read(t.Context(), key.Conversation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.View(t.Context(), req.Conversation); err != nil {
+	if _, err := store.View(t.Context(), key.Conversation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ReadRange(t.Context(), req.Conversation, session.Range{Limit: 1}); err != nil {
+	if _, err := store.ReadRange(t.Context(), key.Conversation, session.Range{Limit: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.LoadTurn(t.Context(), req.Conversation, req.ID); !errors.Is(err, session.ErrTurnNotFound) {
+	if _, err := store.LoadTurn(t.Context(), key); !errors.Is(err, session.ErrTurnNotFound) {
 		t.Fatal(err)
 	}
-	if err := store.CompleteTurn(t.Context(), session.TurnCompletion{Conversation: req.Conversation, ID: req.ID, RunRef: req.RunRef}); !errors.Is(err, session.ErrTurnNotFound) {
+	if err := store.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: req.RunRef}); !errors.Is(err, session.ErrTurnNotFound) {
 		t.Fatal(err)
 	}
-	if err := store.Compact(t.Context(), req.Conversation, session.Compaction{}); !errors.Is(err, session.ErrUnsafeCompaction) {
+	if err := store.Compact(t.Context(), key.Conversation, session.Compaction{}); !errors.Is(err, session.ErrUnsafeCompaction) {
 		t.Fatal(err)
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if _, err := store.BeginTurn(cancelAfterCheckContext{Context: canceled, cancel: cancel}, req); !errors.Is(err, context.Canceled) {
+	if _, err := store.BeginTurn(cancelAfterCheckContext{Context: canceled, cancel: cancel}, key, req); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if ids, err := store.Conversations(t.Context()); err != nil || len(ids) != 0 {
 		t.Fatalf("empty conversations = %v, %v", ids, err)
 	}
-	if _, err := store.BeginTurn(t.Context(), req); err != nil {
+	if _, err := store.BeginTurn(t.Context(), key, req); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := store.Conversations(t.Context()); err != nil || !slices.Equal(ids, []session.ConversationID{req.Conversation}) {
+	if ids, err := store.Conversations(t.Context()); err != nil || !slices.Equal(ids, []session.ConversationID{key.Conversation}) {
 		t.Fatalf("active conversations = %v, %v", ids, err)
 	}
 }

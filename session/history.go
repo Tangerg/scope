@@ -39,6 +39,21 @@ func (h historyMessages) rejectSystemMessages() error {
 	return nil
 }
 
+// The message codecs check each value on the way in and out. Only the
+// relationship between messages and the storage policy belong here.
+func (h historyMessages) validateBatch() error {
+	if len(h) == 0 {
+		return fmt.Errorf("%w: messages must not be empty", ErrInvalidBatch)
+	}
+	if err := h.rejectSystemMessages(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidBatch, err)
+	}
+	if err := chat.ValidateToolExchanges(h); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidBatch, err)
+	}
+	return nil
+}
+
 func (h historyMessages) openTurn() (systems, fresh historyMessages, err error) {
 	start := slices.IndexFunc(h, func(message chat.Message) bool { return message.Role != chat.RoleSystem })
 	if start < 0 || h[start].Role != chat.RoleUser {

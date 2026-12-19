@@ -77,7 +77,7 @@ func TestConfigAcceptsValidIdentifiers(t *testing.T) {
 }
 
 func TestAppendDoesNotAcknowledgeWhenTransactionCannotBegin(t *testing.T) {
-	pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.ByteaOID)})
+	pool := protocolPool(t, protocolStep{query: schemaQuery, replies: schemaDescription(pgtype.TextOID)})
 	store, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestNamesMustNotAliasPostgresTruncationOrCaseFolding(t *testing.T) {
 		t.Fatal("derived active turn index silently truncated")
 	}
 	ctx := t.Context()
-	pool := protocolPool(t, protocolStep{query: strings.NewReplacer("public", "TenantA", "chat_history", "History").Replace(schemaQuery), replies: schemaDescription(pgtype.ByteaOID)})
+	pool := protocolPool(t, protocolStep{query: strings.NewReplacer("public", "TenantA", "chat_history", "History").Replace(schemaQuery), replies: schemaDescription(pgtype.TextOID)})
 	if _, err := postgres.NewStore(ctx, postgres.StoreConfig{Pool: pool, SchemaName: "TenantA", TableName: "History"}); err != nil {
 		t.Fatal(err)
 	}
