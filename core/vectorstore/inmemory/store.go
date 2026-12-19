@@ -1,9 +1,9 @@
 package inmemory
 
 import (
-	"cmp"
 	"context"
 	"fmt"
+
 	"slices"
 	"sync"
 
@@ -57,8 +57,9 @@ type Store struct {
 	similarity Similarity
 	dimensions int
 
-	mu      sync.RWMutex
-	records map[string]record
+	mu            sync.Mutex
+	records       map[string]*record
+	snapshotCache []*record
 }
 
 func NewStore(_ context.Context, config StoreConfig) (*Store, error) {
@@ -66,15 +67,17 @@ func NewStore(_ context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return &Store{space: config.Space, dimensions: config.Dimensions,
+	return &Store{
+		space:      config.Space,
+		dimensions: config.Dimensions,
 		similarity: config.Similarity,
-		records:    map[string]record{},
+		records:    make(map[string]*record),
 	}, nil
 }
 
 func (s *Store) Len() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return len(s.records)
 }
 
@@ -97,20 +100,21 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := vectorstore.RequireWidth(batch.Records[0].Values, s.dimensions); err != nil {
 		return err
 	}
-	owned := make([]record, len(batch.Records))
+	owned := make([]*record, len(batch.Records))
 	for i, r := range batch.Records {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		owned[i] = record{doc: r.Document.Clone(), embedding: slices.Clone(r.Values)}
+		owned[i] = &record{doc: r.Document.Clone(), embedding: slices.Clone(r.Values)}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("inmemory: index documents: %w", err)
 	}
+	records := s.writableLocked()
 	for _, r := range owned {
-		s.records[r.doc.ID] = r
+		records[r.doc.ID] = r
 	}
 	return nil
 }
@@ -141,19 +145,16 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err := options.RequireMode(searchMode); err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-
-	candidates, err := s.searchCandidates(ctx, req.Values, options)
-	if err != nil {
-		return nil, err
+	if err := vectorstore.RequireWidth(req.Values, s.dimensions); err != nil {
+		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	slices.SortFunc(candidates, func(a, b scoredDocument) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.doc.ID, b.doc.ID))
-	})
-
-	limit := min(options.ResultLimit(), len(candidates))
-	out := make([]*vectorstore.SearchResult, 0, limit)
-	for i := range limit {
-		out = append(out, &vectorstore.SearchResult{Document: candidates[i].doc.Clone(), Score: candidates[i].score})
+	hits, err := s.search(ctx, req.Values, options)
+	if err != nil {
+		return nil, fmt.Errorf("inmemory: search: %w", err)
+	}
+	out := make([]*vectorstore.SearchResult, len(hits))
+	for i, hit := range hits {
+		out[i] = &vectorstore.SearchResult{Document: hit.Document.Clone(), Score: hit.Score}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -161,53 +162,51 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	return &vectorstore.SearchResponse{Results: out}, nil
 }
 
-type scoredDocument struct {
-	doc   *document.Document
-	score vectorstore.Score
+// Upsert replaces whole records. Readers share one immutable slice until
+// the next write, and unfinished searches can keep using the previous slice.
+func (s *Store) snapshot() []*record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.snapshotCache == nil {
+		s.snapshotCache = make([]*record, 0, len(s.records))
+		for _, rec := range s.records {
+			s.snapshotCache = append(s.snapshotCache, rec)
+		}
+	}
+	return s.snapshotCache
 }
 
-// Upsert replaces entire records. Borrowing their immutable contents fixes
-// query membership and values while leaving the index unlocked during scoring.
-func (s *Store) snapshot() []record {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	records := make([]record, 0, len(s.records))
-	for _, rec := range s.records {
-		records = append(records, rec)
-	}
-	return records
+func (s *Store) writableLocked() map[string]*record {
+	s.snapshotCache = nil
+	return s.records
 }
 
-func (s *Store) searchCandidates(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]scoredDocument, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := vectorstore.RequireWidth(query, s.dimensions); err != nil {
-		return nil, err
-	}
-	records := s.snapshot()
-	candidates := make([]scoredDocument, 0, len(records))
-	for _, rec := range records {
+func (s *Store) search(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
+	view := s.snapshot()
+	best := newRanking(options.ResultLimit(), len(view))
+	for _, rec := range view {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		matched, err := filter.Match(options.Filter, rec.doc.Metadata)
 		if err != nil {
-			return nil, fmt.Errorf("inmemory: search: %w", err)
+			return nil, err
 		}
 		if !matched {
 			continue
 		}
 		score := s.similarity(query, rec.embedding)
 		if err := score.Validate(); err != nil {
-			return nil, fmt.Errorf("inmemory: search: similarity score: %w", err)
+			return nil, fmt.Errorf("similarity score: %w", err)
 		}
-		if score < options.MinScore {
-			continue
+		if score >= options.MinScore {
+			best.add(vectorstore.SearchResult{Document: rec.doc, Score: score})
 		}
-		candidates = append(candidates, scoredDocument{doc: rec.doc, score: score})
 	}
-	return candidates, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return best.top(), nil
 }
 
 func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {
@@ -217,9 +216,6 @@ func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	// Every record is evaluated before any is removed, so an evaluation error
 	// or cancellation leaves the store exactly as it was.
 	var matched []string
@@ -235,10 +231,7 @@ func (s *Store) DeleteWhere(ctx context.Context, expr filter.Predicate) error {
 			matched = append(matched, id)
 		}
 	}
-	for _, id := range matched {
-		delete(s.records, id)
-	}
-	return nil
+	return s.deleteLocked(ctx, matched)
 }
 
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
@@ -249,17 +242,21 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	if err != nil {
 		return fmt.Errorf("inmemory: delete by ID: %w", err)
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.deleteLocked(ctx, ids)
+}
+
+func (s *Store) deleteLocked(ctx context.Context, ids []string) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("inmemory: delete by ID: %w", err)
+		return err
 	}
+	if len(ids) == 0 || len(s.records) == 0 {
+		return nil
+	}
+	records := s.writableLocked()
 	for _, id := range ids {
-		delete(s.records, id)
+		delete(records, id)
 	}
 	return nil
 }
@@ -268,5 +265,5 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	clear(s.records)
+	clear(s.writableLocked())
 }

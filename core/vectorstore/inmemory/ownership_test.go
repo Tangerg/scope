@@ -114,3 +114,67 @@ func TestQueryScoresSnapshotWhileIndexIsUpdated(t *testing.T) {
 		t.Fatalf("following query = %v, %v", response, err)
 	}
 }
+
+func TestConcurrentQueriesKeepTheirOwnIndexThroughDeletion(t *testing.T) {
+	var pause func()
+	store, err := inmemory.NewStore(t.Context(), inmemory.StoreConfig{
+		Space: testSpace, Dimensions: 4,
+		Similarity: func(_, _ []float64) vectorstore.Score {
+			if wait := pause; wait != nil {
+				pause = nil
+				wait()
+			}
+			return 1
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each query stops at its first score. Start the next query only once the
+	// previous one is paused, then let the older snapshot finish first.
+	start := func(text string) func() {
+		t.Helper()
+		indexDocuments(t, store, mustDoc(t, "a", text, nil), mustDoc(t, "b", text, nil), mustDoc(t, "c", text, nil))
+		entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		pause = func() { close(entered); <-release }
+		go func() {
+			defer close(done)
+			got, err := search(store, t.Context(), queryFor(text))
+			if err != nil || len(got) != 3 {
+				t.Errorf("query %q returned %d results, %v", text, len(got), err)
+				return
+			}
+			for _, hit := range got {
+				if hit.Document.Text != text {
+					t.Errorf("query %q saw %q", text, hit.Document.Text)
+				}
+			}
+		}()
+		select {
+		case <-entered:
+		case <-done:
+			t.Fatal("query finished without scoring")
+		}
+		return func() { close(release); <-done }
+	}
+	checkEmpty := func() {
+		t.Helper()
+		got, err := search(store, t.Context(), queryFor("after mutation"))
+		if err != nil || len(got) != 0 || store.Len() != 0 {
+			t.Fatalf("subsequent query = %v, %v, size %d", got, err, store.Len())
+		}
+	}
+	first := start("first")
+	second := start("second")
+	first()
+	if err := store.DeleteIDs(t.Context(), []string{"a", "b", "c"}); err != nil {
+		t.Error(err)
+	}
+	second()
+	checkEmpty()
+	third := start("third")
+	store.Clear()
+	third()
+	checkEmpty()
+}
