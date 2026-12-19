@@ -13,7 +13,7 @@ func TestRequestInputDenotesBlankArgumentsAsTheEmptyObject(t *testing.T) {
 		`{"a":1}`:   `{"a":1}`,
 		` {"a":1} `: ` {"a":1} `,
 	} {
-		if got := string((tool.Request{Name: "echo", Arguments: arguments}).Input()); got != want {
+		if got := (tool.Request{Name: "echo", Arguments: arguments}).Input(); got != want {
 			t.Fatalf("Input(%q) = %q, want %q", arguments, got, want)
 		}
 	}

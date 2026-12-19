@@ -36,13 +36,8 @@ func TestGuardAuthorizesValidatedInvocationBeforeExecution(t *testing.T) {
 	if _, err := binding.Call(t.Context(), invocation); err != nil {
 		t.Fatal(err)
 	}
-	if inspected.Definition().Name != "search" || string(inspected.Arguments()) != `{"query":"scope"}` {
+	if inspected.Definition().Name != "search" || inspected.Arguments() != `{"query":"scope"}` {
 		t.Fatalf("Authorization = (%#v, %s)", inspected.Definition(), inspected.Arguments())
-	}
-	arguments := inspected.Arguments()
-	arguments[0] = '['
-	if string(inspected.Arguments()) != `{"query":"scope"}` {
-		t.Fatal("Authorization exposed guard-owned state")
 	}
 	if executable.calls.Load() != 1 {
 		t.Fatalf("tool calls = %d, want 1", executable.calls.Load())
@@ -154,5 +149,62 @@ func TestGuardValidatesConstruction(t *testing.T) {
 		return tool.Result{}, nil
 	})).Call(t.Context(), tool.Invocation{}); !errors.Is(err, tool.ErrInvalidTool) {
 		t.Fatalf("zero guard: %v", err)
+	}
+}
+
+type normalizedLabel string
+
+func (normalizedLabel) JSONSchemaModel() any { return "" }
+
+func (n *normalizedLabel) UnmarshalText(raw []byte) error {
+	for i, c := range raw {
+		if c >= 'A' && c <= 'Z' {
+			raw[i] = c + ('a' - 'A')
+		}
+	}
+	*n = normalizedLabel(raw)
+	return nil
+}
+
+func TestTypedCodecCannotRewriteTheAuthorizedRequest(t *testing.T) {
+	type input struct {
+		Label normalizedLabel `json:"label"`
+	}
+	function, err := tool.NewFunc(tool.FuncConfig{Name: "label"}, func(_ context.Context, in input) (string, error) {
+		return string(in.Label), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inspected tool.Authorization
+	guard, err := tool.NewGuard(tool.GuardConfig{Authorizer: tool.AuthorizerFunc(func(_ context.Context, call tool.Authorization) (bool, error) {
+		inspected = call
+		return true, nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := tool.Bind(tool.Wrap(function, guard.Call))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const original = ` {"label":"ORIGINAL"} `
+	request := tool.Request{Name: "label", Arguments: original}
+	call, err := binding.Contract().Prepare(request, tool.Admission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Arguments = "{}"
+	for range 2 {
+		result, err := binding.Call(t.Context(), call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mustText(t, result.Output); got != "original" {
+			t.Fatalf("typed input = %q", got)
+		}
+		if inspected.Arguments() != original || call.Arguments() != original {
+			t.Fatalf("approved %q, retained %q, want %q", inspected.Arguments(), call.Arguments(), original)
+		}
 	}
 }

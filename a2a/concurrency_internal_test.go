@@ -43,7 +43,7 @@ func TestToolConcurrencyPolicyComesOnlyFromTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	key, concurrent := remote.ConcurrencyPolicy()(invocation)
-	if key != "shared-account" || !concurrent || string(received.Arguments()) != `{"message":"write"}` {
+	if key != "shared-account" || !concurrent || received.Arguments() != `{"message":"write"}` {
 		t.Fatalf("policy result = %q, %v; arguments = %s", key, concurrent, received.Arguments())
 	}
 }

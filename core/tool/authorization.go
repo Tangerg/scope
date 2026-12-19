@@ -11,18 +11,7 @@ import (
 // Authorization carries only the frozen model-visible contract and validated
 // arguments, so policy code cannot bypass Contract validation or execute the invocation.
 type Authorization struct {
-	invocation Invocation
-}
-
-// Definition is detached because policy implementations may retain or annotate
-// what they inspect without changing the executable contract.
-func (a Authorization) Definition() Definition {
-	return a.invocation.Definition()
-}
-
-// Arguments is detached for the same reason as Definition.
-func (a Authorization) Arguments() []byte {
-	return a.invocation.Arguments()
+	*admittedInput
 }
 
 // Authorizer is deliberately smaller than an application permission system:
@@ -68,7 +57,7 @@ func (g Guard) Call(next Caller) Caller {
 			return Result{}, err
 		}
 		name := invocation.Definition().Name
-		allowed, err := g.authorizer.Authorize(ctx, Authorization{invocation: invocation})
+		allowed, err := g.authorizer.Authorize(ctx, Authorization{admittedInput: invocation.admittedInput})
 		if err != nil {
 			return Result{}, errors.Join(ctx.Err(), &AuthorizationError{name: name, cause: err})
 		}

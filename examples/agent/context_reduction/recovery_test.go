@@ -47,7 +47,7 @@ func (l losingReportTool) Call(ctx context.Context, input tool.Invocation) (tool
 		return tool.Result{}, err
 	}
 	var arguments readReport
-	if err := jsonv2.Unmarshal(input.Arguments(), &arguments, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := jsonv2.Unmarshal([]byte(input.Arguments()), &arguments, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return tool.Result{}, err
 	}
 	if uint64(arguments.Index+1) == lostToolRound {

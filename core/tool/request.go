@@ -25,9 +25,9 @@ func (r Request) Validate() error {
 
 // Input is the JSON document the arguments denote. Providers send blank
 // arguments for a call without parameters; blank denotes the empty object.
-func (r Request) Input() []byte {
+func (r Request) Input() string {
 	if strings.TrimSpace(r.Arguments) == "" {
-		return []byte("{}")
+		return "{}"
 	}
-	return []byte(r.Arguments)
+	return r.Arguments
 }

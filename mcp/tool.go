@@ -127,7 +127,7 @@ func (r remoteTool) input(invocation toolcontract.Invocation, result *sdkmcp.Cal
 		if err != nil {
 			return toolcontract.Result{}, err
 		}
-		state, err := jsonv2.Marshal(remoteCheckpoint{Binding: r.binding, Args: sha256.Sum256(invocation.Arguments()), RequestID: id, State: result.RequestState})
+		state, err := jsonv2.Marshal(remoteCheckpoint{Binding: r.binding, Args: sha256.Sum256([]byte(invocation.Arguments())), RequestID: id, State: result.RequestState})
 		if err != nil {
 			return toolcontract.Result{}, err
 		}
@@ -170,7 +170,7 @@ func (r remoteTool) resume(params *sdkmcp.CallToolParams, invocation toolcontrac
 	if err := jsonv2.Unmarshal(continuation.State(), &checkpoint, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("%w: malformed remote checkpoint", ErrContinuationBinding)
 	}
-	if checkpoint.Binding != r.binding || checkpoint.RequestID == "" || checkpoint.Args != sha256.Sum256(invocation.Arguments()) {
+	if checkpoint.Binding != r.binding || checkpoint.RequestID == "" || checkpoint.Args != sha256.Sum256([]byte(invocation.Arguments())) {
 		return ErrContinuationBinding
 	}
 	var answer struct {

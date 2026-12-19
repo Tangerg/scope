@@ -30,7 +30,7 @@ type Config struct {
 }
 
 type Tool struct {
-	bound      toolinput.Binding
+	bound      tool.Binding
 	definition tool.Definition
 	observe    func(context.Context, Annotation)
 }
@@ -54,7 +54,7 @@ func New(config Config) (*Tool, error) {
 	if config.Observe == nil {
 		return nil, errors.New("annotation: an observer is required")
 	}
-	bound, err := toolinput.Bind(config.Tool)
+	bound, err := tool.Bind(config.Tool)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func New(config Config) (*Tool, error) {
 func (t *Tool) Definition() tool.Definition { return t.definition }
 
 func (t *Tool) InputValidator() func([]byte) error {
-	validate := t.bound.InputValidator()
+	validate := t.bound.Contract().InputValidator()
 	return func(input []byte) error {
 		described, err := decodeProposal(input)
 		if err != nil {
@@ -96,7 +96,7 @@ func (t *Tool) InputValidator() func([]byte) error {
 }
 
 func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
-	described, err := decodeProposal(invocation.Arguments())
+	described, err := decodeProposal([]byte(invocation.Arguments()))
 	if err != nil {
 		return tool.Result{}, err
 	}

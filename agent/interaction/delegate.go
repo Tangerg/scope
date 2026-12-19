@@ -110,7 +110,7 @@ func rejectedDelegateStartResult(failure run.Failure) toolCallResult {
 }
 
 func (d Delegate) prepareInput(call chat.ToolCall) (run.Payload, error) {
-	input, err := run.ParsePayload(call.Request().Input())
+	input, err := run.ParsePayload([]byte(call.Request().Input()))
 	if err != nil {
 		return run.Payload{}, fmt.Errorf("arguments are not valid JSON: %w", err)
 	}

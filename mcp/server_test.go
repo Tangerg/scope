@@ -35,7 +35,7 @@ func newEchoTool() tool.Tool {
 		},
 		call: func(_ context.Context, invocation tool.Invocation) (tool.Output, error) {
 			var input echoInput
-			if err := jsonv2.Unmarshal(invocation.Arguments(), &input); err != nil {
+			if err := jsonv2.Unmarshal([]byte(invocation.Arguments()), &input); err != nil {
 				return tool.Output{}, err
 			}
 			return tool.NewTextOutput(input.Text), nil

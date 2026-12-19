@@ -343,3 +343,64 @@ func TestAsReportsAbsentDeclarations(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstitutionConsumesTheSingleForward(t *testing.T) {
+	executable := &countingTool{name: "search"}
+	request := tool.Request{Name: "search", Arguments: `{"query":"scope"}`}
+	admission := tool.Admission{IdempotencyKey: "one"}
+	var binding tool.Binding
+	middleware := func(next tool.Caller) tool.Caller {
+		return tool.CallerFunc(func(ctx context.Context, original tool.Invocation) (tool.Result, error) {
+			other, err := binding.Contract().Prepare(request, admission)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = next.Call(ctx, other); !errors.Is(err, tool.ErrInvalidInvocation) {
+				t.Fatalf("a second admission with identical values was accepted: %v", err)
+			}
+			return next.Call(ctx, original)
+		})
+	}
+	var err error
+	binding, err = tool.Bind(tool.Wrap(executable, middleware))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := binding.Contract().Prepare(request, admission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = binding.Call(t.Context(), original); !errors.Is(err, tool.ErrInvalidInvocation) || executable.calls.Load() != 0 {
+		t.Fatalf("after substitution, calls=%d error=%v", executable.calls.Load(), err)
+	}
+}
+
+func TestForwardReturningCannotEraseAConcurrentViolation(t *testing.T) {
+	executable := blockedTool{started: make(chan struct{}), release: make(chan struct{})}
+	binding, err := tool.Bind(tool.Wrap(executable, func(next tool.Caller) tool.Caller {
+		return tool.CallerFunc(func(ctx context.Context, admitted tool.Invocation) (tool.Result, error) {
+			done := make(chan error, 1)
+			go func() {
+				_, err := next.Call(ctx, admitted)
+				done <- err
+			}()
+			<-executable.started
+			_, duplicate := next.Call(ctx, admitted)
+			close(executable.release)
+			if err := <-done; err != nil || !errors.Is(duplicate, tool.ErrInvalidInvocation) {
+				t.Fatalf("first=%v, duplicate=%v", err, duplicate)
+			}
+			return tool.Result{Output: tool.NewTextOutput("ignored duplicate")}, nil
+		})
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admitted, err := binding.Contract().Prepare(tool.Request{Name: "blocked"}, tool.Admission{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = binding.Call(t.Context(), admitted); !errors.Is(err, tool.ErrInvalidInvocation) {
+		t.Fatalf("late completion hid duplicate forwarding: %v", err)
+	}
+}

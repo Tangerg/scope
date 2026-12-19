@@ -144,7 +144,7 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 	if !elicitation.Supported(req.ProtocolVersion()) || caps == nil || caps.Elicitation == nil || caps.Elicitation.Form == nil && caps.Elicitation.URL != nil {
 		return admittedCall[I]{}, errForm
 	}
-	payload, err := run.ParsePayload(tool.Request{Arguments: string(req.Params.Arguments)}.Input())
+	payload, err := run.ParsePayload([]byte(tool.Request{Arguments: string(req.Params.Arguments)}.Input()))
 	if err != nil || b.cfg.Program.Descriptor().ValidateInput(payload) != nil {
 		return admittedCall[I]{}, errArguments
 	}

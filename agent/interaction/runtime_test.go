@@ -97,7 +97,7 @@ func requestedCall(input tool.Invocation) string {
 	var arguments struct {
 		Call string `json:"call"`
 	}
-	if err := jsonv2.Unmarshal(input.Arguments(), &arguments); err != nil {
+	if err := jsonv2.Unmarshal([]byte(input.Arguments()), &arguments); err != nil {
 		panic(err)
 	}
 	return arguments.Call

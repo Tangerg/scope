@@ -1,7 +1,6 @@
 package tool
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -145,6 +144,15 @@ func (c Contract) Definition() Definition {
 	return c.state.definition
 }
 
+// InputValidator returns the frozen rule beyond the input schema for tools
+// that delegate to this Contract. Prepare owns complete input admission.
+func (c Contract) InputValidator() func([]byte) error {
+	if c.state == nil {
+		return nil
+	}
+	return c.state.validate
+}
+
 // ValidateResult applies the same frozen output contract during live execution
 // and recovery without retaining an executable Tool. A request for input has no
 // completed output yet; failed-call diagnostics are not successful Results.
@@ -163,13 +171,34 @@ func (c Contract) ValidateResult(result Result) error {
 	return nil
 }
 
+// One allocation identifies a single admission, even if another invocation
+// has exactly the same arguments and contract. Policy can inspect this input
+// without acquiring the call's identity key or continuation.
+type admittedInput struct {
+	contract  *contractState
+	arguments string
+}
+
+// Arguments returns the exact JSON object admitted by the contract.
+func (a *admittedInput) Arguments() string {
+	if a == nil {
+		return ""
+	}
+	return a.arguments
+}
+
+func (a *admittedInput) Definition() Definition {
+	if a == nil {
+		return Definition{}
+	}
+	return a.contract.definition
+}
+
 // Invocation is a complete JSON object admitted by one exact frozen Tool
 // contract. Its fields are intentionally private: only Contract.Prepare can
 // promote an untrusted model proposal into an executable invocation.
 type Invocation struct {
-	contract       *contractState
-	provenance     *invocationIdentity
-	arguments      []byte
+	*admittedInput
 	idempotencyKey IdempotencyKey
 	continuation   *Continuation
 }
@@ -190,7 +219,7 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 		return Invocation{}, rejectInput(fmt.Sprintf("call name %q does not match bound tool %q", call.Name, c.state.definition.Name), nil)
 	}
 	arguments := call.Input()
-	if err := c.validateInput(arguments); err != nil {
+	if err := c.validateInput([]byte(arguments)); err != nil {
 		if rejection, public := ClassifyInputRejection(err); public {
 			return Invocation{}, rejection
 		}
@@ -203,7 +232,11 @@ func (c Contract) Prepare(call Request, admission Admission) (Invocation, error)
 	if admission.Continuation != nil {
 		continuation = new(*admission.Continuation)
 	}
-	return Invocation{contract: c.state, provenance: new(invocationIdentity), arguments: arguments, idempotencyKey: admission.IdempotencyKey, continuation: continuation}, nil
+	return Invocation{
+		admittedInput:  &admittedInput{contract: c.state, arguments: arguments},
+		idempotencyKey: admission.IdempotencyKey,
+		continuation:   continuation,
+	}, nil
 }
 
 func (c Contract) validateInput(arguments []byte) (err error) {
@@ -235,7 +268,7 @@ func (c Contract) validateInput(arguments []byte) (err error) {
 // Call executes an Invocation prepared by this Binding's exact Contract. It
 // rejects another binding's contract even when the public Tool name matches.
 func (b Binding) Call(ctx context.Context, invocation Invocation) (Result, error) {
-	if !b.bound() || invocation.contract != b.contract.state {
+	if invocation.admittedInput == nil || invocation.contract != b.contract.state {
 		return Result{}, fmt.Errorf("%w: invocation does not belong to binding", ErrInvalidInvocation)
 	}
 	result, err := b.executable.Call(ctx, invocation)
@@ -248,9 +281,6 @@ func (b Binding) Call(ctx context.Context, invocation Invocation) (Result, error
 	return result, nil
 }
 
-// Arguments returns an owned copy of the validated JSON object.
-func (i Invocation) Arguments() []byte { return bytes.Clone(i.arguments) }
-
 func (i Invocation) IdempotencyKey() IdempotencyKey { return i.idempotencyKey }
 
 func (i Invocation) Continuation() (Continuation, bool) {
@@ -259,7 +289,3 @@ func (i Invocation) Continuation() (Continuation, bool) {
 	}
 	return *i.continuation, true
 }
-
-func (i Invocation) Definition() Definition { return (Contract{state: i.contract}).Definition() }
-
-type invocationIdentity byte

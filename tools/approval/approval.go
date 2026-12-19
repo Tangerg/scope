@@ -14,7 +14,6 @@ import (
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
-	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 type Config struct {
@@ -24,7 +23,7 @@ type Config struct {
 
 type Tool struct {
 	next   tool.Tool
-	bound  toolinput.Binding
+	bound  tool.Binding
 	prompt string
 	answer jsonschema.Schema
 }
@@ -34,7 +33,7 @@ func New(config Config) (*Tool, error) {
 	if len(config.Prompt) > maxPromptBytes || !utf8.ValidString(config.Prompt) || strings.TrimSpace(config.Prompt) == "" {
 		return nil, fmt.Errorf("approval: a non-blank UTF-8 prompt of at most %d bytes is required", maxPromptBytes)
 	}
-	bound, err := toolinput.Bind(config.Tool)
+	bound, err := tool.Bind(config.Tool)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +46,7 @@ func New(config Config) (*Tool, error) {
 
 func (t *Tool) Definition() tool.Definition { return t.bound.Contract().Definition() }
 
-func (t *Tool) InputValidator() func([]byte) error { return t.bound.InputValidator() }
+func (t *Tool) InputValidator() func([]byte) error { return t.bound.Contract().InputValidator() }
 
 func (t *Tool) Unwrap() tool.Tool { return t.next }
 
@@ -78,7 +77,7 @@ func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Resul
 		return tool.Result{}, tool.FailureFromCause(tool.FailureKindRejected, errors.New("approval requires a managed call identity"))
 	}
 	definition, input := t.Definition(), invocation.Arguments()
-	intent, err := jsonv2.Marshal(approvalIntent{Tool: definition, Key: admission.IdempotencyKey, Input: string(input), Prompt: t.prompt}, jsonv2.Deterministic(true))
+	intent, err := jsonv2.Marshal(approvalIntent{Tool: definition, Key: admission.IdempotencyKey, Input: input, Prompt: t.prompt}, jsonv2.Deterministic(true))
 	if err != nil {
 		return tool.Result{}, err
 	}
@@ -108,7 +107,7 @@ func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Resul
 			return tool.Result{}, tool.FailureFromCause(tool.FailureKindRejected, errors.New("approval was declined"))
 		}
 	}
-	inner, err := t.bound.Contract().Prepare(tool.Request{Name: definition.Name, Arguments: string(input)}, admission)
+	inner, err := t.bound.Contract().Prepare(tool.Request{Name: definition.Name, Arguments: input}, admission)
 	if err != nil {
 		return tool.Result{}, err
 	}

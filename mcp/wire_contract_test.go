@@ -260,7 +260,7 @@ func TestWireRegistrationPreservesArgumentsSchemaAndResults(t *testing.T) {
 			const schema = `{"type":"object","properties":{"n":{"type":"integer","const":9007199254740993}},"required":["n"]}`
 			received := make(chan string, 1)
 			executable := testTool{definition: tool.Definition{Name: "probe", InputSchema: jsonschema.MustParse(json.RawMessage(schema))}, call: func(ctx context.Context, invocation tool.Invocation) (tool.Output, error) {
-				received <- string(invocation.Arguments())
+				received <- invocation.Arguments()
 				if payload == "" {
 					return tool.Output{}, nil
 				}

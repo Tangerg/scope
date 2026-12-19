@@ -178,7 +178,7 @@ func mapProtocolPart(part corechat.Part) (types.ContentBlock, bool, error) {
 			return nil, false, fmt.Errorf("unknown Bedrock reasoning kind %q", kind)
 		}
 	case corechat.PartToolCall:
-		arguments, err := documentFromJSON(part.ToolCall.Request().Input())
+		arguments, err := documentFromJSON([]byte(part.ToolCall.Request().Input()))
 		if err != nil {
 			return nil, false, fmt.Errorf("tool call arguments: %w", err)
 		}

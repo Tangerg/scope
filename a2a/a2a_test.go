@@ -175,7 +175,7 @@ func TestRoundTrip(t *testing.T) {
 		CardURL: ts.URL,
 		Effect:  toolcontract.EffectSafe,
 		ConcurrencyPolicy: func(invocation toolcontract.Invocation) (string, bool) {
-			return string(invocation.Arguments()), true
+			return invocation.Arguments(), true
 		},
 	})
 	if err != nil {

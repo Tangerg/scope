@@ -71,7 +71,7 @@ func (s Signature[In, Out]) Decode(invocation Invocation) (In, error) {
 		var zero In
 		return zero, fmt.Errorf("%w: signature is zero", ErrInvalidTool)
 	}
-	return admitInput[In](invocation.arguments)
+	return admitInput[In]([]byte(invocation.Arguments()))
 }
 
 func (Signature[In, Out]) InputValidator() func([]byte) error {

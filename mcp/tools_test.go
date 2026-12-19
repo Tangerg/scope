@@ -181,7 +181,7 @@ func TestToolsConcurrencyPolicyReceivesRemoteIdentity(t *testing.T) {
 		ConcurrencyPolicy: func(sourceName, toolName string, annotations sdkmcp.ToolAnnotations, invocation toolcontract.Invocation) (string, bool) {
 			gotSource = sourceName
 			gotTool = toolName
-			gotArguments = string(invocation.Arguments())
+			gotArguments = invocation.Arguments()
 			return "tenant:acme", true
 		},
 	}))

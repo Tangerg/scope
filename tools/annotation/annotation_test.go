@@ -18,7 +18,7 @@ func (referenceTool) Definition() tool.Definition {
 }
 
 func (referenceTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
-	return tool.Result{Output: tool.NewTextOutput(string(invocation.Arguments()))}, nil
+	return tool.Result{Output: tool.NewTextOutput(invocation.Arguments())}, nil
 }
 
 func TestAnnotationPreservesAReferencedBusinessSchema(t *testing.T) {

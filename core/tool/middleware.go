@@ -9,8 +9,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// CallMiddleware may reject or synchronously forward an invocation once. It
-// preserves invocation identity and cannot manufacture a continuation. A
+// CallMiddleware may reject or synchronously forward an invocation once.
+// A substitution attempt consumes the forward. Middleware must preserve
+// invocation identity and cannot manufacture a continuation. A
 // middleware that adds business effects needs a new Tool contract; transparent
 // composition cannot inherit replay guarantees for additional external work.
 // Wrap invokes the factory for each call, so it must be concurrency-safe and
@@ -46,85 +47,88 @@ func (w *wrappedTool) Call(ctx context.Context, invocation Invocation) (Result, 
 
 // callFrom gives each middleware a forward valid for this call alone, so a
 // middleware can neither repeat nor outlive the execution it was admitted for.
-func (w *wrappedTool) callFrom(ctx context.Context, invocation Invocation, index int) (Result, error) {
+func (w *wrappedTool) callFrom(ctx context.Context, invocation Invocation, index int) (result Result, err error) {
 	if index == len(w.middlewares) {
 		return w.tool.Call(ctx, invocation)
 	}
-	forward := &callContinuation{invocation: invocation, next: CallerFunc(func(ctx context.Context, invocation Invocation) (Result, error) {
-		return w.callFrom(ctx, invocation, index+1)
-	})}
-	defer forward.close()
+	forward := &callContinuation{expected: invocation.admittedInput, next: w, index: index + 1}
+	// A panic in either the factory or the middleware must revoke forwarding.
+	defer func() {
+		if violation := forward.finish(result.InputRequest); violation != nil {
+			result, err = Result{}, violation
+		}
+	}()
 	next := w.middlewares[index](forward)
 	if lo.IsNil(next) {
 		return Result{}, fmt.Errorf("%w: middleware[%d] returned nil", ErrInvalidTool, index)
 	}
-	result, err := next.Call(ctx, invocation)
-	if validationErr := forward.validate(result); validationErr != nil {
-		return Result{}, validationErr
-	}
-	return result, err
+	return next.Call(ctx, invocation)
 }
 
-// forwardPhase is the single forward a middleware may make.
 type forwardPhase uint8
 
 const (
 	forwardPending forwardPhase = iota
 	forwardRunning
-	forwardReturned
+	forwardClosed
+	forwardViolated
 )
 
+var errInvalidForward = fmt.Errorf("%w: middleware must forward the admitted invocation at most once", ErrInvalidInvocation)
+
 type callContinuation struct {
-	mu         sync.Mutex
-	invocation Invocation
-	next       Caller
-	phase      forwardPhase
-	// closed records that the middleware returned; a forward it started may
-	// still be running.
-	closed    bool
-	input     *InputRequest
-	violation error
+	mu       sync.Mutex
+	expected *admittedInput
+	next     *wrappedTool
+	index    int
+	phase    forwardPhase
+	input    *InputRequest
 }
 
 func (c *callContinuation) Call(ctx context.Context, invocation Invocation) (Result, error) {
 	c.mu.Lock()
-	if c.closed || c.phase != forwardPending || invocation.provenance != c.invocation.provenance || invocation.contract != c.invocation.contract {
-		c.violation = fmt.Errorf("%w: middleware must forward the admitted invocation at most once", ErrInvalidInvocation)
-		err := c.violation
+	if c.phase != forwardPending || invocation.admittedInput != c.expected {
+		c.phase = forwardViolated
 		c.mu.Unlock()
-		return Result{}, err
+		return Result{}, errInvalidForward
 	}
 	c.phase = forwardRunning
+	next := c.next
 	c.mu.Unlock()
-	result, err := c.next.Call(ctx, invocation)
+	result, err := next.callFrom(ctx, invocation, c.index)
 	c.mu.Lock()
-	c.phase = forwardReturned
-	if err == nil && result.InputRequest != nil {
-		c.input = new(*result.InputRequest)
+	// A late completion cannot undo a violation or reopen a closed call.
+	if c.phase == forwardRunning {
+		c.phase = forwardClosed
+		if err == nil && result.InputRequest != nil {
+			c.input = new(*result.InputRequest)
+		}
 	}
 	c.mu.Unlock()
 	return result, err
 }
 
-func (c *callContinuation) close() { c.mu.Lock(); c.closed = true; c.mu.Unlock() }
-
-func (c *callContinuation) validate(result Result) error {
+func (c *callContinuation) finish(input *InputRequest) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.closed = true
-	if c.violation != nil {
-		return c.violation
-	}
-	if c.phase == forwardRunning {
+	phase, requested := c.phase, c.input
+	c.phase = forwardClosed
+	c.next = nil
+	c.expected = nil
+	c.input = nil
+	switch phase {
+	case forwardViolated:
+		return errInvalidForward
+	case forwardRunning:
 		return fmt.Errorf("%w: middleware returned before its forwarded call", ErrInvalidResult)
 	}
-	if result.InputRequest == nil {
-		if c.input != nil {
+	if input == nil {
+		if requested != nil {
 			return fmt.Errorf("%w: middleware cannot complete an input request", ErrInvalidResult)
 		}
 		return nil
 	}
-	if c.input == nil || !c.input.Equal(*result.InputRequest) {
+	if requested == nil || !requested.Equal(*input) {
 		return fmt.Errorf("%w: middleware cannot originate or replace an input request", ErrInvalidResult)
 	}
 	return nil

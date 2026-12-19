@@ -16,7 +16,6 @@ import (
 
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
-	"github.com/Tangerg/scope/tools/internal/toolinput"
 )
 
 // Store archives an immutable original output. It returns a reference the
@@ -32,7 +31,7 @@ type Config struct {
 }
 
 type Tool struct {
-	bound toolinput.Binding
+	bound tool.Binding
 	max   int
 	store Store
 }
@@ -45,7 +44,7 @@ func New(config Config) (*Tool, error) {
 	if config.Store != nil && lo.IsNil(config.Store) {
 		return nil, errors.New("outputlimit: nil archive store")
 	}
-	bound, err := toolinput.Bind(config.Tool)
+	bound, err := tool.Bind(config.Tool)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +62,7 @@ func (t *Tool) Definition() tool.Definition {
 	return definition
 }
 
-func (t *Tool) InputValidator() func([]byte) error { return t.bound.InputValidator() }
+func (t *Tool) InputValidator() func([]byte) error { return t.bound.Contract().InputValidator() }
 
 func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Result, error) {
 	admission := tool.Admission{IdempotencyKey: invocation.IdempotencyKey()}
@@ -73,7 +72,7 @@ func (t *Tool) Call(ctx context.Context, invocation tool.Invocation) (tool.Resul
 	if t.store != nil && admission.IdempotencyKey == "" {
 		return tool.Result{}, tool.FailureFromCause(tool.FailureKindRejected, errors.New("archiving a tool result requires a managed call identity"))
 	}
-	call, err := t.bound.Contract().Prepare(tool.Request{Name: t.bound.Contract().Name(), Arguments: string(invocation.Arguments())}, admission)
+	call, err := t.bound.Contract().Prepare(tool.Request{Name: t.bound.Contract().Name(), Arguments: invocation.Arguments()}, admission)
 	if err != nil {
 		return tool.Result{}, err
 	}

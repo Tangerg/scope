@@ -15,8 +15,9 @@ import (
 )
 
 type quoteTool struct {
-	accepted string
-	calls    int
+	accepted     string
+	declarations int
+	calls        int
 }
 
 func (*quoteTool) Definition() tool.Definition {
@@ -24,6 +25,7 @@ func (*quoteTool) Definition() tool.Definition {
 }
 
 func (q *quoteTool) InputValidator() func([]byte) error {
+	q.declarations++
 	accepted := q.accepted
 	if accepted == "" {
 		panic("private configuration")
@@ -42,7 +44,7 @@ func (q *quoteTool) InputValidator() func([]byte) error {
 
 func (q *quoteTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
 	q.calls++
-	return tool.Result{Output: tool.NewTextOutput(string(invocation.Arguments()))}, nil
+	return tool.Result{Output: tool.NewTextOutput(invocation.Arguments())}, nil
 }
 
 func TestDecoratorsKeepTheRuleFrozenBeforeApproval(t *testing.T) {
@@ -101,6 +103,9 @@ func TestDecoratorsKeepTheRuleFrozenBeforeApproval(t *testing.T) {
 	complete, err := bound.Call(t.Context(), resume)
 	if text, ok := complete.Output.Text(); err != nil || !ok || text != original || source.calls != 1 {
 		t.Fatalf("resumed output=%q calls=%d err=%v", text, source.calls, err)
+	}
+	if source.declarations != 1 {
+		t.Fatalf("input validator declared %d times across the decorator chain", source.declarations)
 	}
 }
 

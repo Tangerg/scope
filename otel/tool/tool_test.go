@@ -35,7 +35,7 @@ func (*testTool) Definition() coretool.Definition {
 }
 
 func (t *testTool) Call(ctx context.Context, invocation coretool.Invocation) (coretool.Result, error) {
-	t.called = trace.SpanFromContext(ctx).SpanContext().IsValid() && string(invocation.Arguments()) == `{"key":"secret"}`
+	t.called = trace.SpanFromContext(ctx).SpanContext().IsValid() && invocation.Arguments() == `{"key":"secret"}`
 	return coretool.Result{Output: coretool.NewTextOutput(t.result)}, t.err
 }
 

@@ -307,7 +307,7 @@ func mapProtocolAssistantMessage(message corechat.Message) (nativeMessage, error
 			}
 			reasoning.WriteString(part.Text)
 		case corechat.PartToolCall:
-			arguments, err := mapProtocolToolArguments(part.ToolCall.Request().Input())
+			arguments, err := mapProtocolToolArguments([]byte(part.ToolCall.Request().Input()))
 			if err != nil {
 				return nativeMessage{}, fmt.Errorf("parts[%d].tool_call.arguments: %w", i, err)
 			}

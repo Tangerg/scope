@@ -30,7 +30,7 @@ func (c *countingTool) Definition() tool.Definition {
 
 func (c *countingTool) Call(_ context.Context, invocation tool.Invocation) (tool.Result, error) {
 	c.calls.Add(1)
-	return tool.Result{Output: tool.NewTextOutput(string(invocation.Arguments()))}, nil
+	return tool.Result{Output: tool.NewTextOutput(invocation.Arguments())}, nil
 }
 
 func TestContractPromotesOnlySchemaValidCalls(t *testing.T) {
@@ -68,10 +68,8 @@ func TestContractPromotesOnlySchemaValidCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arguments := invocation.Arguments()
-	arguments[0] = '['
-	if got := string(invocation.Arguments()); got != `{"query":"scope"}` {
-		t.Fatalf("Arguments retained caller mutation: %q", got)
+	if got := invocation.Arguments(); got != `{"query":"scope"}` {
+		t.Fatalf("Arguments changed after admission: %q", got)
 	}
 	output, err := binding.Call(t.Context(), invocation)
 	if err != nil || mustText(t, output.Output) != `{"query":"scope"}` {
@@ -93,7 +91,7 @@ func TestContractNormalizesBlankArgumentsToEmptyObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(invocation.Arguments()); got != "{}" {
+	if got := invocation.Arguments(); got != "{}" {
 		t.Fatalf("Arguments = %q, want {}", got)
 	}
 }

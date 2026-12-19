@@ -204,7 +204,7 @@ func New(writer io.Writer) *Tool {
 }
 
 func (t *Tool) Call(ctx context.Context, invocation toolcontract.Invocation) (toolcontract.Result, error) {
-	t.log("validated_request", string(invocation.Arguments()))
+	t.log("validated_request", invocation.Arguments())
 	out, err := t.Func.Call(ctx, invocation)
 	if err == nil {
 		modelOutput, _ := out.Output.Text()

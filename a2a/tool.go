@@ -139,7 +139,7 @@ func (r remoteTool) Call(ctx context.Context, invocation toolcontract.Invocation
 		span.End()
 	})
 
-	input, err := parseCallArguments(invocation.Arguments())
+	input, err := parseCallArguments([]byte(invocation.Arguments()))
 	if err != nil {
 		return toolcontract.Result{}, inputFailure(fmt.Errorf("a2a: decode arguments for agent %q: %w", r.definition.Name, err))
 	}
@@ -225,7 +225,7 @@ func (r remoteTool) awaitInput(task *sdka2a.Task, inv toolcontract.Invocation) (
 	if err != nil {
 		return toolcontract.Result{}, err
 	}
-	state, err := jsonv2.Marshal(remoteTurn{Binding: r.binding, Original: sha256.Sum256(inv.Arguments()), Task: task.ID, Context: task.ContextID, Reply: rand.Text(), Wait: question.wait})
+	state, err := jsonv2.Marshal(remoteTurn{Binding: r.binding, Original: sha256.Sum256([]byte(inv.Arguments())), Task: task.ID, Context: task.ContextID, Reply: rand.Text(), Wait: question.wait})
 	if err != nil {
 		return toolcontract.Result{}, err
 	}
@@ -319,7 +319,7 @@ func (r remoteTool) reply(inv toolcontract.Invocation, c toolcontract.Continuati
 	if err := jsonv2.Unmarshal(c.State(), &turn, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, errors.Join(ErrContinuationBinding, err)
 	}
-	if turn.Binding != r.binding || turn.Original != sha256.Sum256(inv.Arguments()) || turn.Task == "" || turn.Context == "" || turn.Reply == "" || turn.Wait != (WaitAddress{}) && !turn.Wait.Valid() {
+	if turn.Binding != r.binding || turn.Original != sha256.Sum256([]byte(inv.Arguments())) || turn.Task == "" || turn.Context == "" || turn.Reply == "" || turn.Wait != (WaitAddress{}) && !turn.Wait.Valid() {
 		return nil, ErrContinuationBinding
 	}
 	var answer string
