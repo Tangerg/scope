@@ -78,6 +78,39 @@ func TestExtensionsMergeEqualityAndJSON(t *testing.T) {
 	}
 }
 
+func TestEmptyExtensionsHaveOneRepresentation(t *testing.T) {
+	var zero metadata.Extensions
+	for _, input := range []string{"null", "{}"} {
+		var decoded metadata.Extensions
+		if err := decoded.Set("provider/old", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := jsonv2.Unmarshal([]byte(input), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if !decoded.IsZero() || !decoded.Equal(zero) || !decoded.Clone().Equal(zero) {
+			t.Fatalf("%s did not clear the extensions", input)
+		}
+		wire, err := jsonv2.Marshal(decoded)
+		if err != nil || string(wire) != "null" {
+			t.Fatalf("encoded %s as %s: %v", input, wire, err)
+		}
+	}
+
+	var settings, empty metadata.Extensions
+	if err := jsonv2.Unmarshal([]byte(`{"provider/options":{}}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings.Merge(empty)
+	if err := jsonv2.Unmarshal([]byte(`{"provider/new":1,"invalid":true}`), &settings); err == nil {
+		t.Fatal("accepted an invalid key")
+	}
+	wire, err := jsonv2.Marshal(settings)
+	if err != nil || string(wire) != `{"provider/options":{}}` {
+		t.Fatalf("lost explicit empty option or kept a partial update: %s, %v", wire, err)
+	}
+}
+
 func TestExtensionsValidateKeySegments(t *testing.T) {
 	var extensions metadata.Extensions
 	for _, key := range []string{"", "provider", "/name", "provider/", "provider/name/extra", "provider /name", "provider/na me"} {

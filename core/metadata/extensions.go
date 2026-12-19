@@ -12,7 +12,8 @@ import (
 // I/O with this one error, so callers match it rather than provider wording.
 var ErrCoreOwnedField = errors.New("metadata: extension field is owned by Core")
 
-// Extensions owns namespaced JSON values and prevents unchecked public map mutation.
+// Extensions holds namespaced settings. With no keys there is no override,
+// so null and an empty object both decode to the zero value.
 type Extensions struct {
 	values Map
 }
@@ -21,16 +22,16 @@ func (e *Extensions) Set(key string, value any) error {
 	if e == nil {
 		return ErrNilMap
 	}
-	if !validExtensionKey(key) {
-		return fmt.Errorf("metadata: extension key %q must use namespace/name", key)
+	if err := validateExtensionKey(key); err != nil {
+		return err
 	}
 	return e.values.Set(key, value)
 }
 
 func (e Extensions) Decode[T any](key string) (T, bool, error) {
-	if !validExtensionKey(key) {
+	if err := validateExtensionKey(key); err != nil {
 		var zero T
-		return zero, false, fmt.Errorf("metadata: extension key %q must use namespace/name", key)
+		return zero, false, err
 	}
 	return e.values.Decode[T](key)
 }
@@ -49,7 +50,7 @@ func (e Extensions) Equal(other Extensions) bool {
 	return e.values.Equal(other.values)
 }
 
-func (e Extensions) IsZero() bool { return e.values.Len() == 0 }
+func (e Extensions) IsZero() bool { return e.values.IsZero() }
 
 func (e Extensions) MarshalJSON() ([]byte, error) {
 	return e.values.MarshalJSON()
@@ -60,9 +61,12 @@ func (e *Extensions) UnmarshalJSON(data []byte) error {
 	if err := values.UnmarshalJSON(data); err != nil {
 		return fmt.Errorf("metadata: decode extensions: %w", err)
 	}
+	if values.Len() == 0 {
+		values = Map{}
+	}
 	for key := range values.Keys() {
-		if !validExtensionKey(key) {
-			return fmt.Errorf("metadata: extension key %q must use namespace/name", key)
+		if err := validateExtensionKey(key); err != nil {
+			return err
 		}
 	}
 	e.values = values
@@ -79,12 +83,12 @@ func ValidateExtensionNamespace(namespace string) error {
 	return nil
 }
 
-func validExtensionKey(key string) bool {
-	if strings.Count(key, "/") != 1 {
-		return false
-	}
+func validateExtensionKey(key string) error {
 	namespace, name, _ := strings.Cut(key, "/")
-	return validExtensionSegment(namespace) && validExtensionSegment(name)
+	if !validExtensionSegment(namespace) || !validExtensionSegment(name) {
+		return fmt.Errorf("metadata: extension key %q must use namespace/name", key)
+	}
+	return nil
 }
 
 func validExtensionSegment(segment string) bool {

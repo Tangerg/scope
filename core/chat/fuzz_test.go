@@ -77,6 +77,7 @@ func FuzzRequestJSON(f *testing.F) {
 	for _, seed := range []string{
 		`{"messages":[{"role":"user","parts":[{"kind":"text","text":"hello"}]}]}`,
 		`{"messages":[{"role":"user","parts":[{"kind":"text","text":"hello"}]}],"options":{"extensions":{"openai/key":{"enabled":true}}}}`,
+		`{"messages":[{"role":"user","parts":[{"kind":"text","text":"00000"}]}],"options":{"extensions":{}}}`,
 		`{"messages":[]}`,
 		`{}`,
 	} {
