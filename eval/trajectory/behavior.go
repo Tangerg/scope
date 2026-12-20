@@ -188,16 +188,25 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 	processes := make(map[run.ProcessID]behaviorProcess)
 	effects := make(map[run.EffectID]behaviorEffect)
 	controlCounts := make(map[run.ProcessID]uint64)
+	control := func(id run.ProcessID, kind run.ControlKind) {
+		controlCounts[id]++
+		b.Controls = append(b.Controls, behaviorControl{Process: paths[id], Sequence: controlCounts[id], Kind: kind})
+	}
+	settle := func(id run.EffectID, status run.SettlementStatus) {
+		effect := effects[id]
+		effect.Status = status
+		effects[id] = effect
+	}
 	for _, entry := range log.Entries {
 		if start, ok := entry.Start(); ok {
 			processes[start.Process] = behaviorProcess{Path: paths[start.Process], Program: start.Program.Name()}
 		}
 		switch record := entry.Record.(type) {
 		case run.Spawned:
-			id := record.EffectID()
-			effect := effects[id]
-			effect.Status = run.SettlementStatusSucceeded
-			effects[id] = effect
+			settle(record.EffectID(), run.SettlementStatusSucceeded)
+		case run.ChildCanceled:
+			settle(record.EffectID(), run.SettlementStatusSucceeded)
+			control(record.Process, run.ControlCancel)
 		case run.Exited:
 			process := processes[record.Process]
 			process.Termination = behaviorTerminationOf(record.Termination)
@@ -208,12 +217,9 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 				effects[intent.ID] = behaviorEffect{Process: paths[intent.ID.Process], Step: intent.ID.Step, Index: intent.ID.Index, Target: intent.Effect.Target()}
 			}
 		case run.EffectSettled:
-			effect := effects[record.ID]
-			effect.Status = record.Outcome.Status()
-			effects[record.ID] = effect
+			settle(record.ID, record.Outcome.Status())
 		case run.ControlRequested:
-			controlCounts[record.Process]++
-			b.Controls = append(b.Controls, behaviorControl{Process: paths[record.Process], Sequence: controlCounts[record.Process], Kind: record.Kind})
+			control(record.Process, record.Kind)
 		}
 	}
 	b.Processes = slices.Collect(maps.Values(processes))

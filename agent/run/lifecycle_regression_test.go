@@ -99,7 +99,7 @@ func TestChildCancelRetainsParentOrigin(t *testing.T) {
 	for _, entry := range log.Entries {
 		if record, ok := entry.Record.(Exited); ok && record.Process != handle.ID() {
 			found = true
-			if got := record.Termination.Cause(); got != TerminationCauseParentCancellation {
+			if got := record.Termination.Cause(); got != TerminationCauseParentCancellation || record.Termination.Reason() != "parent no longer needs child" {
 				t.Errorf("parent-issued ChildCancel effect recorded cause %q, want %q", got, TerminationCauseParentCancellation)
 			}
 		}
@@ -196,16 +196,15 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	grandchild := controlValue(child.Child(controlValue(ParseChildKey("grandchild"))))
 	for _, test := range []struct {
-		name   string
-		target ProcessID
-		origin ControlOrigin
-		kind   ControlKind
-		want   TerminationCause
+		name             string
+		target           ProcessID
+		kind             ControlKind
+		want, descendant TerminationCause
 	}{
-		{"host child", child, ControlOriginHost, ControlCancel, TerminationCauseHostCancellation},
-		{"parent child", child, ControlOriginParent, ControlCancel, TerminationCauseParentCancellation},
-		{"host root deadline", root, ControlOriginHost, ControlDeadline, TerminationCauseHostDeadline},
-		{"parent deadline", child, ControlOriginParent, ControlDeadline, TerminationCauseParentDeadline},
+		{"host child", child, ControlCancel, TerminationCauseHostCancellation, TerminationCauseParentCancellation},
+		{"host root deadline", root, ControlDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"host child deadline", child, ControlDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"kill", root, ControlKill, TerminationCauseRuntimeKill, TerminationCauseRuntimeKill},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newTreeState(Started{Process: root})
@@ -215,17 +214,69 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 			grandchildKey, _ := grandchild.Key()
 			state.rootProcess.retain(childKey, childState)
 			childState.retain(grandchildKey, newProcessState(Started{Process: grandchild}))
-			state.terminate(ControlRequested{Process: test.target, Origin: test.origin, Kind: test.kind, Reason: "stop"})
+			if err := state.control(ControlRequested{Process: test.target, Kind: test.kind, Reason: "stop"}); err != nil {
+				t.Fatal(err)
+			}
 			if cause := state.lookup(test.target).terminal.Cause(); cause != test.want {
 				t.Fatalf("target cause=%s want=%s", cause, test.want)
 			}
-			wantDescendant := TerminationCauseParentCancellation
-			if test.kind == ControlDeadline {
-				wantDescendant = TerminationCauseParentDeadline
-			}
-			if cause := state.lookup(grandchild).terminal.Cause(); cause != wantDescendant {
-				t.Fatalf("descendant cause=%s want=%s", cause, wantDescendant)
+			if got := state.lookup(grandchild).terminal; got.Cause() != test.descendant || got.Reason() != "stop" {
+				t.Fatalf("descendant cause=%s reason=%q, want %s", got.Cause(), got.Reason(), test.descendant)
 			}
 		})
+	}
+}
+
+func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	store := NewMemoryStore()
+	runtime := kernelRuntime(t, Config{Store: store})
+	var calls atomic.Int32
+	worker := lifecycleCallProgram(t, runtime, replaySameIdentity, DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		calls.Add(1)
+		return NewSettlement(SettlementStatusSucceeded, nullPayload)
+	}))
+	key := controlValue(ParseChildKey("worker"))
+	input := controlValue(EncodePayload(0))
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: worker.ProgramRef(), Input: input}))
+	begin := controlValue(Yield(0, []Effect{spawn}))
+	end := controlValue(Complete(1, input))
+	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.finish"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		if turn.Step == 1 {
+			return begin, nil
+		}
+		return end, nil
+	}}
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
+
+	// The writer crashed immediately after committing the parent's completion.
+	root := controlValue(ParseProcessID("finish"))
+	child := controlValue(root.Child(key))
+	call := controlValue(NewDispatcherEffect(input, replaySameIdentity))
+	at := recordedNow()
+	batch := controlValue(NewBatch(root, 0, 0,
+		Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
+		Stepped{Process: root, Step: 1, Transition: begin, At: at},
+		Spawned{Process: child, Program: worker.ProgramRef(), Step: 1, At: at},
+		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: at},
+		Stepped{Process: root, Step: 2, Delivered: 1, Transition: end, At: at},
+	))
+	if err := store.Append(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	view := controlValue(runtime.Inspect(ctx, root))
+	if process, found := view.Process(child); !found || process.Status != StatusDraining {
+		t.Errorf("child still runnable at parent's completion: %v", process.Status)
+	}
+	handle := controlValue(runtime.Recover(ctx, program, root))
+	result := controlValue(handle.Await(ctx))
+	if result.Termination().Status() != StatusCompleted || calls.Load() != 0 {
+		t.Fatalf("recovered parent=%s, repeated child dispatches=%d", result.Termination().Status(), calls.Load())
+	}
+	final := controlValue(handle.Inspect(ctx))
+	parent, ok := final.Process(root)
+	if !ok || len(parent.ReapedUnknown) != 1 || parent.ReapedUnknown[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
+		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedUnknown)
 	}
 }

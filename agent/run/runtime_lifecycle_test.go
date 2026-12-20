@@ -824,9 +824,9 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 					if record.Process != handle.ID() && record.Signal.equal(signal) {
 						changed = entry.LSN
 					}
-				case ControlRequested:
-					if record.Process != handle.ID() && record.Kind == ControlCancel {
-						changed = entry.LSN
+				case ChildCanceled:
+					if record.Process != handle.ID() && record.EffectID() == (EffectID{Process: handle.ID(), Step: 2}) {
+						changed, acknowledged = entry.LSN, entry.LSN
 					}
 				case EffectSettled:
 					if record.ID.Process == handle.ID() && record.ID.Step == 2 && record.Outcome.Status() == SettlementStatusSucceeded {
@@ -841,8 +841,12 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 					}
 				}
 			}
-			if changed == 0 || acknowledged != changed+1 || exited <= acknowledged {
-				t.Fatalf("framework change and acknowledgment were not adjacent before Exit: %d/%d/%d", changed, acknowledged, exited)
+			wantAcknowledged := changed
+			if test.status == StatusCompleted {
+				wantAcknowledged++
+			}
+			if changed == 0 || acknowledged != wantAcknowledged || exited <= acknowledged {
+				t.Fatalf("unexpected framework change and acknowledgment before Exit: %d/%d/%d", changed, acknowledged, exited)
 			}
 		})
 	}

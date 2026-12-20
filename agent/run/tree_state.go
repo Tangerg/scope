@@ -73,6 +73,8 @@ func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 		return Inbox{}, nil
 	case Spawned:
 		return Inbox{}, t.spawn(value, entry.LSN)
+	case ChildCanceled:
+		return Inbox{}, t.cancelChild(value)
 	case Activated:
 		// The admitted entry already carries the writer epoch.
 		return Inbox{}, nil
@@ -93,7 +95,6 @@ func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	}
 }
 
-// applyToProcess applies a record that changes only the process it names.
 func (t *treeState) applyToProcess(record Record) (Inbox, error) {
 	p, err := t.process(recordProcess(record))
 	if err != nil {
@@ -157,15 +158,6 @@ func (t *treeState) process(id ProcessID) (*processState, error) {
 	return p, nil
 }
 
-func (t *treeState) child(parent, id ProcessID) (*processState, error) {
-	ancestor, ok := id.Parent()
-	child := t.lookup(id)
-	if !ok || ancestor != parent || child == nil {
-		return nil, ErrInvalidChildControl
-	}
-	return child, nil
-}
-
 func (t *treeState) settle(settled EffectSettled) error {
 	process, err := t.process(settled.ID.Process)
 	if err != nil {
@@ -185,7 +177,7 @@ func (t *treeState) settle(settled EffectSettled) error {
 		case SettlementStatusUnknown:
 			return ErrInvalidLog
 		case SettlementStatusSucceeded:
-			if err := t.confirmFrameworkEffect(settled.ID.Process, effect, settled.Outcome); err != nil {
+			if err := process.confirmSignal(effect, settled.Outcome); err != nil {
 				return err
 			}
 		}
@@ -194,38 +186,24 @@ func (t *treeState) settle(settled EffectSettled) error {
 	return nil
 }
 
-func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outcome Settlement) error {
-	if _, start := effect.operation.(*ChildSpec); start {
-		return ErrInvalidChildStart
+func (t *treeState) cancelChild(canceled ChildCanceled) error {
+	id := canceled.EffectID()
+	parent, err := t.process(id.Process)
+	if err != nil {
+		return err
 	}
-	if _, err := outcome.payload.Decode[struct{}](); err != nil {
+	pending := parent.pending[id]
+	cancel, ok := pending.effect.operation.(*childCancellation)
+	if !ok || cancel.Child != canceled.Process || parent.terminal.Valid() {
 		return ErrInvalidChildControl
 	}
-	if signal, ok := effect.operation.(*childSignal); ok {
-		child, err := t.child(parent, signal.Child)
-		if err != nil {
-			return err
-		}
-		receipt, exists := child.receipts.byID[signal.Signal.ID]
-		if !exists {
-			return ErrInvalidChildControl
-		}
-		if err := receipt.confirm(signal.Signal); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidChildControl, err)
-		}
-		return nil
+	child, err := parent.child(canceled.Process)
+	if err != nil {
+		return err
 	}
-	if cancel, ok := effect.operation.(*childCancellation); ok {
-		child, err := t.child(parent, cancel.Child)
-		if err != nil {
-			return err
-		}
-		if !child.terminal.Valid() {
-			return ErrInvalidChildControl
-		}
-		return nil
-	}
-	return ErrInvalidEffect
+	child.terminate(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
+	parent.settle(pending, canceled.Settlement())
+	return nil
 }
 
 func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
@@ -295,27 +273,9 @@ func (t *treeState) control(control ControlRequested) error {
 	case ControlResume:
 		p.paused = false
 	default:
-		t.terminate(control)
+		p.terminate(control.termination())
 	}
 	return nil
-}
-
-// terminate records the control's intent on the named process and every live
-// descendant, unless a stronger intent is already recorded there.
-func (t *treeState) terminate(control ControlRequested) {
-	for member := range t.lookup(control.Process).subtree {
-		if member.exited() {
-			continue
-		}
-		origin := control.Origin
-		if member.started.Process != control.Process {
-			origin = ControlOriginParent
-		}
-		cause := control.Kind.terminationCause(origin)
-		if member.terminal.accepts(cause) {
-			member.terminate(Termination{cause: cause, reason: control.Reason, correlationID: control.CorrelationID})
-		}
-	}
 }
 
 // Each child start contributes one process and one grant. Only a reaped

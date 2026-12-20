@@ -156,7 +156,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			case StatusFailed:
 				records = append(records, ExecutionFailed{Process: log.Root, Failure: test.termination.failure, At: started.At})
 			case StatusCanceled:
-				records = append(records, ControlRequested{Origin: ControlOriginHost, Process: log.Root, Kind: ControlCancel, Reason: test.termination.Reason(), At: started.At})
+				records = append(records, ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: test.termination.Reason(), At: started.At})
 			}
 			records = append(records, Exited{Process: log.Root, Termination: test.termination, At: started.At}, checkpoint)
 			store := NewMemoryStore()

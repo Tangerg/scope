@@ -63,6 +63,8 @@ func UsageFromRecord(record Record) (ProcessID, Usage) {
 		return value.Process, Usage{CommittedSteps: 1, PreparedEffects: uint64(len(value.Transition.effects))}
 	case SignalAdmitted:
 		return value.Process, Usage{AcceptedMessages: 1}
+	case ChildCanceled:
+		return value.EffectID().Process, Usage{AcceptedMessages: 1}
 	case Spawned:
 		return value.EffectID().Process, Usage{AcceptedMessages: 1}
 	case EffectSettled:

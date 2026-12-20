@@ -3,7 +3,6 @@ package run
 import (
 	"context"
 	"errors"
-	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -14,7 +13,6 @@ const dispatchResultCapacity = 32
 
 // Reasons for the controls the runtime originates rather than a Host.
 const (
-	reasonParentFinished          = "parent finished"
 	reasonContextCanceled         = "execution context canceled"
 	reasonContextDeadlineExceeded = "execution context deadline exceeded"
 )
@@ -143,20 +141,29 @@ func (t *treeRuntime) wake(record Record) {
 		if change.Outcome.Status() != SettlementStatusUnknown {
 			delete(t.emitters, change.ID)
 		}
-	case ControlRequested:
+	case ChildCanceled:
+		t.enqueue(t.state.lookup(change.EffectID().Process))
+		t.stopSubtree(p)
+		return
+	case Stepped, ExecutionFailed, ControlRequested:
 		if p.terminal.Valid() {
-			for _, member := range orderedProcesses(p.subtree) {
-				t.cancelWork(member)
-				t.enqueue(member)
-			}
+			t.stopSubtree(p)
 			return
-		}
-	case Stepped, ExecutionFailed:
-		if p.terminal.Valid() {
-			t.cancelWork(p)
 		}
 	}
 	t.enqueue(p)
+}
+
+func (t *treeRuntime) stopSubtree(p *processState) {
+	if len(p.children) == 0 {
+		t.cancelWork(p)
+		t.enqueue(p)
+		return
+	}
+	for _, member := range orderedProcesses(p.subtree) {
+		t.cancelWork(member)
+		t.enqueue(member)
+	}
 }
 
 func (t *treeRuntime) applyCommitted(batch Batch) error {
@@ -468,18 +475,6 @@ func (t *treeRuntime) finish(p *processState) error {
 	if t.steps[p.started.Process] != nil {
 		return nil
 	}
-	var records []Record
-	for _, child := range orderedProcesses(maps.Values(p.children)) {
-		id := child.started.Process
-		if !child.terminal.Valid() {
-			records = append(records, ControlRequested{Origin: ControlOriginParent, Process: id, Kind: ControlCancel, Reason: reasonParentFinished, At: recordedNow()})
-		}
-	}
-	if len(records) > 0 {
-		if err := t.append(t.ctx, records); err != nil {
-			return err
-		}
-	}
 	if err := t.startNextChild(); err != nil {
 		return err
 	}
@@ -553,7 +548,7 @@ func (t *treeRuntime) resumeEffects() error {
 func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
-		return t.settleChildRequest(intent.ID, nil, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
+		return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
 	case !intent.Effect.permitsReplay() || p.terminal.Valid():
 		failure := newRuntimeFailure(failureRuntimeEffectRecoveryInvalid, ErrEffectOutcomeUnknown)
 		return t.append(t.ctx, []Record{EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()}})
@@ -637,42 +632,30 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 	}
 }
 
-// framework applies a Send or Cancel to a direct child inside the tree and
-// settles it in the same batch. It performs no external I/O, so its outcome is
-// always definite.
+// A fresh Signal has a receipt of its own. Retrying it can acknowledge
+// the same receipt without admitting another message.
 func (t *treeRuntime) framework(parent *processState, intent EffectIntent) error {
-	records, err := t.childControl(parent, intent.Effect)
-	var outcome Settlement
-	if err != nil {
-		records = nil
-		outcome, err = NewFailedSettlement(newRuntimeFailure(failureRuntimeChildRequestInvalid, err), Payload{})
-	} else {
-		outcome, err = appliedSettlement()
-	}
-	if err != nil {
-		return err
-	}
-	records = append(records, EffectSettled{ID: intent.ID, Outcome: outcome, At: recordedNow()})
-	return t.append(t.ctx, records)
-}
-
-func (t *treeRuntime) childControl(parent *processState, effect Effect) ([]Record, error) {
-	switch operation := effect.operation.(type) {
+	var records []Record
+	var err error
+	switch operation := intent.Effect.operation.(type) {
 	case *childSignal:
-		child, err := t.state.child(parent.started.Process, operation.Child)
-		if err != nil {
-			return nil, err
+		var child *processState
+		child, err = parent.child(operation.Child)
+		if err == nil {
+			records, err = t.signals(child, []Signal{operation.Signal})
 		}
-		return t.signals(child, []Signal{operation.Signal})
 	case *childCancellation:
-		child, err := t.state.child(parent.started.Process, operation.Child)
-		if err != nil || child.exited() {
-			return nil, err
+		_, err = parent.child(operation.Child)
+		if err == nil {
+			return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Step: intent.ID.Step, Index: intent.ID.Index, At: recordedNow()}})
 		}
-		return []Record{ControlRequested{Origin: ControlOriginParent, Process: operation.Child, Kind: ControlCancel, Reason: operation.Reason, At: recordedNow()}}, nil
 	default:
-		return nil, ErrInvalidEffect
+		return ErrInvalidEffect
 	}
+	if err != nil {
+		return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
+	}
+	return t.append(t.ctx, append(records, EffectSettled{ID: intent.ID, Outcome: appliedSettlement(), At: recordedNow()}))
 }
 
 // Preparing one child at a time avoids a second authority for grants and paths.
@@ -690,14 +673,14 @@ func (t *treeRuntime) startNextChild() error {
 			return ErrEffectNotPending
 		}
 		if parent.terminal.Valid() {
-			if err := t.settleChildRequest(id, nil, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)); err != nil {
+			if err := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)); err != nil {
 				return err
 			}
 			continue
 		}
 		spec, _ := pending.effect.ChildStart()
 		if _, err := t.state.admitChild(parent, spec); err != nil {
-			if settleErr := t.settleChildRequest(id, nil, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
+			if settleErr := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
 				return settleErr
 			}
 			continue
@@ -751,37 +734,41 @@ func (t *treeRuntime) childPrepared(result childResult) {
 	if !t.accepting() {
 		return
 	}
-	parent := t.state.lookup(result.id.Process)
-	if parent.terminal.Valid() {
-		result.child = nil
-		result.failure = newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)
-	} else if result.child != nil {
-		spec, _ := parent.pending[result.id].effect.ChildStart()
-		if _, err := t.state.admitChild(parent, spec); err != nil {
-			result.child = nil
-			result.failure = newRuntimeFailure(failureRuntimeChildRequestInvalid, err)
-		}
-	}
-	if err := t.settleChildRequest(result.id, result.child, result.failure); err != nil {
+	if err := t.commitChild(result); err != nil {
 		t.fail(err)
 		return
 	}
 	t.failOn(t.startNextChild())
 }
 
-func (t *treeRuntime) settleChildRequest(id EffectID, child *preparedChild, failure Failure) error {
+func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
+	outcome, err := NewFailedSettlement(failure, Payload{})
+	if err != nil {
+		return err
+	}
+	return t.append(t.ctx, []Record{EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}})
+}
+
+func (t *treeRuntime) commitChild(result childResult) error {
+	id := result.id
+	parent := t.state.lookup(id.Process)
+	if parent.terminal.Valid() {
+		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
+	}
+	child := result.child
 	if child == nil {
-		outcome, err := NewFailedSettlement(failure, Payload{})
-		if err != nil {
-			return err
-		}
-		return t.append(t.ctx, []Record{EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}})
+		return t.rejectChild(id, result.failure)
+	}
+	// The parent can spend its budget while admission callbacks run.
+	spec, _ := parent.pending[id].effect.ChildStart()
+	if _, err := t.state.admitChild(parent, spec); err != nil {
+		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 	}
 	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Step: id.Step, Index: id.Index, At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
-	p := t.state.lookup(child.process)
+	p := parent.children[spec.Key]
 	p.program, p.execution = child.program, child.execution
 	return nil
 }
@@ -928,7 +915,7 @@ func (t *treeRuntime) contextCanceled() error {
 	if root := t.state.rootProcess; root == nil || root.exited() {
 		return nil
 	}
-	return t.append(t.ctx, []Record{ControlRequested{Origin: ControlOriginHost, Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})
+	return t.append(t.ctx, []Record{ControlRequested{Process: t.state.root, Kind: kind, Reason: reason, At: recordedNow()}})
 }
 
 type jobResult interface{ jobResult() }

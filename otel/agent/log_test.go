@@ -395,7 +395,7 @@ func TestMiddlewareDecoratesNothingWithoutAValueAndFailsUnconstructed(t *testing
 
 func observedBatch(t testing.TB, root run.ProcessID) run.Batch {
 	t.Helper()
-	batch, err := run.NewBatch(root, 1, 2, run.ControlRequested{Origin: run.ControlOriginHost, Process: root, Kind: run.ControlPause, Reason: "pause", At: time.Unix(1, 0)})
+	batch, err := run.NewBatch(root, 1, 2, run.ControlRequested{Process: root, Kind: run.ControlPause, Reason: "pause", At: time.Unix(1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}

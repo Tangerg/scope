@@ -251,40 +251,51 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{childStart})), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At})
 	signal := Signal{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}
-	for _, test := range []struct {
-		name   string
-		effect func(ProcessID) Effect
-		change func(ProcessID) Record
-	}{
-		{"send", func(process ProcessID) Effect { return controlValue(NewChildSignalEffect(process, signal)) }, func(process ProcessID) Record {
-			return SignalAdmitted{Process: process, Signal: signal, At: parent.At}
-		}},
-		{"cancel", func(process ProcessID) Effect { return controlValue(NewChildCancelEffect(process, "stop child")) }, func(process ProcessID) Record {
-			return ControlRequested{Origin: ControlOriginParent, Process: process, Kind: ControlCancel, Reason: "stop child", At: parent.At}
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			effect := test.effect(child.Process)
-			prepared := integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, []Effect{effect})), At: parent.At})
-			receipt := EffectSettled{ID: EffectID{Process: log.Root, Step: 2}, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`{}`))))), At: parent.At}
-			if err := integrityAppend(prepared, test.change(child.Process), receipt).Validate(); err != nil {
-				t.Fatalf("valid framework operation rejected: %v", err)
-			}
-			if err := integrityAppend(prepared, receipt).Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("framework acknowledgment invented an uncommitted recipient change: %v", err)
-			}
-			if changed, isSignal := test.change(child.Process).(SignalAdmitted); isSignal {
-				changed.Signal.Payload = controlValue(EncodePayload("another value"))
-				if err := integrityAppend(prepared, changed, receipt).Validate(); !errors.Is(err, ErrInvalidLog) {
-					t.Fatalf("framework acknowledgment accepted a different signal payload: %v", err)
-				}
-			}
-			unauthorized := test.effect(log.Root)
-			wrongParent := integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, []Effect{unauthorized})), At: parent.At}, test.change(log.Root), receipt)
-			if err := wrongParent.Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("framework acknowledgment invented direct-child authority: %v", err)
-			}
-		})
+	prepare := func(effect Effect) Log {
+		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, []Effect{effect})), At: parent.At})
+	}
+	receipt := EffectSettled{ID: EffectID{Process: log.Root, Step: 2}, Outcome: appliedSettlement(), At: parent.At}
+	sent := prepare(controlValue(NewChildSignalEffect(child.Process, signal)))
+	change := SignalAdmitted{Process: child.Process, Signal: signal, At: parent.At}
+	if err := integrityAppend(sent, change, receipt).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := integrityAppend(sent, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("send without admission: %v", err)
+	}
+	different := change
+	different.Signal.Payload = controlValue(EncodePayload("another value"))
+	if err := integrityAppend(sent, different, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("different signal acknowledged: %v", err)
+	}
+	null := receipt
+	null.Outcome = controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))
+	if err := integrityAppend(sent, change, null).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("null acknowledgment: %v", err)
+	}
+	other := prepare(controlValue(NewChildSignalEffect(log.Root, signal)))
+	if err := integrityAppend(other, SignalAdmitted{Process: log.Root, Signal: signal, At: parent.At}, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("unauthorized signal: %v", err)
+	}
+
+	requested := prepare(controlValue(NewChildCancelEffect(child.Process, "stop child")))
+	canceled := ChildCanceled{Process: child.Process, Step: 2, At: parent.At}
+	if err := integrityAppend(requested, canceled).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	host := ControlRequested{Process: child.Process, Kind: ControlCancel, Reason: "unrelated", At: parent.At}
+	if err := integrityAppend(requested, host, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("unrelated cancellation acknowledged: %v", err)
+	}
+	if err := integrityAppend(requested, canceled, canceled).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("duplicate cancellation: %v", err)
+	}
+	if err := integrityAppend(sent, canceled).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("signal used as cancellation: %v", err)
+	}
+	foreign := prepare(controlValue(NewChildCancelEffect(log.Root, "wrong parent")))
+	if err := integrityAppend(foreign, canceled).Validate(); !errors.Is(err, ErrInvalidChildControl) {
+		t.Fatalf("unauthorized cancellation: %v", err)
 	}
 }
 

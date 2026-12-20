@@ -132,20 +132,10 @@ type settlementWire struct {
 	Failure *Failure         `json:"failure,omitzero"`
 }
 
-// Framework Effects settle with payloads the kernel defines: a child start
-// names the started child, a child signal or cancellation carries an empty
-// object, and a rejection carries its Failure. These constructors and
-// ChildStartResult are their one codec, so strategies never depend on the
-// encoding.
-func frameworkSettlement(value any) (Settlement, error) {
-	payload, err := EncodePayload(value)
-	if err != nil {
-		return Settlement{}, err
-	}
-	return Settlement{status: SettlementStatusSucceeded, payload: payload}, nil
+// Both child controls acknowledge success with the canonical empty object.
+func appliedSettlement() Settlement {
+	return Settlement{status: SettlementStatusSucceeded, payload: Payload{data: []byte(`{}`)}}
 }
-
-func appliedSettlement() (Settlement, error) { return frameworkSettlement(struct{}{}) }
 
 // ChildStartResult reads the outcome of a child start: the started child, or
 // the Failure that rejected the start. Exactly one of them is valid.

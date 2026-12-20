@@ -336,7 +336,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 		{"finished before exit", integrityAppend(log, complete, exit)},
 		{"finished after exit", integrityAppend(after, complete)},
 		{"execution rejected", integrityAppend(after, ExecutionFailed{Process: log.Root, Failure: failure, At: parent.At})},
-		{"host canceled", integrityAppend(after, ControlRequested{Process: log.Root, Origin: ControlOriginHost, Kind: ControlCancel, Reason: "stop", At: parent.At})},
+		{"host canceled", integrityAppend(after, ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: "stop", At: parent.At})},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := controlValue(test.history.fold(nil))
@@ -356,5 +356,37 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
+	log := integrityInitialLog(t)
+	root := log.Entries[0].Record.(Started)
+	key := controlValue(ParseChildKey("worker"))
+	child := controlValue(log.Root.Child(key))
+	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	failure := controlValue(NewFailure(FailureKindExecution, "test.failed", "step failed"))
+	log = integrityAppend(log,
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{start})), At: root.At},
+		Spawned{Process: child, Program: root.Program, Step: 1, At: root.At},
+		ExecutionFailed{Process: log.Root, Failure: failure, At: root.At})
+	childStep := Stepped{Process: child, Step: 1, Transition: controlValue(Complete(0, root.Input)), At: root.At}
+	if err := integrityAppend(log, childStep).Validate(); !errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("child advanced past failed parent: %v", err)
+	}
+	state := controlValue(log.fold(nil))
+	captured := controlValue(state.checkpoint())
+	worker := &captured.Processes[1]
+	if worker.Terminal == nil || worker.Terminal.Cause() != TerminationCauseParentCancellation {
+		t.Fatalf("failure did not cancel the child: %+v", worker.Terminal)
+	}
+	cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: captured}}}
+	if err := integrityAppend(cut, Exited{Process: child, Termination: *worker.Terminal, At: root.At}, Exited{Process: log.Root, Termination: Termination{failure: failure}, At: root.At}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	worker.Terminal = nil
+	worker.State = controlValue(NewExecutionState("fixture", root.Input))
+	if err := cut.Validate(); !errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("runnable child restored below failed parent: %v", err)
 	}
 }

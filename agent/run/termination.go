@@ -169,6 +169,20 @@ func (t Termination) equal(other Termination) bool {
 	return t.Cause() == other.Cause() && t.reason == other.reason && t.correlationID == other.correlationID && t.failure == other.failure && t.output.Equal(other.output)
 }
 
+// A Step outcome ends the owner's remaining work. A Host control also
+// carries its reason and correlation through the entire subtree.
+func (t Termination) descendant() Termination {
+	switch t.cause {
+	case TerminationCauseInvalid:
+		return Termination{cause: TerminationCauseParentCancellation, reason: "parent finished"}
+	case TerminationCauseHostCancellation:
+		t.cause = TerminationCauseParentCancellation
+	case TerminationCauseHostDeadline:
+		t.cause = TerminationCauseParentDeadline
+	}
+	return t
+}
+
 func (t Termination) accepts(cause TerminationCause) bool {
 	return !t.Valid() || cause.priority() > t.Cause().priority()
 }

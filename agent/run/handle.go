@@ -404,7 +404,7 @@ func (c controlCommand) records(_ *treeRuntime, p *processState) ([]Record, erro
 	if err := p.admitControl(c.kind); err != nil {
 		return nil, err
 	}
-	return []Record{ControlRequested{Origin: ControlOriginHost, Process: p.started.Process, Kind: c.kind, Reason: c.reason, CorrelationID: c.correlationID, At: recordedNow()}}, nil
+	return []Record{ControlRequested{Process: p.started.Process, Kind: c.kind, Reason: c.reason, CorrelationID: c.correlationID, At: recordedNow()}}, nil
 }
 
 type quiesceCommand struct {

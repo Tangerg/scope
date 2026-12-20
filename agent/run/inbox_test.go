@@ -184,7 +184,7 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 	}
 	switch boundary {
 	case "pause":
-		if err := tree.control(ControlRequested{Origin: ControlOriginHost, Kind: ControlPause, Process: started.Process, Reason: "pause", At: started.At}); err != nil {
+		if err := tree.control(ControlRequested{Kind: ControlPause, Process: started.Process, Reason: "pause", At: started.At}); err != nil {
 			t.Fatal(err)
 		}
 	case "checkpoint":

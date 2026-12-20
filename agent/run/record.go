@@ -21,6 +21,7 @@ type RecordKind string
 const (
 	RecordKindStarted          RecordKind = "started"
 	RecordKindSpawned          RecordKind = "spawned"
+	RecordKindChildCanceled    RecordKind = "child_canceled"
 	RecordKindActivated        RecordKind = "activated"
 	RecordKindSignalAdmitted   RecordKind = "signal_admitted"
 	RecordKindStepped          RecordKind = "stepped"
@@ -126,11 +127,34 @@ func (s Spawned) Settlement() (EffectSettled, error) {
 	if !s.valid() {
 		return EffectSettled{}, ErrInvalidChildStart
 	}
-	outcome, err := frameworkSettlement(s.Process)
+	payload, err := EncodePayload(s.Process)
 	if err != nil {
 		return EffectSettled{}, err
 	}
-	return EffectSettled{ID: s.EffectID(), Outcome: outcome, At: s.At}, nil
+	return EffectSettled{ID: s.EffectID(), Outcome: Settlement{status: SettlementStatusSucceeded, payload: payload}, At: s.At}, nil
+}
+
+// ChildCanceled acknowledges the parent's cancellation of a direct child.
+// The named Effect supplies the reason. An already exited child keeps its
+// outcome, but still acknowledges the request.
+type ChildCanceled struct {
+	Process ProcessID `json:"process"`
+	Step    uint64    `json:"step"`
+	Index   uint32    `json:"index" jsonwire:"required"`
+	At      time.Time `json:"at"`
+}
+
+func (ChildCanceled) recordKind() RecordKind { return RecordKindChildCanceled }
+func (c ChildCanceled) valid() bool          { return c.EffectID().Valid() && !c.At.IsZero() }
+
+func (c ChildCanceled) EffectID() EffectID {
+	parent, _ := c.Process.Parent()
+	return EffectID{Process: parent, Step: c.Step, Index: c.Index}
+}
+
+// Settlement projects the success delivered to the parent's inbox.
+func (c ChildCanceled) Settlement() EffectSettled {
+	return EffectSettled{ID: c.EffectID(), Outcome: appliedSettlement(), At: c.At}
 }
 
 // Activated advances the writer by one epoch. The resulting epoch is
@@ -256,61 +280,38 @@ func (c ControlKind) admits(reason, correlationID string) bool {
 	return c.Valid() && ValidTerminationReason(reason)
 }
 
-// terminationCause preserves the requester independently of the target path.
-func (c ControlKind) terminationCause(origin ControlOrigin) TerminationCause {
-	switch {
-	case c == ControlKill:
-		return TerminationCauseRuntimeKill
-	case c == ControlDeadline && origin == ControlOriginHost:
-		return TerminationCauseHostDeadline
-	case c == ControlDeadline:
-		return TerminationCauseParentDeadline
-	case origin == ControlOriginHost:
-		return TerminationCauseHostCancellation
-	default:
-		return TerminationCauseParentCancellation
-	}
-}
-
-// ControlOrigin records who requested a control independently of its target.
-// A parent's direct child request must retain its cause across replay.
-type ControlOrigin string
-
-const (
-	ControlOriginHost   ControlOrigin = "host"
-	ControlOriginParent ControlOrigin = "parent"
-)
-
-func (c ControlOrigin) Valid() bool {
-	return c == ControlOriginHost || c == ControlOriginParent
-}
-
+// ControlRequested records a Host command. Requests made by a parent
+// originate in its Step and take effect through ChildCanceled.
 type ControlRequested struct {
-	Process       ProcessID     `json:"process"`
-	Kind          ControlKind   `json:"kind"`
-	Origin        ControlOrigin `json:"origin"`
-	Reason        string        `json:"reason"`
-	At            time.Time     `json:"at"`
-	CorrelationID string        `json:"correlation_id,omitempty"`
+	Process       ProcessID   `json:"process"`
+	Kind          ControlKind `json:"kind"`
+	Reason        string      `json:"reason"`
+	At            time.Time   `json:"at"`
+	CorrelationID string      `json:"correlation_id,omitempty"`
 }
 
 func (ControlRequested) recordKind() RecordKind { return RecordKindControlRequested }
 
 func (c ControlRequested) valid() bool {
-	if !c.Process.Valid() || !c.Kind.Valid() || !c.Origin.Valid() || c.At.IsZero() {
-		return false
+	return c.Process.Valid() && !c.At.IsZero() && c.Kind.admits(c.Reason, c.CorrelationID)
+}
+
+func (c ControlRequested) termination() Termination {
+	cause := TerminationCauseHostCancellation
+	switch c.Kind {
+	case ControlKill:
+		cause = TerminationCauseRuntimeKill
+	case ControlDeadline:
+		cause = TerminationCauseHostDeadline
 	}
-	if c.Origin == ControlOriginParent && (c.Process.IsRoot() || c.Kind != ControlCancel && c.Kind != ControlDeadline) {
-		return false
-	}
-	return c.Kind.admits(c.Reason, c.CorrelationID)
+	return Termination{cause: cause, reason: c.Reason, correlationID: c.CorrelationID}
 }
 
 // Only concrete value variants can be frozen. A pointer or an embedding
 // can satisfy Record without providing the corresponding value semantics.
 func knownRecord(record Record) bool {
 	switch record.(type) {
-	case Started, Spawned, Activated, SignalAdmitted, Stepped, EffectSettled,
+	case Started, Spawned, ChildCanceled, Activated, SignalAdmitted, Stepped, EffectSettled,
 		Exited, Checkpoint, ControlRequested, ExecutionFailed:
 		return true
 	default:
@@ -366,6 +367,8 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 		var start Started
 		err = start.UnmarshalJSON(data)
 		value = start
+	case RecordKindChildCanceled:
+		value, err = jsonwire.Decode[ChildCanceled](data)
 	case RecordKindSpawned:
 		value, err = jsonwire.Decode[Spawned](data)
 	case RecordKindActivated:
@@ -396,6 +399,8 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 func recordProcess(record Record) ProcessID {
 	switch value := record.(type) {
 	case Started:
+		return value.Process
+	case ChildCanceled:
 		return value.Process
 	case Spawned:
 		return value.Process

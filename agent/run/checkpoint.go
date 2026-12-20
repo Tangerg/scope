@@ -58,7 +58,7 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		parentID, _ := id.Parent()
 		parent := state.lookup(parentID)
 		key, _ := id.Key()
-		if parent == nil || parent.adopted(key) {
+		if parent == nil || parent.adopted(key) || parent.terminal.Valid() && captured.Terminal == nil {
 			return nil, ErrInvalidLog
 		}
 		parent.retain(key, captured.process())

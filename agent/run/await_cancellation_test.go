@@ -25,7 +25,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()}
 				if canceled {
 					terminal = Termination{cause: TerminationCauseHostCancellation, reason: "host canceled"}
-					decision = ControlRequested{Process: log.Root, Origin: ControlOriginHost, Kind: ControlCancel, Reason: terminal.reason, At: process.started.At}
+					decision = ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: terminal.reason, At: process.started.At}
 				}
 				finished := integrityAppend(log, decision, Exited{Process: log.Root, Termination: terminal, At: process.started.At})
 				if err := finished.Validate(); err != nil {

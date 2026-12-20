@@ -218,7 +218,26 @@ func (p *processState) failExecution(failure Failure) error {
 	return nil
 }
 
+// The whole subtree enters draining in the same fold. A crash cannot
+// leave a runnable descendant behind a terminal parent. Natural completion
+// preserves outcomes that children already decided before their owner.
 func (p *processState) terminate(termination Termination) {
+	descendant := termination.descendant()
+	for member := range p.subtree {
+		next := termination
+		if member != p {
+			if termination.cause == TerminationCauseInvalid && member.terminal.Valid() {
+				continue
+			}
+			next = descendant
+		}
+		if !member.exited() && member.terminal.accepts(next.Cause()) {
+			member.drain(next)
+		}
+	}
+}
+
+func (p *processState) drain(termination Termination) {
 	p.terminal = termination
 	p.execution = nil
 	p.messages = nil
@@ -230,6 +249,28 @@ func (p *processState) terminate(termination Termination) {
 	}
 	clear(p.offered)
 	p.paused, p.yielded = false, false
+}
+
+func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
+	if _, start := effect.operation.(*ChildSpec); start {
+		return ErrInvalidChildStart
+	}
+	signal, ok := effect.operation.(*childSignal)
+	if !ok || p.terminal.Valid() || !outcome.payload.Equal(appliedSettlement().payload) {
+		return ErrInvalidChildControl
+	}
+	child, err := p.child(signal.Child)
+	if err != nil {
+		return err
+	}
+	receipt, exists := child.receipts.byID[signal.Signal.ID]
+	if !exists {
+		return ErrInvalidChildControl
+	}
+	if err := receipt.confirm(signal.Signal); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidChildControl, err)
+	}
+	return nil
 }
 
 // settleable is the one rule deciding whether a settlement of id may be
@@ -275,6 +316,17 @@ func (p *processState) settle(pending effectState, settled EffectSettled) {
 // because each one permanently claimed a key.
 func (p *processState) startedChildren() uint64 {
 	return uint64(len(p.children)) + uint64(len(p.reaped))
+}
+
+// A child key is local to a parent. A matching key from another subtree
+// gives the caller no control over the retained child.
+func (p *processState) child(id ProcessID) (*processState, error) {
+	key, _ := id.Key()
+	child := p.children[key]
+	if child == nil || child.started.Process != id {
+		return nil, ErrInvalidChildControl
+	}
+	return child, nil
 }
 
 func (p *processState) adopted(key ChildKey) bool {

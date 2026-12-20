@@ -142,8 +142,8 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 				}
 			}
 			awaitContractRecord(t, ctx, handle, func(record run.Record) bool {
-				control, ok := record.(run.ControlRequested)
-				return ok && control.Process == unknown.ID.Process && control.Kind == run.ControlCancel
+				control, ok := record.(run.ChildCanceled)
+				return ok && control.Process == unknown.ID.Process
 			})
 			result := contractValue(handle.Await(ctx))
 			if result.Termination().Status() != run.StatusCompleted || rootCalls.Load() != 2 || loserCalls.Load() != 1 {

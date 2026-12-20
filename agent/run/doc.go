@@ -38,6 +38,9 @@
 // the named child start Effect in one record. A rejected start produces
 // [EffectSettled] instead. Use [Entry.Start] to follow both kinds of process.
 // The child's input, budget and capabilities come from the declaring Step.
+// [ChildCanceled] applies a parent's cancellation and settles that Effect
+// together. Its reason comes from the declaring Step. [ControlRequested]
+// records Host controls only.
 //
 // A Checkpoint materializes its prefix. Recovery starts from the newest one,
 // re-executes only later Steps, and rejects code whose Transition differs from
@@ -65,7 +68,9 @@
 //
 // Process paths own ancestry. A child key is never reused within its parent's
 // lifetime, because that would reuse Effect identities, so the set of started
-// keys grows unless TreeLimits.MaxChildren bounds it. Exit and Result are
+// keys grows unless TreeLimits.MaxChildren bounds it. When a parent finishes,
+// unfinished descendants enter draining at that same log position, including
+// on recovery. Already decided child outcomes survive. Exit and Result are
 // published only after every descendant has exited and no Step, dispatch, or
 // child start remains in flight, including after cancellation or failure. A
 // terminated process does not wait for Host resolution: its Unknown Effects stay
