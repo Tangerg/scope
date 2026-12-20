@@ -144,9 +144,9 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	if err != nil {
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
 	}
-	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(native)
-	if err := providerio.Exchange(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
+	if err != nil {
 		return nil, fmt.Errorf("perplexity: search request: %w", err)
 	}
 	return raw.results()

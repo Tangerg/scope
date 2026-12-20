@@ -165,9 +165,9 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	search := newSearchRequest(prepared)
-	var raw searchResponse
 	httpRequest := c.searchHTTP.R().SetContext(ctx).SetQueryParamsFromValues(search.params())
-	if err := providerio.Exchange(httpRequest, http.MethodGet, search.path(), &raw); err != nil {
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, search.path())
+	if err != nil {
 		return nil, fmt.Errorf("jina: search request: %w", err)
 	}
 	return raw.results()
@@ -184,11 +184,11 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 		cause := fmt.Errorf("jina: %w: %s", web.ErrUnsupportedFormat, prepared.Format)
 		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
-	var raw fetchResponse
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).
 		SetHeader(respondWithHeader, respondWith).
 		SetBody(&fetchRequest{URL: prepared.URL})
-	if err := providerio.Exchange(httpRequest, http.MethodPost, fetchPath, &raw); err != nil {
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, fetchPath)
+	if err != nil {
 		return "", fmt.Errorf("jina: fetch request: %w", err)
 	}
 	return raw.content(prepared.Format)

@@ -170,11 +170,11 @@ type pollResult struct {
 
 // generate posts to /<model> (e.g. "flux-pro-1.1", "flux-kontext-pro").
 func (a *api) generate(ctx context.Context, model string, req generateRequest) (*asyncResponse, error) {
-	var out asyncResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model), &out); err != nil {
+	out, _, err := restapi.Exchange[asyncResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model))
+	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: request failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // getResult fetches the current task state through the exact polling URL
@@ -189,11 +189,11 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 	if err != nil {
 		return nil, err
 	}
-	var out pollResult
-	if err := restapi.Exchange(client.R().SetContext(ctx), http.MethodGet, endpoint.String(), &out); err != nil {
+	out, _, err := restapi.Exchange[pollResult](client.R().SetContext(ctx), http.MethodGet, endpoint.String())
+	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: poll failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // downloadOutput retrieves a short-lived BFL delivery URL without forwarding

@@ -16,16 +16,17 @@ import (
 )
 
 func TestTranscriptionPreservesNativeIntegerPrecision(t *testing.T) {
+	const transcript = `{"id":"job-1","status":"completed","text":"ok","extra":9007199254740993}`
 	var captured string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "text/plain")
 		if r.Method == http.MethodPost {
 			body, _ := io.ReadAll(r.Body)
 			captured = string(body)
 			fmt.Fprint(w, `{"id":"job-1"}`)
 			return
 		}
-		fmt.Fprint(w, `{"id":"job-1","status":"completed","text":"ok"}`)
+		fmt.Fprint(w, transcript)
 	}))
 	defer server.Close()
 	opts := transcription.Options{Model: assemblyai.ModelUniversal2}
@@ -40,11 +41,15 @@ func TestTranscriptionPreservesNativeIntegerPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := model.Call(t.Context(), &transcription.Request{Audio: audio}); err != nil {
+	result, err := model.Call(t.Context(), &transcription.Request{Audio: audio})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(captured, "9007199254740993") || strings.Contains(captured, "9007199254740992") {
 		t.Fatalf("serialized request lost integer precision: %s", captured)
+	}
+	if raw := result.Metadata.Extra.Raw(assemblyai.ResponseExtensionKey); result.Output.Text != "ok" || string(raw) != transcript {
+		t.Fatalf("transcript=%q, native response=%s", result.Output.Text, raw)
 	}
 }
 

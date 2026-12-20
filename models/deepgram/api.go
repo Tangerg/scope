@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -32,15 +33,14 @@ func (a apiConfig) validate() error {
 	if a.MaxResponseBytes < 0 {
 		return errors.New("deepgram: MaxResponseBytes must not be negative")
 	}
-	if int64(int(a.MaxResponseBytes)) != a.MaxResponseBytes {
+	if a.MaxResponseBytes > math.MaxInt {
 		return errors.New("deepgram: MaxResponseBytes exceeds the HTTP adapter's integer capacity")
 	}
 	return nil
 }
 
 type api struct {
-	http             *resty.Client
-	maxResponseBytes int64
+	http *resty.Client
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -49,14 +49,17 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	}
 
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	maxResponseBytes := cmp.Or(config.MaxResponseBytes, int64(httpguard.DefaultMaxJSONResponseBytes))
-	client, err := restapi.New(ctx, restapi.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, MaxResponseBytes: maxResponseBytes})
+	client, err := restapi.New(ctx, restapi.Config{
+		HTTPClient:       config.HTTPClient,
+		BaseURL:          baseURL,
+		MaxResponseBytes: int(config.MaxResponseBytes),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: HTTP client: %w", err)
 	}
 	client.SetHeader(headerAuthorization, authorizationTokenPrefix+config.APIKey)
 
-	return &api{http: client, maxResponseBytes: maxResponseBytes}, nil
+	return &api{http: client}, nil
 }
 
 // Extra is available for newly released official query parameters that have
@@ -157,7 +160,7 @@ type listenResponse struct {
 		} `json:"channels"`
 		Utterances []json.RawMessage `json:"utterances"`
 	} `json:"results"`
-	Raw map[string]json.RawMessage `json:"-"`
+	Raw json.RawMessage `json:"-"`
 }
 
 func (a *api) listen(ctx context.Context, audio []byte, contentType string, params *listenParams) (*listenResponse, error) {
@@ -165,24 +168,17 @@ func (a *api) listen(ctx context.Context, audio []byte, contentType string, para
 		return nil, errors.New("deepgram: transcription audio must not be empty")
 	}
 
-	var out listenResponse
-	resp, err := a.http.R().
+	request := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerContentType, cmp.Or(contentType, mediaTypeBinary)).
 		SetQueryParamsFromValues(params.query()).
-		SetBody(audio).
-		SetResult(&out).
-		Post(pathListen)
+		SetBody(audio)
+	out, raw, err := restapi.Exchange[listenResponse](request, http.MethodPost, pathListen)
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: request failed: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("deepgram: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
-		return nil, fmt.Errorf("deepgram: preserve transcription response: %w", err)
-	}
-	return &out, nil
+	out.Raw = raw
+	return out, nil
 }
 
 type speakParams struct {

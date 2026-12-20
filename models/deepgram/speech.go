@@ -31,9 +31,13 @@ func (s SpeechModelConfig) apiConfig() apiConfig {
 }
 
 func (s SpeechModelConfig) Validate() error {
-	if err := s.apiConfig().validate(); err != nil {
+	if err := s.validateDefaults(); err != nil {
 		return err
 	}
+	return s.apiConfig().validate()
+}
+
+func (s SpeechModelConfig) validateDefaults() error {
 	if err := s.DefaultOptions.Validate(); err != nil {
 		return err
 	}
@@ -52,14 +56,16 @@ var _ speech.Streamer = (*SpeechModel)(nil)
 type SpeechModel struct {
 	api            *api
 	defaultOptions speech.Options
+	maxAudioBytes  int64
 }
 
 func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel, error) {
-	if err := config.Validate(); err != nil {
+	if err := config.validateDefaults(); err != nil {
 		return nil, err
 	}
 
-	api, err := newAPI(ctx, config.apiConfig())
+	settings := config.apiConfig()
+	api, err := newAPI(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +73,7 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 	return &SpeechModel{
 		api:            api,
 		defaultOptions: config.DefaultOptions.Clone(),
+		maxAudioBytes:  settings.MaxResponseBytes,
 	}, nil
 }
 
@@ -168,7 +175,7 @@ func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Resp
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
-	return speech.Collect(s.Stream(ctx, req), s.api.maxResponseBytes)
+	return speech.Collect(s.Stream(ctx, req), s.maxAudioBytes)
 }
 
 func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {

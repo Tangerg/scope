@@ -101,9 +101,9 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		cause := fmt.Errorf("serper: prepare search request: %w", err)
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
-	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(newSearchRequest(prepared))
-	if err := providerio.Exchange(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
+	if err != nil {
 		return nil, fmt.Errorf("serper: search request: %w", err)
 	}
 	return raw.results()

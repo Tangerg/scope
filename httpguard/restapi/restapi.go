@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ type Config struct {
 	BaseURL    string
 	// MaxResponseBytes bounds every response body; zero selects
 	// httpguard.DefaultMaxJSONResponseBytes.
-	MaxResponseBytes int64
+	MaxResponseBytes int
 	// RejectRedirects binds resource-scoped requests to the original URL.
 	RejectRedirects bool
 }
@@ -50,40 +51,45 @@ func New(ctx context.Context, config Config) (*resty.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	limit := cmp.Or(config.MaxResponseBytes, int64(httpguard.DefaultMaxJSONResponseBytes))
-	client := resty.NewWithClient(owned).SetBaseURL(config.BaseURL).SetResponseBodyLimit(int(limit))
+	limit := cmp.Or(config.MaxResponseBytes, httpguard.DefaultMaxJSONResponseBytes)
+	client := resty.NewWithClient(owned).SetBaseURL(config.BaseURL).SetResponseBodyLimit(limit)
 	client.SetJSONMarshaler(func(value any) ([]byte, error) { return jsonv2.Marshal(value) }).
 		SetJSONUnmarshaler(func(data []byte, value any) error { return jsonv2.Unmarshal(data, value) })
 	return client, nil
 }
 
-// Exchange sends request and decodes one JSON document into result. It
-// decodes the admitted body itself, whatever the Content-Type, because resty
-// silently skips decoding for a 204 response or a non-JSON media type; an
-// empty or null body is a failure rather than an empty result. A non-2xx
-// status is an httpguard.ResponseError that keeps the status and headers but
-// never the remote body, and a request or body that did not complete is a
-// [TransportError]. A decode error stays in the returned chain so the adapter
-// can classify the document it rejected.
-func Exchange(request *resty.Request, method, path string, result any) error {
+// Exchange returns one complete JSON response and the original body. The
+// caller may discard the body or retain it as provider evidence. Both results
+// are nil on error. Exchange rejects requests with SetResult before sending
+// them. Resty could otherwise mutate another target before decoding fails.
+//
+// Non-2xx responses return an [httpguard.ResponseError] without the body.
+// [TransportError] marks incomplete requests or reads. JSON decoding errors
+// remain in the chain so an adapter can classify the document it rejected.
+func Exchange[T any](request *resty.Request, method, path string) (*T, json.RawMessage, error) {
+	if request.Result != nil {
+		return nil, nil, errors.New("restapi: Exchange requires a request without SetResult")
+	}
 	if request.Header.Get("Accept") == "" {
 		request.SetHeader("Accept", mediaTypeJSON)
 	}
 	response, err := request.Execute(method, path)
 	if err != nil {
-		return &TransportError{Err: err}
+		return nil, nil, &TransportError{Err: err}
 	}
 	if !response.IsSuccess() {
-		return httpguard.NewResponseError(response.StatusCode(), response.Header())
+		return nil, nil, httpguard.NewResponseError(response.StatusCode(), response.Header())
 	}
-	body := bytes.TrimSpace(response.Body())
-	if len(body) == 0 || bytes.Equal(body, []byte("null")) {
-		return fmt.Errorf("HTTP %d: %w", response.StatusCode(), errEmptyBody)
+	body := response.Body()
+	value := bytes.Trim(body, " \t\n\r")
+	if len(value) == 0 || bytes.Equal(value, []byte("null")) {
+		return nil, nil, fmt.Errorf("HTTP %d: %w", response.StatusCode(), errEmptyBody)
 	}
+	result := new(T)
 	if err := jsonv2.Unmarshal(body, result); err != nil {
-		return fmt.Errorf("restapi: decode HTTP %d response: %w", response.StatusCode(), err)
+		return nil, nil, fmt.Errorf("restapi: decode HTTP %d response: %w", response.StatusCode(), err)
 	}
-	return nil
+	return result, body, nil
 }
 
 // TransportError reports that the request was not sent or its response was
@@ -92,6 +98,6 @@ func Exchange(request *resty.Request, method, path string, result any) error {
 // failures as its own outcomes detaches it at that boundary.
 type TransportError struct{ Err error }
 
-func (e *TransportError) Error() string { return e.Err.Error() }
+func (t *TransportError) Error() string { return t.Err.Error() }
 
-func (e *TransportError) Unwrap() error { return e.Err }
+func (t *TransportError) Unwrap() error { return t.Err }

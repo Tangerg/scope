@@ -29,9 +29,13 @@ func (t TranscriptionModelConfig) apiConfig() apiConfig {
 }
 
 func (t TranscriptionModelConfig) Validate() error {
-	if err := t.apiConfig().validate(); err != nil {
+	if err := t.validateDefaults(); err != nil {
 		return err
 	}
+	return t.apiConfig().validate()
+}
+
+func (t TranscriptionModelConfig) validateDefaults() error {
 	if err := t.DefaultOptions.Validate(); err != nil {
 		return err
 	}
@@ -57,7 +61,7 @@ type TranscriptionModel struct {
 }
 
 func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig) (*TranscriptionModel, error) {
-	if err := config.Validate(); err != nil {
+	if err := config.validateDefaults(); err != nil {
 		return nil, err
 	}
 

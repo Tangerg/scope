@@ -113,24 +113,20 @@ type rerankResponse struct {
 }
 
 func (a *api) embedding(ctx context.Context, req embeddingRequest) (*embeddingResponse, error) {
-
-	out, err := a.postJSON[embeddingResponse](ctx, embeddingEndpointPath, req)
+	out, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, embeddingEndpointPath)
 	if errors.Is(err, corevector.ErrInvalidCoordinates) {
 		return nil, fmt.Errorf("%w: jina: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
 	}
-	return out, err
+	if err != nil {
+		return nil, fmt.Errorf("jina: embedding request: %w", err)
+	}
+	return out, nil
 }
 
 func (a *api) rerank(ctx context.Context, req rerankRequest) (*rerankResponse, error) {
-	return a.postJSON[rerankResponse](ctx, rerankEndpointPath, req)
-}
-
-// postJSON sends one JSON request and decodes a successful JSON reply; any
-// other status is a response error that keeps the status and headers.
-func (a *api) postJSON[R any](ctx context.Context, path string, body any) (*R, error) {
-	var out R
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(body), http.MethodPost, path, &out); err != nil {
-		return nil, fmt.Errorf("jina: request failed: %w", err)
+	out, _, err := restapi.Exchange[rerankResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, rerankEndpointPath)
+	if err != nil {
+		return nil, fmt.Errorf("jina: rerank request: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }

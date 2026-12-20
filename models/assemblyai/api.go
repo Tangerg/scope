@@ -129,17 +129,17 @@ const (
 )
 
 type transcriptResponse struct {
-	ID              string                     `json:"id"`
-	Status          transcriptStatus           `json:"status"`
-	Text            *string                    `json:"text"`
-	Confidence      *float64                   `json:"confidence"`
-	AudioDuration   *float64                   `json:"audio_duration"`
-	LanguageCode    string                     `json:"language_code"`
-	SpeechModelUsed string                     `json:"speech_model_used"`
-	Error           string                     `json:"error"`
-	Utterances      []json.RawMessage          `json:"utterances"`
-	Words           []json.RawMessage          `json:"words"`
-	Raw             map[string]json.RawMessage `json:"-"`
+	ID              string            `json:"id"`
+	Status          transcriptStatus  `json:"status"`
+	Text            *string           `json:"text"`
+	Confidence      *float64          `json:"confidence"`
+	AudioDuration   *float64          `json:"audio_duration"`
+	LanguageCode    string            `json:"language_code"`
+	SpeechModelUsed string            `json:"speech_model_used"`
+	Error           string            `json:"error"`
+	Utterances      []json.RawMessage `json:"utterances"`
+	Words           []json.RawMessage `json:"words"`
+	Raw             json.RawMessage   `json:"-"`
 }
 
 func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error) {
@@ -147,60 +147,41 @@ func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error)
 		return nil, errors.New("assemblyai: upload audio must not be empty")
 	}
 
-	var out uploadResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeBinary).SetBody(audio), http.MethodPost, pathUpload, &out); err != nil {
+	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeBinary).SetBody(audio)
+	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload)
+	if err != nil {
 		return nil, fmt.Errorf("assemblyai: upload failed: %w", err)
 	}
 	if out.UploadURL == "" {
 		return nil, errors.New("assemblyai: upload response omitted upload_url")
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) createTranscript(ctx context.Context, req transcriptRequest) (*transcriptResponse, error) {
-
-	var out transcriptResponse
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetHeader(headerContentType, mediaTypeJSON).
-		SetBody(req).
-		SetResult(&out).
-		Post(pathTranscript)
+	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
+	out, _, err := restapi.Exchange[transcriptResponse](request, http.MethodPost, pathTranscript)
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: create transcript failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("assemblyai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID == "" {
 		return nil, fmt.Errorf("%w: assemblyai: created transcript requires id", transcription.ErrInvalidResponse)
 	}
-	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
-		return nil, fmt.Errorf("assemblyai: preserve create response: %w", err)
-	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) get(ctx context.Context, id string) (*transcriptResponse, error) {
 	if id == "" {
 		return nil, errors.New("assemblyai: transcript id must not be empty")
 	}
-	var out transcriptResponse
-	resp, err := a.http.R().
-		SetContext(ctx).
-		SetResult(&out).
-		Get(pathTranscriptPrefix + httpguard.PathSegment(id))
+	request := a.http.R().SetContext(ctx)
+	out, raw, err := restapi.Exchange[transcriptResponse](request, http.MethodGet, pathTranscriptPrefix+httpguard.PathSegment(id))
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: get transcript failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("assemblyai: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID != id {
 		return nil, fmt.Errorf("%w: assemblyai: polled transcript id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
 	}
-	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
-		return nil, fmt.Errorf("assemblyai: preserve transcript response: %w", err)
-	}
-	return &out, nil
+	out.Raw = raw
+	return out, nil
 }

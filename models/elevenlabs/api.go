@@ -295,12 +295,12 @@ func (t *transcriptionRequest) validate() error {
 }
 
 type transcriptionResponse struct {
-	LanguageCode        string                     `json:"language_code"`
-	LanguageProbability *float64                   `json:"language_probability"`
-	Text                *string                    `json:"text"`
-	Words               []json.RawMessage          `json:"words"`
-	Entities            []json.RawMessage          `json:"entities"`
-	Raw                 map[string]json.RawMessage `json:"-"`
+	LanguageCode        string            `json:"language_code"`
+	LanguageProbability *float64          `json:"language_probability"`
+	Text                *string           `json:"text"`
+	Words               []json.RawMessage `json:"words"`
+	Entities            []json.RawMessage `json:"entities"`
+	Raw                 json.RawMessage   `json:"-"`
 }
 
 // outputMetadata carries the detected language, its probability, and the word
@@ -334,21 +334,14 @@ func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, 
 	if len(audio) == 0 {
 		return nil, errors.New("elevenlabs: transcription audio must not be empty")
 	}
-	var out transcriptionResponse
 	r := a.http.R().
 		SetContext(ctx).
 		SetMultipartField("file", "audio", cmp.Or(mimeType, "application/octet-stream"), bytes.NewReader(audio)).
-		SetFormDataFromValues(req.form()).
-		SetResult(&out)
-	resp, err := r.Post("/speech-to-text")
+		SetFormDataFromValues(req.form())
+	out, raw, err := restapi.Exchange[transcriptionResponse](r, http.MethodPost, "/speech-to-text")
 	if err != nil {
 		return nil, fmt.Errorf("elevenlabs: request failed: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("elevenlabs: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
-		return nil, fmt.Errorf("elevenlabs: decode response facts: %w", err)
-	}
-	return &out, nil
+	out.Raw = raw
+	return out, nil
 }

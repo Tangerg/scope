@@ -272,11 +272,12 @@ func (a *api) createPrediction(ctx context.Context, model modelReference, req *p
 		WebhookEventsFilter: req.WebhookEventsFilter,
 	}
 
-	var out predictionResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(&body), http.MethodPost, pathPredictions, &out); err != nil {
+	request := a.http.R().SetContext(ctx).SetBody(&body)
+	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodPost, pathPredictions)
+	if err != nil {
 		return nil, fmt.Errorf("replicate: submit failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -309,9 +310,10 @@ func (a *api) getPrediction(ctx context.Context, id string) (*predictionResponse
 	if id == "" {
 		return nil, errors.New("replicate: prediction id must not be empty")
 	}
-	var out predictionResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx), http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id), &out); err != nil {
+	request := a.http.R().SetContext(ctx)
+	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id))
+	if err != nil {
 		return nil, fmt.Errorf("replicate: poll failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }

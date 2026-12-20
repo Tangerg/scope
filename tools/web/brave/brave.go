@@ -119,9 +119,9 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	if err != nil {
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
 	}
-	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetQueryParams(native.params())
-	if err := providerio.Exchange(httpRequest, http.MethodGet, searchPath, &raw); err != nil {
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, searchPath)
+	if err != nil {
 		return nil, fmt.Errorf("brave: search request: %w", err)
 	}
 	return raw.results()

@@ -123,9 +123,8 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	if err != nil {
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
 	}
-	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(body)
-	err = providerio.Exchange(httpRequest, http.MethodPost, searchPath, &raw)
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
 	if err != nil {
 		return nil, fmt.Errorf("firecrawl: search request: %w", err)
 	}
@@ -147,13 +146,12 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 		cause := fmt.Errorf("firecrawl: %w: %s", web.ErrUnsupportedFormat, format)
 		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
-	var raw fetchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
 		URL:             prepared.URL,
 		Formats:         []fetchFormat{{Type: scrapeFormat}},
 		OnlyMainContent: true,
 	})
-	err = providerio.Exchange(httpRequest, http.MethodPost, scrapePath, &raw)
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, scrapePath)
 	if err != nil {
 		return "", fmt.Errorf("firecrawl: fetch request: %w", err)
 	}

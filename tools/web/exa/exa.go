@@ -136,9 +136,9 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		cause := fmt.Errorf("exa: prepare search request: %w", err)
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
-	var raw searchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(newSearchRequest(prepared, time.Now()))
-	if err := providerio.Exchange(httpRequest, http.MethodPost, searchPath, &raw); err != nil {
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
+	if err != nil {
 		return nil, fmt.Errorf("exa: search request: %w", err)
 	}
 	return raw.results()
@@ -155,13 +155,13 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 		cause := fmt.Errorf("exa: %w: plain text is not available; use markdown or html", web.ErrUnsupportedFormat)
 		return "", toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
-	var raw fetchResponse
 	httpRequest := c.http.R().SetContext(ctx).SetBody(&fetchRequest{
 		URLs: []string{prepared.URL},
 		Text: fetchTextOptions{IncludeHTMLTags: format == web.FormatHTML},
 	})
-	if executeErr := providerio.Exchange(httpRequest, http.MethodPost, contentsPath, &raw); executeErr != nil {
-		return "", fmt.Errorf("exa: fetch request: %w", executeErr)
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, contentsPath)
+	if err != nil {
+		return "", fmt.Errorf("exa: fetch request: %w", err)
 	}
 	content, err := raw.content(prepared.URL)
 	if err != nil {

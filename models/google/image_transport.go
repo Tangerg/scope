@@ -4,11 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
+	"net/http"
 
 	"github.com/go-resty/resty/v2"
 
-	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
@@ -35,19 +34,11 @@ func newImageTransport(ctx context.Context, config ImageModelConfig) (*imageTran
 }
 
 func (i *imageTransport) create(ctx context.Context, req *imageInteractionRequest) (*imageInteractionResponse, error) {
-
-	var out imageInteractionResponse
-	resp, err := i.client.R().
-		SetContext(ctx).
-		SetBody(req).
-		SetResult(&out).
-		Post(imageInteractionsPath)
+	request := i.client.R().SetContext(ctx).SetBody(req)
+	out, raw, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath)
 	if err != nil {
 		return nil, fmt.Errorf("google: image: create interaction: %w", err)
 	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("google: image: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
-	}
-	out.Raw = slices.Clone(resp.Body())
-	return &out, nil
+	out.Raw = raw
+	return out, nil
 }

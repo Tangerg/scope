@@ -147,8 +147,8 @@ type transcriptionResult struct {
 		Translation   json.RawMessage `json:"translation,omitzero"`
 		Summarization json.RawMessage `json:"summarization,omitzero"`
 	} `json:"result"`
-	ErrorCode *int                       `json:"error_code,omitzero"`
-	Raw       map[string]json.RawMessage `json:"-"`
+	ErrorCode *int            `json:"error_code,omitzero"`
+	Raw       json.RawMessage `json:"-"`
 }
 
 func (t *transcriptionResult) failure() error {
@@ -162,44 +162,42 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string) (*uploa
 	if len(audio) == 0 {
 		return nil, errors.New("gladia: upload audio must not be empty")
 	}
-	var out uploadResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetMultipartField(multipartAudio, multipartAudio, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)), http.MethodPost, pathUpload, &out); err != nil {
+	request := a.http.R().SetContext(ctx).
+		SetMultipartField(multipartAudio, multipartAudio, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio))
+	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload)
+	if err != nil {
 		return nil, fmt.Errorf("gladia: upload failed: %w", err)
 	}
 	if out.AudioURL == "" {
 		return nil, errors.New("gladia: upload response omitted audio_url")
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) createTranscription(ctx context.Context, req transcriptionRequest) (*transcriptionCreateResponse, error) {
-	var out transcriptionCreateResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req), http.MethodPost, pathTranscription, &out); err != nil {
+	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
+	out, _, err := restapi.Exchange[transcriptionCreateResponse](request, http.MethodPost, pathTranscription)
+	if err != nil {
 		return nil, fmt.Errorf("gladia: create failed: %w", err)
 	}
 	if out.ID == "" {
 		return nil, fmt.Errorf("%w: gladia: created transcription requires id", transcription.ErrInvalidResponse)
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) getTranscription(ctx context.Context, id string) (*transcriptionResult, error) {
 	if id == "" {
 		return nil, errors.New("gladia: transcription id must not be empty")
 	}
-	var out transcriptionResult
-	resp, err := a.http.R().SetContext(ctx).SetResult(&out).Get(pathTranscriptionPrefix + httpguard.PathSegment(id))
+	request := a.http.R().SetContext(ctx)
+	out, raw, err := restapi.Exchange[transcriptionResult](request, http.MethodGet, pathTranscriptionPrefix+httpguard.PathSegment(id))
 	if err != nil {
 		return nil, fmt.Errorf("gladia: poll failed: %w", err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("gladia: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
 	if out.ID != id {
 		return nil, fmt.Errorf("%w: gladia: polled transcription id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
 	}
-	if err := jsonv2.Unmarshal(resp.Body(), &out.Raw); err != nil {
-		return nil, fmt.Errorf("gladia: preserve transcription response: %w", err)
-	}
-	return &out, nil
+	out.Raw = raw
+	return out, nil
 }

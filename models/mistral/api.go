@@ -34,14 +34,14 @@ type api struct {
 }
 
 func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*embeddingResponse, error) {
-	var result embeddingResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/embeddings", &result); err != nil {
+	result, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/embeddings")
+	if err != nil {
 		if errors.Is(err, corevector.ErrInvalidCoordinates) {
 			return nil, fmt.Errorf("%w: mistral: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
 		}
 		return nil, fmt.Errorf("mistral: embedding request: %w", err)
 	}
-	return &result, nil
+	return result, nil
 }
 
 func newAPI(ctx context.Context, config apiConfig) (*api, error) {
@@ -73,11 +73,11 @@ type moderationResponse struct {
 }
 
 func (a *api) moderation(ctx context.Context, req moderationRequest) (*moderationResponse, error) {
-	var out moderationResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/moderations", &out); err != nil {
+	out, _, err := restapi.Exchange[moderationResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/moderations")
+	if err != nil {
 		return nil, fmt.Errorf("mistral: request failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) chatCompletionStream(ctx context.Context, request *chatCompletionRequest) (io.ReadCloser, error) {

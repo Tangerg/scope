@@ -226,9 +226,9 @@ func (a *api) ttsStream(ctx context.Context, req ttsRequest) (io.ReadCloser, err
 }
 
 func (a *api) tts(ctx context.Context, req ttsRequest) (*ttsResponse, error) {
-	var out ttsResponse
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts", &out); err != nil {
+	out, _, err := restapi.Exchange[ttsResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts")
+	if err != nil {
 		return nil, fmt.Errorf("hume: request failed: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }

@@ -116,22 +116,8 @@ type job struct {
 	Language        string    `json:"language"`
 }
 
-func (j *job) validateIdentity() error {
-	if j.ID == "" {
-		return fmt.Errorf("%w: revai: job requires id", transcription.ErrInvalidResponse)
-	}
-	return nil
-}
-
 func (a *api) submitURL(ctx context.Context, opts jobOptions) (*job, error) {
-	var out job
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(opts), http.MethodPost, jobsPath, &out); err != nil {
-		return nil, fmt.Errorf("revai: submit failed: %w", err)
-	}
-	if err := out.validateIdentity(); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return submitJob(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(opts))
 }
 
 func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jobOptions) (*job, error) {
@@ -142,26 +128,33 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jo
 	if err != nil {
 		return nil, fmt.Errorf("revai: encode job options: %w", err)
 	}
+	request := a.http.R().SetContext(ctx).
+		SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).
+		SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optsJSON))
+	return submitJob(request)
+}
 
-	var out job
-	if err := restapi.Exchange(a.http.R().SetContext(ctx).SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optsJSON)), http.MethodPost, jobsPath, &out); err != nil {
-		return nil, fmt.Errorf("revai: upload failed: %w", err)
+func submitJob(request *resty.Request) (*job, error) {
+	out, _, err := restapi.Exchange[job](request, http.MethodPost, jobsPath)
+	if err != nil {
+		return nil, fmt.Errorf("revai: submit failed: %w", err)
 	}
-	if err := out.validateIdentity(); err != nil {
-		return nil, err
+	if out.ID == "" {
+		return nil, fmt.Errorf("%w: revai: job requires id", transcription.ErrInvalidResponse)
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (a *api) getJob(ctx context.Context, id string) (*job, error) {
-	var out job
-	if err := restapi.Exchange(a.http.R().SetContext(ctx), http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id), &out); err != nil {
+	request := a.http.R().SetContext(ctx)
+	out, _, err := restapi.Exchange[job](request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id))
+	if err != nil {
 		return nil, fmt.Errorf("revai: get job failed: %w", err)
 	}
 	if out.ID != id {
 		return nil, fmt.Errorf("%w: revai: polled job id %q differs from submitted id %q", transcription.ErrInvalidResponse, out.ID, id)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // Rev returns 404 until the job reaches "transcribed".

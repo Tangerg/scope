@@ -44,10 +44,64 @@ func TestNativeFailuresAreBoundedAndCannotEchoSecrets(t *testing.T) {
 			if buildErr != nil {
 				t.Fatal(buildErr)
 			}
-			err := Exchange(c.R().SetContext(t.Context()), http.MethodGet, "/search", new(struct{}))
-			if err == nil || strings.Contains(err.Error(), sensitive) || tc.want != nil && !errors.Is(err, tc.want) {
-				t.Fatalf("native failure = %v", err)
+			result, body, err := Exchange[struct{}](c.R().SetContext(t.Context()), http.MethodGet, "/search")
+			if result != nil || body != nil || err == nil || strings.Contains(err.Error(), sensitive) || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("native failure returned result=%v, bytes=%d, err=%v", result, len(body), err)
 			}
 		})
+	}
+}
+
+func TestExchangePublishesOnlyCompleteJSON(t *testing.T) {
+	type reply struct {
+		Count int `json:"count"`
+	}
+	var wire string
+	client, err := New(t.Context(), Config{
+		BaseURL: "https://search.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/plain"}},
+				Body:       io.NopCloser(strings.NewReader(wire)),
+				Request:    request,
+			}, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const original = " \n" + `{"count":1,"native":9007199254740993}` + "\r\t"
+	wire = original
+	value, raw, err := Exchange[reply](client.R().SetContext(t.Context()), http.MethodGet, "/search")
+	if err != nil || value == nil || value.Count != 1 || string(raw) != original {
+		t.Fatalf("received %v, %q, %v", value, raw, err)
+	}
+	for _, wire = range []string{`{"count":2}{}`, `{"count":2,"count":3}`, "\u00a0{}", "{}\v", "", "\r\t "} {
+		next, body, decodeErr := Exchange[reply](client.R().SetContext(t.Context()), http.MethodGet, "/search")
+		if next != nil || body != nil || decodeErr == nil {
+			t.Errorf("invalid JSON %q returned %v, %q, %v", wire, next, body, decodeErr)
+		}
+	}
+	if value.Count != 1 || string(raw) != original {
+		t.Fatal("later requests changed an earlier response")
+	}
+}
+
+func TestExchangeRejectsASecondResultBeforeDispatch(t *testing.T) {
+	client, err := New(t.Context(), Config{
+		BaseURL: "https://search.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
+			t.Fatal("sent a request with two response decoders")
+			return nil, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := client.R().SetContext(t.Context()).SetResult(new(int))
+	result, body, err := Exchange[int](request, http.MethodPost, "/search")
+	if err == nil || body != nil || result != nil {
+		t.Fatalf("conflicting result returned %v, %q, %v", result, body, err)
 	}
 }
