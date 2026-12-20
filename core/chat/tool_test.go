@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -49,6 +50,65 @@ func TestToolResultValidate(t *testing.T) {
 	}
 	if err := (chat.ToolResult{ID: "call", Name: "tool"}).Validate(); err != nil {
 		t.Fatalf("empty result must be valid: %v", err)
+	}
+}
+
+func TestToolResultRequiresAnExplicitOutput(t *testing.T) {
+	const empty = `{"id":"q","name":"read","output":{}}`
+	invalid := []string{
+		`{"id":"q","name":"read"}`,
+		`{"id":"q","name":"read","output":null}`,
+		`{"id":"q","name":"","output":{}}`,
+		`{"id":"q","name":"read","output":{},"extra":true}`,
+	}
+	checkSchema[chat.ToolResult](t, []string{empty}, invalid)
+	original := chat.ToolResult{ID: "previous", Name: "search", Output: toolcontract.NewTextOutput("retained")}
+	for _, body := range invalid {
+		got := original.Clone()
+		if err := jsonv2.Unmarshal([]byte(body), &got); !errors.Is(err, chat.ErrInvalidToolResult) {
+			t.Errorf("decode %s = %v", body, err)
+		}
+		if !reflect.DeepEqual(got, original) {
+			t.Errorf("rejected %s replaced the previous result", body)
+		}
+	}
+	var got chat.ToolResult
+	if err := jsonv2.Unmarshal([]byte(empty), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, chat.ToolResult{ID: "q", Name: "read"}) {
+		t.Fatalf("empty result = %#v", got)
+	}
+	wire, err := jsonv2.Marshal(got)
+	if err != nil || string(wire) != empty {
+		t.Fatalf("encode empty result = %s, %v", wire, err)
+	}
+	if _, err := jsonv2.Marshal(chat.ToolResult{}); !errors.Is(err, chat.ErrInvalidToolResult) {
+		t.Fatalf("encode invalid result = %v", err)
+	}
+}
+
+func TestRequestPreservesToolResultErrors(t *testing.T) {
+	bad := chat.ToolResult{ID: "q", Name: "read", Output: toolcontract.Output{Details: json.RawMessage(`{"x":1,"x":2}`)}}
+	request := chat.Request{Messages: []chat.Message{chat.NewToolMessage(bad)}}
+	_, encodeErr := jsonv2.Marshal(request)
+	for _, err := range []error{request.Validate(), encodeErr} {
+		for _, want := range []error{chat.ErrInvalidRequest, chat.ErrInvalidMessage, chat.ErrInvalidPart, chat.ErrInvalidToolResult, toolcontract.ErrInvalidOutput} {
+			if !errors.Is(err, want) {
+				t.Fatalf("error = %v, want %v", err, want)
+			}
+		}
+	}
+	data := []byte(`{"messages":[{"role":"tool","parts":[{"kind":"tool_result","tool_result":{"id":"q","name":"read"}}]}]}`)
+	before := request.Clone()
+	err := jsonv2.Unmarshal(data, &request)
+	for _, want := range []error{chat.ErrInvalidRequest, chat.ErrInvalidMessage, chat.ErrInvalidPart, chat.ErrInvalidToolResult} {
+		if !errors.Is(err, want) {
+			t.Fatalf("missing output = %v, want %v", err, want)
+		}
+	}
+	if !reflect.DeepEqual(&request, before) {
+		t.Fatal("rejected request replaced the previous messages")
 	}
 }
 

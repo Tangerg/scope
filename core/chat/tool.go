@@ -1,12 +1,14 @@
 package chat
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"unicode/utf8"
 
 	corecontent "github.com/Tangerg/scope/core/content"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // ToolCall is one complete, untrusted model proposal to invoke a named tool.
@@ -52,6 +54,7 @@ func (t ToolCall) Validate() error {
 // ToolResult answers one ToolCall. IsError is the only representation of an
 // unsuccessful result: producers write the explanation into Output, and a
 // protocol without an error flag renders the flag through MarkedOutput.
+// JSON requires an explicit output, including {} for a result with no content.
 type ToolResult struct {
 	ID        string               `json:"id" jsonschema:"minLength=1"`
 	Name      string               `json:"name" jsonschema:"minLength=1"`
@@ -97,6 +100,39 @@ func (t ToolResult) Validate() error {
 	}
 	return nil
 }
+
+func (t *ToolResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := t.validateOutcome(); err != nil {
+		return err
+	}
+	return encode(encoder, (*wireToolResult)(t), ErrInvalidToolResult)
+}
+
+func (t *ToolResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	// Only the decoder needs to distinguish an absent output from the valid
+	// zero value. All other fields follow the same wire model in both directions.
+	value, err := jsoncodec.Decode[struct {
+		wireToolResult
+		Output *toolcontract.Output `json:"output"`
+	}](decoder)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidToolResult, err)
+	}
+	if value.Output == nil {
+		return fmt.Errorf("%w: output is required", ErrInvalidToolResult)
+	}
+	result := ToolResult(value.wireToolResult)
+	if err := result.validateOutcome(); err != nil {
+		return err
+	}
+	result.Output = *value.Output
+	*t = result
+	return nil
+}
+
+type wireToolResult ToolResult
+
+func (ToolResult) JSONSchemaModel() any { return wireToolResult{} }
 
 func (t ToolResult) sameOutcome(other *ToolResult) bool {
 	return t.ID == other.ID && t.Name == other.Name && t.IsError == other.IsError && t.Discovery.SameDisclosure(other.Discovery)

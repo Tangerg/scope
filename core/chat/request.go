@@ -56,31 +56,30 @@ func (r *Request) Validate() error {
 	if r == nil {
 		return fmt.Errorf("%w: nil request", ErrInvalidRequest)
 	}
-	if len(r.Messages) == 0 {
-		return fmt.Errorf("%w: at least one message is required", ErrInvalidRequest)
-	}
 	for i := range r.Messages {
 		if err := r.Messages[i].Validate(); err != nil {
 			return fmt.Errorf("%w: messages[%d]: %w", ErrInvalidRequest, i, err)
 		}
-		if r.Messages[i].Role == RoleSystem && i > 0 && r.Messages[i-1].Role != RoleSystem {
-			return fmt.Errorf("%w: system messages must form a leading prefix", ErrInvalidRequest)
-		}
 	}
-	toolNames, err := r.validateTools()
-	if err != nil {
-		return err
-	}
-	if err := r.validateToolChoice(toolNames); err != nil {
-		return err
-	}
-	if err := r.Discovery.validate(toolNames); err != nil {
+	if err := r.Discovery.validateDefinitions(r.Tools); err != nil {
 		return err
 	}
 	if err := r.Options.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return nil
+	return r.validateEnvelope()
+}
+
+func (r *Request) validateEnvelope() error {
+	if len(r.Messages) == 0 {
+		return fmt.Errorf("%w: at least one message is required", ErrInvalidRequest)
+	}
+	for i := 1; i < len(r.Messages); i++ {
+		if r.Messages[i].Role == RoleSystem && r.Messages[i-1].Role != RoleSystem {
+			return fmt.Errorf("%w: system messages must form a leading prefix", ErrInvalidRequest)
+		}
+	}
+	return validateToolCatalog(r.Tools, r.Discovery, r.ToolChoice)
 }
 
 // ReducibleToolResults visits the ordinary tool results whose output may
@@ -105,49 +104,16 @@ func (r *Request) ReducibleToolResults() iter.Seq2[*ToolResult, error] {
 	}
 }
 
-func (r *Request) validateTools() (map[string]struct{}, error) {
-	toolNames := make(map[string]struct{}, len(r.Tools))
-	for i := range r.Tools {
-		if err := r.Tools[i].Validate(); err != nil {
-			return nil, fmt.Errorf("%w: tools[%d]: %w", ErrInvalidRequest, i, err)
-		}
-		if err := ValidateToolName(r.Tools[i].Name); err != nil {
-			return nil, err
-		}
-		if _, duplicate := toolNames[r.Tools[i].Name]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate tool name %q", ErrInvalidRequest, r.Tools[i].Name)
-		}
-		toolNames[r.Tools[i].Name] = struct{}{}
-	}
-	return toolNames, nil
-}
-
-func (r *Request) validateToolChoice(toolNames map[string]struct{}) error {
-	if r.ToolChoice == nil {
-		return nil
-	}
-	if len(r.Tools) == 0 {
-		return fmt.Errorf("%w: tool_choice requires at least one tool", ErrInvalidRequest)
-	}
-	if err := r.ToolChoice.Validate(); err != nil {
-		return fmt.Errorf("%w: tool_choice: %w", ErrInvalidRequest, err)
-	}
-	if _, exists := toolNames[r.ToolChoice.Name]; r.ToolChoice.Mode == ToolChoiceNamed && !exists {
-		return fmt.Errorf("%w: tool_choice names undefined tool %q", ErrInvalidRequest, r.ToolChoice.Name)
-	}
-	return nil
-}
-
 func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.Validate(); err != nil {
+	if err := r.validateEnvelope(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireRequest)(r))
+	return encode(encoder, (*wireRequest)(r), ErrInvalidRequest)
 }
 
 func (r *Request) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireRequest)(r), ErrInvalidRequest, "chat request", func(value *wireRequest) error {
-		return (*Request)(value).Validate()
+		return (*Request)(value).validateEnvelope()
 	})
 }
 

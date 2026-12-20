@@ -18,6 +18,7 @@ const (
 	ToolDiscoveryHosted ToolDiscoveryMode = "hosted"
 	ToolDiscoveryClient ToolDiscoveryMode = "client"
 	// ToolSearchName names the client search Effect in normalized messages.
+	// Native discovery reserves it for the eager client search tool.
 	ToolSearchName = "tool_search"
 )
 
@@ -59,39 +60,76 @@ func (t *ToolDiscovery) Clone() *ToolDiscovery {
 	return clone
 }
 
+// ValidateFor checks both the eager and deferred definitions and their shared
+// namespace. A nil discovery still requires a valid, unambiguous eager catalog.
 func (t *ToolDiscovery) ValidateFor(eager []tool.Definition) error {
-	names := make(map[string]struct{}, len(eager))
-	for _, definition := range eager {
-		names[definition.Name] = struct{}{}
+	if err := t.validateDefinitions(eager); err != nil {
+		return err
 	}
-	return t.validate(names)
+	return validateToolCatalog(eager, t, nil)
 }
 
-func (t *ToolDiscovery) validate(eager map[string]struct{}) error {
-	if t == nil {
-		return nil
+func (t *ToolDiscovery) validateDefinitions(eager []tool.Definition) error {
+	for i := range eager {
+		if err := eager[i].Validate(); err != nil {
+			return fmt.Errorf("%w: tools[%d]: %w", ErrInvalidRequest, i, err)
+		}
 	}
-	if (t.Mode != ToolDiscoveryHosted && t.Mode != ToolDiscoveryClient) || len(t.Deferred) == 0 {
-		return fmt.Errorf("%w: native discovery requires a supported mode and deferred definitions", ErrInvalidRequest)
+	if t != nil {
+		for i := range t.Deferred {
+			if err := t.Deferred[i].Validate(); err != nil {
+				return fmt.Errorf("%w: deferred[%d]: %w", ErrInvalidRequest, i, err)
+			}
+		}
 	}
-	if _, found := eager[ToolSearchName]; (t.Mode == ToolDiscoveryClient) != found {
-		return fmt.Errorf("%w: native discovery requires exactly the search authority of its mode", ErrInvalidRequest)
-	}
-	deferred := make(map[string]struct{}, len(t.Deferred))
-	for _, definition := range t.Deferred {
-		name := definition.Name
+	return nil
+}
+
+type toolNames map[string]struct{}
+
+func (t toolNames) add(definitions []tool.Definition, reserved toolNames) error {
+	for i := range definitions {
+		name := definitions[i].Name
 		if err := ValidateToolName(name); err != nil {
 			return err
 		}
-		if err := definition.Validate(); err != nil {
-			return fmt.Errorf("%w: deferred tool %q: %w", ErrInvalidRequest, name, err)
-		}
-		_, duplicate := deferred[name]
-		if _, exists := eager[name]; exists || duplicate {
+		_, taken := reserved[name]
+		if _, exists := t[name]; exists || taken {
 			return fmt.Errorf("%w: duplicate tool definition %q", ErrInvalidRequest, name)
 		}
-		deferred[name] = struct{}{}
+		t[name] = struct{}{}
 	}
+	return nil
+}
+
+func validateToolCatalog(tools []tool.Definition, discovery *ToolDiscovery, choice *ToolChoice) error {
+	eager := make(toolNames, len(tools))
+	if err := eager.add(tools, nil); err != nil {
+		return err
+	}
+	if err := choice.validateFor(eager); err != nil {
+		return err
+	}
+	if discovery == nil {
+		return nil
+	}
+	if (discovery.Mode != ToolDiscoveryHosted && discovery.Mode != ToolDiscoveryClient) || len(discovery.Deferred) == 0 {
+		return fmt.Errorf("%w: native discovery requires a supported mode and deferred definitions", ErrInvalidRequest)
+	}
+	if _, found := eager[ToolSearchName]; (discovery.Mode == ToolDiscoveryClient) != found {
+		return fmt.Errorf("%w: native discovery requires exactly the search authority of its mode", ErrInvalidRequest)
+	}
+	deferred := make(toolNames, len(discovery.Deferred))
+	if err := deferred.add(discovery.Deferred, eager); err != nil {
+		return err
+	}
+	if _, reserved := deferred[ToolSearchName]; reserved {
+		return fmt.Errorf("%w: client tool search cannot be deferred", ErrInvalidRequest)
+	}
+	return discovery.validateGroups(eager, deferred)
+}
+
+func (t *ToolDiscovery) validateGroups(eager, deferred toolNames) error {
 	groups, grouped := make(map[string]struct{}), make(map[string]struct{})
 	for _, group := range t.Groups {
 		if err := ValidateToolName(group.Name); err != nil {
@@ -119,11 +157,11 @@ func (t *ToolDiscovery) validate(eager map[string]struct{}) error {
 			grouped[name] = struct{}{}
 			wireName := name
 			if alias, configured := group.Aliases[name]; configured {
+				if err := ValidateToolName(alias); err != nil {
+					return err
+				}
 				matchedAliases++
 				wireName = alias
-			}
-			if err := ValidateToolName(wireName); err != nil {
-				return err
 			}
 			if wireNames[wireName] {
 				return fmt.Errorf("%w: duplicate function %q in tool group", ErrInvalidRequest, wireName)

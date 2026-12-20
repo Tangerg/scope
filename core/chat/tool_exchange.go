@@ -8,7 +8,10 @@ import "fmt"
 func ValidateTranscript(messages []Message) error {
 	hasTools := false
 	for i := range messages {
-		toolParts, err := messages[i].validateParts()
+		if err := messages[i].validateParts(); err != nil {
+			return fmt.Errorf("messages[%d]: %w", i, err)
+		}
+		toolParts, err := messages[i].validateRoles()
 		if err != nil {
 			return fmt.Errorf("messages[%d]: %w", i, err)
 		}

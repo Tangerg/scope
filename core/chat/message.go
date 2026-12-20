@@ -165,7 +165,14 @@ func (m *Message) replayKind(nativeDiscovery bool) replayKind {
 // Validate requires each tool call and result ID to be unique within its
 // message. The ID is how a result answers its call.
 func (m Message) Validate() error {
-	toolParts, err := m.validateParts()
+	if err := m.validateParts(); err != nil {
+		return err
+	}
+	return m.validateEnvelope()
+}
+
+func (m *Message) validateEnvelope() error {
+	toolParts, err := m.validateRoles()
 	if err != nil {
 		return err
 	}
@@ -175,8 +182,8 @@ func (m Message) Validate() error {
 	ids := make(map[string]struct{}, toolParts)
 	for i := range m.Parts {
 		part := &m.Parts[i]
-		id, correlated := part.correlationID()
-		if !correlated {
+		id := part.correlationID()
+		if id == "" {
 			continue
 		}
 		if _, duplicate := ids[id]; duplicate {
@@ -187,7 +194,16 @@ func (m Message) Validate() error {
 	return nil
 }
 
-func (m *Message) validateParts() (int, error) {
+func (m *Message) validateParts() error {
+	for i := range m.Parts {
+		if err := m.Parts[i].Validate(); err != nil {
+			return fmt.Errorf("%w: parts[%d]: %w", ErrInvalidMessage, i, err)
+		}
+	}
+	return nil
+}
+
+func (m *Message) validateRoles() (int, error) {
 	if !m.Role.Valid() {
 		return 0, fmt.Errorf("%w: unknown role %q", ErrInvalidMessage, m.Role)
 	}
@@ -197,9 +213,6 @@ func (m *Message) validateParts() (int, error) {
 	tools := 0
 	for i := range m.Parts {
 		part := &m.Parts[i]
-		if err := part.Validate(); err != nil {
-			return 0, fmt.Errorf("%w: parts[%d]: %w", ErrInvalidMessage, i, err)
-		}
 		if !m.Role.allowsPart(part.Kind) {
 			return 0, fmt.Errorf("%w: role %q does not allow part kind %q", ErrInvalidMessage, m.Role, part.Kind)
 		}
@@ -211,15 +224,15 @@ func (m *Message) validateParts() (int, error) {
 }
 
 func (m *Message) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := m.Validate(); err != nil {
+	if err := m.validateEnvelope(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireMessage)(m))
+	return encode(encoder, (*wireMessage)(m), ErrInvalidMessage)
 }
 
 func (m *Message) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireMessage)(m), ErrInvalidMessage, "chat message", func(value *wireMessage) error {
-		return (*Message)(value).Validate()
+		return (*Message)(value).validateEnvelope()
 	})
 }
 

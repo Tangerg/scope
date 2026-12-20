@@ -87,6 +87,31 @@ func BenchmarkToolVisibility(b *testing.B) {
 	}
 }
 
+func TestClientDiscoveryRequiresABoundProjection(t *testing.T) {
+	search := scriptTool{name: chat.ToolSearchName}
+	config := ToolSetConfig{
+		Entries: []ToolEntry{
+			{Tool: search},
+			{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
+		},
+		Discovery: DiscoveryConfig{Mode: chat.ToolDiscoveryClient},
+	}
+	if _, err := NewToolSet(config); !errors.Is(err, ErrInvalidToolSet) {
+		t.Fatalf("ordinary tool acquired search authority by name: %v", err)
+	}
+	if _, err := NewToolSet(ToolSetConfig{Entries: config.Entries[:1]}); err != nil {
+		t.Fatalf("reserved a name outside native discovery: %v", err)
+	}
+	search.discover = discoveryFromSearch
+	for _, name := range []string{chat.ToolSearchName, "tool.search"} {
+		search.name = name
+		config.Entries[0].Tool = search
+		if _, err := NewToolSet(config); err != nil {
+			t.Fatalf("rejected %q exposed as %q with a bound projection: %v", name, chat.ToolSearchName, err)
+		}
+	}
+}
+
 func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 	tools := mustValue(NewToolSet(ToolSetConfig{
 		Entries:   []ToolEntry{{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}},

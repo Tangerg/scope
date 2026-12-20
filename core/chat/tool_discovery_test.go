@@ -28,6 +28,25 @@ func deferredRequest() *chat.Request {
 		}}
 }
 
+func TestDiscoveryAndRequestAdmitOneCatalog(t *testing.T) {
+	valid := validToolDefinition()
+	badName := valid
+	badName.Name = "bad.name"
+	for _, eager := range [][]tool.Definition{
+		{valid, valid}, {badName}, {{Name: "no_schema"}},
+		deferredRequest().Discovery.Deferred[:1],
+	} {
+		request := deferredRequest()
+		request.Tools = eager
+		_, encodeErr := jsonv2.Marshal(request)
+		for _, err := range []error{request.Discovery.ValidateFor(eager), request.Validate(), encodeErr} {
+			if !errors.Is(err, chat.ErrInvalidRequest) {
+				t.Errorf("eager tool %q = %v, want invalid request", eager[0].Name, err)
+			}
+		}
+	}
+}
+
 func TestDiscoveryCatalogValidatesNamespaceAndLoading(t *testing.T) {
 	base := deferredRequest()
 	wire, err := jsonv2.Marshal(base)
@@ -48,6 +67,10 @@ func TestDiscoveryCatalogValidatesNamespaceAndLoading(t *testing.T) {
 		func(r *chat.Request) { r.Discovery.Mode = "unknown" },
 		func(r *chat.Request) { r.Discovery.Mode = chat.ToolDiscoveryClient },
 		func(r *chat.Request) { r.Discovery.Deferred = nil },
+		func(r *chat.Request) {
+			r.Discovery.Groups = nil
+			r.Discovery.Deferred[0].Name = chat.ToolSearchName
+		},
 		func(r *chat.Request) { r.Discovery.Deferred[0].Name = "*" },
 		func(r *chat.Request) {
 			r.Discovery.Deferred[0].InputSchema = jsonschema.MustParse([]byte(`{"type":"array"}`))

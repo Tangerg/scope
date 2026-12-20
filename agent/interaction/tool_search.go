@@ -21,7 +21,8 @@ const (
 
 type DiscoveryConfig struct {
 	// Mode selects a native protocol. With the zero mode, Searcher may provide
-	// portable discovery.
+	// portable discovery. Client mode requires Searcher or a bound DiscoveryTool
+	// exposed as chat.ToolSearchName.
 	Mode   chat.ToolDiscoveryMode
 	Groups []chat.ToolGroup
 	// Searcher provides portable or client-executed search over the frozen directory.
@@ -40,8 +41,9 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 	}
 	discovery := &chat.ToolDiscovery{Mode: config.Mode, Groups: config.Groups}
 	for name, entry := range manifest.entries {
-		if entry.project != nil && (config.Mode != chat.ToolDiscoveryClient || entry.contract.Name() != chat.ToolSearchName) {
-			return nil, errors.New("native discovery requires its declared search authority")
+		clientSearch := config.Mode == chat.ToolDiscoveryClient && name == chat.ToolSearchName
+		if (entry.project != nil) != clientSearch {
+			return nil, errors.New("native discovery requires a disclosure projection exactly on the client search tool")
 		}
 		if entry.deferred() {
 			discovery.Deferred = append(discovery.Deferred, manifest.modelDefinition(name))

@@ -129,26 +129,31 @@ func (p Part) Content() (corecontent.Block, bool) {
 	return corecontent.Block{Kind: corecontent.Kind(p.Kind), Text: p.Text, Media: p.Media, Citations: p.Citations, Metadata: p.Metadata}, true
 }
 
-// Call after part validation establishes the payload for the selected kind.
-func (p *Part) correlationID() (string, bool) {
-	switch p.Kind {
-	case PartToolCall:
-		return p.ToolCall.ID, true
-	case PartToolResult:
-		return p.ToolResult.ID, true
+func (p *Part) correlationID() string {
+	switch {
+	case p.Kind == PartToolCall && p.ToolCall != nil:
+		return p.ToolCall.ID
+	case p.Kind == PartToolResult && p.ToolResult != nil:
+		return p.ToolResult.ID
 	default:
-		return "", false
+		return ""
 	}
 }
 
-func (p Part) validateShape() error {
+func (p Part) Validate() error {
+	if err := p.validatePayload(); err != nil {
+		return err
+	}
+	if p.ToolResult != nil {
+		if err := p.ToolResult.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidPart, err)
+		}
+	}
+	return nil
+}
+
+func (p *Part) validatePayload() error {
 	fields := make([]string, 0, 7)
-	if p.Text != "" {
-		fields = append(fields, "text")
-	}
-	if p.Media != nil {
-		fields = append(fields, "media")
-	}
 	if len(p.ReasoningState) != 0 {
 		fields = append(fields, "reasoning_state")
 	}
@@ -161,25 +166,27 @@ func (p Part) validateShape() error {
 	if p.ToolResult != nil {
 		fields = append(fields, "tool_result")
 	}
+	if block, ok := p.Content(); ok {
+		if len(fields) != 0 {
+			return fmt.Errorf("%w: content cannot carry control fields", ErrInvalidPart)
+		}
+		if err := block.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidPart, err)
+		}
+		return nil
+	}
+	if p.Text != "" {
+		fields = append(fields, "text")
+	}
+	if p.Media != nil {
+		fields = append(fields, "media")
+	}
 	if len(p.Citations) != 0 {
 		fields = append(fields, "citations")
 	}
 
 	if !partKinds.Matches(string(p.Kind), fields...) {
 		return fmt.Errorf("%w: payload does not match kind %q", ErrInvalidPart, p.Kind)
-	}
-	return nil
-}
-
-func (p Part) Validate() error {
-	if err := p.validateShape(); err != nil {
-		return err
-	}
-	if block, ok := p.Content(); ok {
-		if err := block.Validate(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidPart, err)
-		}
-		return nil
 	}
 	if !utf8.ValidString(p.Text) {
 		return fmt.Errorf("%w: text is not valid UTF-8", ErrInvalidPart)
@@ -188,8 +195,6 @@ func (p Part) Validate() error {
 	switch p.Kind {
 	case PartToolCall:
 		err = p.ToolCall.Validate()
-	case PartToolResult:
-		err = p.ToolResult.Validate()
 	case PartDiscovery:
 		err = p.Discovery.Validate()
 	}
@@ -200,15 +205,15 @@ func (p Part) Validate() error {
 }
 
 func (p *Part) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := p.Validate(); err != nil {
+	if err := p.validatePayload(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wirePart)(p))
+	return encode(encoder, (*wirePart)(p), ErrInvalidPart)
 }
 
 func (p *Part) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wirePart)(p), ErrInvalidPart, "chat part", func(value *wirePart) error {
-		return (*Part)(value).Validate()
+		return (*Part)(value).validatePayload()
 	})
 }
 

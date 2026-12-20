@@ -186,5 +186,12 @@ func TestMessageToolCallsAreUniquelyIdentified(t *testing.T) {
 		if err := message.Validate(); !errors.Is(err, chat.ErrInvalidMessage) {
 			t.Fatalf("duplicate correlation ID admitted: %v", err)
 		}
+		if _, err := jsonv2.Marshal(message); !errors.Is(err, chat.ErrInvalidMessage) {
+			t.Fatalf("encoded duplicate correlation ID: %v", err)
+		}
+		message.Parts[0] = chat.Part{Kind: message.Parts[0].Kind}
+		if _, err := jsonv2.Marshal(message); !errors.Is(err, chat.ErrInvalidPart) || !errors.Is(err, chat.ErrInvalidMessage) {
+			t.Fatalf("missing payload before another tool part: %v", err)
+		}
 	}
 }

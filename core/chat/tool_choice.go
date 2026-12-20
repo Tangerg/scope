@@ -83,3 +83,19 @@ func (t ToolChoice) Validate() error {
 	}
 	return nil
 }
+
+func (t *ToolChoice) validateFor(eager toolNames) error {
+	if t == nil {
+		return nil
+	}
+	if len(eager) == 0 {
+		return fmt.Errorf("%w: tool_choice requires at least one tool", ErrInvalidRequest)
+	}
+	if err := t.Validate(); err != nil {
+		return fmt.Errorf("%w: tool_choice: %w", ErrInvalidRequest, err)
+	}
+	if _, exists := eager[t.Name]; t.Mode == ToolChoiceNamed && !exists {
+		return fmt.Errorf("%w: tool_choice names undefined tool %q", ErrInvalidRequest, t.Name)
+	}
+	return nil
+}

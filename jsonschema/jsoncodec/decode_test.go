@@ -54,6 +54,23 @@ func TestDynamicNumbersKeepTheirSpellingAtEveryDepth(t *testing.T) {
 	}
 }
 
+func TestAdmitWithoutCrossFieldRulesStillRequiresAStrictValue(t *testing.T) {
+	type record struct {
+		ID int `json:"id"`
+	}
+	invalid := errors.New("invalid record")
+	value := record{ID: 1}
+	for _, raw := range []string{`null`, `{"id":2,"extra":0}`, `{"id":2,"id":3}`} {
+		err := Admit(jsontext.NewDecoder(strings.NewReader(raw)), &value, invalid, "record", nil)
+		if !errors.Is(err, invalid) || value.ID != 1 {
+			t.Errorf("decode %s = %+v, %v", raw, value, err)
+		}
+	}
+	if err := Admit(jsontext.NewDecoder(strings.NewReader(`{}`)), &value, invalid, "record", nil); err != nil || value.ID != 0 {
+		t.Fatalf("decode empty record = %+v, %v", value, err)
+	}
+}
+
 func TestAdmitReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
 	type record struct {
 		ID   string `json:"id"`

@@ -57,16 +57,16 @@ func (o Output) Clone() Output {
 }
 
 func (o *Output) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := o.Validate(); err != nil {
-		return err
+	if err := jsoncodec.Encode(encoder, (*wireOutput)(o)); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidOutput, err)
 	}
-	return jsoncodec.Encode(encoder, (*wireOutput)(o))
+	return nil
 }
 
 func (o *Output) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return jsoncodec.Admit(decoder, (*wireOutput)(o), ErrInvalidOutput, "tool output", func(value *wireOutput) error {
-		return (*Output)(value).Validate()
-	})
+	// Blocks admit themselves. The strict decoder already requires exactly one
+	// valid JSON value for details, including explicit null.
+	return jsoncodec.Admit(decoder, (*wireOutput)(o), ErrInvalidOutput, "tool output", nil)
 }
 
 func (o Output) Validate() error {

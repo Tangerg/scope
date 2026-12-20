@@ -81,15 +81,11 @@ func (r replayExchange) match(next replayExchange) (bool, error) {
 var errChangedReplay = errors.New("replacement removed or changed a native replay record")
 
 func (r *replayExchange) addPortable(p *Part) error {
+	if err := p.validatePayload(); err != nil {
+		return err
+	}
 	record := replayRecord{portable: p}
-	if p.Kind == PartToolCall {
-		if err := p.Validate(); err != nil {
-			return err
-		}
-	} else {
-		if err := p.validateShape(); err != nil {
-			return err
-		}
+	if p.ToolResult != nil {
 		if err := p.ToolResult.validateOutcome(); err != nil {
 			return err
 		}

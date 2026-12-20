@@ -30,6 +30,7 @@ func Decode[T any](decoder *jsontext.Decoder) (T, error) {
 
 // Admit replaces dst only after a non-null wire value passes admission. T is
 // the wire type, so decoding it bypasses the domain value's own JSON method.
+// A nil validate means the fields have no additional cross-field constraints.
 func Admit[T any](decoder *jsontext.Decoder, dst *T, invalid error, name string, validate func(*T) error) error {
 	kind := decoder.PeekKind()
 	var candidate T
@@ -39,8 +40,10 @@ func Admit[T any](decoder *jsontext.Decoder, dst *T, invalid error, name string,
 	if kind == jsontext.KindNull {
 		return fmt.Errorf("%w: %s must not be null", invalid, name)
 	}
-	if err := validate(&candidate); err != nil {
-		return err
+	if validate != nil {
+		if err := validate(&candidate); err != nil {
+			return err
+		}
 	}
 	*dst = candidate
 	return nil

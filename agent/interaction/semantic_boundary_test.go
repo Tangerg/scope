@@ -33,6 +33,21 @@ func TestOutputRequiresOneCompleteSuccessfulSemanticVariant(t *testing.T) {
 	}
 }
 
+func TestDirectResultCannotAcquireAnOutputDuringReplay(t *testing.T) {
+	missing := mustValue(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo"}]}`)))
+	if _, err := missing.Decode[Output](); !errors.Is(err, run.ErrInvalidPayload) || !errors.Is(err, chat.ErrInvalidToolResult) {
+		t.Fatalf("missing tool output during replay = %v", err)
+	}
+	empty := mustValue(run.ParsePayload([]byte(`{"model_calls":1,"direct_tool_results":[{"id":"call","name":"echo","output":{}}]}`)))
+	output := mustValue(empty.Decode[Output]())
+	if err := output.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if restored := mustValue(run.EncodePayload(output)); !restored.Equal(empty) {
+		t.Fatalf("empty output changed during replay: %s", restored.JSON())
+	}
+}
+
 func TestDefinitionStartRejectsNonProtocolInput(t *testing.T) {
 	definition := mustValue(newDefinition(Config{Name: "test.start.contract", Description: "Reject malformed interaction input."}))
 	for _, raw := range []string{`null`, `[]`, `42`, `{}`, `{"messages":[]}`, `{"messages":[{"role":"user","parts":[{"kind":"text","text":"work"}]}],"unknown":true}`} {

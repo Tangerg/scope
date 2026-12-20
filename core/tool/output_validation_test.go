@@ -3,12 +3,30 @@ package tool_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
 	"github.com/Tangerg/scope/core/tool"
 )
+
+func TestOutputOwnsDetailsDespitePermissiveCaller(t *testing.T) {
+	options := []jsonv2.Options{jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true)}
+	for _, details := range []string{`{"id":1,"id":2}`, "\"\xff\""} {
+		invalid := tool.Output{Details: json.RawMessage(details)}
+		if _, err := jsonv2.Marshal(invalid, options...); !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Errorf("encode %q = %v", details, err)
+		}
+		output := tool.Output{Details: json.RawMessage("42")}
+		if err := jsonv2.Unmarshal([]byte(`{"details":`+details+`}`), &output, options...); !errors.Is(err, tool.ErrInvalidOutput) {
+			t.Errorf("decode %q = %v", details, err)
+		}
+		if string(output.Details) != "42" {
+			t.Errorf("rejected %q replaced the previous details", details)
+		}
+	}
+}
 
 func TestOutputValidationAdmitsOnlyAbsentOrCompleteDetails(t *testing.T) {
 	for name, details := range map[string]json.RawMessage{
