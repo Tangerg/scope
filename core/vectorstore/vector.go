@@ -145,7 +145,7 @@ type Query struct {
 	Space       SpaceID                     `json:"space"`
 	Values      vector.Coordinates[float64] `json:"values"`
 	LexicalText string                      `json:"lexical_text,omitzero"`
-	Options     SearchOptions               `json:"options"`
+	Options     SearchOptions               `json:"options,omitzero"`
 }
 
 func (q *Query) ValidateFor(space SpaceID) error {

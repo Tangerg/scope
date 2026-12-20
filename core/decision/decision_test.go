@@ -298,3 +298,12 @@ func TestDecisionOptionsResolve(t *testing.T) {
 		t.Fatalf("invalid options wire: %v", err)
 	}
 }
+
+func TestDecisionRequestRequiresAnObjectForOptions(t *testing.T) {
+	req := decisionRequest()
+	req.Options.Model = "prior"
+	err := jsonv2.Unmarshal([]byte(`{"input":"test","questions":[{"name":"q","predicate":{"yes":"ok"}}],"options":null}`), &req)
+	if !errors.Is(err, decision.ErrInvalidRequest) || !errors.Is(err, decision.ErrInvalidOptions) || req.Options.Model != "prior" {
+		t.Fatalf("null options replaced the prior override: %+v, %v", req.Options, err)
+	}
+}

@@ -80,6 +80,7 @@ func TestTurnIntentKeepsExplicitOverridesAcrossStorage(t *testing.T) {
 		`{"binding":"","run_ref":"run",` + user + `}`,
 		`{"binding":"model","run_ref":"run","user":{"role":"assistant","parts":[{"kind":"text","text":"answer"}]}}`,
 		`{"binding":"model","run_ref":"run","unknown":true,` + user + `}`,
+		`{"binding":"model","run_ref":"run","options":null,` + user + `}`,
 		`{"binding":"model","run_ref":"run","options":{"top_k":0},` + user + `}`,
 	} {
 		if err = jsonv2.Unmarshal([]byte(malformed), &restored); !errors.Is(err, session.ErrInvalidTurnIntent) {

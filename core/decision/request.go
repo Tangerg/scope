@@ -38,10 +38,17 @@ func (r Request) QuestionCount() int { return len(r.questions) }
 // Question returns a detached question at index i in [0, QuestionCount).
 func (r Request) Question(i int) Question { return Question(r.questions[i]).Clone() }
 
-// Validate checks the per-call settings and rejects an uninitialized request.
-func (r Request) Validate() error {
+func (r Request) requireQuestions() error {
 	if len(r.questions) == 0 {
 		return fmt.Errorf("%w: at least one question is required", ErrInvalidRequest)
+	}
+	return nil
+}
+
+// Validate checks the per-call settings and rejects an uninitialized request.
+func (r Request) Validate() error {
+	if err := r.requireQuestions(); err != nil {
+		return err
 	}
 	if err := r.Options.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
@@ -50,7 +57,7 @@ func (r Request) Validate() error {
 }
 
 func (r Request) admit() error {
-	if err := r.Validate(); err != nil {
+	if err := r.requireQuestions(); err != nil {
 		return err
 	}
 	switch r.input.Kind() {
@@ -77,14 +84,18 @@ func (r Request) admit() error {
 type wireRequest struct {
 	Input     jsontext.Value `json:"input"`
 	Questions []wireQuestion `json:"questions"`
-	Options   wireOptions    `json:"options,omitzero"`
+	Options   Options        `json:"options,omitzero"`
 }
 
 func (r Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.Validate(); err != nil {
+	if err := r.requireQuestions(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, &wireRequest{Input: r.input, Questions: r.questions, Options: wireOptions(r.Options)})
+	wire := wireRequest{Input: r.input, Questions: r.questions, Options: r.Options}
+	if err := jsoncodec.Encode(encoder, &wire); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+	return nil
 }
 
 func (r *Request) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -92,7 +103,7 @@ func (r *Request) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if err != nil {
 		return fmt.Errorf("%w: decode request: %w", ErrInvalidRequest, err)
 	}
-	candidate := Request{input: wire.Input, questions: wire.Questions, Options: Options(wire.Options)}
+	candidate := Request{input: wire.Input, questions: wire.Questions, Options: wire.Options}
 	if err := candidate.admit(); err != nil {
 		return err
 	}

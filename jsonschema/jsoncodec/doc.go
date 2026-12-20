@@ -7,5 +7,6 @@
 // drop required zeroes or relax admission. An explicit callback for the
 // protocol type itself replaces its codec and assumes its responsibilities.
 // Use [Unmarshal] for a complete document. [Decode] and [Admit] consume one
-// value at a time from an existing decoder.
+// value at a time from an existing decoder. Admit is for concrete values.
+// Use Decode with a pointer when the wire explicitly allows null.
 package jsoncodec

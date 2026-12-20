@@ -256,3 +256,68 @@ func TestProtocolEncodingProtectsRequiredZeroesAndExactNumbers(t *testing.T) {
 		t.Errorf("changed numbers or caller settings: %s", data)
 	}
 }
+
+func TestProtocolOptionsDistinguishDefaultsFromNull(t *testing.T) {
+	t.Run("chat", checkOptions[chat.Options])
+	t.Run("decision", checkOptions[decision.Options])
+	t.Run("embedding", checkOptions[embedding.Options])
+	t.Run("image", checkOptions[image.Options])
+	t.Run("moderation", checkOptions[moderation.Options])
+	t.Run("rerank", checkOptions[rerank.Options])
+	t.Run("speech", checkOptions[speech.Options])
+	t.Run("transcription", checkOptions[transcription.Options])
+	t.Run("search", checkOptions[vectorstore.SearchOptions])
+}
+
+func checkOptions[T any](t *testing.T) {
+	schema, err := jsonschema.For[T]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options T
+	if err = jsonv2.Unmarshal([]byte(`{}`), &options); err != nil {
+		t.Fatal(err)
+	}
+	wire, err := jsonv2.Marshal(options)
+	if err != nil || string(wire) != "{}" {
+		t.Fatalf("default overrides = %s, %v", wire, err)
+	}
+	if err = schema.Validate(wire); err != nil {
+		t.Fatalf("schema requires an override: %v", err)
+	}
+	if err = jsonv2.Unmarshal([]byte(`null`), &options); err == nil {
+		t.Fatal("null supplied an implicit set of defaults")
+	}
+	if err = schema.Validate([]byte(`null`)); !errors.Is(err, jsonschema.ErrValidation) {
+		t.Fatalf("null options passed schema admission: %v", err)
+	}
+}
+
+func TestProtocolScoreBoundsAgreeWithSchema(t *testing.T) {
+	t.Run("probability", checkUnitInterval[decision.Probability])
+	t.Run("relevance", checkUnitInterval[vectorstore.Score])
+}
+
+func checkUnitInterval[T ~float64](t *testing.T) {
+	schema, err := jsonschema.For[T]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		input string
+		valid bool
+	}{
+		{`0`, true}, {`1`, true}, {`0.25`, true},
+		{`-0.01`, false}, {`1.01`, false}, {`null`, false},
+	} {
+		value := T(0.75)
+		decodeErr := jsonv2.Unmarshal([]byte(test.input), &value)
+		schemaErr := schema.Validate([]byte(test.input))
+		if (decodeErr == nil) != test.valid || (schemaErr == nil) != test.valid {
+			t.Errorf("%s: decode %v, schema %v", test.input, decodeErr, schemaErr)
+		}
+		if !test.valid && value != 0.75 {
+			t.Errorf("invalid %s changed the previous score", test.input)
+		}
+	}
+}

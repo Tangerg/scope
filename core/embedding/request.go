@@ -18,7 +18,7 @@ import (
 // default. Resolve snapshots mutable values and overlays only fields explicitly
 // supplied by the request.
 type Options struct {
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 
 	Dimensions *int64 `json:"dimensions,omitzero" jsonschema:"minimum=1"`
 

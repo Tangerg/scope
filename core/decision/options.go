@@ -11,7 +11,7 @@ import (
 
 type Options struct {
 	// Model overrides the provider's configured default when supplied.
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 }
 
 func (o Options) Resolve(override Options) (Options, error) {

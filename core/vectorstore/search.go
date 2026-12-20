@@ -14,13 +14,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-const (
-	DefaultTopK = 5
-
-	MinRelevanceScore = 0.0
-
-	MaxRelevanceScore = 1.0
-)
+const DefaultTopK = 5
 
 // SearchMode selects how a store ranks a query. Semantic is the zero value,
 // so it has exactly one spelling. Stores must reject an unsupported mode

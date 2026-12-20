@@ -107,9 +107,9 @@ func TestTopKPresenceSurvivesJSONAndOwnership(t *testing.T) {
 		topK *int
 		want string
 	}{
-		{name: "unspecified", want: `{"model":""}`},
-		{name: "all", topK: new(0), want: `{"model":"","top_k":0}`},
-		{name: "limited", topK: new(2), want: `{"model":"","top_k":2}`},
+		{name: "unspecified", want: `{}`},
+		{name: "all", topK: new(0), want: `{"top_k":0}`},
+		{name: "limited", topK: new(2), want: `{"top_k":2}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options := rerank.Options{TopK: test.topK}

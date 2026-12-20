@@ -16,19 +16,19 @@ import (
 // only explicitly supplied values, merges namespaced extensions, and never
 // aliases mutable data from either input.
 type Options struct {
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 
 	// Voice is a provider-specific speaker profile.
-	Voice string `json:"voice"`
+	Voice string `json:"voice,omitzero"`
 
 	// OutputFormat selects the audio encoding in the provider's vocabulary
 	// ("mp3", "wav", ...); empty selects the provider default. Output.MIME
 	// states the encoding the provider produced.
-	OutputFormat string `json:"output_format"`
+	OutputFormat string `json:"output_format,omitzero"`
 
 	// Speed scales the playback rate: 1.0 is normal and zero leaves the
 	// provider default.
-	Speed float64 `json:"speed"`
+	Speed float64 `json:"speed,omitzero"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
 }

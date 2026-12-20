@@ -18,9 +18,9 @@ import (
 // default. Resolve snapshots mutable values and overlays only fields explicitly
 // supplied by the request.
 type Options struct {
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 
-	NegativePrompt string `json:"negative_prompt"`
+	NegativePrompt string `json:"negative_prompt,omitzero"`
 
 	// Width and Height are in pixels.
 	Width  *int64 `json:"width,omitzero"`

@@ -6,7 +6,13 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
+)
+
+const (
+	minimumProbability = 0.0
+	maximumProbability = 1.0
 )
 
 // Probability is a model estimate in the closed interval [0, 1].
@@ -14,8 +20,12 @@ type Probability float64
 
 func (Probability) JSONSchemaModel() any { return float64(0) }
 
+func (Probability) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Minimum: new(minimumProbability), Maximum: new(maximumProbability)}
+}
+
 func (p Probability) Validate() error {
-	if !(p >= 0 && p <= 1) {
+	if !(p >= minimumProbability && p <= maximumProbability) {
 		return fmt.Errorf("%w: probability must be finite and between zero and one", ErrInvalidResponse)
 	}
 	return nil
@@ -29,19 +39,9 @@ func (p *Probability) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (p *Probability) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	decoded, err := jsoncodec.Decode[*float64](decoder)
-	if err != nil {
-		return fmt.Errorf("%w: decode probability: %w", ErrInvalidResponse, err)
-	}
-	if decoded == nil {
-		return fmt.Errorf("%w: probability must be a number", ErrInvalidResponse)
-	}
-	value := Probability(*decoded)
-	if err := value.Validate(); err != nil {
-		return err
-	}
-	*p = value
-	return nil
+	return jsoncodec.Admit(decoder, (*float64)(p), ErrInvalidResponse, "probability", func(value *float64) error {
+		return Probability(*value).Validate()
+	})
 }
 
 // Answer holds one question's outcome. Exactly one variant is present.

@@ -29,6 +29,9 @@
 // values use [encoding/json/v2] for validation and serialization. The caller
 // controls layout and escaping. Protocols own nested values, preserving exact
 // numbers and required zeroes even under caller options and callbacks.
+// An omitted options member and an empty options object both select defaults.
+// A null options object is invalid. An explicit zero override such as a
+// rerank TopK of zero retains its presence.
 // [encoding/json/v2.UnmarshalDecode] consumes one value at a time. To replace
 // state from a whole document, unmarshal into a fresh value and publish it
 // only after [encoding/json/v2.Unmarshal] has also checked for trailing input.

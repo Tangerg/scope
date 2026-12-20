@@ -17,11 +17,11 @@ import (
 // controls belong in Extensions. Resolve overlays only explicitly supplied
 // values and snapshots extension data, leaving both inputs unchanged.
 type Options struct {
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 
 	// Language is an ISO-639-1 language code (e.g. "en", "zh") hinting
 	// the spoken language. Empty leaves detection to the provider.
-	Language string `json:"language"`
+	Language string `json:"language,omitzero"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
 }

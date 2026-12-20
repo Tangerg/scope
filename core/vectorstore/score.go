@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
+	MinRelevanceScore = 0.0
+	MaxRelevanceScore = 1.0
+
 	minimumCosineSimilarity = -1
 	maximumCosineSimilarity = 1
 	// cosineRoundingTolerance is how far a measured cosine may fall outside
@@ -28,7 +32,7 @@ func (s Score) Float64() float64 { return float64(s) }
 
 func (s Score) Validate() error {
 	value := float64(s)
-	if math.IsNaN(value) || math.IsInf(value, 0) || value < MinRelevanceScore || value > MaxRelevanceScore {
+	if !(value >= MinRelevanceScore && value <= MaxRelevanceScore) {
 		return fmt.Errorf("%w: must be finite and in [%.1f, %.1f], got %v",
 			ErrInvalidScore, MinRelevanceScore, MaxRelevanceScore, value)
 	}
@@ -39,23 +43,13 @@ func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireScore)(s))
+	return jsoncodec.Encode(encoder, (*float64)(s))
 }
 
 func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	decoded, err := jsoncodec.Decode[*wireScore](decoder)
-	if err != nil {
-		return fmt.Errorf("%w: decode score: %w", ErrInvalidScore, err)
-	}
-	if decoded == nil {
-		return fmt.Errorf("%w: score must not be null", ErrInvalidScore)
-	}
-	candidate := Score(*decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*s = candidate
-	return nil
+	return jsoncodec.Admit(decoder, (*float64)(s), ErrInvalidScore, "score", func(value *float64) error {
+		return Score(*value).Validate()
+	})
 }
 
 // ScoreFromValue clamps a finite provider score to the common range.
@@ -124,6 +118,8 @@ func ScoreFromOneMinusInnerProductDistance(distance float64) Score {
 	return ScoreFromInnerProduct(1 - distance)
 }
 
-type wireScore Score
+func (Score) JSONSchemaModel() any { return float64(0) }
 
-func (Score) JSONSchemaModel() any { return wireScore(0) }
+func (Score) JSONSchemaConstraints() jsonschema.Constraints {
+	return jsonschema.Constraints{Minimum: new(MinRelevanceScore), Maximum: new(MaxRelevanceScore)}
+}

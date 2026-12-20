@@ -72,6 +72,7 @@ func TestAdmitReplacesTheDestinationOnlyAfterAdmission(t *testing.T) {
 		input string
 		cause error
 	}{
+		{`null`, invalid},
 		{`{"id":"new",`, invalid},
 		{`{"id":"new","obsolete":true}`, invalid},
 		{`{"info":"new"}`, missingID},

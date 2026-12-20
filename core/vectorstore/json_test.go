@@ -185,3 +185,29 @@ func TestSearchOptionsSchemaKeepsOptionalFilterWire(t *testing.T) {
 		t.Error("schema accepted a filter object")
 	}
 }
+
+func TestQueryDefaultsOnlyWhenSearchOptionsAreOmittedOrEmpty(t *testing.T) {
+	schema, err := jsonschema.For[vectorstore.Query]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const minimal = `{"space":"s","values":[1]}`
+	for _, raw := range []string{minimal, `{"space":"s","values":[1],"options":{}}`} {
+		query := vectorstore.Query{Options: vectorstore.SearchOptions{TopK: 7}}
+		if err = jsonv2.Unmarshal([]byte(raw), &query); err != nil || query.Options.ResultLimit() != vectorstore.DefaultTopK {
+			t.Fatalf("query %s: %+v, %v", raw, query, err)
+		}
+		if err = schema.Validate([]byte(raw)); err != nil {
+			t.Fatalf("schema rejected %s: %v", raw, err)
+		}
+		wire, encodeErr := jsonv2.Marshal(query)
+		if encodeErr != nil || string(wire) != minimal {
+			t.Fatalf("default query = %s, %v", wire, encodeErr)
+		}
+	}
+	query := vectorstore.Query{Space: "prior", Options: vectorstore.SearchOptions{TopK: 7}}
+	err = jsonv2.Unmarshal([]byte(`{"space":"s","values":[1],"options":null}`), &query)
+	if !errors.Is(err, vectorstore.ErrInvalidRequest) || !errors.Is(err, vectorstore.ErrInvalidOptions) || query.Space != "prior" || query.Options.TopK != 7 {
+		t.Fatalf("null options replaced a policy: %+v, %v", query, err)
+	}
+}

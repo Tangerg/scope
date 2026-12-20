@@ -17,7 +17,7 @@ import (
 // is returned. A pointer to zero explicitly requests every document.
 // Provider-specific controls remain in Extensions.
 type Options struct {
-	Model      string              `json:"model"`
+	Model      string              `json:"model,omitzero"`
 	TopK       *int                `json:"top_k,omitzero"`
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
 }

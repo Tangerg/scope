@@ -28,12 +28,16 @@ func Decode[T any](decoder *jsontext.Decoder) (T, error) {
 	return value, nil
 }
 
-// Admit replaces dst only after the full wire value passes admission. T is
+// Admit replaces dst only after a non-null wire value passes admission. T is
 // the wire type, so decoding it bypasses the domain value's own JSON method.
 func Admit[T any](decoder *jsontext.Decoder, dst *T, invalid error, name string, validate func(*T) error) error {
+	kind := decoder.PeekKind()
 	var candidate T
 	if err := jsonv2.UnmarshalDecode(decoder, &candidate, decoding); err != nil {
 		return fmt.Errorf("%w: decode %s: %w", invalid, name, err)
+	}
+	if kind == jsontext.KindNull {
+		return fmt.Errorf("%w: %s must not be null", invalid, name)
 	}
 	if err := validate(&candidate); err != nil {
 		return err

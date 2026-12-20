@@ -31,23 +31,13 @@ func (s *Score) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireScore)(s))
+	return jsoncodec.Encode(encoder, (*float64)(s))
 }
 
 func (s *Score) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	decoded, err := jsoncodec.Decode[*wireScore](decoder)
-	if err != nil {
-		return fmt.Errorf("%w: decode score: %w", ErrInvalidResponse, err)
-	}
-	if decoded == nil {
-		return fmt.Errorf("%w: score must not be null", ErrInvalidResponse)
-	}
-	candidate := Score(*decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*s = candidate
-	return nil
+	return jsoncodec.Admit(decoder, (*float64)(s), ErrInvalidResponse, "score", func(value *float64) error {
+		return Score(*value).Validate()
+	})
 }
 
 // Result relates one input document index to its model-native relevance.
@@ -242,9 +232,7 @@ func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	})
 }
 
-type wireScore Score
-
-func (Score) JSONSchemaModel() any { return wireScore(0) }
+func (Score) JSONSchemaModel() any { return float64(0) }
 
 type wireResult Result
 

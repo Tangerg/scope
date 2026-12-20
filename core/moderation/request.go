@@ -16,7 +16,7 @@ import (
 // explicitly supplied values, merges namespaced extensions, and never aliases
 // mutable data from either input.
 type Options struct {
-	Model string `json:"model"`
+	Model string `json:"model,omitzero"`
 
 	Extensions metadata.Extensions `json:"extensions,omitzero"`
 }
