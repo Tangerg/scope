@@ -77,7 +77,10 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signal := run.Signal{ID: signalID, Wait: conformanceWaitKey(t), Payload: payload}
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: conformanceWaitKey(t), Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if accepted, signalErr := handle.DeliverSignals(t.Context(), signal); signalErr != nil || !accepted {
 		t.Fatalf("first signal accepted=%t error=%v", accepted, signalErr)
 	}
@@ -89,8 +92,10 @@ func checkSignalReceiptRecovery(t *testing.T, store run.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conflict := signal
-	conflict.Payload = changed
+	conflict, err := run.NewSignal(run.SignalConfig{ID: signalID, Wait: signal.Wait(), Payload: changed})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, signalErr := handle.DeliverSignals(t.Context(), conflict); !errors.Is(signalErr, run.ErrSignalConflict) {
 		t.Fatalf("conflicting signal=%v", signalErr)
 	}

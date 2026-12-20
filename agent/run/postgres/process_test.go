@@ -94,7 +94,11 @@ func TestIndependentProcessLosesItsWriterEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := initial.Entries()[0].Record.(run.Started)
-	stale, err := run.NewBatch(initial.Root(), 1, 2, run.SignalAdmitted{Process: initial.Root(), Signal: run.Signal{ID: id, Payload: payload}, At: started.At})
+	signal, err := run.NewSignal(run.SignalConfig{ID: id, Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := run.NewBatch(initial.Root(), 1, 2, run.SignalAdmitted{Process: initial.Root(), Signal: signal, At: started.At})
 	if err != nil {
 		t.Fatal(err)
 	}

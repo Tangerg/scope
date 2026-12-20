@@ -14,7 +14,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
 	external := controlValue(NewDispatcherEffect(parent.Input, replayNever))
 	externalID := EffectID{Process: log.Root, Step: 1, Index: 1}
-	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("input")), Payload: parent.Input}, At: parent.At}
+	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: parent.Input})), At: parent.At}
 	log = integrityAppend(log, signal,
 		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: controlValue(Yield(1, []Effect{childStart, external})), At: recordedNow()})
 	state := controlValue(log.fold(nil))

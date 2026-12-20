@@ -43,10 +43,10 @@ func (i *inputWait) resume(call chat.ToolCall, reference run.EffectID, signal ru
 		return run.Effect{}, false, nil
 	}
 	key, err := i.key()
-	if err != nil || signal.Wait != key {
+	if err != nil || signal.Wait() != key {
 		return run.Effect{}, false, err
 	}
-	effect, err := toolDispatchRequest{Call: call, Resume: &toolResume{Reference: reference, InputRequest: i.Request, InputResponse: signal.Payload.JSON()}}.effect(tools)
+	effect, err := toolDispatchRequest{Call: call, Resume: &toolResume{Reference: reference, InputRequest: i.Request, InputResponse: signal.Payload().JSON()}}.effect(tools)
 	if err != nil {
 		return run.Effect{}, false, err
 	}

@@ -595,10 +595,10 @@ func (r *recoveryExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 			return run.Transition{}, run.ErrInvalidMessage
 		}
 		signal, ok := turn.Messages.At(0).(run.Signal)
-		if !ok || signal.Wait != key {
+		if !ok || signal.Wait() != key {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		return run.Complete(consumed, signal.Payload)
+		return run.Complete(consumed, signal.Payload())
 	default:
 		return run.Transition{}, run.ErrInvalidTransition
 	}

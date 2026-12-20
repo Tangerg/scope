@@ -63,7 +63,7 @@ func (u *unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run
 	if !ok {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
-	return run.Complete(1, signal.Payload)
+	return run.Complete(1, signal.Payload())
 }
 
 func unconstrainedWaitProgram(t *testing.T, compiler *run.Compiler, includeQuestion bool) run.Program[string, run.Payload] {

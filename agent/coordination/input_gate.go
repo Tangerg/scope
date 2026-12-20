@@ -90,8 +90,8 @@ func (i *inputGateExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	answer, ok := turn.Messages.At(0).(run.Signal)
-	if !ok || answer.Wait != i.definition.wait.Key {
+	if !ok || answer.Wait() != i.definition.wait.Key {
 		return run.Transition{}, fmt.Errorf("%w: answer does not address input gate", ErrInvalidProtocol)
 	}
-	return run.Complete(1, answer.Payload)
+	return run.Complete(1, answer.Payload())
 }

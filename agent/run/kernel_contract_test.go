@@ -282,7 +282,7 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}); err != nil {
+	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}))); err != nil {
 		t.Fatal(err)
 	}
 	waitForKernelStep(t, ctx, handle, 2)
@@ -292,7 +292,7 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 		t.Fatal("Yield reprocessed an unchanged inbox")
 	case <-time.After(quietWindow):
 	}
-	if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}); err != nil {
+	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}))); err != nil {
 		t.Fatal(err)
 	}
 	result := controlValue(handle.Await(ctx))
@@ -318,7 +318,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 			}
 		default:
 			signal := turn.Messages.At(0).(Signal)
-			return Complete(1, signal.Payload)
+			return Complete(1, signal.Payload())
 		}
 	}}
 	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
@@ -326,7 +326,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("steering")), Payload: controlValue(EncodePayload(0))}); err != nil {
+	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("steering")), Payload: controlValue(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}
 	select {

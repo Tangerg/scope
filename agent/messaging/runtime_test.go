@@ -127,10 +127,10 @@ func (r *recipientPort) Deliver(ctx context.Context, sender, recipient run.Proce
 	if found {
 		for _, entry := range log.Entries {
 			admission, ok := entry.Record.(run.SignalAdmitted)
-			if !ok || admission.Process != recipient || admission.Signal.ID != signal.ID {
+			if !ok || admission.Process != recipient || admission.Signal.ID() != signal.ID() {
 				continue
 			}
-			if admission.Signal.Wait != signal.Wait || !bytes.Equal(admission.Signal.Payload.JSON(), signal.Payload.JSON()) {
+			if admission.Signal.Wait() != signal.Wait() || !bytes.Equal(admission.Signal.Payload().JSON(), signal.Payload().JSON()) {
 				return run.ErrSignalConflict
 			}
 			return nil
@@ -213,7 +213,7 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	result := require(handle.Await(ctx))
 	receipt := require(result.Output())
 	calls := port.recorded()
-	if len(calls) != 2 || calls[0].ID != calls[1].ID || receipt.SignalID != calls[0].ID {
+	if len(calls) != 2 || calls[0].ID() != calls[1].ID() || receipt.SignalID != calls[0].ID() {
 		t.Fatalf("replay changed delivery identity: %+v", calls)
 	}
 	log, _, err := store.Load(ctx, recipient.ID())

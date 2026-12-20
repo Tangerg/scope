@@ -36,7 +36,7 @@ func BenchmarkTreeSignalCommit(b *testing.B) {
 			}
 			signals := make([]Signal, b.N)
 			for index := range signals {
-				signals[index] = Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(1))}
+				signals[index] = controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(1))}))
 			}
 			latencies := make([]time.Duration, b.N)
 			b.ReportAllocs()
@@ -114,7 +114,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	for _, count := range []int{1, 64, 4096} {
 		records := make([]Record, 0, 2*count)
 		for index := range count {
-			signal := Signal{ID: controlValue(ParseSignalID(strconv.Itoa(index))), Payload: input}
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(strconv.Itoa(index))), Payload: input}))
 			records = append(records, SignalAdmitted{Process: root, Signal: signal, At: now})
 		}
 		for index := range count {

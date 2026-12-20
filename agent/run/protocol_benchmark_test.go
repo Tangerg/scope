@@ -12,7 +12,7 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
 	for _, size := range []int{32, 64 << 10} {
 		payload := controlValue(EncodePayload(strings.Repeat("x", size)))
-		signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: payload}
+		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: payload}))
 		var receipts signalReceipts
 		if err := receipts.record(signal); err != nil {
 			b.Fatal(err)
@@ -42,7 +42,7 @@ func BenchmarkProtocol(b *testing.B) {
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("worker"))))
 	data := controlValue(EncodePayload(42))
-	signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: data}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: data}))
 	inbox := make([]Message, 0, 96)
 	effects := make([]Effect, 0, 96)
 	for index := range 32 {
@@ -98,4 +98,62 @@ func BenchmarkProtocol(b *testing.B) {
 			}
 		}
 	})
+}
+
+// Measure construction with the initial admission as well as retrying
+// the same Signal. Replay of a stored record includes wire decoding.
+func BenchmarkSignalLifecycle(b *testing.B) {
+	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
+	root := hostStartID().Root()
+	at := time.Unix(1, 0).UTC()
+	id := controlValue(ParseSignalID("input"))
+	large := strings.Repeat("x", 64<<10)
+	for _, sample := range []struct {
+		name    string
+		payload Payload
+	}{
+		{"small", controlValue(EncodePayload(42))},
+		{"text", controlValue(EncodePayload(large))},
+		{"object", controlValue(EncodePayload(struct{ Text string }{large}))},
+	} {
+		payload := sample.payload
+		start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
+		signal := controlValue(NewSignal(SignalConfig{ID: id, Payload: payload}))
+		log := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{}, SignalAdmitted{Process: root, Signal: signal, At: at})).Entries()}
+		body := controlValue(jsonv2.Marshal(log))
+		b.Run("admit/"+sample.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				record := SignalAdmitted{Process: root, Signal: controlValue(NewSignal(SignalConfig{ID: id, Payload: payload})), At: at}
+				batch, err := NewBatch(root, 1, 2, record)
+				if err != nil {
+					b.Fatal(err)
+				}
+				var received signalReceipts
+				if err := received.record(batch.entries[0].Record.(SignalAdmitted).Signal); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run("validate/"+sample.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := log.Validate(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run("restore/"+sample.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				var restored Log
+				if err := jsonv2.Unmarshal(body, &restored); err != nil {
+					b.Fatal(err)
+				}
+				if err := restored.Validate(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

@@ -84,11 +84,15 @@ func TestSettlementReadsOnlyTheAwaitedCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, messages := range map[string][]run.Message{
 		"none":         nil,
 		"two":          {run.Completion{Effect: effect, Outcome: succeeded}, run.Completion{Effect: effect, Outcome: succeeded}},
 		"other effect": {run.Completion{Effect: other, Outcome: succeeded}},
-		"signal":       {run.Signal{ID: signalID, Payload: payload}},
+		"signal":       {signal},
 	} {
 		if _, _, err := pending.Settlement[int](inbox(messages...), errProtocol); !errors.Is(err, errProtocol) {
 			t.Errorf("%s: %v", name, err)

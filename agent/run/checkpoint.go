@@ -175,7 +175,7 @@ func (p ProcessCheckpoint) waitsAndReceiptsValid() bool {
 	}
 	answered := make(map[WaitKey]struct{})
 	for index, receipt := range p.Receipts {
-		if !receipt.ID.Valid() || !receipt.Digest.Valid() || index > 0 && p.Receipts[index-1].ID.String() >= receipt.ID.String() {
+		if !receipt.ID.Valid() || !receipt.PayloadDigest.Valid() || index > 0 && p.Receipts[index-1].ID.String() >= receipt.ID.String() {
 			return false
 		}
 		if receipt.Wait.Valid() {
@@ -214,7 +214,7 @@ func (p ProcessCheckpoint) inboxValid() bool {
 	for _, message := range p.Inbox.All {
 		switch value := message.(type) {
 		case Signal:
-			if !p.signalAdmitted(value) || !claim(signals, value.ID) {
+			if !p.signalAdmitted(value) || !claim(signals, value.ID()) {
 				return false
 			}
 		case Completion:
@@ -244,17 +244,17 @@ func claim[K comparable](seen map[K]struct{}, key K) bool {
 // signalAdmitted requires an undelivered signal to match its receipt and,
 // when it answers a wait, the wait's admission rule.
 func (p ProcessCheckpoint) signalAdmitted(signal Signal) bool {
-	index, found := slices.BinarySearchFunc(p.Receipts, signal.ID, func(receipt SignalReceipt, id SignalID) int { return strings.Compare(receipt.ID.String(), id.String()) })
+	index, found := slices.BinarySearchFunc(p.Receipts, signal.ID(), func(receipt SignalReceipt, id SignalID) int { return strings.Compare(receipt.ID.String(), id.String()) })
 	if !found || p.Receipts[index].confirm(signal) != nil {
 		return false
 	}
-	if !signal.Wait.Valid() {
+	if !signal.Wait().Valid() {
 		return true
 	}
-	index, found = slices.BinarySearchFunc(p.Waits, signal.Wait, func(wait WaitCheckpoint, key WaitKey) int {
+	index, found = slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
 		return strings.Compare(wait.Wait.Key.String(), key.String())
 	})
-	return found && p.Waits[index].Wait.Admits(signal.Payload) == nil
+	return found && p.Waits[index].Wait.Admits(signal.Payload()) == nil
 }
 
 // completionOwed requires an undelivered completion to settle an Effect this

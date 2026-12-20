@@ -78,7 +78,7 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 			observeUntil(func() bool { _, active := tree.Process(taskID); return !active })
 			control := Control{Task: visible.Tasks[0].Request.Key}
 			if operation == "signal" {
-				control.Signal = &run.Signal{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}
+				control.Signal = new(require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")})))
 			} else {
 				control.CancelReason = new("no longer needed")
 			}

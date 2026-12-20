@@ -212,7 +212,7 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 		`{"status":"failed","status":"succeeded","payload":null}`,
 	} {
 		candidate := accepted
-		err := candidate.UnmarshalJSON([]byte(raw))
+		err := jsonv2.Unmarshal([]byte(raw), &candidate)
 		failure, failed := candidate.Failure()
 		if !errors.Is(err, ErrInvalidSettlement) || !failed || failure != diagnostic || !candidate.Payload().Equal(accepted.Payload()) {
 			t.Fatalf("invalid wire replaced the accepted settlement: %s, %v", raw, err)
@@ -467,7 +467,7 @@ func TestInspectionCannotRewriteLogFailureEvidence(t *testing.T) {
 	if !interrupted || diagnostic.Message() != "external outcome is unknown" {
 		t.Fatal("unknown effect diagnostic was lost")
 	}
-	if err := diagnostic.UnmarshalJSON([]byte(`{"kind":"external","code":"test.overwritten","message":"rewritten by observer"}`)); err != nil {
+	if err := jsonv2.Unmarshal([]byte(`{"kind":"external","code":"test.overwritten","message":"rewritten by observer"}`), &diagnostic); err != nil {
 		t.Fatal(err)
 	}
 	process.PendingEffects[0].Outcome = Settlement{}
@@ -527,7 +527,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 		log = integrityAppend(log,
 			Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
 			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: interruptedSettlement(failure), At: started.At},
-			SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("answer")), Wait: wait.Key, Payload: controlValue(EncodePayload(1))}, At: started.At},
+			SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("answer")), Wait: wait.Key, Payload: controlValue(EncodePayload(1))})), At: started.At},
 		)
 		state = controlValue(NewExecutionState("fixture", started.Input))
 	}
@@ -860,7 +860,7 @@ func TestCanceledHandleCommandsCannotPublishAdmission(t *testing.T) {
 	before := controlValue(active.Inspect(ctx)).Head
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	signal := Signal{ID: controlValue(ParseSignalID("canceled-input")), Payload: controlValue(EncodePayload(42))}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("canceled-input")), Payload: controlValue(EncodePayload(42))}))
 	outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`42`)))))
 	for _, handle := range []*Handle[int]{active, cold} {
 		if accepted, err := handle.DeliverSignals(canceled, signal); accepted || !errors.Is(err, context.Canceled) {

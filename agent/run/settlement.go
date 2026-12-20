@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -102,8 +101,8 @@ func (s *Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &settlementWire{Status: s.status, Payload: s.payload, Failure: s.diagnostic})
 }
 
-func (s *Settlement) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[settlementWire](data)
+func (s *Settlement) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[settlementWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidSettlement, err)
 	}
@@ -112,7 +111,7 @@ func (s *Settlement) UnmarshalJSON(data []byte) error {
 	case wire.Failure == nil:
 		value, err = NewSettlement(wire.Status, wire.Payload)
 	case wire.Status == SettlementStatusFailed, wire.Status == SettlementStatusUnknown && !wire.Payload.Valid():
-		// Failure.UnmarshalJSON admitted this diagnostic into fresh storage.
+		// Failure.UnmarshalJSONFrom admitted this diagnostic into fresh storage.
 		value = Settlement{status: wire.Status, payload: wire.Payload, diagnostic: wire.Failure}
 	default:
 		return ErrInvalidSettlement

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -59,8 +58,8 @@ func (e *ExecutionState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &executionStateWire{Kind: e.kind, Payload: e.payload})
 }
 
-func (e *ExecutionState) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[executionStateWire](data)
+func (e *ExecutionState) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[executionStateWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidExecutionState, err)
 	}

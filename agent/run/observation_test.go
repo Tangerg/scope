@@ -467,7 +467,7 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 			}
 			for _, message := range consumed.All {
 				signal, ok := message.(Signal)
-				if !ok || signal.Wait != kernelWait().Key || !signal.Payload.Equal(answer) {
+				if !ok || signal.Wait() != kernelWait().Key || !signal.Payload().Equal(answer) {
 					t.Fatalf("unexpected consumed message: %#v", message)
 				}
 				answers++

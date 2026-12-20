@@ -104,7 +104,7 @@ func configurationDigest(value any) (Digest, error) {
 	if err != nil {
 		return Digest{}, err
 	}
-	return ComputeDigest(payload.data), nil
+	return payload.digest(), nil
 }
 
 // Erase preserves the same frozen binding for heterogeneous child graphs.

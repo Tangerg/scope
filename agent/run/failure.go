@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -150,8 +149,8 @@ func (f *Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &failureWire{Kind: f.classification.kind, Code: f.classification.code, Message: f.message})
 }
 
-func (f *Failure) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[failureWire](data)
+func (f *Failure) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[failureWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidFailure, err)
 	}

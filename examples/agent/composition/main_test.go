@@ -73,7 +73,7 @@ func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testin
 	input := compositionValue(agentrun.EncodePayload(textInput{Text: "once"}))
 	execution := compositionValue(program.Definition().Start(input))
 	before := compositionValue(execution.Snapshot())
-	if _, err := execution.Step(t.Context(), compositionTurn(1, agentrun.Signal{ID: compositionValue(agentrun.ParseSignalID("unexpected")), Payload: input})); !errors.Is(err, agentrun.ErrInvalidMessage) {
+	if _, err := execution.Step(t.Context(), compositionTurn(1, compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unexpected")), Payload: input})))); !errors.Is(err, agentrun.ErrInvalidMessage) {
 		t.Fatal(err)
 	}
 	if after := compositionValue(execution.Snapshot()); !after.Payload().Equal(before.Payload()) {
@@ -134,7 +134,7 @@ func TestCompositionRejectsUnaddressedInputAtAdmission(t *testing.T) {
 	model := compositionValue(newModelProgram(runtime.Compiler()))
 	program := compositionValue(newCompositionProgram(runtime.Compiler(), local, model))
 	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
-	signal := agentrun.Signal{ID: compositionValue(agentrun.ParseSignalID("unsolicited")), Payload: compositionValue(agentrun.EncodePayload("message"))}
+	signal := compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unsolicited")), Payload: compositionValue(agentrun.EncodePayload("message"))}))
 	if _, err := handle.DeliverSignals(t.Context(), signal); err == nil {
 		t.Fatal("workflow admitted undeclared external input")
 	}

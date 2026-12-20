@@ -10,8 +10,8 @@ import (
 )
 
 func TestInboxSnapshotsTheSourceAndStopsAtTheRequestedMessage(t *testing.T) {
-	first := Signal{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}
-	second := Signal{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}
+	first := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("first")), Payload: controlValue(EncodePayload(1))}))
+	second := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second")), Payload: controlValue(EncodePayload(2))}))
 	source := []Message{first, second}
 	inbox := controlValue(NewInbox(source...))
 	source[0], source[1] = source[1], source[0]
@@ -50,7 +50,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 			return Continue(0)
 		}
 		if turn.Messages.Len() == 1 {
-			return Complete(1, turn.Messages.At(0).(Signal).Payload)
+			return Complete(1, turn.Messages.At(0).(Signal).Payload())
 		}
 		return Continue(1)
 	}}
@@ -71,7 +71,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		window := receive()
 		var batch []Signal
 		for i := start; i < end; i++ {
-			batch = append(batch, Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", i))), Payload: controlValue(EncodePayload(i))})
+			batch = append(batch, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", i))), Payload: controlValue(EncodePayload(i))})))
 		}
 		if accepted, err := handle.DeliverSignals(ctx, batch...); err != nil || !accepted {
 			t.Fatalf("signal delivery: %t, %v", accepted, err)
@@ -110,7 +110,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 			t.Fatalf("second step received %d signals", window.Len())
 		}
 		for index, message := range window.All {
-			if controlValue(message.(Signal).Payload.Decode[int]()) != index+1 {
+			if controlValue(message.(Signal).Payload().Decode[int]()) != index+1 {
 				t.Fatal("retained delivery changed")
 			}
 		}
@@ -119,7 +119,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		t.Fatalf("walk consumed %d signals", len(consumed))
 	}
 	for index, window := range consumed {
-		if window.Len() != 1 || controlValue(window.At(0).(Signal).Payload.Decode[int]()) != index+1 {
+		if window.Len() != 1 || controlValue(window.At(0).(Signal).Payload().Decode[int]()) != index+1 {
 			t.Fatal("retained visitor window changed")
 		}
 	}
@@ -130,19 +130,19 @@ func TestCheckpointForksAppendIndependently(t *testing.T) {
 	started := log.Entries[0].Record.(Started)
 	original := newProcessState(started)
 	for _, id := range []string{"a", "b", "c"} {
-		if err := original.admit(Signal{ID: controlValue(ParseSignalID(id)), Payload: started.Input}, started.Limits); err != nil {
+		if err := original.admit(controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: started.Input})), started.Limits); err != nil {
 			t.Fatal(err)
 		}
 	}
 	capture := original.materialize(controlValue(NewExecutionState("snapshot", started.Input)))
 	left, right := capture.process(), capture.process()
 	for index, process := range []*processState{left, right} {
-		signal := Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: controlValue(EncodePayload(index))}
+		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: controlValue(EncodePayload(index))}))
 		if err := process.admit(signal, started.Limits); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if capture.Inbox.Len() != 3 || left.inbox().At(3).(Signal).ID == right.inbox().At(3).(Signal).ID {
+	if capture.Inbox.Len() != 3 || left.inbox().At(3).(Signal).ID() == right.inbox().At(3).(Signal).ID() {
 		t.Fatal("a recovery writer changed another branch")
 	}
 }
@@ -169,7 +169,7 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 	process.execution = &boundaryExecution{}
 	large := controlValue(EncodePayload(strings.Repeat("x", 64<<10)))
 	for index, payload := range []Payload{large, started.Input, started.Input} {
-		signal := Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}
+		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}))
 		if err := process.admit(signal, started.Limits); err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func emptyVisitorWindow(t *testing.T) (Inbox, weak.Pointer[byte]) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
 	large := controlValue(EncodePayload(strings.Repeat("x", 64<<10)))
-	signal := Signal{ID: controlValue(ParseSignalID("deferred")), Payload: large}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("deferred")), Payload: large}))
 	log = integrityAppend(log,
 		SignalAdmitted{Process: log.Root, Signal: signal, At: started.At},
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: started.At})

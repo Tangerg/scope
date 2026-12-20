@@ -65,8 +65,12 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: started.Input})
+	if err != nil {
+		t.Fatal(err)
+	}
 	records = append(records,
-		run.SignalAdmitted{Process: started.Process, Signal: run.Signal{ID: signalID, Payload: started.Input}, At: started.At},
+		run.SignalAdmitted{Process: started.Process, Signal: signal, At: started.At},
 		run.ControlRequested{Process: started.Process, Kind: run.ControlCancel, Reason: "stop", At: started.At},
 		run.ExecutionFailed{Process: started.Process, Failure: failure, At: started.At},
 		run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, Terminal: &exited.Termination, ExitedAt: &exited.At}}},

@@ -76,11 +76,11 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		return run.Transition{}, run.ErrInvalidExecutionState
 	}
 	answer, ok := turn.Messages.At(0).(run.Signal)
-	if !ok || answer.Wait != e.wait.Key {
+	if !ok || answer.Wait() != e.wait.Key {
 		return run.Transition{}, run.ErrInvalidMessage
 	}
 	e.state.Phase++
-	return run.Complete(1, answer.Payload)
+	return run.Complete(1, answer.Payload())
 }
 
 func program(compiler *run.Compiler, starts *atomic.Int64) run.Program[request, decision] {

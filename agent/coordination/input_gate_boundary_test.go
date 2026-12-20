@@ -43,7 +43,7 @@ func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	wait := waitFor(t, runtime, handle.ID())
 	answer := strings.Repeat("a", inputGateTestAnswerBytes-2)
 	payload := require(run.EncodePayload(answer))
-	signal := run.Signal{ID: require(run.ParseSignalID("delivery-specific-identity")), Wait: wait.Key, Payload: payload}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("delivery-specific-identity")), Wait: wait.Key, Payload: payload}))
 	if accepted, err := handle.DeliverSignals(ctx, signal); !accepted || err != nil {
 		t.Fatalf("maximum answer admission: accepted=%v error=%v", accepted, err)
 	}

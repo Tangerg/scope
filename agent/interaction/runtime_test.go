@@ -321,7 +321,7 @@ func TestContinuationsUseFreshWaitKeysAndOneLogicalReference(t *testing.T) {
 			t.Fatal("input projection lost its question contract")
 		}
 		response := mustValue(pending.ResponseSignal(mustValue(run.ParseSignalID("valid-answer")), mustValue(run.EncodePayload("answer"))))
-		if response.Wait != pending.WaitKey() || string(response.Payload.JSON()) != `"answer"` {
+		if response.Wait() != pending.WaitKey() || string(response.Payload().JSON()) != `"answer"` {
 			t.Fatal("answer lost wait ownership")
 		}
 		if pending.ProcessID() != handle.ID() {

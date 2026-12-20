@@ -49,7 +49,7 @@ func (h *Handle[O]) Inspect(ctx context.Context) (TreeInspection, error) {
 // when the batch admitted at least one new Signal, and false with a nil error
 // when every Signal was already admitted with the same payload, so an exact
 // retry after a lost acknowledgment is confirmed rather than repeated. Reusing
-// a SignalID with a different payload is ErrSignalConflict. Once this writer
+// a SignalID with a different wait or payload is ErrSignalConflict. Once this writer
 // can no longer admit input, only an exact retry succeeds.
 func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -125,12 +125,16 @@ func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) er
 	if err != nil {
 		return err
 	}
-	_, err = h.DeliverSignals(ctx, answerSignal(wait, payload))
+	signal, err := answerSignal(wait, payload)
+	if err != nil {
+		return err
+	}
+	_, err = h.DeliverSignals(ctx, signal)
 	return err
 }
 
-func answerSignal(wait WaitKey, payload Payload) Signal {
-	return Signal{ID: SignalID{identity{value: ComputeDigest([]byte(wait.String())).hex()}}, Wait: wait, Payload: payload}
+func answerSignal(wait WaitKey, payload Payload) (Signal, error) {
+	return NewSignal(SignalConfig{ID: SignalID{identity{value: ComputeDigest([]byte(wait.String())).hex()}}, Wait: wait, Payload: payload})
 }
 
 func (h *Handle[O]) Pause(ctx context.Context, reason string) error {

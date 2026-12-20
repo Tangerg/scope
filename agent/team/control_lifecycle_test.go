@@ -42,7 +42,7 @@ func TestTeamControlsTaskThatExitedDuringCoordinatorTurn(t *testing.T) {
 			control := Control{Task: taskSpec.Key}
 			var expected run.Effect
 			if operation == "signal" {
-				signal := run.Signal{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}
+				signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}))
 				control.Signal = &signal
 				expected = require(run.NewChildSignalEffect(taskID, signal))
 			} else {

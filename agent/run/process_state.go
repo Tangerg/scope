@@ -115,18 +115,18 @@ func (p *processState) admissible(signal Signal) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
-	if signal.Wait.Valid() {
-		if !p.offered[signal.Wait] {
+	if signal.Wait().Valid() {
+		if !p.offered[signal.Wait()] {
 			return ErrSignalRejected
 		}
-		return p.waits[signal.Wait].Admits(signal.Payload)
+		return p.waits[signal.Wait()].Admits(signal.Payload())
 	}
 	// Replay folds records before recovery binds the Program, which then
 	// validates every retained unaddressed Signal itself.
 	if !p.program.Valid() {
 		return nil
 	}
-	return p.program.descriptor.ValidateSignal(signal.Payload)
+	return p.program.descriptor.ValidateSignal(signal.Payload())
 }
 
 func (p *processState) admit(signal Signal, limits TreeLimits) error {
@@ -263,7 +263,7 @@ func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
 	if err != nil {
 		return err
 	}
-	receipt, exists := child.receipts.byID[signal.Signal.ID]
+	receipt, exists := child.receipts.byID[signal.Signal.ID()]
 	if !exists {
 		return ErrInvalidChildControl
 	}
@@ -611,7 +611,7 @@ func (p *processState) admitMessages(limits TreeLimits, consumed uint64, effects
 
 func (p *processState) answerAfter(wait WaitKey, delivered uint32) bool {
 	for _, message := range p.inbox().messages[delivered:] {
-		if signal, ok := message.(Signal); ok && signal.Wait == wait {
+		if signal, ok := message.(Signal); ok && signal.Wait() == wait {
 			return true
 		}
 	}

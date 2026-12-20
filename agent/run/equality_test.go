@@ -20,7 +20,7 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	sibling := controlValue(root.Child(controlValue(ParseChildKey("sibling"))))
 	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: bind("one"), Input: controlValue(EncodePayload(0))}
-	signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}))
 	call := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
 	childStart := controlValue(NewChildStartEffect(spec))
 	send := controlValue(NewChildSignalEffect(child, signal))
@@ -68,9 +68,9 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 		"child start budget":  controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: spec.ProgramRef, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
 		"child start grants":  controlValue(NewChildStartEffect(otherCapabilities)),
 		"signal child":        controlValue(NewChildSignalEffect(sibling, signal)),
-		"signal id":           controlValue(NewChildSignalEffect(child, Signal{ID: controlValue(ParseSignalID("other")), Payload: signal.Payload})),
-		"signal wait":         controlValue(NewChildSignalEffect(child, Signal{ID: signal.ID, Wait: wait, Payload: signal.Payload})),
-		"signal payload":      controlValue(NewChildSignalEffect(child, Signal{ID: signal.ID, Payload: controlValue(EncodePayload(2))})),
+		"signal id":           controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("other")), Payload: signal.Payload()})))),
+		"signal wait":         controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: signal.ID(), Wait: wait, Payload: signal.Payload()})))),
+		"signal payload":      controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: signal.ID(), Payload: controlValue(EncodePayload(2))})))),
 		"cancel child":        controlValue(NewChildCancelEffect(sibling, "parent completed")),
 		"cancel reason":       controlValue(NewChildCancelEffect(child, "superseded")),
 	} {

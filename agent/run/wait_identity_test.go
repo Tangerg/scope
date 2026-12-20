@@ -21,7 +21,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 				if withdrawn {
 					other := original
 					other.Key = controlValue(ParseWaitKey("another-question"))
-					signal := Signal{ID: controlValue(ParseSignalID("withdraw")), Payload: started.Input}
+					signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("withdraw")), Payload: started.Input}))
 					log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At},
 						Stepped{Process: log.Root, Step: step, Delivered: 1, Transition: controlValue(Yield(1, nil, other)), At: recordedNow()})
 					step++
@@ -38,7 +38,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 					decoded := controlValue(DecodeRecord(kind, encoded))
 					log.Entries = []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: decoded}}
 				}
-				signal := Signal{ID: controlValue(ParseSignalID("redeclare")), Payload: started.Input}
+				signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("redeclare")), Payload: started.Input}))
 				log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
 				for _, test := range []struct {
 					name   string
@@ -68,7 +68,7 @@ func TestWaitIdentitySurvivesWithdrawalAndCheckpointCuts(t *testing.T) {
 						if len(waits) != 1 || !waits[0].equal(original) {
 							t.Fatalf("same contract did not reopen its original wait: %+v", waits)
 						}
-						answer := SignalAdmitted{Process: log.Root, Signal: answerSignal(original.Key, controlValue(EncodePayload(42))), At: started.At}
+						answer := SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(original.Key, controlValue(EncodePayload(42)))), At: started.At}
 						if err := integrityAppend(proposed, answer).Validate(); err != nil {
 							t.Fatalf("reintroduced original contract rejected its answer: %v", err)
 						}
@@ -102,7 +102,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	waitForKernelStep(t, ctx, handle, 1)
-	if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("withdraw")), Payload: controlValue(EncodePayload(0))}); err != nil {
+	if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("withdraw")), Payload: controlValue(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}
 	var captured bool
@@ -126,7 +126,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 	if err := recovered.Answer(ctx, original.Key, 42); !errors.Is(err, ErrSignalRejected) {
 		t.Fatalf("withdrawn wait accepted an answer: %v", err)
 	}
-	if _, err := recovered.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("reintroduce")), Payload: controlValue(EncodePayload(0))}); err != nil {
+	if _, err := recovered.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("reintroduce")), Payload: controlValue(EncodePayload(0))}))); err != nil {
 		t.Fatal(err)
 	}
 	result := controlValue(recovered.Await(ctx))

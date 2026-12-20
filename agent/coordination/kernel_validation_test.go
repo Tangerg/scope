@@ -37,7 +37,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	execution := require(definition.Start(require(run.EncodePayload("question"))))
 	initial := require(execution.Snapshot())
 	key := require(run.ParseWaitKey(inputGateWaitKey))
-	answer := run.Signal{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}
+	answer := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
 	if transition, err := execution.Step(t.Context(), turn(1, answer)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("premature answer advanced the gate: %v, %v", transition, err)
 	}
@@ -51,8 +51,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	}
 	require(execution.Step(t.Context(), turn(1)))
 	waiting := require(execution.Snapshot())
-	wrong := answer
-	wrong.Wait = require(run.ParseWaitKey("other"))
+	wrong := require(run.NewSignal(run.SignalConfig{ID: answer.ID(), Wait: require(run.ParseWaitKey("other")), Payload: answer.Payload()}))
 	for _, messages := range [][]run.Message{nil, {wrong}, {answer, answer}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
 		restored := require(definition.Restore(t.Context(), waiting))
 		if transition, err := restored.Step(t.Context(), turn(2, messages...)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
@@ -64,7 +63,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	}
 	completed := require(execution.Step(t.Context(), turn(2, answer)))
 	output, present := completed.Output()
-	if !present || !output.Equal(answer.Payload) {
+	if !present || !output.Equal(answer.Payload()) {
 		t.Fatal("completion changed the admitted answer")
 	}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
@@ -87,7 +86,7 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	}
 	execution := require(definition.Start(require(run.EncodePayload(deadline))))
 	initial := require(execution.Snapshot())
-	external := run.Signal{ID: require(run.ParseSignalID("external")), Payload: require(run.EncodePayload("unexpected"))}
+	external := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("external")), Payload: require(run.EncodePayload("unexpected"))}))
 	if _, err := execution.Step(t.Context(), turn(1, external)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("deadline accepted external input", err)
 	}

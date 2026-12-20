@@ -47,7 +47,7 @@ func (m Message) signal(effectID run.EffectID) (run.Signal, error) {
 	if err != nil {
 		return run.Signal{}, err
 	}
-	return run.Signal{ID: id, Wait: m.WaitKey, Payload: m.Payload}, nil
+	return run.NewSignal(run.SignalConfig{ID: id, Wait: m.WaitKey, Payload: m.Payload})
 }
 
 func decodeMessage(effect run.Effect) (Message, error) {

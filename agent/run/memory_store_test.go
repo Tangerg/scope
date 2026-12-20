@@ -24,7 +24,7 @@ func TestMemoryStoreReadKeepsItsHeadAndDetachesRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := want.Entries[0].Record.(Started)
-	later := SignalAdmitted{Process: want.Root, Signal: Signal{ID: controlValue(ParseSignalID("later")), Payload: started.Input}, At: started.At}
+	later := SignalAdmitted{Process: want.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("later")), Payload: started.Input})), At: started.At}
 	var read []Entry
 	for entry, err := range store.Read(t.Context(), want.Root, 0) {
 		if err != nil {
@@ -94,7 +94,7 @@ func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 			}
 			records := make([]Record, laterEntries)
 			for index := range records {
-				records[index] = SignalAdmitted{Process: root, Signal: Signal{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(index))}, At: started.At}
+				records[index] = SignalAdmitted{Process: root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("benchmark-%d", index))), Payload: controlValue(EncodePayload(index))})), At: started.At}
 			}
 			if err := store.Append(b.Context(), controlValue(NewBatch(root, 1, 2, records...))); err != nil {
 				b.Fatal(err)
@@ -131,7 +131,7 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 			payload := controlValue(EncodePayload(strings.Repeat("a", payloadBytes-2)))
 			signal := SignalAdmitted{
-				Process: root, Signal: Signal{ID: controlValue(ParseSignalID("benchmark")), Payload: payload}, At: started.At,
+				Process: root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("benchmark")), Payload: payload})), At: started.At,
 			}
 			b.SetBytes(int64(payloadBytes))
 			b.ReportAllocs()

@@ -71,7 +71,7 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if !ok {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
-		return run.Complete(1, answer.Payload)
+		return run.Complete(1, answer.Payload())
 	case e.Text == "slow" && e.Phase == 0:
 		blocked, err := run.EncodePayload("blocked")
 		if err != nil {

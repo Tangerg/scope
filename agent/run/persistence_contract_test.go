@@ -216,7 +216,7 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
 	initial := controlValue(NewBatch(log.Root, 0, 0, started, Activated{}))
-	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("request")), Payload: started.Input}, At: started.At}
+	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("request")), Payload: started.Input})), At: started.At}
 	for _, batch := range []Batch{
 		initial,
 		controlValue(NewBatch(log.Root, 1, 2, signal)),
@@ -308,7 +308,7 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 	id := EffectID{Process: missing, Step: 1}
 	failure := controlValue(NewFailure(FailureKindExecution, "test.failure", "missing process"))
 	for _, record := range []Record{
-		SignalAdmitted{Process: missing, Signal: Signal{ID: controlValue(ParseSignalID("signal")), Payload: started.Input}, At: started.At},
+		SignalAdmitted{Process: missing, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("signal")), Payload: started.Input})), At: started.At},
 		Stepped{Process: missing, Step: 1, Transition: controlValue(Continue(0)), At: recordedNow()},
 		EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
 		Exited{Process: missing, Termination: Termination{output: started.Input}, At: started.At},
@@ -327,9 +327,9 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("signal")), Payload: started.Input}, At: started.At}
+	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("signal")), Payload: started.Input})), At: started.At}
 	conflict := signal
-	conflict.Signal.Payload = controlValue(EncodePayload("changed"))
+	conflict.Signal = controlValue(NewSignal(SignalConfig{ID: conflict.Signal.ID(), Wait: conflict.Signal.Wait(), Payload: controlValue(EncodePayload("changed"))}))
 	escalated := controlValue(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("files.write"))))}))
 	complete := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()}
 	failure := ExecutionFailed{Process: log.Root, Failure: controlValue(NewFailure(FailureKindExecution, "test.failure", "rejected")), At: started.At}
@@ -392,14 +392,14 @@ func TestPersistedAnswersCannotInventOrReuseAWait(t *testing.T) {
 	wait := kernelWait()
 	wait.MaxAnswerBytes = 2
 	yield := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, nil, wait)), At: recordedNow()}
-	answer := SignalAdmitted{Process: log.Root, Signal: answerSignal(wait.Key, controlValue(EncodePayload(1))), At: started.At}
+	answer := SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload(1)))), At: started.At}
 	for _, test := range []struct {
 		name    string
 		records []Record
 	}{
 		{"wait never declared", []Record{answer}},
-		{"answer exceeds byte limit", []Record{yield, SignalAdmitted{Process: log.Root, Signal: answerSignal(wait.Key, controlValue(EncodePayload(100))), At: started.At}}},
-		{"answer violates schema", []Record{yield, SignalAdmitted{Process: log.Root, Signal: answerSignal(wait.Key, controlValue(EncodePayload(""))), At: started.At}}},
+		{"answer exceeds byte limit", []Record{yield, SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload(100)))), At: started.At}}},
+		{"answer violates schema", []Record{yield, SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload("")))), At: started.At}}},
 		{"answered wait reused", []Record{yield, answer, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, nil, wait)), At: recordedNow()}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -422,7 +422,7 @@ func TestPersistedWorkCannotSpendUnfundedBudgets(t *testing.T) {
 			t.Fatalf("persisted work escaped accepted budgets: %+v %v", budget, err)
 		}
 		if budget.Messages.limited {
-			signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("unfunded")), Payload: started.Input}, At: started.At}
+			signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("unfunded")), Payload: started.Input})), At: started.At}
 			if err := integrityAppend(log, signal).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
 				t.Fatalf("persisted input created an unfunded message: %v", err)
 			}

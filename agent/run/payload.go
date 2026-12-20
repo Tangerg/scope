@@ -88,6 +88,8 @@ func (p Payload) ValidateAgainst(schema jsonschema.Schema) error {
 	return schema.Validate(p.data)
 }
 
+func (p Payload) digest() Digest { return ComputeDigest(p.data) }
+
 // JSON returns an independently owned JSON representation.
 func (p Payload) JSON() json.RawMessage { return bytes.Clone(p.data) }
 

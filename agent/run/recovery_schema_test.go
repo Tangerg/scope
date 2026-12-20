@@ -104,17 +104,17 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
 					root := controlValue(ParseProcessID("signal-recovery-contract"))
 					started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-					signal := Signal{ID: controlValue(ParseSignalID("accepted")), Payload: controlValue(EncodePayload("continue"))}
+					signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("accepted")), Payload: controlValue(EncodePayload("continue"))}))
 					waits := []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 					if addressed {
-						signal.Wait, signal.Payload = kernelWait().Key, controlValue(EncodePayload(42))
+						signal = controlValue(NewSignal(SignalConfig{ID: signal.ID(), Wait: kernelWait().Key, Payload: controlValue(EncodePayload(42))}))
 						waits[0].Pending = false
 					}
 					records := []Record{started, Activated{}, Stepped{Process: root, Step: 1, Transition: waiting, At: recordedNow()}, SignalAdmitted{Process: root, Signal: signal, At: started.At}}
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
 							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: controlValue(NewInbox(signal)),
-							Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
+							Receipts: []SignalReceipt{signal.receipt}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
 						}}})
 					}
 					if err := store.Append(t.Context(), controlValue(NewBatch(root, 0, 0, records...))); err != nil {
@@ -182,12 +182,12 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 		t.Run(name, func(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
-			signal := Signal{ID: controlValue(ParseSignalID("forbidden")), Payload: started.Input}
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("forbidden")), Payload: started.Input}))
 			log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: started.At})
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: started, State: controlValue(NewExecutionState("fixture", started.Input)),
-					Inbox: controlValue(NewInbox(signal)), Receipts: []SignalReceipt{controlValue(signal.receipt())}, Usage: Usage{AcceptedMessages: 1},
+					Inbox: controlValue(NewInbox(signal)), Receipts: []SignalReceipt{signal.receipt}, Usage: Usage{AcceptedMessages: 1},
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}

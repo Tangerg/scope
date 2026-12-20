@@ -431,7 +431,11 @@ func storeSignal(t *testing.T, root run.ProcessID, id, value string) run.SignalA
 	if err != nil {
 		t.Fatal(err)
 	}
-	return run.SignalAdmitted{Process: root, Signal: run.Signal{ID: signalID, Payload: payload}, At: time.Unix(0, 0).UTC()}
+	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: payload})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run.SignalAdmitted{Process: root, Signal: signal, At: time.Unix(0, 0).UTC()}
 }
 
 func appendStoreBatch(t *testing.T, store run.Store, batch run.Batch) {

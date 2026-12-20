@@ -650,8 +650,10 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 	if !answered {
 		return false, nil
 	}
-	err = receipts.byID[id].confirm(Signal{ID: id, Wait: wait, Payload: answer})
-	return err == nil, err
+	if receipts.byID[id].PayloadDigest != answer.digest() {
+		return false, ErrSignalConflict
+	}
+	return true, nil
 }
 
 // receipts reads a process's admitted Signals from the recovery cut, or from
@@ -874,8 +876,8 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		}
 	}
 	for _, message := range process.inbox().All {
-		if signal, ok := message.(Signal); ok && !signal.Wait.Valid() {
-			if err := bound.descriptor.ValidateSignal(signal.Payload); err != nil {
+		if signal, ok := message.(Signal); ok && !signal.Wait().Valid() {
+			if err := bound.descriptor.ValidateSignal(signal.Payload()); err != nil {
 				return err
 			}
 		}

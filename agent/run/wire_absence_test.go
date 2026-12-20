@@ -11,7 +11,7 @@ import (
 
 func TestAbsentFactsCannotBeEncodedAsDurableEvidence(t *testing.T) {
 	for _, value := range []any{
-		run.Payload{}, run.ExecutionState{},
+		run.Payload{}, run.ExecutionState{}, run.Signal{},
 		run.Effect{}, run.Settlement{}, run.Transition{}, run.Failure{},
 		run.Descriptor{}, run.ProgramRef{},
 		run.Termination{}, run.Batch{}, run.EffectID{},

@@ -100,7 +100,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 	model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
 	if model == nil || !reflect.DeepEqual(model.Request.Messages, messages) || model.ModelCallSequence != 1 ||
-		!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID, correction.ID}) {
+		!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
 		t.Fatalf("model request = %+v", model)
 	}
 }
@@ -115,7 +115,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &PreparedContext{Messages: testInput().Messages}}))))}},
-		{run.Signal{ID: mustValue(run.ParseSignalID("wrong")), Payload: mustValue(run.EncodePayload("not steering"))}},
+		{mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("wrong")), Payload: mustValue(run.EncodePayload("not steering"))}))},
 	} {
 		execution := mustValue(definition.Start(input))
 		advance(t, execution, 1)
@@ -125,7 +125,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 			t.Fatalf("foreign message admitted: %+v", messages)
 		}
 	}
-	for _, message := range []run.Message{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, foreignExit(), run.Signal{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))}} {
+	for _, message := range []run.Message{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, foreignExit(), mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))}))} {
 		execution := mustValue(definition.Start(input))
 		turn := testTurn(1)
 		turn.Messages = mustValue(run.NewInbox(message))

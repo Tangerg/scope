@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -96,10 +95,10 @@ func (c *CapabilitySet) MarshalJSONTo(encoder *jsontext.Encoder) error {
 
 func (CapabilitySet) JSONSchemaModel() any { return []Capability{} }
 
-// UnmarshalJSON rejects duplicate grants and null; ordering is normalized.
+// UnmarshalJSONFrom rejects duplicate grants and null; ordering is normalized.
 // Construction accepts duplicates because its arguments describe a set.
-func (c *CapabilitySet) UnmarshalJSON(data []byte) error {
-	values, err := jsonwire.Decode[[]Capability](data)
+func (c *CapabilitySet) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	values, err := jsoncodec.Decode[[]Capability](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCapability, err)
 	}

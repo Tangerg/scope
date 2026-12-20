@@ -30,7 +30,7 @@ func (p PendingToolInput) ResponseSignal(id run.SignalID, response run.Payload) 
 	if err := p.wait.Admits(response); err != nil {
 		return run.Signal{}, err
 	}
-	return run.Signal{ID: id, Wait: p.wait.Key, Payload: response}, nil
+	return run.NewSignal(run.SignalConfig{ID: id, Wait: p.wait.Key, Payload: response})
 }
 
 // PendingToolInputs lists the tool questions awaiting an answer. Every Wait an

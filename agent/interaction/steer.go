@@ -41,24 +41,24 @@ func (s steerBatch) validate() error {
 }
 
 func (s *steerBatch) appendSignal(signal run.Signal, messages []chat.Message) error {
-	if signal.Wait.Valid() {
+	if signal.Wait().Valid() {
 		return fmt.Errorf("%w: steer Signal must not address a wait", ErrInvalidSteer)
 	}
 	s.Messages = append(s.Messages, messages...)
-	s.SignalIDs = append(s.SignalIDs, signal.ID)
+	s.SignalIDs = append(s.SignalIDs, signal.ID())
 	return nil
 }
 
 func (s *steerBatch) collectSignal(message run.Message) (bool, error) {
 	signal, ok := message.(run.Signal)
-	if !ok || signal.Wait.Valid() {
+	if !ok || signal.Wait().Valid() {
 		return false, nil
 	}
 	return true, s.collectInput(signal)
 }
 
 func (s *steerBatch) collectInput(signal run.Signal) error {
-	envelope, err := signal.Payload.Decode[steerSignal]()
+	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSteer, err)
 	}
@@ -107,7 +107,7 @@ func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, erro
 	if err != nil {
 		return run.Signal{}, err
 	}
-	return run.Signal{ID: id, Payload: value}, nil
+	return run.NewSignal(run.SignalConfig{ID: id, Payload: value})
 }
 
 const minimumSteeringMessages = 1

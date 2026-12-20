@@ -136,7 +136,7 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 func FuzzInteractionSteeringSignal(f *testing.F) {
 	id := mustValue(run.ParseSignalID("guidance"))
 	seed := mustValue(NewSteerSignal(id, chat.NewUserMessage(chat.NewTextPart("continue"))))
-	f.Add([]byte(seed.Payload.JSON()))
+	f.Add([]byte(seed.Payload().JSON()))
 	f.Add([]byte(`null`))
 	f.Add([]byte(`{"steer":{"messages":[]}}`))
 	f.Add([]byte(`{"prepared_context":{"messages":[]}}`))
@@ -145,8 +145,12 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 		if err != nil {
 			return
 		}
+		signal, err := run.NewSignal(run.SignalConfig{ID: id, Payload: payload})
+		if err != nil {
+			return
+		}
 		var batch steerBatch
-		if admissionErr := batch.collectInput(run.Signal{ID: id, Payload: payload}); admissionErr != nil {
+		if admissionErr := batch.collectInput(signal); admissionErr != nil {
 			return
 		}
 		encoded := mustValue(NewSteerSignal(id, batch.Messages...))
@@ -155,7 +159,7 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 			t.Fatal("accepted external guidance did not round trip", restoreErr)
 		}
 		reencoded := mustValue(NewSteerSignal(id, restored.Messages...))
-		if !encoded.Payload.Equal(reencoded.Payload) {
+		if !encoded.Payload().Equal(reencoded.Payload()) {
 			t.Fatal("external guidance changed its canonical encoding")
 		}
 	})
@@ -204,8 +208,8 @@ func TestInputResponseRequiresPresentJSON(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(signal.Payload.JSON()) != raw {
-			t.Fatalf("answer = %s, want %s", signal.Payload.JSON(), raw)
+		if string(signal.Payload().JSON()) != raw {
+			t.Fatalf("answer = %s, want %s", signal.Payload().JSON(), raw)
 		}
 	}
 }

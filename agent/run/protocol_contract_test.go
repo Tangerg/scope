@@ -91,7 +91,7 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))
 	inbox := controlValue(NewInbox(
-		Signal{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))},
+		controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))})),
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
 		Exit{Child: child, Termination: Termination{output: controlValue(EncodePayload(0))}},
 	))
@@ -138,7 +138,7 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
-	signal := Signal{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}))
 	effects := []Effect{
 		controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{}`))), replayNever)),
 		controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: program.ProgramRef(), Input: controlValue(EncodePayload(0))})),

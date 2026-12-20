@@ -50,11 +50,11 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 			}
 			switch delivery {
 			case "ordinary signal":
-				if _, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("ordinary")), Payload: payload}); err != nil {
+				if _, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("ordinary")), Payload: payload}))); err != nil {
 					t.Fatal(err)
 				}
 			case "caller-supplied answer ID":
-				_, err := handle.DeliverSignals(ctx, Signal{ID: controlValue(ParseSignalID("custom")), Wait: wait, Payload: payload})
+				_, err := handle.DeliverSignals(ctx, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("custom")), Wait: wait, Payload: payload})))
 				if err != nil {
 					t.Fatal(err)
 				}

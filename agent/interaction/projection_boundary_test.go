@@ -166,7 +166,7 @@ func TestPendingInputBoundaryDoesNotExposeContinuationState(t *testing.T) {
 		t.Fatal("question projection changed the committed Wait")
 	}
 	answer := mustValue(pending.ResponseSignal(mustValue(run.ParseSignalID("answer")), mustValue(run.EncodePayload(true))))
-	if !answer.Valid() || answer.Wait != key || string(answer.Payload.JSON()) != "true" {
+	if !answer.Valid() || answer.Wait() != key || string(answer.Payload().JSON()) != "true" {
 		t.Fatal("answer changed its exact address or value")
 	}
 }

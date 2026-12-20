@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -150,8 +149,8 @@ func (d *Descriptor) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &d.contract)
 }
 
-func (d *Descriptor) UnmarshalJSON(data []byte) error {
-	contract, err := jsonwire.Decode[DescriptorConfig](data)
+func (d *Descriptor) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	contract, err := jsoncodec.Decode[DescriptorConfig](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidDescriptor, err)
 	}

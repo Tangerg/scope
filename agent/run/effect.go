@@ -116,8 +116,8 @@ func (e *Effect) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (e *Effect) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[effectWire](data)
+func (e *Effect) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[effectWire](decoder)
 	if err != nil {
 		return err
 	}

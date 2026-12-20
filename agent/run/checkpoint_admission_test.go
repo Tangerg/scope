@@ -14,56 +14,56 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Waits = []WaitCheckpoint{{Wait: kernelWait(), Pending: true}, {Wait: kernelWait(), Pending: true}}
 		}},
 		{"duplicate receipt", func(p *ProcessCheckpoint) {
-			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}
-			receipt := controlValue(signal.receipt())
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))
+			receipt := signal.receipt
 			p.Receipts = []SignalReceipt{receipt, receipt}
 			p.Usage.AcceptedMessages = 2
 		}},
 		{"answered wait", func(p *ProcessCheckpoint) {
 			wait := kernelWait()
 			p.Waits = []WaitCheckpoint{{Wait: wait, Pending: true}}
-			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Wait: wait.Key, Payload: p.Started.Input}
-			p.Receipts = []SignalReceipt{controlValue(signal.receipt())}
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Wait: wait.Key, Payload: p.Started.Input}))
+			p.Receipts = []SignalReceipt{signal.receipt}
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"two answers for one wait", func(p *ProcessCheckpoint) {
 			p.Waits = []WaitCheckpoint{{Wait: kernelWait()}}
 			for _, id := range []string{"first", "second"} {
-				signal := Signal{ID: controlValue(ParseSignalID(id)), Wait: kernelWait().Key, Payload: p.Started.Input}
-				p.Receipts = append(p.Receipts, controlValue(signal.receipt()))
+				signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Wait: kernelWait().Key, Payload: p.Started.Input}))
+				p.Receipts = append(p.Receipts, signal.receipt)
 			}
 			p.Usage.AcceptedMessages = 2
 		}},
 		{"answer without its original contract", func(p *ProcessCheckpoint) {
-			signal := answerSignal(kernelWait().Key, controlValue(EncodePayload(42)))
-			p.Receipts, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, 1
+			signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
+			p.Receipts, p.Usage.AcceptedMessages = []SignalReceipt{signal.receipt}, 1
 		}},
 		{"answer outside its original schema", func(p *ProcessCheckpoint) {
 			wait := kernelWait()
-			signal := answerSignal(wait.Key, controlValue(EncodePayload("not an integer")))
+			signal := controlValue(answerSignal(wait.Key, controlValue(EncodePayload("not an integer"))))
 			p.Waits = []WaitCheckpoint{{Wait: wait}}
-			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, controlValue(NewInbox(signal)), 1
+			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{signal.receipt}, controlValue(NewInbox(signal)), 1
 		}},
 		{"answer outside its original size bound", func(p *ProcessCheckpoint) {
 			wait := kernelWait()
 			wait.MaxAnswerBytes = 1
-			signal := answerSignal(wait.Key, controlValue(EncodePayload(42)))
+			signal := controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42))))
 			p.Waits = []WaitCheckpoint{{Wait: wait}}
-			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{controlValue(signal.receipt())}, controlValue(NewInbox(signal)), 1
+			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{signal.receipt}, controlValue(NewInbox(signal)), 1
 		}},
 		{"signal without receipt", func(p *ProcessCheckpoint) {
-			p.Inbox = controlValue(NewInbox(Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))
+			p.Inbox = controlValue(NewInbox(controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))))
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"signal disagrees with receipt", func(p *ProcessCheckpoint) {
-			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}
-			p.Receipts = []SignalReceipt{controlValue(signal.receipt())}
-			signal.Payload = controlValue(EncodePayload("different"))
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))
+			p.Receipts = []SignalReceipt{signal.receipt}
+			signal = controlValue(NewSignal(SignalConfig{ID: signal.ID(), Wait: signal.Wait(), Payload: controlValue(EncodePayload("different"))}))
 			p.Inbox, p.Usage.AcceptedMessages = controlValue(NewInbox(signal)), 1
 		}},
 		{"duplicate inbox signal", func(p *ProcessCheckpoint) {
-			signal := Signal{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}
-			p.Receipts = []SignalReceipt{controlValue(signal.receipt())}
+			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Payload: p.Started.Input}))
+			p.Receipts = []SignalReceipt{signal.receipt}
 			p.Inbox, p.Usage.AcceptedMessages = controlValue(NewInbox(signal, signal)), 2
 		}},
 		{"foreign completion owner", func(p *ProcessCheckpoint) {
@@ -127,8 +127,8 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Started.Limits.MaxPendingMessages = 1
 			var messages []Message
 			for _, id := range []string{"first", "second"} {
-				signal := Signal{ID: controlValue(ParseSignalID(id)), Payload: p.Started.Input}
-				p.Receipts = append(p.Receipts, controlValue(signal.receipt()))
+				signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: p.Started.Input}))
+				p.Receipts = append(p.Receipts, signal.receipt)
 				messages = append(messages, signal)
 			}
 			p.Inbox = controlValue(NewInbox(messages...))

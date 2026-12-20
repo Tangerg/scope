@@ -22,7 +22,7 @@ func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[i
 		if !ok {
 			return Transition{}, ErrInvalidMessage
 		}
-		return Complete(1, signal.Payload)
+		return Complete(1, signal.Payload())
 	}}
 	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
 }
@@ -401,7 +401,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 	}
 	controlValue(handle.Await(ctx))
 	<-handle.tree.done
-	signal := answerSignal(kernelWait().Key, controlValue(EncodePayload(42)))
+	signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); err != nil || accepted {
 		t.Fatalf("acknowledged signal could not be retried after Exit: accepted=%t error=%v", accepted, err)
 	}
@@ -409,7 +409,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 		t.Fatalf("changed terminal answer was accepted: %v", err)
 	}
 	before := controlValue(handle.Inspect(ctx)).Head
-	fresh := Signal{ID: controlValue(ParseSignalID("new-after-exit")), Payload: controlValue(EncodePayload(1))}
+	fresh := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("new-after-exit")), Payload: controlValue(EncodePayload(1))}))
 	if accepted, err := handle.DeliverSignals(ctx, signal, fresh); err == nil || accepted {
 		t.Fatalf("partial terminal batch admitted a new signal: accepted=%t error=%v", accepted, err)
 	}
@@ -501,9 +501,9 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	lifetime := history.Entries[childStarted-1 : childExited]
 	admitted := history.Entries[childAnswered-1].Record.(SignalAdmitted)
 	changed := admitted
-	changed.Signal.Payload = controlValue(EncodePayload(43))
+	changed.Signal = controlValue(NewSignal(SignalConfig{ID: changed.Signal.ID(), Wait: changed.Signal.Wait(), Payload: controlValue(EncodePayload(43))}))
 	second := changed
-	second.Signal.ID = controlValue(ParseSignalID("another-answer"))
+	second.Signal = controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("another-answer")), Wait: second.Signal.Wait(), Payload: second.Signal.Payload()}))
 	replace := func(lsn LSN, record Record) []Entry {
 		entries := slices.Clone(lifetime)
 		entries[lsn-childStarted].Record = record
@@ -514,18 +514,18 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		entries []Entry
 		answer  Payload
 	}{
-		{"missing start", replace(childStarted, admitted), admitted.Signal.Payload},
-		{"truncated before exit", lifetime[:len(lifetime)-1], admitted.Signal.Payload},
-		{"repeated start", replace(childAnswered+1, lifetime[0].Record), admitted.Signal.Payload},
-		{"repeated receipt", replace(childAnswered+1, admitted), admitted.Signal.Payload},
-		{"changed signal", replace(childAnswered+1, changed), changed.Signal.Payload},
-		{"second answer", replace(childAnswered+1, second), second.Signal.Payload},
+		{"missing start", replace(childStarted, admitted), admitted.Signal.Payload()},
+		{"truncated before exit", lifetime[:len(lifetime)-1], admitted.Signal.Payload()},
+		{"repeated start", replace(childAnswered+1, lifetime[0].Record), admitted.Signal.Payload()},
+		{"repeated receipt", replace(childAnswered+1, admitted), admitted.Signal.Payload()},
+		{"changed signal", replace(childAnswered+1, changed), changed.Signal.Payload()},
+		{"second answer", replace(childAnswered+1, second), second.Signal.Payload()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Load still proves the child was reaped. Only the historical read is corrupt.
 			source := &integrityStore{log: Log{Root: history.Root, Entries: test.entries}}
 			reader := kernelRuntime(t, Config{Store: &publicObservationStore{store: store, read: source.Read}})
-			if answered, err := reader.Answered(t.Context(), childID, admitted.Signal.Wait, test.answer); answered || !errors.Is(err, ErrInvalidLog) {
+			if answered, err := reader.Answered(t.Context(), childID, admitted.Signal.Wait(), test.answer); answered || !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("corrupt lifetime confirmed answer=%v, error=%v", answered, err)
 			}
 		})
@@ -706,7 +706,7 @@ func TestRejectedSignalDoesNotClaimAcceptanceWhileTheWriterDrains(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	signal := answerSignal(kernelWait().Key, controlValue(EncodePayload(42)))
+	signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); accepted || !errors.Is(err, cause) {
 		t.Errorf("uncommitted signal claimed acceptance while draining: accepted=%t error=%v", accepted, err)
 	}
@@ -792,7 +792,7 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 }
 
 func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) {
-	signal := Signal{ID: controlValue(ParseSignalID("child-input")), Payload: controlValue(EncodePayload(42))}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("child-input")), Payload: controlValue(EncodePayload(42))}))
 	for _, test := range []struct {
 		name    string
 		control func(ProcessID) (Effect, error)
@@ -872,7 +872,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 		control func(ProcessID) (Effect, error)
 	}{
 		{"send", func(id ProcessID) (Effect, error) {
-			return NewChildSignalEffect(id, Signal{ID: controlValue(ParseSignalID("unauthorized")), Payload: controlValue(EncodePayload(42))})
+			return NewChildSignalEffect(id, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("unauthorized")), Payload: controlValue(EncodePayload(42))})))
 		}},
 		{"cancel", func(id ProcessID) (Effect, error) { return NewChildCancelEffect(id, "unauthorized cancellation") }},
 	} {
@@ -988,14 +988,13 @@ func TestInvalidAnswerEnvelopesCannotConsumeTheWait(t *testing.T) {
 		{"answer schema", func() error { return handle.Answer(ctx, kernelWait().Key, "wrong type") }},
 		{"unencodable answer", func() error { return handle.Answer(ctx, kernelWait().Key, make(chan int)) }},
 		{"duplicate answer identity", func() error {
-			signal := answerSignal(kernelWait().Key, controlValue(EncodePayload(42)))
+			signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
 			_, err := handle.DeliverSignals(ctx, signal, signal)
 			return err
 		}},
 		{"two answers for one wait", func() error {
-			first := answerSignal(kernelWait().Key, controlValue(EncodePayload(42)))
-			second := first
-			second.ID = controlValue(ParseSignalID("second-answer"))
+			first := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
+			second := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("second-answer")), Wait: first.Wait(), Payload: first.Payload()}))
 			_, err := handle.DeliverSignals(ctx, first, second)
 			return err
 		}},

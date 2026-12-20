@@ -21,7 +21,8 @@ func ParseDigest(value string) (Digest, error) {
 	if !found || len(encoded) != sha256.Size*2 || encoded != strings.ToLower(encoded) {
 		return Digest{}, ErrInvalidDigest
 	}
-	if _, err := hex.DecodeString(encoded); err != nil {
+	var sum [sha256.Size]byte
+	if _, err := hex.Decode(sum[:], []byte(encoded)); err != nil {
 		return Digest{}, fmt.Errorf("%w: %w", ErrInvalidDigest, err)
 	}
 	return Digest{identity{value: value}}, nil
@@ -46,7 +47,10 @@ func digestJSON(value any) (Digest, error) {
 }
 
 func digestFromSum(sum []byte) Digest {
-	return Digest{identity{value: digestPrefix + hex.EncodeToString(sum)}}
+	var text [len(digestPrefix) + sha256.Size*2]byte
+	copy(text[:], digestPrefix)
+	hex.Encode(text[len(digestPrefix):], sum)
+	return Digest{identity{value: string(text[:])}}
 }
 
 func (d Digest) hex() string {
@@ -54,12 +58,14 @@ func (d Digest) hex() string {
 	return encoded
 }
 
-func (d Digest) MarshalText() ([]byte, error) {
+func (d Digest) AppendText(dst []byte) ([]byte, error) {
 	if !d.Valid() {
-		return nil, ErrInvalidDigest
+		return dst, ErrInvalidDigest
 	}
-	return []byte(d.value), nil
+	return append(dst, d.value...), nil
 }
+
+func (d Digest) MarshalText() ([]byte, error) { return d.AppendText(nil) }
 
 func (d *Digest) UnmarshalText(text []byte) error {
 	value, err := ParseDigest(string(text))

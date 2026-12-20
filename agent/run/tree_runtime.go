@@ -780,7 +780,7 @@ func (t *treeRuntime) signals(p *processState, signals []Signal) ([]Record, erro
 	}
 	var records []Record
 	for _, signal := range fresh {
-		if p.receipts.answered(signal.Wait) {
+		if p.receipts.answered(signal.Wait()) {
 			return nil, ErrSignalRejected
 		}
 		if err := p.admissible(signal); err != nil {

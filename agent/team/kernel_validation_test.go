@@ -117,7 +117,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		{"control unknown task", func(s *executionState) { s.Controls[0].Control.Task = require(run.ParseChildKey("other")) }},
 		{"control no operation", func(s *executionState) { s.Controls[0].Control.CancelReason = nil }},
 		{"control two operations", func(s *executionState) {
-			s.Controls[0].Control.Signal = &run.Signal{ID: require(run.ParseSignalID("signal")), Payload: input("answer")}
+			s.Controls[0].Control.Signal = new(require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("signal")), Payload: input("answer")})))
 		}},
 		{"control blank reason", func(s *executionState) { s.Controls[0].Control.CancelReason = new("") }},
 		{"control untrimmed reason", func(s *executionState) { s.Controls[0].Control.CancelReason = new(" stop ") }},
@@ -150,7 +150,7 @@ func TestTeamValidatesDecisionAuthorityBeforeEffects(t *testing.T) {
 	workerName := config.Workers[0].Program.Descriptor().Name()
 	taskKey := require(run.ParseChildKey("task"))
 	taskProcess := require(testTurn(1).Process.Child(taskKey))
-	signal := run.Signal{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	for _, test := range []struct {
 		name     string
 		state    executionState
@@ -191,7 +191,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	process := require(testTurn(1).Process.Child(key))
 	execution := &execution{definition: definition, state: executionState{WorkingState: input("working"), TurnNumber: 1,
 		Tasks: []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Running(process)}}}}
-	signal := run.Signal{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	decision := Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: &signal}}}
 	transition := require(execution.applyDecision(t.Context(), testTurn(2), decision, 0))
 	actual := require(jsonv2.Marshal(transition.Effects()))
@@ -220,7 +220,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	process := require(testTurn(1).Process.Child(key))
 	execution := &execution{definition: definition, state: executionState{WorkingState: input("working"), TurnNumber: 1,
 		Tasks: []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Running(process)}}}}
-	signal := run.Signal{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	require(execution.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: &signal}}}, 0))
 	waiting := require(execution.Step(t.Context(), testTurn(3, run.Exit{Child: process, Termination: completed("already finished")})))
 	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
@@ -251,7 +251,7 @@ func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 	if transition, err := execution.Step(ctx, testTurn(1)); !errors.Is(err, context.Canceled) || transition.Valid() {
 		t.Fatalf("canceled team step manufactured a coordinator start: %+v %v", transition, err)
 	}
-	signal := run.Signal{ID: require(run.ParseSignalID("unsolicited")), Payload: input("unowned")}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("unsolicited")), Payload: input("unowned")}))
 	if transition, err := execution.Step(t.Context(), testTurn(1, signal)); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {
 		t.Fatalf("unowned input advanced the coordinator: %+v %v", transition, err)
 	}

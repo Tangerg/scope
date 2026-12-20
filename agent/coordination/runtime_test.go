@@ -70,7 +70,7 @@ func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
 	}
 	state := require(execution.Snapshot())
 	key := transition.Waits()[0].Key
-	signal := run.Signal{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}
+	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", State: state, Turn: turn(2, signal)}}})
 }
 

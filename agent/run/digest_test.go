@@ -21,3 +21,14 @@ func TestDigestHasOneCanonicalText(t *testing.T) {
 		}
 	}
 }
+
+func TestDigestAppendsCanonicalTextWithoutReplacingItsPrefix(t *testing.T) {
+	digest := ComputeDigest([]byte("abc"))
+	const want = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	if text, err := digest.AppendText([]byte("key=")); err != nil || string(text) != "key="+want || digest.String() != want {
+		t.Fatalf("appended %q for %q: %v", text, digest, err)
+	}
+	if text, err := (Digest{}).AppendText([]byte("key=")); !errors.Is(err, ErrInvalidDigest) || string(text) != "key=" {
+		t.Fatalf("missing digest changed prefix: %q, %v", text, err)
+	}
+}

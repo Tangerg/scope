@@ -66,10 +66,10 @@ func TestUnaddressedMessageRetainsNullPayloadAndEffectDerivedReceipt(t *testing.
 		result := require(handle.Await(t.Context()))
 		receipt := require(result.Output())
 		delivery := <-port.deliveries
-		if delivery.sender != handle.ID() || delivery.recipient != message.Recipient || delivery.signal.Wait.Valid() || string(delivery.signal.Payload.JSON()) != "null" {
+		if delivery.sender != handle.ID() || delivery.recipient != message.Recipient || delivery.signal.Wait().Valid() || string(delivery.signal.Payload().JSON()) != "null" {
 			t.Fatalf("delivery changed the frozen address or payload: %+v", delivery)
 		}
-		if receipt.SignalID != delivery.signal.ID || receipt.SignalID == previous {
+		if receipt.SignalID != delivery.signal.ID() || receipt.SignalID == previous {
 			t.Fatal("receipt did not identify one distinct sending effect")
 		}
 		previous = receipt.SignalID

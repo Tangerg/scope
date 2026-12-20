@@ -44,7 +44,7 @@ func TestDefinitionStartRejectsNonProtocolInput(t *testing.T) {
 
 func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T) {
 	guidance := steer(t, "guidance")
-	outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, guidance.Payload))
+	outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, guidance.Payload()))
 	if _, err := DecodeModelSettlement(outcome); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("external guidance became a model outcome", err)
 	}
@@ -53,8 +53,8 @@ func TestExternalGuidanceAndDispatcherOutcomesHaveDisjointAdmission(t *testing.T
 	}
 	definition := mustValue(newDefinition(Config{Name: "test.guidance", Description: "Admit only unaddressed external guidance."}))
 	for _, signal := range []run.Signal{
-		{ID: guidance.ID, Payload: mustValue(run.ParsePayload([]byte(`{"steer":{"messages":[]}}`)))},
-		{ID: guidance.ID, Wait: mustValue(run.ParseWaitKey("question")), Payload: guidance.Payload},
+		mustValue(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Payload: mustValue(run.ParsePayload([]byte(`{"steer":{"messages":[]}}`)))})),
+		mustValue(run.NewSignal(run.SignalConfig{ID: guidance.ID(), Wait: mustValue(run.ParseWaitKey("question")), Payload: guidance.Payload()})),
 	} {
 		execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 		advance(t, execution, 1)
@@ -103,16 +103,16 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 			return foreignExit()
 		}, ErrInvalidProtocol},
 		{"tool result masquerading as steering", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return run.Signal{ID: mustValue(run.ParseSignalID("forged")), Payload: mustValue(run.ParsePayload(questionOutcome.Payload().JSON()))}
+			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("forged")), Payload: mustValue(run.ParsePayload(questionOutcome.Payload().JSON()))}))
 		}, ErrInvalidSteer},
 		{"unrequested answer", false, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return run.Signal{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}
+			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}))
 		}, ErrInvalidProtocol},
 		{"wrong question", true, func(_ run.EffectID, _ run.WaitKey) run.Message {
-			return run.Signal{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}
+			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: mustValue(run.ParseWaitKey("other")), Payload: mustValue(run.EncodePayload(true))}))
 		}, ErrInvalidProtocol},
 		{"wrong answer type", true, func(_ run.EffectID, wait run.WaitKey) run.Message {
-			return run.Signal{ID: mustValue(run.ParseSignalID("answer")), Wait: wait, Payload: mustValue(run.EncodePayload("not a boolean"))}
+			return mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("answer")), Wait: wait, Payload: mustValue(run.EncodePayload("not a boolean"))}))
 		}, ErrInvalidProtocol},
 		{"completed effect reused while waiting", true, func(effect run.EffectID, _ run.WaitKey) run.Message {
 			return run.Completion{Effect: effect, Outcome: questionOutcome}

@@ -79,7 +79,12 @@
 // parent has already terminated, the child leaves at its own Exit. A Step's
 // [Inbox] is an immutable snapshot of exactly the messages it was offered.
 //
-// # Waits
+// # Signals and waits
+//
+// [NewSignal] fixes the Signal ID, optional wait address and payload together.
+// Use [Signal.ID], [Signal.Wait] and [Signal.Payload] to inspect the message.
+// Reusing the ID is idempotent only if the wait and canonical payload match.
+// A checkpoint retains [SignalReceipt] after a message is consumed.
 //
 // Yield declares local Wait values directly. A WaitKey permanently identifies its
 // question, answer schema, and byte limit: withdrawal stops admission but keeps

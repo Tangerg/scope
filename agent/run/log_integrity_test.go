@@ -16,40 +16,85 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	// The payload fits JSON's nesting limit in isolation, but not inside a Signal.
 	const depth = 10_000
 	payload := controlValue(ParsePayload([]byte(strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth))))
-	signal := Signal{ID: controlValue(ParseSignalID("deep")), Payload: payload}
-	if _, err := jsonv2.Marshal(signal); err == nil {
+	config := SignalConfig{ID: controlValue(ParseSignalID("deep")), Payload: payload}
+	if _, err := jsonv2.Marshal(config); err == nil {
 		t.Fatal("test requires an unencodable envelope")
 	}
+	signal, err := NewSignal(config)
+	if !errors.Is(err, ErrInvalidMessage) || signal.Valid() {
+		t.Fatalf("constructed unencodable Signal: %v", err)
+	}
+	if _, err := NewInbox(signal); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatal(err)
+	}
 	log := integrityInitialLog(t)
-	log = integrityAppend(log, SignalAdmitted{Process: log.Root, Signal: signal, At: log.Entries[0].Record.(Started).At})
-	if err := log.Validate(); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
+	root := log.Entries[0].Record.(Started)
+	admitted := SignalAdmitted{Process: log.Root, Signal: signal, At: root.At}
+	invalid := integrityAppend(log, admitted)
+	if err := invalid.Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Errorf("admission of incomplete signal: %v", err)
 	}
-	runtime, _ := integrityRuntime(t, &integrityStore{log: log})
+	runtime, _ := integrityRuntime(t, &integrityStore{log: invalid})
 	if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrInvalidLog) || len(history.Entries) != 0 {
 		t.Errorf("history returned %d entries, error %v", len(history.Entries), err)
 	}
-	root := log.Entries[0].Record.(Started)
-	child := controlValue(log.Root.Child(controlValue(ParseChildKey("worker"))))
-	lifetime := integrityAppend(integrityInitialLog(t),
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("worker")), ProgramRef: root.Program, Input: root.Input}))})), At: root.At},
-		Spawned{Process: child, Program: root.Program, Step: 1, At: root.At},
-		SignalAdmitted{Process: child, Signal: signal, At: root.At})
+	key := controlValue(ParseChildKey("worker"))
+	child := controlValue(log.Root.Child(key))
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	admitted.Process = child
+	lifetime := integrityAppend(log,
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: root.At},
+		Spawned{Process: child, Program: root.Program, Step: 1, At: root.At}, admitted)
 	runtime, _ = integrityRuntime(t, &integrityStore{log: lifetime})
-	if _, _, err := runtime.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
+	if _, _, err := runtime.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) {
 		t.Errorf("receipt reconstruction from incomplete signal: %v", err)
 	}
 }
 
-func TestSignalReceiptUsesTheSignalWireEncoding(t *testing.T) {
+func TestSignalReceiptUsesCanonicalPayloadBytes(t *testing.T) {
 	id := controlValue(ParseSignalID("wire"))
 	for _, signal := range []Signal{
-		{ID: id, Payload: nullPayload},
-		{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"b":["<>&\u2028",true],"a":1.00}`)))},
+		controlValue(NewSignal(SignalConfig{ID: id, Payload: nullPayload})),
+		controlValue(NewSignal(SignalConfig{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"b":["<>&\u2028",true],"a":1.00}`)))})),
 	} {
-		want := SignalReceipt{ID: signal.ID, Wait: signal.Wait, Digest: ComputeDigest(controlValue(jsonv2.Marshal(signal)))}
-		if got := controlValue(signal.receipt()); got != want {
+		want := SignalReceipt{ID: signal.ID(), Wait: signal.Wait(), PayloadDigest: ComputeDigest(signal.Payload().JSON())}
+		if got := signal.receipt; got != want {
 			t.Fatalf("receipt %v, want %v", got, want)
+		}
+	}
+}
+
+func TestSignalIdentitySurvivesConfigurationChangesAndWireRoundTrips(t *testing.T) {
+	id := controlValue(ParseSignalID("same"))
+	config := SignalConfig{ID: id, Wait: kernelWait().Key, Payload: controlValue(ParsePayload([]byte(`{"n":9007199254740993,"a":"<"}`)))}
+	signal := controlValue(NewSignal(config))
+	config.ID = controlValue(ParseSignalID("new"))
+	config.Wait = WaitKey{}
+	config.Payload = nullPayload
+	if signal.ID() != id || signal.Wait() != kernelWait().Key || signal.Payload().Equal(config.Payload) {
+		t.Fatal("signal retained mutable configuration")
+	}
+	var decoded Signal
+	raw := []byte(`{"payload": {"a":"<", "n":9007199254740993}, "wait":"input", "id":"same"}`)
+	if err := jsonv2.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	if !signal.equal(decoded) || !signal.Payload().Equal(decoded.Payload()) {
+		t.Fatal("canonical identity changed")
+	}
+	for _, invalid := range []string{`{}`, `{"id":"no-payload"}`, `{"payload":null}`, `{"id":"same","payload":1,"extra":true}`, `{"id":"a","id":"b","payload":0}`} {
+		if err := jsonv2.Unmarshal([]byte(invalid), &decoded); err == nil || !signal.equal(decoded) {
+			t.Fatalf("invalid signal replaced a delivery: %q, %v", invalid, err)
+		}
+	}
+	for _, changed := range []SignalConfig{
+		{ID: id, Payload: signal.Payload()},
+		{ID: id, Wait: signal.Wait(), Payload: controlValue(ParsePayload([]byte(`{"n":9007199254740992,"a":"<"}`)))},
+	} {
+		other := controlValue(NewSignal(changed))
+		if err := signal.receipt.confirm(other); !errors.Is(err, ErrSignalConflict) {
+			t.Fatalf("changed signal acknowledged: %v", err)
 		}
 	}
 }
@@ -250,7 +295,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	childStarted := integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{childStart})), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At})
-	signal := Signal{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}))
 	prepare := func(effect Effect) Log {
 		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, []Effect{effect})), At: parent.At})
 	}
@@ -264,7 +309,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 		t.Fatalf("send without admission: %v", err)
 	}
 	different := change
-	different.Signal.Payload = controlValue(EncodePayload("another value"))
+	different.Signal = controlValue(NewSignal(SignalConfig{ID: different.Signal.ID(), Wait: different.Signal.Wait(), Payload: controlValue(EncodePayload("another value"))}))
 	if err := integrityAppend(sent, different, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("different signal acknowledged: %v", err)
 	}
@@ -307,7 +352,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	child := controlValue(log.Root.Child(key))
 	for _, framework := range []Effect{
 		controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: started.Program, Input: started.Input})),
-		controlValue(NewChildSignalEffect(child, Signal{ID: controlValue(ParseSignalID("answer")), Payload: started.Input})),
+		controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("answer")), Payload: started.Input})))),
 		controlValue(NewChildCancelEffect(child, "stop")),
 	} {
 		if policy := framework.Policy(); !policy.Equal(replaySameIdentity) {

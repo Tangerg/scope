@@ -51,7 +51,7 @@ func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, 
 		case Exit:
 			d.exited = true
 		case Signal:
-			return Complete(uint32(turn.Messages.Len()), value.Payload)
+			return Complete(uint32(turn.Messages.Len()), value.Payload())
 		}
 	}
 	if d.exited {
@@ -228,7 +228,7 @@ func (contextExecution) Step(ctx context.Context, turn Turn) (Transition, error)
 	if turn.Messages.Len() == 0 {
 		return Yield(0, nil, kernelWait())
 	}
-	return Complete(1, turn.Messages.At(0).(Signal).Payload)
+	return Complete(1, turn.Messages.At(0).(Signal).Payload())
 }
 
 func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {

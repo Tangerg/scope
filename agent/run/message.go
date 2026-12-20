@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -19,42 +20,81 @@ var (
 
 type Message interface{ message() }
 
-type Signal struct {
+// SignalConfig specifies a delivery and its idempotency key.
+// A zero Wait addresses the process directly.
+type SignalConfig struct {
 	ID      SignalID `json:"id"`
 	Wait    WaitKey  `json:"wait,omitzero"`
 	Payload Payload  `json:"payload"`
 }
 
-func (Signal) message()      {}
-func (s Signal) Valid() bool { return s.ID.Valid() && s.Payload.Valid() }
+// Signal is an immutable message. Reuse it across retries to confirm the
+// original receipt without re-encoding or hashing the payload again.
+type Signal struct {
+	receipt SignalReceipt
+	payload Payload
+}
 
-func (s Signal) receipt() (SignalReceipt, error) {
-	// A payload at the JSON nesting limit may not fit inside its envelope.
-	encoded, err := jsonv2.Marshal(s)
-	if err != nil {
-		return SignalReceipt{}, fmt.Errorf("%w: encode signal: %w", ErrInvalidMessage, err)
+func NewSignal(config SignalConfig) (Signal, error) {
+	// A composite payload at the JSON nesting limit may not fit in the
+	// Signal envelope. Decoded signals have already passed that boundary.
+	switch jsontext.Value(config.Payload.data).Kind() {
+	case jsontext.KindBeginArray, jsontext.KindBeginObject:
+		if err := jsonv2.MarshalWrite(io.Discard, &config); err != nil {
+			return Signal{}, fmt.Errorf("%w: encode signal: %w", ErrInvalidMessage, err)
+		}
 	}
-	return SignalReceipt{ID: s.ID, Wait: s.Wait, Digest: ComputeDigest(encoded)}, nil
+	return config.admit()
 }
 
-func (s Signal) equal(other Signal) bool {
-	return s.ID == other.ID && s.Wait == other.Wait && s.Payload.Equal(other.Payload)
+func (s SignalConfig) admit() (Signal, error) {
+	if !s.ID.Valid() || !s.Payload.Valid() {
+		return Signal{}, ErrInvalidMessage
+	}
+	receipt := SignalReceipt{ID: s.ID, Wait: s.Wait, PayloadDigest: s.Payload.digest()}
+	return Signal{receipt: receipt, payload: s.Payload}, nil
 }
 
-// SignalReceipt identifies an admitted signal after its payload leaves the
-// inbox. An addressed receipt also closes its WaitKey for the life of the log.
-type SignalReceipt struct {
-	ID     SignalID `json:"id"`
-	Wait   WaitKey  `json:"wait,omitzero"`
-	Digest Digest   `json:"digest"`
+func (Signal) message()                  {}
+func (s Signal) Valid() bool             { return s.receipt.ID.Valid() }
+func (s Signal) ID() SignalID            { return s.receipt.ID }
+func (s Signal) Wait() WaitKey           { return s.receipt.Wait }
+func (s Signal) Payload() Payload        { return s.payload }
+func (s Signal) equal(other Signal) bool { return s.receipt == other.receipt }
+
+func (s *Signal) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if !s.Valid() {
+		return ErrInvalidMessage
+	}
+	return jsoncodec.Encode(encoder, &SignalConfig{ID: s.ID(), Wait: s.Wait(), Payload: s.payload})
 }
 
-func (s SignalReceipt) confirm(signal Signal) error {
-	candidate, err := signal.receipt()
+func (s *Signal) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	config, err := jsoncodec.Decode[SignalConfig](decoder)
 	if err != nil {
 		return err
 	}
-	if candidate != s {
+	value, err := config.admit()
+	if err == nil {
+		*s = value
+	}
+	return err
+}
+
+func (Signal) JSONSchemaModel() any { return SignalConfig{} }
+
+// SignalReceipt identifies an admitted signal after its payload leaves the
+// inbox. PayloadDigest covers only the canonical Payload bytes. ID and
+// Wait participate directly in equality. An addressed receipt also closes
+// its WaitKey for the life of the log.
+type SignalReceipt struct {
+	ID            SignalID `json:"id"`
+	Wait          WaitKey  `json:"wait,omitzero"`
+	PayloadDigest Digest   `json:"payload_digest"`
+}
+
+func (s SignalReceipt) confirm(signal Signal) error {
+	if signal.receipt != s {
 		return ErrSignalConflict
 	}
 	return nil
@@ -72,14 +112,10 @@ func (s signalReceipts) answered(wait WaitKey) bool {
 // An exact retry is acknowledged without appending. A second committed
 // record for the same ID or wait is therefore invalid regardless of payload.
 func (s *signalReceipts) record(signal Signal) error {
-	if _, exists := s.byID[signal.ID]; exists || s.answered(signal.Wait) {
+	if _, exists := s.byID[signal.ID()]; exists || s.answered(signal.Wait()) {
 		return ErrSignalConflict
 	}
-	receipt, err := signal.receipt()
-	if err != nil {
-		return err
-	}
-	s.index(receipt)
+	s.index(signal.receipt)
 	return nil
 }
 
@@ -180,8 +216,8 @@ func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (i *Inbox) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[[]messageWire](data)
+func (i *Inbox) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[[]messageWire](decoder)
 	if err != nil {
 		return err
 	}
@@ -224,7 +260,7 @@ func (s signalBatch) validate() error {
 		if !signal.Valid() {
 			return ErrInvalidMessage
 		}
-		if !claim(ids, signal.ID) || signal.Wait.Valid() && !claim(waits, signal.Wait) {
+		if !claim(ids, signal.ID()) || signal.Wait().Valid() && !claim(waits, signal.Wait()) {
 			return ErrSignalConflict
 		}
 	}
@@ -237,7 +273,7 @@ func (s signalBatch) unadmitted(receipts signalReceipts) ([]Signal, error) {
 	}
 	var fresh []Signal
 	for _, signal := range s {
-		if receipt, exists := receipts.byID[signal.ID]; exists {
+		if receipt, exists := receipts.byID[signal.ID()]; exists {
 			if err := receipt.confirm(signal); err != nil {
 				return nil, err
 			}
