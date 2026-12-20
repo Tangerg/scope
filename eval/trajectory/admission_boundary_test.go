@@ -62,17 +62,27 @@ func TestLimitsRejectUnknownWireMembersAtomically(t *testing.T) {
 	}
 }
 
-func TestLimitsRejectNegativeWireBoundsAtomically(t *testing.T) {
-	for _, data := range []string{`{"total_tokens":-1}`, `{"elapsed_ns":-1}`} {
+func TestLimitsRejectInvalidWireBoundsAtomically(t *testing.T) {
+	for _, data := range []string{`null`, `{"total_tokens":-1}`, `{"elapsed_ns":-1}`} {
 		t.Run(data, func(t *testing.T) {
 			limits := trajectory.Limits{TotalTokens: new(int64(15)), Elapsed: new(time.Minute)}
 			if err := jsonv2.Unmarshal([]byte(data), &limits); !errors.Is(err, trajectory.ErrInvalidSample) {
-				t.Fatalf("negative limit admitted: %v", err)
+				t.Fatalf("invalid limit admitted: %v", err)
 			}
 			if limits.TotalTokens == nil || *limits.TotalTokens != 15 || limits.Elapsed == nil || *limits.Elapsed != time.Minute {
 				t.Fatalf("failed decode partially replaced limits: %+v", limits)
 			}
 		})
+	}
+}
+
+func TestExpectationDistinguishesOmittedLimitsFromNull(t *testing.T) {
+	var expected trajectory.Expectation
+	if err := jsonv2.Unmarshal([]byte(`{"status":"completed"}`), &expected); err != nil || expected.Limits != (trajectory.Limits{}) {
+		t.Fatalf("omitted limits = %+v, %v", expected.Limits, err)
+	}
+	if err := jsonv2.Unmarshal([]byte(`{"limits":null}`), &expected); !errors.Is(err, trajectory.ErrInvalidSample) {
+		t.Fatalf("null disabled the assertions: %v", err)
 	}
 }
 

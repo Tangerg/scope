@@ -26,14 +26,14 @@ type usageLedger map[string]*UsageEntry
 
 // The identity index is needed only while reconciling the log. Retain
 // the ordered values for all subsequent reads.
-func (u usageLedger) entries() []*UsageEntry {
+func (u usageLedger) entries(paths processPaths) []*UsageEntry {
 	var entries []*UsageEntry
 	entries = slices.Grow(entries, len(u))
 	for _, entry := range u {
 		entries = append(entries, entry)
 	}
 	slices.SortFunc(entries, func(left, right *UsageEntry) int {
-		if order := left.EffectID.Compare(right.EffectID); order != 0 {
+		if order := paths.compare(left.EffectID, right.EffectID); order != 0 {
 			return order
 		}
 		return cmp.Compare(left.Receipt.ID, right.Receipt.ID)

@@ -31,7 +31,7 @@ func TestReconciledUsageKeepsObservedCountsAndModel(t *testing.T) {
 		if err := ledger.recordGeneration(call, final); err != nil {
 			t.Fatal(err)
 		}
-		got := ledger.entries()
+		got := ledger.entries(processPaths{root: rootProcessPath})
 		if len(got) != 1 || got[0].EffectID != call.EffectID {
 			t.Fatalf("expected one logical call: %+v", got)
 		}

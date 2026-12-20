@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/interaction"
@@ -81,32 +80,25 @@ type behaviorToolDecision struct {
 	Arguments json.RawMessage `json:"arguments,omitzero"`
 }
 
-func behaviorModelOf(call ModelCall, path string) (behaviorModel, error) {
+func behaviorModelOf(call *ModelCall, path string) behaviorModel {
 	value := behaviorModel{Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index, Outcome: call.Settlement.Outcome}
-	for _, decision := range call.toolDecisions() {
-		arguments, err := canonicalArguments(decision.Arguments)
-		if err != nil {
-			return behaviorModel{}, fmt.Errorf("%w: model tool arguments: %w", ErrInvalidTrajectory, err)
-		}
-		value.ToolCalls = append(value.ToolCalls, behaviorToolDecision{Name: decision.Name, Arguments: arguments})
+	decisions := call.toolDecisions()
+	value.ToolCalls = make([]behaviorToolDecision, len(decisions))
+	for i, decision := range decisions {
+		value.ToolCalls[i] = behaviorToolDecision{Name: decision.Name, Arguments: json.RawMessage(decision.Request().Input())}
 	}
-	return value, nil
+	return value
 }
 
 type behaviorTool struct {
 	Process        string                  `json:"process"`
 	Step           uint64                  `json:"step"`
 	Index          uint32                  `json:"index"`
-	ContinuationOf *behaviorEffectPosition `json:"continuation_of,omitzero"`
+	ContinuationOf run.EffectPosition      `json:"continuation_of,omitzero"`
 	Name           string                  `json:"name"`
 	Arguments      json.RawMessage         `json:"arguments,omitzero"`
 	Outcome        interaction.ToolOutcome `json:"outcome,omitzero"`
 	Result         *behaviorToolResult     `json:"result,omitzero"`
-}
-
-type behaviorEffectPosition struct {
-	Step  uint64 `json:"step"`
-	Index uint32 `json:"index"`
 }
 
 type behaviorToolResult struct {
@@ -115,16 +107,15 @@ type behaviorToolResult struct {
 }
 
 func behaviorToolOf(call ToolCall, path string) (behaviorTool, error) {
-	arguments, err := canonicalArguments(call.Call.Arguments)
-	if err != nil {
-		return behaviorTool{}, fmt.Errorf("%w: tool arguments: %w", ErrInvalidTrajectory, err)
+	value := behaviorTool{
+		Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index,
+		Name: call.Call.Name, Arguments: json.RawMessage(call.Call.Request().Input()), Outcome: call.Outcome(),
 	}
-	value := behaviorTool{Process: path, Step: call.EffectID.Step, Index: call.EffectID.Index, Name: call.Call.Name, Arguments: arguments, Outcome: call.Outcome()}
 	if call.ContinuationOf.Valid() {
 		if call.ContinuationOf.Process != call.EffectID.Process {
 			return behaviorTool{}, fmt.Errorf("%w: tool continuation belongs to another process", ErrInvalidTrajectory)
 		}
-		value.ContinuationOf = &behaviorEffectPosition{Step: call.ContinuationOf.Step, Index: call.ContinuationOf.Index}
+		value.ContinuationOf = call.ContinuationOf.Position()
 	}
 	if call.Settlement != nil && call.Settlement.Result != nil {
 		result := call.Settlement.Result
@@ -134,38 +125,37 @@ func behaviorToolOf(call ToolCall, path string) (behaviorTool, error) {
 }
 
 func projectBehavior(trajectory Trajectory, project eval.Projection[run.Payload, json.RawMessage]) (behaviorProjection, error) {
-	paths, err := semanticProcessPaths(trajectory.log, trajectory.calls.models)
+	output, err := projectOutput(trajectory.Termination(), project)
 	if err != nil {
 		return behaviorProjection{}, err
 	}
-	projection := behaviorProjection{Termination: behaviorTerminationOf(trajectory.Termination())}
-	if projection.Output, err = projectOutput(trajectory.Termination(), project); err != nil {
-		return behaviorProjection{}, err
+	paths := trajectory.calls.paths
+	projection := behaviorProjection{
+		Termination: behaviorTerminationOf(trajectory.Termination()), Output: output,
+		Processes: make([]behaviorProcess, 0, len(paths)),
+		Steps:     make([]behaviorStep, 0, trajectory.treeUsage.CommittedSteps),
+		Effects:   make([]behaviorEffect, 0, trajectory.treeUsage.PreparedEffects),
+		Models:    make([]behaviorModel, len(trajectory.calls.models)),
+		Tools:     make([]behaviorTool, len(trajectory.calls.tools)),
 	}
 	projection.foldLog(trajectory.log, paths)
-	projection.sortRecords()
-	models := slices.SortedFunc(maps.Values(trajectory.calls.models), func(left, right ModelCall) int {
-		return compareSemanticEffects(left.EffectID, right.EffectID, paths)
-	})
-	for _, call := range models {
-		value, projectionErr := behaviorModelOf(call, paths[call.EffectID.Process])
-		if projectionErr != nil {
-			return behaviorProjection{}, projectionErr
-		}
-		projection.Models = append(projection.Models, value)
+	if len(paths) > 1 {
+		projection.sortRecords()
 	}
-	for _, call := range trajectory.semanticToolCalls(paths) {
-		value, projectionErr := behaviorToolOf(call, paths[call.EffectID.Process])
+	for i, call := range trajectory.calls.models {
+		projection.Models[i] = behaviorModelOf(call, paths[call.EffectID.Process])
+	}
+	for i, call := range trajectory.calls.tools {
+		value, projectionErr := behaviorToolOf(*call, paths[call.EffectID.Process])
 		if projectionErr != nil {
 			return behaviorProjection{}, projectionErr
 		}
-		projection.Tools = append(projection.Tools, value)
+		projection.Tools[i] = value
 	}
 	return projection, nil
 }
 
-// projectOutput renders a completed output through the sample projection in
-// object-key order, so equal outputs compare equal.
+// Reject invalid host data as a sample error before encoding the trajectory.
 func projectOutput(termination run.Termination, project eval.Projection[run.Payload, json.RawMessage]) (json.RawMessage, error) {
 	output, ok := termination.Output()
 	if !ok {
@@ -175,31 +165,32 @@ func projectOutput(termination run.Termination, project eval.Projection[run.Payl
 	if err != nil {
 		return nil, fmt.Errorf("project output: %w", err)
 	}
-	value := jsontext.Value(encoded).Clone()
-	if err := value.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return nil, fmt.Errorf("%w: output projection must return JSON: %w", ErrInvalidSample, err)
+	if !jsontext.Value(encoded).IsValid() {
+		return nil, fmt.Errorf("%w: output projection must return JSON", ErrInvalidSample)
 	}
-	return json.RawMessage(value), nil
+	return encoded, nil
 }
 
 // foldLog projects processes, steps, effects and controls from the log by
 // semantic process path.
-func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string) {
-	processes := make(map[run.ProcessID]behaviorProcess)
-	effects := make(map[run.EffectID]behaviorEffect)
+func (b *behaviorProjection) foldLog(log run.Log, paths processPaths) {
+	processes := make(map[run.ProcessID]int)
+	effects := make(map[run.EffectID]int)
 	controlCounts := make(map[run.ProcessID]uint64)
 	control := func(id run.ProcessID, kind run.ControlKind) {
 		controlCounts[id]++
 		b.Controls = append(b.Controls, behaviorControl{Process: paths[id], Sequence: controlCounts[id], Kind: kind})
 	}
 	settle := func(id run.EffectID, status run.SettlementStatus) {
-		effect := effects[id]
-		effect.Status = status
-		effects[id] = effect
+		b.Effects[effects[id]].Status = status
+		if status != run.SettlementStatusUnknown {
+			delete(effects, id)
+		}
 	}
 	for _, entry := range log.Entries {
 		if start, ok := entry.Start(); ok {
-			processes[start.Process] = behaviorProcess{Path: paths[start.Process], Program: start.Program.Name()}
+			processes[start.Process] = len(b.Processes)
+			b.Processes = append(b.Processes, behaviorProcess{Path: paths[start.Process], Program: start.Program.Name()})
 		}
 		switch record := entry.Record.(type) {
 		case run.Spawned:
@@ -208,13 +199,13 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 			settle(record.EffectID(), run.SettlementStatusSucceeded)
 			control(record.Process, run.ControlCancel)
 		case run.Exited:
-			process := processes[record.Process]
-			process.Termination = behaviorTerminationOf(record.Termination)
-			processes[record.Process] = process
+			b.Processes[processes[record.Process]].Termination = behaviorTerminationOf(record.Termination)
+			delete(processes, record.Process)
 		case run.Stepped:
 			b.Steps = append(b.Steps, behaviorStep{Process: paths[record.Process], Step: record.Step, Kind: record.Transition.Kind()})
 			for intent := range record.Intents() {
-				effects[intent.ID] = behaviorEffect{Process: paths[intent.ID.Process], Step: intent.ID.Step, Index: intent.ID.Index, Target: intent.Effect.Target()}
+				effects[intent.ID] = len(b.Effects)
+				b.Effects = append(b.Effects, behaviorEffect{Process: paths[intent.ID.Process], Step: intent.ID.Step, Index: intent.ID.Index, Target: intent.Effect.Target()})
 			}
 		case run.EffectSettled:
 			settle(record.ID, record.Outcome.Status())
@@ -222,8 +213,6 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 			control(record.Process, record.Kind)
 		}
 	}
-	b.Processes = slices.Collect(maps.Values(processes))
-	b.Effects = slices.Collect(maps.Values(effects))
 }
 
 // sortRecords puts every folded record set in its canonical order.
@@ -248,55 +237,4 @@ func canonicalArguments(arguments string) (json.RawMessage, error) {
 		return nil, err
 	}
 	return json.RawMessage(value), nil
-}
-
-type delegateAddress struct {
-	parent run.ProcessID
-	key    run.ChildKey
-}
-
-func semanticProcessPaths(log run.Log, models map[run.EffectID]ModelCall) (map[run.ProcessID]string, error) {
-	segments := make(map[delegateAddress]string)
-	ordinals := make(map[run.ProcessID]uint64)
-	for _, id := range slices.SortedFunc(maps.Keys(models), run.EffectID.Compare) {
-		model := models[id]
-		process := id.Process
-		ordinals[process]++
-		for index, decision := range model.toolDecisions() {
-			key, err := interaction.DelegateChildKey(model.Sequence, decision)
-			if err != nil {
-				return nil, err
-			}
-			segments[delegateAddress{process, key}] = fmt.Sprintf("@delegate/%020d/%010d", ordinals[process], index)
-		}
-	}
-	paths := map[run.ProcessID]string{log.Root: rootProcessPath}
-	for _, entry := range log.Entries {
-		record, ok := entry.Record.(run.Spawned)
-		if !ok {
-			continue
-		}
-		parent, hasParent := record.Process.Parent()
-		key, hasKey := record.Process.Key()
-		prefix, parentExists := paths[parent]
-		if !hasParent || !hasKey || !parentExists {
-			return nil, fmt.Errorf("%w: process has no prior parent", ErrInvalidTrajectory)
-		}
-		segment := key.String()
-		if semantic, ok := segments[delegateAddress{parent, key}]; ok {
-			segment = semantic
-		}
-		paths[record.Process] = prefix + "/" + segment
-	}
-	return paths, nil
-}
-
-func compareSemanticEffects(left, right run.EffectID, paths map[run.ProcessID]string) int {
-	if order := cmp.Compare(paths[left.Process], paths[right.Process]); order != 0 {
-		return order
-	}
-	if order := cmp.Compare(left.Step, right.Step); order != 0 {
-		return order
-	}
-	return cmp.Compare(left.Index, right.Index)
 }

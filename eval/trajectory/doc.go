@@ -13,6 +13,11 @@
 // New. An active tree can be exported repeatedly. Await the root first when
 // evaluation requires terminal evidence.
 //
+// ModelCalls, ToolCalls, UsageReport and ToolSequence use structural process
+// order, then effect coordinates within each process. A delegate's position
+// follows its model decision, independent of provider-assigned identifiers.
+// The owned log retains its original commit order.
+//
 // BehaviorDigest requires a host output projection. It excludes timestamps,
 // provider identifiers, writer epochs, sibling publication order, and token use.
 // Raw logs may contain prompts, answers, and tool data; protect exported evidence

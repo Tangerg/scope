@@ -266,3 +266,92 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 		t.Fatalf("provider identity changed nested behavior: %s %s %v", before, after, err)
 	}
 }
+
+func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
+	runtime := newRuntime(t, run.NewMemoryStore())
+	tools, err := interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: fixtureWeatherTool{}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := chat.ModelFunc(func(ctx context.Context, request *chat.Request) (*chat.Response, error) {
+		if len(request.Messages) > 1 {
+			return completedResponse("sunny", nil), nil
+		}
+		model := fixtureInteractionClient{city: request.Messages[0].Text()}
+		return model.Call(ctx, request)
+	})
+	leaf, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+		Name: "test.weather", Description: "Check one city.", Model: interaction.CallModel(worker), Tools: tools,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	delegate, err := interaction.NewDelegate(interaction.DelegateConfig{
+		Name: "delegate", Description: "Check the requested city.", Child: run.ChildBinding{Program: leaf.Erase()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cities := []string{"Paris", "Berlin"}
+	for _, ids := range [][]string{{"first", "second"}, {"second", "first"}} {
+		var parts []chat.Part
+		for i, city := range cities {
+			args, encodeErr := jsonv2.Marshal(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(city))}})
+			if encodeErr != nil {
+				t.Fatal(encodeErr)
+			}
+			parts = append(parts, chat.NewToolCallPart(chat.ToolCall{ID: ids[i], Name: "delegate", Arguments: string(args)}))
+		}
+		parent := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+			if len(request.Messages) > 1 {
+				return completedResponse("done", nil), nil
+			}
+			message := chat.NewAssistantMessage(parts...)
+			return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
+		})
+		program, compileErr := interaction.Compile(runtime.Compiler(), interaction.Config{
+			Name: "test.parent", Description: "Delegate in city order.", Model: interaction.CallModel(parent), Delegates: []interaction.Delegate{delegate},
+		})
+		if compileErr != nil {
+			t.Fatal(compileErr)
+		}
+		handle, startErr := runtime.Start(t.Context(), program, run.StartRequest[interaction.Input]{
+			ID:    run.StartID{Scope: "trajectory", Key: ids[0]},
+			Input: interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("weather"))}},
+		})
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		if _, awaitErr := handle.Await(t.Context()); awaitErr != nil {
+			t.Fatal(awaitErr)
+		}
+		actual := captureInteraction(t, runtime, handle.ID())
+		models, calls := actual.ModelCalls(), actual.ToolCalls()
+		if len(models) != 6 || len(calls) != 2 {
+			t.Fatalf("model calls = %d, tool calls = %d", len(models), len(calls))
+		}
+		usage, usageErr := actual.UsageReport()
+		if usageErr != nil || len(usage.Entries) != len(models) {
+			t.Fatalf("usage = %+v, %v", usage, usageErr)
+		}
+		for i, model := range models {
+			if usage.Entries[i].EffectID != model.EffectID {
+				t.Errorf("usage and model order disagree at %d for %v", i, ids)
+			}
+		}
+		var sequence trajectory.ToolSequence
+		for i, city := range cities {
+			args := trajectory.ToolArguments(calls[i].Call.Arguments)
+			sequence.Calls = append(sequence.Calls, trajectory.ToolExpectation{Name: calls[i].Call.Name, Arguments: &args})
+			if got := models[2+2*i].Request.Messages[0].Text(); got != city {
+				t.Errorf("provider IDs %v moved %s to position %d, want %s", ids, got, i, city)
+			}
+		}
+		report, evalErr := (trajectory.Evaluator{}).Evaluate(t.Context(), trajectory.Sample{
+			Actual: actual, Expected: trajectory.Expectation{Status: run.StatusCompleted, Tools: &sequence},
+		})
+		if evalErr != nil || report.Verdict() != eval.VerdictPass {
+			t.Errorf("public tool order failed its own assertion for %v: %v", ids, evalErr)
+		}
+	}
+}

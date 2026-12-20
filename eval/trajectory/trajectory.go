@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"time"
@@ -37,29 +36,45 @@ type Trajectory struct {
 }
 
 func New(config Config) (Trajectory, error) {
-	owned := run.Log{Root: config.Log.Root, Entries: make([]run.Entry, 0, len(config.Log.Entries))}
-	var usage run.Usage
-	root, err := config.Log.Walk(func(entry run.Entry, _ run.Inbox) error {
+	log, err := detachLog(config.Log)
+	if err != nil {
+		return Trajectory{}, err
+	}
+	return Config{Log: log, Coverage: config.Coverage.clone()}.admit()
+}
+
+// Only the public constructor and accessor cross a mutable ownership
+// boundary. Decoding already owns its entries, and reading them needs no fold.
+func detachLog(log run.Log) (run.Log, error) {
+	entries := make([]run.Entry, len(log.Entries))
+	for i, entry := range log.Entries {
 		cloned, err := entry.Clone()
 		if err != nil {
-			return err
+			return run.Log{}, fmt.Errorf("%w: log: %w", ErrInvalidTrajectory, err)
 		}
-		owned.Entries = append(owned.Entries, cloned)
+		entries[i] = cloned
+	}
+	return run.Log{Root: log.Root, Entries: entries}, nil
+}
+
+func (c Config) admit() (Trajectory, error) {
+	var usage run.Usage
+	root, err := c.Log.Walk(func(entry run.Entry, _ run.Inbox) error {
+		var err error
 		usage, err = usage.AddRecord(entry.Record)
 		return err
 	})
 	if err != nil {
 		return Trajectory{}, fmt.Errorf("%w: log: %w", ErrInvalidTrajectory, err)
 	}
-	if !owned.Complete() {
+	if !c.Log.Complete() {
 		return Trajectory{}, fmt.Errorf("%w: %w: log does not begin at the tree start", ErrInvalidTrajectory, ErrIncompleteRecording)
 	}
-	coverage := config.Coverage.clone()
-	calls, err := projectCalls(owned, coverage)
+	calls, err := projectCalls(c.Log, c.Coverage)
 	if err != nil {
 		return Trajectory{}, err
 	}
-	return Trajectory{log: owned, coverage: coverage, root: root, calls: calls, treeUsage: usage}, nil
+	return Trajectory{log: c.Log, coverage: c.Coverage, root: root, calls: calls, treeUsage: usage}, nil
 }
 
 func (t Trajectory) Validate() error {
@@ -76,12 +91,12 @@ func (t *Trajectory) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &Config{Log: t.log, Coverage: t.coverage})
 }
 
-func (t *Trajectory) UnmarshalJSON(data []byte) error {
-	var config Config
-	if err := jsonv2.Unmarshal(data, &config, jsonv2.RejectUnknownMembers(true)); err != nil {
+func (t *Trajectory) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	config, err := jsoncodec.Decode[Config](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidTrajectory, err)
 	}
-	value, err := New(config)
+	value, err := config.admit()
 	if err != nil {
 		return err
 	}
@@ -93,7 +108,7 @@ func (t Trajectory) Log() (run.Log, error) {
 	if err := t.Validate(); err != nil {
 		return run.Log{}, err
 	}
-	return t.log.Clone()
+	return detachLog(t.log)
 }
 
 func (t Trajectory) RootProcessID() run.ProcessID { return t.log.Root }
@@ -110,21 +125,21 @@ func (t Trajectory) Elapsed() (time.Duration, bool) {
 
 func (t Trajectory) RootUsage() run.Usage { return t.root.Usage }
 
+// ModelCalls returns independent snapshots in structural process and Effect order.
 func (t Trajectory) ModelCalls() []ModelCall {
 	calls := make([]ModelCall, 0, len(t.calls.models))
 	for _, call := range t.calls.models {
 		calls = append(calls, call.Clone())
 	}
-	slices.SortFunc(calls, func(left, right ModelCall) int { return left.EffectID.Compare(right.EffectID) })
 	return calls
 }
 
+// ToolCalls returns independent snapshots in structural process and Effect order.
 func (t Trajectory) ToolCalls() []ToolCall {
 	calls := make([]ToolCall, 0, len(t.calls.tools))
 	for _, call := range t.calls.tools {
 		calls = append(calls, call.Clone())
 	}
-	slices.SortFunc(calls, func(left, right ToolCall) int { return left.EffectID.Compare(right.EffectID) })
 	return calls
 }
 
@@ -210,6 +225,8 @@ func (t Trajectory) TotalTokens() (int64, error) {
 // BehaviorDigest excludes provider identifiers, timestamps, writer epochs,
 // sibling publication order, and token accounting. The output projection must
 // select application meaning from the otherwise opaque root output.
+// Compare digests produced by the same version. Store the trajectory as the
+// baseline so both projections can be computed together after an upgrade.
 func (t Trajectory) BehaviorDigest(project eval.Projection[run.Payload, json.RawMessage]) (string, error) {
 	if err := t.CheckCoverage(); err != nil {
 		return "", err
@@ -221,22 +238,14 @@ func (t Trajectory) BehaviorDigest(project eval.Projection[run.Payload, json.Raw
 	if err != nil {
 		return "", err
 	}
-	encoded, err := jsonv2.Marshal(projection, jsonv2.Deterministic(true))
-	if err != nil {
+	// The projection fixes field order. Only raw values supplied by the
+	// host, models and tools have arbitrary object order. Preserve exact
+	// number spellings while writing those objects through the same encoder.
+	digest := sha256.New()
+	if err := jsonv2.MarshalWrite(digest, projection, jsonv2.Deterministic(true), jsontext.ReorderRawObjects(true)); err != nil {
 		return "", fmt.Errorf("%w: encode behavior: %w", ErrInvalidTrajectory, err)
 	}
-	canonical := jsontext.Value(encoded)
-	if err := canonical.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(canonical)
-	return hex.EncodeToString(digest[:]), nil
-}
-
-func (t Trajectory) semanticToolCalls(paths map[run.ProcessID]string) []ToolCall {
-	return slices.SortedFunc(maps.Values(t.calls.tools), func(left, right ToolCall) int {
-		return compareSemanticEffects(left.EffectID, right.EffectID, paths)
-	})
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 const baselineDigestParameter = "baseline_digest"

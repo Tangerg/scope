@@ -1,7 +1,9 @@
 package trajectory
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
@@ -56,29 +58,35 @@ func (t ToolCall) Outcome() interaction.ToolOutcome {
 }
 
 type callProjection struct {
-	models map[run.EffectID]ModelCall
-	tools  map[run.EffectID]ToolCall
+	models []*ModelCall
+	tools  []*ToolCall
+	paths  processPaths
 	usage  []*UsageEntry
 	// undeclared is the first dispatcher Effect whose Program the Coverage does
 	// not name, or zero when every one is declared.
 	undeclared run.EffectID
 }
 
+// Only unresolved Effects need an address. The same call is updated in
+// place when an investigation resolves its unknown outcome.
+type pendingCall interface {
+	settle(run.EffectSettled, usageLedger) error
+}
+
+type pendingPreparation struct{}
+
 func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 	if coverage == nil {
 		return callProjection{}, nil
 	}
-	projection := callProjection{
-		models: make(map[run.EffectID]ModelCall),
-		tools:  make(map[run.EffectID]ToolCall),
-	}
+	projection := callProjection{paths: processPaths{log.Root: rootProcessPath}}
 	protocols, err := coverage.protocols()
 	if err != nil {
 		return callProjection{}, err
 	}
 	programs := make(map[run.ProcessID]protocol)
 	usage := make(usageLedger)
-	preparations := make(map[run.EffectID]bool)
+	pending := make(map[run.EffectID]pendingCall)
 	for _, entry := range log.Entries {
 		if start, ok := entry.Start(); ok {
 			programs[start.Process] = protocols[start.Program]
@@ -87,21 +95,34 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 		switch record := entry.Record.(type) {
 		case run.Stepped:
 			for intent := range record.Intents() {
-				if err := projection.intended(intent, programs[record.Process], preparations); err != nil {
+				if err := projection.intended(intent, programs[record.Process], pending); err != nil {
 					return callProjection{}, err
 				}
 			}
 		case run.EffectSettled:
-			if err := projection.settle(record, preparations, usage); err != nil {
+			call := pending[record.ID]
+			if call == nil {
+				continue
+			}
+			if err := call.settle(record, usage); err != nil {
 				return callProjection{}, err
+			}
+			if record.Outcome.Status() != run.SettlementStatusUnknown {
+				delete(pending, record.ID)
 			}
 		}
 	}
-	projection.usage = usage.entries()
+	// Intents are already in step and index order within a process.
+	if len(programs) > 1 {
+		if err := projection.order(log); err != nil {
+			return callProjection{}, err
+		}
+	}
+	projection.usage = usage.entries(projection.paths)
 	return projection, nil
 }
 
-func (c *callProjection) intended(intent run.EffectIntent, declaredProtocol protocol, preparations map[run.EffectID]bool) error {
+func (c *callProjection) intended(intent run.EffectIntent, declaredProtocol protocol, pending map[run.EffectID]pendingCall) error {
 	switch declaredProtocol {
 	case protocolOpaque:
 		return nil
@@ -117,54 +138,105 @@ func (c *callProjection) intended(intent run.EffectIntent, declaredProtocol prot
 	}
 	switch call := declared.(type) {
 	case interaction.ModelCallIntent:
-		c.models[intent.ID] = ModelCall{EffectID: intent.ID, Sequence: call.Sequence, Request: call.Request}
+		model := &ModelCall{EffectID: intent.ID, Sequence: call.Sequence, Request: call.Request}
+		c.models = append(c.models, model)
+		pending[intent.ID] = model
 	case interaction.ToolCallIntent:
-		c.tools[intent.ID] = ToolCall{EffectID: intent.ID, ContinuationOf: call.ContinuationOf, Call: call.Call}
+		tool := &ToolCall{EffectID: intent.ID, ContinuationOf: call.ContinuationOf, Call: call.Call}
+		c.tools = append(c.tools, tool)
+		pending[intent.ID] = tool
 	case interaction.PreparationIntent:
-		preparations[intent.ID] = true
+		pending[intent.ID] = pendingPreparation{}
 	}
 	return nil
 }
 
-func (c *callProjection) settle(record run.EffectSettled, preparations map[run.EffectID]bool, usage usageLedger) error {
-	if call, found := c.models[record.ID]; found {
-		settlement, err := interaction.DecodeModelSettlement(record.Outcome)
-		if err != nil {
-			return fmt.Errorf("%w: model settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
-		}
-		if call.Settlement != nil {
-			if err := call.Settlement.ValidateResolution(settlement.Outcome); err != nil {
-				return fmt.Errorf("%w: model resolution %s: %w", ErrInvalidTrajectory, record.ID, err)
-			}
-		}
-		if err := usage.recordReceipts(record.ID, settlement.Receipts); err != nil {
-			return err
-		}
-		if err := usage.recordGeneration(call, settlement); err != nil {
-			return err
-		}
-		call.Settlement = &settlement
-		c.models[record.ID] = call
-		return nil
+func (m *ModelCall) settle(record run.EffectSettled, usage usageLedger) error {
+	settlement, err := interaction.DecodeModelSettlement(record.Outcome)
+	if err != nil {
+		return fmt.Errorf("%w: model settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
 	}
-	if call, found := c.tools[record.ID]; found {
-		settlement, err := interaction.DecodeToolSettlement(call.Call, record.Outcome)
-		if err != nil {
-			return fmt.Errorf("%w: tool settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
+	if m.Settlement != nil {
+		if err := m.Settlement.ValidateResolution(settlement.Outcome); err != nil {
+			return fmt.Errorf("%w: model resolution %s: %w", ErrInvalidTrajectory, record.ID, err)
 		}
-		call.Settlement = &settlement
-		c.tools[record.ID] = call
-		return usage.recordReceipts(record.ID, settlement.Receipts)
 	}
-	if preparations[record.ID] {
-		receipts, err := interaction.DecodePreparationReceipts(record.Outcome)
-		if err != nil {
-			return fmt.Errorf("%w: preparation settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
-		}
-		if record.Outcome.Status() != run.SettlementStatusUnknown {
-			delete(preparations, record.ID)
-		}
-		return usage.recordReceipts(record.ID, receipts)
+	if err := usage.recordReceipts(record.ID, settlement.Receipts); err != nil {
+		return err
 	}
+	if err := usage.recordGeneration(*m, settlement); err != nil {
+		return err
+	}
+	m.Settlement = &settlement
 	return nil
+}
+
+func (t *ToolCall) settle(record run.EffectSettled, usage usageLedger) error {
+	settlement, err := interaction.DecodeToolSettlement(t.Call, record.Outcome)
+	if err != nil {
+		return fmt.Errorf("%w: tool settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
+	}
+	t.Settlement = &settlement
+	return usage.recordReceipts(record.ID, settlement.Receipts)
+}
+
+func (pendingPreparation) settle(record run.EffectSettled, usage usageLedger) error {
+	receipts, err := interaction.DecodePreparationReceipts(record.Outcome)
+	if err != nil {
+		return fmt.Errorf("%w: preparation settlement %s: %w", ErrInvalidTrajectory, record.ID, err)
+	}
+	return usage.recordReceipts(record.ID, receipts)
+}
+
+type delegateAddress struct {
+	parent run.ProcessID
+	key    run.ChildKey
+}
+
+// Ordinals follow the intents of each process before any cross-process
+// ordering. A provider may choose different call IDs for the same decisions.
+func (c *callProjection) order(log run.Log) error {
+	segments := make(map[delegateAddress]string)
+	ordinals := make(map[run.ProcessID]uint64)
+	for _, model := range c.models {
+		process := model.EffectID.Process
+		ordinals[process]++
+		for index, decision := range model.toolDecisions() {
+			key, err := interaction.DelegateChildKey(model.Sequence, decision)
+			if err != nil {
+				return err
+			}
+			segments[delegateAddress{process, key}] = fmt.Sprintf("@delegate/%020d/%010d", ordinals[process], index)
+		}
+	}
+	for _, entry := range log.Entries {
+		record, ok := entry.Record.(run.Spawned)
+		if !ok {
+			continue
+		}
+		// Log.Walk established the parent and admitted it before this start.
+		parent, _ := record.Process.Parent()
+		key, _ := record.Process.Key()
+		segment := key.String()
+		if semantic, ok := segments[delegateAddress{parent, key}]; ok {
+			segment = semantic
+		}
+		c.paths[record.Process] = c.paths[parent] + "/" + segment
+	}
+	slices.SortFunc(c.models, func(left, right *ModelCall) int {
+		return c.paths.compare(left.EffectID, right.EffectID)
+	})
+	slices.SortFunc(c.tools, func(left, right *ToolCall) int {
+		return c.paths.compare(left.EffectID, right.EffectID)
+	})
+	return nil
+}
+
+type processPaths map[run.ProcessID]string
+
+func (p processPaths) compare(left, right run.EffectID) int {
+	if left.Process == right.Process {
+		return left.Compare(right)
+	}
+	return cmp.Compare(p[left.Process], p[right.Process])
 }

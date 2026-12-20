@@ -48,6 +48,26 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	full := captureInteraction(t, runtime, handle.ID())
+	source := trajectoryConfig(t, full)
+	admitted, err := trajectory.New(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptCheckpoint := func(log run.Log) {
+		t.Helper()
+		for _, entry := range log.Entries {
+			if checkpoint, ok := entry.Record.(run.Checkpoint); ok {
+				checkpoint.Processes[0] = run.ProcessCheckpoint{}
+				return
+			}
+		}
+		t.Fatal("expected a checkpoint")
+	}
+	corruptCheckpoint(source.Log)
+	corruptCheckpoint(trajectoryConfig(t, admitted).Log)
+	if validateErr := trajectoryConfig(t, admitted).Log.Validate(); validateErr != nil {
+		t.Fatalf("checkpoint mutation escaped into the trajectory: %v", validateErr)
+	}
 	if !full.HistoryComplete() || full.RootUsage() != result.Usage() {
 		t.Fatalf("captured root accounting differs from the committed result: %+v, %+v", full.RootUsage(), result.Usage())
 	}

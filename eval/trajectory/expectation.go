@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 	"time"
@@ -32,14 +31,14 @@ type ToolSequence struct {
 	Calls []ToolExpectation `json:"calls"`
 }
 
-func (t ToolSequence) report(actual []ToolCall) (eval.Report, error) {
+func (t ToolSequence) report(actual []*ToolCall) (eval.Report, error) {
 	passed := len(actual) == len(t.Calls)
 	feedback := fmt.Sprintf("observed the expected %d Tool calls", len(t.Calls))
 	if !passed {
 		feedback = fmt.Sprintf("observed %d Tool calls, expected %d", len(actual), len(t.Calls))
 	}
 	for index := 0; passed && index < len(t.Calls); index++ {
-		matches, err := t.Calls[index].matches(actual[index])
+		matches, err := t.Calls[index].matches(*actual[index])
 		if err != nil {
 			return eval.Report{}, err
 		}
@@ -154,9 +153,9 @@ func (l *Limits) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	})
 }
 
-func (l *Limits) UnmarshalJSON(data []byte) error {
+func (l *Limits) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var wire limitsWire
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := jsoncodec.Admit(decoder, &wire, ErrInvalidSample, "limits", nil); err != nil {
 		return err
 	}
 	candidate := Limits{
@@ -341,11 +340,7 @@ func (s Sample) toolReport() (eval.Report, error) {
 	if err := s.Actual.CheckCoverage(); err != nil {
 		return eval.Report{}, err
 	}
-	paths, err := semanticProcessPaths(s.Actual.log, s.Actual.calls.models)
-	if err != nil {
-		return eval.Report{}, err
-	}
-	return s.Expected.Tools.report(s.Actual.semanticToolCalls(paths))
+	return s.Expected.Tools.report(s.Actual.calls.tools)
 }
 
 func (s Sample) outcomeReport() (eval.Report, error) {
