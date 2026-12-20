@@ -145,8 +145,6 @@ func frameworkSettlement(value any) (Settlement, error) {
 	return Settlement{status: SettlementStatusSucceeded, payload: payload}, nil
 }
 
-func childStartedSettlement(child ProcessID) (Settlement, error) { return frameworkSettlement(child) }
-
 func appliedSettlement() (Settlement, error) { return frameworkSettlement(struct{}{}) }
 
 // ChildStartResult reads the outcome of a child start: the started child, or

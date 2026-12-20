@@ -34,6 +34,11 @@
 // can change it; Config.DispatchMiddlewares observe and shape every dispatch but
 // never policy.
 //
+// [Started] creates only the root. [Spawned] starts a child and settles
+// the named child start Effect in one record. A rejected start produces
+// [EffectSettled] instead. Use [Entry.Start] to follow both kinds of process.
+// The child's input, budget and capabilities come from the declaring Step.
+//
 // A Checkpoint materializes its prefix. Recovery starts from the newest one,
 // re-executes only later Steps, and rejects code whose Transition differs from
 // the log, so nondeterminism is detected only after that Checkpoint. Retained

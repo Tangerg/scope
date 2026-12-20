@@ -69,9 +69,9 @@ func TestSwitchRunsOnlyTheSelectedManagedChild(t *testing.T) {
 			if test.selected == "right" {
 				wantChild = right.ProgramRef()
 			}
-			var children []run.Started
+			var children []run.Spawned
 			for _, entry := range tree.Entries {
-				if started, ok := entry.Record.(run.Started); ok && started.Process.Depth() > 0 {
+				if started, ok := entry.Record.(run.Spawned); ok {
 					children = append(children, started)
 				}
 			}

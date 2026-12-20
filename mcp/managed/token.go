@@ -57,7 +57,7 @@ func (c continuation) resolve(ctx context.Context, runtime *run.Runtime, head ru
 		return target{}, errUnavailable
 	}
 	for _, entry := range history.Entries {
-		if started, ok := entry.Record.(run.Started); ok && c.targets(started.Process) {
+		if started, ok := entry.Start(); ok && c.targets(started.Process) {
 			return target{Owner: started.Process, Wait: c.Wait}, nil
 		}
 	}

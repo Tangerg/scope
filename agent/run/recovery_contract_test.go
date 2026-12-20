@@ -143,7 +143,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if start, ok := entry.Record.(Started); ok {
+		if start, ok := entry.Record.(Spawned); ok {
 			starts[start.Process] = entry.LSN
 		}
 		checkpoint, ok := entry.Record.(Checkpoint)

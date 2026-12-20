@@ -256,10 +256,8 @@ func refuseSteppedLoad(probe *storeProbe, store run.Store) {
 
 func refuseChildAdmission(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
-		for _, entry := range batch.Entries() {
-			if started, ok := entry.Record.(run.Started); ok && started.Process.Depth() > 0 {
-				return errors.New("probe cannot commit child admission")
-			}
+		if batch.HasRecord(run.RecordKindSpawned) {
+			return errors.New("probe cannot commit child admission")
 		}
 		return store.Append(ctx, batch)
 	}

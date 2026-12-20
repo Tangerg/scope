@@ -58,10 +58,8 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 	rejected := 0
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
-		case run.Started:
-			if !record.Process.IsRoot() {
-				t.Fatal("canceled admission started its child")
-			}
+		case run.Spawned:
+			t.Fatal("canceled admission started its child")
 		case run.EffectSettled:
 			if record.Outcome.Status() != run.SettlementStatusFailed {
 				t.Fatal("canceled local child start did not have a definite rejection")
@@ -167,27 +165,23 @@ func checkDuplicateChildKey(t *testing.T, store run.Store) {
 		t.Fatalf("duplicate key outcome=%s error=%v", result.Termination().Status(), err)
 	}
 	log := loadStoreLog(t, store, handle.ID())
-	children, successes, failures := 0, 0, 0
+	var accepted, rejected run.EffectID
 	for _, entry := range log.Entries {
 		switch record := entry.Record.(type) {
-		case run.Started:
-			if record.Process.Depth() == 1 {
-				children++
+		case run.Spawned:
+			if accepted.Valid() {
+				t.Fatal("duplicate child started")
 			}
+			accepted = record.EffectID()
 		case run.EffectSettled:
-			if record.ID.Process != handle.ID() {
-				continue
+			if rejected.Valid() || record.Outcome.Status() != run.SettlementStatusFailed {
+				t.Fatal("duplicate child did not get exactly one rejection")
 			}
-			switch record.Outcome.Status() {
-			case run.SettlementStatusSucceeded:
-				successes++
-			case run.SettlementStatusFailed:
-				failures++
-			}
+			rejected = record.ID
 		}
 	}
-	if children != 1 || successes != 1 || failures != 1 {
-		t.Fatalf("children=%d successes=%d failures=%d", children, successes, failures)
+	if accepted.Process != handle.ID() || rejected.Process != handle.ID() || accepted == rejected {
+		t.Fatalf("same-key requests: accepted=%v rejected=%v", accepted, rejected)
 	}
 }
 
@@ -204,7 +198,7 @@ func checkReapedChildKey(t *testing.T, store run.Store) {
 	log := loadStoreLog(t, store, handle.ID())
 	children := 0
 	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(run.Started); ok && started.Process.Depth() == 1 {
+		if started, ok := entry.Record.(run.Spawned); ok && started.Process.Depth() == 1 {
 			children++
 		}
 	}

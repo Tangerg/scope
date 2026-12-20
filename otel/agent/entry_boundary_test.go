@@ -16,7 +16,7 @@ func TestObservationRejectsInvalidRecordsBeforeProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, record := range []run.Record{
-		nil, (*run.Started)(nil), run.Started{}, run.Activated{}, run.SignalAdmitted{}, run.Stepped{},
+		nil, (*run.Started)(nil), run.Started{}, run.Spawned{}, run.Activated{}, run.SignalAdmitted{}, run.Stepped{},
 		run.EffectSettled{}, run.Exited{}, run.Checkpoint{}, run.ControlRequested{}, run.ExecutionFailed{},
 	} {
 		t.Run(fmt.Sprintf("%T", record), func(t *testing.T) {

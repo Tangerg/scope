@@ -29,7 +29,14 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	if history, err := runtime.History(t.Context(), log.Root); !errors.Is(err, ErrInvalidLog) || len(history.Entries) != 0 {
 		t.Errorf("history returned %d entries, error %v", len(history.Entries), err)
 	}
-	if _, _, err := runtime.reapedReceipts(t.Context(), log.Root, log.Root, 1); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
+	root := log.Entries[0].Record.(Started)
+	child := controlValue(log.Root.Child(controlValue(ParseChildKey("worker"))))
+	lifetime := integrityAppend(integrityInitialLog(t),
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("worker")), ProgramRef: root.Program, Input: root.Input}))})), At: root.At},
+		Spawned{Process: child, Program: root.Program, Step: 1, At: root.At},
+		SignalAdmitted{Process: child, Signal: signal, At: root.At})
+	runtime, _ = integrityRuntime(t, &integrityStore{log: lifetime})
+	if _, _, err := runtime.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrInvalidMessage) {
 		t.Errorf("receipt reconstruction from incomplete signal: %v", err)
 	}
 }
@@ -188,66 +195,49 @@ func TestExitedMustRepeatTheCommittedTerminalIntent(t *testing.T) {
 	}
 }
 
-func TestChildStartedRequiresItsExactCommittedChildStart(t *testing.T) {
+func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 	log := integrityInitialLog(t)
-	parent := log.Entries[0].Record.(Started)
+	root := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("child"))
-	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	if err := integrityAppend(log, child).Validate(); !errors.Is(err, ErrInvalidChildStart) {
-		t.Fatalf("child started without a child-start intent: %v", err)
+	process := controlValue(log.Root.Child(key))
+	spawned := Spawned{Process: process, Program: root.Program, Step: 1, At: root.At}
+	if err := integrityAppend(log, spawned).Validate(); !errors.Is(err, ErrInvalidChildStart) {
+		t.Fatalf("unrequested spawn: %v", err)
 	}
-	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
-	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{childStart})), At: parent.At})
-	settled := EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At}
-	if err := integrityAppend(prepared, child).Validate(); !errors.Is(err, ErrInvalidLog) {
-		t.Fatalf("child Started became visible without its child-start receipt: %v", err)
-	}
-	if err := integrityAppend(prepared, child, settled).Validate(); err != nil {
+	effect := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	dispatcher := controlValue(NewDispatcherEffect(root.Input, replayNever))
+	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect, dispatcher})), At: root.At})
+	successful := integrityAppend(prepared, spawned)
+	if err := successful.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	other := treeFixtureProgram(t, kernelRuntime(t, Config{}), 1, false, false, Budget{}).ProgramRef()
 	for _, test := range []struct {
 		name   string
-		change func(*Started)
+		change func(*Spawned)
 	}{
-		{"input", func(s *Started) { s.Input = controlValue(EncodePayload("another input")) }},
-		{"key", func(s *Started) {
-			s.Process = controlValue(log.Root.Child(controlValue(ParseChildKey("another-child"))))
-		}},
-		{"root policy duplicated", func(s *Started) { s.Limits = parent.Limits }},
+		{"another key", func(s *Spawned) { s.Process = controlValue(log.Root.Child(controlValue(ParseChildKey("other")))) }},
+		{"another program", func(s *Spawned) { s.Program = other }},
+		{"dispatcher", func(s *Spawned) { s.Index = 1 }},
+		{"absent intent", func(s *Spawned) { s.Step++ }},
+		{"root path", func(s *Spawned) { s.Process = log.Root }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			changed := child
+			changed := spawned
 			test.change(&changed)
-			if err := integrityAppend(prepared, changed, settled).Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("child Started disagreed with its child start: %v", err)
+			if err := integrityAppend(prepared, changed).Validate(); !errors.Is(err, ErrInvalidLog) {
+				t.Fatalf("inconsistent child admission: %v", err)
 			}
 		})
 	}
-	for _, test := range []struct {
-		name   string
-		change func(*EffectSettled)
-	}{
-		{"different effect", func(s *EffectSettled) { s.ID.Index++ }},
-		{"different process", func(s *EffectSettled) {
-			s.Outcome = controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(log.Root))))
-		}},
-		{"failed admission", func(s *EffectSettled) {
-			s.Outcome = controlValue(NewFailedSettlement(controlValue(NewFailure(FailureKindContract, "test.child.rejected", "rejected")), Payload{}))
-		}},
-		{"unknown admission", func(s *EffectSettled) {
-			s.Outcome = controlValue(NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`"uncertain"`)))))
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			changed := settled
-			test.change(&changed)
-			if err := integrityAppend(prepared, child, changed).Validate(); !errors.Is(err, ErrInvalidLog) {
-				t.Fatalf("child Started disagreed with its committed admission receipt: %v", err)
-			}
-		})
+	settled := controlValue(spawned.Settlement())
+	for _, record := range []Record{spawned, settled} {
+		if err := integrityAppend(successful, record).Validate(); !errors.Is(err, ErrInvalidLog) {
+			t.Fatalf("child started twice: %v", err)
+		}
 	}
-	if err := integrityAppend(prepared, child, Activated{}, settled).Validate(); !errors.Is(err, ErrInvalidLog) {
-		t.Fatalf("activation split child Started from its child-start receipt: %v", err)
+	if err := integrityAppend(prepared, settled).Validate(); !errors.Is(err, ErrInvalidChildStart) {
+		t.Fatalf("success without a spawn: %v", err)
 	}
 }
 
@@ -259,7 +249,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
 	childStarted := integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{childStart})), At: parent.At},
-		child, EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At})
+		Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At})
 	signal := Signal{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}
 	for _, test := range []struct {
 		name   string

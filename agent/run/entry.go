@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -12,6 +13,25 @@ type Entry struct {
 	LSN    LSN
 	Epoch  Epoch
 	Record Record
+}
+
+// ProcessStart identifies a process to readers that need no input or grant.
+type ProcessStart struct {
+	Process ProcessID
+	Program ProgramRef
+	At      time.Time
+}
+
+// Start reports the process started by this entry, root or child.
+func (e Entry) Start() (ProcessStart, bool) {
+	switch record := e.Record.(type) {
+	case Started:
+		return ProcessStart{Process: record.Process, Program: record.Program, At: record.At}, true
+	case Spawned:
+		return ProcessStart{Process: record.Process, Program: record.Program, At: record.At}, true
+	default:
+		return ProcessStart{}, false
+	}
 }
 
 // ValidateFor checks the record, its tree and the coordinates an entry of
@@ -42,7 +62,7 @@ func (e Entry) validPosition(root ProcessID) bool {
 	if e.LSN < 2 || e.Epoch == 0 {
 		return false
 	}
-	if started, ok := e.Record.(Started); ok && started.Process == root {
+	if _, ok := e.Record.(Started); ok {
 		return false
 	}
 	// The first two entries are the root Start and its activation. Each later

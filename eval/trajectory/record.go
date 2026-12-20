@@ -86,9 +86,11 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 	usage := make(usageLedger)
 	preparations := make(map[run.EffectID]bool)
 	for _, entry := range log.Entries {
+		if start, ok := entry.Start(); ok {
+			programs[start.Process] = protocols[start.Program]
+			continue
+		}
 		switch record := entry.Record.(type) {
-		case run.Started:
-			programs[record.Process] = protocols[record.Program]
 		case run.Stepped:
 			for intent := range record.Intents() {
 				if err := projection.intended(intent, programs[record.Process], preparations); err != nil {

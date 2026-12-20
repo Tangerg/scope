@@ -135,6 +135,10 @@ func (t *treeRuntime) wake(record Record) {
 	}
 	p := t.state.lookup(id)
 	switch change := record.(type) {
+	case Spawned:
+		t.enqueue(p)
+		t.enqueue(t.state.lookup(change.EffectID().Process))
+		return
 	case EffectSettled:
 		if change.Outcome.Status() != SettlementStatusUnknown {
 			delete(t.emitters, change.ID)
@@ -700,19 +704,19 @@ func (t *treeRuntime) startNextChild() error {
 		}
 		ctx, cancel := context.WithCancel(t.ctx)
 		t.preparing = &childPreparation{id: id, cancel: cancel}
-		program, process := parent.program, parent.started.Process
-		go func() { t.results <- t.prepareChild(ctx, id, program, process, spec) }()
+		program := parent.program
+		go func() { t.results <- t.prepareChild(ctx, id, program, spec) }()
 		return nil
 	}
 	t.childQueue = nil
 	return nil
 }
 
-func (t *treeRuntime) prepareChild(ctx context.Context, id EffectID, parent Program[Payload, Payload], process ProcessID, spec ChildSpec) childResult {
+func (t *treeRuntime) prepareChild(ctx context.Context, id EffectID, parent Program[Payload, Payload], spec ChildSpec) childResult {
 	rejected := func(err error, classification FailureClassification) childResult {
 		return childResult{id: id, failure: newRuntimeFailure(classification, err)}
 	}
-	child, err := process.Child(spec.Key)
+	child, err := id.Process.Child(spec.Key)
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
@@ -734,7 +738,7 @@ func (t *treeRuntime) prepareChild(ctx context.Context, id EffectID, parent Prog
 		}
 		return childResult{id: id, failure: failure}
 	}
-	return childResult{id: id, child: &preparedChild{started: Started{Process: child, Program: program.ProgramRef(), Input: spec.Input, Budget: spec.Budget, Capabilities: spec.Capabilities, At: recordedNow()}, program: program, execution: execution}}
+	return childResult{id: id, child: &preparedChild{process: child, program: program, execution: execution}}
 }
 
 func (t *treeRuntime) childPrepared(result childResult) {
@@ -766,26 +770,19 @@ func (t *treeRuntime) childPrepared(result childResult) {
 }
 
 func (t *treeRuntime) settleChildRequest(id EffectID, child *preparedChild, failure Failure) error {
-	var records []Record
-	var outcome Settlement
-	var err error
-	if child != nil {
-		records = append(records, child.started)
-		outcome, err = childStartedSettlement(child.started.Process)
-	} else {
-		outcome, err = NewFailedSettlement(failure, Payload{})
+	if child == nil {
+		outcome, err := NewFailedSettlement(failure, Payload{})
+		if err != nil {
+			return err
+		}
+		return t.append(t.ctx, []Record{EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}})
 	}
-	if err != nil {
+	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Step: id.Step, Index: id.Index, At: recordedNow()}
+	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
-	records = append(records, EffectSettled{ID: id, Outcome: outcome, At: recordedNow()})
-	if err := t.append(t.ctx, records); err != nil {
-		return err
-	}
-	if child != nil {
-		p := t.state.lookup(child.started.Process)
-		p.program, p.execution = child.program, child.execution
-	}
+	p := t.state.lookup(child.process)
+	p.program, p.execution = child.program, child.execution
 	return nil
 }
 
@@ -914,7 +911,7 @@ type dispatchResult struct {
 }
 
 type preparedChild struct {
-	started   Started
+	process   ProcessID
 	program   Program[Payload, Payload]
 	execution Execution
 }

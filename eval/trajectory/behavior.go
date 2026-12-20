@@ -189,9 +189,15 @@ func (b *behaviorProjection) foldLog(log run.Log, paths map[run.ProcessID]string
 	effects := make(map[run.EffectID]behaviorEffect)
 	controlCounts := make(map[run.ProcessID]uint64)
 	for _, entry := range log.Entries {
+		if start, ok := entry.Start(); ok {
+			processes[start.Process] = behaviorProcess{Path: paths[start.Process], Program: start.Program.Name()}
+		}
 		switch record := entry.Record.(type) {
-		case run.Started:
-			processes[record.Process] = behaviorProcess{Path: paths[record.Process], Program: record.Program.Name()}
+		case run.Spawned:
+			id := record.EffectID()
+			effect := effects[id]
+			effect.Status = run.SettlementStatusSucceeded
+			effects[id] = effect
 		case run.Exited:
 			process := processes[record.Process]
 			process.Termination = behaviorTerminationOf(record.Termination)
@@ -260,8 +266,8 @@ func semanticProcessPaths(log run.Log, models map[run.EffectID]ModelCall) (map[r
 	}
 	paths := map[run.ProcessID]string{log.Root: rootProcessPath}
 	for _, entry := range log.Entries {
-		record, ok := entry.Record.(run.Started)
-		if !ok || record.Process == log.Root {
+		record, ok := entry.Record.(run.Spawned)
+		if !ok {
 			continue
 		}
 		parent, hasParent := record.Process.Parent()

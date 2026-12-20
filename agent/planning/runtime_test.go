@@ -184,7 +184,7 @@ func TestPlanningChildActionUsesExplicitExitAndReobserves(t *testing.T) {
 	}
 	childStarted := 0
 	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(run.Started); ok && started.Process.Depth() > 0 {
+		if _, ok := entry.Record.(run.Spawned); ok {
 			childStarted++
 		}
 	}

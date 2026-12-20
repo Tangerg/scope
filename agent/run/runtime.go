@@ -673,19 +673,19 @@ func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceip
 }
 
 // reapedReceipts reads history only across the lifetime of the reaped subtree
-// that contains process: from its Started record to its Exited record.
+// that contains process: from its Spawned record to its Exited record.
 func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID, started LSN) (signalReceipts, bool, error) {
 	var receipts signalReceipts
 	found := false
 	exited, err := r.scanUntil(ctx, process.Root(), started-1, func(entry Entry) (bool, error) {
 		if entry.LSN == started {
-			start, ok := entry.Record.(Started)
+			start, ok := entry.Record.(Spawned)
 			if !ok || start.Process != subtree {
 				return false, ErrInvalidLog
 			}
 		}
 		switch record := entry.Record.(type) {
-		case Started:
+		case Spawned:
 			if record.Process == process {
 				if found {
 					return false, ErrInvalidLog
@@ -810,9 +810,6 @@ func (r *Runtime) restore(ctx context.Context, program Program[Payload, Payload]
 			return nil, err
 		}
 	}
-	if err := state.validateBoundary(); err != nil {
-		return nil, err
-	}
 	return state, nil
 }
 
@@ -837,7 +834,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if _, err := state.apply(entry); err != nil {
 		return err
 	}
-	started, ok := entry.Record.(Started)
+	started, ok := entry.Start()
 	if !ok {
 		return nil
 	}
@@ -845,7 +842,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := r.bindRestoredProcess(state, process, program); err != nil {
 		return err
 	}
-	execution, _, err := initializeExecution(ctx, process.program.definition, started.Input)
+	execution, _, err := initializeExecution(ctx, process.program.definition, process.started.Input)
 	if err != nil {
 		return err
 	}

@@ -310,10 +310,10 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	key := controlValue(ParseChildKey("child"))
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
 	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
-	started := EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At}
+
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: parent.At},
-		child, started,
+		Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At},
 		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: child.At})
 	exit := Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At}
 	after := integrityAppend(log, exit)

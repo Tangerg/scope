@@ -62,9 +62,16 @@ func newLogProjection(observer *Observer, root run.ProcessID) *logProjection {
 }
 
 func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
+	if start, ok := entry.Start(); ok {
+		l.startProcess(ctx, entry, start)
+	}
 	switch fact := entry.Record.(type) {
-	case run.Started:
-		l.startProcess(ctx, entry, fact)
+	case run.Spawned:
+		settled, err := fact.Settlement()
+		if err != nil {
+			return err
+		}
+		l.settleEffect(ctx, entry, settled)
 	case run.Stepped:
 		for intent := range fact.Intents() {
 			l.startEffect(ctx, entry, intent, fact.At)
@@ -78,7 +85,7 @@ func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
 		if process, present := l.processes[fact.Process]; present {
 			process.span.AddEvent("agent.execution.failed", trace.WithTimestamp(fact.At), trace.WithAttributes(semconv.ErrorTypeKey.String(fact.Failure.Code())))
 		}
-	case run.Activated, run.Checkpoint, run.ControlRequested:
+	case run.Started, run.Activated, run.Checkpoint, run.ControlRequested:
 	default:
 		return run.ErrInvalidLog
 	}
@@ -101,7 +108,7 @@ func (l *logProjection) recordUsage(ctx context.Context, record run.Record) {
 	}
 }
 
-func (l *logProjection) startProcess(ctx context.Context, entry run.Entry, fact run.Started) {
+func (l *logProjection) startProcess(ctx context.Context, entry run.Entry, fact run.ProcessStart) {
 	operation := semconv.GenAIOperationNameInvokeAgent
 	attributes := []attribute.KeyValue{operation, semconv.GenAIAgentName(fact.Program.Name())}
 	parentID, hasParent := fact.Process.Parent()

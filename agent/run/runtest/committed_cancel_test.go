@@ -20,7 +20,7 @@ func (h *holdChildAcknowledgement) Append(ctx context.Context, batch run.Batch) 
 		return err
 	}
 	for _, entry := range batch.Entries() {
-		if start, ok := entry.Record.(run.Started); ok && start.Process.Depth() == 2 {
+		if start, ok := entry.Record.(run.Spawned); ok && start.Process.Depth() == 2 {
 			h.committed <- start.Process
 			select {
 			case <-h.resume:

@@ -68,7 +68,7 @@ func TestLoopRunsAtLeastOnceAndReportsSatisfiedOrExhausted(t *testing.T) {
 			}
 			got := 0
 			for _, entry := range tree.Entries {
-				if _, ok := entry.Record.(run.Started); ok {
+				if _, ok := entry.Start(); ok {
 					got++
 				}
 			}

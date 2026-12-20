@@ -271,16 +271,6 @@ func (p *processState) settle(pending effectState, settled EffectSettled) {
 	}
 }
 
-// authorizesChild reports whether a pending child start declares exactly spec.
-func (p *processState) authorizesChild(spec ChildSpec) bool {
-	for _, pending := range p.pending {
-		if start, ok := pending.effect.operation.(*ChildSpec); ok && start.Equal(spec) {
-			return true
-		}
-	}
-	return false
-}
-
 // startedChildren counts every child this process has started, reaped or not,
 // because each one permanently claimed a key.
 func (p *processState) startedChildren() uint64 {
@@ -307,20 +297,6 @@ func (p *processState) childDebit(spec ChildSpec) (allocation, error) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	return debit, nil
-}
-
-// adopt debits the child's grant and claims its key for this parent's
-// lifetime; a key never names a second child, even after the first is reaped.
-func (p *processState) adopt(child *processState, debit allocation, started LSN) error {
-	allocated, ok := p.allocated.add(debit)
-	if !ok {
-		return ErrCounterExhausted
-	}
-	p.allocated = allocated
-	child.spawnLSN = started
-	key, _ := child.started.Process.Key()
-	p.retain(key, child)
-	return nil
 }
 
 func (p *processState) retain(key ChildKey, child *processState) {

@@ -247,10 +247,15 @@ func newHistoryProjector(root run.ProcessID, program run.ProgramRef, definition 
 }
 
 func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
+	if start, ok := entry.Start(); ok && start.Program == h.program {
+		h.processes[start.Process] = &projectedProcess{pending: make(map[run.EffectID]projectedDispatch)}
+	}
 	switch record := entry.Record.(type) {
-	case run.Started:
-		if record.Program == h.program {
-			h.processes[record.Process] = &projectedProcess{pending: make(map[run.EffectID]projectedDispatch)}
+	case run.Spawned:
+		id := record.EffectID()
+		if call := h.projection.calls[id]; call != nil {
+			h.delegates[record.Process] = call
+			h.projection.delegates = append(h.projection.delegates, DelegateAttribution{reference: id, modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(), processID: record.Process})
 		}
 	case run.Stepped:
 		process := h.processes[record.Process]
@@ -352,7 +357,8 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	if !found {
 		// The validated Log pairs each settlement with an earlier intent.
 		// Every admitted framework intent already claimed its delegate call.
-		return h.settledDelegateStart(settled, h.projection.calls[settled.ID])
+		failure, _ := settled.Outcome.Failure()
+		return h.projection.calls[settled.ID].settle(h.definition, new(rejectedDelegateStartResult(failure)), "")
 	}
 	op := dispatch.intent.operation()
 	if settled.Outcome.Status() == run.SettlementStatusUnknown {
@@ -390,19 +396,6 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		}
 		return call.settle(h.definition, result.Completion, result.AdvertisementFailure)
 	}
-	return nil
-}
-
-func (h *historyProjector) settledDelegateStart(settled run.EffectSettled, call *projectedCall) error {
-	child, rejection, err := settled.Outcome.ChildStartResult()
-	if err != nil {
-		return err
-	}
-	if !child.Valid() {
-		return call.settle(h.definition, new(rejectedDelegateStartResult(rejection)), "")
-	}
-	h.delegates[child] = call
-	h.projection.delegates = append(h.projection.delegates, DelegateAttribution{reference: settled.ID, modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(), processID: child})
 	return nil
 }
 

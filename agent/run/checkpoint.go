@@ -153,7 +153,7 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 // A live process is exactly one that still owns ExecutionState; only a
 // terminal process can have exited.
 func (p ProcessCheckpoint) valid(retained uint64) bool {
-	if !p.Started.valid() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
+	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
 	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {

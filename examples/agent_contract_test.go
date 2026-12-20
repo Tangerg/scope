@@ -158,7 +158,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			var raceID, delegateID run.ProcessID
 			for _, entry := range log.Entries {
 				switch record := entry.Record.(type) {
-				case run.Started:
+				case run.Spawned:
 					if record.Program == race.ProgramRef() {
 						raceID = record.Process
 					}

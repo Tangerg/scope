@@ -265,7 +265,7 @@ func interactionCoverage(t *testing.T, log run.Log) *trajectory.Coverage {
 	t.Helper()
 	coverage := new(trajectory.Coverage)
 	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(run.Started); ok && !slices.Contains(coverage.Interactions, started.Program) {
+		if started, ok := entry.Start(); ok && !slices.Contains(coverage.Interactions, started.Program) {
 			coverage.Interactions = append(coverage.Interactions, started.Program)
 		}
 	}

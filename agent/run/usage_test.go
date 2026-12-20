@@ -13,15 +13,14 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
 	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
 	external := controlValue(NewDispatcherEffect(parent.Input, replayNever))
-	spawnID, externalID := EffectID{Process: log.Root, Step: 1}, EffectID{Process: log.Root, Step: 1, Index: 1}
+	externalID := EffectID{Process: log.Root, Step: 1, Index: 1}
 	signal := SignalAdmitted{Process: log.Root, Signal: Signal{ID: controlValue(ParseSignalID("input")), Payload: parent.Input}, At: parent.At}
 	log = integrityAppend(log, signal,
 		Stepped{Process: log.Root, Step: 1, Delivered: 1, Transition: controlValue(Yield(1, []Effect{childStart, external})), At: recordedNow()})
 	state := controlValue(log.fold(nil))
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
-	log = integrityAppend(log, checkpoint, child,
-		EffectSettled{ID: spawnID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(child.Process)))), At: parent.At},
+	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At},
 		EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
 	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 2}) {
 		t.Fatalf("unknown outcome counted as a message: %+v", got)

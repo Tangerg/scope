@@ -238,7 +238,7 @@ func TestForkPreservesFailedAdmissions(t *testing.T) {
 			starts := 0
 			for _, entry := range log.Entries {
 				switch record := entry.Record.(type) {
-				case run.Started:
+				case run.Started, run.Spawned:
 					starts++
 				case run.Exited:
 					if record.Process != result.ProcessID() && record.Termination.Status() != run.StatusCompleted {

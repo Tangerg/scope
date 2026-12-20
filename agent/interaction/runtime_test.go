@@ -241,7 +241,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	starts := 0
 	var intents []run.EffectID
 	for _, entry := range log.Entries {
-		if _, ok := entry.Record.(run.Started); ok {
+		if _, ok := entry.Start(); ok {
 			starts++
 		}
 	}

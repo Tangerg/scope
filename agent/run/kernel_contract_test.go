@@ -27,7 +27,7 @@ func TestChildAdmissionReservesCompletionAndExit(t *testing.T) {
 			}
 			children := 0
 			for _, entry := range log.Entries {
-				if started, ok := entry.Record.(Started); ok && started.Process != handle.ID() {
+				if _, ok := entry.Record.(Spawned); ok {
 					children++
 				}
 			}
@@ -364,7 +364,9 @@ func waitForKernelStep(t *testing.T, ctx context.Context, handle *Handle[int], s
 func TestChildStartResultIsTheOneCodecOfChildStartOutcomes(t *testing.T) {
 	child := controlValue(ParseProcessID("root/child"))
 	failure := controlValue(NewFailure(FailureKindContract, "test.rejected", "rejected"))
-	if got, _, err := controlValue(childStartedSettlement(child)).ChildStartResult(); err != nil || got != child {
+	root := integrityInitialLog(t).Entries[0].Record.(Started)
+	spawned := Spawned{Process: child, Program: root.Program, Step: 1, At: root.At}
+	if got, _, err := controlValue(spawned.Settlement()).Outcome.ChildStartResult(); err != nil || got != child {
 		t.Fatalf("started child = %v, %v", got, err)
 	}
 	if got, rejection, err := controlValue(NewFailedSettlement(failure, Payload{})).ChildStartResult(); err != nil || got.Valid() || rejection != failure {

@@ -59,7 +59,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	}
 	processes := 0
 	for _, entry := range log.Entries {
-		if _, ok := entry.Record.(agentrun.Started); ok {
+		if _, ok := entry.Start(); ok {
 			processes++
 		}
 	}

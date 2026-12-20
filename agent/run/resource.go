@@ -63,6 +63,8 @@ func UsageFromRecord(record Record) (ProcessID, Usage) {
 		return value.Process, Usage{CommittedSteps: 1, PreparedEffects: uint64(len(value.Transition.effects))}
 	case SignalAdmitted:
 		return value.Process, Usage{AcceptedMessages: 1}
+	case Spawned:
+		return value.EffectID().Process, Usage{AcceptedMessages: 1}
 	case EffectSettled:
 		if value.Outcome.Status() != SettlementStatusUnknown {
 			return value.ID.Process, Usage{AcceptedMessages: 1}
@@ -95,12 +97,6 @@ func (b Budget) allocation(requested Budget) (allocation, bool) {
 	effects, effectsOK := b.Effects.allocation(requested.Effects)
 	messages, messagesOK := b.Messages.allocation(requested.Messages)
 	return allocation{Steps: steps, Effects: effects, Messages: messages}, stepsOK && effectsOK && messagesOK
-}
-
-func (b Budget) canAllocate(usage Usage, reserved allocation, requested Budget) bool {
-	debit, ok := b.allocation(requested)
-	total, fits := reserved.add(debit)
-	return ok && fits && b.covers(usage, total)
 }
 
 func (b Budget) covers(usage Usage, granted allocation) bool {

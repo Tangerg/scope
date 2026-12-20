@@ -18,7 +18,6 @@ type treeState struct {
 	epoch            Epoch
 	startedProcesses uint64
 	rootProcess      *processState
-	unsettledChild   ProcessID
 }
 
 // The root declaration fixes the tree's identity and limits, including
@@ -67,12 +66,13 @@ func (t *treeState) countUsage(record Record) (*processState, Usage, error) {
 
 func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	record := entry.Record
-	if err := t.admitDuringChildStart(record); err != nil {
-		return Inbox{}, err
-	}
 	switch value := record.(type) {
 	case Started:
-		return Inbox{}, t.start(value, entry.LSN)
+		t.rootProcess = newProcessState(value)
+		t.startedProcesses = 1
+		return Inbox{}, nil
+	case Spawned:
+		return Inbox{}, t.spawn(value, entry.LSN)
 	case Activated:
 		// The admitted entry already carries the writer epoch.
 		return Inbox{}, nil
@@ -91,18 +91,6 @@ func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	default:
 		return Inbox{}, ErrInvalidLog
 	}
-}
-
-// admitDuringChildStart enforces that a child's Started is committed together
-// with the settlement of the child start that requested it, and nothing else.
-func (t *treeState) admitDuringChildStart(record Record) error {
-	if !t.unsettledChild.Valid() {
-		return nil
-	}
-	if settled, ok := record.(EffectSettled); !ok || settled.Outcome.Status() != SettlementStatusSucceeded {
-		return ErrInvalidLog
-	}
-	return nil
 }
 
 // applyToProcess applies a record that changes only the process it names.
@@ -202,25 +190,13 @@ func (t *treeState) settle(settled EffectSettled) error {
 			}
 		}
 	}
-	if t.unsettledChild.Valid() {
-		return ErrInvalidLog
-	}
 	process.settle(pending, settled)
 	return nil
 }
 
 func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outcome Settlement) error {
-	if start, ok := effect.operation.(*ChildSpec); ok {
-		child, _, err := outcome.ChildStartResult()
-		if err != nil || child != t.unsettledChild {
-			return ErrInvalidChildStart
-		}
-		expected, err := parent.Child(start.Key)
-		if err != nil || child != expected {
-			return ErrInvalidChildStart
-		}
-		t.unsettledChild = ProcessID{}
-		return nil
+	if _, start := effect.operation.(*ChildSpec); start {
+		return ErrInvalidChildStart
 	}
 	if _, err := outcome.payload.Decode[struct{}](); err != nil {
 		return ErrInvalidChildControl
@@ -252,29 +228,33 @@ func (t *treeState) confirmFrameworkEffect(parent ProcessID, effect Effect, outc
 	return ErrInvalidEffect
 }
 
-func (t *treeState) start(started Started, lsn LSN) error {
-	parentID, child := started.Process.Parent()
-	if !child {
-		t.rootProcess = newProcessState(started)
-	} else {
-		parent, err := t.process(parentID)
-		if err != nil {
-			return err
-		}
-		spec := started.childSpec()
-		debit, err := t.admitChild(parent, spec)
-		if err != nil {
-			return err
-		}
-		if !parent.authorizesChild(spec) {
-			return ErrInvalidChildStart
-		}
-		if err := parent.adopt(newProcessState(started), debit, lsn); err != nil {
-			return err
-		}
-		t.unsettledChild = started.Process
+func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
+	id := spawned.EffectID()
+	parent, err := t.process(id.Process)
+	if err != nil {
+		return err
 	}
+	pending := parent.pending[id]
+	spec, ok := pending.effect.ChildStart()
+	key, _ := spawned.Process.Key()
+	if !ok || spec.Key != key || spec.ProgramRef != spawned.Program {
+		return ErrInvalidChildStart
+	}
+	allocated, err := t.admitChild(parent, spec)
+	if err != nil {
+		return err
+	}
+	settled, err := spawned.Settlement()
+	if err != nil {
+		return err
+	}
+	started := Started{Process: spawned.Process, Program: spec.ProgramRef, Input: spec.Input, Budget: spec.Budget, Capabilities: spec.Capabilities, At: spawned.At}
+	child := newProcessState(started)
+	child.spawnLSN = lsn
+	parent.allocated = allocated
+	parent.retain(key, child)
 	t.startedProcesses++
+	parent.settle(pending, settled)
 	return nil
 }
 
@@ -434,15 +414,6 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 	}
 }
 
-// validateBoundary rejects a cut inside one batch: a child start without its
-// settlement.
-func (t *treeState) validateBoundary() error {
-	if t.unsettledChild.Valid() {
-		return ErrInvalidLog
-	}
-	return nil
-}
-
 func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) (*treeState, error) {
 	for _, entry := range entries {
 		consumed, err := t.apply(entry)
@@ -455,14 +426,9 @@ func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) (*tree
 			}
 		}
 	}
-	if err := t.validateBoundary(); err != nil {
-		return nil, err
-	}
 	return t, nil
 }
 
-// advanceSnapshot folds a complete Store.Read tail. A view must never
-// publish the middle of an atomic batch, even if an invalid tail ends there.
 func (t *treeState) advanceSnapshot(entries []Entry) error {
 	for _, entry := range entries {
 		if err := entry.admitAfter(t.epoch, t.limits); err != nil {
@@ -472,7 +438,7 @@ func (t *treeState) advanceSnapshot(entries []Entry) error {
 			return err
 		}
 	}
-	return t.validateBoundary()
+	return nil
 }
 
 func (t *treeState) inspect() TreeInspection {
@@ -483,17 +449,12 @@ func (t *treeState) inspect() TreeInspection {
 	return view
 }
 
-// admitChild applies the live half of child admission on top of the grant the
-// parent can make, and returns that grant for the parent to debit.
+// admitChild returns the parent's cumulative allocation if the start commits.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation, error) {
 	if parent.terminal.Valid() {
 		return allocation{}, ErrInvalidChildStart
 	}
 	debit, err := parent.childDebit(spec)
-	if err != nil {
-		return allocation{}, err
-	}
-	child, err := parent.started.Process.Child(spec.Key)
 	if err != nil {
 		return allocation{}, err
 	}
@@ -503,12 +464,21 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation
 	if t.startedProcesses == math.MaxUint64 {
 		return allocation{}, ErrCounterExhausted
 	}
-	active := parent.activeChildren()
-	if !t.limits.admitsDepth(child.Depth()) || !t.limits.admitsChildren(parent.startedChildren()+1, active+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
+	// Retained children bound the active count. Count exactly only at the
+	// limit or when a new message grant competes with reserved deliveries.
+	active := uint64(len(parent.children))
+	if active >= uint64(t.limits.MaxActiveChildren) || debit.Messages > 0 {
+		active = parent.activeChildren()
+	}
+	if parent.started.Process.Depth() >= t.limits.MaxDepth || !t.limits.admitsChildren(parent.startedChildren()+1, active+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
-	if !parent.started.Budget.canAllocate(parent.usage, parent.allocated, spec.Budget) || !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, parent.allocated.Messages, debit.Messages, active+parent.effectReservations(nil)) {
+	allocated, ok := parent.allocated.add(debit)
+	if !ok || !parent.started.Budget.covers(parent.usage, allocated) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
-	return debit, nil
+	if debit.Messages > 0 && !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, allocated.Messages, active+parent.effectReservations(nil)) {
+		return allocation{}, ErrResourceLimitExceeded
+	}
+	return allocated, nil
 }

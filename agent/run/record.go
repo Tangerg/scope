@@ -20,6 +20,7 @@ type RecordKind string
 
 const (
 	RecordKindStarted          RecordKind = "started"
+	RecordKindSpawned          RecordKind = "spawned"
 	RecordKindActivated        RecordKind = "activated"
 	RecordKindSignalAdmitted   RecordKind = "signal_admitted"
 	RecordKindStepped          RecordKind = "stepped"
@@ -37,6 +38,8 @@ type Record interface {
 	valid() bool
 }
 
+// Started declares the root of a log. A checkpoint also retains this
+// materialized declaration for each child it must resume.
 type Started struct {
 	Process      ProcessID     `json:"process"`
 	Program      ProgramRef    `json:"program"`
@@ -54,7 +57,9 @@ func (s *Started) UnmarshalJSON(data []byte) error {
 
 func (Started) recordKind() RecordKind { return RecordKindStarted }
 
-func (s Started) valid() bool {
+func (s Started) valid() bool { return s.Process.IsRoot() && s.validDeclaration() }
+
+func (s Started) validDeclaration() bool {
 	if !s.Program.Valid() || !s.Input.Valid() || s.At.IsZero() {
 		return false
 	}
@@ -77,7 +82,7 @@ func (s Started) permits(policy EffectPolicy) error {
 // IntentDigest is derived from the accepted declaration. Persisting a separately
 // writable digest would let a stale cache accept a conflicting idempotent Start.
 func (s Started) IntentDigest() (Digest, error) {
-	if !s.Process.IsRoot() || !s.valid() {
+	if !s.valid() {
 		return Digest{}, ErrInvalidStart
 	}
 	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
@@ -94,6 +99,38 @@ type startIntent struct {
 	Budget       Budget
 	Limits       TreeLimits
 	Capabilities CapabilitySet
+}
+
+// Spawned is both the start of a child and its parent's successful Effect
+// settlement. The path identifies the parent and child key. Step and Index
+// select the exact declaration that owns the input and grant. The Program
+// identifies the child to observers reading from this position.
+type Spawned struct {
+	Process ProcessID  `json:"process"`
+	Program ProgramRef `json:"program"`
+	Step    uint64     `json:"step"`
+	Index   uint32     `json:"index" jsonwire:"required"`
+	At      time.Time  `json:"at"`
+}
+
+func (Spawned) recordKind() RecordKind { return RecordKindSpawned }
+func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Program.Valid() && !s.At.IsZero() }
+
+func (s Spawned) EffectID() EffectID {
+	parent, _ := s.Process.Parent()
+	return EffectID{Process: parent, Step: s.Step, Index: s.Index}
+}
+
+// Settlement projects the success delivered to the parent's inbox.
+func (s Spawned) Settlement() (EffectSettled, error) {
+	if !s.valid() {
+		return EffectSettled{}, ErrInvalidChildStart
+	}
+	outcome, err := frameworkSettlement(s.Process)
+	if err != nil {
+		return EffectSettled{}, err
+	}
+	return EffectSettled{ID: s.EffectID(), Outcome: outcome, At: s.At}, nil
 }
 
 // Activated advances the writer by one epoch. The resulting epoch is
@@ -273,7 +310,7 @@ func (c ControlRequested) valid() bool {
 // can satisfy Record without providing the corresponding value semantics.
 func knownRecord(record Record) bool {
 	switch record.(type) {
-	case Started, Activated, SignalAdmitted, Stepped, EffectSettled,
+	case Started, Spawned, Activated, SignalAdmitted, Stepped, EffectSettled,
 		Exited, Checkpoint, ControlRequested, ExecutionFailed:
 		return true
 	default:
@@ -329,6 +366,8 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 		var start Started
 		err = start.UnmarshalJSON(data)
 		value = start
+	case RecordKindSpawned:
+		value, err = jsonwire.Decode[Spawned](data)
 	case RecordKindActivated:
 		value, err = jsonwire.Decode[Activated](data)
 	case RecordKindSignalAdmitted:
@@ -357,6 +396,8 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 func recordProcess(record Record) ProcessID {
 	switch value := record.(type) {
 	case Started:
+		return value.Process
+	case Spawned:
 		return value.Process
 	case SignalAdmitted:
 		return value.Process

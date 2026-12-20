@@ -188,7 +188,7 @@ func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
 							t.Fatal("invalid batch committed a worker start intent")
 						}
 					}
-				case run.Started:
+				case run.Spawned:
 					if record.Program == worker.ProgramRef() {
 						t.Fatal("invalid batch started a worker")
 					}

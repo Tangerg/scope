@@ -164,7 +164,7 @@ func assertPlanningDelegateTree(
 	}
 	starts, planningChildren := 0, 0
 	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(agentrun.Started); ok {
+		if started, ok := entry.Start(); ok {
 			starts++
 			if started.Program == planningRef {
 				planningChildren++

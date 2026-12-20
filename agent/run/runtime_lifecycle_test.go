@@ -440,7 +440,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if started, ok := entry.Record.(Started); ok && started.Process == childID {
+		if started, ok := entry.Record.(Spawned); ok && started.Process == childID {
 			childStarted = entry.LSN
 		}
 		if stepped, ok := entry.Record.(Stepped); ok && stepped.Process == childID {

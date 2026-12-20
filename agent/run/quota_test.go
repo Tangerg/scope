@@ -82,7 +82,9 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 			}
 		})
 	}
-	if !finite.canAllocate(Usage{CommittedSteps: 6}, allocation{Steps: 1}, child) || finite.canAllocate(Usage{CommittedSteps: 7}, allocation{Steps: 1}, child) {
+	debit, ok := finite.allocation(child)
+	total, fits := (allocation{Steps: 1}).add(debit)
+	if !ok || !fits || !finite.covers(Usage{CommittedSteps: 6}, total) || finite.covers(Usage{CommittedSteps: 7}, total) {
 		t.Fatal("prepared parent work was not reserved at the exact boundary")
 	}
 }

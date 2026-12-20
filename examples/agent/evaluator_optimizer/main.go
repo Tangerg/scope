@@ -213,7 +213,7 @@ func execute(
 		Programs: make(map[string]int),
 	}
 	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(agentrun.Started); ok {
+		if started, ok := entry.Start(); ok {
 			evidence.Programs[started.Program.Name()]++
 		}
 	}
