@@ -36,6 +36,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					copy(execution.state.Calls, calls)
+					execution.state.cursor = child.Cursor{}
 					if _, err := execution.Step(b.Context(), resume); err != nil {
 						b.Fatal(err)
 					}
@@ -47,6 +48,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					copy(execution.state.Calls, running)
+					execution.state.cursor = child.Cursor{}
 					if _, err := execution.Step(b.Context(), drain); err != nil {
 						b.Fatal(err)
 					}
@@ -61,6 +63,43 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 					}
 				}
 			})
+		})
+	}
+}
+
+// Include both receipt handling and the result that actually drains the
+// competition. An early exit never substitutes for a cancellation receipt.
+func BenchmarkFirstSuccessRecovery(b *testing.B) {
+	for _, size := range []int{2, 64, 512} {
+		b.Run(fmt.Sprintf("candidates_%d", size), func(b *testing.B) {
+			def := firstSuccessDefinition{policy: FirstSuccess{
+				MaxCandidates: uint32(size), Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil },
+			}}
+			calls := make([]candidateCall, size)
+			receipts := make([]run.Message, size-1)
+			exits := make([]run.Message, size)
+			for i := range calls {
+				key := require(run.ParseChildKey(fmt.Sprintf("worker-%d", i)))
+				process := require(turn(1).Process.Child(key))
+				calls[i] = candidateCall{Key: key, Invocation: child.Running(process)}
+				exits[i] = run.Exit{Child: process, Termination: ended(i)}
+				if i > 0 {
+					receipts[i-1] = run.Completion{Effect: turn(2).EffectID(uint32(i - 1)), Outcome: settled(struct{}{})}
+				}
+			}
+			execution := firstSuccessExecution{definition: &def, state: firstSuccessState{Calls: calls}}
+			require(execution.Step(b.Context(), turn(2, exits[0])))
+			won := require(execution.Snapshot())
+			cancellations, drain := turn(3, receipts...), turn(4, exits[1:]...)
+			b.ReportAllocs()
+			for b.Loop() {
+				restored := require(def.Restore(b.Context(), won))
+				require(restored.Step(b.Context(), cancellations))
+				if result := require(restored.Step(b.Context(), drain)); result.Kind() != run.TransitionKindComplete {
+					b.Fatal("competition did not complete")
+				}
+			}
+			b.ReportMetric(float64(won.Payload().Size()), "snapshot-B")
 		})
 	}
 }

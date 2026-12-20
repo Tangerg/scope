@@ -302,7 +302,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 
 func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Bind candidate obligations.", Policy: FirstSuccess{MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}}))
+	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Bind candidate obligations.", Policy: FirstSuccess{MaxCandidates: 3, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}}))
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))}
 	b := a
 	b.Key = require(run.ParseChildKey("b"))
@@ -317,6 +317,10 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 	calls := func(left, right child.Invocation) []candidateCall {
 		return []candidateCall{{Key: a.Key, Invocation: left}, {Key: b.Key, Invocation: right}}
 	}
+	cancellations := func(pending ...bool) *cancellationBatch {
+		return &cancellationBatch{Process: turn(2).Process, Step: 2, Pending: pending}
+	}
+	rejection := child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.declined", "no grant")))
 	for _, sample := range []struct {
 		name  string
 		state firstSuccessState
@@ -329,10 +333,18 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 		{"undeclared child", firstSuccessState{Calls: calls(child.Running(processA), child.Running(foreign))}},
 		{"different child parent", firstSuccessState{Calls: calls(child.Running(processA), child.Running(otherChild))}},
 		{"winner before admission", firstSuccessState{Calls: calls(child.Exited(termination), child.Pending(turn(1).EffectID(1))), Winner: new(uint32(0))}},
-		{"cancellation without winner", firstSuccessState{Calls: calls(child.Running(processA), child.Running(processB)), Cancellations: []run.EffectID{turn(2).EffectID(0)}}},
-		{"cancellation for different parent", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{otherRequest}}},
-		{"cancellation outside loser range", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(1)}}},
-		{"duplicate cancellation", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: []run.EffectID{turn(2).EffectID(0), turn(2).EffectID(0)}}},
+		{"a rejected start cannot fill a settled gap", firstSuccessState{
+			Calls:  append(calls(child.Exited(termination), child.Running(processB)), candidateCall{Key: require(run.ParseChildKey("rejected")), Invocation: rejection}),
+			Winner: new(uint32(0)), Cancellations: cancellations(false, true),
+		}},
+		{"cancel a rejected start", firstSuccessState{Calls: calls(child.Exited(termination), rejection), Winner: new(uint32(0)), Cancellations: cancellations(true)}},
+		{"missing cancellation step", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: &cancellationBatch{Process: turn(2).Process, Pending: []bool{true}}}},
+		{"empty cancellation batch", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: cancellations()}},
+		{"settled cancellation suffix", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: cancellations(false)}},
+		{"cancellation without winner", firstSuccessState{Calls: calls(child.Running(processA), child.Running(processB)), Cancellations: cancellations(true)}},
+		{"cancellation for different parent", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: &cancellationBatch{Process: otherRequest.Process, Step: 2, Pending: []bool{true}}}},
+		{"cancellation outside loser range", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: cancellations(false, true)}},
+		{"too many cancellations", firstSuccessState{Calls: calls(child.Exited(termination), child.Running(processB)), Winner: new(uint32(0)), Cancellations: cancellations(true, true)}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
@@ -371,6 +383,48 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 		run.Exit{Child: processB, Termination: ended(1)},
 	)))
 	won := require(execution.Snapshot())
+	for _, first := range []uint32{0, 1} {
+		t.Run([]string{"first receipt", "last receipt"}[first], func(t *testing.T) {
+			partial := require(definition.Restore(t.Context(), won))
+			receipt := func(index uint32) run.Completion {
+				return run.Completion{Effect: turn(2).EffectID(index), Outcome: settled(struct{}{})}
+			}
+			transition := require(partial.Step(t.Context(), turn(3, receipt(first), run.Exit{Child: processC, Termination: ended(2)})))
+			if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 0 {
+				t.Fatal("late exit reopened selection")
+			}
+			saved := require(partial.Snapshot())
+			other := 1 - first
+			stale := receipt(other)
+			stale.Effect.Step++
+			foreign := receipt(other)
+			foreign.Effect.Process = require(run.ParseProcessID("another"))
+			failure := receipt(other)
+			failure.Outcome = require(run.NewFailedSettlement(require(run.NewFailure(run.FailureKindContract, "test.cancel", "failed")), run.Payload{}))
+			for _, msg := range []run.Message{receipt(first), stale, foreign, failure, receipt(2)} {
+				restored := require(definition.Restore(t.Context(), saved))
+				if _, err := restored.Step(t.Context(), turn(4, msg)); !errors.Is(err, ErrInvalidProtocol) {
+					t.Fatalf("invalid receipt %v accepted: %v", msg, err)
+				}
+			}
+			restored := require(definition.Restore(t.Context(), saved))
+			waiting := require(restored.Step(t.Context(), turn(4, run.Exit{Child: processA, Termination: ended(3)})))
+			if waiting.Kind() != run.TransitionKindYield {
+				t.Fatal("exits settled a cancellation receipt")
+			}
+			restored = require(definition.Restore(t.Context(), require(restored.Snapshot())))
+			finished := require(restored.Step(t.Context(), turn(5, receipt(other))))
+			payload, ok := finished.Output()
+			if !ok {
+				t.Fatal("last receipt did not drain the competition")
+			}
+			result := require(payload.Decode[FirstSuccessResult]())
+			if result.Winner == nil || *result.Winner != 1 {
+				t.Fatal("recovery changed the winning candidate")
+			}
+		})
+	}
+
 	drain := func(value int) firstSuccessState {
 		restored := require(definition.Restore(t.Context(), won))
 		waiting := require(restored.Step(t.Context(), turn(3,

@@ -223,7 +223,7 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	progress.Window = window
+	progress.Window, progress.cursor = window, child.Cursor{}
 	e.state.Fanout = progress
 	return run.Yield(consumedMessages, effects)
 }
@@ -240,12 +240,10 @@ func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Trans
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	window := e.state.Fanout.Window
-	for _, invocation := range window {
-		if !invocation.Done() {
-			return run.Yield(consumed, nil)
-		}
+	if !batch.Drained() {
+		return run.Yield(consumed, nil)
 	}
+	window := e.state.Fanout.Window
 	start := uint32(len(e.state.Fanout.Completed))
 	for index, invocation := range window {
 		if rejection := invocation.Rejection(); rejection.Valid() {

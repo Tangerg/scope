@@ -11,10 +11,11 @@ import (
 )
 
 type firstSuccessState struct {
-	Proposals     []run.ChildSpec `json:"proposals,omitempty"`
-	Calls         []candidateCall `json:"calls,omitempty"`
-	Winner        *uint32         `json:"winner,omitzero"`
-	Cancellations []run.EffectID  `json:"cancellations,omitempty"`
+	Proposals     []run.ChildSpec    `json:"proposals,omitempty"`
+	Calls         []candidateCall    `json:"calls,omitempty"`
+	Winner        *uint32            `json:"winner,omitzero"`
+	Cancellations *cancellationBatch `json:"cancellations,omitzero"`
+	cursor        child.Cursor
 }
 
 // Once starts have been declared, their effects own the full specs. Only
@@ -24,16 +25,20 @@ type candidateCall struct {
 	Invocation child.Invocation `json:"invocation"`
 }
 
-func (f firstSuccessState) batch() child.Batch {
-	return child.Batch{Size: len(f.Calls), At: func(index int) *child.Invocation { return &f.Calls[index].Invocation }}
+func (f *firstSuccessState) batch() child.Batch {
+	return f.cursor.Batch(len(f.Calls), func(index int) *child.Invocation { return &f.Calls[index].Invocation })
 }
 
-func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) error {
+func (f *firstSuccessState) drained() bool {
+	return f.Cancellations == nil && f.batch().Drained()
+}
+
+func (f *firstSuccessState) validate(ctx context.Context, policy FirstSuccess) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if len(f.Proposals) != 0 {
-		if len(f.Calls) != 0 || f.Winner != nil || len(f.Cancellations) != 0 {
+		if len(f.Calls) != 0 || f.Winner != nil || f.Cancellations != nil {
 			return ErrInvalidExecutionState
 		}
 		if err := validateCandidateKeys(f.Proposals, policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
@@ -48,14 +53,14 @@ func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) er
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	if err = f.validateCancellations(parent); err != nil {
-		return err
+	if f.Winner == nil && f.Cancellations != nil {
+		return ErrInvalidExecutionState
 	}
 	// The Step that drained every obligation already returned a terminal result.
 	if f.drained() {
 		return ErrInvalidExecutionState
 	}
-	if !f.admitted() {
+	if !f.batch().Admitted() {
 		if f.Winner != nil {
 			return ErrInvalidExecutionState
 		}
@@ -63,7 +68,7 @@ func (f firstSuccessState) validate(ctx context.Context, policy FirstSuccess) er
 	}
 	candidates := f.Calls
 	if f.Winner != nil {
-		if uint64(*f.Winner) >= uint64(len(candidates)) {
+		if uint64(*f.Winner) >= uint64(len(candidates)) || f.Cancellations != nil && !f.Cancellations.valid(parent, f.Calls, *f.Winner) {
 			return ErrInvalidExecutionState
 		}
 		// Another accepted candidate may have finished while cancellation drained.
@@ -101,23 +106,6 @@ func validateCandidateKeys[T any](candidates []T, maximum uint32, keyOf func(T) 
 	return nil
 }
 
-func (f firstSuccessState) validateCancellations(parent run.ProcessID) error {
-	if len(f.Cancellations) != 0 && (f.Winner == nil || len(f.Cancellations) >= len(f.Calls)) {
-		return ErrInvalidExecutionState
-	}
-	var previous run.EffectID
-	for _, id := range f.Cancellations {
-		if parent.Valid() && id.Process != parent || uint64(id.Index)+1 >= uint64(len(f.Calls)) {
-			return ErrInvalidExecutionState
-		}
-		if previous.Valid() && (previous.Process != id.Process || previous.Step != id.Step || previous.Index >= id.Index) {
-			return ErrInvalidExecutionState
-		}
-		previous = id
-	}
-	return nil
-}
-
 // Exits within one turn compete in proposal order regardless of delivery order.
 func (f firstSuccessState) exitsInOrder(indices []int) iter.Seq2[int, candidateCall] {
 	slices.Sort(indices)
@@ -128,27 +116,6 @@ func (f firstSuccessState) exitsInOrder(indices []int) iter.Seq2[int, candidateC
 			}
 		}
 	}
-}
-
-func (f firstSuccessState) drained() bool {
-	if len(f.Calls) == 0 || len(f.Cancellations) != 0 {
-		return false
-	}
-	for _, call := range f.Calls {
-		if !call.Invocation.Done() {
-			return false
-		}
-	}
-	return true
-}
-
-func (f firstSuccessState) admitted() bool {
-	for _, call := range f.Calls {
-		if call.Invocation.Request().Valid() {
-			return false
-		}
-	}
-	return len(f.Calls) > 0
 }
 
 func (f firstSuccessState) result() FirstSuccessResult {

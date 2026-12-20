@@ -23,5 +23,11 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 	process := require(turn(1).Process.Child(specs[0].Key))
 	require(execution.Step(f.Context(), turn(2, run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(process)})))
 	started := require(execution.Snapshot())
-	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, initial, requested, started)
+	other := require(turn(1).Process.Child(specs[1].Key))
+	require(execution.Step(f.Context(), turn(3,
+		run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(other)},
+		run.Exit{Child: process, Termination: ended("winner")},
+	)))
+	draining := require(execution.Snapshot())
+	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, initial, requested, started, draining)
 }

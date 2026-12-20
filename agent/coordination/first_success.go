@@ -117,7 +117,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if len(f.state.Proposals) != 0 {
 		return f.start(turn)
 	}
-	selecting := f.state.Winner == nil && f.state.admitted()
+	selecting := f.state.Winner == nil && f.state.batch().Admitted()
 	var exits []int
 	for _, message := range turn.Messages.All {
 		index, err := f.accept(message)
@@ -129,7 +129,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 		}
 	}
 	var effects []run.Effect
-	if selecting || f.state.Winner == nil && f.state.admitted() {
+	if f.state.Winner == nil && f.state.batch().Admitted() {
 		// The last start admits every early exit. Later turns only judge the
 		// exits they received, including the first turn after a validated restore.
 		candidates := slices.All(f.state.Calls)
@@ -175,14 +175,14 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 
 // accept returns the index of a new exit, or -1 for a settled start or cancellation.
 func (f *firstSuccessExecution) accept(message run.Message) (int, error) {
-	if completion, ok := message.(run.Completion); ok {
-		if index := slices.Index(f.state.Cancellations, completion.Effect); index >= 0 {
-			if completion.Outcome.Status() != run.SettlementStatusSucceeded {
-				return -1, fmt.Errorf("%w: competition cancellation failed", ErrInvalidProtocol)
-			}
-			f.state.Cancellations = slices.Delete(f.state.Cancellations, index, index+1)
-			return -1, nil
+	if completion, ok := message.(run.Completion); ok && f.state.Winner != nil {
+		if err := f.state.Cancellations.accept(completion); err != nil {
+			return -1, err
 		}
+		if len(f.state.Cancellations.Pending) == 0 {
+			f.state.Cancellations = nil
+		}
+		return -1, nil
 	}
 	position, err := f.state.batch().Accept(message)
 	if err != nil {
@@ -208,8 +208,14 @@ func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, er
 		if err != nil {
 			return nil, err
 		}
-		f.state.Cancellations = append(f.state.Cancellations, turn.NextEffectID(effects))
 		effects = append(effects, effect)
+	}
+	if len(effects) != 0 {
+		pending := make([]bool, len(effects))
+		for i := range pending {
+			pending[i] = true
+		}
+		f.state.Cancellations = &cancellationBatch{Process: turn.Process, Step: turn.Step, Pending: pending}
 	}
 	return effects, nil
 }

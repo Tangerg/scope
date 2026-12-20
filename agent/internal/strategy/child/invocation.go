@@ -1,7 +1,6 @@
 package child
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -120,8 +119,8 @@ func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &i.current)
 }
 
-func (i *Invocation) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[invocationWire](data)
+func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[invocationWire](decoder)
 	if err != nil {
 		return err
 	}
@@ -225,68 +224,3 @@ func (i Invocation) declaration(position int, expectedKey func(int) (run.ChildKe
 		return run.ProcessID{}, 0, nil
 	}
 }
-
-// Batch views the child starts declared by one Step in Effect order.
-// At addresses the owning strategy's storage, including when it keeps
-// candidate metadata beside each invocation.
-type Batch struct {
-	Size int
-	At   func(position int) *Invocation
-}
-
-// Accept returns the matching position, or -1 for an unrelated message.
-// A completion names its slot, but only the full request ID can settle it.
-// Exits name a running Process and carry no declaration index.
-func (b Batch) Accept(message run.Message) (int, error) {
-	switch value := message.(type) {
-	case run.Completion:
-		if uint64(value.Effect.Index) >= uint64(b.Size) {
-			return -1, nil
-		}
-		position := int(value.Effect.Index)
-		if accepted, err := b.At(position).Accept(message); !accepted {
-			return -1, err
-		}
-		return position, nil
-	case run.Exit:
-		for position := range b.Size {
-			if b.At(position).acceptExit(&value) {
-				return position, nil
-			}
-		}
-	}
-	return -1, nil
-}
-
-// Parent checks the batch as one declaration: each unanswered child start sits at its
-// own Effect index within one Step, each started child carries the key
-// expected at its position, and all share one parent. It returns that parent,
-// or zero when no invocation has reached the Runtime yet.
-func (b Batch) Parent(ctx context.Context, expectedKey func(position int) (run.ChildKey, error)) (run.ProcessID, error) {
-	var parent run.ProcessID
-	var step uint64
-	for position := range b.Size {
-		if err := ctx.Err(); err != nil {
-			return run.ProcessID{}, err
-		}
-		current, declared, err := b.At(position).declaration(position, expectedKey)
-		if err != nil {
-			return run.ProcessID{}, err
-		}
-		if current.Valid() {
-			if parent.Valid() && parent != current {
-				return run.ProcessID{}, errInvalidBatch
-			}
-			parent = current
-		}
-		if declared != 0 {
-			if step != 0 && step != declared {
-				return run.ProcessID{}, errInvalidBatch
-			}
-			step = declared
-		}
-	}
-	return parent, nil
-}
-
-var errInvalidBatch = errors.New("child: invocations do not form one declared batch")

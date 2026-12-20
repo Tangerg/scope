@@ -35,10 +35,11 @@ type fanoutProgress struct {
 	Window    []child.Invocation `json:"window"`
 	Completed []run.Payload      `json:"completed,omitempty"`
 	source    *fanoutInput
+	cursor    child.Cursor
 }
 
 func (f *fanoutProgress) batch() child.Batch {
-	return child.Batch{Size: len(f.Window), At: func(index int) *child.Invocation { return &f.Window[index] }}
+	return f.cursor.Batch(len(f.Window), func(index int) *child.Invocation { return &f.Window[index] })
 }
 
 func (e executionState) validate(ctx context.Context, definition *definition) error {
@@ -114,13 +115,9 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
 	}
 	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
-	waiting := false
 	for index, invocation := range e.Fanout.Window {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if !invocation.Done() {
-			waiting = true
 		}
 		if output, completed := invocation.Termination().Output(); completed {
 			if err := output.ValidateAgainst(schema); err != nil {
@@ -128,7 +125,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 			}
 		}
 	}
-	if !waiting {
+	if e.Fanout.batch().Drained() {
 		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
 	}
 	for index, output := range e.Fanout.Completed {

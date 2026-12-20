@@ -138,7 +138,7 @@ func TestBatchParentAdmitsOnlyOneDeclaredBatch(t *testing.T) {
 		return Running(value(process.Child(key)))
 	}
 	view := func(items ...Invocation) Batch {
-		return Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
+		return new(Cursor).Batch(len(items), func(i int) *Invocation { return &items[i] })
 	}
 	got, err := view(request(parent, 2, 0), started(parent, keys[1])).Parent(t.Context(), expected)
 	if err != nil || got != parent {
@@ -162,7 +162,7 @@ func TestBatchRoutesOnlyTheExactRequestAndRunningChild(t *testing.T) {
 	first := run.EffectID{Process: parent, Step: 2}
 	second := run.EffectID{Process: parent, Step: 2, Index: 1}
 	items := []Invocation{Pending(first), Pending(second)}
-	batch := Batch{Size: len(items), At: func(i int) *Invocation { return &items[i] }}
+	batch := new(Cursor).Batch(len(items), func(i int) *Invocation { return &items[i] })
 	success := value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(process))))
 	for _, wrong := range []run.EffectID{
 		{Process: parent, Step: 2, Index: ^uint32(0)},
@@ -211,6 +211,80 @@ func TestInvocationProtectsItsObligationDuringEncoding(t *testing.T) {
 	for _, invalid := range []Invocation{{}, Running(id.Process)} {
 		if _, err := jsonv2.Marshal(invalid); err == nil {
 			t.Fatal("encoded a missing obligation or a root as a running child")
+		}
+	}
+}
+
+func TestBatchRoutesLateStartsAndOutOfOrderExitsAcrossRestore(t *testing.T) {
+	const count = 96
+	var termination run.Termination
+	if err := jsonv2.Unmarshal([]byte(`{"output":1}`), &termination); err != nil {
+		t.Fatal(err)
+	}
+	parent := value(run.ParseProcessID("workers"))
+	slots := make([]Invocation, count)
+	processes := make([]run.ProcessID, count)
+	receipts := make([]run.Completion, count)
+	for i := range slots {
+		id := run.EffectID{Process: parent, Step: 1, Index: uint32(i)}
+		processes[i] = value(parent.Child(value(run.ParseChildKey(fmt.Sprintf("task-%d", i)))))
+		slots[i] = Pending(id)
+		receipts[i] = run.Completion{Effect: id, Outcome: value(run.NewSettlement(run.SettlementStatusSucceeded, value(run.EncodePayload(processes[i]))))}
+	}
+	view := func() Batch { return new(Cursor).Batch(len(slots), func(i int) *Invocation { return &slots[i] }) }
+	batch := view()
+	accept := func(msg run.Message, want int) {
+		t.Helper()
+		if got, err := batch.Accept(msg); err != nil || got != want {
+			t.Fatalf("accepted %T at %d, want %d: %v", msg, got, want, err)
+		}
+	}
+	exit := func(i int) run.Exit { return run.Exit{Child: processes[i], Termination: termination} }
+	for i := 1; i < count; i++ {
+		accept(receipts[i], i)
+	}
+	accept(exit(count-1), count-1)
+	accept(exit(count-1), -1)
+	accept(exit(0), -1)
+	if batch.Admitted() || batch.Drained() {
+		t.Fatal("an early exit settled the first start")
+	}
+	accept(receipts[0], 0)
+	accept(exit(0), 0)
+	if !batch.Admitted() || batch.Drained() {
+		t.Fatal("a late start changed other children")
+	}
+	foreign := exit(1)
+	foreign.Child = value(run.ParseProcessID("other/task-1"))
+	accept(foreign, -1)
+	snapshot := value(jsonv2.Marshal(slots))
+	slots = nil
+	if err := jsonv2.Unmarshal(snapshot, &slots); err != nil {
+		t.Fatal(err)
+	}
+	batch = view()
+	accept(exit(0), -1)
+	for i := count - 2; i > 0; i-- {
+		accept(exit(i), i)
+	}
+	if !batch.Drained() {
+		t.Fatal("the final exit left outstanding children")
+	}
+	accept(exit(1), -1)
+}
+
+func TestInvocationStrictNestedDecodingIsAtomic(t *testing.T) {
+	request := run.EffectID{Process: value(run.ParseProcessID("parent")), Step: 1}
+	for _, raw := range []string{
+		`{"process":"parent/worker","extra":true}`,
+		`{"process":"parent/worker","process":"parent/next"}`,
+		`{"process":"parent/worker","termination":{"output":42}}`,
+		`{"request":"parent/0/2"}`,
+		`null`,
+	} {
+		current := Pending(request)
+		if err := jsonv2.Unmarshal([]byte(raw), &current); err == nil || current.Request() != request {
+			t.Fatalf("invalid obligation %s changed the pending request: %v", raw, err)
 		}
 	}
 }
