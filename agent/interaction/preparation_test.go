@@ -31,9 +31,11 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 		}, messages[1:]...)},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			prepared := PreparedContext{Messages: messages, Request: &Input{Messages: row.sent}}
-			if result, err := d.settlePreparedContext(&m, prepared, nil); !errors.Is(err, chat.ErrContextReplay) || result.Valid() {
-				t.Errorf("admitted incompatible sent context: settlement=%v err=%v", result.Valid(), err)
+			prepared := PreparedContext{Request: &Input{Messages: row.sent}}
+			for _, candidate := range []PreparedContext{prepared, {Messages: messages, Request: prepared.Request}} {
+				if result, err := d.settlePreparedContext(&m, candidate, nil); !errors.Is(err, chat.ErrContextReplay) || result.Valid() {
+					t.Errorf("admitted incompatible sent context: settlement=%v err=%v", result.Valid(), err)
+				}
 			}
 			dispatch := mustValue(run.EncodePayload(effectEnvelope{ModelCall: &modelCall{modelRequest: m, Sent: prepared.Request}}))
 			if _, err := decodeEffect(dispatch); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, ErrInvalidProtocol) {
@@ -84,22 +86,6 @@ func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
 	value := invalidResult{Prepared: replacement{Messages: request.Request.Messages, Request: sent}}
 	if _, err := decodeResultEnvelope(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("a sent request supplied its own tools: %v", err)
-	}
-}
-
-func TestCounterCannotReviseRetainedContext(t *testing.T) {
-	original := testInput()
-	m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: original}}
-	invocation := ContextInvocation{preparation: &m}
-	counter := requestCounterFunc(func(_ context.Context, inspected *chat.Request) (int64, error) {
-		inspected.Messages[0] = chat.NewUserMessage(chat.NewTextPart("counter rewrite"))
-		return 1, nil
-	})
-	budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
-	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
-	prepared := mustValue(preparer.PrepareContext(t.Context(), invocation))
-	if got := prepared.Messages[0].Text(); got != "work" {
-		t.Fatalf("counter changed retained input to %q", got)
 	}
 }
 

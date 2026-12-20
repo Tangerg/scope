@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
@@ -64,6 +65,19 @@ func TestRestoreRequiresExplicitModelCallCount(t *testing.T) {
 		if _, err := definition.Restore(t.Context(), incomplete); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Errorf("accepted incomplete checkpoint %s: %v", raw, err)
 		}
+	}
+}
+
+func TestRestorePreparationRequiresAnAvailableModelSequence(t *testing.T) {
+	d := mustValue(newDefinition(Config{
+		Name: "test.exhausted", Description: "Prepare the next model call.", ContextPreparer: unusedPreparer,
+	}))
+	state := executionState{
+		PendingEffect: awaited.From(testTurn(1)), Preparation: &contextPreparation{},
+		WorkingContext: workingContext{Input: testInput()}, ModelCallCount: math.MaxUint64,
+	}
+	if _, err := d.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatalf("restored a preparation with no representable next sequence: %v", err)
 	}
 }
 

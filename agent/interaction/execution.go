@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
@@ -80,20 +79,13 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 			"Interaction reached its configured model-call limit before a final response",
 		)
 	}
-	if e.state.ModelCallCount == math.MaxUint64 {
-		return run.Transition{}, run.ErrCounterExhausted
+	original, err := e.state.nextModelRequest(e.definition, appliedSteerSignalIDs)
+	if err != nil {
+		return run.Transition{}, err
 	}
-	call := e.state.WorkingContext.offer(e.definition, e.state.ModelCallCount+1, appliedSteerSignalIDs)
-	if policy := e.definition.contextPolicy; policy != nil {
-		messages, err := policy(call.request())
-		if err != nil {
-			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
-		}
-		prepared, err := (PreparedContext{Messages: cloneMessages(messages)}).apply(e.definition, &call)
-		if err != nil {
-			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
-		}
-		call = prepared.modelRequest
+	call, err := original.applyPolicy(e.definition)
+	if err != nil {
+		return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 	}
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
 		return e.emitPreparation(turn, consumedMessages, call)
@@ -120,7 +112,7 @@ func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call
 		return run.Transition{}, err
 	}
 	e.state.PendingEffect = awaited.From(turn)
-	e.state.Preparation = &contextPreparation{Applied: call.AppliedSteerSignalIDs}
+	e.state.Preparation = &contextPreparation{Applied: call.AppliedSteerSignalIDs, offer: call}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -136,21 +128,20 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if arrival.failure.Valid() {
 		return run.Fail(arrival.consumed, arrival.failure)
 	}
-	applied := e.state.Preparation.Applied
+	pending := e.state.Preparation
 	e.state.Preparation = nil
 	e.state.addSteer(arrival.steer)
 	if e.state.PendingSteer != nil {
 		// The completed preparation belongs to the earlier input. Re-plan from
 		// the retained conversation so policy and retrieval apply once to the revised input.
-		return e.requestModel(turn, arrival.consumed, append(applied, e.state.applyPendingSteer()...))
+		return e.requestModel(turn, arrival.consumed, append(pending.Applied, e.state.applyPendingSteer()...))
 	}
 	prepared := arrival.result.Prepared
-	current, err := prepared.retain(e.definition.tools, e.state.WorkingContext.Options)
+	call, err := prepared.bind(e.definition, pending.offer)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	call := current.offer(e.definition, e.state.ModelCallCount+1, applied)
-	return e.emitModelCall(turn, arrival.consumed, modelCall{modelRequest: call, Sent: prepared.Request, Annotation: prepared.Annotation})
+	return e.emitModelCall(turn, arrival.consumed, call)
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.

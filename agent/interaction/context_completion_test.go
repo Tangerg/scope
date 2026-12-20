@@ -126,7 +126,7 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 	if _, interrupted := pending.Outcome.Interruption(); models != 0 || !interrupted {
 		t.Fatal("uncertain context reached the model or lost failure evidence")
 	}
-	if _, err := SettlePreparedContext(program, pending.Request, PreparedContext{}); err == nil {
+	if _, err := SettlePreparedContext(program, pending.Request, PreparedContext{Messages: []chat.Message{}}); err == nil {
 		t.Fatal("invalid replacement context admitted")
 	}
 	settlement, err := SettlePreparedContext(program, pending.Request, PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("investigated evidence"))}})
@@ -159,7 +159,9 @@ func TestInvalidContextFailsBeforeModelDispatch(t *testing.T) {
 			}
 			return PreparedContext{}, failure
 		}, 0, FailureContextRejected},
-		{"invalid messages", func(context.Context, ContextInvocation) (PreparedContext, error) { return PreparedContext{}, nil }, 0, FailureDispatchRejected},
+		{"invalid messages", func(context.Context, ContextInvocation) (PreparedContext, error) {
+			return PreparedContext{Messages: []chat.Message{}}, nil
+		}, 0, FailureDispatchRejected},
 		{"oversized messages", func(context.Context, ContextInvocation) (PreparedContext, error) {
 			return PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(strings.Repeat("evidence", 100)))}}, nil
 		}, 128, FailureDispatchRejected},
@@ -294,7 +296,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	preparer := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		request := invocation.Request()
 		sent := &Input{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart(callOnly))), Options: request.Options}
-		return PreparedContext{Messages: request.Messages, Request: sent, Annotation: mustValue(run.EncodePayload(invocation.Sequence()))}, nil
+		return PreparedContext{Request: sent, Annotation: mustValue(run.EncodePayload(invocation.Sequence()))}, nil
 	})
 	models := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
@@ -346,7 +348,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		other := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 			request := invocation.Request()
 			sent := Input{Messages: append(request.Messages, chat.NewAssistantMessage(chat.NewToolCallPart(requested("echo", "invented"))), chat.NewToolMessage(chat.ToolResult{ID: "invented", Name: "echo", Output: tool.NewTextOutput("not executed")}))}
-			return PreparedContext{Messages: request.Messages, Request: &sent}, nil
+			return PreparedContext{Request: &sent}, nil
 		})
 		rejected := compileTest(t, runtime, Config{Revision: "invented-result", Tools: toolSetTest(t, echo), ContextPreparer: other, Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			t.Error("an invented result reached the model")

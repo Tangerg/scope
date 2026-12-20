@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -62,6 +63,42 @@ type requestCounterFunc func(context.Context, *chat.Request) (int64, error)
 
 func (r requestCounterFunc) CountInputTokens(ctx context.Context, request *chat.Request) (int64, error) {
 	return r(ctx, request)
+}
+
+func TestBudgetAcceptanceKeepsTheCheckedConversationOutsideTheResponseLimit(t *testing.T) {
+	large := strings.Repeat("work", 16<<10)
+	counter := requestCounterFunc(func(_ context.Context, request *chat.Request) (int64, error) {
+		if len(request.Messages) != 2 || request.Messages[1].Text() != large {
+			return 0, errors.New("missing policy input")
+		}
+		request.Messages[1] = chat.NewUserMessage(chat.NewTextPart("counter rewrite"))
+		return int64(len(large)), nil
+	})
+	budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{
+		Counter: counter, ContextTokens: int64(len(large)) + 1, OutputReserve: 1,
+	}))
+	runtime := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
+	program := compileTest(t, runtime, Config{
+		Revision: "budget", MaxResponseBytes: 512,
+		ContextPreparer: mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget})),
+		ContextPolicy: func(request *chat.Request) ([]chat.Message, error) {
+			return append(request.Messages, chat.NewUserMessage(chat.NewTextPart(large))), nil
+		},
+		Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+			if len(request.Messages) != 2 || request.Messages[1].Text() != large {
+				return nil, errors.New("model did not receive the checked conversation")
+			}
+			return finalResponse("done"), nil
+		})),
+	})
+	handle := startInteraction(t, runtime, program)
+	if result := awaitOutput(t, handle); result.ModelResponse.Text() != "done" {
+		t.Fatal("missing final answer")
+	}
+	history := mustValue(runtime.History(t.Context(), handle.ID()))
+	if err := runtime.Restorable(t.Context(), program, history); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBudgetAfterReductionUsesRetainedToolDisclosures(t *testing.T) {
@@ -142,7 +179,7 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 	temporary := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		request := invocation.Request()
 		messages, err := edit(request)
-		return PreparedContext{Messages: request.Messages, Request: &Input{Messages: messages}}, err
+		return PreparedContext{Request: &Input{Messages: messages}}, err
 	})
 	for _, test := range []struct {
 		name   string

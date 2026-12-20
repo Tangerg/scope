@@ -22,15 +22,14 @@ func (meteredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool {
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (meteredPreparer) PrepareContext(ctx context.Context, call interaction.ContextInvocation) (interaction.PreparedContext, error) {
-	request := call.Request()
+func (meteredPreparer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation) (interaction.PreparedContext, error) {
 	entry := metering.Receipt{ID: "summary-fixture", Source: metering.Summary, Counts: metering.Counts{Input: metering.Reported(14), Output: metering.Reported(3)}}
 	for range 2 {
 		if err := metering.FromContext(ctx).Record(entry); err != nil {
 			return interaction.PreparedContext{}, err
 		}
 	}
-	return interaction.PreparedContext{Messages: request.Messages}, nil
+	return interaction.PreparedContext{}, nil
 }
 
 func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {

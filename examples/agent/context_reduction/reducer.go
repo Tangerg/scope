@@ -48,20 +48,19 @@ func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation
 	if request == nil {
 		return interaction.PreparedContext{}, chat.ErrInvalidRequest
 	}
-	if err := reduceDuplicateOutputs(request); err != nil {
-		return interaction.PreparedContext{}, err
-	}
-	return interaction.PreparedContext{Messages: request.Messages}, nil
+	return reduceDuplicateOutputs(request)
 }
 
-// The invocation supplies a private snapshot. A failed reduction discards it.
-func reduceDuplicateOutputs(request *chat.Request) error {
+// The invocation supplies a private snapshot. Publish a replacement only
+// when at least one duplicate was actually shortened.
+func reduceDuplicateOutputs(request *chat.Request) (interaction.PreparedContext, error) {
+	var changes interaction.PreparedContext
 	resultCounts := countToolResults(request.Messages)
 	type outputKey struct{ name, text string }
 	first := make(map[outputKey]string)
 	for result, err := range request.ReducibleToolResults() {
 		if err != nil {
-			return err
+			return interaction.PreparedContext{}, err
 		}
 		text, eligible := duplicateCandidate(result, resultCounts)
 		if !eligible {
@@ -73,11 +72,15 @@ func reduceDuplicateOutputs(request *chat.Request) error {
 			first[key] = result.ID
 			continue
 		}
-		if err := referenceEarlierOutput(result, earlier); err != nil {
-			return err
+		changed, err := referenceEarlierOutput(result, earlier)
+		if err != nil {
+			return interaction.PreparedContext{}, err
+		}
+		if changed {
+			changes.Messages = request.Messages
 		}
 	}
-	return nil
+	return changes, nil
 }
 
 func countToolResults(messages []chat.Message) map[string]int {
@@ -107,29 +110,30 @@ func duplicateCandidate(result *chat.ToolResult, resultCounts map[string]int) (s
 
 // referenceEarlierOutput replaces result's output with a reference to the
 // earlier identical one only when the reference is smaller.
-func referenceEarlierOutput(result *chat.ToolResult, earlier string) error {
+func referenceEarlierOutput(result *chat.ToolResult, earlier string) (bool, error) {
 	reference, err := jsonv2.Marshal(duplicateOutputReference{ToolCallID: earlier})
 	if err != nil {
-		return fmt.Errorf("encode duplicate output reference: %w", err)
+		return false, fmt.Errorf("encode duplicate output reference: %w", err)
 	}
 	// References stay below the eligibility floor. They cannot become
 	// another full-output candidate on later calls or after restoration.
 	if len(reference) >= minimumDuplicateBytes {
-		return nil
+		return false, nil
 	}
 	replacement := toolcontract.NewTextOutput(string(reference))
 	originalBytes, err := jsonv2.Marshal(result.Output)
 	if err != nil {
-		return fmt.Errorf("measure original Tool output: %w", err)
+		return false, fmt.Errorf("measure original Tool output: %w", err)
 	}
 	replacementBytes, err := jsonv2.Marshal(replacement)
 	if err != nil {
-		return fmt.Errorf("measure replacement Tool output: %w", err)
+		return false, fmt.Errorf("measure replacement Tool output: %w", err)
 	}
 	if len(replacementBytes) < len(originalBytes) {
 		result.Output = replacement
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 var _ interaction.ContextPreparer = duplicateToolOutputReducer{}

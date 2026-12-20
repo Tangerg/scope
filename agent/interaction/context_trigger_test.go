@@ -57,9 +57,8 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 			}
 		},
 		contextPreparerFunc: func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-			request := invocation.Request()
 			prepared = append(prepared, invocation.Sequence())
-			return PreparedContext{Messages: request.Messages}, nil
+			return PreparedContext{}, nil
 		},
 	}
 	store := run.NewMemoryStore()

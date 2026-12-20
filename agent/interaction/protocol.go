@@ -56,6 +56,24 @@ func (m modelRequest) request() *chat.Request {
 	return request
 }
 
+func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
+	if d.contextPolicy == nil {
+		return m, nil
+	}
+	messages, err := d.contextPolicy(m.request())
+	if err != nil {
+		return modelRequest{}, err
+	}
+	if err = (Input{Messages: messages}).Validate(); err != nil {
+		return modelRequest{}, err
+	}
+	current, err := m.Request.replace(d.tools, cloneMessages(messages))
+	if err != nil {
+		return modelRequest{}, err
+	}
+	return current.offer(d, m.ModelCallSequence, m.AppliedSteerSignalIDs), nil
+}
+
 func (m modelRequest) validate() error {
 	if m.ModelCallSequence == 0 {
 		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)

@@ -94,14 +94,23 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	if !slices.Equal(texts, []string{"work", "initial", "correction", "policy"}) {
 		t.Fatalf("revised preparation input = %v", texts)
 	}
-	execution = mustValue(definition.Restore(t.Context(), mustValue(execution.Snapshot())))
-	messages := append(prepare.Request.Messages, chat.NewUserMessage(chat.NewTextPart("current retrieval")))
-	prepared := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: messages}}).settlement())
-	transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
-	model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
-	if model == nil || !reflect.DeepEqual(model.Request.Messages, messages) || model.ModelCallSequence != 1 ||
-		!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
-		t.Fatalf("model request = %+v", model)
+	pending := mustValue(execution.Snapshot())
+	retrieved := append(slices.Clone(prepare.Request.Messages), chat.NewUserMessage(chat.NewTextPart("current retrieval")))
+	for _, test := range []struct {
+		change PreparedContext
+		want   []chat.Message
+	}{
+		{PreparedContext{}, prepare.Request.Messages},
+		{PreparedContext{Messages: retrieved}, retrieved},
+	} {
+		execution = mustValue(definition.Restore(t.Context(), pending))
+		prepared := mustValue((resultEnvelope{Prepared: &test.change}).settlement())
+		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
+		model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
+		if model == nil || !reflect.DeepEqual(model.Request.Messages, test.want) || model.ModelCallSequence != 1 ||
+			!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
+			t.Fatalf("model request = %+v", model)
+		}
 	}
 }
 

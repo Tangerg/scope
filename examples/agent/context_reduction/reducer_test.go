@@ -36,10 +36,11 @@ func duplicateRequest() *chat.Request {
 func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 	request := duplicateRequest()
 	effective := request.Clone()
-	if err := reduceDuplicateOutputs(effective); err != nil {
+	prepared, err := reduceDuplicateOutputs(effective)
+	if err != nil {
 		t.Fatal(err)
 	}
-	messages := effective.Messages
+	messages := prepared.Messages
 	expected := request.Clone()
 	encoded, err := jsonv2.Marshal(duplicateOutputReference{ToolCallID: "first"})
 	if err != nil {
@@ -55,8 +56,8 @@ func TestDuplicateOutputReductionPreservesEvidenceAndPairing(t *testing.T) {
 		t.Fatal(validateErr)
 	}
 	again := effective.Clone()
-	if err := reduceDuplicateOutputs(again); err != nil || !reflect.DeepEqual(again, effective) {
-		t.Fatalf("reduction is not idempotent: %v", err)
+	if changes, reduceErr := reduceDuplicateOutputs(again); reduceErr != nil || changes.Messages != nil || !reflect.DeepEqual(again, effective) {
+		t.Fatalf("reduction is not idempotent: %v", reduceErr)
 	}
 	messages[0].Parts[0].Text = "changed"
 	if request.Messages[0].Text() != contextRule {
@@ -130,7 +131,7 @@ func TestDuplicateOutputReductionLeavesProtectedValuesIntact(t *testing.T) {
 			request.Messages = request.Messages[:6]
 			test.change(request)
 			working := request.Clone()
-			if err := reduceDuplicateOutputs(working); err != nil || !reflect.DeepEqual(working, request) {
+			if changes, err := reduceDuplicateOutputs(working); err != nil || changes.Messages != nil || !reflect.DeepEqual(working, request) {
 				t.Fatalf("protected evidence changed: %v", err)
 			}
 		})
@@ -144,7 +145,7 @@ func TestDuplicateOutputReductionRejectsInvalidOrCanceledInput(t *testing.T) {
 	}
 	unpaired := duplicateRequest()
 	unpaired.Messages[5].Parts[0].ToolResult.ID = "first"
-	if err := reduceDuplicateOutputs(unpaired); !errors.Is(err, chat.ErrContextReplay) {
+	if _, err := reduceDuplicateOutputs(unpaired); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("unpaired result: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -165,7 +166,7 @@ func BenchmarkDuplicateToolOutputReduction(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := reduceDuplicateOutputs(request.Clone()); err != nil {
+		if _, err := reduceDuplicateOutputs(request.Clone()); err != nil {
 			b.Fatal(err)
 		}
 	}

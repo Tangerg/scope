@@ -40,7 +40,7 @@ func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool 
 func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error) {
 	err := b.config.Budget.Check(ctx, invocation.Request())
 	if err == nil {
-		return PreparedContext{Messages: cloneMessages(invocation.preparation.Request.Messages)}, nil
+		return PreparedContext{}, nil
 	}
 	if !errors.Is(err, chat.ErrContextLimit) {
 		return PreparedContext{}, err

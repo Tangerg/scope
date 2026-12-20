@@ -83,6 +83,17 @@ func (w *workingContext) append(messages ...chat.Message) {
 	w.Messages = append(w.Messages, messages...)
 }
 
+func (w workingContext) replace(tools toolManifest, messages []chat.Message) (workingContext, error) {
+	if err := chat.ValidateContextReplacement(w.Messages, messages, tools.discovery != nil); err != nil {
+		return workingContext{}, err
+	}
+	current := workingContext{Input: Input{Messages: messages, Options: w.Options}}
+	if err := current.indexTools(tools); err != nil {
+		return workingContext{}, err
+	}
+	return current, nil
+}
+
 func (w workingContext) offer(d *definition, sequence uint64, applied []run.SignalID) modelRequest {
 	return modelRequest{
 		ModelCallSequence:     sequence,

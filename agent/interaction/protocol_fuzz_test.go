@@ -89,6 +89,8 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 	request := fuzzToolInputRequest(f)
 	for _, result := range []resultEnvelope{
 		{ModelResult: response},
+		{Prepared: &PreparedContext{}},
+		{Prepared: &PreparedContext{Request: new(testInput())}},
 		{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("summary"))}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: toolResult.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"ask"}}}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultFailed, Output: failed.Output}}},

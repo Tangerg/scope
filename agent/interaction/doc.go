@@ -46,6 +46,8 @@
 // before the next model request, without canceling work in flight.
 // [ContextPolicy], [CompletionValidator], and the [ContextPreparer] trigger run in
 // replayed Steps; context work that needs I/O runs as the preparer's own Effect.
+// Return an empty [PreparedContext] to keep the checked conversation without
+// recording its messages again. A replacement must include at least one message.
 // [HistoryProjection] reads settled tool rounds and delegate attributions from
 // the complete history, because a Checkpoint does not keep them.
 package interaction

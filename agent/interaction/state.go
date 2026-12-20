@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
@@ -23,6 +24,9 @@ const (
 )
 
 type contextPreparation struct {
+	// The policy projection is reproducible from WorkingContext. Keep the
+	// original conversation for steering that invalidates this preparation.
+	offer   modelRequest
 	Applied []run.SignalID `json:"applied,omitempty"`
 }
 
@@ -79,6 +83,13 @@ func (a artifactRecord) follows(previous artifactRecord) bool {
 	return a.ModelCallSequence >= previous.ModelCallSequence
 }
 
+func (e *executionState) nextModelRequest(d *definition, applied []run.SignalID) (modelRequest, error) {
+	if e.ModelCallCount == math.MaxUint64 {
+		return modelRequest{}, run.ErrCounterExhausted
+	}
+	return e.WorkingContext.offer(d, e.ModelCallCount+1, applied), nil
+}
+
 func (e *executionState) validate(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -110,7 +121,17 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 			return ErrInvalidExecutionState
 		}
 		if len(e.Preparation.Applied) > 0 {
-			return validateSteerSignalIDs(e.Preparation.Applied)
+			if err := validateSteerSignalIDs(e.Preparation.Applied); err != nil {
+				return err
+			}
+		}
+		call, err := e.nextModelRequest(definition, e.Preparation.Applied)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		e.Preparation.offer, err = call.applyPolicy(definition)
+		if err != nil {
+			return fmt.Errorf("%w: pending context: %w", ErrInvalidExecutionState, err)
 		}
 		return nil
 	case phaseReadyModel:
