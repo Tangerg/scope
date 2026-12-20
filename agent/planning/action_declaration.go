@@ -45,7 +45,7 @@ func (a *actionDeclaration) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	}
 	return jsoncodec.Encode(encoder, &identity{
 		Name: a.action.Name(), Description: a.action.Description(),
-		Preconditions: a.action.Preconditions(), Effects: a.action.Effects(),
+		Preconditions: a.action.preconditions, Effects: a.action.effects,
 		Policy: a.policy, Child: child, Budget: a.child.Budget, Capabilities: a.child.Capabilities,
 	})
 }

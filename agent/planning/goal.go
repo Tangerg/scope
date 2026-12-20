@@ -2,6 +2,7 @@ package planning
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -43,8 +44,8 @@ func (g Goal) Name() string { return g.name }
 
 func (g Goal) Description() string { return g.description }
 
-// Conditions returns an independently owned, key-sorted requirement set.
-func (g Goal) Conditions() []Condition { return slices.Clone(g.conditions) }
+// Conditions yields each requirement in key order.
+func (g Goal) Conditions() iter.Seq[Condition] { return slices.Values(g.conditions) }
 
 func (g Goal) SatisfiedBy(state WorldState) bool {
 	return g.Valid() && state.Satisfies(g.conditions...)

@@ -3,6 +3,7 @@ package planning
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -31,8 +32,8 @@ func worldStateFromOwned(conditions []Condition) (WorldState, error) {
 	return WorldState{conditions: values}, nil
 }
 
-// Conditions returns an independently owned, key-sorted snapshot.
-func (w WorldState) Conditions() []Condition { return slices.Clone(w.conditions) }
+// Conditions yields each fact in key order.
+func (w WorldState) Conditions() iter.Seq[Condition] { return slices.Values(w.conditions) }
 
 func (w WorldState) Truth(key string) Truth {
 	index, found := slices.BinarySearchFunc(w.conditions, key, func(condition Condition, key string) int {
@@ -79,7 +80,7 @@ func (w WorldState) Apply(effects ...Condition) (WorldState, error) {
 // Both inputs already own sorted, unique conditions. Preserve that invariant
 // while constructing the successor instead of rebuilding an untrusted state.
 func (w WorldState) applyAdmitted(effects []Condition) WorldState {
-	if len(effects) == 0 {
+	if w.Satisfies(effects...) {
 		return w
 	}
 	conditions := make([]Condition, 0, len(w.conditions)+len(effects))
@@ -101,6 +102,18 @@ func (w WorldState) applyAdmitted(effects []Condition) WorldState {
 	conditions = append(conditions, w.conditions[left:]...)
 	conditions = append(conditions, effects[right:]...)
 	return WorldState{conditions: conditions}
+}
+
+// Equal reports whether both states have the same known truths.
+func (w WorldState) Equal(other WorldState) bool {
+	if len(w.conditions) != len(other.conditions) {
+		return false
+	}
+	// Applying an already satisfied prediction preserves the immutable slice.
+	if len(w.conditions) == 0 || &w.conditions[0] == &other.conditions[0] {
+		return true
+	}
+	return slices.Equal(w.conditions, other.conditions)
 }
 
 // Key returns a stable identity derived only from canonical known truths.

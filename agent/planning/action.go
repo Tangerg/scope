@@ -2,9 +2,9 @@ package planning
 
 import (
 	"fmt"
+	"iter"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -66,29 +66,29 @@ func NewAction(config ActionConfig) (Action, error) {
 	if len(effects) == 0 {
 		return Action{}, fmt.Errorf("%w: at least one effect is required", ErrInvalidAction)
 	}
+	required := WorldState{conditions: preconditions}
+	if required.Satisfies(effects...) {
+		return Action{}, fmt.Errorf("%w: effects cannot change any state satisfying the preconditions", ErrInvalidAction)
+	}
 	cost := config.Cost
 	if cost == nil {
 		cost = FixedCost(defaultActionCost)
 	}
-	action := Action{
+	return Action{
 		name: config.Name, description: config.Description,
 		preconditions: preconditions, effects: effects, cost: cost,
-	}
-	if !action.changesState() {
-		return Action{}, fmt.Errorf("%w: effects cannot change any state satisfying the preconditions", ErrInvalidAction)
-	}
-	return action, nil
+	}, nil
 }
 
 func (a Action) Name() string { return a.name }
 
 func (a Action) Description() string { return a.description }
 
-// Preconditions returns an independently owned, key-sorted requirement set.
-func (a Action) Preconditions() []Condition { return slices.Clone(a.preconditions) }
+// Preconditions yields each requirement in key order.
+func (a Action) Preconditions() iter.Seq[Condition] { return slices.Values(a.preconditions) }
 
-// Effects returns an independently owned, key-sorted prediction set.
-func (a Action) Effects() []Condition { return slices.Clone(a.effects) }
+// Effects yields each prediction in key order.
+func (a Action) Effects() iter.Seq[Condition] { return slices.Values(a.effects) }
 
 func (a Action) Applicable(state WorldState) bool {
 	return a.Valid() && state.Satisfies(a.preconditions...)
@@ -129,33 +129,3 @@ func (a Action) Predict(source WorldState) (WorldState, bool) {
 }
 
 func (a Action) Valid() bool { return a.cost != nil }
-
-func (a Action) changesState() bool {
-	for _, effect := range a.effects {
-		index, found := slices.BinarySearchFunc(a.preconditions, effect.key, func(condition Condition, key string) int {
-			return strings.Compare(condition.key, key)
-		})
-		if !found || a.preconditions[index].truth != effect.truth {
-			return true
-		}
-	}
-	return false
-}
-
-// canonicalizeConditions owns the slice and can sort it in place.
-func canonicalizeConditions(values []Condition) ([]Condition, error) {
-	for index, condition := range values {
-		if !condition.Valid() {
-			return nil, fmt.Errorf("condition %d: %w", index, ErrInvalidCondition)
-		}
-	}
-	slices.SortFunc(values, func(left, right Condition) int {
-		return strings.Compare(left.key, right.key)
-	})
-	for index := 1; index < len(values); index++ {
-		if values[index-1].key == values[index].key {
-			return nil, fmt.Errorf("duplicate condition %q", values[index].key)
-		}
-	}
-	return values, nil
-}

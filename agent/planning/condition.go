@@ -3,6 +3,8 @@ package planning
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
@@ -57,3 +59,21 @@ type conditionWire struct {
 }
 
 func (Condition) JSONSchemaModel() any { return conditionWire{} }
+
+// canonicalizeConditions owns the slice and can sort it in place.
+func canonicalizeConditions(values []Condition) ([]Condition, error) {
+	for index, condition := range values {
+		if !condition.Valid() {
+			return nil, fmt.Errorf("condition %d: %w", index, ErrInvalidCondition)
+		}
+	}
+	slices.SortFunc(values, func(left, right Condition) int {
+		return strings.Compare(left.key, right.key)
+	})
+	for index := 1; index < len(values); index++ {
+		if values[index-1].key == values[index].key {
+			return nil, fmt.Errorf("duplicate condition %q", values[index].key)
+		}
+	}
+	return values, nil
+}

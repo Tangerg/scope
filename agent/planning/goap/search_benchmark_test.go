@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/planning"
 	"github.com/Tangerg/scope/agent/planning/goap"
+	"github.com/Tangerg/scope/agent/run"
 )
 
 // Each state has one applicable successor, so growth measures framework work
@@ -69,4 +70,55 @@ func chainProblem(b *testing.B, count int) planning.Problem {
 		b.Fatal(err)
 	}
 	return problem
+}
+
+// All but one goal truth have producers. Search must stop before opening the
+// exponentially large frontier of partial solutions.
+func BenchmarkPlannerMissingProducer(b *testing.B) {
+	for _, count := range []int{4, 32, 128} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			var facts []planning.Condition
+			var actions []planning.Action
+			for i := range count {
+				fact := condition(b, fmt.Sprintf("fact.%03d", i), planning.TruthTrue)
+				facts = append(facts, fact)
+				actions = append(actions, action(b, fmt.Sprintf("produce.%03d", i), nil, []planning.Condition{fact}, 1))
+			}
+			facts = append(facts, condition(b, "missing", planning.TruthFalse))
+			problem := mustProblem(b, planning.WorldState{}, goal(b, facts...), actions...)
+			planner := goap.New(goap.Config{MaxExpansions: run.NewQuota(1)})
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, found, err := planner.Plan(b.Context(), problem); found || err != nil {
+					b.Fatalf("missing producer entered search: found=%t err=%v", found, err)
+				}
+			}
+		})
+	}
+}
+
+// Applicable actions can be idempotent on the current observation.
+func BenchmarkPlannerSatisfiedEffects(b *testing.B) {
+	for _, count := range []int{4, 32, 128} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			var facts []planning.Condition
+			var actions []planning.Action
+			for i := range count {
+				fact := condition(b, fmt.Sprintf("fact.%03d", i), planning.TruthTrue)
+				facts = append(facts, fact)
+				actions = append(actions, action(b, fmt.Sprintf("ensure.%03d", i), nil, []planning.Condition{fact}, 1))
+			}
+			done := condition(b, "goal.done", planning.TruthTrue)
+			actions = append(actions, action(b, "finish", nil, []planning.Condition{done}, 1))
+			problem := mustProblem(b, world(b, facts...), goal(b, done), actions...)
+			planner := goap.New(goap.Config{})
+			b.ReportAllocs()
+			for b.Loop() {
+				plan, found, err := planner.Plan(b.Context(), problem)
+				if !found || err != nil || len(plan.Actions()) != 1 {
+					b.Fatalf("unexpected plan: found=%t err=%v", found, err)
+				}
+			}
+		})
+	}
 }

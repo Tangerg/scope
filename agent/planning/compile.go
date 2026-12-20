@@ -102,7 +102,7 @@ func (c Config) binding(input jsonschema.Schema) (run.BindingConfig, error) {
 	}{
 		Goal:        def.goal.Name(),
 		Description: def.goal.Description(),
-		Conditions:  def.goal.Conditions(),
+		Conditions:  def.goal.conditions,
 		Actions:     def.bindings,
 		Attempts:    def.maxActionAttempts,
 	}

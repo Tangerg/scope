@@ -51,11 +51,11 @@ func (p *Planner) Plan(ctx context.Context, problem planning.Problem) (planning.
 	if !p.maxGeneratedNodes.Allows(1) {
 		return planning.Plan{}, false, ErrGenerationLimitReached
 	}
-	search := newSearch(problem, p.maxExpansions, p.maxGeneratedNodes)
-	producers, err := search.hasGoalProducers(ctx)
+	producers, err := hasGoalProducers(ctx, problem)
 	if err != nil || !producers {
 		return planning.Plan{}, false, err
 	}
+	search := newSearch(problem, p.maxExpansions, p.maxGeneratedNodes)
 	goal, err := search.run(ctx)
 	if err != nil || goal == nil {
 		return planning.Plan{}, false, err

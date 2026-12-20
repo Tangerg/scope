@@ -65,7 +65,6 @@ func (f *frontier) Pop() any {
 
 type search struct {
 	problem           planning.Problem
-	actions           []planning.Action
 	maxExpansions     run.Quota
 	maxGeneratedNodes run.Quota
 	frontier          frontier
@@ -76,7 +75,7 @@ type search struct {
 
 func newSearch(problem planning.Problem, maxExpansions, maxGeneratedNodes run.Quota) *search {
 	s := &search{
-		problem: problem, actions: problem.Actions(), maxExpansions: maxExpansions,
+		problem: problem, maxExpansions: maxExpansions,
 		maxGeneratedNodes: maxGeneratedNodes, best: make(map[string]*path),
 	}
 	start := problem.InitialState()
@@ -117,16 +116,12 @@ func (s *search) run(ctx context.Context) (*path, error) {
 }
 
 func (s *search) expand(ctx context.Context, current *searchNode) error {
-	for _, action := range s.actions {
+	for action := range s.problem.Actions() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		nextState, applicable := action.Predict(current.state)
-		if !applicable {
-			continue
-		}
-		nextKey := nextState.Key()
-		if nextKey == current.key {
+		if !applicable || nextState.Equal(current.state) {
 			continue
 		}
 		edgeCost, err := action.Cost(current.state)
@@ -136,17 +131,19 @@ func (s *search) expand(ctx context.Context, current *searchNode) error {
 		if cancelErr := ctx.Err(); cancelErr != nil {
 			return cancelErr
 		}
-		if err := s.relax(action, current.path, nextState, nextKey, current.path.cost+edgeCost); err != nil {
+		if err := s.relax(action, current.path, nextState, edgeCost); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *search) relax(action planning.Action, previous *path, state planning.WorldState, key string, cost float64) error {
+func (s *search) relax(action planning.Action, previous *path, state planning.WorldState, edgeCost float64) error {
+	cost := previous.cost + edgeCost
 	if math.IsInf(cost, 0) {
 		return fmt.Errorf("%w: Action %q overflows cumulative cost", planning.ErrInvalidActionCost, action.Name())
 	}
+	key := state.Key()
 	if best := s.best[key]; best != nil && cost >= best.cost {
 		return nil
 	}
@@ -160,33 +157,29 @@ func (s *search) relax(action planning.Action, previous *path, state planning.Wo
 	return nil
 }
 
-func (s *search) hasGoalProducers(ctx context.Context) (bool, error) {
-	initial := s.problem.InitialState()
-	for _, required := range s.problem.Goal().Conditions() {
+// Every unsatisfied goal fact needs at least one producer. A matching
+// prediction can still have unreachable preconditions.
+func hasGoalProducers(ctx context.Context, problem planning.Problem) (bool, error) {
+	initial := problem.InitialState()
+	missing := make(map[planning.Condition]struct{})
+	for required := range problem.Goal().Conditions() {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if initial.Truth(required.Key()) == required.Truth() {
-			continue
-		}
-		produced, err := s.produces(ctx, required)
-		if err != nil || !produced {
-			return false, err
+		if initial.Truth(required.Key()) != required.Truth() {
+			missing[required] = struct{}{}
 		}
 	}
-	return true, ctx.Err()
-}
-
-func (s *search) produces(ctx context.Context, required planning.Condition) (bool, error) {
-	for _, action := range s.actions {
-		for _, effect := range action.Effects() {
+	for action := range problem.Actions() {
+		for effect := range action.Effects() {
 			if err := ctx.Err(); err != nil {
 				return false, err
 			}
-			if effect == required {
+			delete(missing, effect)
+			if len(missing) == 0 {
 				return true, nil
 			}
 		}
 	}
-	return false, nil
+	return len(missing) == 0, ctx.Err()
 }

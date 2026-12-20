@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"testing"
@@ -19,9 +20,9 @@ func TestWorldStatePreservesThreeValuedImmutableFacts(t *testing.T) {
 
 	if state.Truth("world.ready") != TruthTrue || state.Truth("world.disabled") != TruthFalse ||
 		state.Truth("world.missing") != TruthUnknown {
-		t.Fatalf("unexpected truth projection: %#v", state.Conditions())
+		t.Fatalf("unexpected truth projection: %#v", slices.Collect(state.Conditions()))
 	}
-	conditions := state.Conditions()
+	conditions := slices.Collect(state.Conditions())
 	if got := []string{conditions[0].Key(), conditions[1].Key()}; !slices.Equal(got, []string{"world.disabled", "world.ready"}) {
 		t.Fatalf("condition order = %v", got)
 	}
@@ -104,7 +105,8 @@ func TestPlanningValuesUseStrictPortableJSON(t *testing.T) {
 }
 
 func TestGoalAndActionOwnTheirConditions(t *testing.T) {
-	required := []Condition{mustCondition(t, "world.done", TruthTrue)}
+	done := mustCondition(t, "world.done", TruthTrue)
+	required := []Condition{done}
 	goal, err := NewGoal(GoalConfig{
 		Name: "goal.done", Description: "Make the world done.", Conditions: required,
 	})
@@ -112,8 +114,7 @@ func TestGoalAndActionOwnTheirConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	required[0] = mustCondition(t, "world.changed", TruthTrue)
-	goal.Conditions()[0] = Condition{}
-	if goal.Conditions()[0].Key() != "world.done" {
+	if !slices.Equal(slices.Collect(goal.Conditions()), []Condition{done}) {
 		t.Fatal("Goal shares its conditions with a caller")
 	}
 	if !goal.SatisfiedBy(mustWorldState(t, mustCondition(t, "world.done", TruthTrue))) ||
@@ -121,17 +122,16 @@ func TestGoalAndActionOwnTheirConditions(t *testing.T) {
 		t.Fatal("goal satisfaction does not follow its conditions")
 	}
 
-	preconditions := []Condition{mustCondition(t, "world.ready", TruthTrue)}
-	effects := []Condition{mustCondition(t, "world.done", TruthTrue)}
+	ready := mustCondition(t, "world.ready", TruthTrue)
+	preconditions := []Condition{ready}
+	effects := []Condition{done}
 	action := mustAction(t, ActionConfig{
 		Name: "action.finish", Description: "Finish the work.",
 		Preconditions: preconditions, Effects: effects,
 	})
 	preconditions[0] = mustCondition(t, "world.changed", TruthTrue)
 	effects[0] = mustCondition(t, "world.changed", TruthFalse)
-	action.Preconditions()[0] = Condition{}
-	action.Effects()[0] = Condition{}
-	if action.Preconditions()[0].Key() != "world.ready" || action.Effects()[0].Key() != "world.done" {
+	if !slices.Equal(slices.Collect(action.Preconditions()), []Condition{ready}) || !slices.Equal(slices.Collect(action.Effects()), []Condition{done}) {
 		t.Fatal("Action shares its conditions with a caller")
 	}
 	cost, err := action.Cost(mustWorldState(t, mustCondition(t, "world.ready", TruthTrue)))
@@ -406,5 +406,57 @@ func TestPlanOwnsItsOrderedActionNames(t *testing.T) {
 	plan.Actions()[1] = "other"
 	if got := string(mustJSON(t, plan)); got != `{"actions":["prepare","finish","prepare"]}` {
 		t.Fatalf("caller changed plan: %s", got)
+	}
+}
+
+func TestWorldStateEqualityMatchesKnownTruths(t *testing.T) {
+	a := mustCondition(t, "a", TruthFalse)
+	b := mustCondition(t, "b", TruthTrue)
+	state := mustWorldState(t, a, b)
+	same := planningValue(state.Apply(a))
+	states := []WorldState{
+		{}, mustWorldState(t), state, same,
+		mustWorldState(t, b, a), mustWorldState(t, a), mustWorldState(t, b),
+		mustWorldState(t, mustCondition(t, "a", TruthTrue), b),
+	}
+	for _, left := range states {
+		for _, right := range states {
+			want := slices.Equal(slices.Collect(left.Conditions()), slices.Collect(right.Conditions()))
+			if left.Equal(right) != want || (left.Key() == right.Key()) != want {
+				t.Fatalf("equality and identity disagree for %q and %q", left.Key(), right.Key())
+			}
+		}
+	}
+}
+
+func TestPlanningIteratorsPreserveOrderAndStopAtTheConsumer(t *testing.T) {
+	a := mustCondition(t, "a", TruthFalse)
+	b := mustCondition(t, "b", TruthTrue)
+	first := mustAction(t, ActionConfig{Name: "start", Description: "Prepare.", Effects: []Condition{b, a}})
+	second := mustAction(t, ActionConfig{Name: "finish", Description: "Finish.", Preconditions: []Condition{b, a}, Effects: []Condition{mustCondition(t, "c", TruthTrue)}})
+	input := []Action{first, second}
+	problem := planningValue(NewProblem(WorldState{}, mustGoal(t, b, a), input...))
+	input[0] = Action{}
+	actions := problem.Actions()
+	for candidate := range actions {
+		if candidate.Name() != "start" {
+			t.Fatal("first action changed")
+		}
+		break
+	}
+	again := slices.Collect(actions)
+	if len(again) != 2 || again[0].Name() != "start" || again[1].Name() != "finish" {
+		t.Fatal("iteration altered the declaration order")
+	}
+	for _, seq := range []iter.Seq[Condition]{first.Effects(), second.Preconditions(), problem.Goal().Conditions(), mustWorldState(t, b, a).Conditions()} {
+		for value := range seq {
+			if value != a {
+				t.Fatalf("out of order condition: %v", value)
+			}
+			break
+		}
+		if !slices.Equal(slices.Collect(seq), []Condition{a, b}) {
+			t.Fatal("partial iteration consumed or reordered the facts")
+		}
 	}
 }

@@ -54,7 +54,7 @@ func BenchmarkActionHistory(b *testing.B) {
 					b.Fatal(err)
 				}
 				problem := recovered.problem()
-				if len(problem.Actions()) != 0 {
+				for range problem.Actions() {
 					b.Fatalf("problem = %+v", problem)
 				}
 			}

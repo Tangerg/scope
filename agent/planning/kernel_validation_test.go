@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,12 +44,11 @@ func validationConfig(t testing.TB) Config {
 		Goal:              mustGoal(t, done),
 		MaxActionAttempts: run.NewQuota(3),
 		Planner: PlannerFunc(func(_ context.Context, problem Problem) (Plan, bool, error) {
-			actions := problem.Actions()
-			if len(actions) == 0 {
-				return Plan{}, false, nil
+			for candidate := range problem.Actions() {
+				plan, err := NewPlan(candidate.Name())
+				return plan, true, err
 			}
-			plan, err := NewPlan(actions[0].Name())
-			return plan, true, err
+			return Plan{}, false, nil
 		}),
 		Actions: []ActionBinding{planningValue(NewDispatcherBinding(DispatcherBindingConfig{
 			Action: action,
@@ -106,10 +106,10 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 			s.Action, s.Sense = nil, &awaitedSense{Effect: awaited.From(validationTurn(2)), Confirms: "action.unknown"}
 		}},
 		{"action after reaching the goal", func(s *executionState) {
-			s.WorldState = planningValue(s.WorldState.Apply(config.Goal.Conditions()...))
+			s.WorldState = planningValue(s.WorldState.Apply(slices.Collect(config.Goal.Conditions())...))
 		}},
 		{"confirmation of an action started after reaching the goal", func(s *executionState) {
-			s.WorldState = planningValue(s.WorldState.Apply(config.Goal.Conditions()...))
+			s.WorldState = planningValue(s.WorldState.Apply(slices.Collect(config.Goal.Conditions())...))
 			s.Action, s.Sense = nil, &awaitedSense{Effect: awaited.From(validationTurn(3)), Confirms: s.Action.Name}
 		}},
 		{"inapplicable action", func(s *executionState) { s.WorldState = WorldState{} }},
@@ -216,7 +216,7 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 			if test.confirm {
 				state.Sense.Confirms = config.Actions[0].Action().Name()
 				state.WorldState = observed
-				observed = planningValue(observed.Apply(config.Goal.Conditions()...))
+				observed = planningValue(observed.Apply(slices.Collect(config.Goal.Conditions())...))
 			}
 			execution := planningValue(definition.Restore(t.Context(), planningValue(state.snapshot())))
 			completion := run.Completion{Effect: request.ID(), Outcome: planningValue(senseSettlement(observed, nil))}

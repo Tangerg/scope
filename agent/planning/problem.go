@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 )
@@ -36,8 +37,8 @@ func (p Problem) InitialState() WorldState { return p.initial }
 
 func (p Problem) Goal() Goal { return p.goal }
 
-// Actions returns an independently owned slice in declaration order.
-func (p Problem) Actions() []Action { return slices.Clone(p.actions) }
+// Actions yields the available actions in declaration order.
+func (p Problem) Actions() iter.Seq[Action] { return slices.Values(p.actions) }
 
 func (p Problem) Action(name string) (Action, bool) {
 	for _, action := range p.actions {

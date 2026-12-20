@@ -221,7 +221,7 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 	}
 }
 
-func condition(t *testing.T, key string, truth planning.Truth) planning.Condition {
+func condition(t testing.TB, key string, truth planning.Truth) planning.Condition {
 	t.Helper()
 	value, err := planning.NewCondition(key, truth)
 	if err != nil {
@@ -230,7 +230,7 @@ func condition(t *testing.T, key string, truth planning.Truth) planning.Conditio
 	return value
 }
 
-func world(t *testing.T, conditions ...planning.Condition) planning.WorldState {
+func world(t testing.TB, conditions ...planning.Condition) planning.WorldState {
 	t.Helper()
 	value, err := planning.NewWorldState(conditions...)
 	if err != nil {
@@ -239,7 +239,7 @@ func world(t *testing.T, conditions ...planning.Condition) planning.WorldState {
 	return value
 }
 
-func goal(t *testing.T, conditions ...planning.Condition) planning.Goal {
+func goal(t testing.TB, conditions ...planning.Condition) planning.Goal {
 	t.Helper()
 	value, err := planning.NewGoal(planning.GoalConfig{
 		Name: "goal.test", Description: "Reach the test goal.", Conditions: conditions,
@@ -251,7 +251,7 @@ func goal(t *testing.T, conditions ...planning.Condition) planning.Goal {
 }
 
 func action(
-	t *testing.T,
+	t testing.TB,
 	name string,
 	preconditions []planning.Condition,
 	effects []planning.Condition,
@@ -269,7 +269,7 @@ func action(
 }
 
 func mustProblem(
-	t *testing.T,
+	t testing.TB,
 	initial planning.WorldState,
 	goal planning.Goal,
 	actions ...planning.Action,
@@ -343,5 +343,36 @@ func TestPlannerRejectsInvalidProblemsAndCumulativeCostOverflow(t *testing.T) {
 	)
 	if _, found, err := goap.New(goap.Config{}).Plan(t.Context(), problem); found || !errors.Is(err, planning.ErrInvalidActionCost) {
 		t.Fatalf("overflow became a usable plan: found=%t, %v", found, err)
+	}
+}
+
+func TestGoalProducersMatchTruthAndSkipSatisfiedPredictions(t *testing.T) {
+	ready := condition(t, "a.ready", planning.TruthTrue)
+	missing := condition(t, "b.blocked", planning.TruthFalse)
+	blocked := condition(t, "b.blocked", planning.TruthTrue)
+	done := condition(t, "c.done", planning.TruthTrue)
+	initial := world(t, ready)
+	target := goal(t, ready, missing, done)
+	noop, err := planning.NewAction(planning.ActionConfig{
+		Name: "ensure", Description: "Already ready.", Effects: []planning.Condition{ready},
+		Cost: func(planning.WorldState) (float64, error) {
+			t.Fatal("a self-loop evaluated its cost")
+			return 0, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opposite := action(t, "block", nil, []planning.Condition{blocked, done}, 1)
+	limited := goap.New(goap.Config{MaxExpansions: run.NewQuota(0)})
+	if _, found, planErr := limited.Plan(t.Context(), mustProblem(t, initial, target, noop, opposite)); found || planErr != nil {
+		t.Fatalf("opposite truth started the search: found=%t err=%v", found, planErr)
+	}
+	reach := action(t, "complete", []planning.Condition{ready}, []planning.Condition{missing, done}, 1)
+	problem := mustProblem(t, initial, target, noop, reach)
+	planner := goap.New(goap.Config{MaxExpansions: run.NewQuota(2), MaxGeneratedNodes: run.NewQuota(2)})
+	plan, found, err := planner.Plan(t.Context(), problem)
+	if err != nil || !found || !slices.Equal(plan.Actions(), []string{"complete"}) {
+		t.Fatalf("one producer should cover both outstanding facts: plan=%v found=%t err=%v", plan.Actions(), found, err)
 	}
 }
