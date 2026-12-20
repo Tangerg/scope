@@ -21,18 +21,18 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 		{
 			ModelCall: &modelCall{modelRequest: modelRequest{
 				ModelCallSequence: 1,
-				Request: Input{Messages: []chat.Message{
+				Request: workingContext{Input: Input{Messages: []chat.Message{
 					chat.NewUserMessage(chat.NewTextPart("hello")),
-				}},
+				}}},
 				AppliedSteerSignalIDs: []run.SignalID{signalID}},
 			},
 		},
 		{
 			Preparation: &modelRequest{
 				ModelCallSequence: 2,
-				Request: Input{Messages: []chat.Message{
+				Request: workingContext{Input: Input{Messages: []chat.Message{
 					chat.NewUserMessage(chat.NewTextPart("prepare")),
-				}},
+				}}},
 			},
 		},
 		{ToolCall: &toolDispatchRequest{Call: call}},

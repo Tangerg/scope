@@ -181,7 +181,7 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: test.visible}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
 			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
-			state := executionState{WorkingContext: testInput(), ModelCallCount: test.count}
+			state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: test.count}
 			if test.count > 0 {
 				state.PendingEffect = awaited.From(testTurn(5))
 			}

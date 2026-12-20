@@ -64,7 +64,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	steerID := mustValue(run.ParseSignalID("guidance"))
 	validArtifact := artifactRecord{ModelCallSequence: 1, ToolCallID: "evidence", DelegateName: "worker", Output: mustValue(run.EncodePayload(delegateValue{Value: 1}))}
 	state := func() executionState {
-		return executionState{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))}
+		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))}
 	}
 	valid := mustValue(state().snapshot())
 	if _, err := definition.Restore(t.Context(), valid); err != nil {
@@ -76,7 +76,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		t.Fatal("a lone model request occupied a second slot", err)
 	}
 	round := func() executionState {
-		return executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{Response: callResponse(call), Batch: &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}}}}
+		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: callResponse(call), Batch: &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}}}}
 	}
 	for _, row := range []struct {
 		name   string
@@ -84,7 +84,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		change func(*executionState)
 	}{
 		{"missing pending model", state, func(value *executionState) { value.PendingEffect = awaited.Single{} }},
-		{"invalid working context", state, func(value *executionState) { value.WorkingContext = Input{} }},
+		{"invalid working context", state, func(value *executionState) { value.WorkingContext = workingContext{} }},
 		{"past model quota", state, func(value *executionState) { value.ModelCallCount = 5 }},
 		{"unidentified steering", state, func(value *executionState) { value.PendingSteer = &steerBatch{Messages: testInput().Messages} }},
 		{"repeated steering", state, func(value *executionState) {
@@ -193,7 +193,7 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 	firstRef, secondRef := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
 	secondProcess := mustValue(secondRef.Process.Child(mustValue(DelegateChildKey(1, secondCall))))
 	base := func() executionState {
-		return executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{
+		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(firstCall, secondCall), Batch: &callBatch{Invocations: []callInvocation{
 				{Reference: firstRef, Child: new(child.Pending(firstRef))},
 				{Reference: secondRef, Child: new(child.Pending(secondRef))},
@@ -246,7 +246,7 @@ func TestRestoredContinuationCannotOwnAnotherCallsOriginalEffect(t *testing.T) {
 	continued := testTurn(6).EffectID(0)
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	for _, awaitingInput := range []bool{false, true} {
-		state := executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{
+		state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third")),
 			Batch: &callBatch{Invocations: []callInvocation{
 				{Reference: first, Pending: &continued},

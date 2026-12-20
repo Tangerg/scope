@@ -20,12 +20,12 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 		call  modelRequest
 		other *toolDispatchRequest
 	}{
-		{"missing sequence", modelRequest{Request: request}, nil},
+		{"missing sequence", modelRequest{Request: workingContext{Input: request}}, nil},
 		{"empty request", modelRequest{ModelCallSequence: 1}, nil},
-		{"invalid tool definition", modelRequest{ModelCallSequence: 1, Request: request, Tools: []tool.Definition{{}}}, nil},
-		{"duplicate steering identity", modelRequest{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{id, id}}, nil},
-		{"missing steering identity", modelRequest{ModelCallSequence: 1, Request: request, AppliedSteerSignalIDs: []run.SignalID{{}}}, nil},
-		{"second operation", modelRequest{ModelCallSequence: 1, Request: request}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
+		{"invalid tool definition", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, Tools: []tool.Definition{{}}}, nil},
+		{"duplicate steering identity", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, AppliedSteerSignalIDs: []run.SignalID{id, id}}, nil},
+		{"missing steering identity", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, AppliedSteerSignalIDs: []run.SignalID{{}}}, nil},
+		{"second operation", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, envelope := range []effectEnvelope{{ModelCall: &modelCall{modelRequest: test.call}, ToolCall: test.other}, {Preparation: &test.call, ToolCall: test.other}} {

@@ -135,7 +135,7 @@ func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
 				} else {
 					round.Results = []toolCallResult{completed}
 				}
-				checkpoint := executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: round}
+				checkpoint := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: round}
 				_, err := definition.Restore(t.Context(), mustValue(checkpoint.snapshot()))
 				if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
 					t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)

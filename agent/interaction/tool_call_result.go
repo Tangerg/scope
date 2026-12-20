@@ -2,10 +2,6 @@ package interaction
 
 import (
 	"fmt"
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -29,26 +25,6 @@ func succeededCallResult(output tool.Output) toolCallResult {
 
 func failedCallResult(output tool.Output) toolCallResult {
 	return toolCallResult{Disposition: ResultFailed, Output: output}
-}
-
-// unavailable and invalidArguments are the model-visible reasons a call is
-// refused before its Tool runs; batch admission and dispatch both give them.
-// A deferred Tool names what loads it, so the model can recover in one step.
-func (t toolManifest) unavailable(name string) string {
-	entry, found := t.entries[name]
-	if !found || !entry.deferred() {
-		return fmt.Sprintf("tool %q does not exist", name)
-	}
-	var loaders []string
-	for _, candidate := range slices.Sorted(maps.Keys(t.entries)) {
-		if entry := t.entries[candidate]; entry.project != nil && !entry.deferred() {
-			loaders = append(loaders, strconv.Quote(candidate))
-		}
-	}
-	if len(loaders) == 0 {
-		return fmt.Sprintf("tool %q is not loaded; search for it first", name)
-	}
-	return fmt.Sprintf("tool %q is not loaded; call %s first", name, strings.Join(loaders, " or "))
 }
 
 func invalidArguments(name, diagnostic string) string {

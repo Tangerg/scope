@@ -16,7 +16,7 @@ import (
 )
 
 func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
-	model := effectEnvelope{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 41, Request: testInput(), Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}}
+	model := effectEnvelope{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 41, Request: workingContext{Input: testInput()}, Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}}
 	modelEffect := mustValue(model.effect(unrepeatable))
 	declared, err := DecodeDispatchIntent(modelEffect)
 	request, recognized := declared.(ModelCallIntent)

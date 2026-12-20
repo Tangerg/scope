@@ -20,7 +20,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 				return nil
 			}})
 			d := mustValue(newDefinition(Config{Name: "test.schedule", Description: "Schedule the admitted calls.", Tools: tools}))
-			e := &execution{definition: d, state: executionState{WorkingContext: testInput()}}
+			e := &execution{definition: d, state: executionState{WorkingContext: workingContext{Input: testInput()}}}
 			start := testTurn(1)
 			if _, err := e.Step(t.Context(), start); err != nil {
 				t.Fatal(err)
@@ -101,7 +101,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				b.ReportAllocs()
 				var launched run.Transition
 				for b.Loop() {
-					e := execution{definition: d, state: executionState{WorkingContext: input, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}}
+					e := execution{definition: d, state: executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}}
 					if err := e.state.validate(b.Context(), d); err != nil {
 						b.Fatal(err)
 					}
@@ -138,7 +138,7 @@ func BenchmarkAdmissionToLastWindow(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				round := &toolCallRound{Response: response}
-				state := executionState{WorkingContext: input, ModelCallCount: 1, ToolRound: round}
+				state := executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: round}
 				if err := state.validate(b.Context(), d); err != nil {
 					b.Fatal(err)
 				}

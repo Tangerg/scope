@@ -14,9 +14,9 @@ func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 	definition := mustValue(newDefinition(Config{Name: "test.restore", Description: "Restore recorded interaction progress.", Tools: tools, MaxModelCalls: run.NewQuota(4)}))
 	reference := testTurn(3).EffectID(0)
 	seeds := []executionState{
-		{WorkingContext: testInput()},
-		{WorkingContext: testInput(), ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))},
-		{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{
+		{WorkingContext: workingContext{Input: testInput()}},
+		{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))},
+		{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(requested("echo", "call")),
 			Batch:    &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}},
 		}},

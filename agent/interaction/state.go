@@ -31,7 +31,7 @@ type contextPreparation struct {
 type executionState struct {
 	PendingEffect   awaited.Single      `json:"pending_effect,omitzero"`
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
-	WorkingContext  Input               `json:"working_context"`
+	WorkingContext  workingContext      `json:"working_context"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
 	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
 	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
@@ -79,22 +79,21 @@ func (a artifactRecord) follows(previous artifactRecord) bool {
 	return a.ModelCallSequence >= previous.ModelCallSequence
 }
 
-func (e executionState) validate(ctx context.Context, definition *definition) error {
+func (e *executionState) validate(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
 		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
 	}
-	visible, err := definition.tools.visibleTools(e.WorkingContext.Messages)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+	if err := e.WorkingContext.admit(definition.tools); err != nil {
+		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
 	}
 	if e.ToolRound != nil {
 		if e.ModelCallCount == 0 {
 			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 		}
-		if err := e.ToolRound.restore(ctx, definition, e.ModelCallCount, visible); err != nil {
+		if err := e.ToolRound.restore(ctx, definition, e.ModelCallCount, e.WorkingContext.visible); err != nil {
 			return err
 		}
 	}
@@ -136,23 +135,12 @@ func (e executionState) validateEnvelope(next phase) error {
 	if pending != e.PendingEffect.Valid() {
 		return fmt.Errorf("%w: pending model effect does not match phase", ErrInvalidExecutionState)
 	}
-	if err := e.WorkingContext.Validate(); err != nil {
-		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
-	}
 	if e.PendingSteer != nil {
 		if err := e.PendingSteer.validate(); err != nil {
 			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
 		}
 	}
 	return nil
-}
-
-// appendToContext takes ownership of messages admitted at their own boundary:
-// a validated model response, admitted tool results, collected steering, or
-// CompletionDecision feedback. None is a system message, so the context stays
-// a valid model request without revalidating every earlier message.
-func (e *executionState) appendToContext(messages ...chat.Message) {
-	e.WorkingContext.Messages = append(e.WorkingContext.Messages, messages...)
 }
 
 // addSteer queues steering collected from delivered Signals. Collection
@@ -174,7 +162,7 @@ func (e *executionState) applyPendingSteer() []run.SignalID {
 	if e.PendingSteer == nil {
 		return nil
 	}
-	e.appendToContext(e.PendingSteer.Messages...)
+	e.WorkingContext.append(e.PendingSteer.Messages...)
 	appliedSignalIDs := e.PendingSteer.SignalIDs
 	e.PendingSteer = nil
 	return appliedSignalIDs

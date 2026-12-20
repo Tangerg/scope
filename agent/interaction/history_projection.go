@@ -180,20 +180,19 @@ type projectedProcess struct {
 // and the admitted execution inputs as soon as every call has an Effect.
 type projectedRound struct {
 	results  *RoundResults
-	offer    projectedDispatch
+	offer    *modelCall
 	proposal proposal
 }
 
 type projectedDispatch struct {
 	unknown run.Settlement
 	intent  effectEnvelope
-	visible toolNames
 }
 
 // A refused proposal may legitimately appear in history. Its first external
 // Effect requires every sibling to have been offered and admitted.
 func (p *projectedRound) admitProposal(d *definition) error {
-	model := p.offer.intent.ModelCall
+	model := p.offer
 	if (model.Discovery != nil) != (d.tools.discovery != nil) {
 		return fmt.Errorf("%w: request discovery differs from the bound tool manifest", ErrInvalidResult)
 	}
@@ -206,12 +205,12 @@ func (p *projectedRound) admitProposal(d *definition) error {
 			offered[deferred.Name] = true
 		}
 	}
-	for _, call := range p.proposal.calls {
+	for _, call := range p.proposal {
 		if !offered[call.Name] {
 			return fmt.Errorf("%w: %q was absent from model request %s", ErrInvalidResult, call.Name, p.results.model)
 		}
 	}
-	rejection, err := p.proposal.admit(context.Background(), d, p.results.sequence, p.offer.visible)
+	rejection, err := p.proposal.admit(context.Background(), d, p.results.sequence)
 	if err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidResult, err)
 	}
@@ -223,16 +222,16 @@ func (p *projectedRound) admitProposal(d *definition) error {
 
 // Declarations follow proposal order even when their settlements arrive out of order.
 func (p *projectedRound) nextCall(d *definition) (proposedCall, error) {
-	if p.results == nil || len(p.results.claims) >= len(p.proposal.calls) {
+	if p.results == nil || len(p.results.claims) >= len(p.proposal) {
 		return proposedCall{}, ErrInvalidResult
 	}
 	if len(p.results.claims) == 0 {
 		if err := p.admitProposal(d); err != nil {
 			return proposedCall{}, err
 		}
-		p.offer = projectedDispatch{}
+		p.offer = nil
 	}
-	return p.proposal.calls[len(p.results.claims)], nil
+	return p.proposal[len(p.results.claims)], nil
 }
 
 func newHistoryProjector(root run.ProcessID, program run.ProgramRef, definition *definition) *historyProjector {
@@ -287,8 +286,7 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 	dispatch := projectedDispatch{intent: envelope}
 	if model := envelope.ModelCall; model != nil {
 		process.current = projectedRound{}
-		dispatch.visible, err = h.definition.tools.visibleTools(model.Request.Messages)
-		if err != nil {
+		if err = model.Request.indexTools(h.definition.tools); err != nil {
 			return err
 		}
 	}
@@ -341,10 +339,10 @@ func (h *historyProjector) intendedDelegate(process *projectedProcess, intent ru
 func (h *historyProjector) claim(current *projectedRound, effect run.EffectID) {
 	round := current.results
 	index := uint32(len(round.claims))
-	round.claims = append(round.claims, roundClaim{reference: effect, call: current.proposal.calls[index].ToolCall})
+	round.claims = append(round.claims, roundClaim{reference: effect, call: current.proposal[index].ToolCall})
 	h.projection.calls[effect] = &projectedCall{round: round, index: index}
-	if len(round.claims) == len(current.proposal.calls) {
-		current.proposal = proposal{}
+	if len(round.claims) == len(current.proposal) {
+		current.proposal = nil
 	}
 }
 
@@ -380,12 +378,15 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		return err
 	case operationModelCall:
 		response := envelope.ModelResult.Response
-		proposed := indexProposal(response.Output.Message)
-		if len(proposed.calls) == 0 || !executesToolCalls(response.Output.FinishReason) {
+		proposed, proposalErr := h.definition.tools.propose(response.Output.Message, dispatch.intent.ModelCall.Request.visible)
+		if proposalErr != nil {
+			return proposalErr
+		}
+		if len(proposed) == 0 || !executesToolCalls(response.Output.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed.calls)), proposal: proposed.message}
-		process.current = projectedRound{results: round, offer: dispatch, proposal: proposed}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed)), proposal: response.Output.Message}
+		process.current = projectedRound{results: round, offer: dispatch.intent.ModelCall, proposal: proposed}
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:
 		call := h.projection.calls[settled.ID]

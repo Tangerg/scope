@@ -142,28 +142,29 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: decode: %w", ErrInvalidInput, err)
 	}
-	if err := decoded.Validate(); err != nil {
-		return nil, err
-	}
-	if _, err := d.tools.visibleTools(decoded.Messages); err != nil {
+	current := workingContext{Input: decoded}
+	if err := current.admit(d.tools); err != nil {
 		return nil, err
 	}
 	return &execution{
 		definition: d,
-		state:      executionState{WorkingContext: decoded},
+		state:      executionState{WorkingContext: current},
 	}, nil
 }
 
 // Restore recreates an Interaction solely from its opaque state. It accepts
 // the current Interaction state schema and rejects unknown fields.
 func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded executionState) error {
+	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
+		if decoded == nil {
+			return ErrInvalidExecutionState
+		}
 		return decoded.validate(ctx, d)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: decoded}, nil
+	return &execution{definition: d, state: *decoded}, nil
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {
@@ -196,7 +197,7 @@ func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Defi
 	}
 	if tools.discovery == nil {
 		for _, name := range slices.Sorted(maps.Keys(advertisedToolNames)) {
-			definitions = append(definitions, tools.entries[name].modelDefinition())
+			definitions = append(definitions, tools.modelDefinition(name))
 		}
 	}
 	return definitions

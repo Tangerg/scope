@@ -51,7 +51,7 @@ func (c ContextInvocation) RequestFor(prepared PreparedContext) (*chat.Request, 
 	if c.preparation == nil {
 		return nil, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
 	}
-	call, err := c.preparation.apply(c.definition, prepared)
+	call, err := prepared.apply(c.definition, c.preparation)
 	if err != nil {
 		return nil, err
 	}
@@ -81,18 +81,38 @@ func (p PreparedContext) validate() error {
 	return nil
 }
 
+func (p PreparedContext) apply(d *definition, original *modelRequest) (modelCall, error) {
+	if err := p.validate(); err != nil {
+		return modelCall{}, err
+	}
+	current, err := p.admit(d, original)
+	if err != nil {
+		return modelCall{}, err
+	}
+	call := current.offer(d, original.ModelCallSequence, original.AppliedSteerSignalIDs)
+	return modelCall{modelRequest: call, Sent: p.Request, Annotation: p.Annotation}, nil
+}
+
+func (p PreparedContext) retain(tools toolManifest, options chat.Options) (workingContext, error) {
+	current := workingContext{Input: Input{Messages: p.Messages, Options: options}}
+	if err := current.indexTools(tools); err != nil {
+		return workingContext{}, err
+	}
+	return current, nil
+}
+
 // Result decoding alone cannot establish replay or tool visibility.
-func (p PreparedContext) admit(d *definition, original *modelRequest) (toolNames, error) {
+func (p PreparedContext) admit(d *definition, original *modelRequest) (workingContext, error) {
 	native := original.Discovery != nil
 	if err := chat.ValidateContextReplacement(original.Request.Messages, p.Messages, native); err != nil {
-		return nil, err
+		return workingContext{}, err
 	}
 	if p.Request != nil {
 		if err := chat.ValidateContextReplacement(p.Messages, p.Request.Messages, native); err != nil {
-			return nil, err
+			return workingContext{}, err
 		}
 	}
-	return d.tools.visibleTools(p.Messages)
+	return p.retain(d.tools, original.Request.Options)
 }
 
 // A ContextReducer prepares a replacement for a selected model call.

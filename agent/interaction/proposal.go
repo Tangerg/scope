@@ -8,73 +8,36 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// A proposal indexes the immutable assistant message. The index and its
-// admission belong to this execution or history fold and never cross the wire.
-type proposal struct {
-	message *chat.Message
-	calls   []proposedCall
-}
+// A proposal indexes each call with the disclosures available at that
+// point in the assistant message. Even a truncated or rejected proposal can
+// contribute hosted discovery to the retained transcript.
+type proposal []proposedCall
 
 type proposedCall struct {
 	*chat.ToolCall
 	invocation tool.Invocation
 	child      *run.ChildSpec
-}
-
-func indexProposal(message *chat.Message) proposal {
-	p := proposal{message: message}
-	if message == nil {
-		return p
-	}
-	for index := range message.Parts {
-		part := &message.Parts[index]
-		if part.Kind == chat.PartToolCall {
-			p.calls = append(p.calls, proposedCall{ToolCall: part.ToolCall})
-		}
-	}
-	return p
+	disclosed  bool
 }
 
 // rejectedBatch tells the model that one refused call kept every call of its
 // proposal from running, after the reason it can act on.
 func rejectedBatch(reason string) string { return reason + "; no call in this batch ran" }
 
-// A disclosure can authorize only later calls in the proposal. No sibling
-// executes until the whole proposal has been admitted.
-func (p *proposal) admit(ctx context.Context, d *definition, sequence uint64, visible toolNames) (string, error) {
-	if p.message == nil {
-		return "", nil
-	}
-	var disclosed toolNames
-	var rejection string
-	calls := p.calls
-	for index := range p.message.Parts {
-		part := &p.message.Parts[index]
-		switch part.Kind {
-		case chat.PartDiscovery:
-			if err := d.tools.discloseHosted(part.Discovery, &disclosed); err != nil {
-				return "", err
-			}
-		case chat.PartToolCall:
-			if rejection != "" {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			call := &calls[0]
-			calls = calls[1:]
-			var err error
-			rejection, err = call.admit(d, sequence, visible[call.Name] || disclosed[call.Name])
-			if err != nil {
-				return "", err
-			}
+// No sibling executes until the whole proposal has been admitted.
+func (p proposal) admit(ctx context.Context, d *definition, sequence uint64) (string, error) {
+	for index := range p {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if rejection, err := p[index].admit(d, sequence); err != nil || rejection != "" {
+			return rejection, err
 		}
 	}
-	return rejection, nil
+	return "", nil
 }
 
-func (p *proposedCall) admit(d *definition, sequence uint64, disclosed bool) (string, error) {
+func (p *proposedCall) admit(d *definition, sequence uint64) (string, error) {
 	if delegate, ok := d.delegate(p.Name); ok {
 		spec, err := delegate.childSpec(sequence, *p.ToolCall)
 		if err != nil {
@@ -83,8 +46,8 @@ func (p *proposedCall) admit(d *definition, sequence uint64, disclosed bool) (st
 		p.child = &spec
 		return "", nil
 	}
-	entry, found := d.tools.entries[p.Name]
-	if !found || entry.deferred() && !disclosed {
+	entry, available := d.tools.available(p.Name, p.disclosed)
+	if !available {
 		return rejectedBatch(d.tools.unavailable(p.Name)), nil
 	}
 	invocation, err := entry.prepare(*p.ToolCall, tool.Admission{})

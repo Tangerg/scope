@@ -18,7 +18,7 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	messages := append([]chat.Message{action}, testInput().Messages...)
-	m := modelRequest{ModelCallSequence: 1, Request: Input{Messages: messages}}
+	m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: Input{Messages: messages}}}
 	for _, row := range []struct {
 		name string
 		sent []chat.Message
@@ -60,7 +60,7 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 }
 
 func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
-	request := modelRequest{ModelCallSequence: 1, Request: testInput()}
+	request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
 	type invalidEffect struct {
 		Preparation modelCall `json:"prepare_context"`
 	}
@@ -89,7 +89,7 @@ func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
 
 func TestCounterCannotReviseRetainedContext(t *testing.T) {
 	original := testInput()
-	m := modelRequest{ModelCallSequence: 1, Request: original}
+	m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: original}}
 	invocation := ContextInvocation{preparation: &m}
 	counter := requestCounterFunc(func(_ context.Context, inspected *chat.Request) (int64, error) {
 		inspected.Messages[0] = chat.NewUserMessage(chat.NewTextPart("counter rewrite"))
@@ -111,7 +111,7 @@ func BenchmarkContextPreparation(b *testing.B) {
 		}
 		d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Settle the prepared context.", Tools: toolSetTest(b, tools...)}))
 		input := testInput()
-		m := modelRequest{ModelCallSequence: 1, Request: input, Tools: d.modelDefinitions(nil)}
+		m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}, Tools: d.modelDefinitions(nil)}
 		for _, replacement := range []bool{false, true} {
 			b.Run(fmt.Sprintf("tools=%d/request=%t", n, replacement), func(b *testing.B) {
 				p := PreparedContext{Messages: input.Messages}

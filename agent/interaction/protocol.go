@@ -43,7 +43,7 @@ func (e effectEnvelope) operation() operation {
 
 type modelRequest struct {
 	ModelCallSequence     uint64              `json:"model_call_sequence"`
-	Request               Input               `json:"request"`
+	Request               workingContext      `json:"request"`
 	Tools                 []tool.Definition   `json:"tools,omitempty"`
 	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
 	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
@@ -54,19 +54,6 @@ func (m modelRequest) request() *chat.Request {
 	request.Tools = slices.Clone(m.Tools)
 	request.Discovery = m.Discovery.Clone()
 	return request
-}
-
-func (m modelRequest) apply(d *definition, p PreparedContext) (modelCall, error) {
-	if err := p.validate(); err != nil {
-		return modelCall{}, err
-	}
-	visible, err := p.admit(d, &m)
-	if err != nil {
-		return modelCall{}, err
-	}
-	m.Request.Messages = p.Messages
-	m.Tools = d.modelDefinitions(visible)
-	return modelCall{modelRequest: m, Sent: p.Request, Annotation: p.Annotation}, nil
 }
 
 func (m modelRequest) validate() error {
@@ -102,7 +89,7 @@ func (m modelCall) intent() ModelCallIntent {
 
 func (m modelCall) request() *chat.Request {
 	if m.Sent != nil {
-		m.Request = *m.Sent
+		m.Request = workingContext{Input: *m.Sent}
 	}
 	return m.modelRequest.request()
 }

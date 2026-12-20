@@ -26,7 +26,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 			settle := func(limit int) (run.Settlement, error) {
 				definition := mustValue(newDefinition(Config{Name: "test.failure.boundary", Description: "Bound canonical evidence bytes.", MaxResponseBytes: limit}))
 				dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response.Clone(), cause }))}))
-				return dispatcher.dispatchModel(t.Context(), &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}, nil)
+				return dispatcher.dispatchModel(t.Context(), &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}, nil)
 			}
 			encoded := mustValue(settle(0))
 			for _, offset := range []int{-1, 0, 1} {
@@ -218,7 +218,7 @@ func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 	response := callResponse(requested("echo", "call"))
 	response.Output.Message.Parts = append(response.Output.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
 	size := mustValue((modelCallResult{Response: response}).settlement()).Payload().Size()
-	state := executionState{WorkingContext: testInput(), ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}
+	state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}
 	snapshot := mustValue(state.snapshot())
 	for _, limit := range []int{size - 1, size} {
 		def := mustValue(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))

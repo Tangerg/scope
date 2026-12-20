@@ -41,12 +41,12 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 		return nil, errors.New("hosted discovery excludes a local searcher")
 	}
 	discovery := &chat.ToolDiscovery{Mode: config.Mode, Groups: config.Groups}
-	for _, entry := range manifest.entries {
+	for name, entry := range manifest.entries {
 		if entry.project != nil && (config.Mode != chat.ToolDiscoveryClient || entry.contract.Name() != chat.ToolSearchName) {
 			return nil, errors.New("native discovery requires its declared search authority")
 		}
 		if entry.deferred() {
-			discovery.Deferred = append(discovery.Deferred, entry.modelDefinition())
+			discovery.Deferred = append(discovery.Deferred, manifest.modelDefinition(name))
 		}
 	}
 	slices.SortFunc(discovery.Deferred, func(a, b tool.Definition) int { return strings.Compare(a.Name, b.Name) })
@@ -77,7 +77,7 @@ func newSearchTool(manifest toolManifest, searcher ToolSearcher) (searchTool, er
 	names := make(map[string]struct{})
 	for name, entry := range manifest.entries {
 		if entry.deferred() {
-			definition := entry.modelDefinition()
+			definition := entry.contract.Definition()
 			candidates = append(candidates, ToolCandidate{Name: name, Description: definition.Description})
 			names[name] = struct{}{}
 		}

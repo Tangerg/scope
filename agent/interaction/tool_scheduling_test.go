@@ -20,11 +20,11 @@ import (
 
 func admittedCalls(t testing.TB, manifest toolManifest, calls ...chat.ToolCall) []proposedCall {
 	t.Helper()
-	p := indexProposal(callResponse(calls...).Output.Message)
-	if rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil); err != nil || rejection != "" {
+	p := mustValue(manifest.propose(callResponse(calls...).Output.Message, nil))
+	if rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1); err != nil || rejection != "" {
 		t.Fatalf("admission: %q %v", rejection, err)
 	}
-	return p.calls
+	return p
 }
 
 func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
@@ -48,15 +48,15 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 				set = func(t testing.TB, tools ...tool.Tool) ToolSet { return concurrentToolSetTest(t, 0, tools...) }
 			}
 			manifest := set(t, executable).manifest()
-			p := indexProposal(callResponse(row.calls...).Output.Message)
-			rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil)
+			p := mustValue(manifest.propose(callResponse(row.calls...).Output.Message, nil))
+			rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1)
 			if err != nil || (rejection != "") != (row.count == 0) {
 				t.Fatalf("admission: %q %v", rejection, err)
 			}
 			if rejection != "" {
 				return
 			}
-			count, err := manifest.concurrentBatchEnd(t.Context(), p.calls)
+			count, err := manifest.concurrentBatchEnd(t.Context(), p)
 			if err != nil || count != row.count {
 				t.Fatalf("batch size=%d, error=%v", count, err)
 			}
@@ -294,8 +294,8 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			var called atomic.Bool
 			tools := concurrentToolSetTest(t, 0, inputValidatorTool{called: &called, validate: row.validate})
 			manifest := tools.manifest()
-			p := indexProposal(callResponse(requested("checked", "call")).Output.Message)
-			if _, err := p.admit(t.Context(), &definition{tools: manifest}, 1, nil); !errors.Is(err, errToolInputValidatorDefect) {
+			p := mustValue(manifest.propose(callResponse(requested("checked", "call")).Output.Message, nil))
+			if _, err := p.admit(t.Context(), &definition{tools: manifest}, 1); !errors.Is(err, errToolInputValidatorDefect) {
 				t.Fatal("validator defect became a scheduling decision", err)
 			}
 			runtime := conformancetest.Runtime(t, run.Config{})
@@ -398,7 +398,7 @@ func TestEachToolCallIsDeclaredUnderItsToolsReplayPolicy(t *testing.T) {
 			t.Errorf("%s replay = %s; want %s", name, got, want)
 		}
 	}
-	for _, envelope := range []effectEnvelope{{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: testInput()}}}, {Preparation: &modelRequest{ModelCallSequence: 1, Request: testInput()}}} {
+	for _, envelope := range []effectEnvelope{{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}}, {Preparation: &modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}} {
 		if got := mustValue(envelope.effect(unrepeatable)).Policy().Replay; got != run.ReplayPolicyNever {
 			t.Errorf("model operation replay = %s; want never", got)
 		}

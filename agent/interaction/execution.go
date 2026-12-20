@@ -83,16 +83,13 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if e.state.ModelCallCount == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
-	call, err := e.nextModelRequest(e.state.WorkingContext, appliedSteerSignalIDs)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if e.definition.contextPolicy != nil {
-		messages, err := e.definition.contextPolicy(call.request())
+	call := e.state.WorkingContext.offer(e.definition, e.state.ModelCallCount+1, appliedSteerSignalIDs)
+	if policy := e.definition.contextPolicy; policy != nil {
+		messages, err := policy(call.request())
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
-		prepared, err := call.apply(e.definition, PreparedContext{Messages: cloneMessages(messages)})
+		prepared, err := (PreparedContext{Messages: cloneMessages(messages)}).apply(e.definition, &call)
 		if err != nil {
 			return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 		}
@@ -101,27 +98,11 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
 		return e.emitPreparation(turn, consumedMessages, call)
 	}
-	return e.emitModelCall(turn, consumedMessages, &modelCall{modelRequest: call})
+	return e.emitModelCall(turn, consumedMessages, modelCall{modelRequest: call})
 }
 
-// nextModelRequest describes the next model request. Effects encode it before the
-// state changes again, so it borrows values.
-func (e *execution) nextModelRequest(input Input, appliedSteerSignalIDs []run.SignalID) (modelRequest, error) {
-	visible, err := e.definition.tools.visibleTools(input.Messages)
-	if err != nil {
-		return modelRequest{}, err
-	}
-	return modelRequest{
-		ModelCallSequence:     e.state.ModelCallCount + 1,
-		Request:               input,
-		Tools:                 e.definition.modelDefinitions(visible),
-		Discovery:             e.definition.tools.discovery,
-		AppliedSteerSignalIDs: appliedSteerSignalIDs,
-	}, nil
-}
-
-func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call *modelCall) (run.Transition, error) {
-	effect, err := effectEnvelope{ModelCall: call}.effect(unrepeatable)
+func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call modelCall) (run.Transition, error) {
+	effect, err := effectEnvelope{ModelCall: &call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -164,13 +145,12 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 		return e.requestModel(turn, arrival.consumed, append(applied, e.state.applyPendingSteer()...))
 	}
 	prepared := arrival.result.Prepared
-	input := e.state.WorkingContext
-	input.Messages = prepared.Messages
-	call, err := e.nextModelRequest(input, applied)
+	current, err := prepared.retain(e.definition.tools, e.state.WorkingContext.Options)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return e.emitModelCall(turn, arrival.consumed, &modelCall{modelRequest: call, Sent: prepared.Request, Annotation: prepared.Annotation})
+	call := current.offer(e.definition, e.state.ModelCallCount+1, applied)
+	return e.emitModelCall(turn, arrival.consumed, modelCall{modelRequest: call, Sent: prepared.Request, Annotation: prepared.Annotation})
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.
@@ -193,8 +173,11 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		return run.Fail(consumedMessages, arrival.failure)
 	}
 	response := arrival.result.ModelResult.Response
-	proposal := indexProposal(response.Output.Message)
-	if len(proposal.calls) > 0 && !opensToolRound(response.Output.FinishReason) {
+	calls, err := e.definition.tools.propose(response.Output.Message, e.state.WorkingContext.visible)
+	if err != nil {
+		return run.Transition{}, err
+	}
+	if len(calls) > 0 && !opensToolRound(response.Output.FinishReason) {
 		return stepfail.Transition(
 			consumedMessages,
 			FailureToolCallsNotCompleted.Kind(),
@@ -203,25 +186,21 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		)
 	}
 	e.state.addSteer(arrival.steer)
-	visible, err := e.definition.tools.visibleTools(e.state.WorkingContext.Messages)
-	if err != nil {
-		return run.Transition{}, err
-	}
 	var rejection string
-	if len(proposal.calls) > 0 && !executesToolCalls(response.Output.FinishReason) {
+	if len(calls) > 0 && !executesToolCalls(response.Output.FinishReason) {
 		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
 	} else {
-		rejection, err = proposal.admit(ctx, e.definition, e.state.ModelCallCount, visible)
+		rejection, err = calls.admit(ctx, e.definition, e.state.ModelCallCount)
 		if err != nil {
 			return run.Transition{}, err
 		}
 	}
-	if len(proposal.calls) == 0 {
+	if len(calls) == 0 {
 		return e.acceptFinalModelResponse(turn, consumedMessages, response)
 	}
-	round := &toolCallRound{Response: response, calls: proposal.calls}
+	round := &toolCallRound{Response: response, calls: calls}
 	if rejection != "" {
-		round.Results = make([]toolCallResult, len(proposal.calls))
+		round.Results = make([]toolCallResult, len(calls))
 		for index := range round.Results {
 			round.Results[index] = rejectedCallResult(rejection)
 		}
@@ -245,7 +224,7 @@ func (e *execution) acceptFinalModelResponse(
 			ModelCalls:    e.state.ModelCallCount,
 		}, []chat.Message{*message})
 	}
-	e.state.appendToContext(*message)
+	e.state.WorkingContext.append(*message)
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 }
 
@@ -307,7 +286,7 @@ func (e *execution) finishOrRetry(
 		return e.complete(consumedMessages, output)
 	}
 	feedback := chat.NewUserMessage(chat.NewTextPart(decision.Feedback()))
-	e.state.appendToContext(slices.Concat(completionContext, []chat.Message{feedback})...)
+	e.state.WorkingContext.append(slices.Concat(completionContext, []chat.Message{feedback})...)
 	return e.requestModel(turn, consumedMessages, nil)
 }
 
@@ -341,7 +320,7 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 			ModelCalls:        e.state.ModelCallCount,
 		}, completionContext)
 	}
-	e.state.appendToContext(completionContext...)
+	e.state.WorkingContext.append(completionContext...)
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
 }
 

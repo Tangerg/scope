@@ -61,15 +61,8 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 		requiredCapabilities: config.RequiredCapabilities,
 	}}
 	for index, entry := range config.Entries {
-		if !entry.Loading.Valid() {
-			return ToolSet{}, fmt.Errorf("%w: Entries[%d] has invalid loading policy", ErrInvalidToolSet, index)
-		}
-		name, err := bindings.bind(entry)
-		if err != nil {
+		if err := bindings.bind(entry); err != nil {
 			return ToolSet{}, fmt.Errorf("%w: Entries[%d]: %w", ErrInvalidToolSet, index, err)
-		}
-		if entry.Loading == chat.ToolLoadingEager {
-			bindings.manifest.initialNames = append(bindings.manifest.initialNames, name)
 		}
 	}
 	if config.Discovery.Searcher != nil {
@@ -77,11 +70,9 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 		if err != nil {
 			return ToolSet{}, fmt.Errorf("%w: %w", ErrInvalidToolSet, err)
 		}
-		name, err := bindings.bind(ToolEntry{Tool: search})
-		if err != nil {
-			return ToolSet{}, fmt.Errorf("%w: search: %w", ErrInvalidToolSet, err)
+		if bindErr := bindings.bind(ToolEntry{Tool: search}); bindErr != nil {
+			return ToolSet{}, fmt.Errorf("%w: search: %w", ErrInvalidToolSet, bindErr)
 		}
-		bindings.manifest.initialNames = append(bindings.manifest.initialNames, name)
 	}
 	var err error
 	bindings.manifest.discovery, err = freezeDiscovery(bindings.manifest, config.Discovery)
@@ -165,8 +156,6 @@ func (t ToolSet) execute(ctx context.Context, invocation ToolInvocation, answer 
 	return (resultEnvelope{ToolResult: &outcome, Receipts: usage.receipts()}).settlement()
 }
 
-// toolBindings pairs the Step's declarations with the executable at each
-// manifest index. Only the dispatcher retains the executable slice.
 // A declaration defect follows a completed external call. It must preserve the
 // result and must never turn that call into an unknown outcome.
 func callBoundTool(ctx context.Context, binding tool.Binding, input tool.Invocation, manifest toolManifest, name string) (outcome toolDispatchResult, err error) {
@@ -183,41 +172,48 @@ func callBoundTool(ctx context.Context, binding tool.Binding, input tool.Invocat
 	return outcome, err
 }
 
+// Only the dispatcher retains the executable at each manifest index.
 type toolBindings struct {
 	manifest    toolManifest
 	executables []tool.Binding
 }
 
-func (t *toolBindings) bind(offering ToolEntry) (string, error) {
+func (t *toolBindings) bind(offering ToolEntry) error {
+	if !offering.Loading.Valid() {
+		return errors.New("invalid loading policy")
+	}
 	executable := offering.Tool
 	binding, err := tool.Bind(executable)
 	if err != nil {
-		return "", err
+		return err
 	}
 	entry := toolManifestEntry{contract: binding.Contract(), index: len(t.executables), loading: offering.Loading}
-	publicName := entry.modelDefinition().Name
+	publicName := chat.SanitizeToolName(entry.contract.Name())
 	if publicName == "" {
-		return "", fmt.Errorf("tool %q has no representable model name", entry.contract.Name())
+		return fmt.Errorf("tool %q has no representable model name", entry.contract.Name())
 	}
 	if _, duplicate := t.manifest.entries[publicName]; duplicate {
-		return "", fmt.Errorf("duplicate tool name %q", publicName)
+		return fmt.Errorf("duplicate tool name %q", publicName)
 	}
 	direct, err := toolCapability(executable, "DirectResultTool.ReturnsDirectResult", DirectResultTool.ReturnsDirectResult)
 	if err != nil {
-		return "", err
+		return err
 	}
 	concurrent, err := toolCapability(executable, "ConcurrentTool.ConcurrencyPolicy", ConcurrentTool.ConcurrencyPolicy)
 	if err != nil {
-		return "", err
+		return err
 	}
 	discovery, err := toolCapability(executable, "DiscoveryTool.DiscoveryProjection", DiscoveryTool.DiscoveryProjection)
 	if err != nil {
-		return "", err
+		return err
 	}
 	t.executables = append(t.executables, binding)
 	entry.direct, entry.concurrent, entry.project = direct, concurrent, discovery
 	t.manifest.entries[publicName] = entry
-	return publicName, nil
+	if !entry.deferred() {
+		t.manifest.initialNames = append(t.manifest.initialNames, publicName)
+	}
+	return nil
 }
 
 // toolCapability reads a consumer-owned declaration through any decorators of
