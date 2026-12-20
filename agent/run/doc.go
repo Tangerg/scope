@@ -42,6 +42,12 @@
 // together. Its reason comes from the declaring Step. [ControlRequested]
 // records Host controls only.
 //
+// A declaration inside one process has an [EffectPosition] (step/index).
+// The position and the owning process determine its [EffectID]. Child
+// starts and cancellations refer to a position in the parent. Checkpoints
+// group unresolved Effects of reaped processes by process and Program.
+// Inspection returns full identities in [EffectID.Compare] order.
+//
 // A Checkpoint materializes its prefix. Recovery starts from the newest one,
 // re-executes only later Steps, and rejects code whose Transition differs from
 // the log, so nondeterminism is detected only after that Checkpoint. Retained

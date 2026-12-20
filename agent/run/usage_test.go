@@ -35,7 +35,7 @@ func TestPendingStartReservesAnExitUntilRejectedOrTransferredToAChild(t *testing
 				t.Fatalf("pending exit reservation lost: %v", err)
 			}
 			child := controlValue(initial.Root.Child(key))
-			spawned := integrityAppend(log, Spawned{Process: child, Step: 1, Program: parent.Program, At: parent.At})
+			spawned := integrityAppend(log, Spawned{Process: child, Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At})
 			if err := spawned.Validate(); err != nil {
 				t.Fatal(err)
 			}
@@ -69,7 +69,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	state := controlValue(log.fold(nil))
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))}}
 	checkpointIndex := len(log.Entries)
-	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At},
+	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
 		EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
 	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 2}) {
 		t.Fatalf("unknown outcome counted as a message: %+v", got)
@@ -138,7 +138,7 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 		prefix := Log{Root: log.Root, Entries: log.Entries[:i+1]}
 		state := controlValue(prefix.fold(nil))
 		var checkpoint Checkpoint
-		for _, p := range orderedProcesses(state.rootProcess.subtree) {
+		for _, p := range state.rootProcess.orderedSubtree() {
 			id := p.started.Process
 			if got := p.usage(); got != charges[id] {
 				t.Fatalf("record %d, process %v: live %+v, history %+v", entry.LSN, id, got, charges[id])

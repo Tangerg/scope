@@ -10,15 +10,15 @@ import (
 	"time"
 )
 
-// The pending map owns the EffectID. An admitted settlement stays here
+// The pending map owns the position. An admitted settlement stays here
 // only while its outcome is unknown.
 type effectState struct {
 	effect  Effect
 	unknown *Settlement
 }
 
-func (e effectState) checkpoint(id EffectID) PendingCheckpoint {
-	value := PendingCheckpoint{Intent: EffectIntent{ID: id, Effect: e.effect}}
+func (e effectState) checkpoint(pos EffectPosition) PendingCheckpoint {
+	value := PendingCheckpoint{Position: pos, Effect: e.effect}
 	if e.unknown != nil {
 		value.Outcome = *e.unknown
 	}
@@ -43,7 +43,7 @@ type processState struct {
 	children    map[ChildKey]*processState
 	reaped      map[ChildKey]ReapedChild
 	waits       map[WaitKey]waitBinding
-	pending     map[EffectID]effectState
+	pending     map[EffectPosition]effectState
 	// Admission reads these counts on every Step and signal. Recovery
 	// rebuilds them from pending intents and retained children.
 	pendingStarts  uint64
@@ -223,7 +223,7 @@ func (p *processState) advance(stepped Stepped) Inbox {
 		p.waits[wait.Key] = waitBinding{wait: wait, offeredAt: stepped.Step}
 	}
 	for intent := range stepped.Intents() {
-		p.prepare(intent, Settlement{}, len(transition.effects))
+		p.prepare(intent.ID.Position(), intent.Effect, Settlement{}, len(transition.effects))
 	}
 	return consumed
 }
@@ -295,16 +295,16 @@ func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
 
 // A Step and a restored checkpoint introduce each pending identity once.
 // Repeated Unknown outcomes update that identity without reserving it again.
-func (p *processState) prepare(intent EffectIntent, unknown Settlement, batchSize int) {
+func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settlement, batchSize int) {
 	if p.pending == nil {
-		p.pending = make(map[EffectID]effectState, batchSize)
+		p.pending = make(map[EffectPosition]effectState, batchSize)
 	}
-	state := effectState{effect: intent.Effect}
+	state := effectState{effect: effect}
 	if unknown.Valid() {
 		state.unknown = new(unknown)
 	}
-	p.pending[intent.ID] = state
-	if intent.Effect.startsChild() {
+	p.pending[pos] = state
+	if effect.startsChild() {
 		p.pendingStarts++
 	}
 }
@@ -316,7 +316,7 @@ func (p *processState) settleable(id EffectID) (effectState, error) {
 	if p.exited() {
 		return effectState{}, ErrProcessFinished
 	}
-	pending, ok := p.pending[id]
+	pending, ok := p.pending[id.Position()]
 	if !ok {
 		return effectState{}, ErrEffectNotPending
 	}
@@ -339,10 +339,10 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 func (p *processState) settle(pending effectState, settled EffectSettled) {
 	if settled.Outcome.Status() == SettlementStatusUnknown {
 		pending.unknown = new(settled.Outcome)
-		p.pending[settled.ID] = pending
+		p.pending[settled.ID.Position()] = pending
 		return
 	}
-	delete(p.pending, settled.ID)
+	delete(p.pending, settled.ID.Position())
 	p.progress.CompletedEffects++
 	if pending.effect.startsChild() {
 		p.pendingStarts--
@@ -438,20 +438,27 @@ func (p *processState) subtree(yield func(*processState) bool) {
 	}
 }
 
+func (p *processState) orderedSubtree() []*processState {
+	if len(p.children) == 0 {
+		return []*processState{p}
+	}
+	return slices.SortedFunc(p.subtree, func(a, b *processState) int { return a.started.Process.compare(b.started.Process) })
+}
+
 func (p *processState) reapChild(key ChildKey) {
 	child := p.children[key]
 	// An exited child has already reaped every child of its own, and every
 	// Effect it still holds settled Unknown.
 	descendants := uint64(len(child.reaped))
-	var unknown []UnknownEffect
+	var unknown []ReapedEffects
 	for _, reaped := range child.reaped {
 		descendants += reaped.Descendants
 		unknown = append(unknown, reaped.Unknown...)
 	}
-	for id, pending := range child.pending {
-		unknown = append(unknown, UnknownEffect{Program: child.started.Program, Effect: pending.checkpoint(id)})
+	if len(child.pending) > 0 {
+		unknown = append(unknown, ReapedEffects{Process: child.started.Process, Program: child.started.Program, Effects: child.orderedPending()})
 	}
-	slices.SortFunc(unknown, func(a, b UnknownEffect) int { return a.Effect.Intent.ID.Compare(b.Effect.Intent.ID) })
+	slices.SortFunc(unknown, func(a, b ReapedEffects) int { return a.Process.compare(b.Process) })
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
@@ -496,12 +503,23 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 	}
 	inspected.Waits = p.pendingWaits()
 	inspected.PendingEffects = slices.Grow(inspected.PendingEffects, len(p.pending))
-	for _, pending := range p.orderedPending() {
-		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Program))
+	for pending := range p.pendingCheckpoints {
+		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Process, p.started.Program))
 	}
-	for _, key := range slices.SortedFunc(maps.Keys(p.reaped), func(a, b ChildKey) int { return strings.Compare(a.String(), b.String()) }) {
-		for _, unknown := range p.reaped[key].Unknown {
-			inspected.ReapedUnknown = append(inspected.ReapedUnknown, unknown.Effect.inspect(epoch, unknown.Program))
+	var groups []*ReapedEffects
+	var count int
+	for _, child := range p.reaped {
+		for i := range child.Unknown {
+			group := &child.Unknown[i]
+			groups = append(groups, group)
+			count += len(group.Effects)
+		}
+	}
+	slices.SortFunc(groups, func(a, b *ReapedEffects) int { return a.Process.compare(b.Process) })
+	inspected.ReapedUnknown = slices.Grow(inspected.ReapedUnknown, count)
+	for _, group := range groups {
+		for _, pending := range group.Effects {
+			inspected.ReapedUnknown = append(inspected.ReapedUnknown, pending.inspect(epoch, group.Process, group.Program))
 		}
 	}
 	return inspected
@@ -531,12 +549,24 @@ func (p *processState) pendingWaits() []Wait {
 	return waits
 }
 
+func (p *processState) pendingCheckpoints(yield func(PendingCheckpoint) bool) {
+	positions := make([]EffectPosition, 0, len(p.pending))
+	for pos := range p.pending {
+		positions = append(positions, pos)
+	}
+	slices.SortFunc(positions, EffectPosition.compare)
+	for _, pos := range positions {
+		if !yield(p.pending[pos].checkpoint(pos)) {
+			return
+		}
+	}
+}
+
 func (p *processState) orderedPending() []PendingCheckpoint {
 	ordered := make([]PendingCheckpoint, 0, len(p.pending))
-	for id, pending := range p.pending {
-		ordered = append(ordered, pending.checkpoint(id))
+	for pending := range p.pendingCheckpoints {
+		ordered = append(ordered, pending)
 	}
-	slices.SortFunc(ordered, func(a, b PendingCheckpoint) int { return a.Intent.ID.Compare(b.Intent.ID) })
 	return ordered
 }
 

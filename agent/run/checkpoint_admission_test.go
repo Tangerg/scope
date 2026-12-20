@@ -96,27 +96,22 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		{"foreign completion owner", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			p.Progress.CompletedEffects = 1
-			pending.Intent.ID.Process = controlValue(ParseProcessID("foreign"))
-			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
+			foreign := controlValue(ParseProcessID("foreign"))
+			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Position.ID(foreign), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
 		}},
 		{"duplicate inbox completion", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			p.Progress.CompletedEffects = 2
-			completion := Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}
+			completion := Completion{Effect: pending.Position.ID(p.Started.Process), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}
 			p.Inbox = controlValue(NewInbox(completion, completion))
 		}},
 		{"foreign exit owner", func(p *ProcessCheckpoint) {
 			p.Inbox = controlValue(NewInbox(Exit{Child: controlValue(ParseProcessID("foreign/child")), Termination: Termination{output: p.Started.Input}}))
 		}},
-		{"pending without intent", func(p *ProcessCheckpoint) { p.Pending = []PendingCheckpoint{{}} }},
-		{"foreign pending owner", func(p *ProcessCheckpoint) {
-			pending := checkpointPending(p)
-			pending.Intent.ID.Process = controlValue(ParseProcessID("foreign"))
-			p.Pending = []PendingCheckpoint{pending}
-		}},
+		{"pending without a declaration", func(p *ProcessCheckpoint) { p.Pending = []PendingCheckpoint{{}} }},
 		{"future effect step", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
-			pending.Intent.ID.Step++
+			pending.Position.Step++
 			p.Pending = []PendingCheckpoint{pending}
 		}},
 		{"duplicate pending effect", func(p *ProcessCheckpoint) {
@@ -131,18 +126,18 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		{"ungranted effect capability", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("test.external"))))}
-			pending.Intent.Effect = controlValue(NewDispatcherEffect(pending.Intent.Effect.Payload(), policy))
+			pending.Effect = controlValue(NewDispatcherEffect(pending.Effect.Payload(), policy))
 			p.Pending = []PendingCheckpoint{pending}
 		}},
 		{"pending completion", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			p.Progress.CompletedEffects = 1
 			p.Pending = []PendingCheckpoint{pending}
-			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
+			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Position.ID(p.Started.Process), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
 		}},
 		{"completion without a settled effect", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
-			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Intent.ID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))}))
+			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Position.ID(p.Started.Process), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))}))
 		}},
 		{"pending before the first step", func(p *ProcessCheckpoint) {
 			p.Pending = []PendingCheckpoint{checkpointPending(p)}
@@ -246,10 +241,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 
 func checkpointPending(p *ProcessCheckpoint) PendingCheckpoint {
 	p.Progress.CommittedSteps = 1
-	return PendingCheckpoint{Intent: EffectIntent{
-		ID:     EffectID{Process: p.Started.Process, Step: 1},
-		Effect: controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`null`))), replayNever)),
-	}}
+	return PendingCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}
 }
 
 func assertCheckpointRejected(t *testing.T, root ProcessID, checkpoint Checkpoint) {
@@ -356,7 +348,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: parent.At},
-		Spawned{Process: child.Process, Program: child.Program, Step: 1, At: parent.At},
+		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
 		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: child.At})
 	exit := Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At}
 	after := integrityAppend(log, exit)
@@ -411,7 +403,7 @@ func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
 	failure := controlValue(NewFailure(FailureKindExecution, "test.failed", "step failed"))
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{start})), At: root.At},
-		Spawned{Process: child, Program: root.Program, Step: 1, At: root.At},
+		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At},
 		ExecutionFailed{Process: log.Root, Failure: failure, At: root.At})
 	childStep := Stepped{Process: child, Step: 1, Transition: controlValue(Complete(0, root.Input)), At: root.At}
 	if err := integrityAppend(log, childStep).Validate(); !errors.Is(err, ErrInvalidLog) {

@@ -2,9 +2,7 @@ package run
 
 import (
 	"fmt"
-	"iter"
 	"math"
-	"slices"
 	"strings"
 )
 
@@ -173,7 +171,7 @@ func (t *treeState) cancelChild(canceled ChildCanceled) error {
 	if err != nil {
 		return err
 	}
-	pending := parent.pending[id]
+	pending := parent.pending[canceled.Position]
 	cancel, ok := pending.effect.operation.(*childCancellation)
 	if !ok || cancel.Child != canceled.Process || parent.terminal.Valid() {
 		return ErrInvalidChildControl
@@ -193,7 +191,7 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
 	if err != nil {
 		return err
 	}
-	pending := parent.pending[id]
+	pending := parent.pending[spawned.Position]
 	spec, ok := pending.effect.ChildStart()
 	key, _ := spawned.Process.Key()
 	if !ok || spec.Key != key || spec.ProgramRef != spawned.Program {
@@ -310,13 +308,11 @@ func (t *treeState) checkpointExitsValid(process *processState) bool {
 	return exits == uint64(len(process.children))-process.activeChildren
 }
 
-func orderedProcesses(members iter.Seq[*processState]) []*processState {
-	return slices.SortedFunc(members, func(a, b *processState) int { return a.started.Process.compare(b.started.Process) })
-}
-
 func (t *treeState) checkpoint() (Checkpoint, error) {
 	var value Checkpoint
-	for _, p := range orderedProcesses(t.rootProcess.subtree) {
+	members := t.rootProcess.orderedSubtree()
+	value.Processes = make([]ProcessCheckpoint, 0, len(members))
+	for _, p := range members {
 		process, err := p.checkpoint()
 		if err != nil {
 			return Checkpoint{}, err
@@ -372,7 +368,9 @@ func (t *treeState) advanceSnapshot(entries []Entry) error {
 
 func (t *treeState) inspect() TreeInspection {
 	view := TreeInspection{Root: t.root, Head: t.head, Epoch: t.epoch}
-	for _, p := range orderedProcesses(t.rootProcess.subtree) {
+	members := t.rootProcess.orderedSubtree()
+	view.Processes = make([]ProcessInspection, 0, len(members))
+	for _, p := range members {
 		view.Processes = append(view.Processes, p.inspect(t.epoch))
 	}
 	return view

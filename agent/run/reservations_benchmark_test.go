@@ -37,7 +37,7 @@ func BenchmarkMessageReservations(b *testing.B) {
 		for i := range count {
 			key := controlValue(ParseChildKey(fmt.Sprintf("worker-%d", i)))
 			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: start.Program, Input: input, Budget: Budget{Messages: NewQuota(1)}}))
-			records[i] = Spawned{Process: controlValue(root.Child(key)), Program: start.Program, Step: 1, Index: uint32(i), At: at}
+			records[i] = Spawned{Process: controlValue(root.Child(key)), Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at}
 		}
 		measure("grants", effects, records)
 		start.Budget.Messages = NewQuota(2 * uint64(count))

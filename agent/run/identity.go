@@ -193,6 +193,74 @@ func (c *ChildKey) UnmarshalText(data []byte) error {
 	return err
 }
 
+// EffectPosition identifies a declaration within a process. A position
+// uses the same step/index suffix as the full EffectID.
+type EffectPosition struct {
+	Step  uint64
+	Index uint32
+}
+
+func (e EffectPosition) Valid() bool { return e.Step > 0 }
+
+func (e EffectPosition) ID(owner ProcessID) EffectID {
+	return EffectID{Process: owner, Step: e.Step, Index: e.Index}
+}
+
+func (e EffectPosition) compare(other EffectPosition) int {
+	return cmp.Or(cmp.Compare(e.Step, other.Step), cmp.Compare(e.Index, other.Index))
+}
+
+func (e EffectPosition) AppendText(dst []byte) ([]byte, error) {
+	if !e.Valid() {
+		return dst, ErrInvalidIdentity
+	}
+	return e.appendTo(dst), nil
+}
+
+func (e EffectPosition) appendTo(dst []byte) []byte {
+	dst = strconv.AppendUint(dst, e.Step, 10)
+	dst = append(dst, pathSeparator...)
+	return strconv.AppendUint(dst, uint64(e.Index), 10)
+}
+
+func parsePosition(encodedStep, encodedIndex string) (EffectPosition, error) {
+	step, err := strconv.ParseUint(encodedStep, 10, 64)
+	if err != nil || strings.HasPrefix(encodedStep, "0") {
+		return EffectPosition{}, ErrInvalidIdentity
+	}
+	index, err := strconv.ParseUint(encodedIndex, 10, 32)
+	if err != nil || len(encodedIndex) > 1 && encodedIndex[0] == '0' {
+		return EffectPosition{}, ErrInvalidIdentity
+	}
+	return EffectPosition{Step: step, Index: uint32(index)}, nil
+}
+
+func readEffectToken(decoder *jsontext.Decoder) (jsontext.Token, error) {
+	token, err := decoder.ReadToken()
+	if err != nil {
+		return jsontext.Token{}, err
+	}
+	if token.Kind() != jsontext.KindString {
+		return jsontext.Token{}, ErrInvalidIdentity
+	}
+	return token, nil
+}
+
+func (e *EffectPosition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	path, err := readEffectToken(decoder)
+	if err != nil {
+		return err
+	}
+	step, index, _ := strings.Cut(path.String(), pathSeparator)
+	pos, err := parsePosition(step, index)
+	if err == nil {
+		*e = pos
+	}
+	return err
+}
+
+func (EffectPosition) JSONSchemaModel() any { return "" }
+
 // EffectID identifies one intent. Its JSON form is the same canonical
 // process/step/index path accepted by ParseEffectID.
 type EffectID struct {
@@ -201,19 +269,21 @@ type EffectID struct {
 	Index   uint32
 }
 
-func (e EffectID) Valid() bool  { return e.Process.Valid() && e.Step > 0 }
+func (e EffectID) Position() EffectPosition { return EffectPosition{Step: e.Step, Index: e.Index} }
+
+func (e EffectID) Valid() bool  { return e.Process.Valid() && e.Position().Valid() }
 func (e EffectID) IsZero() bool { return e == EffectID{} }
 
 // Compare is the canonical Effect order: by process path, then by declaration
 // within the process. Checkpoints, inspection and recovery list Effects in it.
 func (e EffectID) Compare(other EffectID) int {
-	return cmp.Or(e.Process.compare(other.Process), cmp.Compare(e.Step, other.Step), cmp.Compare(e.Index, other.Index))
+	return cmp.Or(e.Process.compare(other.Process), e.Position().compare(other.Position()))
 }
 
 // Precedes reports whether e was declared before other by the same process.
 // Effects of different processes have no declaration order.
 func (e EffectID) Precedes(other EffectID) bool {
-	return e.Process == other.Process && e.Compare(other) < 0
+	return e.Process == other.Process && e.Position().compare(other.Position()) < 0
 }
 
 func (e EffectID) String() string {
@@ -227,9 +297,7 @@ func (e EffectID) AppendText(dst []byte) ([]byte, error) {
 	}
 	dst = append(dst, e.Process.path...)
 	dst = append(dst, pathSeparator...)
-	dst = strconv.AppendUint(dst, e.Step, 10)
-	dst = append(dst, pathSeparator...)
-	return strconv.AppendUint(dst, uint64(e.Index), 10), nil
+	return e.Position().appendTo(dst), nil
 }
 
 func ParseEffectID(value string) (EffectID, error) {
@@ -245,26 +313,19 @@ func ParseEffectID(value string) (EffectID, error) {
 	if err != nil {
 		return EffectID{}, err
 	}
-	step, err := strconv.ParseUint(encodedStep, 10, 64)
-	if err != nil || strings.HasPrefix(encodedStep, "0") {
-		return EffectID{}, ErrInvalidIdentity
+	pos, err := parsePosition(encodedStep, encodedIndex)
+	if err != nil {
+		return EffectID{}, err
 	}
-	index, err := strconv.ParseUint(encodedIndex, 10, 32)
-	if err != nil || len(encodedIndex) > 1 && encodedIndex[0] == '0' {
-		return EffectID{}, ErrInvalidIdentity
-	}
-	return EffectID{Process: process, Step: step, Index: uint32(index)}, nil
+	return pos.ID(process), nil
 }
 
 func (e *EffectID) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	token, err := decoder.ReadToken()
+	path, err := readEffectToken(decoder)
 	if err != nil {
 		return err
 	}
-	if token.Kind() != jsontext.KindString {
-		return ErrInvalidIdentity
-	}
-	id, err := ParseEffectID(token.String())
+	id, err := ParseEffectID(path.String())
 	if err == nil {
 		*e = id
 	}

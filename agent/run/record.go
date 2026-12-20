@@ -103,15 +103,14 @@ type startIntent struct {
 }
 
 // Spawned is both the start of a child and its parent's successful Effect
-// settlement. The path identifies the parent and child key. Step and Index
-// select the exact declaration that owns the input and grant. The Program
+// settlement. The path identifies the parent and child key. Position
+// selects the exact declaration that owns the input and grant. The Program
 // identifies the child to observers reading from this position.
 type Spawned struct {
-	Process ProcessID  `json:"process"`
-	Program ProgramRef `json:"program"`
-	Step    uint64     `json:"step"`
-	Index   uint32     `json:"index" jsonwire:"required"`
-	At      time.Time  `json:"at"`
+	Process  ProcessID      `json:"process"`
+	Program  ProgramRef     `json:"program"`
+	Position EffectPosition `json:"position"`
+	At       time.Time      `json:"at"`
 }
 
 func (Spawned) recordKind() RecordKind { return RecordKindSpawned }
@@ -119,7 +118,7 @@ func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Progra
 
 func (s Spawned) EffectID() EffectID {
 	parent, _ := s.Process.Parent()
-	return EffectID{Process: parent, Step: s.Step, Index: s.Index}
+	return s.Position.ID(parent)
 }
 
 // Settlement projects the success delivered to the parent's inbox.
@@ -138,10 +137,9 @@ func (s Spawned) Settlement() (EffectSettled, error) {
 // The named Effect supplies the reason. An already exited child keeps its
 // outcome, but still acknowledges the request.
 type ChildCanceled struct {
-	Process ProcessID `json:"process"`
-	Step    uint64    `json:"step"`
-	Index   uint32    `json:"index" jsonwire:"required"`
-	At      time.Time `json:"at"`
+	Process  ProcessID      `json:"process"`
+	Position EffectPosition `json:"position"`
+	At       time.Time      `json:"at"`
 }
 
 func (ChildCanceled) recordKind() RecordKind { return RecordKindChildCanceled }
@@ -149,7 +147,7 @@ func (c ChildCanceled) valid() bool          { return c.EffectID().Valid() && !c
 
 func (c ChildCanceled) EffectID() EffectID {
 	parent, _ := c.Process.Parent()
-	return EffectID{Process: parent, Step: c.Step, Index: c.Index}
+	return c.Position.ID(parent)
 }
 
 // Settlement projects the success delivered to the parent's inbox.
@@ -209,14 +207,11 @@ func (s Stepped) Intents() iter.Seq[EffectIntent] {
 }
 
 // EffectIntent is an Effect a committed Step declared, under its identity. It
-// is derived from Stepped and is never a log record of its own; a checkpoint
-// retains it only for an Effect still pending.
+// is derived from Stepped and is never a log record of its own.
 type EffectIntent struct {
 	ID     EffectID `json:"id"`
 	Effect Effect   `json:"effect"`
 }
-
-func (e EffectIntent) valid() bool { return e.ID.Valid() && e.Effect.Valid() }
 
 type EffectSettled struct {
 	ID      EffectID   `json:"id"`

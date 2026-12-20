@@ -258,7 +258,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	batch := controlValue(NewBatch(root, 0, 0,
 		Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
-		Spawned{Process: child, Program: worker.ProgramRef(), Step: 1, At: at},
+		Spawned{Process: child, Program: worker.ProgramRef(), Position: EffectPosition{Step: 1}, At: at},
 		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: at},
 		Stepped{Process: root, Step: 2, Delivered: 1, Transition: end, At: at},
 	))

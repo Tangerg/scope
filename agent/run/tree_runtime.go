@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 )
 
@@ -87,8 +88,8 @@ func (t *treeRuntime) interrupted(cause error) error {
 	defer t.mu.RUnlock()
 	var ids []EffectID
 	for p := range t.state.rootProcess.subtree {
-		for id := range p.pending {
-			ids = append(ids, id)
+		for pos := range p.pending {
+			ids = append(ids, pos.ID(p.started.Process))
 		}
 	}
 	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: canonicalEffectIDs(ids), cause: cause}
@@ -121,7 +122,7 @@ func (t *treeRuntime) append(ctx context.Context, records []Record) error {
 func (t *treeRuntime) wake(record Record) {
 	id := recordProcess(record)
 	switch record.(type) {
-	case Activated, Checkpoint:
+	case Started, Activated, Checkpoint:
 		return
 	case Exited:
 		parent, ok := id.Parent()
@@ -154,12 +155,7 @@ func (t *treeRuntime) wake(record Record) {
 }
 
 func (t *treeRuntime) stopSubtree(p *processState) {
-	if len(p.children) == 0 {
-		t.cancelWork(p)
-		t.enqueue(p)
-		return
-	}
-	for _, member := range orderedProcesses(p.subtree) {
+	for _, member := range p.orderedSubtree() {
 		t.cancelWork(member)
 		t.enqueue(member)
 	}
@@ -260,7 +256,7 @@ func (t *treeRuntime) next() *processState {
 func (t *treeRuntime) run() {
 	defer t.release()
 	defer t.cancel()
-	t.failOn(t.resumeEffects())
+	t.failOn(t.activate())
 	events := treeEvents{host: t.host.Done(), stop: t.stopRequested}
 	for !t.finished() {
 		if t.accepting() && (t.servePending(&events) || t.advanceNext()) {
@@ -499,8 +495,8 @@ func (t *treeRuntime) readyToExit(p *processState) bool {
 	if !p.drained() {
 		return false
 	}
-	for id := range p.pending {
-		if t.jobs[id] != nil {
+	for pos := range p.pending {
+		if t.jobs[pos.ID(p.started.Process)] != nil {
 			return false
 		}
 	}
@@ -514,8 +510,8 @@ func (t *treeRuntime) cancelWork(p *processState) {
 	if cancel := t.steps[p]; cancel != nil {
 		cancel()
 	}
-	for effect := range p.pending {
-		if job := t.jobs[effect]; job != nil {
+	for pos := range p.pending {
+		if job := t.jobs[pos.ID(p.started.Process)]; job != nil {
 			job.cancel()
 		}
 	}
@@ -537,15 +533,25 @@ func (t *treeRuntime) checkpoint() error {
 	return nil
 }
 
-// resumeEffects decides every Effect a crash interrupted, in declaration
-// order so that two writers recovering the same log append the same records.
-func (t *treeRuntime) resumeEffects() error {
-	for _, p := range orderedProcesses(t.state.rootProcess.subtree) {
-		for _, pending := range p.orderedPending() {
-			if pending.unknown() {
-				continue
+// Queue every member before resuming work. A framework effect can wake
+// another member immediately, but must not move it ahead of its siblings.
+func (t *treeRuntime) activate() error {
+	members := t.state.rootProcess.orderedSubtree()
+	for _, p := range members {
+		t.enqueue(p)
+	}
+	var work []EffectPosition
+	for _, p := range members {
+		work = work[:0]
+		for pos, pending := range p.pending {
+			if pending.unknown == nil {
+				work = append(work, pos)
 			}
-			if err := t.resumeEffect(p, pending.Intent); err != nil {
+		}
+		slices.SortFunc(work, EffectPosition.compare)
+		for _, pos := range work {
+			intent := EffectIntent{ID: pos.ID(p.started.Process), Effect: p.pending[pos].effect}
+			if err := t.resumeEffect(p, intent); err != nil {
 				return err
 			}
 		}
@@ -601,7 +607,7 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 	}
 	if job.reply != nil {
 		process := t.state.lookup(result.id.Process)
-		if err := process.validateResolution(process.pending[result.id], result.outcome); err != nil {
+		if err := process.validateResolution(process.pending[result.id.Position()], result.outcome); err != nil {
 			// A terminating process may have been waiting for this job to finish.
 			t.enqueue(process)
 			job.reply <- commandResponse{err: err}
@@ -634,7 +640,7 @@ func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 		if _, err := p.child(operation.Child); err != nil {
 			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 		}
-		return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Step: intent.ID.Step, Index: intent.ID.Index, At: recordedNow()}})
+		return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Position: intent.ID.Position(), At: recordedNow()}})
 	case *childSignal:
 		child, err := p.child(operation.Child)
 		if err != nil {
@@ -748,7 +754,7 @@ func (t *treeRuntime) commitChild(start childRequest, result childResult) error 
 	if _, err := parent.childGrant(start.spec.Budget); err != nil {
 		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 	}
-	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Step: id.Step, Index: id.Index, At: recordedNow()}
+	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Position: id.Position(), At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
@@ -786,7 +792,7 @@ func (t *treeRuntime) command(request treeCommand) {
 	case quiesceCommand:
 		t.quiesce(request, operation)
 	case replayCommand:
-		t.replay(request, p, operation.id)
+		t.replay(request, p, operation.position.ID(p.started.Process))
 	case recordingCommand:
 		records, err := operation.records(t, p)
 		if err == nil {
@@ -809,7 +815,7 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 	}
 	pause := controlCommand{kind: ControlPause, reason: operation.reason}
 	var records []Record
-	for _, p := range orderedProcesses(t.state.rootProcess.subtree) {
+	for _, p := range t.state.rootProcess.orderedSubtree() {
 		if p.paused || p.terminal.Valid() {
 			continue
 		}

@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 )
@@ -318,5 +319,49 @@ func TestPauseKeepsAnAlreadyDispatchedStepReplayable(t *testing.T) {
 	log := controlValue(runtime.History(ctx, handle.ID()))
 	if err := runtime.Restorable(ctx, program, log); err != nil {
 		t.Fatal("could not replay a step that finished after the pause", err)
+	}
+}
+
+func TestRecoveryResumesOnlyUnsettledPositionsInDeclarationOrder(t *testing.T) {
+	store := NewMemoryStore()
+	rt := kernelRuntime(t, Config{Store: store})
+	call := controlValue(NewDispatcherEffect(nullPayload, replayNever))
+	transition := controlValue(Yield(0, []Effect{call, call, call, call, call}))
+	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.recover-order"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
+	var calls atomic.Int32
+	unknown := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
+	program := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		calls.Add(1)
+		return unknown, nil
+	})}))
+	root := hostStartID().Root()
+	at := recordedNow()
+	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
+	step := Stepped{Process: root, Step: 1, Transition: transition, At: at}
+	records := []Record{start, Activated{}, step}
+	for _, index := range []uint32{3, 1} {
+		records = append(records, EffectSettled{ID: EffectID{Process: root, Step: 1, Index: index}, Outcome: unknown, At: at})
+	}
+	batch := controlValue(NewBatch(root, 0, 0, records...))
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	if err := store.Append(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	handle := controlValue(rt.Recover(ctx, program, root))
+	if err := handle.Pause(ctx, "inspect recovery"); err != nil {
+		t.Fatal(err)
+	}
+	var resumed []uint32
+	for entry, err := range store.Read(ctx, root, LSN(len(records))) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settled, ok := entry.Record.(EffectSettled); ok {
+			resumed = append(resumed, settled.ID.Index)
+		}
+	}
+	if !slices.Equal(resumed, []uint32{0, 2, 4}) || calls.Load() != 0 {
+		t.Fatalf("resumed %v, dispatched %d non-replayable effects", resumed, calls.Load())
 	}
 }

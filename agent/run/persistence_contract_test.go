@@ -16,7 +16,7 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	parent := log.Entries[0].Record.(Started)
 	child := ReapedChild{Key: controlValue(ParseChildKey("past")), SpawnLSN: 5}
 	state := controlValue(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}}}}
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []PendingCheckpoint{{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)

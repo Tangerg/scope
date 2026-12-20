@@ -21,7 +21,7 @@ func BenchmarkExitReadiness(b *testing.B) {
 			call := controlValue(NewDispatcherEffect(nullPayload, replayNever))
 			for i := range count {
 				id := EffectID{Process: root, Step: 1, Index: uint32(i)}
-				parent.prepare(EffectIntent{ID: id, Effect: call}, Settlement{}, count)
+				parent.prepare(id.Position(), call, Settlement{}, count)
 				tree.jobs[id] = &dispatchJob{}
 			}
 			b.ReportAllocs()

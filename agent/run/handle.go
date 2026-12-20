@@ -201,7 +201,7 @@ func (h *Handle[O]) ResolveUnknownEffect(ctx context.Context, id EffectID, outco
 	if !h.id.Contains(id.Process) {
 		return ErrEffectNotPending
 	}
-	_, err := h.request(ctx, id.Process, resolveCommand{id: id, outcome: outcome})
+	_, err := h.request(ctx, id.Process, resolveCommand{position: id.Position(), outcome: outcome})
 	return err
 }
 
@@ -211,7 +211,7 @@ func (h *Handle[O]) ReplayUnknownEffect(ctx context.Context, id EffectID) error 
 	if !h.id.Contains(id.Process) {
 		return ErrEffectNotPending
 	}
-	_, err := h.request(ctx, id.Process, replayCommand{id: id})
+	_, err := h.request(ctx, id.Process, replayCommand{position: id.Position()})
 	return err
 }
 
@@ -419,24 +419,25 @@ type quiesceCommand struct {
 func (quiesceCommand) command() {}
 
 type resolveCommand struct {
-	id      EffectID
-	outcome Settlement
+	position EffectPosition
+	outcome  Settlement
 }
 
 func (resolveCommand) command() {}
 
 func (r resolveCommand) records(t *treeRuntime, p *processState) ([]Record, error) {
-	pending, err := t.unresolved(p, r.id)
+	id := r.position.ID(p.started.Process)
+	pending, err := t.unresolved(p, id)
 	if err != nil {
 		return nil, err
 	}
 	if err := p.validateResolution(pending, r.outcome); err != nil {
 		return nil, err
 	}
-	return []Record{EffectSettled{ID: r.id, Outcome: r.outcome, At: recordedNow()}}, nil
+	return []Record{EffectSettled{ID: id, Outcome: r.outcome, At: recordedNow()}}, nil
 }
 
-type replayCommand struct{ id EffectID }
+type replayCommand struct{ position EffectPosition }
 
 func (replayCommand) command() {}
 

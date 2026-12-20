@@ -308,7 +308,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					}
 					return
 				}
-				if callbacks.Load() != 2 || len(children) != 1 || children[0].Index != 1 || children[0].Process != controlValue(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
+				if callbacks.Load() != 2 || len(children) != 1 || children[0].Position.Index != 1 || children[0].Process != controlValue(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
 					t.Fatalf("grant reassigned: callbacks=%d children=%v rejected=%v", callbacks.Load(), children, rejected)
 				}
 				if got := controlValue(result.Output()); got != 4 || result.Usage().AcceptedMessages != 4 {

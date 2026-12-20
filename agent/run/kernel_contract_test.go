@@ -365,7 +365,7 @@ func TestChildStartResultIsTheOneCodecOfChildStartOutcomes(t *testing.T) {
 	child := controlValue(ParseProcessID("root/child"))
 	failure := controlValue(NewFailure(FailureKindContract, "test.rejected", "rejected"))
 	root := integrityInitialLog(t).Entries[0].Record.(Started)
-	spawned := Spawned{Process: child, Program: root.Program, Step: 1, At: root.At}
+	spawned := Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}
 	if got, _, err := controlValue(spawned.Settlement()).Outcome.ChildStartResult(); err != nil || got != child {
 		t.Fatalf("started child = %v, %v", got, err)
 	}

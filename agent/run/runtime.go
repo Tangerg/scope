@@ -277,9 +277,6 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		return nil, err
 	}
 	handle := &Handle[O]{runtime: r, tree: tree, process: state.rootProcess, id: root, program: program.ProgramRef(), epoch: state.epoch}
-	for _, p := range orderedProcesses(state.rootProcess.subtree) {
-		tree.enqueue(p)
-	}
 	go tree.run()
 	return handle, nil
 }
@@ -833,7 +830,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 		if err != nil {
 			return err
 		}
-		if err := process.validateResolution(process.pending[record.ID], record.Outcome); err != nil {
+		if err := process.validateResolution(process.pending[record.ID.Position()], record.Outcome); err != nil {
 			return err
 		}
 	}

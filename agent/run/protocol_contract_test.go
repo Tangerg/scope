@@ -280,3 +280,25 @@ func TestCapabilityGrantsRejectMalformedAuthority(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectPositionIsExactlyTheLocalSuffix(t *testing.T) {
+	root := controlValue(ParseProcessID("owner/member"))
+	for _, pos := range []EffectPosition{{Step: 1}, {Step: math.MaxUint64, Index: math.MaxUint32}} {
+		id := pos.ID(root)
+		encoded := controlValue(jsonv2.Marshal(pos))
+		if id.Position() != pos || string(encoded) != `"`+strings.TrimPrefix(id.String(), root.String()+"/")+`"` {
+			t.Fatalf("different positions for %v and %s", id, encoded)
+		}
+		var got EffectPosition
+		if err := jsonv2.Unmarshal(encoded, &got); err != nil || got != pos {
+			t.Fatalf("position %s decoded to %v: %v", encoded, got, err)
+		}
+	}
+	for _, wire := range []string{`null`, `{}`, `"0/1"`, `"01/0"`, `"1"`, `"1/"`, `"1/01"`, `"other/1/2"`, `"1/4294967296"`} {
+		previous := EffectPosition{Step: 42}
+		got := previous
+		if err := jsonv2.Unmarshal([]byte(wire), &got); err == nil || got != previous {
+			t.Fatalf("invalid position %s set %v", wire, got)
+		}
+	}
+}

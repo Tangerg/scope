@@ -20,7 +20,7 @@ func TestChildCanOnlyUseTermsOfTheSettledIntent(t *testing.T) {
 	child := controlValue(log.Root.Child(key))
 	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: transition, At: root.At})
 	for index, want := range []ChildSpec{first, second} {
-		spawned := Spawned{Process: child, Program: root.Program, Step: 1, Index: uint32(index), At: root.At}
+		spawned := Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1, Index: uint32(index)}, At: root.At}
 		full := integrityAppend(prepared, spawned)
 		var decoded Log
 		if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(full)), &decoded); err != nil {
@@ -53,7 +53,7 @@ func BenchmarkChildAdmission(b *testing.B) {
 			input := controlValue(EncodePayload(i))
 			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: start.Program, Input: input}))
 			child := controlValue(root.Child(key))
-			records = append(records, Spawned{Process: child, Program: start.Program, Step: 1, Index: uint32(i), At: at})
+			records = append(records, Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at})
 		}
 		step := Stepped{Process: root, Step: 1, Transition: controlValue(Yield(0, effects)), At: at}
 		batch := controlValue(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
@@ -69,7 +69,7 @@ func BenchmarkChildAdmission(b *testing.B) {
 	}
 	key := controlValue(ParseChildKey("large"))
 	child := controlValue(root.Child(key))
-	records := []Record{Spawned{Process: child, Program: start.Program, Step: 1, At: at}}
+	records := []Record{Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1}, At: at}}
 	b.Run("append", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -92,7 +92,7 @@ func TestActiveChildLimitReleasesAtExitBeforeConsumption(t *testing.T) {
 	for i, name := range []string{"first", "second"} {
 		key := controlValue(ParseChildKey(name))
 		effects = append(effects, controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input})))
-		children = append(children, Spawned{Process: controlValue(root.Process.Child(key)), Program: root.Program, Step: 1, Index: uint32(i), At: root.At})
+		children = append(children, Spawned{Process: controlValue(root.Process.Child(key)), Program: root.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: root.At})
 	}
 	log := integrityAppend(initial, Stepped{Process: root.Process, Step: 1, Transition: controlValue(Yield(0, effects)), At: root.At}, children[0])
 	if err := integrityAppend(log, children[1]).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
