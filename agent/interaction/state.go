@@ -83,11 +83,11 @@ func (a artifactRecord) follows(previous artifactRecord) bool {
 	return a.ModelCallSequence >= previous.ModelCallSequence
 }
 
-func (e *executionState) nextModelRequest(d *definition, applied []run.SignalID) (modelRequest, error) {
+func (e *executionState) nextModelRequest() (modelRequest, error) {
 	if e.ModelCallCount == math.MaxUint64 {
 		return modelRequest{}, run.ErrCounterExhausted
 	}
-	return e.WorkingContext.offer(d, e.ModelCallCount+1, applied), nil
+	return modelRequest{ModelCallSequence: e.ModelCallCount + 1, Request: e.WorkingContext}, nil
 }
 
 func (e *executionState) validate(ctx context.Context, definition *definition) error {
@@ -125,7 +125,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 				return err
 			}
 		}
-		call, err := e.nextModelRequest(definition, e.Preparation.Applied)
+		call, err := e.nextModelRequest()
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}

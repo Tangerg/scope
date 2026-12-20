@@ -55,6 +55,9 @@ func TestPreparationAndDiscoveryRestoreAtEveryCommittedBoundary(t *testing.T) {
 		if request.Messages[len(request.Messages)-1].Text() != "local policy" || invocation.Sequence() != uint64(len(prepared)+1) {
 			return PreparedContext{}, errors.New("preparation was not bound to the next model call")
 		}
+		if len(request.Tools) != len(prepared)+1 || request.Tools[0].Name != "discover" || (len(prepared) == 1 && request.Tools[1].Name != "hidden") {
+			return PreparedContext{}, errors.New("preparation lost the retained disclosure")
+		}
 		prepared = append(prepared, invocation)
 		request.Tools[0].Name = "changed only in preparer copy"
 		return PreparedContext{Messages: append(request.Messages, chat.NewUserMessage(chat.NewTextPart("retrieved evidence")))}, nil

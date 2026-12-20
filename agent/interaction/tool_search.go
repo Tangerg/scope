@@ -50,7 +50,7 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 		}
 	}
 	slices.SortFunc(discovery.Deferred, func(a, b tool.Definition) int { return strings.Compare(a.Name, b.Name) })
-	if err := discovery.ValidateFor(manifest.initialDefinitions()); err != nil {
+	if err := discovery.ValidateFor(manifest.initial); err != nil {
 		return nil, err
 	}
 	return discovery.Clone(), nil

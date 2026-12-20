@@ -42,7 +42,7 @@ func (c ContextInvocation) Request() *chat.Request {
 	if c.preparation == nil {
 		return nil
 	}
-	return c.preparation.request()
+	return c.preparation.offer(c.definition).request()
 }
 
 // RequestFor projects the independent request this preparation would send,
@@ -88,15 +88,16 @@ func (p PreparedContext) validate() error {
 	return nil
 }
 
-func (p PreparedContext) bind(d *definition, offer modelRequest) (modelCall, error) {
-	retained, err := p.admit(d, &offer)
+func (p PreparedContext) bind(d *definition, original modelRequest) (modelCall, error) {
+	retained, err := p.admit(d, &original)
 	if err != nil {
 		return modelCall{}, err
 	}
-	if p.Messages != nil {
-		offer = retained.offer(d, offer.ModelCallSequence, offer.AppliedSteerSignalIDs)
-	}
-	return modelCall{modelRequest: offer, Sent: p.Request, Annotation: p.Annotation}, nil
+	original.Request = retained
+	call := original.offer(d)
+	call.Sent = p.Request
+	call.Annotation = p.Annotation
+	return call, nil
 }
 
 // A settlement must prove replay without rebuilding a tool catalog.

@@ -234,7 +234,7 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 		Options: chat.Options{MaxOutputTokens: new(int64(20)), OutputFormat: &chat.OutputFormat{Type: chat.OutputFormatJSON}},
 	}
 	definition := mustValue(newDefinition(Config{Name: "test.budget", Description: "Measure the prepared request.", Tools: contextDiscoveryTools()}))
-	call := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}, Tools: definition.modelDefinitions(nil)}
+	call := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}}
 	invocation := ContextInvocation{preparation: &call, definition: definition}
 	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
 		Budget: budget,

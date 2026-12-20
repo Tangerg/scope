@@ -97,6 +97,9 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	if d.contextPreparer == nil {
 		return failedSettlement(ErrInvalidConfig)
 	}
+	if err := call.Request.indexTools(d.definition.tools); err != nil {
+		return failedSettlement(err)
+	}
 	ctx, usage := recordAuxiliary(ctx)
 	invocation := ContextInvocation{Effect: req, preparation: call, definition: d.definition}
 	ctx = context.WithValue(ctx, invocationKey{}, invocation)

@@ -79,21 +79,23 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 			"Interaction reached its configured model-call limit before a final response",
 		)
 	}
-	original, err := e.state.nextModelRequest(e.definition, appliedSteerSignalIDs)
+	original, err := e.state.nextModelRequest()
 	if err != nil {
 		return run.Transition{}, err
 	}
-	call, err := original.applyPolicy(e.definition)
+	request, err := original.applyPolicy(e.definition)
 	if err != nil {
 		return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 	}
+	call := request.offer(e.definition)
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.ModelCallSequence, call.request()) {
-		return e.emitPreparation(turn, consumedMessages, call)
+		return e.emitPreparation(turn, consumedMessages, request, appliedSteerSignalIDs)
 	}
-	return e.emitModelCall(turn, consumedMessages, modelCall{modelRequest: call})
+	return e.emitModelCall(turn, consumedMessages, call, appliedSteerSignalIDs)
 }
 
-func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call modelCall) (run.Transition, error) {
+func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call modelCall, applied []run.SignalID) (run.Transition, error) {
+	call.AppliedSteerSignalIDs = applied
 	effect, err := effectEnvelope{ModelCall: &call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
@@ -106,13 +108,13 @@ func (e *execution) emitModelCall(turn run.Turn, consumedMessages uint32, call m
 
 // emitPreparation asks the ContextPreparer to prepare the next model call's
 // context before that call is counted.
-func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, call modelRequest) (run.Transition, error) {
-	effect, err := effectEnvelope{Preparation: &call}.effect(unrepeatable)
+func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, request modelRequest, applied []run.SignalID) (run.Transition, error) {
+	effect, err := effectEnvelope{Preparation: &request}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.PendingEffect = awaited.From(turn)
-	e.state.Preparation = &contextPreparation{Applied: call.AppliedSteerSignalIDs, offer: call}
+	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -141,7 +143,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return e.emitModelCall(turn, arrival.consumed, call)
+	return e.emitModelCall(turn, arrival.consumed, call, pending.Applied)
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.

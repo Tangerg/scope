@@ -22,9 +22,6 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 	}{
 		{"missing sequence", modelRequest{Request: workingContext{Input: request}}, nil},
 		{"empty request", modelRequest{ModelCallSequence: 1}, nil},
-		{"invalid tool definition", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, Tools: []tool.Definition{{}}}, nil},
-		{"duplicate steering identity", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, AppliedSteerSignalIDs: []run.SignalID{id, id}}, nil},
-		{"missing steering identity", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}, AppliedSteerSignalIDs: []run.SignalID{{}}}, nil},
 		{"second operation", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -34,6 +31,16 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 				}
 			}
 		})
+	}
+	valid := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}
+	for _, call := range []modelCall{
+		{modelRequest: valid, Tools: []tool.Definition{{}}},
+		{modelRequest: valid, AppliedSteerSignalIDs: []run.SignalID{id, id}},
+		{modelRequest: valid, AppliedSteerSignalIDs: []run.SignalID{{}}},
+	} {
+		if _, err := (effectEnvelope{ModelCall: &call}).effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
+			t.Fatalf("invalid model call accepted: %+v, %v", call, err)
+		}
 	}
 }
 

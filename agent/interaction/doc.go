@@ -46,6 +46,9 @@
 // before the next model request, without canceling work in flight.
 // [ContextPolicy], [CompletionValidator], and the [ContextPreparer] trigger run in
 // replayed Steps; context work that needs I/O runs as the preparer's own Effect.
+// [ContextInvocation.Request] builds its tool list from the bound program and
+// retained disclosures. The model Effect records the actual offer and applied
+// steering IDs only when the call goes ahead.
 // Return an empty [PreparedContext] to keep the checked conversation without
 // recording its messages again. A replacement must include at least one message.
 // [HistoryProjection] reads settled tool rounds and delegate attributions from

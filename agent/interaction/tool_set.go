@@ -56,10 +56,24 @@ func NewToolSet(config ToolSetConfig) (ToolSet, error) {
 	if config.MaxConcurrentCalls < 0 {
 		return ToolSet{}, fmt.Errorf("%w: MaxConcurrentCalls must not be negative", ErrInvalidToolSet)
 	}
-	bindings := &toolBindings{manifest: toolManifest{
-		entries:              make(map[string]toolManifestEntry),
-		requiredCapabilities: config.RequiredCapabilities,
-	}}
+	size := len(config.Entries)
+	if config.Discovery.Searcher != nil {
+		size++
+	}
+	visible := size
+	for _, entry := range config.Entries {
+		if entry.Loading == chat.ToolLoadingDeferred {
+			visible--
+		}
+	}
+	bindings := &toolBindings{
+		manifest: toolManifest{
+			initial:              make([]tool.Definition, 0, visible),
+			entries:              make(map[string]toolManifestEntry, size),
+			requiredCapabilities: config.RequiredCapabilities,
+		},
+		executables: make([]tool.Binding, 0, size),
+	}
 	for index, entry := range config.Entries {
 		if err := bindings.bind(entry); err != nil {
 			return ToolSet{}, fmt.Errorf("%w: Entries[%d]: %w", ErrInvalidToolSet, index, err)
@@ -94,7 +108,14 @@ func (t ToolSet) concurrencyLimit() int { return max(1, t.maxConcurrentCalls) }
 
 func (t ToolSet) configuration() toolConfiguration {
 	manifest := t.manifest()
-	configuration := toolConfiguration{Revision: t.revision, RequiredCapabilities: manifest.requiredCapabilities, MaxConcurrentCalls: t.concurrencyLimit()}
+	configuration := toolConfiguration{
+		Revision:             t.revision,
+		RequiredCapabilities: manifest.requiredCapabilities,
+		MaxConcurrentCalls:   t.concurrencyLimit(),
+		Entries:              make([]toolConfigurationEntry, 0, len(manifest.entries)),
+		VisibleOrder:         make([]string, 0, len(manifest.initial)),
+		Discovery:            manifest.discovery.Clone(),
+	}
 	for name, entry := range manifest.entries {
 		configuration.Entries = append(configuration.Entries, toolConfigurationEntry{
 			Name: name, Contract: entry.contract.Definition(), Loading: entry.loading,
@@ -103,8 +124,9 @@ func (t ToolSet) configuration() toolConfiguration {
 		})
 	}
 	slices.SortFunc(configuration.Entries, func(a, b toolConfigurationEntry) int { return strings.Compare(a.Name, b.Name) })
-	configuration.VisibleOrder = slices.Clone(manifest.initialNames)
-	configuration.Discovery = manifest.discovery.Clone()
+	for _, initial := range manifest.initial {
+		configuration.VisibleOrder = append(configuration.VisibleOrder, initial.Name)
+	}
 	return configuration
 }
 
@@ -211,7 +233,7 @@ func (t *toolBindings) bind(offering ToolEntry) error {
 	entry.direct, entry.concurrent, entry.project = direct, concurrent, discovery
 	t.manifest.entries[publicName] = entry
 	if !entry.deferred() {
-		t.manifest.initialNames = append(t.manifest.initialNames, publicName)
+		t.manifest.initial = append(t.manifest.initial, t.manifest.modelDefinition(publicName))
 	}
 	return nil
 }

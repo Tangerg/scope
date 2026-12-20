@@ -3,7 +3,6 @@ package interaction
 import (
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
@@ -92,14 +91,4 @@ func (w workingContext) replace(tools toolManifest, messages []chat.Message) (wo
 		return workingContext{}, err
 	}
 	return current, nil
-}
-
-func (w workingContext) offer(d *definition, sequence uint64, applied []run.SignalID) modelRequest {
-	return modelRequest{
-		ModelCallSequence:     sequence,
-		Request:               w,
-		Tools:                 d.modelDefinitions(w.visible),
-		Discovery:             d.tools.discovery,
-		AppliedSteerSignalIDs: applied,
-	}
 }

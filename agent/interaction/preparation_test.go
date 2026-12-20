@@ -67,11 +67,14 @@ func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
 		Preparation modelCall `json:"prepare_context"`
 	}
 	for _, call := range []modelCall{
+		{modelRequest: request, Tools: []tool.Definition{scriptTool{name: "foreign"}.Definition()}},
+		{modelRequest: request, Discovery: &chat.ToolDiscovery{}},
+		{modelRequest: request, AppliedSteerSignalIDs: []run.SignalID{mustValue(run.ParseSignalID("steer"))}},
 		{modelRequest: request, Sent: new(testInput())},
 		{modelRequest: request, Annotation: mustValue(run.EncodePayload("premature"))},
 	} {
 		if _, err := decodeEffect(mustValue(run.EncodePayload(invalidEffect{Preparation: call}))); !errors.Is(err, ErrInvalidProtocol) {
-			t.Fatalf("preparation accepted an outcome: %v", err)
+			t.Fatalf("preparation accepted model-only fields: %v", err)
 		}
 	}
 	type replacement struct {
@@ -81,11 +84,56 @@ func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
 	type invalidResult struct {
 		Prepared replacement `json:"prepared_context"`
 	}
-	sent := request.request()
+	sent := request.Request.request()
 	sent.Tools = []tool.Definition{scriptTool{name: "unbound"}.Definition()}
 	value := invalidResult{Prepared: replacement{Messages: request.Request.Messages, Request: sent}}
 	if _, err := decodeResultEnvelope(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("a sent request supplied its own tools: %v", err)
+	}
+}
+
+func TestPreparationResolvesOnlyBoundTools(t *testing.T) {
+	tools := mustValue(NewToolSet(ToolSetConfig{
+		Entries: []ToolEntry{
+			{Tool: scriptTool{name: "eager"}},
+			{Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred},
+		},
+		Discovery: DiscoveryConfig{Mode: chat.ToolDiscoveryHosted},
+	}))
+	d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Inspect the bound directory.", Tools: tools}))
+	var calls int
+	backend := dispatcher{definition: d, contextPreparer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		calls++
+		original := invocation.Request()
+		if len(original.Tools) != 1 || original.Discovery == nil || len(original.Discovery.Deferred) != 1 {
+			t.Fatalf("missing tool directory: %+v", original)
+		}
+		original.Tools[0].Name = "changed"
+		original.Discovery.Deferred[0].Name = "changed"
+		request, err := invocation.RequestFor(PreparedContext{})
+		if err != nil || len(request.Tools) != 1 || request.Tools[0].Name != "eager" || request.Discovery == nil ||
+			request.Discovery.Mode != chat.ToolDiscoveryHosted || len(request.Discovery.Deferred) != 1 || request.Discovery.Deferred[0].Name != "hidden" {
+			t.Fatalf("mutated preparation changed the offered tools: %+v, %v", request, err)
+		}
+		return PreparedContext{}, nil
+	})}
+	for _, name := range []string{"unbound", "hidden"} {
+		input := testInput()
+		input.Messages = append(input.Messages, chat.NewAssistantMessage(chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
+			Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
+			ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{name}},
+		})))
+		request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}}
+		effect := mustValue((effectEnvelope{Preparation: &request}).effect(unrepeatable))
+		decoded := mustValue(decodeEffect(effect.Payload()))
+		outcome := mustValue(backend.prepareContext(t.Context(), run.EffectRequest{}, decoded.Preparation))
+		if name == "unbound" {
+			if failure, ok := outcome.Failure(); !ok || failure.Classification() != FailureDispatchRejected || calls != 0 {
+				t.Fatalf("unbound tool reached the preparer: %d calls, %v", calls, outcome)
+			}
+		} else if outcome.Status() != run.SettlementStatusSucceeded || calls != 1 {
+			t.Fatalf("bound tool lost during preparation: %d calls, %v", calls, outcome)
+		}
 	}
 }
 
@@ -97,12 +145,12 @@ func BenchmarkContextPreparation(b *testing.B) {
 		}
 		d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Settle the prepared context.", Tools: toolSetTest(b, tools...)}))
 		input := testInput()
-		m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}, Tools: d.modelDefinitions(nil)}
+		m := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}}
 		for _, replacement := range []bool{false, true} {
 			b.Run(fmt.Sprintf("tools=%d/request=%t", n, replacement), func(b *testing.B) {
 				p := PreparedContext{Messages: input.Messages}
 				if replacement {
-					sent := m.request()
+					sent := m.Request.request()
 					sent.Messages = append(sent.Messages, chat.NewUserMessage(chat.NewTextPart("Only for this call.")))
 					p.Request = &Input{Messages: sent.Messages, Options: sent.Options}
 				}

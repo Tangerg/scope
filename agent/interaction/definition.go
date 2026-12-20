@@ -184,18 +184,18 @@ func definitionOf[I, O any](program run.Program[I, O]) (*definition, error) {
 	return definition, nil
 }
 
-// Portable discovery publishes admitted names in deterministic order. Native
-// discovery carries the directory on the request.
-func (d *definition) modelDefinitions(advertisedToolNames toolNames) []tool.Definition {
-	tools := d.tools
-	definitions := tools.initialDefinitions()
+// The bound prefix is shared. Extending one offer must never write into
+// the slice another process reads. Native discovery uses its own directory.
+func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
+	if d.tools.discovery != nil {
+		visible = nil
+	}
+	definitions := slices.Grow(slices.Clip(d.tools.initial), len(d.delegates)+len(visible))
 	for _, delegate := range d.delegates {
 		definitions = append(definitions, delegate.definition)
 	}
-	if tools.discovery == nil {
-		for _, name := range slices.Sorted(maps.Keys(advertisedToolNames)) {
-			definitions = append(definitions, tools.modelDefinition(name))
-		}
+	for _, name := range slices.Sorted(maps.Keys(visible)) {
+		definitions = append(definitions, d.tools.modelDefinition(name))
 	}
 	return definitions
 }

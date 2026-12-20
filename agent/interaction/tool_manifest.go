@@ -15,9 +15,9 @@ import (
 // toolManifest is the scheduling policy an Interaction retains: Tool
 // contracts and frozen classifiers, never the executable Tools.
 type toolManifest struct {
-	initialNames []string
-	entries      map[string]toolManifestEntry
-	discovery    *chat.ToolDiscovery
+	initial   []tool.Definition
+	entries   map[string]toolManifestEntry
+	discovery *chat.ToolDiscovery
 	// requiredCapabilities are the grants every tool call Effect requires.
 	requiredCapabilities run.CapabilitySet
 }
@@ -39,14 +39,6 @@ func (t toolManifest) schedulesConcurrently() bool {
 	return false
 }
 
-func (t toolManifest) initialDefinitions() []tool.Definition {
-	var definitions []tool.Definition
-	for _, name := range t.initialNames {
-		definitions = append(definitions, t.modelDefinition(name))
-	}
-	return definitions
-}
-
 func (t toolManifest) available(name string, disclosed bool) (toolManifestEntry, bool) {
 	entry, found := t.entries[name]
 	return entry, found && (!entry.deferred() || disclosed)
@@ -59,9 +51,9 @@ func (t toolManifest) unavailable(name string) string {
 		return fmt.Sprintf("tool %q does not exist", name)
 	}
 	var loaders []string
-	for _, candidate := range t.initialNames {
-		if t.entries[candidate].project != nil {
-			loaders = append(loaders, strconv.Quote(candidate))
+	for _, candidate := range t.initial {
+		if t.entries[candidate.Name].project != nil {
+			loaders = append(loaders, strconv.Quote(candidate.Name))
 		}
 	}
 	if len(loaders) == 0 {

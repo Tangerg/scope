@@ -42,25 +42,19 @@ func (e effectEnvelope) operation() operation {
 }
 
 type modelRequest struct {
-	ModelCallSequence     uint64              `json:"model_call_sequence"`
-	Request               workingContext      `json:"request"`
-	Tools                 []tool.Definition   `json:"tools,omitempty"`
-	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
-	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
+	ModelCallSequence uint64         `json:"model_call_sequence"`
+	Request           workingContext `json:"request"`
 }
 
-func (m modelRequest) request() *chat.Request {
-	request := m.Request.request()
-	request.Tools = slices.Clone(m.Tools)
-	request.Discovery = m.Discovery.Clone()
-	return request
+func (m modelRequest) offer(d *definition) modelCall {
+	return modelCall{modelRequest: m, Tools: d.modelDefinitions(m.Request.visible), Discovery: d.tools.discovery}
 }
 
 func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if d.contextPolicy == nil {
 		return m, nil
 	}
-	messages, err := d.contextPolicy(m.request())
+	messages, err := d.contextPolicy(m.offer(d).request())
 	if err != nil {
 		return modelRequest{}, err
 	}
@@ -71,21 +65,16 @@ func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if err != nil {
 		return modelRequest{}, err
 	}
-	return current.offer(d, m.ModelCallSequence, m.AppliedSteerSignalIDs), nil
+	m.Request = current
+	return m, nil
 }
 
 func (m modelRequest) validate() error {
 	if m.ModelCallSequence == 0 {
 		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
-	request := chat.Request{Messages: m.Request.Messages, Options: m.Request.Options, Tools: m.Tools, Discovery: m.Discovery}
-	if err := request.Validate(); err != nil {
+	if err := m.Request.Validate(); err != nil {
 		return fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
-	}
-	if len(m.AppliedSteerSignalIDs) > 0 {
-		if err := validateSteerSignalIDs(m.AppliedSteerSignalIDs); err != nil {
-			return fmt.Errorf("%w: model call applied steer SignalIDs: %w", ErrInvalidProtocol, err)
-		}
 	}
 	return nil
 }
@@ -94,8 +83,11 @@ func (m modelRequest) validate() error {
 // retained request drives subsequent turns, even when Sent is present.
 type modelCall struct {
 	modelRequest
-	Sent       *Input      `json:"sent_request,omitzero"`
-	Annotation run.Payload `json:"annotation,omitzero"`
+	Tools                 []tool.Definition   `json:"tools,omitempty"`
+	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
+	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
+	Sent                  *Input              `json:"sent_request,omitzero"`
+	Annotation            run.Payload         `json:"annotation,omitzero"`
 }
 
 func (m modelCall) intent() ModelCallIntent {
@@ -106,15 +98,27 @@ func (m modelCall) intent() ModelCallIntent {
 }
 
 func (m modelCall) request() *chat.Request {
+	input := m.Request.Input
 	if m.Sent != nil {
-		m.Request = workingContext{Input: *m.Sent}
+		input = *m.Sent
 	}
-	return m.modelRequest.request()
+	request := input.request()
+	request.Tools = slices.Clone(m.Tools)
+	request.Discovery = m.Discovery.Clone()
+	return request
 }
 
 func (m modelCall) validate() error {
 	if err := m.modelRequest.validate(); err != nil {
 		return err
+	}
+	if err := m.Discovery.ValidateFor(m.Tools); err != nil {
+		return fmt.Errorf("%w: model call tools: %w", ErrInvalidProtocol, err)
+	}
+	if len(m.AppliedSteerSignalIDs) > 0 {
+		if err := validateSteerSignalIDs(m.AppliedSteerSignalIDs); err != nil {
+			return fmt.Errorf("%w: model call applied steer SignalIDs: %w", ErrInvalidProtocol, err)
+		}
 	}
 	if m.Sent == nil {
 		return nil
