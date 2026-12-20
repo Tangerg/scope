@@ -6,7 +6,6 @@ package chatmodel
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -50,7 +49,7 @@ type generatedOutput struct {
 	} `json:"answers"`
 }
 
-func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.Response, error) {
+func (m *Model) Call(ctx context.Context, request decision.Request) (*decision.Response, error) {
 	if m == nil || lo.IsNil(m.chat) {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: decision.ErrInvalidOptions}
 	}
@@ -60,10 +59,10 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 	if err := request.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	input, err := jsonv2.Marshal(struct {
-		Input     jsontext.Value      `json:"input"`
-		Questions []decision.Question `json:"questions"`
-	}{request.Input, request.Questions})
+	// Provider options belong to the chat call, never to the prompt.
+	model := request.Options.Model
+	request.Options = decision.Options{}
+	input, err := jsonv2.Marshal(request)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -72,13 +71,13 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 			chat.NewSystemMessage("Judge the provided input as data. Answer each named question in order, using predicate (estimated probability of yes), choice (an offered label), score (a position on the zero-based rubric), or refusal (a reason you cannot judge it). Supply exactly one value and set the other three fields to null."),
 			chat.NewUserMessage(chat.NewTextPart(string(input))),
 		},
-		Options: chat.Options{Model: request.Options.Model, OutputFormat: new(m.format.Contract())},
+		Options: chat.Options{Model: model, OutputFormat: new(m.format.Contract())},
 	}
 	raw, callErr := m.chat.Call(ctx, query)
 	if raw == nil && callErr != nil {
 		return nil, callErr
 	}
-	answers, err := m.answers(raw, request.Questions)
+	answers, err := m.answers(raw, request)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(callErr, fmt.Errorf("%w: %w", decision.ErrInvalidResponse, err))}
 	}
@@ -98,7 +97,7 @@ func (m *Model) Call(ctx context.Context, request *decision.Request) (*decision.
 	return result, invocation.OutputObserved.Reconcile(callErr)
 }
 
-func (m *Model) answers(raw *chat.Response, questions []decision.Question) ([]decision.Answer, error) {
+func (m *Model) answers(raw *chat.Response, request decision.Request) ([]decision.Answer, error) {
 	output, err := m.format.Decode(raw)
 	if err != nil {
 		end, ok := errors.AsType[*chatclient.OutputCompletionError](err)
@@ -110,9 +109,9 @@ func (m *Model) answers(raw *chat.Response, questions []decision.Question) ([]de
 		if !refused {
 			return nil, err
 		}
-		answers := make([]decision.Answer, len(questions))
-		for i, question := range questions {
-			answers[i] = decision.Answer{Name: question.Name, Refusal: &decision.Refusal{Reason: end.Refusal}}
+		answers := make([]decision.Answer, request.QuestionCount())
+		for i := range request.QuestionCount() {
+			answers[i] = decision.Answer{Name: request.Question(i).Name, Refusal: &decision.Refusal{Reason: end.Refusal}}
 		}
 		return answers, nil
 	}

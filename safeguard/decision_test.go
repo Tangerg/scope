@@ -23,8 +23,8 @@ func TestDecisionMatcherRefusesToPassUnassessedContent(t *testing.T) {
 		{answer: decision.Answer{Name: "block", Refusal: &decision.Refusal{}}, err: true},
 		{answer: decision.Answer{Name: "wrong", Predicate: new(decision.Probability(0.1))}, err: true},
 	} {
-		model := decision.ModelFunc(func(_ context.Context, request *decision.Request) (*decision.Response, error) {
-			if string(request.Input) != `"working text"` || request.Questions[0].Instructions != "Does the text include confidential material?" {
+		model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
+			if string(request.Input()) != `"working text"` || request.Question(0).Instructions != "Does the text include confidential material?" {
 				t.Fatalf("unexpected screening request %+v", request)
 			}
 			return &decision.Response{Answers: []decision.Answer{test.answer}}, nil
@@ -74,7 +74,7 @@ func TestDecisionScreeningOwnsInputDispatchEvidence(t *testing.T) {
 				checks, generators := 0, 0
 				matcher, err := safeguard.NewDecisionMatcher(safeguard.DecisionMatcherConfig{
 					Instructions: "Should this text be blocked?", Threshold: 0.5,
-					Model: decision.ModelFunc(func(context.Context, *decision.Request) (*decision.Response, error) {
+					Model: decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) {
 						checks++
 						if checks == trial.rejectAt {
 							return nil, rejected

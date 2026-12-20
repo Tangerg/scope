@@ -23,20 +23,23 @@ func TestDecisionObservationRetainsPartialUsageAndDoesNotExportContent(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &coredecision.Request{Input: []byte(`"private input"`), Questions: []coredecision.Question{{Name: "q", Instructions: "private question", Predicate: &coredecision.PredicateQuestion{}}}}
+	request, err := coredecision.NewRequest([]byte(`"private input"`), []coredecision.Question{{Name: "q", Instructions: "private question", Predicate: &coredecision.PredicateQuestion{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	response := &coredecision.Response{
 		Answers:  []coredecision.Answer{{Name: "q", Refusal: &coredecision.Refusal{Reason: "private refusal"}}},
 		Metadata: &coredecision.ResponseMetadata{Model: "fixture", Usage: &coredecision.Usage{OutputTokens: new(int64(0))}},
 	}
-	wrapped := middleware.Call(coredecision.ModelFunc(func(context.Context, *coredecision.Request) (*coredecision.Response, error) { return response, nil }))
+	wrapped := middleware.Call(coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) { return response, nil }))
 	actual, err := wrapped.Call(t.Context(), request)
 	if err != nil || actual != response {
 		t.Fatalf("response modified: %+v, %v", actual, err)
 	}
-	wrapped = middleware.Call(coredecision.ModelFunc(func(context.Context, *coredecision.Request) (*coredecision.Response, error) {
+	wrapped = middleware.Call(coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.New("private failure")}
 	}))
-	if _, err := wrapped.Call(t.Context(), nil); invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+	if _, err := wrapped.Call(t.Context(), coredecision.Request{}); invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 		t.Fatal(err)
 	}
 	spans := recorder.Ended()

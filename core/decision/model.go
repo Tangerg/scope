@@ -15,14 +15,14 @@ var (
 // before I/O, preserve context error identity, and return responses that pass
 // [Response.ValidateFor]. Invocation errors describe evidence for the whole call.
 type Model interface {
-	// Call borrows request for the duration of the call without mutating it.
+	// Call receives its own settings and a read-only input and rubric.
 	// The returned response belongs to the caller. A valid judgment may
 	// accompany a postprocessing error and retains its reported usage.
-	Call(ctx context.Context, request *Request) (*Response, error)
+	Call(ctx context.Context, request Request) (*Response, error)
 }
 
-type ModelFunc func(context.Context, *Request) (*Response, error)
+type ModelFunc func(context.Context, Request) (*Response, error)
 
-func (m ModelFunc) Call(ctx context.Context, request *Request) (*Response, error) {
+func (m ModelFunc) Call(ctx context.Context, request Request) (*Response, error) {
 	return m(ctx, request)
 }

@@ -3,6 +3,7 @@ package chatmodel_test
 import (
 	"context"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-func questions(t *testing.T) *decision.Request {
+func questions(t *testing.T) decision.Request {
 	t.Helper()
 	request, err := decision.NewRequest(jsontext.Value(`{"ticket":"refund"}`), []decision.Question{
 		{Name: "urgent", Instructions: "Is the ticket urgent?", Predicate: &decision.PredicateQuestion{}},
@@ -29,8 +30,12 @@ func questions(t *testing.T) *decision.Request {
 
 func TestGeneratedJudgmentPreservesRubricAndReportedUsage(t *testing.T) {
 	model, err := chatmodel.New(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
+		var prompt map[string]jsontext.Value
+		if err := jsonv2.Unmarshal([]byte(request.Messages[1].Text()), &prompt); err != nil {
+			t.Fatal(err)
+		}
 		if request.Options.Model != "chosen" || request.Options.OutputFormat == nil || request.Options.OutputFormat.Name != "decision_answers" ||
-			!strings.Contains(request.Messages[1].Text(), `"billing":"Charges"`) {
+			len(prompt) != 2 || string(prompt["input"]) != `{"ticket":"refund"}` || !strings.Contains(string(prompt["questions"]), `"billing":"Charges"`) {
 			t.Fatal("missing requested model, format or rubric")
 		}
 		msg := chat.NewAssistantMessage(chat.NewTextPart(`{"answers":[{"name":"urgent","predicate":0,"choice":null,"score":null,"refusal":null},{"name":"queue","choice":"billing","predicate":null,"score":null,"refusal":null},{"name":"severity","score":0.5,"predicate":null,"choice":null,"refusal":null}]}`))
@@ -76,7 +81,7 @@ func TestWholeCallRefusalAndInvalidOutputRemainDistinct(t *testing.T) {
 		}
 		resp, err := model.Call(t.Context(), request)
 		if trial.refused {
-			if err != nil || len(resp.Answers) != len(request.Questions) || resp.First().Refusal == nil || resp.Metadata.Usage != nil {
+			if err != nil || len(resp.Answers) != request.QuestionCount() || resp.First().Refusal == nil || resp.Metadata.Usage != nil {
 				t.Fatalf("%s: %+v, %v", trial.reason, resp, err)
 			}
 		} else if resp != nil || !errors.Is(err, decision.ErrInvalidResponse) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
@@ -101,7 +106,7 @@ func TestGeneratedJudgmentAdmissionDoesNotDispatch(t *testing.T) {
 	if _, err = model.Call(ctx, questions(t)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if _, err = model.Call(t.Context(), nil); !errors.Is(err, decision.ErrInvalidRequest) {
+	if _, err = model.Call(t.Context(), decision.Request{}); !errors.Is(err, decision.ErrInvalidRequest) {
 		t.Fatal(err)
 	}
 	if _, err = new(chatmodel.Model).Call(t.Context(), questions(t)); !errors.Is(err, decision.ErrInvalidOptions) {
@@ -124,7 +129,7 @@ func TestProviderFailureKeepsItsExecutionEvidence(t *testing.T) {
 
 func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
 	failure := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("generation receipt could not be delivered")}
-	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), questions(t).Questions[:1])
+	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), []decision.Question{questions(t).Question(0)})
 	if err != nil {
 		t.Fatal(err)
 	}

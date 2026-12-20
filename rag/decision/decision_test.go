@@ -14,8 +14,8 @@ import (
 )
 
 func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
-	model := coredecision.ModelFunc(func(_ context.Context, request *coredecision.Request) (*coredecision.Response, error) {
-		if len(request.Questions) != 2 || !strings.Contains(string(request.Input), "refund") {
+	model := coredecision.ModelFunc(func(_ context.Context, request coredecision.Request) (*coredecision.Response, error) {
+		if request.QuestionCount() != 2 || !strings.Contains(string(request.Input()), "refund") {
 			t.Fatalf("missing relevance evidence: %+v", request)
 		}
 		return &coredecision.Response{Answers: []coredecision.Answer{
@@ -50,7 +50,7 @@ func TestDecisionRefinementPreservesEvidenceAndUsesQuestionOrder(t *testing.T) {
 
 func TestDecisionRefinementFailsBeforeCallingProviderOnInvalidEvidence(t *testing.T) {
 	encodeFailure := errors.New("evidence is inaccessible")
-	model := coredecision.ModelFunc(func(_ context.Context, _ *coredecision.Request) (*coredecision.Response, error) {
+	model := coredecision.ModelFunc(func(_ context.Context, _ coredecision.Request) (*coredecision.Response, error) {
 		t.Fatal("invalid evidence reached the model")
 		return nil, nil
 	})
@@ -92,7 +92,7 @@ func TestDecisionRefinementFailsBeforeCallingProviderOnInvalidEvidence(t *testin
 }
 
 func TestDecisionFilterReportsRefusal(t *testing.T) {
-	model := coredecision.ModelFunc(func(_ context.Context, _ *coredecision.Request) (*coredecision.Response, error) {
+	model := coredecision.ModelFunc(func(_ context.Context, _ coredecision.Request) (*coredecision.Response, error) {
 		return &coredecision.Response{Answers: []coredecision.Answer{{Name: "document_0", Refusal: &coredecision.Refusal{}}}}, nil
 	})
 	filter, err := decisionrag.NewFilter(decisionrag.FilterConfig{Model: model})

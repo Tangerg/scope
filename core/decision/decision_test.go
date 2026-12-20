@@ -11,15 +11,20 @@ import (
 	"github.com/Tangerg/scope/core/decision"
 )
 
-func decisionRequest() decision.Request {
-	return decision.Request{
-		Input: jsontext.Value(`{"ticket":"I was charged twice","amount":9007199254740993}`),
-		Questions: []decision.Question{
-			{Name: "billing", Instructions: "Does it concern billing?", Predicate: &decision.PredicateQuestion{}},
-			{Name: "route", Choice: &decision.ChoiceQuestion{Options: map[string]string{"billing": "Money", "support": "Other"}}},
-			{Name: "urgency", Score: &decision.ScoreQuestion{Levels: []string{"later", "today", "now"}}},
-		},
+func decisionQuestions() []decision.Question {
+	return []decision.Question{
+		{Name: "billing", Instructions: "Does it concern billing?", Predicate: &decision.PredicateQuestion{}},
+		{Name: "route", Choice: &decision.ChoiceQuestion{Options: map[string]string{"billing": "Money", "support": "Other"}}},
+		{Name: "urgency", Score: &decision.ScoreQuestion{Levels: []string{"later", "today", "now"}}},
 	}
+}
+
+func decisionRequest() decision.Request {
+	request, err := decision.NewRequest(jsontext.Value(`{"ticket":"I was charged twice","amount":9007199254740993}`), decisionQuestions())
+	if err != nil {
+		panic(err)
+	}
+	return request
 }
 
 func decisionResponse() decision.Response {
@@ -50,37 +55,48 @@ func TestDecisionRequestResponseRoundTrip(t *testing.T) {
 	var decodedResponse decision.Response
 	decode(request, &decodedRequest)
 	decode(response, &decodedResponse)
-	if err := decodedResponse.ValidateFor(&decodedRequest); err != nil {
+	if err := decodedResponse.ValidateFor(decodedRequest); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(&decodedRequest, &request) || !reflect.DeepEqual(&decodedResponse, &response) {
 		t.Fatalf("round trip changed request or response: %+v, %+v", decodedRequest, decodedResponse)
 	}
 	response.Answers[1] = decision.Answer{Name: "route", Refusal: &decision.Refusal{Reason: "withheld"}}
-	if err := response.ValidateFor(&request); err != nil {
+	if err := response.ValidateFor(request); err != nil {
 		t.Fatalf("refusal: %v", err)
 	}
 }
 
 func TestDecisionNewRequestSnapshotsEveryQuestion(t *testing.T) {
-	original := decisionRequest()
-	clone, err := decision.NewRequest(original.Input, original.Questions)
+	input := jsontext.Value(`{"a":1}`)
+	questions := decisionQuestions()
+	request, err := decision.NewRequest(input, questions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	clone.Input[0] = '['
-	clone.Questions[0].Predicate.Yes = "changed"
-	clone.Questions[1].Choice.Options["billing"] = "changed"
-	clone.Questions[2].Score.Levels[0] = "changed"
-	if original.Input[0] != '{' || original.Questions[0].Predicate.Yes != "" ||
-		original.Questions[1].Choice.Options["billing"] != "Money" || original.Questions[2].Score.Levels[0] != "later" ||
-		(*decision.Request)(nil).Clone() != nil {
+	input[0] = '['
+	questions[0].Name = "changed"
+	questions[0].Predicate.Yes = "changed"
+	questions[1].Choice.Options["billing"] = "changed"
+	questions[2].Score.Levels[0] = "changed"
+	other := request
+	other.Options.Model = "different"
+	other.Input()[0] = '['
+	other.Question(0).Predicate.Yes = "changed"
+	other.Question(1).Choice.Options["billing"] = "changed"
+	other.Question(2).Score.Levels[0] = "changed"
+	if request.Options.Model != "" || string(request.Input()) != `{"a":1}` || request.QuestionCount() != 3 {
 		t.Fatal("request snapshot shares mutable state")
+	}
+	for i, want := range decisionQuestions() {
+		if got := request.Question(i); !reflect.DeepEqual(got, want) {
+			t.Fatalf("question %d escaped: %+v", i, got)
+		}
 	}
 }
 
 func TestDecisionConstructorsRejectInvalidValues(t *testing.T) {
-	if got, err := decision.NewRequest(jsontext.Value(`"ticket"`), nil); got != nil || !errors.Is(err, decision.ErrInvalidRequest) {
+	if got, err := decision.NewRequest(jsontext.Value(`"ticket"`), nil); got.QuestionCount() != 0 || !errors.Is(err, decision.ErrInvalidRequest) {
 		t.Fatalf("empty questions: %v, %v", got, err)
 	}
 	fixture := decisionResponse()
@@ -113,9 +129,7 @@ func TestDecisionRejectsInvalidResponseIdentity(t *testing.T) {
 func TestDecisionRequestRejectsInvalidStateAndQuestions(t *testing.T) {
 	for _, input := range []string{"", `null`, `true`, `4`, `{"n":1,"n":2}`, `[1`, `"\ud800"`} {
 		t.Run(input, func(t *testing.T) {
-			request := decisionRequest()
-			request.Input = jsontext.Value(input)
-			if err := request.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
+			if _, err := decision.NewRequest(jsontext.Value(input), decisionQuestions()); !errors.Is(err, decision.ErrInvalidRequest) {
 				t.Fatalf("invalid input admitted: %v", err)
 			}
 		})
@@ -132,23 +146,26 @@ func TestDecisionRequestRejectsInvalidStateAndQuestions(t *testing.T) {
 		{Name: "q", Score: &decision.ScoreQuestion{}},
 		{Name: "q", Score: &decision.ScoreQuestion{Levels: []string{string([]byte{0xff})}}},
 	} {
-		request := decisionRequest()
-		request.Questions[0] = question
-		if _, err := jsonv2.Marshal(request); !errors.Is(err, decision.ErrInvalidRequest) {
+		if _, err := decision.NewRequest(jsontext.Value(`{}`), []decision.Question{question}); !errors.Is(err, decision.ErrInvalidRequest) {
 			t.Fatalf("invalid question admitted: %+v, %v", question, err)
 		}
-	}
-	request := decisionRequest()
-	request.Questions[1].Name = request.Questions[0].Name
-	if err := request.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
-		t.Fatalf("duplicate name: %v", err)
-	}
-	for _, invalid := range []*decision.Request{nil, {Input: jsontext.Value(`{}`)}} {
-		if err := invalid.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
-			t.Fatalf("missing request or questions: %v", err)
+		if _, err := jsonv2.Marshal(question); !errors.Is(err, decision.ErrInvalidRequest) {
+			t.Fatalf("invalid question encoded: %+v, %v", question, err)
 		}
 	}
-	request = decisionRequest()
+	questions := decisionQuestions()
+	questions[1].Name = questions[0].Name
+	if _, err := decision.NewRequest(jsontext.Value(`{}`), questions); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	var empty decision.Request
+	if err := empty.Validate(); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("missing questions: %v", err)
+	}
+	if _, err := jsonv2.Marshal(empty); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("zero request encoded: %v", err)
+	}
+	request := decisionRequest()
 	request.Options.Model = " whitespace"
 	if err := request.Validate(); !errors.Is(err, decision.ErrInvalidOptions) || !errors.Is(err, decision.ErrInvalidRequest) {
 		t.Fatalf("invalid options: %v", err)
@@ -160,6 +177,10 @@ func TestDecisionResponseRejectsInvalidCorrelation(t *testing.T) {
 	for _, mutate := range []func(*decision.Response){
 		func(resp *decision.Response) { resp.Answers = resp.Answers[:2] },
 		func(resp *decision.Response) { resp.Answers[1].Name = "billing" },
+		func(resp *decision.Response) { resp.Answers[0].Refusal = &decision.Refusal{} },
+		func(resp *decision.Response) { resp.Answers[0].Predicate = new(decision.Probability(math.NaN())) },
+		func(resp *decision.Response) { resp.Answers[2].Score.Value = nil },
+		func(resp *decision.Response) { resp.Metadata.Usage.InputTokens = new(int64(-1)) },
 		func(resp *decision.Response) { resp.Answers[1], resp.Answers[2] = resp.Answers[2], resp.Answers[1] },
 		func(resp *decision.Response) { resp.Answers[1].Choice.Option = "missing" },
 		func(resp *decision.Response) { resp.Answers[1].Choice.Probabilities["missing"] = 0 },
@@ -171,16 +192,19 @@ func TestDecisionResponseRejectsInvalidCorrelation(t *testing.T) {
 	} {
 		response := decisionResponse()
 		mutate(&response)
-		if err := response.ValidateFor(&request); !errors.Is(err, decision.ErrInvalidResponse) {
+		if err := response.ValidateFor(request); !errors.Is(err, decision.ErrInvalidResponse) {
 			t.Fatalf("invalid response admitted: %+v, %v", response, err)
 		}
 	}
 	response := decisionResponse()
-	if err := response.ValidateFor(nil); !errors.Is(err, decision.ErrInvalidRequest) {
+	if err := response.ValidateFor(decision.Request{}); !errors.Is(err, decision.ErrInvalidRequest) {
 		t.Fatalf("missing request: %v", err)
 	}
 	if err := (*decision.Response)(nil).Validate(); !errors.Is(err, decision.ErrInvalidResponse) {
 		t.Fatalf("missing response: %v", err)
+	}
+	if err := (*decision.Response)(nil).ValidateFor(request); !errors.Is(err, decision.ErrInvalidResponse) {
+		t.Fatalf("missing correlated response: %v", err)
 	}
 }
 
@@ -242,9 +266,17 @@ func TestDecisionWireRejectsMissingNumbersUnknownMembersAndDuplicateNames(t *tes
 			t.Fatalf("invalid wire changed the destination: %s, %v", wire, err)
 		}
 	}
-	request := decisionRequest()
-	if err := jsonv2.Unmarshal([]byte(`{"input":"text","questions":[{"name":"q","predicate":{"unknown":false}}]}`), &request); !errors.Is(err, decision.ErrInvalidRequest) {
-		t.Fatalf("invalid nested request: %v", err)
+	for _, wire := range []string{
+		`{"input":"text","questions":[{"name":"q","predicate":{"unknown":false}}]}`,
+		`{"input":"text","questions":[{"name":"q","predicate":{}}]}`,
+		`{"input":"text","questions":[{"name":"q","predicate":{"yes":"yes"}},{"name":"q","score":{"levels":["0"]}}]}`,
+		`{"input":false,"questions":[{"name":"q","predicate":{"yes":"yes"}}]}`,
+		`{"input":"text","questions":[{"name":"q","predicate":{"yes":"yes"}}],"options":{"model":" bad"}}`,
+	} {
+		request := decisionRequest()
+		if err := jsonv2.Unmarshal([]byte(wire), &request); !errors.Is(err, decision.ErrInvalidRequest) || !reflect.DeepEqual(request, decisionRequest()) {
+			t.Fatalf("invalid request changed the destination: %s, %v", wire, err)
+		}
 	}
 }
 

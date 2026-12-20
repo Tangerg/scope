@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/Tangerg/typesafe-sdk-go"
+
 	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/httpguard"
@@ -41,13 +43,14 @@ func newModel(t *testing.T, server *httptest.Server) *typesafe.DecisionModel {
 	return model
 }
 
-func simpleRequest() *decision.Request {
-	return &decision.Request{
-		Input: jsontext.Value(`"Account question"`),
-		Questions: []decision.Question{{
-			Name: "billing", Instructions: "Is the ticket about a charge?", Predicate: &decision.PredicateQuestion{},
-		}},
+func simpleRequest() decision.Request {
+	request, err := decision.NewRequest(jsontext.Value(`"Account question"`), []decision.Question{{
+		Name: "billing", Instructions: "Is the ticket about a charge?", Predicate: &decision.PredicateQuestion{},
+	}})
+	if err != nil {
+		panic(err)
 	}
+	return request
 }
 
 func TestDecisionModelConfigValidatesBeforeConstruction(t *testing.T) {
@@ -109,15 +112,15 @@ func TestDecisionUsesTypeSafeSystemOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := &decision.Request{
-		Input:   jsontext.Value(`{"amount":9007199254740993}`),
-		Options: decision.Options{Model: "jev-test"},
-		Questions: []decision.Question{
-			{Name: "billing", Predicate: &decision.PredicateQuestion{Yes: "A disputed charge", No: "A general question"}},
-			{Name: "urgency", Score: &decision.ScoreQuestion{Levels: []string{"later", "today", "now"}}},
-			{Name: "route", Choice: &decision.ChoiceQuestion{Options: map[string]string{"billing": "Charges", "support": ""}}},
-		},
+	request, err := decision.NewRequest(jsontext.Value(`{"amount":9007199254740993}`), []decision.Question{
+		{Name: "billing", Predicate: &decision.PredicateQuestion{Yes: "A disputed charge", No: "A general question"}},
+		{Name: "urgency", Score: &decision.ScoreQuestion{Levels: []string{"later", "today", "now"}}},
+		{Name: "route", Choice: &decision.ChoiceQuestion{Options: map[string]string{"billing": "Charges", "support": ""}}},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	request.Options.Model = "jev-test"
 	response, err := model.Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +168,7 @@ func TestDecisionMalformedResponseKeepsFailureEvidence(t *testing.T) {
 }
 
 func TestDecisionRejectionAndSingleHTTPAttempt(t *testing.T) {
+	t.Setenv(sdk.EnvDefaultModel, "ambient-model")
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -190,6 +194,43 @@ func TestDecisionRejectionAndSingleHTTPAttempt(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "private provider body") {
 		t.Fatalf("response data leaked into failure: %v", err)
+	}
+}
+
+type failingTransport struct {
+	calls int
+	err   error
+}
+
+func (f *failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.calls++
+	_ = r.Body.Close()
+	return nil, f.err
+}
+
+func TestDecisionDistinguishesSDKEncodingFromTransportFailure(t *testing.T) {
+	transport := new(failingTransport)
+	model, err := typesafe.NewDecisionModel(t.Context(), typesafe.DecisionModelConfig{
+		APIKey: "test-key", BaseURL: "https://example.invalid", HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The SDK limits the number of levels. The portable rubric has no such limit.
+	request, err := decision.NewRequest(jsontext.Value(`"ticket"`), []decision.Question{{
+		Name: "severity", Score: &decision.ScoreQuestion{Levels: make([]string, 11)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = model.Call(t.Context(), request)
+	if !errors.Is(err, decision.ErrInvalidRequest) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || transport.calls != 0 {
+		t.Fatalf("SDK admission: calls=%d, error=%v", transport.calls, err)
+	}
+	// An indistinguishable error after dispatch cannot prove non-execution.
+	transport.err = err
+	if _, err := model.Call(t.Context(), simpleRequest()); !errors.Is(err, transport.err) || invocation.ClassifyFailure(err) != invocation.FailureUnknown || transport.calls != 1 {
+		t.Fatalf("transport: calls=%d, error=%v", transport.calls, err)
 	}
 }
 

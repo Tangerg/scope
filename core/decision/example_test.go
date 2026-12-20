@@ -9,7 +9,7 @@ import (
 )
 
 func Example() {
-	model := decision.ModelFunc(func(_ context.Context, request *decision.Request) (*decision.Response, error) {
+	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		result, err := decision.NewResponse([]decision.Answer{{Name: "billing", Predicate: new(decision.Probability(0.92))}}, nil)
 		if err != nil {
 			return nil, err

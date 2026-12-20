@@ -12,9 +12,10 @@ import (
 
 const requestIDMetadataKey = "typesafe/request_id"
 
-func systemOneRequest(request *decision.Request, model string) *sdk.SystemOneRequest {
-	questions := make(sdk.Questions, len(request.Questions))
-	for _, question := range request.Questions {
+func systemOneRequest(request decision.Request) *sdk.SystemOneRequest {
+	questions := make(sdk.Questions, request.QuestionCount())
+	for i := range request.QuestionCount() {
+		question := request.Question(i)
 		switch {
 		case question.Predicate != nil:
 			predicate := &sdk.NoulQuestion{Instructions: question.Instructions}
@@ -46,7 +47,7 @@ func systemOneRequest(request *decision.Request, model string) *sdk.SystemOneReq
 			questions[question.Name] = &sdk.ScoreQuestion{Instructions: question.Instructions, Criteria: levels}
 		}
 	}
-	return &sdk.SystemOneRequest{State: request.Input, Questions: questions, Model: model}
+	return &sdk.SystemOneRequest{State: request.Input(), Questions: questions, Model: request.Options.Model}
 }
 
 // The SDK's usage fields default to zero and its probability maps admit null
@@ -62,16 +63,16 @@ type responseFacts struct {
 	} `json:"answers"`
 }
 
-func systemOneResponse(native *sdk.SystemOneResult, request *decision.Request) (*decision.Response, error) {
+func systemOneResponse(native *sdk.SystemOneResult, request decision.Request) (*decision.Response, error) {
 	var facts responseFacts
 	if err := jsonv2.Unmarshal(native.Meta.Body, &facts); err != nil {
 		return nil, fmt.Errorf("%w: decode TypeSafe response facts: %w", decision.ErrInvalidResponse, err)
 	}
-	if len(facts.Answers) != len(request.Questions) || len(native.Answers) != len(request.Questions) {
+	if len(facts.Answers) != request.QuestionCount() || len(native.Answers) != request.QuestionCount() {
 		return nil, fmt.Errorf("%w: TypeSafe answer count differs from the question count", decision.ErrInvalidResponse)
 	}
 	response := &decision.Response{
-		Answers:  make([]decision.Answer, 0, len(request.Questions)),
+		Answers:  make([]decision.Answer, 0, request.QuestionCount()),
 		Metadata: &decision.ResponseMetadata{Model: facts.Model},
 	}
 	if facts.Usage != nil && (facts.Usage.InputTokens != nil || facts.Usage.OutputTokens != nil) {
@@ -82,7 +83,8 @@ func systemOneResponse(native *sdk.SystemOneResult, request *decision.Request) (
 			return nil, fmt.Errorf("%w: %w", decision.ErrInvalidResponse, err)
 		}
 	}
-	for _, question := range request.Questions {
+	for i := range request.QuestionCount() {
+		question := request.Question(i)
 		values, found := facts.Answers[question.Name]
 		if !found {
 			return nil, fmt.Errorf("%w: missing TypeSafe answer for %q", decision.ErrInvalidResponse, question.Name)

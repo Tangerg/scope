@@ -22,9 +22,9 @@ func Example_decisionRouting() {
 
 	// Sensing can replay. This model is local and deterministic. A billable
 	// service belongs in a non-replayable Effect whose recorded answer is read here.
-	model := decision.ModelFunc(func(_ context.Context, request *decision.Request) (*decision.Response, error) {
+	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		answer := decision.Answer{Name: "billing"}
-		switch string(request.Input) {
+		switch string(request.Input()) {
 		case `"duplicate charge"`:
 			answer.Predicate = new(decision.Probability(0.95))
 		case `"change my address"`:

@@ -90,6 +90,10 @@ func (a Answer) Validate() error {
 	if !validName(a.Name) {
 		return fmt.Errorf("%w: answer name must be nonempty, trimmed UTF-8", ErrInvalidResponse)
 	}
+	return a.validateValue()
+}
+
+func (a Answer) validateValue() error {
 	if !exactlyOne(a.Predicate != nil, a.Choice != nil, a.Score != nil, a.Refusal != nil) {
 		return fmt.Errorf("%w: answer requires exactly one variant", ErrInvalidResponse)
 	}
@@ -114,9 +118,12 @@ func (a Answer) Validate() error {
 	return nil
 }
 
-func (a Answer) validateFor(question Question) error {
+func (a Answer) validateFor(question wireQuestion) error {
 	if a.Name != question.Name {
 		return fmt.Errorf("%w: answer %q does not match question %q", ErrInvalidResponse, a.Name, question.Name)
+	}
+	if err := a.validateValue(); err != nil {
+		return err
 	}
 	switch {
 	case a.Refusal != nil, a.Predicate != nil && question.Predicate != nil:

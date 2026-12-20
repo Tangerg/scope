@@ -58,16 +58,10 @@ func (m Middleware) Call(next coredecision.Model) coredecision.Model {
 	}
 	if !m.client.Ready() || lo.IsNil(m.tokens.Inst()) {
 		err := fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
-		return coredecision.ModelFunc(func(context.Context, *coredecision.Request) (*coredecision.Response, error) { return nil, err })
+		return coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) { return nil, err })
 	}
-	return coredecision.ModelFunc(func(ctx context.Context, request *coredecision.Request) (response *coredecision.Response, err error) {
-		var model string
-		var attributes []attribute.KeyValue
-		if request != nil {
-			model = request.Options.Model
-			attributes = []attribute.KeyValue{attribute.Int("gen_ai.request.question.count", len(request.Questions))}
-		}
-		spanCtx, operation := m.client.StartOperation(ctx, operationName, model, attributes...)
+	return coredecision.ModelFunc(func(ctx context.Context, request coredecision.Request) (response *coredecision.Response, err error) {
+		spanCtx, operation := m.client.StartOperation(ctx, operationName, request.Options.Model, attribute.Int("gen_ai.request.question.count", request.QuestionCount()))
 		defer errortelemetry.Finish(&err, func(observedError error) {
 			m.finish(spanCtx, operation, response, observedError)
 		})

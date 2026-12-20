@@ -9,57 +9,39 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
+// Request shares an immutable input and ordered rubric across calls.
+// Options belong to the individual call and can be set on a value copy.
+// The zero value is invalid.
 type Request struct {
-	Input     jsontext.Value `json:"input"`
-	Questions []Question     `json:"questions"`
-	Options   Options        `json:"options,omitzero"`
+	input     jsontext.Value
+	questions []wireQuestion
+	Options   Options
 }
 
-// NewRequest snapshots the input and questions so answers refer to the rubric
-// and choices submitted by the caller.
-func NewRequest(input jsontext.Value, questions []Question) (*Request, error) {
-	request := (&Request{Input: input, Questions: questions}).Clone()
-	if err := request.Validate(); err != nil {
-		return nil, fmt.Errorf("decision: create request: %w", err)
+// NewRequest snapshots a JSON string, object, or array and its named questions.
+func NewRequest(input jsontext.Value, questions []Question) (Request, error) {
+	r := Request{input: input.Clone(), questions: make([]wireQuestion, len(questions))}
+	for i, question := range questions {
+		r.questions[i] = wireQuestion(question.Clone())
 	}
-	return request, nil
+	if err := r.admit(); err != nil {
+		return Request{}, fmt.Errorf("decision: create request: %w", err)
+	}
+	return r, nil
 }
 
-func (r *Request) Clone() *Request {
-	if r == nil {
-		return nil
-	}
-	clone := &Request{Input: r.Input.Clone(), Questions: make([]Question, len(r.Questions)), Options: r.Options}
-	for index, question := range r.Questions {
-		clone.Questions[index] = question.Clone()
-	}
-	return clone
-}
+// Input returns a detached copy of the JSON supplied to the model.
+func (r Request) Input() jsontext.Value { return r.input.Clone() }
 
-func (r *Request) Validate() error {
-	if r == nil {
-		return fmt.Errorf("%w: nil request", ErrInvalidRequest)
-	}
-	switch r.Input.Kind() {
-	case jsontext.KindString, jsontext.KindBeginObject, jsontext.KindBeginArray:
-		if !r.Input.IsValid() {
-			return fmt.Errorf("%w: input must be a valid JSON value", ErrInvalidRequest)
-		}
-	default:
-		return fmt.Errorf("%w: input must be a JSON string, object, or array", ErrInvalidRequest)
-	}
-	if len(r.Questions) == 0 {
+func (r Request) QuestionCount() int { return len(r.questions) }
+
+// Question returns a detached question at index i in [0, QuestionCount).
+func (r Request) Question(i int) Question { return Question(r.questions[i]).Clone() }
+
+// Validate checks the per-call settings and rejects an uninitialized request.
+func (r Request) Validate() error {
+	if len(r.questions) == 0 {
 		return fmt.Errorf("%w: at least one question is required", ErrInvalidRequest)
-	}
-	names := make(map[string]struct{}, len(r.Questions))
-	for i, question := range r.Questions {
-		if err := question.Validate(); err != nil {
-			return fmt.Errorf("questions[%d]: %w", i, err)
-		}
-		if _, duplicate := names[question.Name]; duplicate {
-			return fmt.Errorf("%w: duplicate question name %q", ErrInvalidRequest, question.Name)
-		}
-		names[question.Name] = struct{}{}
 	}
 	if err := r.Options.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
@@ -67,20 +49,56 @@ func (r *Request) Validate() error {
 	return nil
 }
 
-func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
+func (r Request) admit() error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireRequest)(r))
+	switch r.input.Kind() {
+	case jsontext.KindString, jsontext.KindBeginObject, jsontext.KindBeginArray:
+		if !r.input.IsValid() {
+			return fmt.Errorf("%w: input must be a valid JSON value", ErrInvalidRequest)
+		}
+	default:
+		return fmt.Errorf("%w: input must be a JSON string, object, or array", ErrInvalidRequest)
+	}
+	names := make(map[string]struct{}, len(r.questions))
+	for i, question := range r.questions {
+		if err := Question(question).Validate(); err != nil {
+			return fmt.Errorf("questions[%d]: %w", i, err)
+		}
+		if _, duplicate := names[question.Name]; duplicate {
+			return fmt.Errorf("%w: duplicate question name %q", ErrInvalidRequest, question.Name)
+		}
+		names[question.Name] = struct{}{}
+	}
+	return nil
+}
+
+type wireRequest struct {
+	Input     jsontext.Value `json:"input"`
+	Questions []wireQuestion `json:"questions"`
+	Options   wireOptions    `json:"options,omitzero"`
+}
+
+func (r Request) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	return jsoncodec.Encode(encoder, &wireRequest{Input: r.input, Questions: r.questions, Options: wireOptions(r.Options)})
 }
 
 func (r *Request) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return jsoncodec.Admit(decoder, (*wireRequest)(r), ErrInvalidRequest, "request", func(candidate *wireRequest) error {
-		return (*Request)(candidate).Validate()
-	})
+	wire, err := jsoncodec.Decode[wireRequest](decoder)
+	if err != nil {
+		return fmt.Errorf("%w: decode request: %w", ErrInvalidRequest, err)
+	}
+	candidate := Request{input: wire.Input, questions: wire.Questions, Options: Options(wire.Options)}
+	if err := candidate.admit(); err != nil {
+		return err
+	}
+	*r = candidate
+	return nil
 }
-
-type wireRequest Request
 
 func (Request) JSONSchemaModel() any { return wireRequest{} }
 

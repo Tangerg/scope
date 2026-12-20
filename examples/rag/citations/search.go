@@ -37,12 +37,12 @@ func returnPolicySearch(retrieve rag.Retriever) (rag.Retriever, error) {
 
 // This offline Decision binding selects the policy subject before ranking.
 // A native decision.Model can serve the same filter without changing the pipeline.
-func appliesToReturns(_ context.Context, request *decision.Request) (*decision.Response, error) {
+func appliesToReturns(_ context.Context, request decision.Request) (*decision.Response, error) {
 	var input struct {
 		Query     string   `json:"query"`
 		Documents []string `json:"documents"`
 	}
-	if err := jsonv2.Unmarshal(request.Input, &input); err != nil {
+	if err := jsonv2.Unmarshal(request.Input(), &input); err != nil {
 		return nil, err
 	}
 	answers := make([]decision.Answer, len(input.Documents))
@@ -51,7 +51,7 @@ func appliesToReturns(_ context.Context, request *decision.Request) (*decision.R
 		if strings.Contains(input.Query, "return") && strings.Contains(strings.ToLower(doc), "return") {
 			probability = 1
 		}
-		answers[i] = decision.Answer{Name: request.Questions[i].Name, Predicate: &probability}
+		answers[i] = decision.Answer{Name: request.Question(i).Name, Predicate: &probability}
 	}
 	return decision.NewResponse(answers, nil)
 }

@@ -15,7 +15,7 @@ import (
 )
 
 type Sample struct {
-	Request *coredecision.Request
+	Request coredecision.Request
 	Label   bool
 }
 
@@ -70,7 +70,7 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		if err := sample.Request.Validate(); err != nil {
 			return Comparison{}, fmt.Errorf("eval/decision: sample %d: %w", i, err)
 		}
-		if len(sample.Request.Questions) != 1 || sample.Request.Questions[0].Predicate == nil {
+		if sample.Request.QuestionCount() != 1 || sample.Request.Question(0).Predicate == nil {
 			return Comparison{}, fmt.Errorf("eval/decision: sample %d must have one predicate", i)
 		}
 	}
@@ -94,11 +94,10 @@ func Compare(ctx context.Context, config Config, samples []Sample) (Comparison, 
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		request := sample.Request.Clone()
-		response, callErr := config.Model.Call(ctx, request)
+		response, callErr := config.Model.Call(ctx, sample.Request)
 		callErr = decisionUsage.RecordDecision("", response, callErr)
 		decisionProbability := result.Decision.observe(sample, config.Threshold, response, callErr)
-		chatRequest := sample.Request.Clone()
+		chatRequest := sample.Request
 		chatRequest.Options = coredecision.Options{} // the independently configured baseline owns its model
 		generated, baselineErr := baseline.Call(ctx, chatRequest)
 		chatProbability := result.Chat.observe(sample, config.Threshold, generated, baselineErr)

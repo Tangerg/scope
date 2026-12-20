@@ -42,22 +42,23 @@ func (r *Response) Validate() error {
 	return r.Metadata.validate()
 }
 
-func (r *Response) ValidateFor(request *Request) error {
+func (r *Response) ValidateFor(request Request) error {
 	if err := request.Validate(); err != nil {
 		return err
 	}
-	if err := r.Validate(); err != nil {
-		return err
+	if r == nil {
+		return fmt.Errorf("%w: nil response", ErrInvalidResponse)
 	}
-	if len(r.Answers) != len(request.Questions) {
-		return fmt.Errorf("%w: got %d answers for %d questions", ErrInvalidResponse, len(r.Answers), len(request.Questions))
+	if len(r.Answers) != request.QuestionCount() {
+		return fmt.Errorf("%w: got %d answers for %d questions", ErrInvalidResponse, len(r.Answers), request.QuestionCount())
 	}
+	// The request already owns a unique, valid name at each position.
 	for i, answer := range r.Answers {
-		if err := answer.validateFor(request.Questions[i]); err != nil {
+		if err := answer.validateFor(request.questions[i]); err != nil {
 			return fmt.Errorf("answers[%d]: %w", i, err)
 		}
 	}
-	return nil
+	return r.Metadata.validate()
 }
 
 func (r *Response) First() *Answer {

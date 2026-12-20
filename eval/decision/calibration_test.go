@@ -20,12 +20,13 @@ func ExampleCompare() {
 		{Request: predicateCase(`{"status":"arrived","urgent":false}`), Label: false},
 		{Request: predicateCase(`{"status":"redacted"}`), Label: true},
 	}
-	model := coredecision.ModelFunc(func(_ context.Context, request *coredecision.Request) (*coredecision.Response, error) {
+	model := coredecision.ModelFunc(func(_ context.Context, request coredecision.Request) (*coredecision.Response, error) {
 		answer := coredecision.Answer{Name: "urgent"}
+		input := string(request.Input())
 		switch {
-		case strings.Contains(string(request.Input), "redacted"):
+		case strings.Contains(input, "redacted"):
 			answer.Refusal = &coredecision.Refusal{Reason: "Cannot inspect redacted data"}
-		case strings.Contains(string(request.Input), "true"):
+		case strings.Contains(input, "true"):
 			answer.Predicate = new(coredecision.Probability(.9))
 		default:
 			answer.Predicate = new(coredecision.Probability(.1))
@@ -53,11 +54,12 @@ func ExampleCompare() {
 	// Brier score 0.01 and 0.16
 }
 
-func predicateCase(document string) *coredecision.Request {
-	return &coredecision.Request{
-		Input:     []byte(document),
-		Questions: []coredecision.Question{{Name: "urgent", Instructions: "Does this document indicate urgency?", Predicate: &coredecision.PredicateQuestion{}}},
+func predicateCase(document string) coredecision.Request {
+	request, err := coredecision.NewRequest([]byte(document), []coredecision.Question{{Name: "urgent", Instructions: "Does this document indicate urgency?", Predicate: &coredecision.PredicateQuestion{}}})
+	if err != nil {
+		panic(err)
 	}
+	return request
 }
 
 func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
@@ -66,12 +68,15 @@ func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
 		{Request: predicateCase(`"false negative"`), Label: true},
 		{Request: predicateCase(`"unreadable"`), Label: true},
 	}
-	for _, sample := range samples {
-		sample.Request.Options.Model = "native"
+	for i := range samples {
+		samples[i].Request.Options.Model = "native"
 	}
-	model := coredecision.ModelFunc(func(_ context.Context, request *coredecision.Request) (*coredecision.Response, error) {
+	model := coredecision.ModelFunc(func(_ context.Context, request coredecision.Request) (*coredecision.Response, error) {
 		answer := coredecision.Answer{Name: "urgent"}
-		switch string(request.Input) {
+		if request.Options.Model != "native" {
+			t.Fatal("native model lost its selector")
+		}
+		switch string(request.Input()) {
 		case `"false positive"`:
 			answer.Predicate = new(coredecision.Probability(0.5))
 		case `"false negative"`:
@@ -112,7 +117,7 @@ func TestCompareCountsDeclinesWithoutChargingEitherModel(t *testing.T) {
 	for _, kind := range []invocation.FailureKind{invocation.FailureNotExecuted, invocation.FailureFailed, invocation.FailureUnknown} {
 		failure := &invocation.Failure{Kind: kind, Cause: errors.New("no answer")}
 		config := decision.Config{
-			Model:     coredecision.ModelFunc(func(context.Context, *coredecision.Request) (*coredecision.Response, error) { return nil, failure }),
+			Model:     coredecision.ModelFunc(func(context.Context, coredecision.Request) (*coredecision.Response, error) { return nil, failure }),
 			Baseline:  chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return nil, failure }),
 			Threshold: .5, Bins: 5,
 		}
