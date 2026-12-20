@@ -72,7 +72,7 @@ func TestReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 			if unmarshalErr := jsonv2.Unmarshal(encoded, &restored); unmarshalErr != nil {
 				t.Fatal(unmarshalErr)
 			}
-			_, messages, err := mapProtocolMessages([]corechat.Message{*restored.Output.Message})
+			_, messages, err := mapProtocolMessages([]corechat.Message{*restored.Message})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -127,11 +127,11 @@ func TestUnsignedReasoningRemainsVisibleAndDoesNotBlockContinuation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "consider the result" || len(parts[0].ReasoningState) != 0 {
 		t.Fatalf("unsigned reasoning output = %#v", parts)
 	}
-	_, messages, err := mapProtocolMessages([]corechat.Message{*response.Output.Message})
+	_, messages, err := mapProtocolMessages([]corechat.Message{*response.Message})
 	if err != nil {
 		t.Fatal(err)
 	}

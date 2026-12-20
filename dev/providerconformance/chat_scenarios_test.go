@@ -41,7 +41,7 @@ func runChatScenario(t *testing.T, entry chatcheck.Entry, scenario chatcheck.Liv
 		return
 	}
 	assertion := func(t *testing.T, response *chat.Response) {
-		if response.Output.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.Usage == nil {
+		if response.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.Usage == nil {
 			t.Fatal("expected complete response with reported usage")
 		}
 		if scenario == chatcheck.LiveJSONSchema {
@@ -148,11 +148,11 @@ func runChatToolRoundTrip(t *testing.T, ctx context.Context, construct func(*tes
 				return response
 			}
 			response := invoke(request)
-			if response == nil || response.Validate() != nil || response.Output.FinishReason != chat.FinishReasonToolCalls || response.Output.Message == nil {
+			if response == nil || response.Validate() != nil || response.FinishReason != chat.FinishReasonToolCalls || response.Message == nil {
 				t.Fatal("expected a complete tool proposal")
 			}
 			var calls []chat.ToolCall
-			for _, part := range response.Output.Message.Parts {
+			for _, part := range response.Message.Parts {
 				if part.ToolCall != nil {
 					calls = append(calls, *part.ToolCall)
 				}
@@ -166,10 +166,10 @@ func runChatToolRoundTrip(t *testing.T, ctx context.Context, construct func(*tes
 			if err := jsonv2.Unmarshal([]byte(calls[0].Arguments), &arguments, jsonv2.RejectUnknownMembers(true)); err != nil || arguments.Nonce != "scope_nonce_719" {
 				t.Fatal("tool arguments changed")
 			}
-			request.Messages = append(request.Messages, response.Output.Message.Clone(), chat.NewToolMessage(chat.ToolResult{ID: calls[0].ID, Name: calls[0].Name, Output: toolcontract.NewTextOutput("SCOPE_REPLAY_831")}))
+			request.Messages = append(request.Messages, response.Message.Clone(), chat.NewToolMessage(chat.ToolResult{ID: calls[0].ID, Name: calls[0].Name, Output: toolcontract.NewTextOutput("SCOPE_REPLAY_831")}))
 			request.ToolChoice = &chat.ToolChoice{Mode: chat.ToolChoiceNone}
 			final := invoke(request)
-			if final == nil || final.Validate() != nil || final.Output.FinishReason != chat.FinishReasonStop || strings.TrimSpace(final.Text()) != "SCOPE_REPLAY_831" {
+			if final == nil || final.Validate() != nil || final.FinishReason != chat.FinishReasonStop || strings.TrimSpace(final.Text()) != "SCOPE_REPLAY_831" {
 				t.Fatal("tool result did not survive the next provider request")
 			}
 		})

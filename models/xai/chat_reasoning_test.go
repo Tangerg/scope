@@ -31,7 +31,7 @@ func TestChatPreservesReasoningContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Kind != chat.PartReasoning || parts[0].Text != "visible reasoning" || parts[1].Text != "answer" {
 		t.Fatalf("parts=%#v", parts)
 	}

@@ -200,7 +200,7 @@ func TestCompletionValidatorRetriesWithOwnedCandidateCopies(t *testing.T) {
 			}
 			return RejectCompletion("Explain the evidence.")
 		}
-		output.ModelResponse.Output.Message = nil
+		output.ModelResponse.Message = nil
 		if candidate.Output().ModelResponse.Text() != "explained" {
 			return CompletionDecision{}, errors.New("response aliases candidate")
 		}

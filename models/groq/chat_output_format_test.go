@@ -41,7 +41,7 @@ func TestJSONObjectFormatRemainsAvailable(t *testing.T) {
 	}
 	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("answer in JSON"))}, Options: chat.Options{OutputFormat: &chat.OutputFormat{Type: chat.OutputFormatJSON}}}
 	response, err := model.Call(t.Context(), request)
-	if err != nil || response.Output.Message.Text() != "{}" {
+	if err != nil || response.Message.Text() != "{}" {
 		t.Fatalf("response=%v error=%v", response, err)
 	}
 }

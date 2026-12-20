@@ -25,7 +25,7 @@ func TestTruncatedProposalIsRejectedAsOneAtomicRound(t *testing.T) {
 		models++
 		if models == 1 {
 			response := callResponse(requested("write", "first"), requested("write", "second"))
-			response.Output.FinishReason = chat.FinishReasonLength
+			response.FinishReason = chat.FinishReasonLength
 			return response, nil
 		}
 		parts := request.Messages[len(request.Messages)-1].Parts
@@ -63,7 +63,7 @@ func TestDefiniteModelFailureTerminatesWithoutAnotherModelCall(t *testing.T) {
 
 func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) {
 	response := finalResponse(strings.Repeat("<>&\u2028\u2029", 20))
-	encoded := mustValue((modelCallResult{Response: response}).settlement())
+	encoded := mustValue((resultEnvelope{ModelResult: response}).settlement())
 	for _, offset := range []int{-1, 0, 1} {
 		limit := encoded.Payload().Size() + offset
 		definition := mustValue(newDefinition(Config{Name: "test.response.boundary", Description: "Bound canonical settlement bytes.", MaxResponseBytes: limit}))
@@ -76,7 +76,7 @@ func TestModelResponseBudgetAdmitsOnlyCanonicalBoundedSettlements(t *testing.T) 
 			t.Fatal("budget boundary changed outcome bytes", err)
 		}
 	}
-	for _, result := range []modelCallResult{{}, {Response: &chat.Response{}}} {
+	for _, result := range []resultEnvelope{{}, {ModelResult: &chat.Response{}}} {
 		if _, err := result.settlement(); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatal("invalid model outcome was encoded", err)
 		}

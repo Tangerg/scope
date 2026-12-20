@@ -62,7 +62,7 @@ func TestAgentResponsesPreservesNativeSearchAndUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Output.Message.Text() != "answer" || !seenSearch || !seenUnknown {
+	if response.Message.Text() != "answer" || !seenSearch || !seenUnknown {
 		t.Fatalf("response=%v search=%t unknown=%t", response, seenSearch, seenUnknown)
 	}
 	if response.Metadata.Usage == nil || response.Metadata.Usage.InputTokens != 0 || response.Metadata.Usage.OutputTokens != 2 {

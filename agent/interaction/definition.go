@@ -79,7 +79,7 @@ func responseLimit(configured int) (int, error) {
 	}
 	// A content-free stop is the smallest complete chat response, measured with
 	// the same owner and representation as every model settlement.
-	minimum, err := (modelCallResult{Response: &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}}}).settlement()
+	minimum, err := (resultEnvelope{ModelResult: &chat.Response{FinishReason: chat.FinishReasonStop}}).settlement()
 	if err != nil {
 		return 0, err
 	}
@@ -204,7 +204,7 @@ func (d *definition) settleModelResponse(response *chat.Response, cause error, r
 	var outcome run.Settlement
 	var err error
 	if cause == nil {
-		outcome, err = (resultEnvelope{ModelResult: &modelCallResult{Response: response}, Receipts: receipts}).settlement()
+		outcome, err = (resultEnvelope{ModelResult: response, Receipts: receipts}).settlement()
 	} else {
 		outcome, err = modelFailureSettlement(response, cause, receipts)
 	}

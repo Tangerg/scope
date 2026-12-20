@@ -142,7 +142,7 @@ func TestDiscoveryItemsHaveAnOrderedCompletedResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Discovery.Kind != chat.ToolDiscoveryCall || !slices.Equal(parts[1].Discovery.Loaded, result.Loaded) {
 		t.Fatalf("unexpected parts: %+v", parts)
 	}

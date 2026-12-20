@@ -84,17 +84,16 @@ func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta)
 
 func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Metadata.ID != "response-stream" || response.Metadata.Model != "gemini-3-pro-001" || response.Output == nil {
+	if response.Metadata.ID != "response-stream" || response.Metadata.Model != "gemini-3-pro-001" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	result := response.Output
-	if result.Message == nil || len(result.Message.Parts) != 3 || result.FinishReason != corechat.FinishReasonToolCalls {
-		t.Fatalf("aggregated result = %#v", result)
+	if response.Message == nil || len(response.Message.Parts) != 3 || response.FinishReason != corechat.FinishReasonToolCalls {
+		t.Fatalf("aggregated response = %#v", response)
 	}
-	call := result.Message.Parts[2].ToolCall
-	if result.Message.Parts[0].Text != "verify result" || string(result.Message.Parts[0].ReasoningState) != "sig-google" ||
-		result.Message.Parts[1].Text != "The value is four." || call == nil || call.ID != "google/generated/2" {
-		t.Errorf("aggregated parts = %#v", result.Message.Parts)
+	call := response.Message.Parts[2].ToolCall
+	if response.Message.Parts[0].Text != "verify result" || string(response.Message.Parts[0].ReasoningState) != "sig-google" ||
+		response.Message.Parts[1].Text != "The value is four." || call == nil || call.ID != "google/generated/2" {
+		t.Errorf("aggregated parts = %#v", response.Message.Parts)
 	}
 	if response.Metadata.Usage.InputTokens != 23 || response.Metadata.Usage.OutputTokens != 13 {
 		t.Errorf("aggregated usage = %#v", response.Metadata.Usage)

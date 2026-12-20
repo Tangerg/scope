@@ -297,9 +297,7 @@ func delegatePlanningTasks(request *chat.Request) (*chat.Response, error) {
 			ID: "call_planning_risks", Name: "review_with_planning", Arguments: string(second),
 		}),
 	)
-	return chat.NewResponse(&chat.Output{
-		Message: &message, FinishReason: chat.FinishReasonToolCalls,
-	}, nil)
+	return chat.NewResponse(&message, chat.FinishReasonToolCalls, nil)
 }
 
 func summarizePlanningResults(request *chat.Request) (*chat.Response, error) {
@@ -320,9 +318,7 @@ func summarizePlanningResults(request *chat.Request) (*chat.Response, error) {
 		}
 	}
 	message := chat.NewAssistantMessage(chat.NewTextPart("planning workers achieved 2 tasks"))
-	return chat.NewResponse(&chat.Output{
-		Message: &message, FinishReason: chat.FinishReasonStop,
-	}, nil)
+	return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 }
 
 func (p *planningDelegateModel) Calls() int {
@@ -352,7 +348,7 @@ func TestOrchestrationRefusesAnUnusablePlanAndPartialWorkerEvidence(t *testing.T
 				out.ModelResponse = r
 			case "malformed plan":
 				msg := chat.NewAssistantMessage(chat.NewTextPart("this is not JSON"))
-				r, e := chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop}, nil)
+				r, e := chat.NewResponse(&msg, chat.FinishReasonStop, nil)
 				if e != nil {
 					t.Fatal(e)
 				}

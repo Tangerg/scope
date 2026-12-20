@@ -88,7 +88,7 @@ func newIdentityChat(t *testing.T, chunks ...string) *mistral.Chat {
 
 func assertMistralStreamIdentity(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "mistral-actual" || response.Output.FinishReason != corechat.FinishReasonStop {
+	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "mistral-actual" || response.FinishReason != corechat.FinishReasonStop {
 		t.Fatalf("response = %#v, metadata = %#v, text = %q", response, response.Metadata, response.Text())
 	}
 }

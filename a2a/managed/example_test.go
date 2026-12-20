@@ -15,7 +15,7 @@ import (
 func ExampleNewHTTPHandler() {
 	ctx := context.Background()
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-		return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Hello"))), FinishReason: chat.FinishReasonStop}}, nil
+		return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Hello"))), FinishReason: chat.FinishReasonStop}, nil
 	})
 	runtime, err := run.New(ctx, run.Config{Build: "greeter-example", Store: run.NewMemoryStore()})
 	if err != nil {

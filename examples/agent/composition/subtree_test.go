@@ -62,7 +62,7 @@ func TestUnknownChildSettlementSurvivesCompositionRecovery(t *testing.T) {
 	if restored.Request.ID() != pending.Request.ID() || !bytes.Equal(restored.Request.Effect().Payload().JSON(), pending.Request.Effect().Payload().JSON()) || restored.Request.ProgramRef() != pending.Request.ProgramRef() {
 		t.Fatal("recovery changed committed effect intent")
 	}
-	response := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("reconciled"))), FinishReason: chat.FinishReasonStop}}
+	response := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("reconciled"))), FinishReason: chat.FinishReasonStop}
 	settlement := compositionValue(interaction.SettleModelResult(model, restored.Request, response))
 	if err := recovered.ResolveUnknownEffect(t.Context(), pending.Request.ID(), settlement); err != nil {
 		t.Fatal(err)

@@ -122,7 +122,7 @@ func testTextReasoningDialect(t *testing.T, test textReasoningDialectCase) {
 	}
 
 	assertTextReasoningReplay(t, requestBody.Messages[1], test.wantReplayField)
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "fresh reasoning" || parts[1].Text != "answer" {
 		t.Fatalf("response parts = %#v", parts)
 	}

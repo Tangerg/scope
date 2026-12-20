@@ -29,10 +29,7 @@ func TestSemanticCacheScopingAndLowSimilarityMiss(t *testing.T) {
 	generations := 0
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		generations++
-		return chat.NewResponse(&chat.Output{
-			Message:      new(chat.NewAssistantMessage(chat.NewTextPart(request.Messages[len(request.Messages)-1].Text()))),
-			FinishReason: chat.FinishReasonStop,
-		}, &chat.ResponseMetadata{ID: fmt.Sprint(generations), Usage: &chat.Usage{InputTokens: 4}})
+		return chat.NewResponse(new(chat.NewAssistantMessage(chat.NewTextPart(request.Messages[len(request.Messages)-1].Text()))), chat.FinishReasonStop, &chat.ResponseMetadata{ID: fmt.Sprint(generations), Usage: &chat.Usage{InputTokens: 4}})
 	})
 	newModel := func(scope, revision string, encoderRevision vectorstore.SpaceID, minimum float64) *cache.Model {
 		t.Helper()
@@ -119,7 +116,7 @@ func TestSemanticCacheBypassesInvocationBoundContent(t *testing.T) {
 			model, err := cache.New(cache.Config{
 				Model: chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					calls++
-					return chat.NewResponse(&chat.Output{Message: &reply, FinishReason: chat.FinishReasonStop}, &chat.ResponseMetadata{ID: fmt.Sprint(calls)})
+					return chat.NewResponse(&reply, chat.FinishReasonStop, &chat.ResponseMetadata{ID: fmt.Sprint(calls)})
 				}),
 				Embedding: embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
 					embeddings++
@@ -216,7 +213,7 @@ func TestFailureEvidenceSpansEmbeddingAndGeneration(t *testing.T) {
 	cause := errors.New("provider rejected its own request")
 	rejected := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: cause}
 	failed := &invocation.Failure{Kind: invocation.FailureFailed, Cause: cause}
-	observed := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("observed"))), FinishReason: chat.FinishReasonStop}}
+	observed := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("observed"))), FinishReason: chat.FinishReasonStop}
 	for _, sample := range []struct {
 		name        string
 		admit       bool

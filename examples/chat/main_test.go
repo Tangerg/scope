@@ -56,9 +56,7 @@ func TestInvalidStructuredAnswerIsNotRepaired(t *testing.T) {
 				if request.Options.OutputFormat == nil || request.Options.OutputFormat.Type != chat.OutputFormatJSON {
 					t.Error("structured call did not carry its output contract")
 				}
-				return &chat.Response{Output: &chat.Output{
-					Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop,
-				}}, nil
+				return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}, nil
 			})
 			var output bytes.Buffer
 			if err := run(t.Context(), &output, model); !errors.Is(err, chatclient.ErrInvalidOutput) || output.Len() != 0 || calls != 1 {

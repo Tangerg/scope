@@ -36,7 +36,7 @@ func TestResponsesReasoningReplaysOnlyToItsIssuer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			history := response.Output.Message.Clone()
+			history := response.Message.Clone()
 			history.Parts[0].Text = "edited summary"
 			encoded, err := jsonv2.Marshal(history)
 			if err != nil {

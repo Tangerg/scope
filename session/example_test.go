@@ -25,7 +25,7 @@ func ExampleNewMiddleware() {
 		panic(err)
 	}
 	model := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-		return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Hello"))), FinishReason: chat.FinishReasonStop}}, nil
+		return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Hello"))), FinishReason: chat.FinishReasonStop}, nil
 	}))
 	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("Hi")))
 	if err != nil {

@@ -1,16 +1,14 @@
 {
-  "output": {
-    "message": {
-      "role": "assistant",
-      "parts": [
-        {
-          "kind": "text",
-          "text": "A scope."
-        }
-      ]
-    },
-    "finish_reason": "stop"
+  "message": {
+    "role": "assistant",
+    "parts": [
+      {
+        "kind": "text",
+        "text": "A scope."
+      }
+    ]
   },
+  "finish_reason": "stop",
   "metadata": {
     "id": "response-1",
     "model": "provider-model",

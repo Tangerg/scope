@@ -56,21 +56,21 @@ func TestResponseAccumulatorPromotesTerminalStream(t *testing.T) {
 		t.Errorf("identity = %q/%q", response.Metadata.ID, response.Metadata.Model)
 	}
 	wantKinds := []chat.PartKind{chat.PartReasoning, chat.PartText, chat.PartToolCall}
-	if got := partKinds(response.Output.Message); !slices.Equal(got, wantKinds) {
+	if got := partKinds(response.Message); !slices.Equal(got, wantKinds) {
 		t.Fatalf("part kinds = %v; want %v", got, wantKinds)
 	}
-	if response.Output.Message.Parts[0].Text != "step one" || string(response.Output.Message.Parts[0].ReasoningState) != "state-final" {
-		t.Errorf("reasoning = %#v", response.Output.Message.Parts[0])
+	if response.Message.Parts[0].Text != "step one" || string(response.Message.Parts[0].ReasoningState) != "state-final" {
+		t.Errorf("reasoning = %#v", response.Message.Parts[0])
 	}
-	if response.Output.Message.Parts[1].Text != "hello" {
-		t.Errorf("text interleaved with a tool call = %q", response.Output.Message.Parts[1].Text)
+	if response.Message.Parts[1].Text != "hello" {
+		t.Errorf("text interleaved with a tool call = %q", response.Message.Parts[1].Text)
 	}
-	call := response.Output.Message.Parts[2].ToolCall
+	call := response.Message.Parts[2].ToolCall
 	if call == nil || call.ID != "call-1" || call.Name != "search" || call.Arguments != `{"q":"scope"}` {
 		t.Errorf("tool call = %#v", call)
 	}
-	if response.Output.FinishReason != chat.FinishReasonToolCalls {
-		t.Errorf("finish = %q", response.Output.FinishReason)
+	if response.FinishReason != chat.FinishReasonToolCalls {
+		t.Errorf("finish = %q", response.FinishReason)
 	}
 	if response.Metadata.Usage.InputTokens != 12 || response.Metadata.Usage.OutputTokens != 5 {
 		t.Errorf("usage = %#v", response.Metadata.Usage)
@@ -104,7 +104,7 @@ func TestResponseAccumulatorMergesInterleavedParallelToolCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].ToolCall.Arguments != `{"a":1}` || parts[1].ToolCall.Arguments != `{"b":2}` {
 		t.Fatalf("parallel tools = %#v", parts)
 	}
@@ -126,7 +126,7 @@ func TestResponseAccumulatorAttachesCitationsAndRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || len(parts[0].Citations) != 1 || parts[1].Kind != chat.PartRefusal {
 		t.Fatalf("parts = %#v", parts)
 	}
@@ -149,7 +149,7 @@ func TestResponseAccumulatorPromotesCompleteMediaDelta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part := response.Output.Message.Parts[0]
+	part := response.Message.Parts[0]
 	if part.Kind != chat.PartMedia || part.Media == image {
 		t.Fatalf("media part = %#v", part)
 	}
@@ -202,7 +202,7 @@ func TestResponseAccumulatorExposesInterruptedPartsInMessageOrder(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := response.Output.Message.Parts[2]; got.Text != "thought" || got.ReasoningState[0] != 1 {
+	if got := response.Message.Parts[2]; got.Text != "thought" || got.ReasoningState[0] != 1 {
 		t.Fatalf("final reasoning = %+v", got)
 	}
 }
@@ -234,7 +234,7 @@ func TestResponseAccumulatorDoesNotManufacturePartialResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.Output.Message.Parts[0].Text = "mutated"
+	first.Message.Parts[0].Text = "mutated"
 	second, err := accumulator.Response()
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestResponseAccumulatorRejectsConflictingToolIdentityAtomically(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := response.Output.Message.Parts[0].ToolCall
+	call := response.Message.Parts[0].ToolCall
 	if call.Name != "search" || call.Arguments != "{}" {
 		t.Fatalf("failed Add mutated accumulator: %#v", call)
 	}
@@ -356,11 +356,11 @@ func TestResponseAccumulatorRejectsWholeDeltaBeforeMutation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		parts := response.Output.Message.Parts
+		parts := response.Message.Parts
 		if len(parts) != 2 || parts[0].Text != "before" || parts[1].ToolCall.Arguments != "{}" || response.Metadata.ID != "original" {
 			t.Fatalf("response = %#v, parts = %#v", response, parts)
 		}
-		for _, extra := range []metadata.Map{response.Metadata.Extra, response.Output.Message.Metadata} {
+		for _, extra := range []metadata.Map{response.Metadata.Extra, response.Message.Metadata} {
 			if got := decode[string](t, extra, "value"); got != "original" {
 				t.Fatalf("metadata = %q", got)
 			}
@@ -381,7 +381,7 @@ func TestResponseAccumulatorRejectsConflictingNewToolWithinDelta(t *testing.T) {
 		t.Fatal(addErr)
 	}
 	response, err := accumulator.Response()
-	if err != nil || response.Text() != "clean" || len(response.Output.Message.Parts) != 1 {
+	if err != nil || response.Text() != "clean" || len(response.Message.Parts) != 1 {
 		t.Fatalf("response = %#v, error = %v", response, err)
 	}
 }
@@ -428,7 +428,7 @@ func TestResponseAccumulatorRetainsCitationMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part := response.Output.Message.Parts[0]
+	part := response.Message.Parts[0]
 	if len(part.Citations) != 1 || string(part.Metadata.Raw("provider_state")) != `{"page":2}` {
 		t.Fatalf("citation metadata = %v", part)
 	}
@@ -450,7 +450,7 @@ func TestResponseAccumulatorSeparatesAdjacentPartsOnlyByIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Text != "first block" || parts[1].Text != "second" {
 		t.Fatalf("parts = %#v", parts)
 	}
@@ -471,7 +471,7 @@ func TestResponseAccumulatorLetsCitationOpenItsTextPart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 1 || parts[0].Text != "cited" || len(parts[0].Citations) != 1 {
 		t.Fatalf("parts = %#v", parts)
 	}

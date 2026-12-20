@@ -225,7 +225,7 @@ func run(ctx context.Context, userQuestion string) (report, error) {
 			return nil, answerErr
 		}
 		msg := chat.NewAssistantMessage(chat.NewTextPart(answer))
-		return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
 	}))
 	if err != nil {
 		return result, err

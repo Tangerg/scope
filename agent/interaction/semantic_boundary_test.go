@@ -16,7 +16,7 @@ func TestOutputRequiresOneCompleteSuccessfulSemanticVariant(t *testing.T) {
 		{ModelCalls: 1},
 		{ModelCalls: 1, ModelResponse: finalResponse("done"), DirectToolResults: []chat.ToolResult{result}},
 		{ModelCalls: 1, ModelResponse: &chat.Response{}},
-		{ModelCalls: 1, ModelResponse: &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}}},
+		{ModelCalls: 1, ModelResponse: &chat.Response{FinishReason: chat.FinishReasonStop}},
 		{ModelCalls: 1, ModelResponse: callResponse(requested("echo", "call"))},
 		{ModelCalls: 1, DirectToolResults: []chat.ToolResult{{Name: "echo", Output: result.Output}}},
 		{ModelCalls: 1, DirectToolResults: []chat.ToolResult{{ID: "call", Name: "echo", Output: result.Output, IsError: true}}},
@@ -85,7 +85,7 @@ func pendingToolExecution(t *testing.T, definition *definition) (run.Execution, 
 	t.Helper()
 	execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 	advance(t, execution, 1)
-	advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((modelCallResult{Response: callResponse(requested("echo", "call"))}).settlement())})
+	advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement())})
 	transition := advance(t, execution, 3)
 	if transition.EffectCount() != 1 {
 		t.Fatal("fixture did not establish a direct tool obligation")
@@ -98,7 +98,7 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 	definition := mustValue(newDefinition(Config{Name: "test.tool.messages", Description: "Accept only the exact tool obligation.", Tools: tools}))
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	questionOutcome := mustValue((toolDispatchResult{InputRequest: &question}).settlement())
-	wrongOutcome := mustValue((modelCallResult{Response: finalResponse("another operation")}).settlement())
+	wrongOutcome := mustValue((resultEnvelope{ModelResult: finalResponse("another operation")}).settlement())
 	for _, row := range []struct {
 		name     string
 		question bool

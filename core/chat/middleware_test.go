@@ -106,5 +106,5 @@ func (callOnlyModel) Call(_ context.Context, request *chat.Request) (*chat.Respo
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
-	return &chat.Response{Output: assistantResult("ok")}, nil
+	return &chat.Response{Message: assistantReply("ok"), FinishReason: chat.FinishReasonStop}, nil
 }

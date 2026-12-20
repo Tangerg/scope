@@ -47,7 +47,6 @@ func (arithmeticModel) Call(ctx context.Context, request *chat.Request) (*chat.R
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
-	return &chat.Response{Output: &chat.Output{
-		Message: new(chat.NewAssistantMessage(chat.NewTextPart(`{"value":42}`))), FinishReason: chat.FinishReasonStop,
-	}}, nil
+	message := chat.NewAssistantMessage(chat.NewTextPart(`{"value":42}`))
+	return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 }

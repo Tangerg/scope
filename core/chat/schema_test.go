@@ -9,7 +9,7 @@ import (
 )
 
 func TestDerivedChatWireConstraints(t *testing.T) {
-	checkWire[chat.Response](t, `{"output":{"finish_reason":"stop"}}`, `{}`, `{"output":{}}`, `{"output":{"finish_reason":"unknown"}}`)
+	checkWire[chat.Response](t, `{"finish_reason":"stop"}`, `{}`, `{"output":{"finish_reason":"stop"}}`, `{"finish_reason":"unknown"}`)
 	checkWire[chat.ResponseDelta](t, `{"parts":[{"kind":"text","text":"x"}]}`, `{"parts":[{"kind":"unknown"}]}`)
 	checkWire[chat.Request](t, `{"messages":[{"role":"user","parts":[{"kind":"text","text":"x"}]}]}`, `{"messages":[]}`, `{"messages":[{"role":"other","parts":[]}]}`)
 	checkWire[chat.Options](t, `{"top_p":1,"temperature":0,"frequency_penalty":-2}`, `{"top_k":0}`, `{"top_p":1.1}`, `{"temperature":3}`, `{"frequency_penalty":-3}`)

@@ -155,41 +155,20 @@ func (t toolResume) precedes(effect run.EffectID) bool {
 // advance the operation that emitted it.
 type resultEnvelope struct {
 	Prepared    *PreparedContext    `json:"prepared_context,omitzero"`
-	ModelResult *modelCallResult    `json:"model_result,omitzero"`
+	ModelResult *chat.Response      `json:"model_result,omitzero"`
 	ToolResult  *toolDispatchResult `json:"tool_result,omitzero"`
 	Receipts    []metering.Receipt  `json:"usage_receipts,omitzero"`
-}
-
-// The outer Settlement owns success or failure; this payload owns only the
-// completed generation.
-type modelCallResult struct {
-	Response *chat.Response `json:"response"`
-}
-
-func (m modelCallResult) validate() error {
-	if m.Response == nil {
-		return fmt.Errorf("%w: model_result requires a response", ErrInvalidProtocol)
-	}
-	if err := m.Response.Validate(); err != nil {
-		return fmt.Errorf("%w: model_result response: %w", ErrInvalidProtocol, err)
-	}
-
-	return nil
-}
-
-func (m modelCallResult) settlement() (run.Settlement, error) {
-	return resultEnvelope{ModelResult: &m}.settlement()
 }
 
 // settlement encodes a definite successful dispatcher result; every success
 // the Interaction protocol records is one of these envelopes.
 func (r resultEnvelope) settlement() (run.Settlement, error) {
-	if err := r.validate(); err != nil {
+	if err := r.validateEnvelope(); err != nil {
 		return run.Settlement{}, err
 	}
 	payload, err := run.EncodePayload(r)
 	if err != nil {
-		return run.Settlement{}, err
+		return run.Settlement{}, fmt.Errorf("%w: encode result: %w", ErrInvalidProtocol, err)
 	}
 	return run.NewSettlement(run.SettlementStatusSucceeded, payload)
 }
@@ -245,7 +224,7 @@ func (r resultEnvelope) operation() operation {
 	}
 }
 
-func (r resultEnvelope) validate() error {
+func (r resultEnvelope) validateEnvelope() error {
 	if err := validateReceiptOrder(r.Receipts); err != nil {
 		return err
 	}
@@ -253,7 +232,8 @@ func (r resultEnvelope) validate() error {
 	case operationPrepare:
 		return r.Prepared.validate()
 	case operationModelCall:
-		return r.ModelResult.validate()
+		// Response admits the generation at the JSON boundary in both directions.
+		return nil
 	case operationToolCall:
 		return r.ToolResult.validate()
 	default:
@@ -306,7 +286,7 @@ func decodeResultEnvelope(payload run.Payload) (resultEnvelope, error) {
 	if err != nil {
 		return resultEnvelope{}, fmt.Errorf("%w: decode result: %w", ErrInvalidProtocol, err)
 	}
-	if err := result.validate(); err != nil {
+	if err := result.validateEnvelope(); err != nil {
 		return resultEnvelope{}, err
 	}
 	return result, nil
@@ -341,13 +321,8 @@ func (f failureEvidence) validate(class run.FailureClassification) error {
 	if class == FailureModelNotExecuted && f.confirmsExecution() {
 		return ErrInvalidProtocol
 	}
-	if f.Response != nil {
-		if class != FailureModelFailed {
-			return ErrInvalidProtocol
-		}
-		if err := f.Response.Validate(); err != nil {
-			return err
-		}
+	if f.Response != nil && class != FailureModelFailed {
+		return ErrInvalidProtocol
 	}
 	return validateReceiptOrder(f.Receipts)
 }

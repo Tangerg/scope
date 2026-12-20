@@ -17,10 +17,8 @@ func ExampleEnricher() {
 		if request.Options.OutputFormat == nil || request.Messages[1].Text() != doc.Text {
 			return nil, fmt.Errorf("fixture requires the original text and typed format")
 		}
-		return &chat.Response{Output: &chat.Output{
-			Message:      new(chat.NewAssistantMessage(chat.NewTextPart(`{"keywords":["returns","deadline"],"summary":"30 days for unopened purchases"}`))),
-			FinishReason: chat.FinishReasonStop,
-		}}, nil
+		return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(`{"keywords":["returns","deadline"],"summary":"30 days for unopened purchases"}`))),
+			FinishReason: chat.FinishReasonStop}, nil
 	})
 	enricher, err := etl.NewEnricher(etl.EnricherConfig{Model: model, Options: chat.Options{Model: "fixture"}, PolicyRevision: "returns-v1", MaxSourceBytes: 512})
 	if err != nil {
@@ -46,7 +44,7 @@ func TestEnrichmentFailureRetainsTheOriginalSource(t *testing.T) {
 	source.Provenance = document.NewProvenance("docs/source", []byte(source.Text))
 	for _, body := range []string{`{"summary":"","keywords":[]}`, `{"summary":"Valid","keywords":["duplicate","DUPLICATE"]}`, `{"summary":"missing keywords"}`} {
 		model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-			return chat.NewResponse(&chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(body))), FinishReason: chat.FinishReasonStop}, nil)
+			return chat.NewResponse(new(chat.NewAssistantMessage(chat.NewTextPart(body))), chat.FinishReasonStop, nil)
 		})
 		enricher, err := etl.NewEnricher(etl.EnricherConfig{Model: model, Options: chat.Options{Model: "fixture"}, PolicyRevision: "revision", MaxSourceBytes: 256})
 		if err != nil {

@@ -108,7 +108,7 @@ func TestResponsesContentMustMatchTerminalProjection(t *testing.T) {
 				t.Fatal(streamErr)
 			}
 			streamed, err := accumulator.Response()
-			if err != nil || streamed.Output.Text() != response.Output.Text() || streamed.Output.FinishReason != response.Output.FinishReason {
+			if err != nil || streamed.Text() != response.Text() || streamed.FinishReason != response.FinishReason {
 				t.Fatalf("Call and Stream disagree: %v, %v, %v", response, streamed, err)
 			}
 		})
@@ -126,12 +126,12 @@ func TestResponsesDoneMessageCanBeIncomplete(t *testing.T) {
 	model := newResponsesModel(t, server.URL, "model")
 	request := newResponsesChatRequest(t)
 	response, err := model.Call(t.Context(), request)
-	if err != nil || response == nil || response.Output.Text() != "partial" || response.Output.FinishReason != chat.FinishReasonLength ||
+	if err != nil || response == nil || response.Text() != "partial" || response.FinishReason != chat.FinishReasonLength ||
 		response.Metadata.NativeFinishReason != "max_output_tokens" {
 		t.Fatalf("Call = %+v, %v", response, err)
 	}
 	streamed, err := chat.Collect(model.Stream(t.Context(), request))
-	if err != nil || streamed == nil || streamed.Output.Text() != response.Output.Text() || streamed.Output.FinishReason != response.Output.FinishReason {
+	if err != nil || streamed == nil || streamed.Text() != response.Text() || streamed.FinishReason != response.FinishReason {
 		t.Fatalf("Stream = %+v, %v", streamed, err)
 	}
 }

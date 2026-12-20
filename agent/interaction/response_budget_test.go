@@ -135,7 +135,7 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 }
 
 func TestModelStreamWithinBudgetMatchesAggregateResponse(t *testing.T) {
-	want := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("hello"))), FinishReason: chat.FinishReasonStop}}
+	want := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("hello"))), FinishReason: chat.FinishReasonStop}
 	streamer := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 		return func(yield func(*chat.ResponseDelta, error) bool) {
 			if !yield(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("hel")}}, nil) {
@@ -170,7 +170,7 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 				return finalResponse("finished"), nil
 			}))}
 			large := strings.Repeat("x", limit)
-			outcome := mustValue((modelCallResult{Response: finalResponse(large)}).settlement())
+			outcome := mustValue((resultEnvelope{ModelResult: finalResponse(large)}).settlement())
 			if op == operationPrepare {
 				config.Revision = "lost-preparation"
 				config.ContextPreparer = contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
@@ -198,7 +198,7 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			if _, err := projection.SettledResults(historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
 				t.Fatalf("history admitted oversized %s: %v", op, err)
 			}
-			correct := mustValue((modelCallResult{Response: finalResponse("finished")}).settlement())
+			correct := mustValue((resultEnvelope{ModelResult: finalResponse("finished")}).settlement())
 			if op == operationPrepare {
 				correct = mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: testInput().Messages}}).settlement())
 			}
@@ -216,8 +216,8 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 	tools := toolSetTest(t, scriptTool{name: "echo"})
 	response := callResponse(requested("echo", "call"))
-	response.Output.Message.Parts = append(response.Output.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
-	size := mustValue((modelCallResult{Response: response}).settlement()).Payload().Size()
+	response.Message.Parts = append(response.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
+	size := mustValue((resultEnvelope{ModelResult: response}).settlement()).Payload().Size()
 	state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}
 	snapshot := mustValue(state.snapshot())
 	for _, limit := range []int{size - 1, size} {

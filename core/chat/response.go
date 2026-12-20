@@ -34,6 +34,18 @@ func (r *ResponseMetadata) validate() error {
 	if r == nil {
 		return nil
 	}
+	if err := r.validateFields(); err != nil {
+		return err
+	}
+	if r.Usage != nil {
+		if err := r.Usage.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
+		}
+	}
+	return nil
+}
+
+func (r *ResponseMetadata) validateFields() error {
 	if err := modelid.Validate(r.Model); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 	}
@@ -48,11 +60,6 @@ func (r *ResponseMetadata) validate() error {
 	}
 	if !utf8.ValidString(r.NativeFinishReason) || strings.TrimSpace(r.NativeFinishReason) != r.NativeFinishReason {
 		return fmt.Errorf("%w: native finish reason must be trimmed UTF-8", ErrInvalidResponse)
-	}
-	if r.Usage != nil {
-		if err := r.Usage.Validate(); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
-		}
 	}
 	return nil
 }
@@ -86,25 +93,30 @@ func (r ResponseMetadata) clone() *ResponseMetadata {
 }
 
 func (r *ResponseMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.validate(); err != nil {
+	if err := r.validateFields(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireResponseMetadata)(r))
+	return encode(encoder, (*wireResponseMetadata)(r), ErrInvalidResponse)
 }
 
 func (r *ResponseMetadata) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireResponseMetadata)(r), ErrInvalidResponse, "response metadata", func(candidate *wireResponseMetadata) error {
-		return (*ResponseMetadata)(candidate).validate()
+		return (*ResponseMetadata)(candidate).validateFields()
 	})
 }
 
+// Response is one complete generation. A finish reason is required even when
+// the provider completed without a portable assistant message.
 type Response struct {
-	Output   *Output           `json:"output"`
-	Metadata *ResponseMetadata `json:"metadata,omitzero"`
+	Message      *Message          `json:"message,omitzero"`
+	FinishReason FinishReason      `json:"finish_reason"`
+	Metadata     *ResponseMetadata `json:"metadata,omitzero"`
 }
 
-func NewResponse(output *Output, responseMetadata *ResponseMetadata) (*Response, error) {
-	response := &Response{Output: output, Metadata: responseMetadata}
+// NewResponse validates the generation and borrows its message and metadata.
+// Use Clone for an independent snapshot.
+func NewResponse(message *Message, finishReason FinishReason, responseMetadata *ResponseMetadata) (*Response, error) {
+	response := &Response{Message: message, FinishReason: finishReason, Metadata: responseMetadata}
 	if err := response.Validate(); err != nil {
 		return nil, fmt.Errorf("chat: create response: %w", err)
 	}
@@ -115,49 +127,58 @@ func (r *Response) Clone() *Response {
 	if r == nil {
 		return nil
 	}
-	clone := &Response{}
-	if r.Output != nil {
-		clone.Output = r.Output.clone()
+	clone := *r
+	if r.Message != nil {
+		clone.Message = new(r.Message.Clone())
 	}
 	if r.Metadata != nil {
 		clone.Metadata = r.Metadata.clone()
 	}
-	return clone
+	return &clone
 }
 
 func (r *Response) Text() string {
 	if r == nil {
 		return ""
 	}
-	return r.Output.Text()
+	return r.Message.Text()
 }
 
 func (r *Response) Validate() error {
+	if err := r.validateEnvelope(); err != nil {
+		return err
+	}
+	if r.Message != nil {
+		if err := r.Message.Validate(); err != nil {
+			return fmt.Errorf("%w: message: %w", ErrInvalidResponse, err)
+		}
+	}
+	return r.Metadata.validate()
+}
+
+func (r *Response) validateEnvelope() error {
 	if r == nil {
 		return fmt.Errorf("%w: nil response", ErrInvalidResponse)
 	}
-	if r.Output == nil {
-		return fmt.Errorf("%w: output must not be nil", ErrInvalidResponse)
+	if r.Message != nil && r.Message.Role != RoleAssistant {
+		return fmt.Errorf("%w: message role must be %q, got %q", ErrInvalidResponse, RoleAssistant, r.Message.Role)
 	}
-	if err := r.Output.Validate(); err != nil {
-		return fmt.Errorf("%w: output: %w", ErrInvalidResponse, err)
-	}
-	if err := r.Metadata.validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidResponse, err)
+	if !r.FinishReason.Valid() {
+		return fmt.Errorf("%w: missing or unknown finish reason %q", ErrInvalidResponse, r.FinishReason)
 	}
 	return nil
 }
 
 func (r *Response) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.Validate(); err != nil {
+	if err := r.validateEnvelope(); err != nil {
 		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireResponse)(r))
+	return encode(encoder, (*wireResponse)(r), ErrInvalidResponse)
 }
 
 func (r *Response) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireResponse)(r), ErrInvalidResponse, "response", func(candidate *wireResponse) error {
-		return (*Response)(candidate).Validate()
+		return (*Response)(candidate).validateEnvelope()
 	})
 }
 

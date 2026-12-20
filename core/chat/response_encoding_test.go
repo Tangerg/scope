@@ -43,7 +43,7 @@ func TestResponseAccumulatorRejectsUnencodableDeltaAtomically(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response.Metadata.ID != "original" || response.Metadata.Model != "" || !response.Metadata.CreatedAt.IsZero() || len(response.Output.Message.Parts) != 1 {
+			if response.Metadata.ID != "original" || response.Metadata.Model != "" || !response.Metadata.CreatedAt.IsZero() || len(response.Message.Parts) != 1 {
 				t.Fatalf("rejected delta changed response: %#v", response)
 			}
 			if _, err := jsonv2.Marshal(response); err != nil {
@@ -76,7 +76,7 @@ func TestToolProposalRetainsIncompleteJSONAndUnicode(t *testing.T) {
 			t.Fatal(addErr)
 		}
 		response, err := accumulator.Response()
-		if err != nil || *response.Output.Message.Parts[0].ToolCall != call {
+		if err != nil || *response.Message.Parts[0].ToolCall != call {
 			t.Fatalf("proposal changed during promotion: %#v, %v", response, err)
 		}
 	}

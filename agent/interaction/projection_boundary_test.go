@@ -62,9 +62,46 @@ func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 	}
 }
 
+func TestModelResultCarriesOneCompleteGeneration(t *testing.T) {
+	terminal := &chat.Response{FinishReason: chat.FinishReasonStop}
+	settlement := mustValue((resultEnvelope{ModelResult: terminal}).settlement())
+	expected := mustValue(run.ParsePayload([]byte(`{"model_result":{"finish_reason":"stop"}}`)))
+	if !settlement.Payload().Equal(expected) {
+		t.Fatalf("terminal result = %s", settlement.Payload().JSON())
+	}
+	projected := mustValue(DecodeModelSettlement(settlement))
+	if projected.Outcome != ModelOutcomeSucceeded || projected.Response == nil || projected.Response.Message != nil || projected.Response.FinishReason != chat.FinishReasonStop {
+		t.Fatalf("terminal projection = %+v", projected)
+	}
+	for _, raw := range []string{
+		`{"model_result":null}`,
+		`{"model_result":{}}`,
+		`{"model_result":{"response":{"finish_reason":"stop"}}}`,
+		`{"model_result":{"response":{"output":{"finish_reason":"stop"}}}}`,
+		`{"model_result":{"finish_reason":"stop","message":{"role":"user","parts":[{"kind":"text","text":"x"}]}}}`,
+	} {
+		outcome := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(raw)))))
+		if _, err := DecodeModelSettlement(outcome); !errors.Is(err, ErrInvalidProtocol) {
+			t.Errorf("invalid generation %s = %v", raw, err)
+		}
+	}
+}
+
+func TestSettlementRejectsInvalidObservedWorkBeforePublication(t *testing.T) {
+	invalid := &chat.Response{FinishReason: "future"}
+	_, success := (resultEnvelope{ModelResult: invalid}).settlement()
+	_, failure := (failureEvidence{Response: invalid}).settlement(FailureModelFailed, "rejected")
+	_, unknown := (dispatchUncertainty{Model: &modelUncertainty{Diagnostic: "lost", Response: invalid}}).settlement()
+	for _, err := range []error{success, failure, unknown} {
+		if !errors.Is(err, chat.ErrInvalidResponse) {
+			t.Errorf("invalid generation = %v", err)
+		}
+	}
+}
+
 func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T) {
 	call := requested("echo", "one")
-	model := mustValue((modelCallResult{Response: finalResponse("done")}).settlement())
+	model := mustValue((resultEnvelope{ModelResult: finalResponse("done")}).settlement())
 	toolResult := mustValue((toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: tool.NewTextOutput("echo")}}).settlement())
 	failure := mustValue(run.NewFailure(FailureModelFailed.Kind(), FailureModelFailed.Code(), "rejected"))
 	nullDetails := mustValue(run.NewFailedSettlement(failure, mustValue(run.ParsePayload([]byte(`null`)))))
@@ -86,8 +123,10 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 		wire   string
 	}{
 		{run.SettlementStatusFailed, `{"diagnostic":" rejected "}`},
-		{run.SettlementStatusFailed, `{"model":{"diagnostic":"rejected","not_executed":true,"response":{"output":{"finish_reason":"stop"}}}}`},
+		{run.SettlementStatusFailed, `{"model":{"diagnostic":"rejected","not_executed":true,"response":{"finish_reason":"stop"}}}`},
 		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost","response":{}}}`},
+		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost"},"tool":{"diagnostic":"lost"}}`},
+		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost"},"preparation":"lost"}`},
 		{run.SettlementStatusUnknown, `{"tool":{"diagnostic":" "}}`},
 		{run.SettlementStatusUnknown, `{"tool":{"diagnostic":"lost","evidence":{"content":[{"kind":"unknown"}]}}}`},
 	} {

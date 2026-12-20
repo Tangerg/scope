@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/decision"
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -42,7 +41,6 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	type example interface{ Validate() error }
 	examples := make(map[string]reflect.Value)
 	for _, valid := range []example{
-		&chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}},
 		&decision.ScoreAnswer{Value: new(0.0)},
 		&vectorstore.Record{Document: &document.Document{ID: "a", Text: "ok"}, Values: []float64{1}},
 		&vectorstore.SearchResult{Document: &document.Document{ID: "a", Text: "ok"}, Score: 1},

@@ -50,7 +50,7 @@ func TestNativeChatRetainsExactToolAndSchemaNumbers(t *testing.T) {
 				t.Fatalf("lossy request: %s", wire)
 			}
 			var arguments string
-			for _, part := range response.Output.Message.Parts {
+			for _, part := range response.Message.Parts {
 				if part.ToolCall != nil {
 					arguments = part.ToolCall.Arguments
 				}

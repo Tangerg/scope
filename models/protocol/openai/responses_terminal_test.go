@@ -79,8 +79,8 @@ func TestResponsesTerminalStatesMatchAcrossCallAndStream(t *testing.T) {
 			if terminal == nil {
 				t.Fatal("stream omitted terminal response")
 			}
-			if response.Output.FinishReason != test.want || terminal.FinishReason != test.want {
-				t.Fatalf("Call finish = %q, Stream finish = %q; want %q", response.Output.FinishReason, terminal.FinishReason, test.want)
+			if response.FinishReason != test.want || terminal.FinishReason != test.want {
+				t.Fatalf("Call finish = %q, Stream finish = %q; want %q", response.FinishReason, terminal.FinishReason, test.want)
 			}
 			wantNative, err := jsontext.AppendFormat(nil, []byte(body), jsontext.ReorderRawObjects(true))
 			if err != nil {

@@ -22,7 +22,7 @@ func TestToolReplayPreservesCurrentCoreIdentity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				encoded, err := jsonv2.Marshal(response.Output.Message)
+				encoded, err := jsonv2.Marshal(response.Message)
 				if err != nil {
 					t.Fatal(err)
 				}

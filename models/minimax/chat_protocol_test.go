@@ -55,7 +55,7 @@ func TestChatUsesSplitReasoningByDefault(t *testing.T) {
 	if body["reasoning_split"] != true {
 		t.Fatalf("reasoning_split = %#v; want true", body["reasoning_split"])
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
 		t.Fatalf("response parts = %#v", parts)
 	}
@@ -125,7 +125,7 @@ func TestChatReplaysStructuredReasoningDetails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Call: %v", err)
 	}
-	assistantMessage := response.Output.Message
+	assistantMessage := response.Message
 	if assistantMessage == nil || len(assistantMessage.Parts) != 2 || len(assistantMessage.Parts[0].ReasoningState) == 0 {
 		t.Fatalf("assistant message = %#v", assistantMessage)
 	}

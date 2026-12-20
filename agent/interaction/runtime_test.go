@@ -76,7 +76,7 @@ func testInput() Input {
 }
 
 func finalResponse(text string) *chat.Response {
-	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}
 }
 
 func callResponse(calls ...chat.ToolCall) *chat.Response {
@@ -84,7 +84,7 @@ func callResponse(calls ...chat.ToolCall) *chat.Response {
 	for index, call := range calls {
 		parts[index] = chat.NewToolCallPart(call)
 	}
-	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(parts...)), FinishReason: chat.FinishReasonToolCalls}}
+	return &chat.Response{Message: new(chat.NewAssistantMessage(parts...)), FinishReason: chat.FinishReasonToolCalls}
 }
 
 // requested echoes the model call ID into the arguments, the only call data a
@@ -528,7 +528,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	if err != nil || first.Kind() != run.TransitionKindYield {
 		t.Fatalf("first=%v %v", first, err)
 	}
-	response, err := (modelCallResult{Response: callResponse(requested("echo", "call"))}).settlement()
+	response, err := (resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement()
 	if err != nil {
 		t.Fatal(err)
 	}

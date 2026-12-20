@@ -56,16 +56,12 @@ func (r *receiptModel) Call(ctx context.Context, request *chat.Request) (*chat.R
 			if part.ToolResult.IsError {
 				text = "rejected: " + text
 			}
-			return &chat.Response{Output: &chat.Output{
-				Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop,
-			}}, nil
+			return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}, nil
 		}
 	}
-	return &chat.Response{Output: &chat.Output{
-		Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
-			ID: "call:record", Name: recordNoteToolName, Arguments: `{"text":"release note"}`,
-		}))), FinishReason: chat.FinishReasonToolCalls,
-	}}, nil
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
+		ID: "call:record", Name: recordNoteToolName, Arguments: `{"text":"release note"}`,
+	}))), FinishReason: chat.FinishReasonToolCalls}, nil
 }
 
 // recordNoteTool submits under the call's idempotency key, so it implements

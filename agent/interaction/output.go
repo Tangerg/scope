@@ -39,7 +39,7 @@ func (o Output) validateModelResponse() error {
 	if err := o.ModelResponse.Validate(); err != nil {
 		return fmt.Errorf("%w: output model response: %w", ErrInvalidResult, err)
 	}
-	message := finishedMessage(o.ModelResponse)
+	message := o.ModelResponse.Message
 	if message == nil {
 		return fmt.Errorf("%w: output has no finished assistant response", ErrInvalidResult)
 	}
@@ -82,14 +82,4 @@ func cloneToolResults(results []chat.ToolResult) []chat.ToolResult {
 		cloned[index] = results[index].Clone()
 	}
 	return cloned
-}
-
-// finishedMessage is the assistant message a response finished with, or nil
-// when the response has not finished one. Admitting a final model response and
-// validating an Output apply this one rule.
-func finishedMessage(response *chat.Response) *chat.Message {
-	if response == nil || response.Output == nil || response.Output.FinishReason == "" {
-		return nil
-	}
-	return response.Output.Message
 }

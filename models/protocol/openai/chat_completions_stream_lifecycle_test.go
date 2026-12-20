@@ -54,8 +54,8 @@ func TestStreamAcceptsAudioExpiryAndUsageAfterFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
-	if len(parts) != 2 || parts[0].Text != "answer" || parts[1].Media == nil || parts[1].Media.ID != "audio-1" || response.Metadata.Usage.OutputTokens != 2 || response.Output.FinishReason != corechat.FinishReasonStop {
+	parts := response.Message.Parts
+	if len(parts) != 2 || parts[0].Text != "answer" || parts[1].Media == nil || parts[1].Media.ID != "audio-1" || response.Metadata.Usage.OutputTokens != 2 || response.FinishReason != corechat.FinishReasonStop {
 		t.Fatalf("audio tail lost output or usage: %#v", response)
 	}
 }
@@ -74,8 +74,8 @@ func TestStreamPreservesNativeFinishReason(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if response.Output.FinishReason != want || response.Metadata.NativeFinishReason != native {
-			t.Fatalf("finish = %q, native = %q, want %q behind %q", response.Output.FinishReason, response.Metadata.NativeFinishReason, native, want)
+		if response.FinishReason != want || response.Metadata.NativeFinishReason != native {
+			t.Fatalf("finish = %q, native = %q, want %q behind %q", response.FinishReason, response.Metadata.NativeFinishReason, native, want)
 		}
 	}
 }

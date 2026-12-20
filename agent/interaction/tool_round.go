@@ -47,7 +47,7 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, seq
 	if _, err := definition.settleModelResponse(t.Response, nil, nil); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
-	calls, err := definition.tools.propose(t.Response.Output.Message, advertised)
+	calls, err := definition.tools.propose(t.Response.Message, advertised)
 	if err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
@@ -55,8 +55,8 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, seq
 	if len(t.calls) == 0 {
 		return fmt.Errorf("%w: a tool round requires at least one tool call", ErrInvalidExecutionState)
 	}
-	if !opensToolRound(t.Response.Output.FinishReason) {
-		return fmt.Errorf("%w: finish reason %q does not open a tool round", ErrInvalidExecutionState, t.Response.Output.FinishReason)
+	if !opensToolRound(t.Response.FinishReason) {
+		return fmt.Errorf("%w: finish reason %q does not open a tool round", ErrInvalidExecutionState, t.Response.FinishReason)
 	}
 	if err = t.validateResults(ctx, definition); err != nil {
 		return err
@@ -64,7 +64,7 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, seq
 	if t.rejected() {
 		return nil
 	}
-	if !executesToolCalls(t.Response.Output.FinishReason) {
+	if !executesToolCalls(t.Response.FinishReason) {
 		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
 	}
 	rejection, err := calls.admit(ctx, definition, sequence)

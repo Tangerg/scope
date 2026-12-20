@@ -58,13 +58,13 @@ func TestResponsesReplaysOriginalAssistantPhase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Output.Message.Parts) != 3 {
-		t.Fatalf("message phases merged into %d part(s)", len(response.Output.Message.Parts))
+	if len(response.Message.Parts) != 3 {
+		t.Fatalf("message phases merged into %d part(s)", len(response.Message.Parts))
 	}
-	if plain := response.Output.Message.Parts[2]; plain.Text != "Plain." || plain.Metadata.Len() != 0 {
+	if plain := response.Message.Parts[2]; plain.Text != "Plain." || plain.Metadata.Len() != 0 {
 		t.Fatalf("unphased text retained stream-only state: %+v", plain)
 	}
-	message := response.Output.Message.Clone()
+	message := response.Message.Clone()
 	message.Parts[0].Text = "Edited checking."
 	wire, err := jsonv2.Marshal(message)
 	if err != nil {

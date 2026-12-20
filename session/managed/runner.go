@@ -127,7 +127,7 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 			return result, err
 		}
 		if output.ModelResponse != nil {
-			completion.Messages = append(completion.Messages, *output.ModelResponse.Output.Message)
+			completion.Messages = append(completion.Messages, *output.ModelResponse.Message)
 		}
 	}
 	return result, h.runner.config.Turns.CompleteTurn(ctx, h.key, completion)

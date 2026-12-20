@@ -257,5 +257,5 @@ func (f *fakeModel) Call(_ context.Context, _ *chat.Request) (*chat.Response, er
 	reply := f.replies[f.calls]
 	f.calls++
 	message := chat.NewAssistantMessage(chat.NewTextPart(reply))
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}, nil
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 }

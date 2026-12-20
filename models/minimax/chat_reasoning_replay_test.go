@@ -50,10 +50,10 @@ func TestChatReplaysPlainReasoningAfterToolExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-captured
-	if response.Output.Message == nil {
+	if response.Message == nil {
 		t.Fatal("missing assistant message")
 	}
-	raw, err := jsonv2.Marshal(response.Output.Message)
+	raw, err := jsonv2.Marshal(response.Message)
 	if err != nil {
 		t.Fatal(err)
 	}

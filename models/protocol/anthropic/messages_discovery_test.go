@@ -94,14 +94,14 @@ func testMessagesDiscovery(t *testing.T, mode chat.ToolDiscoveryMode, events []s
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := response.Output.Message.ToolCalls()
+	calls := response.Message.ToolCalls()
 	if len(calls) != 1 {
 		t.Fatalf("unexpected calls = %+v", calls)
 	}
 	result := chat.ToolResult{ID: calls[0].ID, Name: calls[0].Name, Output: tool.NewTextOutput("found")}
 	if mode == chat.ToolDiscoveryHosted {
-		if calls[0].Name != "lookup" || !slices.Equal(response.Output.Message.Parts[1].Discovery.Loaded, []string{"lookup"}) {
-			t.Fatalf("unexpected ordered discovery = %+v", response.Output.Message.Parts)
+		if calls[0].Name != "lookup" || !slices.Equal(response.Message.Parts[1].Discovery.Loaded, []string{"lookup"}) {
+			t.Fatalf("unexpected ordered discovery = %+v", response.Message.Parts)
 		}
 	} else {
 		if calls[0].Name != chat.ToolSearchName {
@@ -109,13 +109,13 @@ func testMessagesDiscovery(t *testing.T, mode chat.ToolDiscoveryMode, events []s
 		}
 		result.Discovery = &chat.ToolDiscoveryResult{Loaded: []string{"lookup"}}
 	}
-	request.Messages = append(request.Messages, *response.Output.Message, chat.NewToolMessage(result))
+	request.Messages = append(request.Messages, *response.Message, chat.NewToolMessage(result))
 	response, err = model.Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode == chat.ToolDiscoveryHosted && response.Text() != "verified" || mode == chat.ToolDiscoveryClient && response.Output.Message.ToolCalls()[0].Name != "lookup" {
-		t.Fatalf("continuation output = %+v", response.Output)
+	if mode == chat.ToolDiscoveryHosted && response.Text() != "verified" || mode == chat.ToolDiscoveryClient && response.Message.ToolCalls()[0].Name != "lookup" {
+		t.Fatalf("continuation output = %+v", response)
 	}
 }
 

@@ -135,7 +135,7 @@ func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 1 || parts[0].ToolCall.Arguments != `{"q":"scope"}` {
 		t.Fatalf("tool fragments = %#v", parts)
 	}

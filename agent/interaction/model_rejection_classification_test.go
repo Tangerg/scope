@@ -88,10 +88,8 @@ func terminalFailure(t *testing.T, termination run.Termination) run.FailureClass
 }
 
 func TestToolCallsWithoutAToolRoundHaveAPublicClassification(t *testing.T) {
-	response := &chat.Response{Output: &chat.Output{
-		Message:      new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}))),
-		FinishReason: chat.FinishReasonStop,
-	}}
+	response := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: "write", Arguments: `{}`}))),
+		FinishReason: chat.FinishReasonStop}
 	result, log := rejectedModelResponse(t, response)
 	invalidResponse := interaction.ErrInvalidModelResponse.Classification()
 	if interaction.FailureToolCallsNotCompleted == invalidResponse {
@@ -128,7 +126,7 @@ func TestToolCallsWithoutAToolRoundHaveAPublicClassification(t *testing.T) {
 }
 
 func TestMissingModelMessageKeepsItsOwnClassification(t *testing.T) {
-	result, log := rejectedModelResponse(t, &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}})
+	result, log := rejectedModelResponse(t, &chat.Response{FinishReason: chat.FinishReasonStop})
 	for source, classification := range map[string]run.FailureClassification{
 		"result":   terminalFailure(t, result.Termination()),
 		"log exit": terminalFailure(t, rootExit(t, log).Termination),

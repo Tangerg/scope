@@ -33,7 +33,7 @@ func helloRequest(t *testing.T) *chat.Request {
 }
 
 func completeResponse(id string) *chat.Response {
-	return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{ID: id}}
+	return &chat.Response{FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{ID: id}}
 }
 
 func responseDelta(id string) *chat.ResponseDelta {

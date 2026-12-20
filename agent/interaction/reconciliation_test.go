@@ -261,7 +261,7 @@ func TestPortableModelRecoveryRejectsForeignOrUndeliverableEvidence(t *testing.T
 	}
 	response := finalResponse("verified")
 	settlement := mustValue(SettleModelResult(program, request, response))
-	response.Output.Message.Parts[0].Text = "changed after validation"
+	response.Message.Parts[0].Text = "changed after validation"
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), settlement); err != nil {
 		t.Fatal(err)
 	}

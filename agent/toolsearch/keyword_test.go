@@ -98,7 +98,7 @@ func Example() {
 		}
 		text, _ := last.Output.Text()
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
-		return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	})
 	program := exampleValue(interaction.Compile(runtime.Compiler(), interaction.Config{
 		Name: "example.toolsearch", Description: "Find and run the weather reader.",
@@ -113,7 +113,7 @@ func Example() {
 
 func propose(id, name, arguments string) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: id, Name: name, Arguments: arguments}))
-	return exampleValue(chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil))
+	return exampleValue(chat.NewResponse(&message, chat.FinishReasonToolCalls, nil))
 }
 
 func exampleValue[T any](value T, err error) T {

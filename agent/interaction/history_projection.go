@@ -377,15 +377,15 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 		_, err = envelope.Prepared.admit(h.definition, dispatch.intent.Preparation)
 		return err
 	case operationModelCall:
-		response := envelope.ModelResult.Response
-		proposed, proposalErr := h.definition.tools.propose(response.Output.Message, dispatch.intent.ModelCall.Request.visible)
+		response := envelope.ModelResult
+		proposed, proposalErr := h.definition.tools.propose(response.Message, dispatch.intent.ModelCall.Request.visible)
 		if proposalErr != nil {
 			return proposalErr
 		}
-		if len(proposed) == 0 || !executesToolCalls(response.Output.FinishReason) {
+		if len(proposed) == 0 || !executesToolCalls(response.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed)), proposal: response.Output.Message}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed)), proposal: response.Message}
 		process.current = projectedRound{results: round, offer: dispatch.intent.ModelCall, proposal: proposed}
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:

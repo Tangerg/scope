@@ -26,7 +26,7 @@ func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing
 	// Structurally valid, but the final Output wrapper pushes it past the bound.
 	message := chat.NewAssistantMessage(chat.NewTextPart(strings.Repeat("x", run.MaxPayloadBytes)))
 	output := Output{
-		ModelResponse: &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}},
+		ModelResponse: &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop},
 		ModelCalls:    1,
 	}
 	if validateErr := output.Validate(); validateErr != nil {

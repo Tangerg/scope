@@ -381,7 +381,7 @@ func mustRequest(t *testing.T, messages ...chat.Message) *chat.Request {
 
 func response(text string) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}
 }
 
 func chunk(text string) *chat.ResponseDelta {

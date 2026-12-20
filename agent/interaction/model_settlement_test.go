@@ -47,7 +47,7 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 	}
 	response.Metadata.Usage.InputTokens = 99
 	projected := mustValue(DecodeModelSettlement(restored))
-	if projected.Outcome != ModelOutcomeFailed || projected.Failure != failure.Message() || projected.Response.Output.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
+	if projected.Outcome != ModelOutcomeFailed || projected.Failure != failure.Message() || projected.Response.Text() != "generated before commit failed" || projected.Response.Metadata.Usage.TotalTokens() != 22 {
 		t.Fatalf("completed work was lost or advanced separately: %+v", projected)
 	}
 	if _, err := DecodeToolSettlement(requested("tool", "call"), restored); err == nil {
@@ -56,7 +56,7 @@ func TestFailedSettlementKeepsCompletedGenerationAcrossPersistence(t *testing.T)
 }
 
 func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
-	response := &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}}
+	response := &chat.Response{FinishReason: chat.FinishReasonStop}
 	for _, test := range []struct {
 		name       string
 		settlement ModelSettlement
@@ -142,7 +142,7 @@ func TestSettlementAdmitsOnlyUniqueOrderedReceipts(t *testing.T) {
 	a := metering.Receipt{ID: "a", Source: metering.Decision}
 	b := metering.Receipt{ID: "b", Source: metering.Summary}
 	for _, receipts := range [][]metering.Receipt{{b, a}, {a, a}} {
-		result := resultEnvelope{ModelResult: &modelCallResult{Response: finalResponse("yes")}, Receipts: receipts}
+		result := resultEnvelope{ModelResult: finalResponse("yes"), Receipts: receipts}
 		if _, err := result.settlement(); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("published noncanonical receipts %v: %v", receipts, err)
 		}

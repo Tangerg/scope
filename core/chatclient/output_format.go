@@ -107,14 +107,14 @@ func (f Format[T]) decodeResponse(response *chat.Response) (T, error) {
 	if err := response.Validate(); err != nil {
 		return zero, fmt.Errorf("%w: response: %w", ErrInvalidOutput, err)
 	}
-	text, err := f.completedText(response.Output)
+	text, err := f.completedText(response)
 	if err != nil {
 		return zero, err
 	}
 	return f.decodeText(text)
 }
 
-func (f Format[T]) completedText(output *chat.Output) (string, error) {
+func (f Format[T]) completedText(output *chat.Response) (string, error) {
 	var refusal strings.Builder
 	var unsupported chat.PartKind
 	if output.Message != nil {

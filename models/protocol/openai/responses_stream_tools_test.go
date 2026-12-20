@@ -102,8 +102,8 @@ func TestResponsesToolStreamHasOneIdentityAndLifecycle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := response.Output.Message.Parts
-				if len(parts) != 1 || parts[0].ToolCall.ID != "call_1" || parts[0].ToolCall.Name != "lookup" || parts[0].ToolCall.Arguments != wantArguments || response.Output.FinishReason != wantFinish {
+				parts := response.Message.Parts
+				if len(parts) != 1 || parts[0].ToolCall.ID != "call_1" || parts[0].ToolCall.Name != "lookup" || parts[0].ToolCall.Arguments != wantArguments || response.FinishReason != wantFinish {
 					t.Fatalf("native arguments or identity lost: %#v", parts)
 				}
 				return

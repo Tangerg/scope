@@ -27,7 +27,7 @@ func TestDispatchMiddlewareSpansABuiltInStrategysEffects(t *testing.T) {
 	})
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		message := chat.NewAssistantMessage(chat.NewTextPart("done"))
-		return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}, nil
+		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 	})
 	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
 		Name: "test.instrumented", Description: "Answer once.", Model: interaction.CallModel(model),

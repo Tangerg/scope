@@ -83,12 +83,12 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 
 func FuzzInteractionResultProtocol(f *testing.F) {
 	message := chat.NewAssistantMessage(chat.NewTextPart("done"))
-	response := &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}
+	response := &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}
 	toolResult := chat.ToolResult{ID: "call", Name: "ask", Output: tool.NewTextOutput("Ada")}
 	failed := chat.ToolResult{ID: "call", Name: "ask", IsError: true, Output: tool.NewTextOutput("refused")}
 	request := fuzzToolInputRequest(f)
 	for _, result := range []resultEnvelope{
-		{ModelResult: &modelCallResult{Response: response}},
+		{ModelResult: response},
 		{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("summary"))}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: toolResult.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"ask"}}}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultFailed, Output: failed.Output}}},

@@ -53,7 +53,7 @@ func continueConversation(ctx context.Context, dsn, conversation, text string, o
 	}
 	model := middleware.Call(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		reply := chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf("Read %d messages.", len(request.Messages))))
-		return chat.NewResponse(&chat.Output{Message: &reply, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&reply, chat.FinishReasonStop, nil)
 	}))
 	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart(text)))
 	if err != nil {

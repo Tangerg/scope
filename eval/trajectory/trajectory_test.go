@@ -119,14 +119,10 @@ func (f *fixtureInteractionClient) Call(context.Context, *chat.Request) (*chat.R
 			parts = append(parts, chat.NewToolCallPart(chat.ToolCall{ID: f.secondCallID, Name: "weather", Arguments: `{"city":"Berlin"}`}))
 		}
 		message := chat.NewAssistantMessage(parts...)
-		return &chat.Response{Output: &chat.Output{
-			Message: &message, FinishReason: chat.FinishReasonToolCalls,
-		}, Metadata: &chat.ResponseMetadata{Usage: f.usage}}, nil
+		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls, Metadata: &chat.ResponseMetadata{Usage: f.usage}}, nil
 	}
 	message := chat.NewAssistantMessage(chat.NewTextPart("sunny"))
-	return &chat.Response{Output: &chat.Output{
-		Message: &message, FinishReason: chat.FinishReasonStop,
-	}, Metadata: &chat.ResponseMetadata{Usage: f.usage}}, nil
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Usage: f.usage}}, nil
 }
 
 func (*fixtureInteractionClient) Stream(
@@ -371,7 +367,7 @@ func TestPortableLogOwnsEveryOutcomeAndDetachedProjection(t *testing.T) {
 	config.Coverage.Interactions = nil
 	models, tools := recorded.ModelCalls(), recorded.ToolCalls()
 	models[0].Request.Messages = nil
-	models[0].Settlement.Response.Output.Message.Parts = nil
+	models[0].Settlement.Response.Message.Parts = nil
 	tools[0].Settlement.Result.Output = tool.NewTextOutput("changed result")
 	after, err := jsonv2.Marshal(recorded)
 	if err != nil || string(after) != string(before) {

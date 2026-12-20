@@ -360,24 +360,23 @@ func assertProtocolOptions(t *testing.T, options map[string]any) {
 
 func assertProtocolResponse(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Metadata.Model != "qwen3:8b" || response.Output == nil {
+	if response.Metadata.Model != "qwen3:8b" {
 		t.Fatalf("response = %#v", response)
 	}
-	result := response.Output
-	if result.Message == nil || len(result.Message.Parts) != 4 || result.FinishReason != corechat.FinishReasonToolCalls {
-		t.Fatalf("result = %#v", result)
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+		t.Fatalf("response = %#v", response)
 	}
-	if result.Message.Parts[0].Kind != corechat.PartReasoning || result.Message.Parts[0].Text != "inspect colors" ||
-		result.Message.Parts[1].Kind != corechat.PartText || result.Message.Parts[1].Text != "It is a blue square." {
-		t.Errorf("reasoning/text = %#v", result.Message.Parts)
+	if response.Message.Parts[0].Kind != corechat.PartReasoning || response.Message.Parts[0].Text != "inspect colors" ||
+		response.Message.Parts[1].Kind != corechat.PartText || response.Message.Parts[1].Text != "It is a blue square." {
+		t.Errorf("reasoning/text = %#v", response.Message.Parts)
 	}
-	mediaPart := result.Message.Parts[2]
+	mediaPart := response.Message.Parts[2]
 	if mediaPart.Kind != corechat.PartMedia || mediaPart.Media == nil {
 		t.Errorf("media = %#v", mediaPart)
 	} else if data, err := mediaPart.Media.Bytes(); err != nil || string(data) != "image" {
 		t.Errorf("media bytes = %q, %v", data, err)
 	}
-	call := result.Message.Parts[3].ToolCall
+	call := response.Message.Parts[3].ToolCall
 	if call == nil || call.ID != "ollama/generated/0" || call.Name != "inspect" || call.Arguments != `{"detail":true}` {
 		t.Errorf("tool call = %#v", call)
 	}

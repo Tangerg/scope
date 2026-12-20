@@ -92,9 +92,9 @@ func TestResponsesHostedSearchLoadsAndReplaysNamespacedFunction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := response.Output.Message
-	if len(message.Parts) != 3 || message.Parts[0].Kind != chat.PartDiscovery || !slices.Equal(message.Parts[1].Discovery.Loaded, []string{"lookup"}) || message.Parts[2].ToolCall.Name != "lookup" || response.Output.FinishReason != chat.FinishReasonToolCalls {
-		t.Fatalf("unexpected hosted search result %+v", response.Output)
+	message := response.Message
+	if len(message.Parts) != 3 || message.Parts[0].Kind != chat.PartDiscovery || !slices.Equal(message.Parts[1].Discovery.Loaded, []string{"lookup"}) || message.Parts[2].ToolCall.Name != "lookup" || response.FinishReason != chat.FinishReasonToolCalls {
+		t.Fatalf("unexpected hosted search result %+v", response)
 	}
 	request.Messages = append(request.Messages, *message, chat.NewToolMessage(chat.ToolResult{ID: "call_1", Name: "lookup", Output: tool.NewTextOutput("found")}))
 	response, err = model.Call(t.Context(), request)
@@ -143,7 +143,7 @@ func TestResponsesSameFunctionNameInTwoNamespacesResolvesExactBinding(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		calls := response.Output.Message.ToolCalls()
+		calls := response.Message.ToolCalls()
 		if len(calls) != 1 || calls[0].Name != trial.binding {
 			t.Fatalf("group %s resolved to %+v", trial.group, calls)
 		}
@@ -205,17 +205,17 @@ func TestResponsesClientSearchPreservesCorrelationAndLoadsFrozenDefinition(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls := response.Output.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != chat.ToolSearchName || calls[0].ID != "search_1" || response.Output.FinishReason != chat.FinishReasonToolCalls {
-		t.Fatalf("normalized search = %+v", response.Output)
+	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != chat.ToolSearchName || calls[0].ID != "search_1" || response.FinishReason != chat.FinishReasonToolCalls {
+		t.Fatalf("normalized search = %+v", response)
 	}
-	request.Messages = append(request.Messages, *response.Output.Message, chat.NewToolMessage(chat.ToolResult{
+	request.Messages = append(request.Messages, *response.Message, chat.NewToolMessage(chat.ToolResult{
 		Name: chat.ToolSearchName, ID: "search_1", Output: tool.NewTextOutput("found"), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"lookup"}},
 	}))
 	response, err = model.Call(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls := response.Output.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "lookup" || requests.Load() != 2 {
+	if calls := response.Message.ToolCalls(); len(calls) != 1 || calls[0].Name != "lookup" || requests.Load() != 2 {
 		t.Fatalf("discovered function = %+v", calls)
 	}
 }

@@ -134,17 +134,16 @@ func assertThinkingResponse(t *testing.T, requests []map[string]any, maxTokens i
 		requests[0]["tool_choice"] != "auto" || requests[0]["parallel_tool_calls"] != false {
 		t.Fatalf("first wire request = %#v", requests)
 	}
-	result := response.Output
-	if result.FinishReason != corechat.FinishReasonToolCalls || result.Message == nil || len(result.Message.Parts) != 3 {
-		t.Fatalf("result = %#v", result)
+	if response.FinishReason != corechat.FinishReasonToolCalls || response.Message == nil || len(response.Message.Parts) != 3 {
+		t.Fatalf("response = %#v", response)
 	}
-	if result.Message.Parts[0].Kind != corechat.PartReasoning || result.Message.Parts[0].Text != "inspect inputs" || len(result.Message.Parts[0].ReasoningState) == 0 {
-		t.Errorf("reasoning = %#v", result.Message.Parts[0])
+	if response.Message.Parts[0].Kind != corechat.PartReasoning || response.Message.Parts[0].Text != "inspect inputs" || len(response.Message.Parts[0].ReasoningState) == 0 {
+		t.Errorf("reasoning = %#v", response.Message.Parts[0])
 	}
-	if result.Message.Parts[1].Text != "I need a lookup." {
-		t.Errorf("text = %#v", result.Message.Parts[1])
+	if response.Message.Parts[1].Text != "I need a lookup." {
+		t.Errorf("text = %#v", response.Message.Parts[1])
 	}
-	call := result.Message.Parts[2].ToolCall
+	call := response.Message.Parts[2].ToolCall
 	if call == nil || call.ID != "call-1" || call.Name != "lookup" || call.Arguments != `{"id":7}` {
 		t.Errorf("tool call = %#v", call)
 	}
@@ -152,7 +151,7 @@ func assertThinkingResponse(t *testing.T, requests []map[string]any, maxTokens i
 	if usage.InputTokens != 10 || usage.OutputTokens != 6 || usage.CacheReadInputTokens == nil || *usage.CacheReadInputTokens != 4 {
 		t.Errorf("usage = %#v", usage)
 	}
-	return result.Message
+	return response.Message
 }
 
 func TestChatMapsReferenceChunksToCitations(t *testing.T) {
@@ -173,7 +172,7 @@ func TestChatMapsReferenceChunksToCitations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part := response.Output.Message.Parts[0]
+	part := response.Message.Parts[0]
 	if len(part.Citations) != 2 || part.Citations[0].Source.Value != "7" || part.Citations[1].Source.Value != "doc-9" {
 		t.Fatalf("citations = %#v", part.Citations)
 	}
@@ -254,10 +253,10 @@ func TestChatCoalescesStreamedThinkingForReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("aggregate: %v", err)
 	}
-	if aggregated == nil || aggregated.Output == nil || aggregated.Output.Message == nil {
+	if aggregated == nil || aggregated.Message == nil {
 		t.Fatalf("aggregated = %#v", aggregated)
 	}
-	message := aggregated.Output.Message
+	message := aggregated.Message
 	if len(message.Parts) != 3 || message.Parts[0].Text != "plan " || message.Parts[1].Text != "next" || message.Parts[2].Text != "answer done" {
 		t.Fatalf("aggregated parts = %#v", message.Parts)
 	}

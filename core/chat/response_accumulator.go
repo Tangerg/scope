@@ -128,14 +128,13 @@ func (r *ResponseAccumulator) Response() (*Response, error) {
 	if r.finishReason == "" {
 		return nil, fmt.Errorf("%w: stream ended without a finish reason", ErrInvalidResponse)
 	}
-	output := &Output{FinishReason: r.finishReason}
+	response := &Response{FinishReason: r.finishReason}
 	if len(r.parts) > 0 || r.messageMetadata.Len() > 0 {
-		output.Message = &Message{
+		response.Message = &Message{
 			Role: RoleAssistant, Metadata: r.messageMetadata.Clone(),
 			Parts: slices.AppendSeq(make([]Part, 0, len(r.parts)), r.Parts()),
 		}
 	}
-	response := &Response{Output: output}
 	if r.metadata != nil {
 		response.Metadata = r.metadata.clone()
 	}

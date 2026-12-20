@@ -15,11 +15,7 @@ func ExampleMiddleware_Call() {
 	}
 	model := middleware.Call(corechat.ModelFunc(func(context.Context, *corechat.Request) (*corechat.Response, error) {
 		message := corechat.NewAssistantMessage(corechat.NewTextPart("instrumented"))
-		output, outputErr := corechat.NewOutput(&message, corechat.FinishReasonStop)
-		if outputErr != nil {
-			return nil, outputErr
-		}
-		return corechat.NewResponse(output, nil)
+		return corechat.NewResponse(&message, corechat.FinishReasonStop, nil)
 	}))
 	request, err := corechat.NewRequest(corechat.NewUserMessage(corechat.NewTextPart("hello")))
 	if err != nil {

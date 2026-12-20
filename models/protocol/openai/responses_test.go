@@ -63,7 +63,7 @@ func newResponsesChatRequest(t *testing.T) *chat.Request {
 
 func assertResponsesInterleaved(t *testing.T, response *chat.Response) {
 	t.Helper()
-	msg := response.Output.Message
+	msg := response.Message
 	if msg == nil {
 		t.Fatal("AssistantMessage is nil")
 	}
@@ -105,8 +105,8 @@ func assertResponsesInterleaved(t *testing.T, response *chat.Response) {
 		t.Errorf("tool call = %+v", tc)
 	}
 
-	if response.Output.FinishReason != chat.FinishReasonToolCalls {
-		t.Errorf("FinishReason = %q; want tool_calls", response.Output.FinishReason)
+	if response.FinishReason != chat.FinishReasonToolCalls {
+		t.Errorf("FinishReason = %q; want tool_calls", response.FinishReason)
 	}
 	usage := response.Metadata.Usage
 	if usage.InputTokens != 12 || usage.OutputTokens != 8 {
@@ -201,7 +201,7 @@ func TestResponsesChatReplaysProviderIssuedReasoningItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Call: %v", err)
 	}
-	message := response.Output.Message.Clone()
+	message := response.Message.Clone()
 	message.Parts[0].Text = "edited summary"
 	encoded, err := jsonv2.Marshal(message)
 	if err != nil {
@@ -387,7 +387,7 @@ func TestResponsesProjectsEveryCitationThroughStreamAndCall(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := response.Output.Message.Parts
+				parts := response.Message.Parts
 				if len(parts) != 1 || parts[0].Text != "claim" || len(parts[0].Citations) != 1 {
 					t.Fatalf("citation parts=%+v", parts)
 				}

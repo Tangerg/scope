@@ -149,7 +149,7 @@ func responseWithText(t *testing.T, text string) *chat.Response {
 func responseWithParts(t *testing.T, finish chat.FinishReason, parts ...chat.Part) *chat.Response {
 	t.Helper()
 	message := chat.NewAssistantMessage(parts...)
-	response, err := chat.NewResponse(&chat.Output{Message: &message, FinishReason: finish}, &chat.ResponseMetadata{})
+	response, err := chat.NewResponse(&message, finish, &chat.ResponseMetadata{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestStructuredOutputKeepsDynamicNumbersExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(`{"id":9007199254740993}`))), FinishReason: chat.FinishReasonStop}}
+	response := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(`{"id":9007199254740993}`))), FinishReason: chat.FinishReasonStop}
 	for _, format := range []Format[result]{JSON[result](), schema} {
 		value, err := format.Decode(response)
 		if err != nil || value.ID != json.Number("9007199254740993") {

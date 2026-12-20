@@ -119,7 +119,7 @@ func TestStreamPublishesFinishOnLastDeltaAfterTailUsage(t *testing.T) {
 			if native := response.Metadata.NativeFinishReason; native != reason {
 				t.Fatalf("terminal native reason = %q, want %q", native, reason)
 			}
-			if response.Text() != "answer" || response.Output.FinishReason != want || response.Metadata.Usage.OutputTokens != 12 {
+			if response.Text() != "answer" || response.FinishReason != want || response.Metadata.Usage.OutputTokens != 12 {
 				t.Fatalf("aggregated response = %#v", response)
 			}
 		})

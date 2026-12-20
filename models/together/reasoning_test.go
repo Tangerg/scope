@@ -39,11 +39,11 @@ func TestReasoningFieldsKeepTheirReplayIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 		<-bodies
-		parts := response.Output.Message.Parts
+		parts := response.Message.Parts
 		if len(parts) != 2 || parts[0].Kind != corechat.PartReasoning || parts[0].Text != "thinking" || parts[1].Text != "answer" {
 			t.Fatalf("%s response parts = %#v", field, parts)
 		}
-		request.Messages = append(request.Messages, *response.Output.Message, corechat.NewUserMessage(corechat.NewTextPart("continue")))
+		request.Messages = append(request.Messages, *response.Message, corechat.NewUserMessage(corechat.NewTextPart("continue")))
 		if _, err := model.Call(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}

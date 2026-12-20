@@ -67,7 +67,7 @@ func TestMessagesRequireCompleteTerminalSequence(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || response.Text() != "answer" || response.Output.FinishReason != corechat.FinishReasonStop ||
+			if err != nil || response.Text() != "answer" || response.FinishReason != corechat.FinishReasonStop ||
 				response.Metadata.NativeFinishReason != string(anthropicsdk.StopReasonEndTurn) {
 				t.Fatalf("Call = %#v, %v", response, err)
 			}
@@ -117,13 +117,13 @@ func TestMessagesReasoningBlocksRetainIdentityThroughHistory(t *testing.T) {
 			if unmarshalErr := jsonv2.Unmarshal(encoded, &restored); unmarshalErr != nil {
 				t.Fatal(unmarshalErr)
 			}
-			projection, err := model.buildProtocolRequest(&corechat.Request{Messages: []corechat.Message{*restored.Output.Message}})
+			projection, err := model.buildProtocolRequest(&corechat.Request{Messages: []corechat.Message{*restored.Message}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			blocks := projection.params.Messages[0].OfAssistant.Content
 			if len(blocks) != 2 {
-				t.Fatalf("replayed %d thinking blocks, want 2: %#v", len(blocks), restored.Output.Message.Parts)
+				t.Fatalf("replayed %d thinking blocks, want 2: %#v", len(blocks), restored.Message.Parts)
 			}
 			for index, text := range []string{"first", "second"} {
 				if redacted {

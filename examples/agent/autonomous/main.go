@@ -84,9 +84,7 @@ func (c *calculatorModel) Call(_ context.Context, request *chat.Request) (*chat.
 		message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{
 			ID: "calculation_1", Name: additionToolName, Arguments: `{"left":20,"right":22}`,
 		}))
-		return &chat.Response{Output: &chat.Output{
-			Message: &message, FinishReason: chat.FinishReasonToolCalls,
-		}}, nil
+		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 	case calculatorFinalAnswerCall:
 		last := request.Messages[len(request.Messages)-1]
 		if last.Role != chat.RoleTool || len(last.Parts) != 1 || last.Parts[0].ToolResult == nil {
@@ -97,9 +95,7 @@ func (c *calculatorModel) Call(_ context.Context, request *chat.Request) (*chat.
 			return nil, errors.New("model did not receive the addition result")
 		}
 		message := chat.NewAssistantMessage(chat.NewTextPart("20 + 22 = 42"))
-		return &chat.Response{Output: &chat.Output{
-			Message: &message, FinishReason: chat.FinishReasonStop,
-		}}, nil
+		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 	default:
 		return nil, errors.New("interaction did not stop after receiving the Tool result")
 	}

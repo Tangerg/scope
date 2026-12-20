@@ -24,7 +24,7 @@ func TestChatRequiresReportedStreamChoiceIndex(t *testing.T) {
 			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
 			response, callErr := model.Call(t.Context(), request)
 			if sample.valid {
-				if callErr != nil || response == nil || response.Text() != "answer" || response.Output.FinishReason != corechat.FinishReasonStop {
+				if callErr != nil || response == nil || response.Text() != "answer" || response.FinishReason != corechat.FinishReasonStop {
 					t.Fatalf("Call = %#v, %v", response, callErr)
 				}
 			} else if response != nil || !errors.Is(callErr, corechat.ErrInvalidResponse) {

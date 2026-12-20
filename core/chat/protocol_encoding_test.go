@@ -61,10 +61,10 @@ func TestProtocolValidationRejectsUnencodableStrings(t *testing.T) {
 			return chat.OutputFormat{Type: chat.OutputFormatJSONSchema, Name: "output", Description: text, Schema: jsonschema.MustParse([]byte(`{"type":"object"}`))}
 		}, chat.ErrInvalidOutputFormat},
 		{"chat.Response.ID", func(text string) validatedProtocolValue {
-			return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{ID: text}}
+			return &chat.Response{FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{ID: text}}
 		}, chat.ErrInvalidResponse},
 		{"chat.Response.Model", func(text string) validatedProtocolValue {
-			return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{Model: text}}
+			return &chat.Response{FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Model: text}}
 		}, chat.ErrInvalidResponse},
 	}
 	for _, test := range tests {
@@ -89,7 +89,7 @@ func TestProtocolValidationRejectsUnencodableStrings(t *testing.T) {
 
 func TestProtocolValidationRejectsUnrepresentableTimestamps(t *testing.T) {
 	value := func(createdAt time.Time) validatedProtocolValue {
-		return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{CreatedAt: createdAt}}
+		return &chat.Response{FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{CreatedAt: createdAt}}
 	}
 	for _, createdAt := range []time.Time{
 		time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -125,7 +125,7 @@ func TestProtocolValidationRejectsUnrepresentableTimestamps(t *testing.T) {
 func TestEnclosingEncoderPreservesChatWireTypes(t *testing.T) {
 	native := chat.Message{Role: chat.RoleAssistant, Metadata: modeltest.Metadata(t, map[string]string{"provider": "<state>"})}
 	response := chat.Response{
-		Output:   &chat.Output{Message: &native, FinishReason: chat.FinishReasonStop},
+		Message: &native, FinishReason: chat.FinishReasonStop,
 		Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{OutputTokens: 42}},
 	}
 	data, err := jsonv2.Marshal(response, jsonv2.StringifyNumbers(true), jsonv2.FormatNilSliceAsNull(true), jsontext.EscapeForHTML(true))

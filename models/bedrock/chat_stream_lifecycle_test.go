@@ -170,7 +170,7 @@ func TestConverseStreamKeepsAdjacentContentBlocksApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 2 || parts[0].Text != "first" || parts[1].Text != "second" {
 		t.Fatalf("parts = %#v, want one part per content block", parts)
 	}

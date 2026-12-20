@@ -9,9 +9,8 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-func assistantResult(text string) *chat.Output {
-	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	return &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}
+func assistantReply(text string) *chat.Message {
+	return new(chat.NewAssistantMessage(chat.NewTextPart(text)))
 }
 
 func TestMessageText(t *testing.T) {
@@ -29,83 +28,34 @@ func TestMessageText(t *testing.T) {
 	}
 }
 
-func TestResultValidateRejectsInvalidValues(t *testing.T) {
-	user := chat.NewUserMessage(chat.NewTextPart("hello"))
-	invalidMessage := chat.Message{Role: chat.RoleAssistant}
-	tests := []struct {
-		name   string
-		output *chat.Output
-		also   error
-	}{
-		{name: "nil", output: nil},
-		{name: "empty", output: &chat.Output{}},
-		{name: "invalid message", output: &chat.Output{Message: &invalidMessage, FinishReason: chat.FinishReasonStop}, also: chat.ErrInvalidMessage},
-		{name: "user message", output: &chat.Output{Message: &user, FinishReason: chat.FinishReasonStop}},
-		{name: "unknown finish", output: &chat.Output{FinishReason: "future"}},
+func TestNewResponseRequiresATerminalGeneration(t *testing.T) {
+	message := assistantReply("answer")
+	response, err := chat.NewResponse(message, chat.FinishReasonStop, nil)
+	if err != nil || response.Text() != "answer" || response.FinishReason != chat.FinishReasonStop {
+		t.Fatalf("response = %#v, %v", response, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.output.Validate()
-			if !errors.Is(err, chat.ErrInvalidResponse) {
-				t.Fatalf("Validate error = %v, want ErrInvalidResponse", err)
-			}
-			if tt.also != nil && !errors.Is(err, tt.also) {
-				t.Fatalf("Validate error = %v, also want %v", err, tt.also)
-			}
-		})
-	}
-}
-
-func TestResultHelpersAndJSON(t *testing.T) {
-	output := assistantResult("hello")
-	if output.Text() != "hello" {
-		t.Fatalf("Text = %q", output.Text())
-	}
-	encoded, err := jsonv2.Marshal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got chat.Output
-	if err := jsonv2.Unmarshal(encoded, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, *output) {
-		t.Fatalf("round trip = %#v, want %#v", got, *output)
-	}
-
-	var nilResult *chat.Output
-	if nilResult.Text() != "" {
-		t.Fatal("nil Output.Text must be empty")
-	}
-}
-
-func TestNewOutputEstablishesCompleteOutput(t *testing.T) {
-	message := chat.NewAssistantMessage(chat.NewTextPart("answer"))
-	output, err := chat.NewOutput(&message, chat.FinishReasonStop)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if output.Text() != "answer" || output.FinishReason != chat.FinishReasonStop {
-		t.Fatalf("output = %#v", output)
-	}
-	if _, err := chat.NewOutput(&message, "future"); !errors.Is(err, chat.ErrInvalidResponse) {
+	if _, err := chat.NewResponse(message, "future", nil); !errors.Is(err, chat.ErrInvalidResponse) {
 		t.Fatalf("invalid finish reason error = %v", err)
 	}
-}
-
-func TestResultUnmarshalIsAtomic(t *testing.T) {
-	output := assistantResult("keep")
-	if err := jsonv2.Unmarshal([]byte(`{"finish_reason":"future"}`), output); !errors.Is(err, chat.ErrInvalidResponse) {
-		t.Fatalf("Unmarshal error = %v", err)
-	}
-	if output.Text() != "keep" {
-		t.Fatalf("failed Unmarshal mutated output: %+v", output)
+	for _, reason := range []chat.FinishReason{chat.FinishReasonStop, chat.FinishReasonRefusal} {
+		terminal, err := chat.NewResponse(nil, reason, nil)
+		if err != nil || terminal.Message != nil || terminal.Text() != "" {
+			t.Fatalf("response without portable content = %+v, %v", terminal, err)
+		}
+		raw, err := jsonv2.Marshal(terminal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded chat.Response
+		if err := jsonv2.Unmarshal(raw, &decoded); err != nil || !reflect.DeepEqual(&decoded, terminal) {
+			t.Fatalf("round trip %s: %+v, %v", raw, decoded, err)
+		}
 	}
 }
 
 func TestResponseCloneOwnsNestedProtocolValues(t *testing.T) {
 	reasoningTokens := int64(2)
-	response, err := chat.NewResponse(assistantResult("original"), &chat.ResponseMetadata{
+	response, err := chat.NewResponse(assistantReply("original"), chat.FinishReasonStop, &chat.ResponseMetadata{
 		Model: "model",
 		Usage: &chat.Usage{OutputTokens: 2, ReasoningTokens: &reasoningTokens},
 	})
@@ -118,7 +68,7 @@ func TestResponseCloneOwnsNestedProtocolValues(t *testing.T) {
 
 	cloned := response.Clone()
 	cloned.Metadata.Model = "mutated"
-	cloned.Output.Message.Parts[0].Text = "mutated"
+	cloned.Message.Parts[0].Text = "mutated"
 	*cloned.Metadata.Usage.ReasoningTokens = 9
 	cloned.Metadata.Extra.Delete("test/value")
 
@@ -136,7 +86,7 @@ func TestResponseCloneOwnsNestedProtocolValues(t *testing.T) {
 
 func TestResponseZeroAndNilHelpers(t *testing.T) {
 	response := &chat.Response{}
-	if response.Output != nil || response.Text() != "" {
+	if response.Message != nil || response.FinishReason != "" || response.Text() != "" {
 		t.Fatal("empty response helpers must be nil/empty")
 	}
 	if _, err := jsonv2.Marshal(response); !errors.Is(err, chat.ErrInvalidResponse) {
@@ -156,20 +106,29 @@ func TestResponseValidateRejectsInvalidValues(t *testing.T) {
 		also     error
 	}{
 		{name: "nil", response: nil},
-		{name: "missing output", response: &chat.Response{}},
-		{name: "ID whitespace", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{ID: " id"}}},
-		{name: "model whitespace", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{Model: "model "}}},
-		{name: "invalid output", response: &chat.Response{Output: &chat.Output{}}},
-		{name: "invalid usage", response: &chat.Response{Output: assistantResult("x"), Metadata: &chat.ResponseMetadata{Usage: &invalidUsage}}, also: chat.ErrInvalidUsage},
+		{name: "empty", response: &chat.Response{}},
+		{name: "ID whitespace", response: &chat.Response{Message: assistantReply("x"), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{ID: " id"}}},
+		{name: "model whitespace", response: &chat.Response{Message: assistantReply("x"), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Model: "model "}}},
+		{name: "missing finish", response: &chat.Response{Message: assistantReply("x")}},
+		{name: "unknown finish", response: &chat.Response{FinishReason: "future"}},
+		{name: "user message", response: &chat.Response{Message: new(chat.NewUserMessage(chat.NewTextPart("hello"))), FinishReason: chat.FinishReasonStop}},
+		{name: "invalid message", response: &chat.Response{Message: &chat.Message{Role: chat.RoleAssistant}, FinishReason: chat.FinishReasonStop}, also: chat.ErrInvalidMessage},
+		{name: "invalid usage", response: &chat.Response{Message: assistantReply("x"), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Usage: &invalidUsage}}, also: chat.ErrInvalidUsage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.response.Validate()
-			if !errors.Is(err, chat.ErrInvalidResponse) {
-				t.Fatalf("Validate error = %v, want ErrInvalidResponse", err)
+			errs := []error{tt.response.Validate()}
+			if tt.response != nil {
+				_, err := jsonv2.Marshal(tt.response)
+				errs = append(errs, err)
 			}
-			if tt.also != nil && !errors.Is(err, tt.also) {
-				t.Fatalf("Validate error = %v, also want %v", err, tt.also)
+			for _, err := range errs {
+				if !errors.Is(err, chat.ErrInvalidResponse) {
+					t.Fatalf("error = %v, want ErrInvalidResponse", err)
+				}
+				if tt.also != nil && !errors.Is(err, tt.also) {
+					t.Fatalf("error = %v, also want %v", err, tt.also)
+				}
 			}
 		})
 	}
@@ -178,7 +137,7 @@ func TestResponseValidateRejectsInvalidValues(t *testing.T) {
 func TestResponseJSONRoundTrip(t *testing.T) {
 	reasoning := int64(4)
 	cacheRead := int64(3)
-	response, err := chat.NewResponse(assistantResult("hello"), &chat.ResponseMetadata{
+	response, err := chat.NewResponse(assistantReply("hello"), chat.FinishReasonStop, &chat.ResponseMetadata{
 		ID:    "response-1",
 		Model: "model",
 		Usage: &chat.Usage{InputTokens: 10, OutputTokens: 6, ReasoningTokens: &reasoning, CacheReadInputTokens: &cacheRead},
@@ -203,12 +162,21 @@ func TestResponseJSONRoundTrip(t *testing.T) {
 }
 
 func TestResponseUnmarshalIsAtomic(t *testing.T) {
-	response := &chat.Response{Output: assistantResult("keep"), Metadata: &chat.ResponseMetadata{ID: "keep"}}
-	if err := jsonv2.Unmarshal([]byte(`{"output":{}}`), response); !errors.Is(err, chat.ErrInvalidResponse) {
-		t.Fatalf("Unmarshal error = %v", err)
-	}
-	if response.Metadata.ID != "keep" {
-		t.Fatalf("failed Unmarshal mutated response: %+v", response)
+	response := &chat.Response{Message: assistantReply("keep"), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{ID: "keep"}}
+	before := response.Clone()
+	for _, raw := range []string{
+		`{"finish_reason":"future"}`,
+		`{"message":{"role":"assistant"},"finish_reason":"stop"}`,
+		`{"finish_reason":"stop","metadata":{"usage":{"input_tokens":-1}}}`,
+		`{"output":{"finish_reason":"stop"}}`,
+		`{"finish_reason":"stop","output":{"finish_reason":"stop"}}`,
+	} {
+		if err := jsonv2.Unmarshal([]byte(raw), response); !errors.Is(err, chat.ErrInvalidResponse) {
+			t.Fatalf("decode %s = %v", raw, err)
+		}
+		if !reflect.DeepEqual(response, before) {
+			t.Fatalf("rejected %s changed the response: %+v", raw, response)
+		}
 	}
 }
 
@@ -251,7 +219,7 @@ func TestResponseMetadataNativeFinishReasonSurvivesStreamingAndRejectsUntrimmedT
 		t.Fatalf("accumulated response = %+v, %v", response, err)
 	}
 	for _, native := range []string{" end_turn", "\xff"} {
-		invalid := &chat.Response{Output: assistantResult("answer"), Metadata: &chat.ResponseMetadata{NativeFinishReason: native}}
+		invalid := &chat.Response{Message: assistantReply("answer"), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{NativeFinishReason: native}}
 		if err := invalid.Validate(); !errors.Is(err, chat.ErrInvalidResponse) {
 			t.Fatalf("native finish reason %q error = %v", native, err)
 		}

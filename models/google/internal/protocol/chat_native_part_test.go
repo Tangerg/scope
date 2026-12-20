@@ -50,7 +50,7 @@ func TestProtocolReplayUsesCurrentCoreTextKind(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				message := response.Output.Message.Clone()
+				message := response.Message.Clone()
 				message.Parts[0].Kind = corechat.PartReasoning
 				if thought {
 					message.Parts[0].Kind = corechat.PartText
@@ -85,7 +85,7 @@ func TestProtocolReplayKeepsSignedReasoningWhenTextIsCleared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	part := response.Output.Message.Parts[0].Clone()
+	part := response.Message.Parts[0].Clone()
 	part.Text = ""
 	wire, err := mapProtocolAssistantParts("google", []corechat.Part{part})
 	if err != nil {
@@ -114,7 +114,7 @@ func TestProtocolMetadataUsesEndpointNamespace(t *testing.T) {
 	if mapped.Metadata.Extra.Has(ResponseExtensionKey) {
 		t.Fatal("response metadata leaked the Google provider namespace")
 	}
-	if !mapped.Output.Message.Parts[0].Metadata.Has("vertexai/part_state") {
+	if !mapped.Message.Parts[0].Metadata.Has("vertexai/part_state") {
 		t.Fatal("part metadata does not use the endpoint namespace")
 	}
 }
@@ -186,10 +186,10 @@ func TestNativePartRoundTripPreservesThoughtSignaturePosition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("map response part: %v", err)
 			}
-			if response.Output.Message == nil || len(response.Output.Message.Parts) != 1 {
-				t.Fatalf("message = %#v", response.Output.Message)
+			if response.Message == nil || len(response.Message.Parts) != 1 {
+				t.Fatalf("message = %#v", response.Message)
 			}
-			corePart := response.Output.Message.Parts[0]
+			corePart := response.Message.Parts[0]
 			if corePart.Kind != tt.kind {
 				t.Fatalf("Core kind = %q, want %q", corePart.Kind, tt.kind)
 			}
@@ -245,7 +245,7 @@ func TestProtocolMapsCitationMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	citations := response.Output.Message.Parts[0].Citations
+	citations := response.Message.Parts[0].Citations
 	if len(citations) != 1 || citations[0].Source.Value != "https://example.com/source" || citations[0].Title != "Source" {
 		t.Fatalf("citations = %#v", citations)
 	}
@@ -280,8 +280,8 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response.Output.FinishReason != tc.want {
-				t.Fatalf("Call finish = %s, want %s", response.Output.FinishReason, tc.want)
+			if response.FinishReason != tc.want {
+				t.Fatalf("Call finish = %s, want %s", response.FinishReason, tc.want)
 			}
 			mapper := newProtocolResponseMapper("google")
 			first, err := mapper.mapDelta("gemini", &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: content}}})
@@ -309,8 +309,8 @@ func TestProtocolToolCompletionPreservesProviderOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if streamed.Output.FinishReason != tc.want {
-				t.Fatalf("Stream finish = %s, want %s", streamed.Output.FinishReason, tc.want)
+			if streamed.FinishReason != tc.want {
+				t.Fatalf("Stream finish = %s, want %s", streamed.FinishReason, tc.want)
 			}
 			for _, complete := range []*corechat.Response{response, streamed} {
 				if native := complete.Metadata.NativeFinishReason; native != string(tc.reason) {
@@ -350,7 +350,7 @@ func TestRepeatedStreamTextReplaysCurrentCoreContent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			replay, err := mapProtocolAssistantParts(provider, response.Output.Message.Parts)
+			replay, err := mapProtocolAssistantParts(provider, response.Message.Parts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -377,7 +377,7 @@ func TestReplayUsesCurrentCoreContentAfterHistoryRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := jsonv2.Marshal(response.Output.Message)
+			data, err := jsonv2.Marshal(response.Message)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -434,7 +434,7 @@ func TestReasoningSignaturesRemainWithTheirIssuingProvider(t *testing.T) {
 		}
 		for _, target := range []string{"google", "vertexai"} {
 			t.Run(source+"/"+target, func(t *testing.T) {
-				parts, err := mapProtocolAssistantParts(target, response.Output.Message.Parts)
+				parts, err := mapProtocolAssistantParts(target, response.Message.Parts)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -130,7 +130,7 @@ func TestStreamAcceptsRepeatedToolIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 1 || parts[0].ToolCall.Arguments != `{"q":"scope"}` {
 		t.Fatalf("tool fragments = %#v", parts)
 	}
@@ -154,7 +154,7 @@ func TestStreamAdmitsOnlyFunctionToolCalls(t *testing.T) {
 			model := newToolStreamModel(t, test.calls)
 			response, err := corechat.Collect(model.Stream(t.Context(), newToolStreamRequest()))
 			if test.valid {
-				if err != nil || response == nil || response.Output.FinishReason != corechat.FinishReasonToolCalls {
+				if err != nil || response == nil || response.FinishReason != corechat.FinishReasonToolCalls {
 					t.Fatalf("tool call = %+v, %v", response, err)
 				}
 				return

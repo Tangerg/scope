@@ -76,7 +76,7 @@ func Example_compactionAndRecall() {
 	}
 	client := middleware.Call(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		answer := chat.NewAssistantMessage(chat.NewTextPart("Updated."))
-		return chat.NewResponse(&chat.Output{Message: &answer, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&answer, chat.FinishReasonStop, nil)
 	}))
 	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("Please continue.")))
 	if err != nil {

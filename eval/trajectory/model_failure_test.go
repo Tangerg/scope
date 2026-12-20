@@ -20,7 +20,7 @@ import (
 
 func completedResponse(text string, usage *chat.Usage) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{Usage: usage}}
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Usage: usage}}
 }
 
 func TestModelFailureRetainsPartialResponseAndAccounting(t *testing.T) {

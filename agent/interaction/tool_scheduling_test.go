@@ -20,7 +20,7 @@ import (
 
 func admittedCalls(t testing.TB, manifest toolManifest, calls ...chat.ToolCall) []proposedCall {
 	t.Helper()
-	p := mustValue(manifest.propose(callResponse(calls...).Output.Message, nil))
+	p := mustValue(manifest.propose(callResponse(calls...).Message, nil))
 	if rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1); err != nil || rejection != "" {
 		t.Fatalf("admission: %q %v", rejection, err)
 	}
@@ -48,7 +48,7 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 				set = func(t testing.TB, tools ...tool.Tool) ToolSet { return concurrentToolSetTest(t, 0, tools...) }
 			}
 			manifest := set(t, executable).manifest()
-			p := mustValue(manifest.propose(callResponse(row.calls...).Output.Message, nil))
+			p := mustValue(manifest.propose(callResponse(row.calls...).Message, nil))
 			rejection, err := p.admit(t.Context(), &definition{tools: manifest}, 1)
 			if err != nil || (rejection != "") != (row.count == 0) {
 				t.Fatalf("admission: %q %v", rejection, err)
@@ -294,7 +294,7 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 			var called atomic.Bool
 			tools := concurrentToolSetTest(t, 0, inputValidatorTool{called: &called, validate: row.validate})
 			manifest := tools.manifest()
-			p := mustValue(manifest.propose(callResponse(requested("checked", "call")).Output.Message, nil))
+			p := mustValue(manifest.propose(callResponse(requested("checked", "call")).Message, nil))
 			if _, err := p.admit(t.Context(), &definition{tools: manifest}, 1); !errors.Is(err, errToolInputValidatorDefect) {
 				t.Fatal("validator defect became a scheduling decision", err)
 			}

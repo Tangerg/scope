@@ -305,7 +305,5 @@ func jsonResponse(value any) (*chat.Response, error) {
 		return nil, err
 	}
 	message := chat.NewAssistantMessage(chat.NewTextPart(string(data)))
-	return chat.NewResponse(&chat.Output{
-		Message: &message, FinishReason: chat.FinishReasonStop,
-	}, nil)
+	return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 }

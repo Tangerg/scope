@@ -12,29 +12,9 @@ type modelUncertainty struct {
 	Response   *chat.Response `json:"response,omitzero"`
 }
 
-func (m modelUncertainty) validate() error {
-	if !run.ValidDiagnostic(m.Diagnostic) {
-		return ErrInvalidProtocol
-	}
-	if m.Response != nil {
-		return m.Response.Validate()
-	}
-	return nil
-}
-
 type toolUncertainty struct {
 	Diagnostic string       `json:"diagnostic"`
 	Evidence   *tool.Output `json:"evidence,omitzero"`
-}
-
-func (t toolUncertainty) validate() error {
-	if !run.ValidDiagnostic(t.Diagnostic) {
-		return ErrInvalidProtocol
-	}
-	if t.Evidence != nil {
-		return t.Evidence.Validate()
-	}
-	return nil
 }
 
 type dispatchUncertainty struct {
@@ -48,19 +28,21 @@ func (d dispatchUncertainty) diagnostic() (string, error) {
 	if err := validateReceiptOrder(d.Receipts); err != nil {
 		return "", err
 	}
-	if d.Preparation != "" {
-		if d.Model != nil || d.Tool != nil || !run.ValidDiagnostic(d.Preparation) {
-			return "", ErrInvalidProtocol
-		}
-		return d.Preparation, nil
-	}
-	if (d.Model == nil) == (d.Tool == nil) {
+	var diagnostic string
+	switch {
+	case d.Model != nil && d.Tool == nil && d.Preparation == "":
+		diagnostic = d.Model.Diagnostic
+	case d.Model == nil && d.Tool != nil && d.Preparation == "":
+		diagnostic = d.Tool.Diagnostic
+	case d.Model == nil && d.Tool == nil:
+		diagnostic = d.Preparation
+	default:
 		return "", ErrInvalidProtocol
 	}
-	if d.Model != nil {
-		return d.Model.Diagnostic, d.Model.validate()
+	if !run.ValidDiagnostic(diagnostic) {
+		return "", ErrInvalidProtocol
 	}
-	return d.Tool.Diagnostic, d.Tool.validate()
+	return diagnostic, nil
 }
 
 func (d dispatchUncertainty) modelSettlement() (ModelSettlement, error) {
@@ -182,7 +164,7 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 		if err != nil {
 			return ModelSettlement{}, err
 		}
-		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult.Response, Receipts: envelope.Receipts}, nil
+		return ModelSettlement{Outcome: ModelOutcomeSucceeded, Response: envelope.ModelResult, Receipts: envelope.Receipts}, nil
 	}
 	return ModelSettlement{}, ErrInvalidProtocol
 }

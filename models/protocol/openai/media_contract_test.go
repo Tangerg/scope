@@ -66,7 +66,7 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			parts := response.Output.Message.Parts
+			parts := response.Message.Parts
 			if len(parts) != 1 || parts[0].Media == nil {
 				t.Fatalf("parts = %#v", parts)
 			}
@@ -82,7 +82,7 @@ func TestChatAudioRetainsPayloadAndReplayIdentity(t *testing.T) {
 			} else if reference, referenceErr := value.Reference(); referenceErr != nil || reference != test.id {
 				t.Fatalf("reference = %q, %v", reference, referenceErr)
 			}
-			request.Messages = append(request.Messages, response.Output.Message.Clone(), chat.NewUserMessage(chat.NewTextPart("again")))
+			request.Messages = append(request.Messages, response.Message.Clone(), chat.NewUserMessage(chat.NewTextPart("again")))
 			_, err = model.Call(t.Context(), request)
 			if test.id == "" {
 				if err == nil || !strings.Contains(err.Error(), "provider reference") || len(captured) != 1 {

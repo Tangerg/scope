@@ -151,7 +151,7 @@ data: {"type":"response.completed","response":{"id":"response-1","status":"compl
 		t.Run(name, func(t *testing.T) {
 			request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}
 			response, err := model.Call(t.Context(), request)
-			if err != nil || response.Output.Message.Text() != "answer" {
+			if err != nil || response.Message.Text() != "answer" {
 				t.Fatalf("response=%v error=%v", response, err)
 			}
 		})

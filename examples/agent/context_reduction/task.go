@@ -150,7 +150,7 @@ func requestReport(index int) (*chat.Response, error) {
 		return nil, err
 	}
 	message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: fmt.Sprintf("report:%d", index), Name: readReportToolName, Arguments: string(arguments)}))
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonToolCalls}}, nil
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 }
 
 func summarizeReports(latest map[string]contextDocument) *chat.Response {
@@ -160,7 +160,7 @@ func summarizeReports(latest map[string]contextDocument) *chat.Response {
 		lines = append(lines, fmt.Sprintf("%s=%s [%s]", source, document.Fact, document.Constraint))
 	}
 	message := chat.NewAssistantMessage(chat.NewTextPart(strings.Join(lines, "\n")))
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}
 }
 
 func reportTool(task contextTask) (tool.Tool, error) {

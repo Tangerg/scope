@@ -15,7 +15,7 @@ func TestChatBindingPreservesRequestAndTerminalResponse(t *testing.T) {
 		"data: {\"id\":\"reply\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
 	assertResponse := func(t *testing.T, response *chat.Response) {
 		t.Helper()
-		if response.Text() != "answer" || response.Output.FinishReason != chat.FinishReasonStop {
+		if response.Text() != "answer" || response.FinishReason != chat.FinishReasonStop {
 			t.Fatalf("response=%#v", response)
 		}
 	}

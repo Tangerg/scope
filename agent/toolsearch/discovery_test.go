@@ -206,7 +206,7 @@ func discoveryScenario(ctx context.Context, size int, mode string, task catalogT
 				if task == callBeforeDiscovery {
 					parts[1], parts[2] = parts[2], parts[1]
 				}
-				return chat.NewResponse(&chat.Output{Message: new(chat.NewAssistantMessage(parts...)), FinishReason: chat.FinishReasonToolCalls}, nil)
+				return chat.NewResponse(new(chat.NewAssistantMessage(parts...)), chat.FinishReasonToolCalls, nil)
 			case "eager":
 				if task == noMatchingTool {
 					return catalogReply(chat.NewTextPart("no matching tool"))
@@ -261,5 +261,5 @@ func discoveryScenario(ctx context.Context, size int, mode string, task catalogT
 }
 
 func catalogReply(parts ...chat.Part) (*chat.Response, error) {
-	return chat.NewResponse(&chat.Output{Message: new(chat.NewAssistantMessage(parts...)), FinishReason: chat.FinishReasonStop}, nil)
+	return chat.NewResponse(new(chat.NewAssistantMessage(parts...)), chat.FinishReasonStop, nil)
 }

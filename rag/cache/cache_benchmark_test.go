@@ -75,7 +75,7 @@ func BenchmarkSemanticCall(b *testing.B) {
 			model, err := cache.New(cache.Config{
 				Model: chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 					message := chat.NewAssistantMessage(chat.NewTextPart("answer"))
-					return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, &chat.ResponseMetadata{Model: "model"})
+					return chat.NewResponse(&message, chat.FinishReasonStop, &chat.ResponseMetadata{Model: "model"})
 				}),
 				Embedding: embeddingclient.Config{Model: embedding.ModelFunc(func(context.Context, *embedding.Request) (*embedding.Response, error) {
 					if trial == "below_threshold" {

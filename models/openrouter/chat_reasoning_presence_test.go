@@ -44,10 +44,10 @@ func TestChatReplaysExplicitEmptyReasoningDetails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Call: %v", err)
 	}
-	if response.Output.Message == nil {
+	if response.Message == nil {
 		t.Fatal("first Call produced no assistant message")
 	}
-	raw, err := jsonv2.Marshal(response.Output.Message)
+	raw, err := jsonv2.Marshal(response.Message)
 	if err != nil {
 		t.Fatal(err)
 	}

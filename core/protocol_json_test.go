@@ -42,7 +42,7 @@ func TestProtocolJSONRejectsUnknownMembersWithoutChangingReceiver(t *testing.T) 
 	}{
 		{"usage receipt", &metering.Receipt{ID: "one", Source: metering.Decision, Counts: metering.Counts{Output: metering.Reported(0)}}},
 		{"chat request", &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("question"))}}},
-		{"chat response", &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}},
+		{"chat response", &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}},
 		{"chat delta", &chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("answer")}}},
 		{"chat options", &chat.Options{Model: "audit"}},
 		{"chat output format", &chat.OutputFormat{Type: chat.OutputFormatText}},

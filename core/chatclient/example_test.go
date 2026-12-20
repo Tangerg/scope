@@ -95,10 +95,8 @@ func ExampleClient_Output() {
 
 func textResponse(text string) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	return &chat.Response{Output: &chat.Output{
-		Message:      &message,
-		FinishReason: chat.FinishReasonStop,
-	}}
+	return &chat.Response{Message: &message,
+		FinishReason: chat.FinishReasonStop}
 }
 
 func delta(text string, reason chat.FinishReason) *chat.ResponseDelta {

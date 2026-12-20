@@ -18,7 +18,7 @@ func TestBoundReceiptsPreserveIdentityWithoutCopyingProviderIDs(t *testing.T) {
 	provider := strings.Repeat("界", 1024)
 	message := chat.NewAssistantMessage(chat.NewTextPart("one"))
 	response := &chat.Response{
-		Output:   &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop},
+		Message: &message, FinishReason: chat.FinishReasonStop,
 		Metadata: &chat.ResponseMetadata{ID: provider, Model: "model", Usage: &chat.Usage{InputTokens: 9, CacheReadInputTokens: new(int64(3))}},
 	}
 	if err := response.Validate(); err != nil {

@@ -117,10 +117,10 @@ func checkTerminalChatResponse(t *testing.T, provider string, response *corechat
 	if response.Metadata.Model != "gemini-3-pro-001" {
 		t.Errorf("model = %q, want reported model version", response.Metadata.Model)
 	}
-	if response.Output.FinishReason != corechat.FinishReasonStop {
-		t.Errorf("finish = %s, want stop", response.Output.FinishReason)
+	if response.FinishReason != corechat.FinishReasonStop {
+		t.Errorf("finish = %s, want stop", response.FinishReason)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 1 || parts[0].Text != "answer" {
 		t.Fatalf("parts = %#v, want one answer text part", parts)
 	}

@@ -26,16 +26,10 @@ func (m ModelCall) Clone() ModelCall {
 }
 
 func (m ModelCall) toolDecisions() []chat.ToolCall {
-	if m.Settlement == nil || m.Settlement.Response == nil || m.Settlement.Response.Output.Message == nil {
+	if m.Settlement == nil || m.Settlement.Response == nil || m.Settlement.Response.Message == nil {
 		return nil
 	}
-	var calls []chat.ToolCall
-	for _, part := range m.Settlement.Response.Output.Message.Parts {
-		if part.Kind == chat.PartToolCall {
-			calls = append(calls, *part.ToolCall)
-		}
-	}
-	return calls
+	return m.Settlement.Response.Message.ToolCalls()
 }
 
 type ToolCall struct {

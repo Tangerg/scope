@@ -190,7 +190,7 @@ func TestContinuationIsIncompleteOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if response.Text() != "partial" || response.Output.FinishReason != chat.FinishReasonLength {
+			if response.Text() != "partial" || response.FinishReason != chat.FinishReasonLength {
 				t.Fatalf("response=%v", response)
 			}
 			native, found, err := response.Metadata.Extra.Decode[genai.GenerateContentResponse](provider + "/response")

@@ -32,12 +32,11 @@ func (f *fakeChatModel) Call(_ context.Context, req *chat.Request) (*chat.Respon
 	if f.err != nil {
 		return nil, f.err
 	}
-	result := &chat.Output{FinishReason: chat.FinishReasonStop}
+	var reply *chat.Message
 	if f.reply != "" {
-		message := chat.NewAssistantMessage(chat.NewTextPart(f.reply))
-		result.Message = &message
+		reply = new(chat.NewAssistantMessage(chat.NewTextPart(f.reply)))
 	}
-	return chat.NewResponse(result, nil)
+	return chat.NewResponse(reply, chat.FinishReasonStop, nil)
 }
 
 func (f *fakeChatModel) lastRequest() *chat.Request { return f.request }
@@ -509,7 +508,7 @@ func TestCompressionTransformerPreservesUnsuccessfulCompletion(t *testing.T) {
 				part = chat.NewRefusalPart("declined")
 			}
 			model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
-				return chat.NewResponse(&chat.Output{FinishReason: reason, Message: new(chat.NewAssistantMessage(part))}, nil)
+				return chat.NewResponse(new(chat.NewAssistantMessage(part)), reason, nil)
 			})
 			transformer, err := ragchat.NewCompressionTransformer(ragchat.CompressionTransformerConfig{Model: model})
 			if err != nil {

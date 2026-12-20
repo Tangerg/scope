@@ -168,7 +168,7 @@ func assertInvalidNativeChat(t *testing.T, model *protocol.Chat) {
 
 func assertNativeChatIdentity(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "gemini-actual" || response.Output.FinishReason != corechat.FinishReasonStop {
+	if response.Text() != "ab" || response.Metadata.ID != "response-1" || response.Metadata.Model != "gemini-actual" || response.FinishReason != corechat.FinishReasonStop {
 		t.Fatalf("response = %#v, metadata = %#v, text = %q", response, response.Metadata, response.Text())
 	}
 }

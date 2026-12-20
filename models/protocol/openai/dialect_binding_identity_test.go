@@ -66,7 +66,7 @@ func TestDialectBindingOwnsNamespaceAndReasoningIssuer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			issuer, found, err := response.Output.Message.Parts[0].Metadata.Decode[string]("openai/reasoning_provider")
+			issuer, found, err := response.Message.Parts[0].Metadata.Decode[string]("openai/reasoning_provider")
 			if err != nil || !found || issuer != binding.issuer {
 				t.Fatalf("reasoning issuer=%q found=%v error=%v", issuer, found, err)
 			}

@@ -63,7 +63,7 @@ func (m Middleware) Call(next chat.Model) chat.Model {
 		if err := response.Validate(); err != nil {
 			return response, fmt.Errorf("session: middleware: model response: %w", err)
 		}
-		if err := m.persist(ctx, fresh, response.Output.Message); err != nil {
+		if err := m.persist(ctx, fresh, response.Message); err != nil {
 			return response, err
 		}
 		return response, nil
@@ -117,7 +117,7 @@ func (m Middleware) streamTurn(
 		yield(nil, fmt.Errorf("session: middleware: complete stream: %w", err))
 		return
 	}
-	if err := m.persist(ctx, fresh, response.Output.Message); err != nil {
+	if err := m.persist(ctx, fresh, response.Message); err != nil {
 		yield(nil, err)
 	}
 }

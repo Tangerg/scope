@@ -250,9 +250,7 @@ func (f *fakeModel) Call(_ context.Context, request *chat.Request) (*chat.Respon
 		return &chat.Response{}, nil
 	}
 	message := chat.NewAssistantMessage(chat.NewTextPart(f.reply))
-	return &chat.Response{Output: &chat.Output{
-		Message: &message, FinishReason: chat.FinishReasonStop,
-	}}, nil
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 }
 
 func (f *fakeModel) lastRequest() *chat.Request {

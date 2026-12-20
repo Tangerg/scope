@@ -36,7 +36,7 @@ func ExampleWrap() {
 	}
 	model := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		message := chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf("saw %d messages", len(request.Messages))))
-		return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}, nil
+		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 	})
 	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("What is a scope?")))
 	if err != nil {

@@ -43,7 +43,7 @@ func (e Entry) response() *chat.Response {
 		message.Parts[i] = chat.NewTextPart(text)
 	}
 	return &chat.Response{
-		Output:   &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop},
+		Message: &message, FinishReason: chat.FinishReasonStop,
 		Metadata: &chat.ResponseMetadata{Model: e.model, Usage: &chat.Usage{}},
 	}
 }
@@ -51,10 +51,10 @@ func (e Entry) response() *chat.Response {
 // Generation has already validated the response. Retain only the text
 // and model from a completed, invocation-independent answer.
 func reusableEntry(scope string, response *chat.Response, expiresAt time.Time) (Entry, bool) {
-	if response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
+	if response.FinishReason != chat.FinishReasonStop || !plainText(response.Message) {
 		return Entry{}, false
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	entry := Entry{scope: scope, text: make([]string, len(parts)), expiresAt: expiresAt}
 	for i := range parts {
 		entry.text[i] = parts[i].Text

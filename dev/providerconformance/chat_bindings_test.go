@@ -68,7 +68,7 @@ func TestOrdinaryBindingOutputHasNoOpaqueReplayState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			message := response.Output.Message
+			message := response.Message
 			if len(message.Parts) != 1 || message.Parts[0].Kind != sample.kind || message.Parts[0].Metadata.Len() != 0 || message.Metadata.Len() != 0 {
 				t.Fatalf("ordinary output acquired replay state: %+v", message)
 			}

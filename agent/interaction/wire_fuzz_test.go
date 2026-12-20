@@ -15,7 +15,7 @@ func FuzzOutputJSON(f *testing.F) {
 	for _, output := range []Output{
 		{
 			ModelCalls:    2,
-			ModelResponse: &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}},
+			ModelResponse: &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop},
 		},
 		{
 			ModelCalls: 1,

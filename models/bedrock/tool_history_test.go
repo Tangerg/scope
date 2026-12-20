@@ -90,7 +90,7 @@ func TestChatAdmitsToolHistoryOnlyWithEnabledDefinitions(t *testing.T) {
 					if response != nil || !errors.Is(err, errors.ErrUnsupported) || invocation.ClassifyFailure(err) != invocation.FailureNotExecuted || calls.Load() != 0 {
 						t.Fatalf("stream=%t: response=%v error=%v calls=%d", stream, response, err, calls.Load())
 					}
-				} else if err != nil || response == nil || response.Output.Message.Text() != "ready" {
+				} else if err != nil || response == nil || response.Message.Text() != "ready" {
 					t.Fatalf("stream=%t: response=%v error=%v", stream, response, err)
 				}
 			}

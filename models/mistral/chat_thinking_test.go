@@ -52,7 +52,7 @@ func TestChatThinkingReplayUsesCurrentParts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			message := response.Output.Message.Clone()
+			message := response.Message.Clone()
 			if len(message.Parts) != 5 || message.Parts[0].Text != "original first" || message.Parts[2].Text != "original second" {
 				t.Fatalf("native thinking children lost their boundaries: %#v", message.Parts)
 			}
@@ -111,11 +111,11 @@ func TestChatThinkingKeepsClosedAndEmptyBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 4 || parts[0].Text != "same" || parts[1].Text != "" || parts[2].Text != "same" {
 		t.Fatalf("closed thinking blocks merged: %#v", parts)
 	}
-	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user, response.Output.Message.Clone()}}); err != nil {
+	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user, response.Message.Clone()}}); err != nil {
 		t.Fatal(err)
 	}
 	content := replay["messages"].([]any)[1].(map[string]any)["content"].([]any)

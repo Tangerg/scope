@@ -39,7 +39,7 @@ func TestGeneratedJudgmentPreservesRubricAndReportedUsage(t *testing.T) {
 			t.Fatal("missing requested model, format or rubric")
 		}
 		msg := chat.NewAssistantMessage(chat.NewTextPart(`{"answers":[{"name":"urgent","predicate":0,"choice":null,"score":null,"refusal":null},{"name":"queue","choice":"billing","predicate":null,"score":null,"refusal":null},{"name":"severity","score":0.5,"predicate":null,"choice":null,"refusal":null}]}`))
-		return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop},
+		return chat.NewResponse(&msg, chat.FinishReasonStop,
 			&chat.ResponseMetadata{ID: "answer", Model: "actual", Usage: &chat.Usage{InputTokens: 7}})
 	}))
 	if err != nil {
@@ -74,7 +74,7 @@ func TestWholeCallRefusalAndInvalidOutputRemainDistinct(t *testing.T) {
 	} {
 		model, err := chatmodel.New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			msg := chat.NewAssistantMessage(trial.content)
-			return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: trial.reason}, nil)
+			return chat.NewResponse(&msg, trial.reason, nil)
 		}))
 		if err != nil {
 			t.Fatal(err)
@@ -139,7 +139,7 @@ func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
 	} {
 		model, err := chatmodel.New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			msg := chat.NewAssistantMessage(chat.NewTextPart(body))
-			return &chat.Response{Output: &chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop},
+			return &chat.Response{Message: &msg, FinishReason: chat.FinishReasonStop,
 				Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 11}}}, failure
 		}))
 		if err != nil {
@@ -162,7 +162,7 @@ func TestPostprocessingFailureRetainsDecodableAnswerAndUsage(t *testing.T) {
 func Example() {
 	reply := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		msg := chat.NewAssistantMessage(chat.NewTextPart(`{"answers":[{"name":"urgent","refusal":"missing text","predicate":null,"choice":null,"score":null}]}`))
-		return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
 	})
 	model, err := chatmodel.New(reply)
 	if err != nil {

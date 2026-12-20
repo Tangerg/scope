@@ -39,8 +39,8 @@ func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				parts := response.Output.Message.Parts
-				if len(parts) != 1 || parts[0].Text != "answer" || response.Output.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
+				parts := response.Message.Parts
+				if len(parts) != 1 || parts[0].Text != "answer" || response.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
 					t.Fatalf("Call lost content, completion, or usage: %#v", response)
 				}
 			} else if response != nil || err == nil || tc.invalidResponse && !errors.Is(err, corechat.ErrInvalidResponse) {
@@ -76,7 +76,7 @@ func TestResponsesStreamCompletionWaitsForNativeBody(t *testing.T) {
 				t.Fatal(streamErr)
 			}
 			response, err = accumulator.Response()
-			if err != nil || response.Output.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
+			if err != nil || response.FinishReason != corechat.FinishReasonStop || response.Metadata.Usage == nil || response.Metadata.Usage.OutputTokens != 2 {
 				t.Fatalf("Stream lost completion or usage: %#v, %v", response, err)
 			}
 		})

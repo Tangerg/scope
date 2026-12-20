@@ -101,19 +101,18 @@ func assertProtocolChatStream(t *testing.T, responses []*corechat.ResponseDelta)
 
 func assertProtocolChatAggregated(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Metadata.ID != "msg-stream" || response.Metadata.Model != "claude-opus-4-6" || response.Output == nil {
+	if response.Metadata.ID != "msg-stream" || response.Metadata.Model != "claude-opus-4-6" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	result := response.Output
-	if result.Message == nil || len(result.Message.Parts) != 4 || result.FinishReason != corechat.FinishReasonToolCalls {
-		t.Fatalf("aggregated result = %#v", result)
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+		t.Fatalf("aggregated response = %#v", response)
 	}
-	reasoning := result.Message.Parts[0]
-	redacted := result.Message.Parts[1]
-	call := result.Message.Parts[3].ToolCall
-	if reasoning.Text != "compare evidence" || string(reasoning.ReasoningState) != "sig-stream" || string(redacted.ReasoningState) != "opaque-stream" || result.Message.Parts[2].Text != "need another lookup" || len(result.Message.Parts[2].Citations) != 1 ||
+	reasoning := response.Message.Parts[0]
+	redacted := response.Message.Parts[1]
+	call := response.Message.Parts[3].ToolCall
+	if reasoning.Text != "compare evidence" || string(reasoning.ReasoningState) != "sig-stream" || string(redacted.ReasoningState) != "opaque-stream" || response.Message.Parts[2].Text != "need another lookup" || len(response.Message.Parts[2].Citations) != 1 ||
 		call == nil || call.ID != "toolu-stream" || call.Arguments != `{"id":9}` {
-		t.Errorf("aggregated parts = %#v; call = %#v", result.Message.Parts, call)
+		t.Errorf("aggregated parts = %#v; call = %#v", response.Message.Parts, call)
 	}
 	if response.Metadata.Usage.InputTokens != 160 || response.Metadata.Usage.OutputTokens != 30 {
 		t.Errorf("aggregated usage = %#v", response.Metadata.Usage)

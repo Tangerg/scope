@@ -374,7 +374,7 @@ func TestNilStreamSequenceBecomesTerminalError(t *testing.T) {
 }
 
 func successfulCall(context.Context, *chat.Request) (*chat.Response, error) {
-	return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}}, nil
+	return &chat.Response{FinishReason: chat.FinishReasonStop}, nil
 }
 
 func oneResponse(id string) iter.Seq2[*chat.ResponseDelta, error] {
@@ -394,7 +394,7 @@ func textRequest(text string) *chat.Request {
 func TestClientsScopeGenerationErrorsToObservedOutput(t *testing.T) {
 	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("refused")}
 	request := textRequest("question")
-	output := &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("seen"))), FinishReason: chat.FinishReasonStop}}
+	output := &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("seen"))), FinishReason: chat.FinishReasonStop}
 	client, err := New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return output, refused }))
 	if err != nil {
 		t.Fatal(err)

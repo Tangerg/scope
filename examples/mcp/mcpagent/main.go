@@ -317,10 +317,10 @@ func (s *stubModel) Call(_ context.Context, request *chat.Request) (*chat.Respon
 
 func responseWithText(text string) (*chat.Response, error) {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, nil)
+	return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 }
 
 func responseWithToolCall(name, arguments string) (*chat.Response, error) {
 	message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: stubToolCallID, Name: name, Arguments: arguments}))
-	return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil)
+	return chat.NewResponse(&message, chat.FinishReasonToolCalls, nil)
 }

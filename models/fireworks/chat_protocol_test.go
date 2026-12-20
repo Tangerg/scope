@@ -14,7 +14,7 @@ func TestChatBindingPreservesReasoningAndFinalResponse(t *testing.T) {
 	assertResponse := func(t *testing.T, response *chat.Response) {
 		t.Helper()
 		reasoning := ""
-		for _, part := range response.Output.Message.Parts {
+		for _, part := range response.Message.Parts {
 			if part.Kind == chat.PartReasoning {
 				reasoning += part.Text
 			}

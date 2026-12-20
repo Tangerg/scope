@@ -32,7 +32,7 @@ func TestGenerationStreamUsesSSEFraming(t *testing.T) {
 				t.Cleanup(server.Close)
 				request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}}
 				response, err := newGenerationChat(t, provider, server).Call(t.Context(), request)
-				if err != nil || response == nil || response.Text() != "answer" || response.Output.FinishReason != chat.FinishReasonStop {
+				if err != nil || response == nil || response.Text() != "answer" || response.FinishReason != chat.FinishReasonStop {
 					t.Fatalf("Call = %#v, %v; want completed answer", response, err)
 				}
 			})

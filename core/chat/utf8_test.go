@@ -61,7 +61,7 @@ func TestTextDeltaAdmissionRejectsInvalidUTF8Atomically(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := accumulator.Response()
-			if err != nil || response.Output.Message.Text() != "你好世界" {
+			if err != nil || response.Message.Text() != "你好世界" {
 				t.Fatalf("Response = %#v, %v", response, err)
 			}
 		})

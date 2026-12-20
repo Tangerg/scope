@@ -51,7 +51,7 @@ func TestDocumentCitationsUseRequestSourcesAcrossMessageAndStreamContent(t *test
 				if err != nil || response == nil || response.Text() != "answer" {
 					t.Fatalf("response=%#v error=%v", response, err)
 				}
-				got := response.Output.Message.Parts[0].Citations
+				got := response.Message.Parts[0].Citations
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("citations=%#v, want %#v", got, want)
 				}
@@ -131,7 +131,7 @@ func TestCitationDeltasAttachToTheirOwnBlock(t *testing.T) {
 			if err != nil || response == nil || response.Text() != "previouscurrent" {
 				t.Fatalf("response=%#v error=%v", response, err)
 			}
-			parts := response.Output.Message.Parts
+			parts := response.Message.Parts
 			if len(parts) != 2 || parts[0].Text != "previous" || len(parts[0].Citations) != 0 {
 				t.Fatalf("parts=%#v, want the previous block as its own uncited part", parts)
 			}

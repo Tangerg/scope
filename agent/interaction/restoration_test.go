@@ -148,12 +148,12 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"partially rejected truncated proposal", round, func(value *executionState) {
 			value.ToolRound.Batch = nil
 			value.ToolRound.Response = callResponse(call, second)
-			value.ToolRound.Response.Output.FinishReason = chat.FinishReasonLength
+			value.ToolRound.Response.FinishReason = chat.FinishReasonLength
 			value.ToolRound.Results = []toolCallResult{{Disposition: ResultRejected}}
 		}},
 		{"unrequested call", round, func(value *executionState) { value.ToolRound.Response = finalResponse("finished") }},
-		{"unfinished call proposal", round, func(value *executionState) { value.ToolRound.Response.Output.FinishReason = chat.FinishReasonStop }},
-		{"truncated call dispatched", round, func(value *executionState) { value.ToolRound.Response.Output.FinishReason = chat.FinishReasonLength }},
+		{"unfinished call proposal", round, func(value *executionState) { value.ToolRound.Response.FinishReason = chat.FinishReasonStop }},
+		{"truncated call dispatched", round, func(value *executionState) { value.ToolRound.Response.FinishReason = chat.FinishReasonLength }},
 		{"call without model", round, func(value *executionState) { value.ModelCallCount = 0 }},
 		{"missing invocation", round, func(value *executionState) { value.ToolRound.Batch.Invocations = nil }},
 		{"empty invocation", round, func(value *executionState) {
@@ -302,7 +302,7 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			definition := mustValue(newDefinition(Config{Name: "test.restore.order", Description: "Bind results to the original provider order.", Tools: tools}))
 			execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 			advance(t, execution, 1)
-			modelOutcome := mustValue((modelCallResult{Response: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third"))}).settlement())
+			modelOutcome := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third"))}).settlement())
 			advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: modelOutcome})
 			advance(t, execution, 3)
 			snapshot := mustValue(execution.Snapshot())

@@ -105,22 +105,21 @@ func assertCoreChatStream(t *testing.T, responses []*corechat.ResponseDelta) {
 
 func assertCoreChatAggregated(t *testing.T, response *corechat.Response) {
 	t.Helper()
-	if response.Metadata.ID != "chatcmpl-stream" || response.Metadata.Model != "gpt-5.2" || response.Output == nil {
+	if response.Metadata.ID != "chatcmpl-stream" || response.Metadata.Model != "gpt-5.2" {
 		t.Fatalf("aggregated response = %#v", response)
 	}
-	result := response.Output
-	if result.Message == nil || len(result.Message.Parts) != 4 || result.FinishReason != corechat.FinishReasonToolCalls {
-		t.Fatalf("aggregated result = %#v", result)
+	if response.Message == nil || len(response.Message.Parts) != 4 || response.FinishReason != corechat.FinishReasonToolCalls {
+		t.Fatalf("aggregated response = %#v", response)
 	}
-	call := result.Message.Parts[2].ToolCall
-	if result.Message.Parts[0].Text != "think " || result.Message.Parts[1].Text != "hello world" || call == nil || call.Arguments != `{"q":"scope"}` {
-		t.Errorf("aggregated parts = %#v; call = %#v", result.Message.Parts, call)
+	call := response.Message.Parts[2].ToolCall
+	if response.Message.Parts[0].Text != "think " || response.Message.Parts[1].Text != "hello world" || call == nil || call.Arguments != `{"q":"scope"}` {
+		t.Errorf("aggregated parts = %#v; call = %#v", response.Message.Parts, call)
 	}
-	citations := result.Message.Parts[1].Citations
+	citations := response.Message.Parts[1].Citations
 	if len(citations) != 1 || citations[0].Source.Value != "https://example.com/source" || citations[0].Title != "Source" {
 		t.Fatalf("citations = %#v", citations)
 	}
-	audio := result.Message.Parts[3].Media
+	audio := response.Message.Parts[3].Media
 	if audio == nil || audio.MIME != "audio/wav" || audio.ID != "audio-1" {
 		t.Fatalf("audio = %#v", audio)
 	}

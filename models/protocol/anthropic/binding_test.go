@@ -110,7 +110,7 @@ func TestBindingCallsExplicitEndpointWithInvalidEnvironmentURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Output == nil || response.Output.Message == nil || len(response.Output.Message.Parts) != 1 || response.Output.Message.Parts[0].Text != "ready" {
+	if response.Message == nil || len(response.Message.Parts) != 1 || response.Message.Parts[0].Text != "ready" {
 		t.Fatalf("response = %#v", response)
 	}
 	if got := calls.Load(); got != 1 {

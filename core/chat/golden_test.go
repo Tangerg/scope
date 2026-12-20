@@ -49,7 +49,7 @@ func TestRequestGolden(t *testing.T) {
 func TestResponseGolden(t *testing.T) {
 	firstMessage := chat.NewAssistantMessage(chat.NewTextPart("A scope."))
 	response, err := chat.NewResponse(
-		&chat.Output{Message: &firstMessage, FinishReason: chat.FinishReasonStop},
+		&firstMessage, chat.FinishReasonStop,
 		&chat.ResponseMetadata{ID: "response-1", Model: "provider-model"},
 	)
 	if err != nil {

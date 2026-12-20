@@ -92,11 +92,11 @@ func TestCallValidatesCompleteResponseBeforePersisting(t *testing.T) {
 	}{
 		{name: "nil response"},
 		{name: "nil output", response: &chat.Response{}},
-		{name: "missing finish reason", response: &chat.Response{Output: &chat.Output{Message: &assistant}}},
+		{name: "missing finish reason", response: &chat.Response{Message: &assistant}},
 		{name: "invalid role", response: response(chat.NewUserMessage(chat.NewTextPart("answer")))},
 		{name: "invalid message", response: response(chat.NewAssistantMessage(chat.NewTextPart("\xff")))},
-		{name: "invalid metadata", response: &chat.Response{Output: &chat.Output{Message: &assistant, FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{Model: " padded "}}},
-		{name: "valid empty response", response: &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}}, valid: true},
+		{name: "invalid metadata", response: &chat.Response{Message: &assistant, FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Model: " padded "}}},
+		{name: "valid empty response", response: &chat.Response{FinishReason: chat.FinishReasonStop}, valid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := &recordingStore{}
@@ -212,7 +212,7 @@ func TestCallPersistsExchangeBeforeCallerReusesValues(t *testing.T) {
 	}
 	request.Messages[0].Metadata.Delete("turn")
 	request.Messages[0].Parts[0].Media.Source.Bytes[0] = 9
-	got.Output.Message.Parts[0].Text = "edited"
+	got.Message.Parts[0].Text = "edited"
 	stored, err := store.Read(t.Context(), "conversation-1")
 	if err != nil {
 		t.Fatal(err)
@@ -504,7 +504,7 @@ func mustRequest(t *testing.T, messages ...chat.Message) *chat.Request {
 }
 
 func response(message chat.Message) *chat.Response {
-	return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}
 }
 
 func chunk(text string, finish chat.FinishReason) *chat.ResponseDelta {

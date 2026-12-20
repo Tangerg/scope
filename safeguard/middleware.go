@@ -94,7 +94,7 @@ func (m *Middleware) screenOutput(ctx context.Context, response *chat.Response) 
 	if response == nil || !m.config.Scope.inspects(DirectionOutput) {
 		return nil
 	}
-	text := response.Output.Text()
+	text := response.Text()
 	if text == "" {
 		return nil
 	}

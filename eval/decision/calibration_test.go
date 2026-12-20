@@ -38,10 +38,8 @@ func ExampleCompare() {
 		if strings.Contains(request.Messages[1].Text(), "false") {
 			probability = .4
 		}
-		return &chat.Response{Output: &chat.Output{
-			Message:      new(chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf(`{"answers":[{"name":"urgent","predicate":%g,"choice":null,"score":null,"refusal":null}]}`, probability)))),
-			FinishReason: chat.FinishReasonStop,
-		}}, nil
+		return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(fmt.Sprintf(`{"answers":[{"name":"urgent","predicate":%g,"choice":null,"score":null,"refusal":null}]}`, probability)))),
+			FinishReason: chat.FinishReasonStop}, nil
 	})
 	report, err := decision.Compare(context.Background(), decision.Config{Model: model, Baseline: baseline, Threshold: .5, Bins: 5}, samples)
 	if err != nil {
@@ -95,7 +93,7 @@ func TestCompareSeparatesWrongAnswersRefusalsAndObservedCost(t *testing.T) {
 			body = "incomplete"
 		}
 		message := chat.NewAssistantMessage(chat.NewTextPart(body))
-		return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop},
+		return chat.NewResponse(&message, chat.FinishReasonStop,
 			&chat.ResponseMetadata{Usage: &chat.Usage{OutputTokens: 7, ReasoningTokens: new(int64(3))}})
 	})
 	result, err := decision.Compare(t.Context(), decision.Config{Model: model, Baseline: baseline, Threshold: 0.5, Bins: 4}, samples)

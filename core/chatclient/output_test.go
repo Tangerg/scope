@@ -55,7 +55,7 @@ func TestClientOutputPreservesUnsuccessfulCompletion(t *testing.T) {
 	} {
 		t.Run(reason.String(), func(t *testing.T) {
 			response := responseWithText(t, `{"name":"tea","steps":[]}`)
-			response.Output.FinishReason = reason
+			response.FinishReason = reason
 			client, err := New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				return response, nil
 			}))
@@ -72,10 +72,8 @@ func TestClientOutputPreservesUnsuccessfulCompletion(t *testing.T) {
 }
 
 func TestClientOutputPreservesRefusalDiagnostic(t *testing.T) {
-	response := &chat.Response{Output: &chat.Output{
-		FinishReason: chat.FinishReasonRefusal,
-		Message:      new(chat.NewAssistantMessage(chat.NewRefusalPart("declined"))),
-	}}
+	response := &chat.Response{FinishReason: chat.FinishReasonRefusal,
+		Message: new(chat.NewAssistantMessage(chat.NewRefusalPart("declined")))}
 	client, err := New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		return response, nil
 	}))
@@ -105,7 +103,7 @@ func TestClientOutputRequiresCompletedTextParts(t *testing.T) {
 		{name: "absent message", invalid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			response := &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop, Message: test.message}}
+			response := &chat.Response{FinishReason: chat.FinishReasonStop, Message: test.message}
 			client, err := New(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response, nil }))
 			if err != nil {
 				t.Fatal(err)

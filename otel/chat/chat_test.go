@@ -70,7 +70,7 @@ func request(model string) *chat.Request {
 func response(text string, finish chat.FinishReason, input, output int64) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
 	return &chat.Response{
-		Output: &chat.Output{Message: &message, FinishReason: finish},
+		Message: &message, FinishReason: finish,
 		Metadata: &chat.ResponseMetadata{
 			ID: "response-1", Model: "served-model",
 			Usage: &chat.Usage{InputTokens: input, OutputTokens: output},
@@ -157,7 +157,7 @@ func TestZeroMiddlewareReportsInvalidConfigWithoutPanicking(t *testing.T) {
 func TestCallRecordsCurrentGenAISemantics(t *testing.T) {
 	middleware, rig := newRig(t, "anthropic")
 	want := &chat.Response{
-		Output: &chat.Output{FinishReason: chat.FinishReasonStop},
+		FinishReason: chat.FinishReasonStop,
 		Metadata: &chat.ResponseMetadata{
 			ID: "response-1", Model: "claude-served",
 			Usage: &chat.Usage{InputTokens: 12, OutputTokens: 7},

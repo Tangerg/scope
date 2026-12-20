@@ -270,5 +270,5 @@ func inputFor(id session.TurnID, text string) managed.Input {
 }
 
 func finalResponse(text string) *chat.Response {
-	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}
 }

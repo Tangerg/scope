@@ -54,7 +54,7 @@ func TestChatPreservesStructuredReasoningDetails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Call: %v", err)
 	}
-	message := firstResponse.Output.Message
+	message := firstResponse.Message
 	if message == nil || len(message.Parts) != 4 {
 		t.Fatalf("response message = %#v", message)
 	}
@@ -135,10 +135,10 @@ func TestChatCoalescesStreamedReasoningDetailsForReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("promote stream: %v", err)
 	}
-	if aggregated == nil || aggregated.Output == nil || aggregated.Output.Message == nil {
+	if aggregated == nil || aggregated.Message == nil {
 		t.Fatalf("aggregated response = %#v", aggregated)
 	}
-	message := aggregated.Output.Message
+	message := aggregated.Message
 	if len(message.Parts) != 2 || message.Parts[0].Text != "step two" || message.Parts[1].Text != "answer" {
 		t.Fatalf("aggregated parts = %#v", message.Parts)
 	}

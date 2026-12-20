@@ -55,7 +55,7 @@ func (c *ChatSummarizer) Summarize(ctx context.Context, messages []chat.Message)
 		return "", err
 	}
 	summary := strings.TrimSpace(response.Text())
-	if response.Output.FinishReason != chat.FinishReasonStop || summary == "" || len(summary) > maxSummaryBytes {
+	if response.FinishReason != chat.FinishReasonStop || summary == "" || len(summary) > maxSummaryBytes {
 		return "", fmt.Errorf("%w: model did not return a complete bounded summary", ErrUnsafeCompaction)
 	}
 	return summary, nil

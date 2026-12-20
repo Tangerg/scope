@@ -112,12 +112,10 @@ func (m Middleware) Call(next corechat.Model) corechat.Model {
 		response, err = next.Call(ctx, request)
 		if response != nil {
 			observation.observeMetadata(response.Metadata)
-			if response.Output != nil {
-				observation.finishReason = response.Output.FinishReason
-				if response.Output.Message != nil {
-					for _, part := range response.Output.Message.Parts {
-						observation.observeDiscovery(part.Discovery)
-					}
+			observation.finishReason = response.FinishReason
+			if response.Message != nil {
+				for _, part := range response.Message.Parts {
+					observation.observeDiscovery(part.Discovery)
 				}
 			}
 		}

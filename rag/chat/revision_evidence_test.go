@@ -120,7 +120,7 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 		}
 		r.Messages[0] = chat.NewUserMessage(chat.NewTextPart("changed by the model"))
 		msg := chat.NewAssistantMessage(chat.NewTextPart(answer))
-		return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
 	}))
 	if callErr != nil || response.Text() != answer {
 		t.Fatalf("response=%v err=%v", response, callErr)
@@ -132,7 +132,7 @@ func TestSelectedPromptMarkersResolveBackToExactSourceBytes(t *testing.T) {
 			return nil, errors.New("previous model rewrote the prompt")
 		}
 		msg := chat.NewAssistantMessage(chat.NewTextPart("same evidence"))
-		return chat.NewResponse(&chat.Output{Message: &msg, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&msg, chat.FinishReasonStop, nil)
 	}))
 	if retryErr != nil {
 		t.Fatal(retryErr)

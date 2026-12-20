@@ -172,22 +172,22 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if arrival.failure.Valid() {
 		return run.Fail(consumedMessages, arrival.failure)
 	}
-	response := arrival.result.ModelResult.Response
-	calls, err := e.definition.tools.propose(response.Output.Message, e.state.WorkingContext.visible)
+	response := arrival.result.ModelResult
+	calls, err := e.definition.tools.propose(response.Message, e.state.WorkingContext.visible)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if len(calls) > 0 && !opensToolRound(response.Output.FinishReason) {
+	if len(calls) > 0 && !opensToolRound(response.FinishReason) {
 		return stepfail.Transition(
 			consumedMessages,
 			FailureToolCallsNotCompleted.Kind(),
 			FailureToolCallsNotCompleted.Code(),
-			fmt.Sprintf("model output ended with %q; tool calls were not executed", response.Output.FinishReason),
+			fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason),
 		)
 	}
 	e.state.addSteer(arrival.steer)
 	var rejection string
-	if len(calls) > 0 && !executesToolCalls(response.Output.FinishReason) {
+	if len(calls) > 0 && !executesToolCalls(response.FinishReason) {
 		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
 	} else {
 		rejection, err = calls.admit(ctx, e.definition, e.state.ModelCallCount)
@@ -214,7 +214,7 @@ func (e *execution) acceptFinalModelResponse(
 	consumedMessages uint32,
 	response *chat.Response,
 ) (run.Transition, error) {
-	message := finishedMessage(response)
+	message := response.Message
 	if message == nil {
 		return run.Transition{}, fmt.Errorf("%w: model response has no finished assistant message", ErrInvalidModelResponse)
 	}
@@ -309,7 +309,7 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 		results[index] = result.toolResult(call)
 		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(call.Name)
 	}
-	completionContext := []chat.Message{*round.Response.Output.Message, chat.NewToolMessage(results...)}
+	completionContext := []chat.Message{*round.Response.Message, chat.NewToolMessage(results...)}
 	if err := e.state.recordRoundArtifacts(e.definition); err != nil {
 		return run.Transition{}, err
 	}

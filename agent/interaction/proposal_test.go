@@ -27,7 +27,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 			}
 			turn := testTurn(2)
 			response := callResponse(requested("checked", "a"), requested("checked", "b"))
-			turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: mustValue((modelCallResult{Response: response}).settlement())}))
+			turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: start.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())}))
 			if _, err := e.Step(t.Context(), turn); err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +53,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 			}
 			for index, effect := range effects {
 				envelope := mustValue(decodeEffect(effect.Payload()))
-				if envelope.ToolCall == nil || envelope.ToolCall.Call != *response.Output.Message.Parts[index].ToolCall {
+				if envelope.ToolCall == nil || envelope.ToolCall.Call != *response.Message.Parts[index].ToolCall {
 					t.Fatalf("effect %d did not preserve its admitted call", index)
 				}
 			}

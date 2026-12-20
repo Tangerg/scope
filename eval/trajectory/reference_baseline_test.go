@@ -96,7 +96,7 @@ func TestMalformedModelArgumentsRemainDurableRejectionEvidence(t *testing.T) {
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		if calls.Add(1) == 1 {
 			message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "bad-arguments", Name: "weather", Arguments: `{"city":`}))
-			return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonToolCalls}}, nil
+			return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 		}
 		return completedResponse("repair arguments", &chat.Usage{}), nil
 	})
@@ -109,7 +109,7 @@ func TestMalformedModelArgumentsRemainDurableRejectionEvidence(t *testing.T) {
 		t.Fatalf("rejected model arguments invented a dispatched tool: %+v", observed)
 	}
 	models := actual.ModelCalls()
-	if len(models) != 2 || models[0].Settlement.Response.Output.Message.Parts[0].ToolCall.Arguments != `{"city":` {
+	if len(models) != 2 || models[0].Settlement.Response.Message.Parts[0].ToolCall.Arguments != `{"city":` {
 		t.Fatalf("rejected decision evidence lost: %+v", models)
 	}
 	report, err := (trajectory.Evaluator{}).Evaluate(t.Context(), trajectory.Sample{Actual: actual, Expected: trajectory.Expectation{Status: run.StatusCompleted, Tools: &trajectory.ToolSequence{}}})
@@ -235,7 +235,7 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 		model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			if requests.Add(1) == 1 {
 				message := chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: callID, Name: "delegate", Arguments: `{}`}))
-				return &chat.Response{Output: &chat.Output{Message: &message, FinishReason: chat.FinishReasonToolCalls}}, nil
+				return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 			}
 			return completedResponse("parent answer", &chat.Usage{}), nil
 		})

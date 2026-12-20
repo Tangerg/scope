@@ -240,22 +240,26 @@ func (r *ResponseDelta) Text() string {
 }
 
 func (r *ResponseDelta) Validate() error {
+	if err := r.validateEnvelope(); err != nil {
+		return err
+	}
+	for i := range r.Parts {
+		if err := r.Parts[i].Validate(); err != nil {
+			return fmt.Errorf("%w: parts[%d]: %w", ErrInvalidResponse, i, err)
+		}
+	}
+	return r.Metadata.validate()
+}
+
+func (r *ResponseDelta) validateEnvelope() error {
 	if r == nil {
 		return fmt.Errorf("%w: nil response delta", ErrInvalidResponse)
 	}
 	if r.empty() {
 		return fmt.Errorf("%w: empty response delta", ErrInvalidResponse)
 	}
-	for index := range r.Parts {
-		if err := r.Parts[index].Validate(); err != nil {
-			return fmt.Errorf("%w: parts[%d]: %w", ErrInvalidResponse, index, err)
-		}
-	}
 	if r.FinishReason != "" && !r.FinishReason.Valid() {
 		return fmt.Errorf("%w: unknown finish reason %q", ErrInvalidResponse, r.FinishReason)
-	}
-	if err := r.Metadata.validate(); err != nil {
-		return fmt.Errorf("%w: metadata: %w", ErrInvalidResponse, err)
 	}
 	return nil
 }
@@ -265,7 +269,7 @@ func (r *ResponseDelta) empty() bool {
 }
 
 func (r *ResponseDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.Validate(); err != nil {
+	if err := r.validateEnvelope(); err != nil {
 		return err
 	}
 	return jsoncodec.Encode(encoder, (*wireResponseDelta)(r))
@@ -273,7 +277,7 @@ func (r *ResponseDelta) MarshalJSONTo(encoder *jsontext.Encoder) error {
 
 func (r *ResponseDelta) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireResponseDelta)(r), ErrInvalidResponse, "response delta", func(candidate *wireResponseDelta) error {
-		return (*ResponseDelta)(candidate).Validate()
+		return (*ResponseDelta)(candidate).validateEnvelope()
 	})
 }
 

@@ -65,7 +65,7 @@ func TestMessagesAdmitsNullableFieldsAndProviderExtensions(t *testing.T) {
 	if response.Text() != "answer" {
 		t.Fatalf("text=%q", response.Text())
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 1 || len(parts[0].Citations) != 1 || parts[0].Citations[0].Title != "" {
 		t.Fatalf("nullable citation title lost its citation: %#v", parts)
 	}

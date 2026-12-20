@@ -378,7 +378,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		assertProjectionRejection(t, program, replaceLoggedOutcome(t, log, invocation.ID, outcome))
 	}
 	// The encoder rejects duplicate call IDs, so the log is forged at the wire.
-	distinct := mustValue((modelCallResult{Response: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
+	distinct := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "same"), requested("echo", "other"))}).settlement())
 	forged := bytes.ReplaceAll(distinct.Payload().JSON(), []byte(`"other"`), []byte(`"same"`))
 	duplicate := mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload(forged))))
 	assertProjectionRejection(t, program, replaceLoggedOutcome(t, log, model.ID, duplicate))
@@ -410,11 +410,11 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 			default:
 				response := callResponse(call)
 				if scenario == "truncated" {
-					response.Output.FinishReason = chat.FinishReasonLength
+					response.FinishReason = chat.FinishReasonLength
 				} else {
 					response = callResponse(call, chat.ToolCall{ID: "invalid-sibling", Name: call.Name, Arguments: `{"unexpected":true}`})
 				}
-				log = replaceLoggedOutcome(t, log, model.ID, mustValue((modelCallResult{Response: response}).settlement()))
+				log = replaceLoggedOutcome(t, log, model.ID, mustValue((resultEnvelope{ModelResult: response}).settlement()))
 			}
 			for index, entry := range log.Entries {
 				step, ok := entry.Record.(run.Stepped)

@@ -68,7 +68,7 @@ func TestReasoningDetailsReplayUsesCoreText(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			message := response.Output.Message.Clone()
+			message := response.Message.Clone()
 			if len(message.Parts) != 2 || message.Parts[0].Text != "original reasoning" {
 				t.Fatalf("reasoning response = %#v", message)
 			}
@@ -170,11 +170,11 @@ func testAnonymousReasoningBoundaries(t *testing.T, identity string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := response.Output.Message.Parts
+	parts := response.Message.Parts
 	if len(parts) != 3 || parts[0].Text != "same anonymous text" || parts[1].Text != "same anonymous text" {
 		t.Fatalf("anonymous blocks lost their boundaries: %#v", parts)
 	}
-	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user, response.Output.Message.Clone()}}); err != nil {
+	if _, err := model.Call(t.Context(), &chat.Request{Messages: []chat.Message{user, response.Message.Clone()}}); err != nil {
 		t.Fatal(err)
 	}
 	details := captured.Messages[1].Details

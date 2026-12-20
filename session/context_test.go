@@ -24,13 +24,13 @@ func TestChatSummarizerRecordsUsageWithoutReadingBeyondItsLimit(t *testing.T) {
 		}
 		switch calls {
 		case 1:
-			return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metric units."))), FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 11}}}, nil
+			return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metric units."))), FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{Usage: &chat.Usage{InputTokens: 11}}}, nil
 		case 2:
 			return nil, temporary
 		case 3:
 			return nil, nil
 		default:
-			return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metr"))), FinishReason: chat.FinishReasonLength}}, nil
+			return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart("Use metr"))), FinishReason: chat.FinishReasonLength}, nil
 		}
 	})
 	var receipts []metering.Receipt

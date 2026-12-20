@@ -82,7 +82,7 @@ func TestSafeCompletedGenerationSurvivesLateFailure(t *testing.T) {
 						continue
 					}
 					response := result.response
-					if response.Text() != "safe completed answer" || response.Output.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.ID != "generation-123" || response.Metadata.Usage == nil || response.Metadata.Usage.InputTokens != 4 || response.Metadata.Usage.OutputTokens != 7 {
+					if response.Text() != "safe completed answer" || response.FinishReason != chat.FinishReasonStop || response.Metadata == nil || response.Metadata.ID != "generation-123" || response.Metadata.Usage == nil || response.Metadata.Usage.InputTokens != 4 || response.Metadata.Usage.OutputTokens != 7 {
 						t.Errorf("%s changed completed generation: %#v", result.name, response)
 					}
 				}
@@ -171,7 +171,7 @@ func TestObservedOutputContradictsNonExecutionAcrossScreeningScopes(t *testing.T
 		}
 		result, err := guard.Call(model).Call(t.Context(), request)
 		check("call", err)
-		if result == nil || result.Output.Text() != "complete" {
+		if result == nil || result.Text() != "complete" {
 			t.Fatalf("scope %q lost the completed response", scope)
 		}
 		output := guard.Stream(source)

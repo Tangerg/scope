@@ -31,7 +31,7 @@ func (observedDiscoveryModel) Call(context.Context, *corechat.Request) (*corecha
 	for i, item := range items {
 		parts[i] = corechat.NewToolDiscoveryPart(item)
 	}
-	return corechat.NewResponse(&corechat.Output{Message: new(corechat.NewAssistantMessage(parts...)), FinishReason: corechat.FinishReasonStop}, nil)
+	return corechat.NewResponse(new(corechat.NewAssistantMessage(parts...)), corechat.FinishReasonStop, nil)
 }
 
 func TestChatDiscoveryObservationPreservesCapability(t *testing.T) {

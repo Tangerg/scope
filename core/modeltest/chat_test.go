@@ -12,7 +12,7 @@ import (
 type scriptedChat struct{}
 
 func (scriptedChat) Call(context.Context, *chat.Request) (*chat.Response, error) {
-	return &chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}, Metadata: &chat.ResponseMetadata{ID: "call"}}, nil
+	return &chat.Response{FinishReason: chat.FinishReasonStop, Metadata: &chat.ResponseMetadata{ID: "call"}}, nil
 }
 
 func (scriptedChat) Stream(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
@@ -56,7 +56,7 @@ func TestChatContract(t *testing.T) {
 		},
 		AssertAggregated: func(t *testing.T, response *chat.Response) {
 			aggregatedAsserted = true
-			if response.Metadata.ID != "stream" || response.Output.FinishReason != chat.FinishReasonStop {
+			if response.Metadata.ID != "stream" || response.FinishReason != chat.FinishReasonStop {
 				t.Fatalf("aggregated response = %#v", response)
 			}
 		},

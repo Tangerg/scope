@@ -32,7 +32,7 @@ func ExamplePrepareTypedOutput() {
 			text = `{"answer":42}`
 		}
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
-		return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, nil)
+		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	})
 	config, input, err := interaction.PrepareTypedOutput(interaction.Config{
 		Name: "typed.example", Description: "Return a typed value.", Revision: "typed-v1", Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2),

@@ -53,7 +53,7 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 		}
 		second := testTurn(2)
 		response := callResponse(requested("hidden", "follow-up"))
-		second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((modelCallResult{Response: response}).settlement())}))
+		second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())}))
 		_ = mustValue(strategy.Step(t.Context(), second))
 		scheduled := mustValue(strategy.Step(t.Context(), testTurn(3)))
 		dispatch := mustValue(decodeEffect(scheduled.Effects()[0].Payload()))
@@ -69,7 +69,7 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 func BenchmarkToolVisibility(b *testing.B) {
 	d := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Offer admitted tools.", Tools: contextDiscoveryTools()}))
 	first, second := testTurn(1), testTurn(2)
-	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((modelCallResult{Response: finalResponse("done")}).settlement())}))
+	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("done")}).settlement())}))
 	for _, count := range []int{0, 1, 64} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {
 			ready := mustValue(d.Start(mustValue(run.EncodePayload(searchHistory(count))))).(*execution)
@@ -119,8 +119,8 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 	}))
 	d := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Check hosted disclosures.", Tools: tools}))
 	response := callResponse(requested("hidden", "truncated"))
-	response.Output.FinishReason = chat.FinishReasonLength
-	response.Output.Message.Parts = append(response.Output.Message.Parts, chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
+	response.FinishReason = chat.FinishReasonLength
+	response.Message.Parts = append(response.Message.Parts, chat.NewToolDiscoveryPart(chat.ToolDiscoveryItem{
 		Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
 		ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"unknown"}},
 	}))
@@ -134,15 +134,15 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
 	first, second := testTurn(1), testTurn(2)
 	_ = mustValue(current.Step(t.Context(), first))
-	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((modelCallResult{Response: response}).settlement())}))
+	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())}))
 	if _, err := current.Step(t.Context(), second); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("truncation bypassed hosted disclosure admission: %v", err)
 	}
-	response.Output.Message.Parts[1].Discovery.Loaded[0] = "hidden"
+	response.Message.Parts[1].Discovery.Loaded[0] = "hidden"
 	recovered := mustValue(d.Restore(t.Context(), mustValue(state.snapshot())))
 	_ = mustValue(recovered.Step(t.Context(), testTurn(3)))
 	next := testTurn(4)
-	next.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue((modelCallResult{Response: callResponse(requested("hidden", "later"))}).settlement())}))
+	next.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())}))
 	_ = mustValue(recovered.Step(t.Context(), next))
 	dispatched := mustValue(recovered.Step(t.Context(), testTurn(5)))
 	if call := mustValue(decodeEffect(dispatched.Effects()[0].Payload())).ToolCall; call == nil || call.Call.Name != "hidden" {

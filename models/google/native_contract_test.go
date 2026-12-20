@@ -217,7 +217,7 @@ func TestNativeCitationAdmission(t *testing.T) {
 						if response.Text() != "prefix "+text {
 							t.Fatalf("response text = %q", response.Text())
 						}
-						citations := response.Output.Message.Parts[0].Citations
+						citations := response.Message.Parts[0].Citations
 						if sample.uri == "" {
 							if len(citations) != 0 {
 								t.Fatalf("source-less citations = %#v", citations)
@@ -344,7 +344,7 @@ func TestNativeThoughtSignaturesSurviveStreamHistoryAndReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := jsonv2.Marshal(response.Output.Message)
+			data, err := jsonv2.Marshal(response.Message)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -38,10 +38,7 @@ func (e *echoChatModel) capture(req *chat.Request) string {
 
 func textResponse(text string) *chat.Response {
 	message := chat.NewAssistantMessage(chat.NewTextPart(text))
-	response, err := chat.NewResponse(&chat.Output{
-		Message:      &message,
-		FinishReason: chat.FinishReasonStop,
-	}, nil)
+	response, err := chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	if err != nil {
 		panic(err)
 	}

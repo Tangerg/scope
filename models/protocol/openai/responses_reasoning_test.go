@@ -56,7 +56,7 @@ func TestResponsesReasoningReplayKeepsSegmentOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := response.Output.Message.Clone()
+	message := response.Message.Clone()
 	if len(message.Parts) != 5 || message.Parts[0].Text != "first summary" || message.Parts[1].Text != "" || message.Parts[2].Text != "original content" || message.Parts[3].Text != "" || message.Parts[4].Text != "answer" {
 		t.Fatalf("reasoning boundaries changed: %#v", message.Parts)
 	}

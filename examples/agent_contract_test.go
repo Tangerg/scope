@@ -47,11 +47,11 @@ func contractInteraction(compiler *run.Compiler, config interaction.Config, mode
 }
 
 func contractText(text string) *chat.Response {
-	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}}
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewTextPart(text))), FinishReason: chat.FinishReasonStop}
 }
 
 func contractToolCall(name, arguments string) *chat.Response {
-	return &chat.Response{Output: &chat.Output{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: name, Arguments: arguments}))), FinishReason: chat.FinishReasonToolCalls}}
+	return &chat.Response{Message: new(chat.NewAssistantMessage(chat.NewToolCallPart(chat.ToolCall{ID: "call", Name: name, Arguments: arguments}))), FinishReason: chat.FinishReasonToolCalls}
 }
 
 func awaitContractRecord[O any](t *testing.T, ctx context.Context, handle *run.Handle[O], matches func(run.Record) bool) run.Entry {
