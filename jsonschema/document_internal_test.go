@@ -5,7 +5,6 @@ import (
 	"hash/maphash"
 	"runtime"
 	"testing"
-	"weak"
 )
 
 func TestWireLookupRequiresTheCompleteDocument(t *testing.T) {
@@ -17,7 +16,7 @@ func TestWireLookupRequiresTheCompleteDocument(t *testing.T) {
 		t.Fatal("live contract unavailable")
 	}
 	// Simulate a hash collision without depending on the runtime's hash.
-	index.live.Store(maphash.Bytes(index.seed, other), weak.Make(schema.document))
+	index.live.Store(maphash.Bytes(index.seed, other), schema.Weak())
 	if index.lookup(other).Valid() {
 		t.Fatal("a different minimum selected an unrelated validator")
 	}
@@ -28,7 +27,7 @@ func TestExternalDocumentIsReleasedAfterPublication(t *testing.T) {
 	wire, witness := publishExternalDocument()
 	runtime.GC()
 	runtime.GC()
-	if witness.Value() != nil {
+	if witness.Value().Valid() {
 		t.Fatal("the wire index retained an unused contract")
 	}
 	restored, err := Parse(wire)
@@ -37,7 +36,7 @@ func TestExternalDocumentIsReleasedAfterPublication(t *testing.T) {
 	}
 }
 
-func publishExternalDocument() ([]byte, weak.Pointer[document]) {
+func publishExternalDocument() ([]byte, WeakSchema) {
 	schema := MustParse([]byte(`{"title":"transient external contract","type":"integer","minimum":7}`))
-	return schema.JSON(), weak.Make(schema.document)
+	return schema.JSON(), schema.Weak()
 }

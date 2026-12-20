@@ -71,7 +71,7 @@ func (a artifactRecord) validate(definition *definition, modelCallCount uint64) 
 	if a.ModelCallSequence == 0 || a.ModelCallSequence > modelCallCount || a.ToolCallID == "" || !found {
 		return errors.New("invalid identity")
 	}
-	if err := delegate.child.Program.Descriptor().ValidateOutput(a.Output); err != nil {
+	if _, err := delegate.child.Program.Descriptor().AdmitOutput(a.Output); err != nil {
 		return fmt.Errorf("violates Delegate output contract: %w", err)
 	}
 	return nil

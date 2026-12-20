@@ -90,34 +90,37 @@ func (d Descriptor) Digest() Digest { return d.digest }
 
 func (d Descriptor) Valid() bool { return d.digest.Valid() }
 
-func (d Descriptor) ValidateInput(input Payload) error {
-	if !d.Valid() {
-		return ErrInvalidDescriptor
-	}
-	if err := input.ValidateAgainst(d.contract.InputSchema); err != nil {
-		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
-	}
-	return nil
+// AdmitInput returns input checked against this program's input contract.
+func (d Descriptor) AdmitInput(input Payload) (Payload, error) {
+	return d.admit(input, d.contract.InputSchema)
 }
 
-func (d Descriptor) ValidateSignal(input Payload) error {
-	if !d.Valid() {
-		return ErrInvalidDescriptor
-	}
-	if err := input.ValidateAgainst(d.contract.SignalSchema); err != nil {
-		return fmt.Errorf("%w: unaddressed input: %w", ErrSignalRejected, err)
-	}
-	return nil
+// AdmitOutput returns output checked against this program's result contract.
+func (d Descriptor) AdmitOutput(output Payload) (Payload, error) {
+	return d.admit(output, d.contract.OutputSchema)
 }
 
-func (d Descriptor) ValidateOutput(output Payload) error {
+func (d Descriptor) admit(value Payload, schema jsonschema.Schema) (Payload, error) {
 	if !d.Valid() {
-		return ErrInvalidDescriptor
+		return Payload{}, ErrInvalidDescriptor
 	}
-	if err := output.ValidateAgainst(d.contract.OutputSchema); err != nil {
-		return fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
+	checked, err := value.CheckedAgainst(schema)
+	if err != nil {
+		return Payload{}, fmt.Errorf("%w: schema validation: %w", ErrInvalidPayload, err)
 	}
-	return nil
+	return checked, nil
+}
+
+// AdmitSignal checks unaddressed input. Addressed answers use [Wait.AdmitAnswer].
+func (d Descriptor) AdmitSignal(input Payload) (Payload, error) {
+	if !d.Valid() {
+		return Payload{}, ErrInvalidDescriptor
+	}
+	checked, err := input.CheckedAgainst(d.contract.SignalSchema)
+	if err != nil {
+		return Payload{}, fmt.Errorf("%w: unaddressed input: %w", ErrSignalRejected, err)
+	}
+	return checked, nil
 }
 
 func (d Descriptor) EncodeInput[T any](value T) (Payload, error) {
@@ -128,18 +131,16 @@ func (d Descriptor) EncodeInput[T any](value T) (Payload, error) {
 	if err != nil {
 		return Payload{}, err
 	}
-	if err := d.ValidateInput(input); err != nil {
-		return Payload{}, err
-	}
-	return input, nil
+	return d.AdmitInput(input)
 }
 
 func (d Descriptor) DecodeOutput[T any](output Payload) (T, error) {
-	if err := d.ValidateOutput(output); err != nil {
+	checked, err := d.AdmitOutput(output)
+	if err != nil {
 		var zero T
 		return zero, err
 	}
-	return output.Decode[T]()
+	return checked.Decode[T]()
 }
 
 func (d *Descriptor) MarshalJSONTo(encoder *jsontext.Encoder) error {

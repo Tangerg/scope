@@ -131,3 +131,42 @@ func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 		t.Fatal("Workflows bound to different children share one Program identity")
 	}
 }
+
+// The same input flows through a typed transform, a bound child and the
+// runtime. Include startup and recovery checks in each operation.
+func BenchmarkBoundChildInput(b *testing.B) {
+	leaf := mustProgram(b, mustDefinition(b, "test.count",
+		mustTransform(b, "count", func(input []numberInput) (int, error) { return len(input), nil }),
+	), "count")
+	call, err := Call(CallConfig{ID: "child", Child: run.ChildBinding{Program: leaf}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	parent := mustProgram(b, mustDefinition(b, "test.parent",
+		mustTransform(b, "echo", func(input []numberInput) ([]numberInput, error) { return input, nil }), call,
+	), "parent")
+	for _, n := range []int{1, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			input, encodeErr := run.EncodePayload(make([]numberInput, n))
+			if encodeErr != nil {
+				b.Fatal(encodeErr)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				runtime, newErr := run.New(b.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
+				if newErr != nil {
+					b.Fatal(newErr)
+				}
+				output, runErr := runtime.Run(b.Context(), parent, input)
+				closeErr := runtime.Close(b.Context())
+				if runErr != nil || closeErr != nil {
+					b.Fatal(errors.Join(runErr, closeErr))
+				}
+				got, decodeErr := output.Decode[int]()
+				if decodeErr != nil || got != n {
+					b.Fatalf("output = %d, error = %v", got, decodeErr)
+				}
+			}
+		})
+	}
+}

@@ -155,14 +155,16 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		return run.Transition{}, err
 	}
 	def := e.definition
-	if err := def.descriptor.ValidateInput(decision.State); err != nil {
+	state, err := def.descriptor.AdmitInput(decision.State)
+	if err != nil {
 		return run.Transition{}, fmt.Errorf("%w: working state: %w", ErrInvalidDecision, err)
 	}
 	if decision.completes() {
-		if err := def.descriptor.ValidateOutput(decision.Output); err != nil {
-			return run.Transition{}, err
+		output, outputErr := def.descriptor.AdmitOutput(decision.Output)
+		if outputErr != nil {
+			return run.Transition{}, outputErr
 		}
-		return run.Complete(consumed, decision.Output)
+		return run.Complete(consumed, output)
 	}
 	progress := e.state.progress()
 	if !def.maxTasks.Allows(uint64(len(e.state.Tasks)), uint64(len(decision.Tasks))) ||
@@ -178,7 +180,7 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		return run.Transition{}, err
 	}
 	e.state.Coordinator = nil
-	e.state.WorkingState = decision.State
+	e.state.WorkingState = state
 	if decision.Mode == ModeContinue {
 		e.state.ReportedExits = nil
 	}

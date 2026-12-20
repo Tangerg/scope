@@ -88,6 +88,37 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 	child = controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "one"}))
 	requested := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "two"})).ProgramRef()
 	spec := ChildSpec{Key: controlValue(ParseChildKey("leaf")), ProgramRef: requested, Input: controlValue(EncodePayload(1))}
+	runRejectedChild(t, runtime, child.Erase(), spec)
+	if leaf.starts != 0 || resolutions != 1 {
+		t.Fatalf("mismatched child: starts=%d resolutions=%d", leaf.starts, resolutions)
+	}
+}
+
+func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
+	rt := kernelRuntime(t, Config{})
+	ints := newTypedFixtureDefinition[int](t, "test.ints")
+	numbers := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: ints, Revision: "r1"}))
+	text := newTypedFixtureDefinition[string](t, "test.string")
+	words := controlValue(Bind[string, string](rt.Compiler(), BindingConfig{Definition: text, Revision: "r1"}))
+	key := controlValue(ParseChildKey("leaf"))
+	valid := controlValue((ChildBinding{Program: numbers.Erase()}).Spec(key, controlValue(EncodePayload(1))))
+	t.Run("different target", func(t *testing.T) {
+		spec := valid
+		spec.ProgramRef = words.ProgramRef()
+		runRejectedChild(t, rt, words.Erase(), spec)
+	})
+	t.Run("different value", func(t *testing.T) {
+		spec := valid
+		spec.Input = controlValue(words.Descriptor().EncodeInput("not an integer"))
+		runRejectedChild(t, rt, numbers.Erase(), spec)
+	})
+	if ints.starts != 0 || text.starts != 0 {
+		t.Fatalf("mismatched contract reached Start: %d integer and %d string starts", ints.starts, text.starts)
+	}
+}
+
+func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Payload], spec ChildSpec) {
+	t.Helper()
 	start := controlValue(NewChildStartEffect(spec))
 	parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
@@ -101,12 +132,12 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 		return Complete(1, controlValue(EncodePayload(0)))
 	}}
 	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
-		Definition: parent, Children: []Program[Payload, Payload]{child.Erase()}, Revision: "parent", Configuration: spec,
+		Definition: parent, Children: []Program[Payload, Payload]{child}, Revision: "parent", Configuration: spec,
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	if _, err := runtime.Run(ctx, program, 0); err != nil || leaf.starts != 0 || resolutions != 1 {
-		t.Fatalf("mismatched child: starts=%d resolutions=%d err=%v", leaf.starts, resolutions, err)
+	if _, err := runtime.Run(ctx, program, 0); err != nil {
+		t.Fatal(err)
 	}
 }
 

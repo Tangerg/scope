@@ -110,7 +110,7 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 	if err := controlValue(jsonschema.For[Descriptor]()).Validate(encoded); err != nil {
 		t.Fatal(err)
 	}
-	if !descriptor.SignalSchema().Equal(descriptor.InputSchema()) || descriptor.ValidateSignal(controlValue(EncodePayload(1))) != nil {
+	if _, err := descriptor.AdmitSignal(controlValue(EncodePayload(1))); err != nil || !descriptor.SignalSchema().Equal(descriptor.InputSchema()) {
 		t.Fatal("the advertised signal schema differs from its admitted contract")
 	}
 	for _, member := range []string{"input_schema", "output_schema", "signal_schema"} {
@@ -135,8 +135,8 @@ func TestDescriptorSchemaFailuresStayAtTheContractBoundary(t *testing.T) {
 			t.Fatalf("missing schema admitted: %v", err)
 		}
 	}
-	for _, validate := range []func(Payload) error{(Descriptor{}).ValidateInput, (Descriptor{}).ValidateOutput, (Descriptor{}).ValidateSignal} {
-		if err := validate(controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) {
+	for _, admit := range []func(Payload) (Payload, error){(Descriptor{}).AdmitInput, (Descriptor{}).AdmitOutput, (Descriptor{}).AdmitSignal} {
+		if checked, err := admit(controlValue(EncodePayload(1))); !errors.Is(err, ErrInvalidDescriptor) || checked.Valid() {
 			t.Fatalf("missing contract accepted a payload: %v", err)
 		}
 	}
@@ -389,16 +389,16 @@ func TestEffectPolicyAndWaitSchemasRemainOwned(t *testing.T) {
 	if err := jsonv2.Unmarshal(encoded, &restored); err != nil || !restored.Valid() || restored.Key != wait.Key || !restored.AnswerSchema.Equal(wait.AnswerSchema) {
 		t.Fatalf("wait lost its answer contract: %v", err)
 	}
-	if err := restored.Admits(controlValue(EncodePayload(123))); err != nil {
+	if _, err := restored.AdmitAnswer(controlValue(EncodePayload(123))); err != nil {
 		t.Fatalf("answer at exact byte limit rejected: %v", err)
 	}
 	for _, answer := range []Payload{{}, controlValue(EncodePayload(1234)), controlValue(EncodePayload("x"))} {
-		if err := restored.Admits(answer); !errors.Is(err, ErrSignalRejected) {
+		if _, err := restored.AdmitAnswer(answer); !errors.Is(err, ErrSignalRejected) {
 			t.Fatalf("answer violated size or schema: %v", err)
 		}
 	}
 	untyped := Wait{Key: wait.Key}
-	if err := untyped.Admits(controlValue(EncodePayload(true))); err != nil {
+	if _, err := untyped.AdmitAnswer(controlValue(EncodePayload(true))); err != nil {
 		t.Fatalf("optional answer schema invented a restriction: %v", err)
 	}
 }

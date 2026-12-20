@@ -36,6 +36,9 @@ var ErrPayloadTooLarge = errors.New("run: payload exceeds the maximum encoded si
 // never become final output implicitly.
 type Payload struct {
 	data json.RawMessage
+	// Only a value with these exact immutable bytes may reuse this check.
+	// The wire carries no proof, and a log must not pin the validator.
+	checked jsonschema.WeakSchema
 }
 
 func ParsePayload(data json.RawMessage) (Payload, error) {
@@ -80,10 +83,18 @@ func (p Payload) Decode[T any]() (T, error) {
 	return value, nil
 }
 
-// ValidateAgainst checks the canonical bytes without handing a mutable
-// buffer to the caller. It returns the schema's validation error unchanged.
-func (p Payload) ValidateAgainst(schema jsonschema.Schema) error {
-	return schema.Validate(p.data)
+// CheckedAgainst returns the same canonical value admitted by schema.
+// Reuse the returned Payload across boundaries with the same contract.
+// Decoding from JSON always starts without a prior check.
+func (p Payload) CheckedAgainst(schema jsonschema.Schema) (Payload, error) {
+	if p.checked.Value().Equal(schema) {
+		return p, nil
+	}
+	if err := schema.Validate(p.data); err != nil {
+		return Payload{}, err
+	}
+	p.checked = schema.Weak()
+	return p, nil
 }
 
 func (p Payload) digest() Digest { return ComputeDigest(p.data) }

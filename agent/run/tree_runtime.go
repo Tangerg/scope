@@ -445,7 +445,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 func (t *treeRuntime) commitStep(result stepResult) error {
 	p := result.process
 	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: result.transition, At: recordedNow()}
-	if err := p.admitStep(step, t.state.limits); err != nil {
+	if err := p.admitStep(&step, t.state.limits); err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
 			failure = newRuntimeFailure(transitionClassification(err), err)
@@ -701,14 +701,15 @@ func (t *treeRuntime) prepareChild(ctx context.Context, parentID ProcessID, pare
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
-	if inputErr := program.descriptor.ValidateInput(spec.Input); inputErr != nil {
-		return rejected(inputErr, failureRuntimeChildRequestInvalid)
+	input, err := program.descriptor.AdmitInput(spec.Input)
+	if err != nil {
+		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
 	admission := ProcessAdmission{process: child, program: program.ProgramRef(), descriptor: program.descriptor, budget: spec.Budget, capabilities: spec.Capabilities}
 	if admissionErr := requestProcessAdmission(ctx, t.runtime.admitter, admission); admissionErr != nil {
 		return rejected(admissionErr, failureRuntimeChildAdmissionRejected)
 	}
-	execution, failure, err := initializeExecution(ctx, program.definition, spec.Input)
+	execution, failure, err := initializeExecution(ctx, program.definition, input)
 	if err != nil {
 		if !failure.Valid() {
 			return rejected(err, failureRuntimeChildRequestCanceled)

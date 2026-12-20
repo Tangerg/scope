@@ -142,7 +142,11 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 		return admittedCall[I]{}, errForm
 	}
 	payload, err := run.ParsePayload([]byte(tool.Request{Arguments: string(req.Params.Arguments)}.Input()))
-	if err != nil || b.cfg.Program.Descriptor().ValidateInput(payload) != nil {
+	if err != nil {
+		return admittedCall[I]{}, errArguments
+	}
+	payload, err = b.cfg.Program.Descriptor().AdmitInput(payload)
+	if err != nil {
 		return admittedCall[I]{}, errArguments
 	}
 	input, err := payload.Decode[I]()

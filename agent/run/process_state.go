@@ -83,7 +83,7 @@ func (p *processState) applyRecord(ctx context.Context, entry Entry, limits Tree
 	switch value := entry.Record.(type) {
 	case Stepped:
 		if mode != commitAdmitted {
-			if err := p.admitStep(value, limits); err != nil {
+			if err := p.admitStep(&value, limits); err != nil {
 				return Inbox{}, entry.rejected(err)
 			}
 		}
@@ -217,14 +217,16 @@ func (p *processState) admissible(signal Signal) error {
 		if !found || !p.waitPending(binding) {
 			return ErrSignalRejected
 		}
-		return binding.wait.Admits(signal.Payload())
+		_, err := binding.wait.AdmitAnswer(signal.Payload())
+		return err
 	}
 	// Inspection has no bound Program. Recovery binds it before replay
 	// and checks the Signals retained in the checkpoint at binding time.
 	if !p.program.Valid() {
 		return nil
 	}
-	return p.program.descriptor.ValidateSignal(signal.Payload())
+	_, err := p.program.descriptor.AdmitSignal(signal.Payload())
+	return err
 }
 
 func (p *processState) inbox() Inbox {
@@ -667,7 +669,7 @@ func hasWakeSource(effects int, children uint64, offer bool) bool {
 	return effects != 0 || children != 0 || offer
 }
 
-func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
+func (p *processState) admitStep(step *Stepped, limits TreeLimits) error {
 	if !p.canStep() || step.Step != p.progress.CommittedSteps+1 {
 		return ErrInvalidLog
 	}
@@ -681,7 +683,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 			starts++
 		}
 	}
-	_, charge := UsageFromRecord(step)
+	_, charge := UsageFromRecord(*step)
 	if err := p.admitResources(limits, charge, transition.consumed, starts); err != nil {
 		return err
 	}
@@ -692,9 +694,11 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 		return err
 	}
 	if transition.output.Valid() && p.program.Valid() {
-		if err := p.program.descriptor.ValidateOutput(transition.output); err != nil {
+		output, err := p.program.descriptor.AdmitOutput(transition.output)
+		if err != nil {
 			return err
 		}
+		step.Transition.output = output
 	}
 	for _, effect := range transition.effects {
 		if err := p.started.Program.admitEffect(effect, p.started.Capabilities); err != nil {

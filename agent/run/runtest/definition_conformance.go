@@ -234,11 +234,12 @@ func verifyFreshExecutions(ctx context.Context, config DefinitionConformanceConf
 	if descriptorErr != nil {
 		return descriptorErr
 	}
-	if validationErr := descriptorBefore.ValidateInput(config.Input); validationErr != nil {
+	checked, validationErr := descriptorBefore.AdmitInput(config.Input)
+	if validationErr != nil {
 		return fmt.Errorf("runtest: conformance Input does not satisfy Descriptor: %w", validationErr)
 	}
 	executions, err := callConcurrently(func() (run.Execution, error) {
-		return callStart(config.Definition, config.Input)
+		return callStart(config.Definition, checked)
 	})
 	if err != nil {
 		return err

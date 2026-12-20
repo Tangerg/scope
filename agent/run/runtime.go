@@ -850,18 +850,22 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 	} else if process.started.Program != root.ProgramRef() {
 		return ErrInvalidProgram
 	}
-	if err := bound.descriptor.ValidateInput(process.started.Input); err != nil {
+	input, err := bound.descriptor.AdmitInput(process.started.Input)
+	if err != nil {
 		return err
 	}
+	process.started.Input = input
 	if output, completed := process.terminal.Output(); completed {
-		if err := bound.descriptor.ValidateOutput(output); err != nil {
-			return err
+		result, outputErr := bound.descriptor.AdmitOutput(output)
+		if outputErr != nil {
+			return outputErr
 		}
+		process.terminal.output = result
 	}
 	for _, message := range process.inbox().All {
 		if signal, ok := message.(Signal); ok && !signal.Wait().Valid() {
-			if err := bound.descriptor.ValidateSignal(signal.Payload()); err != nil {
-				return err
+			if _, signalErr := bound.descriptor.AdmitSignal(signal.Payload()); signalErr != nil {
+				return signalErr
 			}
 		}
 	}

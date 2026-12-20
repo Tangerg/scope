@@ -73,7 +73,7 @@ func TestPlanningRestoreDistinguishesNullInputFromAbsent(t *testing.T) {
 	nullable := planningValue(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
 	current := planningValue(config.binding(nullable)).Definition
 	input := planningValue(run.ParsePayload([]byte("null")))
-	if err := current.Descriptor().ValidateInput(input); err != nil {
+	if _, err := current.Descriptor().AdmitInput(input); err != nil {
 		t.Fatal(err)
 	}
 	initial := planningValue(current.Start(input))

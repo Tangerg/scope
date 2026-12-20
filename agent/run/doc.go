@@ -20,6 +20,12 @@
 // record coordinates retain their exact representation inside an enclosing
 // encoder. [Payload.JSON] returns an independent copy when raw bytes are needed.
 //
+// Pass the value returned by [Descriptor.AdmitInput], [Descriptor.AdmitOutput],
+// [Descriptor.AdmitSignal] or [Wait.AdmitAnswer] to the next consumer.
+// The same immutable payload can reuse its last successful schema check
+// while that contract is live. Replacing the bytes or decoding from storage
+// starts a fresh check. Program binding and resource limits still apply.
+//
 // [NewBatch] fixes the records and their exact bytes before [Store.Append].
 // Stores compare a retry through [Batch.Admit] against the occupied range
 // as persisted, including each record's body. A [Batch] carries the writer's

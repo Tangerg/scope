@@ -36,7 +36,8 @@ func (t taskState) validate(definition *definition) error {
 	if !completed {
 		return nil
 	}
-	return worker.Program.Descriptor().ValidateOutput(output)
+	_, err := worker.Program.Descriptor().AdmitOutput(output)
+	return err
 }
 
 func (t taskState) project() Task {
@@ -172,9 +173,11 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 		return ErrInvalidExecutionState
 	}
 	if e.Coordinator == nil {
-		if err := definition.descriptor.ValidateInput(e.WorkingState); err != nil {
+		checked, err := definition.descriptor.AdmitInput(e.WorkingState)
+		if err != nil {
 			return err
 		}
+		e.WorkingState = checked
 	}
 	if e.TurnNumber == 0 {
 		if e.Coordinator != nil || e.ReportedExits != nil || len(e.Tasks) != 0 || len(e.Controls) != 0 {

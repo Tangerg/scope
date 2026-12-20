@@ -29,7 +29,8 @@ func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
 	if !c.Valid() || !key.Valid() || !input.Valid() {
 		return ChildSpec{}, ErrInvalidChildStart
 	}
-	if err := c.Program.Descriptor().ValidateInput(input); err != nil {
+	input, err := c.Program.Descriptor().AdmitInput(input)
+	if err != nil {
 		return ChildSpec{}, err
 	}
 	return ChildSpec{

@@ -27,7 +27,8 @@ func (p PendingToolInput) ResponseSignal(id run.SignalID, response run.Payload) 
 	if !p.Valid() || !id.Valid() {
 		return run.Signal{}, ErrInvalidPendingToolInput
 	}
-	if err := p.wait.Admits(response); err != nil {
+	response, err := p.wait.AdmitAnswer(response)
+	if err != nil {
 		return run.Signal{}, err
 	}
 	return run.NewSignal(run.SignalConfig{ID: id, Wait: p.wait.Key, Payload: response})

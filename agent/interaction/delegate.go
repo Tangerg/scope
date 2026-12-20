@@ -59,7 +59,8 @@ func (d Delegate) validateResultOutput(output toolcontract.Output) error {
 	if err != nil {
 		return fmt.Errorf("Delegate result output: %w", err)
 	}
-	return d.child.Program.Descriptor().ValidateOutput(payload)
+	_, err = d.child.Program.Descriptor().AdmitOutput(payload)
+	return err
 }
 
 // delegateCallResult is the result a terminated delegated child gives its call.

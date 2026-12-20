@@ -33,21 +33,23 @@ func (w Wait) equal(other Wait) bool {
 	return w.AnswerSchema.Equal(other.AnswerSchema)
 }
 
-// Admits is the one admission rule for an answer to this Wait: the byte bound,
+// AdmitAnswer is the one admission rule for an answer to this Wait: the byte bound,
 // where zero means MaxPayloadBytes, and then the answer schema. The Runtime
 // applies it to every addressed Signal; Hosts may check an answer early with it.
-func (w Wait) Admits(payload Payload) error {
+func (w Wait) AdmitAnswer(payload Payload) (Payload, error) {
 	limit := w.MaxAnswerBytes
 	if limit == 0 {
 		limit = MaxPayloadBytes
 	}
 	if !payload.Valid() || payload.Size() > limit {
-		return fmt.Errorf("%w: answer size", ErrSignalRejected)
+		return Payload{}, fmt.Errorf("%w: answer size", ErrSignalRejected)
 	}
-	if w.AnswerSchema.Valid() {
-		if err := payload.ValidateAgainst(w.AnswerSchema); err != nil {
-			return fmt.Errorf("%w: %w", ErrSignalRejected, err)
-		}
+	if !w.AnswerSchema.Valid() {
+		return payload, nil
 	}
-	return nil
+	checked, err := payload.CheckedAgainst(w.AnswerSchema)
+	if err != nil {
+		return Payload{}, fmt.Errorf("%w: %w", ErrSignalRejected, err)
+	}
+	return checked, nil
 }

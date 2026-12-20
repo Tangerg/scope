@@ -35,7 +35,8 @@ func encodeConforming[T any](schema jsonschema.Schema, value T) (run.Payload, er
 	if err != nil {
 		return run.Payload{}, fmt.Errorf("encode: %w", err)
 	}
-	if err := payload.ValidateAgainst(schema); err != nil {
+	payload, err = payload.CheckedAgainst(schema)
+	if err != nil {
 		return run.Payload{}, fmt.Errorf("contract: %w", err)
 	}
 	return payload, nil

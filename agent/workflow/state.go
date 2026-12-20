@@ -42,7 +42,7 @@ func (f *fanoutProgress) batch() child.Batch {
 	return f.cursor.Batch(len(f.Window), func(index int) *child.Invocation { return &f.Window[index] })
 }
 
-func (e executionState) validate(ctx context.Context, definition *definition) error {
+func (e *executionState) validate(ctx context.Context, definition *definition) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -58,9 +58,11 @@ func (e executionState) validate(ctx context.Context, definition *definition) er
 		}
 		return e.Child.validate(stage)
 	}
-	if err := e.CurrentValue.ValidateAgainst(stage.inputSchema); err != nil {
+	current, err := e.CurrentValue.CheckedAgainst(stage.inputSchema)
+	if err != nil {
 		return fmt.Errorf("%w: current value does not satisfy current Stage: %w", ErrInvalidExecutionState, err)
 	}
+	e.CurrentValue = current
 	if e.Fanout != nil {
 		return e.restoreFanout(ctx, stage)
 	}
@@ -120,8 +122,8 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 			return err
 		}
 		if output, completed := invocation.Termination().Output(); completed {
-			if err := output.ValidateAgainst(schema); err != nil {
-				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, err)
+			if _, checkErr := output.CheckedAgainst(schema); checkErr != nil {
+				return fmt.Errorf("%w: active fan-out output %d: %w", ErrInvalidExecutionState, index, checkErr)
 			}
 		}
 	}
@@ -132,8 +134,8 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := output.ValidateAgainst(schema); err != nil {
-			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, err)
+		if _, checkErr := output.CheckedAgainst(schema); checkErr != nil {
+			return fmt.Errorf("%w: completed fan-out output %d: %w", ErrInvalidExecutionState, index, checkErr)
 		}
 	}
 	e.Fanout.source = source

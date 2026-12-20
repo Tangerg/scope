@@ -10,7 +10,7 @@ import (
 // The second workload delivers external signals before any calls settle.
 func BenchmarkMessageReservations(b *testing.B) {
 	rt := kernelRuntime(b, Config{})
-	program := treeFixtureProgram(b, rt, 1, false, false, Budget{})
+	program := lifecycleCallProgram(b, rt, replaySameIdentity, DispatcherFunc(unknownDispatch))
 	root := hostStartID().Root()
 	input := controlValue(EncodePayload(0))
 	at := time.Unix(1, 0).UTC()

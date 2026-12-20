@@ -140,6 +140,17 @@ type Schema struct {
 	*document
 }
 
+// WeakSchema lets derived values remember their contract without extending
+// the lifetime of the compiled validator.
+type WeakSchema struct{ ref weak.Pointer[document] }
+
+// Weak returns a non-owning reference to the compiled contract.
+func (s Schema) Weak() WeakSchema { return WeakSchema{ref: weak.Make(s.document)} }
+
+// Value returns the zero Schema after collection. Compare live contracts
+// with [Schema.Equal], including when compiled independently.
+func (w WeakSchema) Value() Schema { return Schema{document: w.ref.Value()} }
+
 type document struct {
 	publish  sync.Once
 	raw      json.RawMessage
@@ -162,7 +173,7 @@ var (
 // nor a copy of an external document belongs to the process-wide index.
 type documentIndex struct {
 	seed maphash.Seed
-	live sync.Map // uint64 -> weak.Pointer[document]
+	live sync.Map // uint64 -> WeakSchema
 }
 
 func (d *documentIndex) lookup(raw []byte) Schema {
@@ -170,16 +181,16 @@ func (d *documentIndex) lookup(raw []byte) Schema {
 	if !ok {
 		return Schema{}
 	}
-	doc := stored.(weak.Pointer[document]).Value()
-	if doc == nil || !bytes.Equal(doc.raw, raw) {
+	contract := stored.(WeakSchema).Value()
+	if !contract.Valid() || !bytes.Equal(contract.raw, raw) {
 		return Schema{}
 	}
-	return Schema{document: doc}
+	return contract
 }
 
 func (d *documentIndex) publish(doc *document) {
 	key := maphash.Bytes(d.seed, doc.raw)
-	ref := weak.Make(doc)
+	ref := Schema{document: doc}.Weak()
 	d.live.Store(key, ref)
 	// A delayed cleanup must never evict a newer publication of the same key.
 	runtime.AddCleanup(doc, func(key uint64) { d.live.CompareAndDelete(key, ref) }, key)

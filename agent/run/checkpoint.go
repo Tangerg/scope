@@ -302,7 +302,11 @@ func (p ProcessCheckpoint) waitAdmits(signal Signal) bool {
 	index, found := slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
 		return wait.Wait.compareKey(key)
 	})
-	return found && p.Waits[index].Wait.Admits(signal.Payload()) == nil
+	if !found {
+		return false
+	}
+	_, err := p.Waits[index].Wait.AdmitAnswer(signal.Payload())
+	return err == nil
 }
 
 // completionOwed requires an undelivered completion to settle an Effect this

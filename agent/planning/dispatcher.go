@@ -35,14 +35,15 @@ func (d *dispatcher) Dispatch(
 	if err != nil {
 		return planningFailureSettlement(err)
 	}
-	if err := d.definition.descriptor.ValidateInput(envelope.Input); err != nil {
+	input, err := d.definition.descriptor.AdmitInput(envelope.Input)
+	if err != nil {
 		return planningFailureSettlement(fmt.Errorf("%w: Effect Input: %w", ErrInvalidProtocol, err))
 	}
 	switch envelope.operation() {
 	case operationSense:
-		return d.sense(ctx, request.ID(), envelope.Input)
+		return d.sense(ctx, request.ID(), input)
 	case operationAction:
-		return d.execute(ctx, request, envelope.Input, *envelope.Action)
+		return d.execute(ctx, request, input, *envelope.Action)
 	default:
 		return planningFailureSettlement(ErrInvalidProtocol)
 	}

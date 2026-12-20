@@ -36,13 +36,15 @@ type awaitedAction struct {
 	Child  *child.Invocation `json:"child,omitzero"`
 }
 
-func (e executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
+func (e *executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := definition.descriptor.ValidateInput(e.Input); err != nil {
-		return fmt.Errorf("%w: input schema: %w", ErrInvalidExecutionState, err)
+	input, checkErr := definition.descriptor.AdmitInput(e.Input)
+	if checkErr != nil {
+		return fmt.Errorf("%w: input schema: %w", ErrInvalidExecutionState, checkErr)
 	}
+	e.Input = input
 	if !definition.maxActionAttempts.Allows(uint64(len(e.Attempts))) {
 		return fmt.Errorf("%w: action attempt count exceeds configured limit", ErrInvalidExecutionState)
 	}
