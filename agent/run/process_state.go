@@ -34,7 +34,7 @@ type waitBinding struct {
 
 type processState struct {
 	done        chan struct{}
-	queued      bool
+	nextReady   *processState
 	started     Started
 	messages    []Message
 	nextMessage int

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"slices"
 	"sync"
 )
 
@@ -29,9 +28,10 @@ type treeRuntime struct {
 	done            chan struct{}
 	stopRequested   chan struct{}
 	stopOnce        sync.Once
-	queue           []ProcessID
+	readyHead       *processState
+	readyTail       *processState
 	jobs            map[EffectID]*dispatchJob
-	steps           map[ProcessID]context.CancelFunc
+	steps           map[*processState]context.CancelFunc
 	emitters        map[EffectID]*deltaEmitter
 	childQueue      []EffectID
 	preparing       *childPreparation
@@ -56,7 +56,7 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 		done:          make(chan struct{}),
 		stopRequested: make(chan struct{}),
 		jobs:          make(map[EffectID]*dispatchJob),
-		steps:         make(map[ProcessID]context.CancelFunc),
+		steps:         make(map[*processState]context.CancelFunc),
 		emitters:      make(map[EffectID]*deltaEmitter),
 	}
 }
@@ -210,35 +210,46 @@ func (t *treeRuntime) release() {
 	close(t.done)
 }
 
+// Only the writer links processes. A process cannot exit until selected
+// here and cannot be reaped before exit, so the links survive every wake.
 func (t *treeRuntime) enqueue(p *processState) {
-	if p == nil || p.queued || p.exited() || t.steps[p.started.Process] != nil {
+	if p.nextReady != nil || t.readyTail == p || p.exited() || t.steps[p] != nil {
 		return
 	}
 	if !p.ready() && !p.terminal.Valid() {
 		return
 	}
-	p.queued = true
-	t.queue = append(t.queue, p.started.Process)
+	if t.readyTail == nil {
+		t.readyHead = p
+	} else {
+		t.readyTail.nextReady = p
+	}
+	t.readyTail = p
 }
 
-func (t *treeRuntime) next() (ProcessID, bool) {
-	for index := 0; index < len(t.queue); {
-		id := t.queue[index]
-		p := t.state.lookup(id)
-		if p != nil && t.checkpointDue() && !p.terminal.Valid() {
-			index++
-			continue
-		}
-		t.queue = slices.Delete(t.queue, index, index+1)
-		if p != nil {
-			p.queued = false
-			return id, true
+// A due checkpoint blocks new Steps while allowing terminal processes
+// to drain. Preserve FIFO order on both sides of that barrier.
+func (t *treeRuntime) next() *processState {
+	p := t.readyHead
+	var prev *processState
+	if t.checkpointDue() {
+		for p != nil && !p.terminal.Valid() {
+			prev, p = p, p.nextReady
 		}
 	}
-	if len(t.queue) == 0 {
-		t.queue = nil
+	if p == nil {
+		return nil
 	}
-	return ProcessID{}, false
+	if prev == nil {
+		t.readyHead = p.nextReady
+	} else {
+		prev.nextReady = p.nextReady
+	}
+	if t.readyTail == p {
+		t.readyTail = prev
+	}
+	p.nextReady = nil
+	return p
 }
 
 // run is the tree's single owner goroutine. It first resumes the Effects its
@@ -340,11 +351,12 @@ func (t *treeRuntime) observeHostCancellation(events *treeEvents) bool {
 }
 
 func (t *treeRuntime) advanceNext() bool {
-	id, ready := t.next()
-	if ready {
-		t.failOn(t.advance(id))
+	p := t.next()
+	if p == nil {
+		return false
 	}
-	return ready
+	t.failOn(t.advance(p))
+	return true
 }
 
 func (t *treeRuntime) stopWork() {
@@ -370,28 +382,28 @@ func (t *treeRuntime) fail(err error) {
 	t.cancel()
 }
 
-func (t *treeRuntime) advance(id ProcessID) error {
-	p := t.state.lookup(id)
-	if p == nil || p.exited() {
-		return nil
-	}
+func (t *treeRuntime) advance(p *processState) error {
 	if p.terminal.Valid() {
 		return t.finish(p)
 	}
-	if !p.ready() || t.steps[id] != nil {
+	// A Host may pause the process after it was queued.
+	if p.paused {
 		return nil
 	}
 	if p.progress.CommittedSteps == math.MaxUint64 {
 		failure, _ := StepFailure(ErrCounterExhausted)
 		return t.reject(p, failure)
 	}
-	turn := Turn{Process: id, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
+	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
 	ctx, cancel := context.WithCancel(t.ctx)
-	t.steps[id] = cancel
+	t.steps[p] = cancel
 	execution := p.execution
 	go func() {
 		transition, err := stepExecution(restoreContext{Context: ctx}, execution, turn)
-		t.results <- stepResult{turn: turn, transition: transition, err: err}
+		t.results <- stepResult{
+			process: p, step: turn.Step, delivered: uint32(turn.Messages.Len()),
+			transition: transition, err: err,
+		}
 	}()
 	return nil
 }
@@ -408,20 +420,11 @@ func (t *treeRuntime) completed(result jobResult) {
 }
 
 func (t *treeRuntime) stepped(result stepResult) {
-	turn := result.turn
-	cancel := t.steps[turn.Process]
-	if cancel == nil {
-		t.fail(ErrInvalidTransition)
-		return
-	}
-	delete(t.steps, turn.Process)
+	p := result.process
+	cancel := t.steps[p]
+	delete(t.steps, p)
 	cancel()
 	if !t.accepting() {
-		return
-	}
-	p := t.state.lookup(turn.Process)
-	if p == nil {
-		t.fail(ErrProcessNotFound)
 		return
 	}
 	if p.terminal.Valid() {
@@ -440,11 +443,12 @@ func (t *treeRuntime) stepped(result stepResult) {
 		t.failOn(t.reject(p, failure))
 		return
 	}
-	t.failOn(t.commitStep(p, turn, result.transition))
+	t.failOn(t.commitStep(result))
 }
 
-func (t *treeRuntime) commitStep(p *processState, turn Turn, transition Transition) error {
-	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(turn.Messages.Len()), Transition: transition, At: recordedNow()}
+func (t *treeRuntime) commitStep(result stepResult) error {
+	p := result.process
+	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: result.transition, At: recordedNow()}
 	if err := p.admitStep(step, t.state.limits); err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
@@ -483,9 +487,6 @@ func (t *treeRuntime) reject(p *processState, failure Failure) error {
 }
 
 func (t *treeRuntime) finish(p *processState) error {
-	if t.steps[p.started.Process] != nil {
-		return nil
-	}
 	if err := t.startNextChild(); err != nil {
 		return err
 	}
@@ -512,7 +513,7 @@ func (t *treeRuntime) cancelWork(p *processState) {
 	if t.preparing != nil && t.preparing.id.Process == id {
 		t.preparing.cancel()
 	}
-	if cancel := t.steps[id]; cancel != nil {
+	if cancel := t.steps[p]; cancel != nil {
 		cancel()
 	}
 	for effect := range p.pending {
@@ -830,7 +831,7 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 		request.reply <- commandResponse{err: err}
 		return
 	}
-	if operation.head != t.state.head || !t.idle() || len(t.queue) != 0 {
+	if operation.head != t.state.head || !t.idle() || t.readyHead != nil {
 		request.reply <- commandResponse{}
 		return
 	}
@@ -928,7 +929,9 @@ type jobResult interface{ jobResult() }
 func (dispatchResult) jobResult() {}
 
 type stepResult struct {
-	turn       Turn
+	process    *processState
+	step       uint64
+	delivered  uint32
 	transition Transition
 	err        error
 }
