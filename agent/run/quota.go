@@ -1,12 +1,9 @@
 package run
 
 import (
-	"bytes"
-	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -41,28 +38,26 @@ func (q Quota) allocate(granted uint64, child Quota) (uint64, bool) {
 }
 
 func (q *Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	wire := quotaWire{}
+	wire := quotaWire[*uint64]{}
 	if q.limited {
-		wire.Maximum = new(q.maximum)
+		wire.Maximum = &q.maximum
 	}
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (q *Quota) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[struct {
-		Maximum json.RawMessage `json:"maximum"`
-	}](data)
+func (q *Quota) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[quotaWire[jsontext.Value]](decoder)
 	if err != nil {
 		return err
 	}
 	if len(wire.Maximum) == 0 {
 		return errors.New("run: quota maximum is required")
 	}
-	if bytes.Equal(bytes.TrimSpace(wire.Maximum), []byte(nullJSON)) {
+	if wire.Maximum.Kind() == jsontext.KindNull {
 		*q = Quota{}
 		return nil
 	}
-	maximum, err := jsonwire.Decode[uint64](wire.Maximum)
+	maximum, err := jsoncodec.Unmarshal[uint64](wire.Maximum)
 	if err != nil {
 		return err
 	}
@@ -70,8 +65,8 @@ func (q *Quota) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (Quota) JSONSchemaModel() any { return quotaWire{} }
+func (Quota) JSONSchemaModel() any { return quotaWire[*uint64]{} }
 
-type quotaWire struct {
-	Maximum *uint64 `json:"maximum" jsonschema:"nullable"`
+type quotaWire[T any] struct {
+	Maximum T `json:"maximum" jsonschema:"nullable"`
 }

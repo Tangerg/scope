@@ -201,7 +201,7 @@ func TestYieldOrdersWaitsByKeyAndOnlyReoffersUnseenAnswers(t *testing.T) {
 	if _, err := Yield(0, nil, first, second, first); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatal("duplicate key admitted", err)
 	}
-	body := controlValue(EncodePayload(transitionWire{Kind: TransitionKindYield, Waits: waits}))
+	body := controlValue(EncodePayload(transitionWire{Kind: TransitionKindYield, Consumed: new(uint32), Waits: waits}))
 	if _, err := body.Decode[Transition](); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatal("unsorted wait keys restored", err)
 	}

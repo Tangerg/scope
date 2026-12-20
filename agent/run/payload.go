@@ -23,8 +23,6 @@ import (
 // number canonicalization.
 const MaxPayloadBytes = 64 << 20
 
-const nullJSON = "null"
-
 var ErrInvalidPayload = errors.New("run: invalid payload")
 
 // ErrPayloadTooLarge reports an encoding over MaxPayloadBytes, letting a caller

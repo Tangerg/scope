@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -142,13 +141,13 @@ func (e *Entry) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := validateRecord(e.Record); err != nil {
 		return err
 	}
-	wire := entryWire[Record]{LSN: e.LSN, Epoch: e.Epoch, Kind: e.Record.recordKind(), Body: e.Record}
+	wire := entryWire[Epoch, Record]{LSN: e.LSN, Epoch: e.Epoch, Kind: e.Record.recordKind(), Body: e.Record}
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (e *Entry) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[EncodedEntry](data)
-	if err != nil {
+func (e *Entry) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	var wire EncodedEntry
+	if err := wire.UnmarshalJSONFrom(decoder); err != nil {
 		return err
 	}
 	entry, err := wire.Decode()
@@ -161,17 +160,31 @@ func (e *Entry) UnmarshalJSON(data []byte) error {
 
 // EncodedEntry holds the LSN, Epoch, Kind and exact Body read or written by
 // a Store. The body is the complete record JSON, independent of the envelope.
-type EncodedEntry entryWire[json.RawMessage]
+type EncodedEntry entryWire[Epoch, json.RawMessage]
 
 func (e *EncodedEntry) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	return jsoncodec.Encode(encoder, (*entryWire[json.RawMessage])(e))
+	return jsoncodec.Encode(encoder, (*entryWire[Epoch, json.RawMessage])(e))
 }
 
-func (EncodedEntry) JSONSchemaModel() any { return entryWire[json.RawMessage]{} }
+func (e *EncodedEntry) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[entryWire[*Epoch, json.RawMessage]](decoder)
+	if err != nil {
+		return err
+	}
+	if wire.Epoch == nil {
+		return ErrInvalidLog
+	}
+	*e = EncodedEntry{LSN: wire.LSN, Epoch: *wire.Epoch, Kind: wire.Kind, Body: wire.Body}
+	return nil
+}
 
-type entryWire[T any] struct {
+func (EncodedEntry) JSONSchemaModel() any { return entryWire[Epoch, json.RawMessage]{} }
+
+// The first entry has epoch zero. Only the decoding shape needs a pointer
+// to distinguish this explicit coordinate from a missing or null member.
+type entryWire[E Epoch | *Epoch, T any] struct {
 	LSN   LSN        `json:"lsn"`
-	Epoch Epoch      `json:"epoch" jsonwire:"required"`
+	Epoch E          `json:"epoch"`
 	Kind  RecordKind `json:"kind"`
 	Body  T          `json:"body"`
 }

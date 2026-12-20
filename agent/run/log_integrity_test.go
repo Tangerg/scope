@@ -3,6 +3,7 @@ package run
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"iter"
@@ -439,9 +440,9 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 	batch := controlValue(NewBatch(log.Root, 0, 0, log.Entries[0].Record, log.Entries[1].Record))
 	canonical := controlValue(jsonv2.Marshal(batch))
 	for _, change := range []func(*batchWire){
-		func(w *batchWire) { w.Epoch++ },
+		func(w *batchWire) { w.Epoch = new(Epoch(1)) },
 		func(w *batchWire) { w.Records[1].Body = []byte(`{"epoch":2}`) },
-		func(w *batchWire) { w.After++ },
+		func(w *batchWire) { w.After = new(LSN(1)) },
 		func(w *batchWire) { w.Records = nil },
 	} {
 		var wire batchWire
@@ -748,6 +749,38 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	for i, pending := range got {
 		if pending.Request.ID().Process != want[i] || pending.Request.ProgramRef() != start.Program || pending.Outcome.Status() != SettlementStatusUnknown {
 			t.Fatalf("effect %d attributed to %v", i, pending)
+		}
+	}
+}
+
+func TestStoredAndTypedEntryRequireTheSameWriterCoordinate(t *testing.T) {
+	log := integrityInitialLog(t)
+	wire := controlValue(jsonv2.Marshal(log.Entries[0]))
+	var stored EncodedEntry
+	if err := jsonv2.Unmarshal(wire, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlValue(stored.Decode()); got.Epoch != 0 || !bytes.Equal(controlValue(jsonv2.Marshal(got)), wire) {
+		t.Fatalf("stored entry lost its initial epoch: %+v", got)
+	}
+
+	previous := log.Entries[1]
+	retained := controlValue(jsonv2.Marshal(previous))
+	if err := jsonv2.Unmarshal(retained, &stored); err != nil {
+		t.Fatal(err)
+	}
+	permissive := jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsonv2.MatchCaseInsensitiveNames(true), jsonv2.StringifyNumbers(true))
+	for _, replacement := range []string{
+		``, `"epoch":null,`, `"epoch":0,"other":1,`, `"epoch":0,"epoch":0,`, `"Epoch":0,`, `"epoch":"0",`,
+	} {
+		bad := bytes.Replace(wire, []byte(`"epoch":0,`), []byte(replacement), 1)
+		for _, receiver := range []any{&previous, &stored} {
+			if err := jsonv2.Unmarshal(bad, receiver, permissive); err == nil {
+				t.Fatalf("%T accepted %s", receiver, bad)
+			}
+			if !bytes.Equal(controlValue(jsonv2.Marshal(receiver)), retained) {
+				t.Fatalf("failed decode changed %T", receiver)
+			}
 		}
 	}
 }

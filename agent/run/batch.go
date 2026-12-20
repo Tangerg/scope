@@ -6,7 +6,6 @@ import (
 	"encoding/json/jsontext"
 	"math"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -139,8 +138,8 @@ func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (next Epo
 
 type batchWire struct {
 	Root    ProcessID    `json:"root"`
-	Epoch   Epoch        `json:"epoch" jsonwire:"required"`
-	After   LSN          `json:"after" jsonwire:"required"`
+	Epoch   *Epoch       `json:"epoch"`
+	After   *LSN         `json:"after"`
 	Records []recordWire `json:"records"`
 }
 
@@ -153,17 +152,20 @@ func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !b.Valid() {
 		return ErrInvalidLog
 	}
-	wire := batchWire{Root: b.root, Epoch: b.epoch, After: b.after, Records: make([]recordWire, len(b.entries))}
+	wire := batchWire{Root: b.root, Epoch: &b.epoch, After: &b.after, Records: make([]recordWire, len(b.entries))}
 	for i, entry := range b.entries {
 		wire.Records[i] = recordWire{Kind: entry.Record.recordKind(), Body: entry.body}
 	}
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (b *Batch) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[batchWire](data)
+func (b *Batch) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[batchWire](decoder)
 	if err != nil {
 		return err
+	}
+	if wire.Epoch == nil || wire.After == nil {
+		return ErrInvalidLog
 	}
 	records := make([]Record, len(wire.Records))
 	for i, record := range wire.Records {
@@ -172,7 +174,7 @@ func (b *Batch) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
-	value, err := NewBatch(wire.Root, wire.Epoch, wire.After, records...)
+	value, err := NewBatch(wire.Root, *wire.Epoch, *wire.After, records...)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -125,19 +124,22 @@ func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return ErrInvalidTransition
 	}
-	wire := transitionWire{Kind: t.kind, Consumed: t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output}
+	wire := transitionWire{Kind: t.kind, Consumed: &t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output}
 	if t.failure.Valid() {
 		wire.Failure = &t.failure
 	}
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (t *Transition) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[transitionWire](data)
+func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[transitionWire](decoder)
 	if err != nil {
 		return err
 	}
-	value := Transition{kind: wire.Kind, consumed: wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output}
+	if wire.Consumed == nil {
+		return ErrInvalidTransition
+	}
+	value := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output}
 	if wire.Failure != nil {
 		value.failure = *wire.Failure
 	}
@@ -159,7 +161,7 @@ func (t Transition) equal(other Transition) bool {
 
 type transitionWire struct {
 	Kind     TransitionKind `json:"kind"`
-	Consumed uint32         `json:"consumed" jsonwire:"required"`
+	Consumed *uint32        `json:"consumed"`
 	Effects  []Effect       `json:"effects,omitempty"`
 	Waits    []Wait         `json:"waits,omitempty"`
 	Output   Payload        `json:"output,omitzero"`
