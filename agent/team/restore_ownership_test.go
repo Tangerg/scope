@@ -19,7 +19,7 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 		historical := request("historical", worker, "old")
 		control := Control{Task: historical.Key, CancelReason: new("stop task")}
 		return executionState{
-			WorkingState: input("working"), TurnNumber: 2, WaitForTask: true,
+			WorkingState: input("working"), TurnNumber: 2, ReportedExits: new(uint64(0)),
 			Tasks: []taskState{
 				{Request: historical, Invocation: child.Running(require(root.Child(historical.Key)))},
 				{Request: request("first", worker, "a"), Invocation: child.Pending(testTurn(2).EffectID(0))},
@@ -37,7 +37,6 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 		}
 		state.Controls = nil
 		state.WorkingState = run.Payload{}
-		state.WaitForTask = false
 		state.TurnNumber = 3
 		state.Coordinator = new(child.Pending(testTurn(3).EffectID(0)))
 	}
@@ -79,7 +78,6 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 		{"control aliases task", func(s *executionState) { s.Controls[0].Effect = new(s.Tasks[1].Invocation.Request()) }},
 		{"control aliases control", func(s *executionState) { s.Controls[1].Effect = s.Controls[0].Effect }},
 		{"coordinator aliases task", func(s *executionState) {
-			s.WaitForTask = false
 			s.Coordinator = new(s.Tasks[1].Invocation)
 		}},
 		{"coordinator aliases control", func(s *executionState) {
@@ -125,6 +123,35 @@ func TestTeamRestoreAdmitsOneOwnerPerPendingOperation(t *testing.T) {
 			id.Index = 1
 			s.Coordinator = new(child.Pending(id))
 		}},
+		{"task before the initial decision", func(s *executionState) { s.TurnNumber = 0 }},
+		{"first control targets a task from a nonexistent prior turn", func(s *executionState) { s.TurnNumber = 1 }},
+		{"idle after a decision without a pending wait", func(s *executionState) {
+			s.Tasks, s.Controls, s.ReportedExits = nil, nil, nil
+		}},
+		{"coordinator saw a result of its own decision", func(s *executionState) {
+			s.Tasks[1].Invocation = child.Exited(completed("done"))
+			s.ReportedExits = new(uint64(1))
+		}},
+		{"new task already started before its control receipt", func(s *executionState) {
+			s.Tasks[1].Invocation = child.Running(require(root.Child(s.Tasks[1].Request.Key)))
+			s.Controls[0].Control.Task = s.Tasks[1].Request.Key
+		}},
+		{"new task already finished before its control receipt", func(s *executionState) {
+			s.Tasks[1].Invocation = child.Exited(completed("done"))
+			s.Controls[0].Control.Task = s.Tasks[1].Request.Key
+		}},
+		{"coordinator omitted its observation", func(s *executionState) {
+			coordinating(s)
+			s.ReportedExits = nil
+		}},
+		{"coordinator saw nonexistent outcome", func(s *executionState) {
+			coordinating(s)
+			s.ReportedExits = new(uint64(1))
+		}},
+		{"rejection counted as exit", func(s *executionState) {
+			s.Tasks[1].Invocation = child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused")))
+			s.ReportedExits = new(uint64(1))
+		}},
 		{"control targets unadmitted task", func(s *executionState) { s.Controls[0].Control.Task = s.Tasks[1].Request.Key }},
 		{"control targets rejected task", func(s *executionState) {
 			s.Tasks[0].Invocation = child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.child.rejected", "admission refused")))
@@ -150,5 +177,98 @@ func TestProjectedTaskCannotReplaceTheRunningChild(t *testing.T) {
 	*task.Process = require(run.ParseProcessID("team/another"))
 	if state.Invocation.Process() != process {
 		t.Fatal("the coordinator's task projection changed the running child")
+	}
+}
+
+func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
+	runtime, config := validationPrograms(t)
+	config.MaxTasks, config.MaxTurns = run.NewQuota(2), run.NewQuota(4)
+	config.MaxConcurrentTasks = 2
+	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	worker := config.Workers[0].Program.Descriptor().Name()
+	left, right := request("left", worker, "a"), request("right", worker, "b")
+	root := testTurn(1).Process
+	leftID, rightID := require(root.Child(left.Key)), require(root.Child(right.Key))
+	execution := restoredCoordinator(t, definition, []taskState{
+		{Request: left, Invocation: child.Running(leftID)},
+		{Request: right, Invocation: child.Running(rightID)},
+	})
+	first := require(root.Child(require(turnKey(2))))
+	started := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(first)))}
+	waiting := require(execution.Step(t.Context(), testTurn(2, started, run.Exit{Child: leftID, Termination: completed("first")})))
+	if waiting.EffectCount() != 0 {
+		t.Fatal("task exit replaced the running coordinator")
+	}
+	resumed := require(definition.Restore(t.Context(), require(execution.Snapshot())))
+	wait := completed(Decision{State: input("working"), Mode: ModeWait})
+	next := require(resumed.Step(t.Context(), testTurn(3, run.Exit{Child: first, Termination: wait})))
+	turn := childStart(t, next.Effects()[0])
+	observed := require(turn.Input.Decode[Turn]())
+	if observed.Number != 3 || observed.Tasks[0].Outcome == nil || observed.Tasks[1].Process == nil {
+		t.Fatal("exit during coordination was lost")
+	}
+	second := require(root.Child(turn.Key))
+	resumed = require(definition.Restore(t.Context(), require(resumed.Snapshot())))
+	waiting = require(resumed.Step(t.Context(), testTurn(4,
+		run.Completion{Effect: testTurn(3).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(second)))},
+		run.Exit{Child: second, Termination: wait},
+	)))
+	if waiting.EffectCount() != 0 {
+		t.Fatal("previously reported exit triggered another turn")
+	}
+	resumed = require(definition.Restore(t.Context(), require(resumed.Snapshot())))
+	next = require(resumed.Step(t.Context(), testTurn(5, run.Exit{Child: rightID, Termination: completed("second")})))
+	observed = require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
+	if observed.Number != 4 || observed.Tasks[0].Outcome == nil || observed.Tasks[1].Outcome == nil {
+		t.Fatal("fresh result did not wake the waiting team")
+	}
+}
+
+func TestTeamMatchesUnsettledActionsAfterPartialReceipts(t *testing.T) {
+	runtime, config := validationPrograms(t)
+	config.MaxTasks, config.MaxTurns = run.NewQuota(3), run.NewQuota(3)
+	config.MaxConcurrentTasks, config.MaxControlsPerTurn = 3, 2
+	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	worker := config.Workers[0].Program.Descriptor().Name()
+	old := request("old", worker, "old")
+	root := testTurn(1).Process
+	process := require(root.Child(old.Key))
+	e := restoredCoordinator(t, definition, []taskState{{Request: old, Invocation: child.Running(process)}})
+	a, b := request("a", worker, "a"), request("b", worker, "b")
+	control := Control{Task: old.Key, CancelReason: new("done")}
+	turn := testTurn(2)
+	decision := Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{a, b}, Controls: []Control{control, control}}
+	require(e.applyDecision(t.Context(), turn, decision, 0))
+	receipt := func(index uint32, value any) run.Completion {
+		return run.Completion{Effect: turn.EffectID(index), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(value)))}
+	}
+	task := receipt(1, require(root.Child(b.Key)))
+	stop := receipt(2, nil)
+	waiting := require(e.Step(t.Context(), testTurn(3, stop, task, run.Exit{Child: process, Termination: completed("old")})))
+	if waiting.EffectCount() != 0 {
+		t.Fatal("partial receipts woke the coordinator")
+	}
+	progress := require(e.Snapshot())
+	wrongStep := receipt(0, require(root.Child(a.Key)))
+	wrongStep.Effect.Step++
+	wrongParent := receipt(3, nil)
+	wrongParent.Effect.Process = require(run.ParseProcessID("another"))
+	for _, msg := range []run.Message{stop, task, wrongStep, wrongParent, receipt(4, nil), run.Exit{Child: require(wrongParent.Effect.Process.Child(b.Key)), Termination: completed("elsewhere")}} {
+		restored := require(definition.Restore(t.Context(), progress))
+		if _, err := restored.Step(t.Context(), testTurn(4, msg)); !errors.Is(err, ErrInvalidProtocol) {
+			t.Fatalf("accepted unrelated or already settled message %v: %v", msg, err)
+		}
+	}
+	restored := require(definition.Restore(t.Context(), progress))
+	waiting = require(restored.Step(t.Context(), testTurn(4, receipt(0, require(root.Child(a.Key))))))
+	if waiting.EffectCount() != 0 {
+		t.Fatal("pending control was ignored")
+	}
+	restored = require(definition.Restore(t.Context(), require(restored.Snapshot())))
+	next := require(restored.Step(t.Context(), testTurn(5, receipt(3, nil))))
+	observed := require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
+	if observed.Tasks[0].Outcome == nil || *observed.Tasks[1].Process != require(root.Child(a.Key)) ||
+		*observed.Tasks[2].Process != require(root.Child(b.Key)) || observed.Controls[0].Result == nil || observed.Controls[1].Result == nil {
+		t.Fatal("settled slots did not survive in declaration order")
 	}
 }

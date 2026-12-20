@@ -89,134 +89,176 @@ func (c controlState) project() ControlReceipt {
 }
 
 type executionState struct {
-	WorkingState   run.Payload       `json:"working_state,omitzero"`
-	TurnNumber     uint64            `json:"turn_number"`
-	Coordinator    *child.Invocation `json:"coordinator,omitzero"`
-	Tasks          []taskState       `json:"tasks,omitempty"`
-	Controls       []controlState    `json:"controls,omitempty"`
-	WaitForTask    bool              `json:"wait_for_task,omitzero"`
-	OutcomeArrived bool              `json:"outcome_arrived,omitzero"`
+	WorkingState run.Payload       `json:"working_state,omitzero"`
+	TurnNumber   uint64            `json:"turn_number"`
+	Coordinator  *child.Invocation `json:"coordinator,omitzero"`
+	Tasks        []taskState       `json:"tasks,omitempty"`
+	Controls     []controlState    `json:"controls,omitempty"`
+
+	// The coordinator observes a prefix of the exit history. A continuing
+	// decision releases the observation as soon as it stops depending on it.
+	ReportedExits *uint64 `json:"reported_exits,omitzero"`
+
+	// Task order is append-only. Indexes are projections, rebuilt
+	// from the declarations on restore and never part of a snapshot.
+	positions   map[run.ChildKey]int
+	batchStart  int
+	nextReceipt int
 }
 
-func (e executionState) remainingCount() int {
-	count := 0
-	for _, task := range e.Tasks {
-		if !task.Invocation.Done() {
-			count++
+func (e *executionState) indexTask(key run.ChildKey, position int) bool {
+	if _, used := e.positions[key]; used {
+		return false
+	}
+	if e.positions == nil {
+		e.positions = make(map[run.ChildKey]int, len(e.Tasks))
+	}
+	e.positions[key] = position
+	return true
+}
+
+type taskProgress struct {
+	outstanding uint64
+	exits       uint64
+}
+
+func (e executionState) progress() taskProgress {
+	var progress taskProgress
+	for index := range e.Tasks {
+		invocation := e.Tasks[index].Invocation
+		if !invocation.Done() {
+			progress.outstanding++
+		} else if invocation.Termination().Valid() {
+			progress.exits++
 		}
 	}
-	return count
+	return progress
 }
 
-// nextTurnDue reports whether the coordinator runs again: every action of the
-// last decision has its receipt, and a waiting decision has seen a task finish
-// or has no task left to wait for.
-func (e executionState) nextTurnDue() bool {
-	waiting := e.WaitForTask && !e.OutcomeArrived && e.remainingCount() > 0
-	return !e.unapplied() && !waiting
+func (e executionState) waiting(progress taskProgress) bool {
+	return e.ReportedExits != nil && progress.exits == *e.ReportedExits && progress.outstanding != 0
 }
 
-func (e executionState) unapplied() bool {
-	for _, task := range e.Tasks {
-		if task.Invocation.Request().Valid() {
+// Once a start or control has a receipt it can never become pending
+// again. Skip the settled prefix even when receipts arrive out of order.
+func (e *executionState) pending() bool {
+	for e.nextReceipt < len(e.Tasks) {
+		if e.Tasks[e.nextReceipt].Invocation.Request().Valid() {
 			return true
 		}
+		e.nextReceipt++
 	}
-	for _, control := range e.Controls {
-		if control.Effect != nil {
+	for e.nextReceipt-len(e.Tasks) < len(e.Controls) {
+		if e.Controls[e.nextReceipt-len(e.Tasks)].Effect != nil {
 			return true
 		}
+		e.nextReceipt++
 	}
 	return false
 }
 
-func (e executionState) validate(ctx context.Context, definition *definition) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func (e executionState) controlTarget(key run.ChildKey) (taskState, bool) {
+	index, found := e.positions[key]
+	if !found || index >= e.batchStart {
+		return taskState{}, false
+	}
+	task := e.Tasks[index]
+	return task, !task.Invocation.Rejection().Valid()
+}
+
+func (e *executionState) validate(ctx context.Context, definition *definition) error {
+	if !definition.maxTurns.Allows(e.TurnNumber) || !definition.maxTasks.Allows(uint64(len(e.Tasks))) ||
+		uint64(len(e.Controls)) > uint64(definition.maxControlsPerTurn) {
+		return ErrInvalidExecutionState
 	}
 	if e.Coordinator == nil {
 		if err := definition.descriptor.ValidateInput(e.WorkingState); err != nil {
 			return err
 		}
 	}
-	if !e.withinBounds(definition) || !e.coordinatorValid() {
+	if e.TurnNumber == 0 {
+		if e.Coordinator != nil || e.ReportedExits != nil || len(e.Tasks) != 0 || len(e.Controls) != 0 {
+			return ErrInvalidExecutionState
+		}
+		return nil
+	}
+	if err := e.restoreBatch(ctx, definition); err != nil {
+		return err
+	}
+	progress := e.progress()
+	if progress.outstanding > uint64(definition.maxConcurrentTasks) {
 		return ErrInvalidExecutionState
 	}
-	tasks := make(map[run.ChildKey]*taskState, len(e.Tasks))
+	if e.ReportedExits != nil && *e.ReportedExits > 0 {
+		// A task declared by this decision could not have appeared in
+		// the input that produced it, even if it has already exited.
+		prior := progress.exits
+		for i := e.batchStart; i < len(e.Tasks); i++ {
+			if e.Tasks[i].Invocation.Termination().Valid() {
+				prior--
+			}
+		}
+		if *e.ReportedExits > prior {
+			return ErrInvalidExecutionState
+		}
+	}
+	if e.Coordinator == nil && !e.pending() && !e.waiting(progress) {
+		return ErrInvalidExecutionState
+	}
+	return nil
+}
+
+func (e *executionState) restoreBatch(ctx context.Context, definition *definition) error {
+	var claims obligationClaims
+	if e.Coordinator != nil {
+		if e.WorkingState.Valid() || len(e.Controls) != 0 || e.ReportedExits == nil ||
+			e.Coordinator.ValidateSingle(func() (run.ChildKey, error) { return turnKey(e.TurnNumber) }) != nil ||
+			!claims.claimInvocation(*e.Coordinator, 0) {
+			return ErrInvalidExecutionState
+		}
+	}
 	for index := range e.Tasks {
-		task := &e.Tasks[index]
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, exists := tasks[task.Request.Key]; exists {
-			return ErrInvalidExecutionState
-		}
+		task := &e.Tasks[index]
 		if err := task.validate(definition); err != nil {
 			return err
 		}
-		tasks[task.Request.Key] = task
-	}
-	for _, control := range e.Controls {
-		task := tasks[control.Control.Task]
-		if task == nil || !control.valid() || task.Invocation.Request().Valid() || task.Invocation.Rejection().Valid() {
+		if e.Coordinator != nil && task.Invocation.Request().Valid() {
 			return ErrInvalidExecutionState
 		}
-	}
-	return e.validateObligations(ctx)
-}
-
-func (e executionState) validateObligations(ctx context.Context) error {
-	var claims obligationClaims
-	if e.Coordinator != nil && !claims.claimInvocation(*e.Coordinator) {
-		return ErrInvalidExecutionState
-	}
-	for index, task := range e.Tasks {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !claims.claimInvocation(task.Invocation) {
+		if !e.indexTask(task.Request.Key, index) || !claims.claimInvocation(task.Invocation, index) {
 			return ErrInvalidExecutionState
-		}
-		if request := task.Invocation.Request(); request.Valid() {
-			if uint64(request.Index) > uint64(index) || !claims.claimBatchStart(uint64(index)-uint64(request.Index)) {
-				return ErrInvalidExecutionState
-			}
 		}
 	}
 	for index, control := range e.Controls {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if control.Effect == nil {
-			continue
-		}
-		if !claims.claimEffect(*control.Effect) || uint64(control.Effect.Index) < uint64(index) {
-			return ErrInvalidExecutionState
-		}
-		newTasks := uint64(control.Effect.Index) - uint64(index)
-		if newTasks > uint64(len(e.Tasks)) || !claims.claimBatchStart(uint64(len(e.Tasks))-newTasks) {
+		if !control.valid() || control.Effect != nil && !claims.claimEffect(*control.Effect, len(e.Tasks)+index) {
 			return ErrInvalidExecutionState
 		}
 	}
-	return ctx.Err()
-}
-
-func (e executionState) withinBounds(definition *definition) bool {
-	return definition.maxTurns.Allows(e.TurnNumber) && definition.maxTasks.Allows(uint64(len(e.Tasks))) &&
-		len(e.Controls) <= int(definition.maxControlsPerTurn) && e.remainingCount() <= int(definition.maxConcurrentTasks)
-}
-
-// coordinatorValid checks that an active coordinator belongs to the current
-// turn, whose number names its child key.
-func (e executionState) coordinatorValid() bool {
-	if e.Coordinator == nil {
-		return true
+	first := len(e.Tasks)
+	if e.Coordinator == nil && claims.step != 0 {
+		first = claims.first
 	}
-	if e.WorkingState.Valid() || len(e.Controls) != 0 {
-		return false
+	// No task can predate the first coordinator decision.
+	if e.TurnNumber == 1 {
+		if first != 0 && (e.Coordinator != nil || claims.step != 0) {
+			return ErrInvalidExecutionState
+		}
+		first = 0
 	}
-	if e.TurnNumber == 0 || e.WaitForTask || e.unapplied() {
-		return false
+	if first > len(e.Tasks) {
+		return ErrInvalidExecutionState
 	}
-	return e.Coordinator.ValidateSingle(func() (run.ChildKey, error) { return turnKey(e.TurnNumber) }) == nil
+	e.batchStart, e.nextReceipt = first, first
+	for _, control := range e.Controls {
+		if _, ok := e.controlTarget(control.Control.Task); !ok {
+			return ErrInvalidExecutionState
+		}
+	}
+	return nil
 }

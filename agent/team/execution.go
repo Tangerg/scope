@@ -31,10 +31,13 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	if e.state.Coordinator == nil {
-		return e.advance(turn, consumed)
+	if e.state.Coordinator != nil {
+		return e.followCoordinator(ctx, turn, consumed)
 	}
-	return e.followCoordinator(ctx, turn, consumed)
+	if e.state.pending() {
+		return run.Yield(consumed, nil)
+	}
+	return e.advance(turn, consumed, e.state.progress())
 }
 
 // followCoordinator waits for the current turn's coordinator and applies its
@@ -63,48 +66,45 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consum
 }
 
 func (e *execution) accept(message run.Message) error {
-	if e.state.Coordinator != nil {
-		matched, err := e.state.Coordinator.Accept(message)
-		if err != nil {
-			return err
+	state := &e.state
+	target := state.Coordinator
+	switch value := message.(type) {
+	case run.Exit:
+		key, _ := value.Child.Key()
+		if index, found := state.positions[key]; found {
+			target = &state.Tasks[index].Invocation
 		}
-		if matched {
-			return nil
+	case run.Completion:
+		if state.Coordinator != nil {
+			break
 		}
-	}
-	for index := range e.state.Tasks {
-		invocation := &e.state.Tasks[index].Invocation
-		matched, err := invocation.Accept(message)
-		if err != nil {
-			return err
-		}
-		if matched {
-			if _, exited := message.(run.Exit); exited {
-				e.state.OutcomeArrived = true
-			}
-			return nil
-		}
-	}
-	if completion, ok := message.(run.Completion); ok {
-		for index := range e.state.Controls {
-			control := &e.state.Controls[index]
-			if control.Effect != nil && *control.Effect == completion.Effect {
-				*control = controlState{Control: control.Control, Result: new(completion.Outcome)}
+		position := uint64(state.batchStart) + uint64(value.Effect.Index)
+		if position < uint64(len(state.Tasks)) {
+			target = &state.Tasks[position].Invocation
+		} else if index := position - uint64(len(state.Tasks)); index < uint64(len(state.Controls)) {
+			control := &state.Controls[index]
+			if control.Effect != nil && *control.Effect == value.Effect {
+				*control = controlState{Control: control.Control, Result: new(value.Outcome)}
 				return nil
 			}
+		}
+	}
+	if target != nil {
+		if matched, err := target.Accept(message); matched || err != nil {
+			return err
 		}
 	}
 	return fmt.Errorf("%w: message answers no outstanding team operation", ErrInvalidProtocol)
 }
 
-func (e *execution) advance(turn run.Turn, consumed uint32) (run.Transition, error) {
-	if !e.state.nextTurnDue() {
+func (e *execution) advance(turn run.Turn, consumed uint32, progress taskProgress) (run.Transition, error) {
+	if e.state.waiting(progress) {
 		return run.Yield(consumed, nil)
 	}
-	return e.startTurn(turn, consumed)
+	return e.startTurn(turn, consumed, progress.exits)
 }
 
-func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32) (run.Transition, error) {
+func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32, exits uint64) (run.Transition, error) {
 	if !e.definition.maxTurns.Allows(e.state.TurnNumber, 1) {
 		return run.Transition{}, ErrTurnLimit
 	}
@@ -140,7 +140,10 @@ func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32) (run.Transi
 	}
 	// The committed coordinator input now owns this turn's state and receipts.
 	// Task history still feeds later turns and can advance during this one.
-	e.state = executionState{TurnNumber: number, Coordinator: &invocation, Tasks: e.state.Tasks}
+	e.state = executionState{
+		TurnNumber: number, Coordinator: &invocation, ReportedExits: new(exits),
+		Tasks: e.state.Tasks, positions: e.state.positions,
+	}
 	return run.Yield(consumed, []run.Effect{effect})
 }
 
@@ -161,13 +164,13 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		}
 		return run.Complete(consumed, decision.Output)
 	}
-	remaining := e.state.remainingCount()
+	progress := e.state.progress()
 	if !def.maxTasks.Allows(uint64(len(e.state.Tasks)), uint64(len(decision.Tasks))) ||
-		uint64(remaining)+uint64(len(decision.Tasks)) > uint64(def.maxConcurrentTasks) ||
+		progress.outstanding+uint64(len(decision.Tasks)) > uint64(def.maxConcurrentTasks) ||
 		uint64(len(decision.Controls)) > uint64(def.maxControlsPerTurn) {
 		return run.Transition{}, ErrInvalidDecision
 	}
-	if decision.Mode == ModeWait && remaining == 0 && len(decision.Tasks) == 0 && !e.state.OutcomeArrived {
+	if decision.Mode == ModeWait && progress.outstanding == 0 && len(decision.Tasks) == 0 && progress.exits == *e.state.ReportedExits {
 		return run.Transition{}, fmt.Errorf("%w: wait has no outstanding tasks", ErrInvalidDecision)
 	}
 	effects, err := e.declareActions(ctx, turn, decision)
@@ -176,25 +179,24 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	}
 	e.state.Coordinator = nil
 	e.state.WorkingState = decision.State
-	e.state.WaitForTask = decision.Mode == ModeWait
+	if decision.Mode == ModeContinue {
+		e.state.ReportedExits = nil
+	}
 	if len(effects) != 0 {
 		return run.Yield(consumed, effects)
 	}
-	return e.advance(turn, consumed)
+	return e.advance(turn, consumed, progress)
 }
 
 func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision Decision) ([]run.Effect, error) {
-	tasks := e.state.Tasks
-	byKey := make(map[run.ChildKey]int, len(tasks)+len(decision.Tasks))
-	for index, task := range tasks {
-		byKey[task.Request.Key] = index
-	}
+	state := &e.state
+	state.batchStart, state.nextReceipt = len(state.Tasks), len(state.Tasks)
 	effects := make([]run.Effect, 0, len(decision.Tasks)+len(decision.Controls))
 	for _, request := range decision.Tasks {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if _, used := byKey[request.Key]; used {
+		if !state.indexTask(request.Key, len(state.Tasks)) {
 			return nil, fmt.Errorf("%w: reused task key %q", ErrInvalidDecision, request.Key)
 		}
 		spec, err := request.spec(e.definition.worker(request.Worker))
@@ -205,8 +207,7 @@ func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision 
 		if err != nil {
 			return nil, err
 		}
-		byKey[request.Key] = len(tasks)
-		tasks = append(tasks, taskState{Request: request, Invocation: invocation})
+		state.Tasks = append(state.Tasks, taskState{Request: request, Invocation: invocation})
 		effects = append(effects, effect)
 	}
 	controls := make([]controlState, 0, len(decision.Controls))
@@ -214,17 +215,17 @@ func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		index, found := byKey[control.Task]
+		target, found := state.controlTarget(control.Task)
 		if !found {
 			return nil, ErrInvalidDecision
 		}
-		effect, err := control.effect(turn.Process, tasks[index])
+		effect, err := control.effect(turn.Process, target)
 		if err != nil {
 			return nil, err
 		}
 		controls = append(controls, controlState{Control: control, Effect: new(turn.NextEffectID(effects))})
 		effects = append(effects, effect)
 	}
-	e.state.Tasks, e.state.Controls = tasks, controls
+	state.Controls = controls
 	return effects, nil
 }
