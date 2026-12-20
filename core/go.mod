@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/core
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/httpguard v0.78.0
-	github.com/Tangerg/scope/jsonschema v0.78.1-0.20261219221324-ce64b105e4bb
+	github.com/Tangerg/scope/httpguard v0.79.0
+	github.com/Tangerg/scope/jsonschema v0.79.0
 	github.com/samber/lo v1.53.0
 )
 
