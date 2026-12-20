@@ -40,6 +40,10 @@
 // corrected evidence. An interrupted call is redispatched only when its Tool
 // declares [tool.Definition.Effect]; every other one settles Unknown.
 //
+// A preparer can return an invocation.Failure to declare the outcome of
+// the whole preparation. A definite failure joined with an independent
+// transport error leaves the attempt Unknown.
+//
 // Set [Config.Output] with [TypedOutput] to bind a decoder and request format
 // across preparations and retries. Its decoder runs in replayed Steps before
 // [CompletionValidator]. A change to decoding behavior requires a new Revision

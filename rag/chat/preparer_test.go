@@ -393,3 +393,41 @@ func TestPreparerPreservesActiveUserPartOrder(t *testing.T) {
 		t.Fatalf("caller request was mutated: %#v", request.Messages[0].Parts)
 	}
 }
+
+type editingCounter struct{ input int64 }
+
+func (e editingCounter) CountInputTokens(_ context.Context, request *chat.Request) (int64, error) {
+	request.Messages[len(request.Messages)-1].Parts[0].Text = "changed"
+	return e.input, nil
+}
+
+func TestBudgetCounterCannotRewritePreparedRequest(t *testing.T) {
+	request, err := chat.NewRequest(chat.NewUserMessage(chat.NewTextPart("question")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range []int64{4, 5} {
+		budget, budgetErr := chat.NewRequestBudget(chat.RequestBudgetConfig{ContextTokens: 5, OutputReserve: 1, Counter: editingCounter{count}})
+		if budgetErr != nil {
+			t.Fatal(budgetErr)
+		}
+		preparer, buildErr := ragchat.NewPreparer(ragchat.PreparerConfig{Retriever: &stubRetriever{}, Augmenter: rag.IdentityAugmenter(), Budget: budget})
+		if buildErr != nil {
+			t.Fatal(buildErr)
+		}
+		prepared, prepareErr := preparer.Prepare(t.Context(), request)
+		if count > 4 {
+			if !errors.Is(prepareErr, chat.ErrContextLimit) {
+				t.Fatalf("admitted oversized request: %v", prepareErr)
+			}
+			continue
+		}
+		if prepareErr != nil {
+			t.Fatal(prepareErr)
+		}
+		response, callErr := prepared.Call(t.Context(), &echoChatModel{})
+		if callErr != nil || response.Text() != "question" {
+			t.Fatalf("counter changed generation: %v %v", response, callErr)
+		}
+	}
+}

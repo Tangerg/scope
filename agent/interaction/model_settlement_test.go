@@ -171,3 +171,12 @@ func TestAuxiliaryUsageAcceptsOnlyIdenticalObservations(t *testing.T) {
 		t.Fatalf("receipt was replaced: %+v", got)
 	}
 }
+
+func TestPreparationRejectsAllEvidenceOnInvalidReceipts(t *testing.T) {
+	failure := mustValue(run.NewFailure(FailureContextRejected.Kind(), FailureContextRejected.Code(), "preparation failed"))
+	evidence := failureEvidence{Receipts: []metering.Receipt{{ID: "b", Source: metering.Summary}, {ID: "a", Source: metering.Summary}}}
+	outcome := mustValue(run.NewFailedSettlement(failure, mustValue(run.EncodePayload(evidence))))
+	if receipts, err := DecodePreparationReceipts(outcome); !errors.Is(err, ErrInvalidProtocol) || receipts != nil {
+		t.Fatalf("rejected preparation leaked invalid receipts: %v %v", receipts, err)
+	}
+}

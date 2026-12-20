@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -107,7 +108,8 @@ func TestUnknownContextCanBeResolvedWithoutRepeatingPreparation(t *testing.T) {
 	preparations, models := 0, 0
 	preparer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 		preparations++
-		return PreparedContext{}, errors.New("retrieval acknowledgement lost")
+		refused := &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("summary refused")}
+		return PreparedContext{}, errors.Join(refused, errors.New("retrieval acknowledgement lost"))
 	})
 	program := compileTest(t, runtime, Config{Revision: "preparer", ContextPreparer: preparer, Model: CallModel(chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		models++
@@ -156,7 +158,7 @@ func TestInvalidContextFailsBeforeModelDispatch(t *testing.T) {
 		want     run.FailureClassification
 	}{
 		{"definite refusal", func(context.Context, ContextInvocation) (PreparedContext, error) {
-			failure := &ContextFailure{Cause: cause}
+			failure := &invocation.Failure{Kind: invocation.FailureFailed, Cause: cause}
 			if !errors.Is(failure, cause) || !strings.Contains(failure.Error(), cause.Error()) {
 				t.Fatal("context failure lost cause")
 			}

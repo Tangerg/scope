@@ -35,8 +35,9 @@ func (r *Request) Clone() *Request {
 		ToolChoice: r.ToolChoice.Clone(),
 		Options:    r.Options.Clone(),
 	}
-	for index := range r.Messages {
-		clone.Messages[index] = r.Messages[index].Clone()
+	copy(clone.Messages, r.Messages)
+	for i := range clone.Messages {
+		clone.Messages[i].detach()
 	}
 	return clone
 }

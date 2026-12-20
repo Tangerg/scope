@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
@@ -131,10 +132,13 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 			return callResponse(requested("write", "same"), requested("write", "same")), nil
 		}),
 	} {
-		backend := dispatcher{model: CallModel(model)}
-		response, err := backend.callModelResponse(t.Context(), testInput().view(), nil)
-		if response != nil || err == nil || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
-			t.Fatalf("invalid model generation became definite: %+v %v", response, err)
+		config := Config{Name: "test.invalid", Description: "Record uncertain work.", Model: CallModel(model)}
+		backend := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
+		request := &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}
+		outcome := mustValue(backend.dispatchModel(t.Context(), request, nil))
+		evidence := mustValue(DecodeModelSettlement(outcome))
+		if evidence.Response != nil || evidence.Failure == "" || evidence.Outcome != ModelOutcomeUnknown {
+			t.Fatalf("invalid generation became definite: %+v", evidence)
 		}
 	}
 	if _, err := encodeModelResponseDelta(nil); err == nil {
@@ -148,9 +152,49 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 }
 
 func TestNilStreamPreservesCoreContractIdentityAndUnknownOutcome(t *testing.T) {
-	backend := dispatcher{model: StreamModel(StreamModelConfig{Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] { return nil })})}
-	response, err := backend.callModelResponse(t.Context(), testInput().view(), nil)
+	source := StreamModel(StreamModelConfig{Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] { return nil })})
+	response, err := source.respond(t.Context(), testInput().view(), nil)
 	if response != nil || !errors.Is(err, chat.ErrNilStream) || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
 		t.Fatalf("nil model stream = %v, %v", response, err)
+	}
+}
+
+func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
+	receipt := metering.Receipt{ID: "summary", Source: metering.Summary, Counts: metering.Counts{Input: metering.Reported(7)}}
+	cause := errors.New("pipeline stopped")
+	for _, kind := range []invocation.FailureKind{invocation.FailureNone, invocation.FailureNotExecuted, invocation.FailureFailed, invocation.FailureUnknown} {
+		name := string(kind)
+		if kind == invocation.FailureNone {
+			name = "no error"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{Name: "test.invalid", Description: "Preserve separately admitted work.", Model: CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
+				if err := metering.FromContext(ctx).Record(receipt); err != nil {
+					return nil, err
+				}
+				invalid := finalResponse("done")
+				invalid.Message.Parts[0].Text = "bad\xff"
+				if kind == invocation.FailureNone {
+					return invalid, nil
+				}
+				return invalid, &invocation.Failure{Kind: kind, Cause: cause}
+			}))}
+			backend := mustValue(newDispatcher(mustValue(newDefinition(cfg)), cfg))
+			request := &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}
+			evidence := mustValue(DecodeModelSettlement(mustValue(backend.dispatchModel(t.Context(), request, nil))))
+			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Failure == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
+				t.Fatalf("invalid generation changed the observed work: %+v", evidence)
+			}
+			if err := evidence.ValidateResolution(ModelOutcomeNotExecuted); !errors.Is(err, ErrInvalidProtocol) {
+				t.Fatal("reclassified recorded usage as no execution", err)
+			}
+
+			cfg.MaxResponseBytes = 128
+			bounded := mustValue(newDispatcher(mustValue(newDefinition(cfg)), cfg))
+			outcome, err := bounded.dispatchModel(t.Context(), request, nil)
+			if outcome.Valid() || !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, chat.ErrInvalidResponse) || (kind != invocation.FailureNone && !errors.Is(err, cause)) {
+				t.Fatalf("oversized evidence lost its failure: %v", err)
+			}
+		})
 	}
 }

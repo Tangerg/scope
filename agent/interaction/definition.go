@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -222,7 +221,7 @@ func (d *definition) settleModelResponse(response *chat.Response, cause error, r
 		return run.Settlement{}, err
 	}
 	if err := d.validateSettlementSize(operationModelCall, outcome); err != nil {
-		return run.Settlement{}, errors.Join(err, cause)
+		return run.Settlement{}, err
 	}
 	return outcome, nil
 }

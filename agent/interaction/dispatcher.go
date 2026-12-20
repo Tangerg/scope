@@ -60,14 +60,7 @@ func (d *dispatcher) Dispatch(
 	}
 	switch envelope.operation() {
 	case operationPrepare:
-		outcome, err := d.prepareContext(ctx, request, envelope.Preparation)
-		if err == nil {
-			err = d.definition.validateSettlementSize(operationPrepare, outcome)
-		}
-		if err != nil {
-			return run.Settlement{}, err
-		}
-		return outcome, nil
+		return d.prepareContext(ctx, request, envelope.Preparation)
 	case operationModelCall:
 		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, call: envelope.ModelCall})
 		return d.dispatchModel(ctx, envelope.ModelCall, emit)
@@ -86,11 +79,24 @@ func (d *dispatcher) Dispatch(
 	}
 }
 
-// dispatchModel sends the request decodeEffect already validated.
 func (d *dispatcher) dispatchModel(ctx context.Context, call *modelCall, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
-	response, err := d.callModelResponse(ctx, call.request(), emit)
-	return d.definition.settleModelResponse(response, err, usage.receipts())
+	response, cause := d.model.respond(ctx, call.request(), emit)
+	if response == nil && cause == nil {
+		cause = errors.New("interaction: model outcome unknown: nil response")
+	}
+	receipts := usage.receipts()
+	result, err := d.definition.settleModelResponse(response, cause, receipts)
+	if errors.Is(err, chat.ErrInvalidResponse) {
+		// A rejected generation leaves the call unknown. Middleware receipts
+		// remain evidence even when the response cannot be recorded.
+		cause = &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(cause, err))}
+		result, err = d.definition.settleModelResponse(nil, cause, receipts)
+	}
+	if err != nil {
+		return run.Settlement{}, errors.Join(err, cause)
+	}
+	return result, nil
 }
 
 func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, call *modelRequest) (run.Settlement, error) {
@@ -101,37 +107,34 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 		return failedSettlement(err)
 	}
 	ctx, usage := recordAuxiliary(ctx)
-	invocation := ContextInvocation{Effect: req, preparation: call, definition: d.definition}
-	ctx = context.WithValue(ctx, invocationKey{}, invocation)
-	prepared, err := d.contextPreparer.PrepareContext(ctx, invocation)
-	receipts := usage.receipts()
-	if err != nil {
-		if _, definite := errors.AsType[*ContextFailure](err); definite {
-			return (failureEvidence{Receipts: receipts}).settlement(FailureContextRejected, err.Error())
+	preparation := ContextInvocation{Effect: req, preparation: call, definition: d.definition}
+	ctx = context.WithValue(ctx, invocationKey{}, preparation)
+	prepared, cause := d.contextPreparer.PrepareContext(ctx, preparation)
+	evidence := failureEvidence{Receipts: usage.receipts()}
+	cause = evidence.reconcile(cause)
+	var result run.Settlement
+	var err error
+	if cause == nil {
+		result, err = d.definition.settlePreparedContext(call, prepared, evidence.Receipts)
+		if err == nil {
+			return result, nil
 		}
-		if len(receipts) == 0 {
-			return run.Settlement{}, err
-		}
-		return (dispatchUncertainty{Preparation: run.NormalizeDiagnostic(err.Error()), Receipts: receipts}).settlement()
+		cause = err
+		result, err = evidence.settlement(FailureDispatchRejected, cause.Error())
+	} else if invocation.ClassifyFailure(cause) != invocation.FailureUnknown {
+		result, err = evidence.settlement(FailureContextRejected, cause.Error())
+	} else if len(evidence.Receipts) > 0 {
+		result, err = (dispatchUncertainty{Preparation: run.NormalizeDiagnostic(cause.Error()), Receipts: evidence.Receipts}).settlement()
+	} else {
+		return run.Settlement{}, cause
 	}
-	result, err := d.definition.settlePreparedContext(call, prepared, receipts)
+	if err == nil {
+		err = d.definition.validateSettlementSize(operationPrepare, result)
+	}
 	if err != nil {
-		return (failureEvidence{Receipts: receipts}).settlement(FailureDispatchRejected, err.Error())
+		return run.Settlement{}, errors.Join(err, cause)
 	}
 	return result, nil
-}
-
-func (d *dispatcher) callModelResponse(ctx context.Context, request *chat.Request, emit run.DeltaEmitter) (*chat.Response, error) {
-	response, err := d.model.respond(ctx, request, emit)
-	if response != nil {
-		if validateErr := response.Validate(); validateErr != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: fmt.Errorf("interaction: invalid model response: %w", errors.Join(err, validateErr))}
-		}
-	}
-	if response == nil && err == nil {
-		return nil, errors.New("interaction: model outcome unknown: nil response")
-	}
-	return response, err
 }
 
 var _ run.Dispatcher = (*dispatcher)(nil)

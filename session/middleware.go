@@ -131,11 +131,12 @@ func (m Middleware) prepare(
 		return nil, nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if m.budget.Valid() {
-		if err := m.budget.Check(ctx, prepared); err != nil {
-			if errors.Is(err, chat.ErrContextLimit) {
-				return nil, nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
-			}
-			return nil, nil, err
+		limit, checkErr := m.budget.Check(ctx, prepared)
+		if checkErr != nil {
+			return nil, nil, checkErr
+		}
+		if limit != nil {
+			return nil, nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: limit}
 		}
 	}
 	return prepared, fresh, nil

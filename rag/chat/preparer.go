@@ -158,8 +158,12 @@ func (p *Preparer) Prepare(ctx context.Context, request *corechat.Request) (Prep
 		}
 	}
 	if p.budget.Valid() {
-		if err := p.budget.Check(ctx, prepared.request); err != nil {
-			return PreparedRequest{}, err
+		limit, checkErr := p.budget.Check(ctx, prepared.request)
+		if checkErr != nil {
+			return PreparedRequest{}, checkErr
+		}
+		if limit != nil {
+			return PreparedRequest{}, limit
 		}
 	}
 	return prepared, nil

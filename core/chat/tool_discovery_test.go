@@ -270,19 +270,24 @@ func TestRequestBudgetCountsFullShapeAndReportsProviderErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := budget.Check(t.Context(), request); !errors.Is(err, trial.want) {
-			t.Fatalf("case %+v, result %v", trial, err)
+		limit, err := budget.Check(t.Context(), request)
+		if errors.Is(trial.want, chat.ErrContextLimit) {
+			if limit == nil || err != nil || !errors.Is(limit, chat.ErrContextLimit) {
+				t.Fatalf("case %+v, limit=%v err=%v", trial, limit, err)
+			}
+		} else if limit != nil || !errors.Is(err, trial.want) {
+			t.Fatalf("case %+v, limit=%v err=%v", trial, limit, err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := budget.Check(ctx, request); !errors.Is(err, context.Canceled) {
+		if limit, err = budget.Check(ctx, request); limit != nil || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled count: %v", err)
 		}
 	}
 	if _, err := chat.NewRequestBudget(chat.RequestBudgetConfig{}); !errors.Is(err, chat.ErrInvalidOptions) {
 		t.Fatal(err)
 	}
-	if err := (chat.RequestBudget{}).Check(t.Context(), request); !errors.Is(err, chat.ErrInvalidOptions) {
+	if limit, err := (chat.RequestBudget{}).Check(t.Context(), request); limit != nil || !errors.Is(err, chat.ErrInvalidOptions) {
 		t.Fatal(err)
 	}
 }
@@ -310,5 +315,27 @@ func TestToolDiscoveryProjectionDistinguishesAnEmptySearchFromNoSearch(t *testin
 		if edited.SameProjection(original) {
 			t.Errorf("accepted changed projection: %+v", edited)
 		}
+	}
+}
+
+func TestBudgetDoesNotPublishACanceledMeasurement(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request := deferredRequest()
+	budget, err := chat.NewRequestBudget(chat.RequestBudgetConfig{
+		ContextTokens: 3, OutputReserve: 1, Counter: tokenCounter(func(_ context.Context, req *chat.Request) (int64, error) {
+			req.Discovery.Deferred[0].Name = "changed"
+			cancel()
+			return 10, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit, checkErr := budget.Check(ctx, request); limit != nil || !errors.Is(checkErr, context.Canceled) {
+		t.Fatalf("canceled measurement produced %v, %v", limit, checkErr)
+	}
+	if request.Discovery.Deferred[0].Name == "changed" {
+		t.Fatal("counter changed the original request")
 	}
 }

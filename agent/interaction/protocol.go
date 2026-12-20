@@ -7,6 +7,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -98,9 +99,9 @@ type modelCall struct {
 	Annotation            run.Payload         `json:"annotation,omitzero"`
 }
 
-// intent transfers a freshly decoded effect. A retained invocation must
-// detach the request and signal IDs before sharing the projection.
-func (m modelCall) intent() ModelCallIntent {
+// The conversation, tool declarations and options are borrowed until a
+// callback needs a mutable request or a decoded intent transfers ownership.
+func (m modelCall) view() *chat.Request {
 	input := m.Request.Input
 	if m.Sent != nil {
 		input = *m.Sent
@@ -108,14 +109,18 @@ func (m modelCall) intent() ModelCallIntent {
 	request := input.view()
 	request.Tools = m.Tools
 	request.Discovery = m.Discovery
+	return request
+}
+
+func (m modelCall) intent() ModelCallIntent {
 	return ModelCallIntent{
-		Sequence: m.ModelCallSequence, Request: request,
+		Sequence: m.ModelCallSequence, Request: m.view(),
 		AppliedSteerSignalIDs: m.AppliedSteerSignalIDs, Annotation: m.Annotation,
 	}
 }
 
 func (m modelCall) request() *chat.Request {
-	return m.intent().Request.Clone()
+	return m.view().Clone()
 }
 
 func (m modelCall) validate() error {
@@ -349,6 +354,13 @@ func (f failureEvidence) confirmsExecution() bool {
 	return false
 }
 
+func (f failureEvidence) reconcile(cause error) error {
+	if cause != nil && f.confirmsExecution() {
+		return invocation.OutputObserved.Reconcile(cause)
+	}
+	return cause
+}
+
 func (f failureEvidence) validate(class run.FailureClassification) error {
 	if class == FailureModelNotExecuted && f.confirmsExecution() {
 		return ErrInvalidProtocol
@@ -393,7 +405,10 @@ func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, erro
 	if details.Response == nil && len(details.Receipts) == 0 {
 		return failureEvidence{}, ErrInvalidProtocol
 	}
-	return details, details.validate(class)
+	if err = details.validate(class); err != nil {
+		return failureEvidence{}, err
+	}
+	return details, nil
 }
 
 // decodeResult admits a successful result only for the operation that issued it.

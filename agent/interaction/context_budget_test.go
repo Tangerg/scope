@@ -262,3 +262,48 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 		t.Fatalf("reducer removed a native action: %v", err)
 	}
 }
+
+func TestOnlyMeasuredOverflowCanTriggerReduction(t *testing.T) {
+	lost := errors.New("count acknowledgement lost")
+	for _, tc := range []struct {
+		name           string
+		cause          error
+		afterReduction bool
+	}{
+		{name: "provider limit", cause: chat.ErrContextLimit},
+		{name: "mixed provider error", cause: errors.Join(chat.ErrContextLimit, lost)},
+		{name: "second measurement", cause: errors.Join(chat.ErrContextLimit, lost), afterReduction: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var counted, reduced int
+			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{
+				ContextTokens: 3, OutputReserve: 1, Counter: requestCounterFunc(func(context.Context, *chat.Request) (int64, error) {
+					counted++
+					if tc.afterReduction && counted == 1 {
+						return 3, nil
+					}
+					return 0, tc.cause
+				}),
+			}))
+			reducer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+				reduced++
+				return PreparedContext{}, nil
+			})
+			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
+			config := Config{Name: "test.count", Description: "Require a completed measurement.", ContextPreparer: preparer}
+			backend := dispatcher{definition: mustValue(newDefinition(config)), contextPreparer: preparer}
+			call := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
+			outcome, err := backend.prepareContext(t.Context(), run.EffectRequest{}, &call)
+			if !errors.Is(err, tc.cause) || outcome.Valid() {
+				t.Fatalf("counter failure became a definite rejection: %v %v", err, outcome)
+			}
+			want := 0
+			if tc.afterReduction {
+				want = 1
+			}
+			if reduced != want || counted != want+1 {
+				t.Fatalf("measurements=%d reductions=%d", counted, reduced)
+			}
+		})
+	}
+}

@@ -34,34 +34,49 @@ func NewRequestBudget(config RequestBudgetConfig) (RequestBudget, error) {
 
 func (r RequestBudget) Valid() bool { return r.config.Counter != nil }
 
+// ContextLimitError describes a request that a configured budget rejected.
+// It is a result of checking the request, never a counter failure.
+type ContextLimitError struct{ detail string }
+
+func (c *ContextLimitError) Error() string { return ErrContextLimit.Error() + ": " + c.detail }
+
+func (c *ContextLimitError) Unwrap() error { return ErrContextLimit }
+
 // Check measures the final request, including its messages, media, tools and
 // output format. An explicit per-request output limit can increase the reserve.
-func (r RequestBudget) Check(ctx context.Context, request *Request) error {
+// A nil limit and nil error admit the request. Only a non-nil limit permits
+// reduction. An error means no decision was possible, even if a provider
+// reports its own context limit. The counter receives an independent request.
+func (r RequestBudget) Check(ctx context.Context, request *Request) (limit *ContextLimitError, err error) {
 	if !r.Valid() {
-		return fmt.Errorf("%w: request budget is not configured", ErrInvalidOptions)
+		return nil, fmt.Errorf("%w: request budget is not configured", ErrInvalidOptions)
 	}
-	if err := request.Validate(); err != nil {
-		return err
+	if err = request.Validate(); err != nil {
+		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if err = ctx.Err(); err != nil {
+		return nil, err
 	}
 	reserve := r.config.OutputReserve
 	if request.Options.MaxOutputTokens != nil {
 		reserve = max(reserve, *request.Options.MaxOutputTokens)
 	}
-	if reserve >= r.config.ContextTokens {
-		return fmt.Errorf("%w: output reserve %d leaves no input space in %d tokens", ErrContextLimit, reserve, r.config.ContextTokens)
+	available := r.config.ContextTokens - reserve
+	if available <= 0 {
+		return &ContextLimitError{detail: fmt.Sprintf("output reserve %d leaves no input space in %d tokens", reserve, r.config.ContextTokens)}, nil
 	}
-	input, err := r.config.Counter.CountInputTokens(ctx, request)
+	input, err := r.config.Counter.CountInputTokens(ctx, request.Clone())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if input < 0 {
-		return fmt.Errorf("%w: token counter returned a negative input count", ErrInvalidResponse)
+		return nil, fmt.Errorf("%w: token counter returned a negative input count", ErrInvalidResponse)
 	}
-	if limit := r.config.ContextTokens - reserve; input > limit {
-		return fmt.Errorf("%w: input uses %d tokens with %d available", ErrContextLimit, input, limit)
+	if err = ctx.Err(); err != nil {
+		return nil, err
 	}
-	return ctx.Err()
+	if input > available {
+		return &ContextLimitError{detail: fmt.Sprintf("input uses %d tokens with %d available", input, available)}, nil
+	}
+	return nil, nil
 }

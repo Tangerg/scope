@@ -2,12 +2,12 @@ package interaction
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 )
 
 type BudgetedContextConfig struct {
@@ -37,30 +37,32 @@ func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool 
 	return func(uint64, *chat.Request) bool { return true }
 }
 
-func (b *BudgetedContext) PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error) {
-	err := b.config.Budget.Check(ctx, invocation.Request())
-	if err == nil {
-		return PreparedContext{}, nil
+func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvocation) (PreparedContext, error) {
+	original, err := call.offer(nil)
+	if err != nil {
+		return PreparedContext{}, err
 	}
-	if !errors.Is(err, chat.ErrContextLimit) {
+	limit, err := b.config.Budget.Check(ctx, original.view())
+	if err != nil || limit == nil {
 		return PreparedContext{}, err
 	}
 	if b.config.Reducer == nil {
-		return PreparedContext{}, &ContextFailure{Cause: err}
+		return PreparedContext{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: limit}
 	}
-	prepared, err := b.config.Reducer.PrepareContext(ctx, invocation)
+	prepared, err := b.config.Reducer.PrepareContext(ctx, call)
 	if err != nil {
-		return PreparedContext{}, err
+		return PreparedContext{}, invocation.PrerequisiteCompleted.Reconcile(err)
 	}
-	sent, err := invocation.RequestFor(prepared)
+	sent, err := call.offer(&prepared)
 	if err != nil {
-		return PreparedContext{}, &ContextFailure{Cause: err}
+		return PreparedContext{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
-	if err := b.config.Budget.Check(ctx, sent); err != nil {
-		if errors.Is(err, chat.ErrContextLimit) {
-			return PreparedContext{}, &ContextFailure{Cause: err}
-		}
-		return PreparedContext{}, err
+	limit, err = b.config.Budget.Check(ctx, sent.view())
+	if err != nil {
+		return PreparedContext{}, invocation.PrerequisiteCompleted.Reconcile(err)
+	}
+	if limit != nil {
+		return PreparedContext{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: limit}
 	}
 	return prepared, nil
 }

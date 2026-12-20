@@ -66,15 +66,18 @@ type Message struct {
 }
 
 func (m Message) Clone() Message {
-	clone := Message{
-		Role:     m.Role,
-		Parts:    make([]Part, len(m.Parts)),
-		Metadata: m.Metadata.Clone(),
+	m.detach()
+	return m
+}
+
+func (m *Message) detach() {
+	parts := make([]Part, len(m.Parts))
+	copy(parts, m.Parts)
+	for i := range parts {
+		parts[i].detach()
 	}
-	for index := range m.Parts {
-		clone.Parts[index] = m.Parts[index].Clone()
-	}
-	return clone
+	m.Parts = parts
+	m.Metadata = m.Metadata.Clone()
 }
 
 func NewSystemMessage(text string) Message {

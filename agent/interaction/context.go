@@ -36,29 +36,42 @@ func (c ContextInvocation) Sequence() uint64 {
 	return c.preparation.ModelCallSequence
 }
 
-// Request returns an independent copy of the original request. Inspectors
-// such as token counters cannot rewrite the context a reducer receives.
+// Request returns an independent copy of the original request, or nil for an
+// unbound invocation.
 func (c ContextInvocation) Request() *chat.Request {
-	if c.preparation == nil {
+	call, err := c.offer(nil)
+	if err != nil {
 		return nil
 	}
-	return c.preparation.offer(c.definition, nil).request()
+	return call.request()
 }
 
 // RequestFor projects the independent request this preparation would send,
 // including the tools disclosed by the retained messages.
 func (c ContextInvocation) RequestFor(prepared PreparedContext) (*chat.Request, error) {
-	if c.preparation == nil {
-		return nil, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
-	}
-	if err := prepared.validate(); err != nil {
-		return nil, err
-	}
-	request, err := prepared.admit(c.definition, *c.preparation)
+	call, err := c.offer(&prepared)
 	if err != nil {
 		return nil, err
 	}
-	return request.offer(c.definition, &prepared).request(), nil
+	return call.request(), nil
+}
+
+func (c ContextInvocation) offer(prepared *PreparedContext) (modelCall, error) {
+	if c.preparation == nil {
+		return modelCall{}, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
+	}
+	original := *c.preparation
+	if prepared == nil {
+		return original.offer(c.definition, nil), nil
+	}
+	if err := prepared.validate(); err != nil {
+		return modelCall{}, err
+	}
+	retained, err := prepared.admit(c.definition, original)
+	if err != nil {
+		return modelCall{}, err
+	}
+	return retained.offer(c.definition, prepared), nil
 }
 
 // PreparedContext describes the changes made by one preparation. The zero
@@ -111,8 +124,9 @@ func (p PreparedContext) admit(d *definition, original modelRequest) (modelReque
 
 // A ContextReducer prepares a replacement for a selected model call.
 type ContextReducer interface {
-	// PrepareContext runs inside a recorded Effect. An error leaves the
-	// Effect Unknown unless it is a ContextFailure proving a definite outcome.
+	// PrepareContext runs inside a recorded Effect. An error leaves the Effect
+	// Unknown unless an invocation.Failure establishes a definite outcome for
+	// the complete preparation, including any work performed by a reducer.
 	PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
 }
 
@@ -152,13 +166,3 @@ func freezeTrigger(preparer ContextPreparer) (trigger func(uint64, *chat.Request
 	}
 	return trigger, nil
 }
-
-// ContextFailure reports a definite rejection by a context preparer; an
-// ordinary transport error cannot establish this guarantee.
-type ContextFailure struct{ Cause error }
-
-func (c *ContextFailure) Error() string {
-	return fmt.Sprintf("interaction: context preparation failed: %v", c.Cause)
-}
-
-func (c *ContextFailure) Unwrap() error { return c.Cause }

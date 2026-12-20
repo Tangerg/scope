@@ -65,20 +65,23 @@ func (Part) JSONSchemaConstraints() jsonschema.Constraints {
 }
 
 func (p Part) Clone() Part {
-	clone := p
-	clone.ReasoningState = slices.Clone(p.ReasoningState)
-	clone.Media = p.Media.Clone()
-	clone.Metadata = p.Metadata.Clone()
-	clone.Citations = slices.Clone(p.Citations)
-	clone.Discovery = p.Discovery.Clone()
+	p.detach()
+	return p
+}
+
+func (p *Part) detach() {
+	p.ReasoningState = slices.Clone(p.ReasoningState)
+	p.Media = p.Media.Clone()
+	p.Metadata = p.Metadata.Clone()
+	p.Citations = slices.Clone(p.Citations)
+	p.Discovery = p.Discovery.Clone()
 	if p.ToolCall != nil {
-		clone.ToolCall = new(*p.ToolCall)
+		p.ToolCall = new(*p.ToolCall)
 	}
 	if p.ToolResult != nil {
 		result := p.ToolResult.Clone()
-		clone.ToolResult = &result
+		p.ToolResult = &result
 	}
-	return clone
 }
 
 // NewTextPart establishes the text payload shape; aggregate validation rejects

@@ -3,6 +3,7 @@ package interaction
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"reflect"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
+	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/modeltest"
 )
 
@@ -111,7 +113,7 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 			const limit = 512
 			produced, observed := 0, 0
 			closed := false
-			dispatcher := &dispatcher{model: StreamModel(StreamModelConfig{MaxDeltaBytes: limit, Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+			source := StreamModel(StreamModelConfig{MaxDeltaBytes: limit, Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 				return func(yield func(*chat.ResponseDelta, error) bool) {
 					defer func() { closed = true }()
 					for range 1000 {
@@ -121,8 +123,8 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 						}
 					}
 				}
-			})})}
-			response, err := dispatcher.callModelResponse(t.Context(), nil, func(run.Payload) { observed++ })
+			})})
+			response, err := source.respond(t.Context(), nil, func(run.Payload) { observed++ })
 			if response != nil || !errors.Is(err, ErrModelStreamTooLarge) || errors.Is(err, ErrModelResponseTooLarge) || !closed {
 				t.Fatalf("response=%+v error=%v producer closed=%v", response, err, closed)
 			}
@@ -144,11 +146,11 @@ func TestModelStreamWithinBudgetMatchesAggregateResponse(t *testing.T) {
 			yield(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewTextDelta("lo")}, FinishReason: chat.FinishReasonStop}, nil)
 		}
 	})
-	for _, dispatcher := range []*dispatcher{
-		{model: StreamModel(StreamModelConfig{Streamer: streamer})},
-		{model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return want.Clone(), nil }))},
+	for _, source := range []ModelSource{
+		StreamModel(StreamModelConfig{Streamer: streamer}),
+		CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return want.Clone(), nil })),
 	} {
-		got, err := dispatcher.callModelResponse(t.Context(), nil, func(run.Payload) {})
+		got, err := source.respond(t.Context(), nil, func(run.Payload) {})
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("response=%+v error=%v", got, err)
 		}
@@ -230,5 +232,88 @@ func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 		} else if err != nil {
 			t.Fatalf("exact-size restored response rejected: %v", err)
 		}
+	}
+}
+
+func TestPreparationKeepsOnlyEvidenceForTheWholeAttempt(t *testing.T) {
+	refused := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("counter refused")}
+	lost := errors.New("lost confirmation")
+	mixed := errors.Join(refused, lost)
+	receipt := metering.Receipt{ID: "summary", Source: metering.Summary, Counts: metering.Counts{Input: metering.Reported(7)}}
+	for _, tc := range []struct {
+		name   string
+		cause  error
+		status run.SettlementStatus
+	}{
+		{"admitted", nil, run.SettlementStatusSucceeded},
+		{"independent failures", mixed, run.SettlementStatusUnknown},
+		{"observed execution", refused, run.SettlementStatusUnknown},
+		{"definite failure", fmt.Errorf("preparer: %w", &invocation.Failure{Kind: invocation.FailureFailed, Cause: mixed}), run.SettlementStatusFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			send := func(limit int) (run.Settlement, error) {
+				cfg := Config{Name: "test.receipts", Description: "Check preparation receipts.", MaxResponseBytes: limit, ContextPreparer: contextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
+					if err := metering.FromContext(ctx).Record(receipt); err != nil {
+						return PreparedContext{}, err
+					}
+					return PreparedContext{}, tc.cause
+				})}
+				backend := dispatcher{definition: mustValue(newDefinition(cfg)), contextPreparer: cfg.ContextPreparer}
+				request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
+				return backend.prepareContext(t.Context(), run.EffectRequest{}, &request)
+			}
+			outcome := mustValue(send(0))
+			if outcome.Status() != tc.status {
+				t.Fatalf("outcome %v, want %v", outcome.Status(), tc.status)
+			}
+			size := outcome.Payload().Size()
+			exact := mustValue(send(size))
+			if !exact.Payload().Equal(outcome.Payload()) || exact.Status() != tc.status {
+				t.Fatal("exact size changed the outcome")
+			}
+			got := mustValue(DecodePreparationReceipts(exact))
+			if len(got) != 1 || got[0] != receipt {
+				t.Fatalf("usage = %v", got)
+			}
+			if tc.cause != nil {
+				if tooLarge, err := send(size - 1); tooLarge.Valid() || !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, tc.cause) {
+					t.Fatalf("oversized evidence escaped or lost its cause: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestBudgetedPreparationScopesNonExecutionToTheDeclinedOperation(t *testing.T) {
+	receipt := metering.Receipt{ID: "measure", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(3)}}
+	declined := &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("declined")}
+	for _, stage := range []string{"reduction", "recount"} {
+		t.Run(stage, func(t *testing.T) {
+			counted := false
+			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{
+				ContextTokens: 3, OutputReserve: 1, Counter: requestCounterFunc(func(ctx context.Context, _ *chat.Request) (int64, error) {
+					if counted {
+						return 0, declined
+					}
+					counted = true
+					return 3, metering.FromContext(ctx).Record(receipt)
+				}),
+			}))
+			reducer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+				if stage == "reduction" {
+					return PreparedContext{}, declined
+				}
+				return PreparedContext{}, nil
+			})
+			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
+			cfg := Config{Name: "test.prerequisite", Description: "Preserve completed work.", ContextPreparer: preparer}
+			backend := dispatcher{definition: mustValue(newDefinition(cfg)), contextPreparer: preparer}
+			request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
+			outcome := mustValue(backend.prepareContext(t.Context(), run.EffectRequest{}, &request))
+			got := mustValue(DecodePreparationReceipts(outcome))
+			if outcome.Status() != run.SettlementStatusFailed || len(got) != 1 || got[0] != receipt {
+				t.Fatalf("completed count and declined %s produced %v with usage %v", stage, outcome.Status(), got)
+			}
+		})
 	}
 }
