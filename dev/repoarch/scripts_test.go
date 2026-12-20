@@ -121,11 +121,7 @@ esac
 	)
 
 	release := func(ciPassed string) (string, error) {
-		command := exec.CommandContext(t.Context(), "bash", "scripts/release.sh", "v0.0.2")
-		command.Dir = fixture.root
-		command.Env = append(fixture.env, "RELEASE_CI_PASSED="+ciPassed)
-		output, err := command.CombinedOutput()
-		return string(output), err
+		return fixture.run(t, "env", "RELEASE_CI_PASSED="+ciPassed, "bash", "scripts/release.sh", "v0.0.2")
 	}
 	if output, err := release("0"); err == nil || !strings.Contains(output, "CI has not passed") {
 		t.Fatalf("release of an unverified source: %v\n%s", err, output)
@@ -190,30 +186,30 @@ func newScriptFixture(t *testing.T) *scriptFixture {
 
 // writeWorkspace declares core and a consumer that requires a core version
 // no proxy has, so only the staged or tagged sources can satisfy it.
-func (f *scriptFixture) writeWorkspace(t *testing.T) {
+func (s *scriptFixture) writeWorkspace(t *testing.T) {
 	t.Helper()
-	f.write(t, "go.work", "go 1.27.0\n\nuse (\n\t./core\n\t./consumer\n)\n")
-	f.write(t, "core/go.mod", "module github.com/Tangerg/scope/core\n\ngo 1.27.0\n")
-	f.write(t, "core/value.go", "package core\nconst Value = 2\n")
-	f.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\ngo 1.27.0\n\nrequire github.com/Tangerg/scope/core v0.0.1\n")
-	f.write(t, "consumer/consumer.go", "package consumer\nimport \"github.com/Tangerg/scope/core\"\nconst Value = core.Value\n")
-	f.write(t, ".gitignore", "/consumer/ignored_test.go\n")
+	s.write(t, "go.work", "go 1.27.0\n\nuse (\n\t./core\n\t./consumer\n)\n")
+	s.write(t, "core/go.mod", "module github.com/Tangerg/scope/core\n\ngo 1.27.0\n")
+	s.write(t, "core/value.go", "package core\nconst Value = 2\n")
+	s.write(t, "consumer/go.mod", "module github.com/Tangerg/scope/consumer\n\ngo 1.27.0\n\nrequire github.com/Tangerg/scope/core v0.0.1\n")
+	s.write(t, "consumer/consumer.go", "package consumer\nimport \"github.com/Tangerg/scope/core\"\nconst Value = core.Value\n")
+	s.write(t, ".gitignore", "/consumer/ignored_test.go\n")
 }
 
-func (f *scriptFixture) copy(t *testing.T, names ...string) {
+func (s *scriptFixture) copy(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(repositoryRoot(t), filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.write(t, name, string(data))
+		s.write(t, name, string(data))
 	}
 }
 
-func (f *scriptFixture) write(t *testing.T, name, content string) {
+func (s *scriptFixture) write(t *testing.T, name, content string) {
 	t.Helper()
-	path := filepath.Join(f.root, filepath.FromSlash(name))
+	path := filepath.Join(s.root, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -222,25 +218,25 @@ func (f *scriptFixture) write(t *testing.T, name, content string) {
 	}
 }
 
-func (f *scriptFixture) run(t *testing.T, args ...string) (string, error) {
+func (s *scriptFixture) run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	command := exec.CommandContext(t.Context(), args[0], args[1:]...)
-	command.Dir = f.root
-	command.Env = f.env
+	command.Dir = s.root
+	command.Env = s.env
 	output, err := command.CombinedOutput()
 	return string(output), err
 }
 
-func (f *scriptFixture) output(t *testing.T, args ...string) string {
+func (s *scriptFixture) output(t *testing.T, args ...string) string {
 	t.Helper()
-	output, err := f.run(t, args...)
+	output, err := s.run(t, args...)
 	if err != nil {
 		t.Fatalf("%v: %v\n%s", args, err, output)
 	}
 	return strings.TrimSpace(output)
 }
 
-func (f *scriptFixture) git(t *testing.T, args ...string) {
+func (s *scriptFixture) git(t *testing.T, args ...string) {
 	t.Helper()
-	f.output(t, append([]string{"git"}, args...)...)
+	s.output(t, append([]string{"git"}, args...)...)
 }
