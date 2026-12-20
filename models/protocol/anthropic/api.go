@@ -1,11 +1,13 @@
 package anthropic
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -204,12 +206,30 @@ func jsonBoolean(field respjson.Field) bool {
 	return kind == jsontext.KindTrue || kind == jsontext.KindFalse
 }
 
+// The SDK discards read errors on HTTP failures. Admit the bounded error
+// envelope here and keep the response so retries still follow its status.
+func messageResponse(limit option.Middleware) option.RequestOption {
+	return option.WithMiddleware(func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		response, err := limit(request, next)
+		if err != nil || response.StatusCode < http.StatusBadRequest {
+			return response, err
+		}
+		content, readErr := io.ReadAll(response.Body)
+		if err := errors.Join(readErr, response.Body.Close()); err != nil {
+			response.Body = http.NoBody
+			return response, fmt.Errorf("%w: read error response: %w", httpguard.NewResponseError(response.StatusCode, response.Header), err)
+		}
+		response.Body = io.NopCloser(bytes.NewReader(content))
+		return response, nil
+	})
+}
+
 func (a *api) chatCompletionStream(ctx context.Context, req anthropicsdk.MessageNewParams) *ssestream.Stream[anthropicsdk.MessageStreamEventUnion] {
-	return a.client.Messages.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
+	return a.client.Messages.NewStreaming(ctx, req, messageResponse(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
 }
 
 func (a *api) countTokens(ctx context.Context, req anthropicsdk.MessageCountTokensParams) (int64, error) {
-	response, err := a.wrapResult(a.client.Messages.CountTokens(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+	response, err := a.wrapResult(a.client.Messages.CountTokens(ctx, req, messageResponse(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
 	if err != nil {
 		return 0, err
 	}

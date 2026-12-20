@@ -92,11 +92,7 @@ func (r *Responses) CountInputTokens(ctx context.Context, req *corechat.Request)
 	if err != nil {
 		return 0, err
 	}
-	countParams, err := projectResponsesInputTokenCount(params)
-	if err != nil {
-		return 0, err
-	}
-	return r.api.responseInputTokensCount(ctx, *countParams)
+	return r.api.responseInputTokensCount(ctx, projectResponsesInputTokenCount(params))
 }
 
 // Stream performs one streaming Responses API request and yields ordered Core

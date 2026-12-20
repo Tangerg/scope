@@ -11,6 +11,6 @@ require (
 require (
 	github.com/Tangerg/scope/jsonschema v0.79.0 // indirect
 	github.com/samber/lo v1.53.0 // indirect
-	golang.org/x/net v0.64.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )

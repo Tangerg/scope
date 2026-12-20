@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 

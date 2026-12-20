@@ -17,21 +17,40 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-func projectResponsesInputTokenCount(params *responses.ResponseNewParams) (*responses.InputTokenCountParams, error) {
-	encoded, err := jsonv2.Marshal(params)
-	if err != nil {
-		return nil, fmt.Errorf("openai responses: encode input token count request: %w", err)
+// The count endpoint also accepts replay items. The same JSON array can
+// decode as either union arm, so keep the input form selected by project.
+func projectResponsesInputTokenCount(params *responses.ResponseNewParams) responses.InputTokenCountParams {
+	count := responses.InputTokenCountParams{
+		Model:              openaisdk.String(string(params.Model)),
+		Instructions:       params.Instructions,
+		Conversation:       responses.InputTokenCountParamsConversationUnion(params.Conversation),
+		PreviousResponseID: params.PreviousResponseID,
+		Input:              responses.InputTokenCountParamsInputUnion{OfResponseInputItemArray: params.Input.OfInputItemList},
+		Reasoning:          params.Reasoning,
+		Text:               responses.InputTokenCountParamsText{Format: params.Text.Format, Verbosity: string(params.Text.Verbosity)},
+		Tools:              params.Tools,
+		ToolChoice: responses.InputTokenCountParamsToolChoiceUnion{
+			OfToolChoiceMode: params.ToolChoice.OfToolChoiceMode,
+			OfFunctionTool:   params.ToolChoice.OfFunctionTool,
+		},
+		ParallelToolCalls: params.ParallelToolCalls,
+		Truncation:        responses.InputTokenCountParamsTruncation(params.Truncation),
+		AccessPrograms:    responses.InputTokenCountParamsAccessPrograms(params.AccessPrograms),
 	}
-	var projected responses.InputTokenCountParams
-	if err := jsonv2.Unmarshal(encoded, &projected); err != nil {
-		return nil, fmt.Errorf("openai responses: project input token count request: %w", err)
+	// Dialects can supply additional provider-owned fields. Generation-only
+	// controls have no representation on the count endpoint.
+	var extra map[string]any
+	for name, value := range params.ExtraFields() {
+		switch name {
+		case "conversation", "previous_response_id", "truncation", "access_programs", "personality":
+			if extra == nil {
+				extra = make(map[string]any)
+			}
+			extra[name] = value
+		}
 	}
-	projected.Input.OfString = params.Input.OfString
-	projected.Input.OfResponseInputItemArray = params.Input.OfInputItemList
-	projected.Text.Format = params.Text.Format
-	projected.Text.Verbosity = string(params.Text.Verbosity)
-	projected.Tools = params.Tools
-	return &projected, nil
+	count.SetExtraFields(extra)
+	return count
 }
 
 func rejectCoreOwnedResponsesExtension(extensions metadata.Extensions, extensionKey string) error {
@@ -98,6 +117,9 @@ func mapResponsesOutputFormat(format *corechat.OutputFormat) (responses.Response
 }
 
 func mapResponsesTools(definitions []toolcontract.Definition) ([]responses.ToolUnionParam, error) {
+	if len(definitions) == 0 {
+		return nil, nil
+	}
 	tools := make([]responses.ToolUnionParam, 0, len(definitions))
 	for index := range definitions {
 		var encodedSchema metadata.Map

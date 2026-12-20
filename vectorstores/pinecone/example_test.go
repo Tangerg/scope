@@ -6,7 +6,7 @@ import (
 
 	"time"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 
 	"github.com/Tangerg/scope/core/document"
 

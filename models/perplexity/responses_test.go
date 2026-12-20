@@ -133,29 +133,40 @@ func TestAgentResponsesRequiresCoreModelBeforeIO(t *testing.T) {
 	}
 }
 
-func TestAgentResponsesPreservesExplicitEmptyTools(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var wire map[string]json.RawMessage
-		if err := jsonv2.UnmarshalRead(r.Body, &wire); err != nil {
-			t.Error(err)
-		}
-		if string(wire["tools"]) != `[]` {
-			t.Errorf("tools=%s, want explicit empty array", wire["tools"])
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"response-1\",\"status\":\"completed\",\"output\":[]}}\n\n")
-	}))
-	defer server.Close()
-	model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "openai/gpt-6-sol"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}}
-	if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Tools: []json.RawMessage{}}); setErr != nil {
-		t.Fatal(setErr)
-	}
-	if _, err := model.Call(t.Context(), request); err != nil {
-		t.Fatal(err)
+func TestAgentResponsesDistinguishesOmittedAndEmptyTools(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		tools []json.RawMessage
+		want  string
+	}{
+		{name: "provider default"},
+		{name: "explicitly disabled", tools: []json.RawMessage{}, want: "[]"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var wire map[string]json.RawMessage
+				if err := jsonv2.UnmarshalRead(r.Body, &wire); err != nil {
+					t.Error(err)
+				}
+				if string(wire["tools"]) != test.want {
+					t.Errorf("tools=%q, want %q", wire["tools"], test.want)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"response-1\",\"status\":\"completed\",\"output\":[]}}\n\n")
+			}))
+			defer server.Close()
+			model, err := perplexity.NewResponses(t.Context(), perplexity.ResponsesConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: corechat.Options{Model: "openai/gpt-6-sol"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("question"))}}
+			if setErr := request.Options.Extensions.Set(perplexity.RequestExtensionKey, perplexity.RequestOptions{Tools: test.tools}); setErr != nil {
+				t.Fatal(setErr)
+			}
+			if _, err := model.Call(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"

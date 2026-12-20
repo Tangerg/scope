@@ -71,16 +71,16 @@ func (r repeatedResponseByte) Read(buffer []byte) (int, error) {
 }
 
 type responseBudgetCall struct {
-	name     string
-	attempts int
-	call     func(context.Context, *http.Client) error
+	name        string
+	readRetries int
+	call        func(context.Context, *http.Client) error
 }
 
 const responseBudgetEndpoint = "https://api.scope.test"
 
 func boundedJSONCalls() []responseBudgetCall {
 	return []responseBudgetCall{
-		{name: "google token count", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "google token count", call: func(ctx context.Context, client *http.Client) error {
 			model, err := google.NewTextCounter(ctx, google.TextCounterConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, Model: "gemini"})
 			if err != nil {
 				return err
@@ -88,7 +88,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.CountText(ctx, "hello")
 			return err
 		}},
-		{name: "google embedding", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "google embedding", call: func(ctx context.Context, client *http.Client) error {
 			model, err := google.NewEmbeddingModel(ctx, google.EmbeddingModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: embedding.Options{Model: "gemini-embedding-2"}})
 			if err != nil {
 				return err
@@ -96,7 +96,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &embedding.Request{Texts: []string{"hello"}})
 			return err
 		}},
-		{name: "vertex embedding", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "vertex embedding", call: func(ctx context.Context, client *http.Client) error {
 			model, err := vertexai.NewEmbeddingModel(ctx, vertexai.EmbeddingModelConfig{Client: vertexai.ClientConfig{Project: "project", Location: "global", BaseURL: responseBudgetEndpoint, HTTPClient: client}, DefaultOptions: embedding.Options{Model: "text-embedding-005"}})
 			if err != nil {
 				return err
@@ -104,7 +104,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &embedding.Request{Texts: []string{"hello"}})
 			return err
 		}},
-		{name: "cohere embedding", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "cohere embedding", call: func(ctx context.Context, client *http.Client) error {
 			model, err := cohere.NewEmbeddingModel(ctx, cohere.EmbeddingModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: embedding.Options{Model: "embed-v4.0"}})
 			if err != nil {
 				return err
@@ -116,7 +116,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, request)
 			return err
 		}},
-		{name: "cohere rerank", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "cohere rerank", call: func(ctx context.Context, client *http.Client) error {
 			model, err := cohere.NewRerankModel(ctx, cohere.RerankModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: rerank.Options{Model: "rerank-v3.5"}})
 			if err != nil {
 				return err
@@ -124,7 +124,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &rerank.Request{Query: "hello", Documents: []string{"hello"}})
 			return err
 		}},
-		{name: "openai embedding", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai embedding", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewEmbeddingModel(ctx, openai.EmbeddingModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: embedding.Options{Model: "text-embedding-3-small"}})
 			if err != nil {
 				return err
@@ -132,7 +132,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &embedding.Request{Texts: []string{"hello"}})
 			return err
 		}},
-		{name: "openai image", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai image", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewImageModel(ctx, openai.ImageModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: image.Options{Model: "gpt-image-1"}})
 			if err != nil {
 				return err
@@ -140,7 +140,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &image.Request{Prompt: "hello"})
 			return err
 		}},
-		{name: "openai moderation", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai moderation", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewModerationModel(ctx, openai.ModerationModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: moderation.Options{Model: "omni-moderation-latest"}})
 			if err != nil {
 				return err
@@ -148,7 +148,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &moderation.Request{Texts: []string{"hello"}})
 			return err
 		}},
-		{name: "openai transcription", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai transcription", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewTranscriptionModel(ctx, openai.TranscriptionModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: transcription.Options{Model: "whisper-1"}})
 			if err != nil {
 				return err
@@ -160,7 +160,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &transcription.Request{Audio: audio})
 			return err
 		}},
-		{name: "openai translation", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai translation", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openaiprotocol.NewAudioTranslationModel(ctx, openaiprotocol.AudioTranslationModelConfig{Provider: openai.Provider, APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: transcription.Options{Model: "whisper-1"}})
 			if err != nil {
 				return err
@@ -172,7 +172,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &transcription.Request{Audio: audio})
 			return err
 		}},
-		{name: "openai token count", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai token count", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewResponses(ctx, openai.ChatModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: chat.Options{Model: "gpt"}})
 			if err != nil {
 				return err
@@ -180,7 +180,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.CountInputTokens(ctx, &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			return err
 		}},
-		{name: "anthropic token count", attempts: 3, call: func(ctx context.Context, client *http.Client) error {
+		{name: "anthropic token count", readRetries: 2, call: func(ctx context.Context, client *http.Client) error {
 			model, err := anthropic.NewMessages(ctx, anthropic.MessagesConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: chat.Options{Model: "claude"}})
 			if err != nil {
 				return err
@@ -188,7 +188,7 @@ func boundedJSONCalls() []responseBudgetCall {
 			_, err = model.CountInputTokens(ctx, &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			return err
 		}},
-		{name: "luma create", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "luma create", call: func(ctx context.Context, client *http.Client) error {
 			model, err := luma.NewImageModel(ctx, luma.ImageModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, OutputOrigins: []string{responseBudgetEndpoint}, DefaultOptions: image.Options{Model: luma.ModelUni1}, Polling: invocation.Polling{Interval: time.Nanosecond}})
 			if err != nil {
 				return err
@@ -209,8 +209,12 @@ func TestSDKJSONResponsesAreBoundedBeforeDecoding(t *testing.T) {
 				}}
 				err := sample.call(t.Context(), &http.Client{Transport: transport})
 				limitErr, limited := errors.AsType[*http.MaxBytesError](err)
-				if !limited || limitErr.Limit != limit || len(transport.bodies) != sample.attempts || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
-					t.Fatalf("error=%v calls=%d", err, len(transport.bodies))
+				wantAttempts := 1
+				if status == http.StatusOK {
+					wantAttempts += sample.readRetries
+				}
+				if !limited || limitErr.Limit != limit || len(transport.bodies) != wantAttempts || invocation.ClassifyFailure(err) != invocation.FailureUnknown {
+					t.Fatalf("error=%v calls=%d want=%d", err, len(transport.bodies), wantAttempts)
 				}
 				for _, body := range transport.bodies {
 					if body.read != limit+1 || body.closed == 0 {
@@ -246,7 +250,7 @@ func TestLumaPollMetadataUsesTheSameJSONBudget(t *testing.T) {
 
 func sdkStreamingCalls() []responseBudgetCall {
 	return []responseBudgetCall{
-		{name: "openai chat", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai chat", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewChatCompletions(ctx, openai.ChatModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: chat.Options{Model: "gpt"}})
 			if err != nil {
 				return err
@@ -254,7 +258,7 @@ func sdkStreamingCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			return err
 		}},
-		{name: "openai responses", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai responses", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewResponses(ctx, openai.ChatModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: chat.Options{Model: "gpt"}})
 			if err != nil {
 				return err
@@ -262,7 +266,7 @@ func sdkStreamingCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			return err
 		}},
-		{name: "anthropic messages", attempts: 3, call: func(ctx context.Context, client *http.Client) error {
+		{name: "anthropic messages", call: func(ctx context.Context, client *http.Client) error {
 			model, err := anthropic.NewMessages(ctx, anthropic.MessagesConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: chat.Options{Model: "claude"}})
 			if err != nil {
 				return err
@@ -270,7 +274,7 @@ func sdkStreamingCalls() []responseBudgetCall {
 			_, err = model.Call(ctx, &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("hello"))}})
 			return err
 		}},
-		{name: "openai speech", attempts: 1, call: func(ctx context.Context, client *http.Client) error {
+		{name: "openai speech", call: func(ctx context.Context, client *http.Client) error {
 			model, err := openai.NewSpeechModel(ctx, openai.SpeechModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: speech.Options{Model: "tts-1", Voice: "alloy"}})
 			if err != nil {
 				return err
@@ -288,7 +292,7 @@ func TestSDKStreamingErrorEnvelopesAreBounded(t *testing.T) {
 				return io.LimitReader(repeatedResponseByte(' '), httpguard.DefaultMaxJSONResponseBytes+2)
 			}}
 			err := sample.call(t.Context(), &http.Client{Transport: transport})
-			if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(transport.bodies) != sample.attempts {
+			if _, limited := errors.AsType[*http.MaxBytesError](err); !limited || len(transport.bodies) != 1 {
 				t.Fatalf("error=%v calls=%d", err, len(transport.bodies))
 			}
 			for _, body := range transport.bodies {

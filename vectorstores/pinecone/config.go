@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"github.com/samber/lo"
 	"google.golang.org/grpc"
 

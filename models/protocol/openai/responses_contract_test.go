@@ -76,6 +76,69 @@ func TestResponsesToolsPreserveNonStrictSchema(t *testing.T) {
 	}
 }
 
+func TestResponsesCountUsesTheGenerationInput(t *testing.T) {
+	var generated, counted map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := jsonv2.UnmarshalRead(r.Body, &body); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if r.URL.Path == "/responses/input_tokens" {
+			counted = body
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"input_tokens":42}`))
+			return
+		}
+		generated = body
+		writeResponsesCompletion(w)
+	}))
+	defer server.Close()
+	dialect := testResponsesDialect()
+	dialect.PrepareRequest = func(_ *chat.Request, target *openai.CompatibleResponsesRequest) error {
+		if err := target.SetExtraField("truncation", "auto"); err != nil {
+			return err
+		}
+		return target.SetExtraField("max_steps", 3)
+	}
+	model, err := openai.NewResponses(t.Context(), openai.ChatModelConfig{
+		APIKey: "test", BaseURL: server.URL, DefaultOptions: chat.Options{Model: "gpt-5"},
+	}, dialect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &chat.Request{
+		Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("forecast"))},
+		Tools: []toolcontract.Definition{{
+			Name: "weather", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`)),
+		}},
+		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceNamed, Name: "weather", Parallelism: chat.ToolParallelismSingle},
+	}
+	if err := request.Options.Extensions.Set(openai.ResponsesRequestExtensionKey, map[string]any{
+		"conversation": map[string]any{"id": "conv_42"},
+		"text":         map[string]any{"verbosity": "low"}, "service_tier": "flex",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Call(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := model.CountInputTokens(t.Context(), request); err != nil || count != 42 {
+		t.Fatalf("count = %d, %v", count, err)
+	}
+	for _, name := range []string{"model", "input", "tool_choice", "tools", "parallel_tool_calls", "conversation", "truncation", "text"} {
+		if value, found := generated[name]; !found || !reflect.DeepEqual(counted[name], value) {
+			t.Errorf("%s differs: generated %v, counted %v", name, value, counted[name])
+		}
+	}
+	for _, name := range []string{"service_tier", "max_steps"} {
+		if _, found := counted[name]; found || generated[name] == nil {
+			t.Errorf("generation-only %s: generated %v, counted %v", name, generated[name], counted[name])
+		}
+	}
+}
+
 func TestResponsesRejectsUnsupportedAssistantMedia(t *testing.T) {
 	value, err := media.NewURI("image/png", "https://example.com/image.png")
 	if err != nil {

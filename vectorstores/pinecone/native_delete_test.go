@@ -3,37 +3,49 @@ package pinecone
 import (
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 
-	"github.com/Tangerg/scope/core/vectorstore/filter"
-
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestNativeSDKConditionalDeleteWire(t *testing.T) {
-	file, err := protoregistry.GlobalFiles.FindFileByPath("db_data_2026-07.proto")
+	descriptor, err := protoregistry.GlobalFiles.FindDescriptorByName("VectorService.Delete")
 	if err != nil {
 		t.Fatal(err)
 	}
+	deletion := descriptor.(protoreflect.MethodDescriptor)
 	selection, err := nativeFilter(filter.EQ("value", "alpha"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	received := make(chan bool, 1)
+	var received atomic.Int32
 	server := grpc.NewServer(grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
-		request := dynamicpb.NewMessage(file.Messages().ByName("DeleteRequest"))
+		request := dynamicpb.NewMessage(deletion.Input())
 		if receiveErr := stream.RecvMsg(request); receiveErr != nil {
 			return receiveErr
 		}
-		fields := request.Descriptor().Fields()
+		received.Add(1)
 		method, _ := grpc.MethodFromServerStream(stream)
-		valid := method == "/VectorService/Delete" && request.Get(fields.ByName("namespace")).String() == "fixture" && !request.Has(fields.ByName("ids")) && !request.Get(fields.ByName("delete_all")).Bool() && proto.Equal(selection, request.Get(fields.ByName("filter")).Message().Interface())
-		received <- valid
-		return stream.SendMsg(dynamicpb.NewMessage(file.Messages().ByName("DeleteResponse")))
+		version := metadata.ValueFromIncomingContext(stream.Context(), "x-pinecone-api-version")
+		if method != "/VectorService/Delete" || len(version) != 1 || version[0] != nativeAPIVersion {
+			t.Errorf("unexpected native deletion: %s, API %q", method, version)
+		}
+		fields := request.Descriptor().Fields()
+		if request.Get(fields.ByName("namespace")).String() != "fixture" ||
+			request.Has(fields.ByName("ids")) || request.Get(fields.ByName("delete_all")).Bool() ||
+			!proto.Equal(selection, request.Get(fields.ByName("filter")).Message().Interface()) {
+			t.Errorf("unexpected deletion request: %v", request)
+		}
+		return stream.SendMsg(dynamicpb.NewMessage(deletion.Output()))
 	}))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -63,7 +75,7 @@ func TestNativeSDKConditionalDeleteWire(t *testing.T) {
 	if err = connection.DeleteVectorsByFilter(t.Context(), selection); err != nil {
 		t.Fatal(err)
 	}
-	if !<-received {
-		t.Fatal("native SDK changed the conditional deletion filter or namespace")
+	if got := received.Load(); got != 1 {
+		t.Fatalf("got %d deletion requests, want 1", got)
 	}
 }

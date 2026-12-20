@@ -9,12 +9,14 @@ import (
 	"strconv"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
+
+const nativeAPIVersion = "2026-10"
 
 type nativeFixture struct {
 	points              map[string]*pineconesdk.Vector

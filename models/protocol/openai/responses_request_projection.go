@@ -156,14 +156,11 @@ func (r *responsesRequestProjection) projectDialect() error {
 	if compatible.Store != nil {
 		r.native.Store = openaisdk.Bool(*compatible.Store)
 	}
+	if compatible.BuiltInTools != nil && r.native.Tools == nil {
+		r.native.Tools = make([]responses.ToolUnionParam, 0, len(compatible.BuiltInTools))
+	}
 	for _, raw := range compatible.BuiltInTools {
 		r.native.Tools = append(r.native.Tools, param.Override[responses.ToolUnionParam](raw))
-	}
-	if compatible.BuiltInTools != nil {
-		if compatible.extraFields == nil {
-			compatible.extraFields = make(map[string]any)
-		}
-		compatible.extraFields[string(responsesFieldTools)] = r.native.Tools
 	}
 	r.native.SetExtraFields(compatible.extraFields)
 	return nil

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	pineconesdk "github.com/pinecone-io/go-pinecone/v7/pinecone"
+	pineconesdk "github.com/pinecone-io/go-pinecone/v8/pinecone"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -157,8 +157,8 @@ func TestConstructionUsesNativeSDKPolicyAndOwnsOnlyOpenedConnection(t *testing.T
 				t.Fatal(err)
 			}
 			httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/indexes/documents" || r.Header.Get("X-Pinecone-Api-Version") != "2026-07" {
-					t.Errorf("unexpected native policy request: %s", r.URL.Path)
+				if version := r.Header.Get("X-Pinecone-Api-Version"); r.URL.Path != "/indexes/documents" || version != nativeAPIVersion {
+					t.Errorf("unexpected native policy request: %s, API %q", r.URL.Path, version)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write(payload)

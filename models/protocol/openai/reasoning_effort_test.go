@@ -44,10 +44,7 @@ func TestResponsesMapsCoreReasoningEffortAndTokenProjection(t *testing.T) {
 	if params.Reasoning.Effort != openaisdk.ReasoningEffortXhigh {
 		t.Fatalf("reasoning.effort = %q", params.Reasoning.Effort)
 	}
-	projected, err := projectResponsesInputTokenCount(params)
-	if err != nil {
-		t.Fatal(err)
-	}
+	projected := projectResponsesInputTokenCount(params)
 	if projected.Reasoning.Effort != openaisdk.ReasoningEffortXhigh {
 		t.Fatalf("projected reasoning.effort = %q", projected.Reasoning.Effort)
 	}
