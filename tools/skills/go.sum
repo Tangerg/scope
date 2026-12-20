@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.79.0 h1:8cNmoye9ccFA0OvlH00ZFOZFw57YRZOEKGe8rzLAvlo=
-github.com/Tangerg/scope/core v0.79.0/go.mod h1:JlX37Jy0sANsdr3EsvVfuPf85yqqpTNpavPbAoWiAf8=
-github.com/Tangerg/scope/jsonschema v0.79.0 h1:9lJK3Y+EYsmhLqNllakFjXNcvsmjSXK4WZlMKIKoWcA=
-github.com/Tangerg/scope/jsonschema v0.79.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
-github.com/Tangerg/scope/skills v0.79.0 h1:9P0VngBw+CGZk+9sNu3HN7GE8LKTQwBSw5ehxpCaetE=
-github.com/Tangerg/scope/skills v0.79.0/go.mod h1:kkdClPNl+JsQSDoi3rfrIHn7rdigacE0+UznIsBGGr0=
+github.com/Tangerg/scope/core v0.80.0 h1:UDEs1hnamRws+hSlaIJxLA+SQQ1wvjFZD4QKqprpDBw=
+github.com/Tangerg/scope/core v0.80.0/go.mod h1:WAhul6FHsXFMYXBIDvfEWmYFM2iL+ROcq9/cokOHPKc=
+github.com/Tangerg/scope/jsonschema v0.80.0 h1:bHN5opGictVmJtPlbyqOcTq+VNur0BurGxDrHJUQhyU=
+github.com/Tangerg/scope/jsonschema v0.80.0/go.mod h1:9qwpyRpcPfp/2CkASHrKC8Is7Yv7LIAh3p4frIv7wcI=
+github.com/Tangerg/scope/skills v0.80.0 h1:6i7G2qHht/Od3kTP0WUdKYPEPvbo3VYB954IhG6SHts=
+github.com/Tangerg/scope/skills v0.80.0/go.mod h1:2hzQSjn4Nag7rbs6o/ay6r4SljBPf5plrvGO3mSVjQ8=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.7.0 h1:VM1nYo7+jF7VlLg+JBnJlf5JzeasuGY8FNkmqz0f7co=

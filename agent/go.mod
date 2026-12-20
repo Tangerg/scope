@@ -3,8 +3,8 @@ module github.com/Tangerg/scope/agent
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.79.0
-	github.com/Tangerg/scope/jsonschema v0.79.0
+	github.com/Tangerg/scope/core v0.80.0
+	github.com/Tangerg/scope/jsonschema v0.80.0
 	github.com/samber/lo v1.53.0
 )
 

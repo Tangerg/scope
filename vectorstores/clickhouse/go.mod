@@ -5,12 +5,12 @@ go 1.27.5
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.53.0
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/Tangerg/scope/core v0.79.0
+	github.com/Tangerg/scope/core v0.80.0
 )
 
 require (
 	github.com/ClickHouse/ch-go v0.76.0 // indirect
-	github.com/Tangerg/scope/jsonschema v0.79.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.80.0 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect

@@ -1,9 +1,9 @@
-github.com/Tangerg/scope/core v0.79.0 h1:8cNmoye9ccFA0OvlH00ZFOZFw57YRZOEKGe8rzLAvlo=
-github.com/Tangerg/scope/core v0.79.0/go.mod h1:JlX37Jy0sANsdr3EsvVfuPf85yqqpTNpavPbAoWiAf8=
-github.com/Tangerg/scope/httpguard v0.79.0 h1:+Dk1Z9pohDmDKJYh991/RXWI8tR+g9FrdWFXiph1D8k=
-github.com/Tangerg/scope/httpguard v0.79.0/go.mod h1:H754zB/GivMLaDZ41wzzrNULMqQgg8WamQRLbT4Pxnk=
-github.com/Tangerg/scope/jsonschema v0.79.0 h1:9lJK3Y+EYsmhLqNllakFjXNcvsmjSXK4WZlMKIKoWcA=
-github.com/Tangerg/scope/jsonschema v0.79.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/core v0.80.0 h1:UDEs1hnamRws+hSlaIJxLA+SQQ1wvjFZD4QKqprpDBw=
+github.com/Tangerg/scope/core v0.80.0/go.mod h1:WAhul6FHsXFMYXBIDvfEWmYFM2iL+ROcq9/cokOHPKc=
+github.com/Tangerg/scope/httpguard v0.80.0 h1:yx43nllEQq0cat1fc4aSUFnthi6YdHoSX708WWow56E=
+github.com/Tangerg/scope/httpguard v0.80.0/go.mod h1:qHbuX2jv84sISiOiQpYisHJ1kw5FUJZgIifvBIUiHaw=
+github.com/Tangerg/scope/jsonschema v0.80.0 h1:bHN5opGictVmJtPlbyqOcTq+VNur0BurGxDrHJUQhyU=
+github.com/Tangerg/scope/jsonschema v0.80.0/go.mod h1:9qwpyRpcPfp/2CkASHrKC8Is7Yv7LIAh3p4frIv7wcI=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.7.0 h1:VM1nYo7+jF7VlLg+JBnJlf5JzeasuGY8FNkmqz0f7co=
@@ -24,7 +24,7 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
-golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
-golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
+golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
+golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
 golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=
