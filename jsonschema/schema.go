@@ -98,7 +98,7 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 	if len(c.Properties) == 0 && c.Union == nil {
 		return schema, nil
 	}
-	shape, err := constraintObjectShape(shape, definitions)
+	shape, err := nonNullShape(shape, definitions)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 type Schema struct {
 	raw      json.RawMessage
 	rootType string
-	compiled *validation.Schema
+	compiled *validation.Schema // nil for documents with no instance assertions
 }
 
 // Only type-derived contracts and the two boolean schemas have bounded
@@ -256,11 +256,17 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: compile: %w", ErrInvalid, err)
 	}
+	// The compiler recognizes true and {}. A document containing only its
+	// dialect (including For[any]) has the same instance contract. Still
+	// compile it first so the declared dialect is admitted by the compiler.
+	root, _ := document.(map[string]any)
 	schema := Schema{raw: normalized, compiled: compiled}
+	if compiled.Bool != nil && *compiled.Bool || len(root) == 1 && root["$schema"] != nil {
+		schema.compiled = nil
+	}
 	if _, boolean := document.(bool); boolean {
 		return sharedDocuments.publish(schema), nil
 	}
-	root, _ := document.(map[string]any)
 	schema.rootType, _ = root["type"].(string)
 	return schema, nil
 }
@@ -283,7 +289,13 @@ func (s Schema) JSON() json.RawMessage { return bytes.Clone(s.raw) }
 // none or several.
 func (s Schema) Type() string { return s.rootType }
 
-func (s Schema) Valid() bool { return len(s.raw) > 0 && s.compiled != nil }
+// IsObjectDocument distinguishes a schema object from a boolean schema.
+// Type describes accepted instances instead.
+func (s Schema) IsObjectDocument() bool {
+	return jsontext.Value(s.raw).Kind() == jsontext.KindBeginObject
+}
+
+func (s Schema) Valid() bool { return len(s.raw) > 0 }
 
 // Equal compares valid schemas by their canonical JSON contract.
 func (s Schema) Equal(other Schema) bool {
@@ -296,14 +308,26 @@ func (s Schema) Validate(raw []byte) error {
 	if !s.Valid() {
 		return ErrInvalid
 	}
+	if s.compiled == nil {
+		_, err := jsoncodec.Unmarshal[documentSyntax](raw)
+		return instanceSyntaxError(err)
+	}
 	value, err := jsoncodec.Unmarshal[any](raw)
 	if err != nil {
-		return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, cause: err}
+		return instanceSyntaxError(err)
 	}
 	if err := s.compiled.Validate(value); err != nil {
 		return newValidationError(err)
 	}
 	return nil
+}
+
+// SkipValue checks syntax, duplicate names and UTF-8 without allocating
+// an object tree. Unmarshal still requires one complete document.
+type documentSyntax struct{}
+
+func (*documentSyntax) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return decoder.SkipValue()
 }
 
 func (s *Schema) MarshalJSONTo(encoder *jsontext.Encoder) error {

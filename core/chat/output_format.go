@@ -132,13 +132,6 @@ func (o OutputFormat) Validate() error {
 	return nil
 }
 
-// The only valid schema documents other than objects are the two booleans.
-// A document's "type" keyword describes instances, not the document itself.
-var (
-	trueSchema  = corejsonschema.MustParse([]byte("true"))
-	falseSchema = corejsonschema.MustParse([]byte("false"))
-)
-
 func (o OutputFormat) validateJSONSchema() error {
 	if !utf8.ValidString(o.Name) || !utf8.ValidString(o.Description) {
 		return fmt.Errorf("%w: json_schema name and description must be valid UTF-8", ErrInvalidOutputFormat)
@@ -149,7 +142,7 @@ func (o OutputFormat) validateJSONSchema() error {
 	if strings.TrimSpace(o.Description) != o.Description {
 		return fmt.Errorf("%w: json_schema description must not have surrounding whitespace", ErrInvalidOutputFormat)
 	}
-	if o.Schema.Equal(trueSchema) || o.Schema.Equal(falseSchema) {
+	if !o.Schema.IsObjectDocument() {
 		return fmt.Errorf("%w: json_schema schema must be an object", ErrInvalidOutputFormat)
 	}
 	return nil

@@ -19,6 +19,8 @@ import (
 
 	reflection "github.com/invopop/jsonschema"
 	"github.com/samber/lo"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 // derivation owns the definition set across nested wire projections. A model's
@@ -61,7 +63,7 @@ func (d *derivation) derive(typeOf reflect.Type) (*reflection.Schema, error) {
 		return nil, errors.New("root model has no wire shape")
 	}
 	for definition, sources := range d.constraintSources {
-		if _, err := referencedShape(definition, d.definitions); err != nil {
+		if _, err := nonNullShape(definition, d.definitions); err != nil {
 			return nil, fmt.Errorf("types %v: %w", sources, err)
 		}
 	}
@@ -69,6 +71,66 @@ func (d *derivation) derive(typeOf reflect.Type) (*reflection.Schema, error) {
 		return nil, err
 	}
 	return d.publish(d.rootSchema(path)), nil
+}
+
+// publish turns the derived tree into the published document: keyword
+// overlays fold into their owners, definitions the root never reaches are
+// dropped, and the rest are named after their Go types. Every step preserves
+// the set of valid instances.
+func (d *derivation) publish(root *reflection.Schema) *reflection.Schema {
+	nodes, reached := d.reach(root)
+	for _, node := range nodes {
+		flatten(node)
+	}
+	labels := definitionLabels(reached, d.sources)
+	for _, node := range nodes {
+		if name, local := strings.CutPrefix(node.Ref, definitionPrefix); local {
+			node.Ref = definitionPrefix + labels[name]
+		}
+	}
+	root.Definitions = nil
+	if len(reached) > 0 {
+		root.Definitions = make(reflection.Definitions, len(reached))
+		for _, name := range reached {
+			root.Definitions[labels[name]] = d.definitions[name]
+		}
+	}
+	root.Version = reflection.Version
+	return root
+}
+
+// reach lists every schema node reachable from root, following references
+// into the derivation's definitions, and the definitions it entered.
+func (d *derivation) reach(root *reflection.Schema) ([]*reflection.Schema, []string) {
+	var nodes []*reflection.Schema
+	var reached []string
+	visited := make(map[*reflection.Schema]struct{})
+	entered := make(map[string]struct{})
+	var visit func(*reflection.Schema)
+	visit = func(node *reflection.Schema) {
+		// The reflector shares its boolean schemas across concurrent
+		// derivations. These leaves have no owned definitions to rewrite.
+		if node == nil || node == reflection.FalseSchema || node == reflection.TrueSchema {
+			return
+		}
+		if _, seen := visited[node]; seen {
+			return
+		}
+		visited[node] = struct{}{}
+		nodes = append(nodes, node)
+		if name, local := strings.CutPrefix(node.Ref, definitionPrefix); local {
+			if _, seen := entered[name]; !seen {
+				entered[name] = struct{}{}
+				reached = append(reached, name)
+				visit(d.definitions[name])
+			}
+		}
+		for _, child := range subschemas(node) {
+			visit(child)
+		}
+	}
+	visit(root)
+	return nodes, reached
 }
 
 func (d *derivation) rootSchema(path []*reflection.Schema) *reflection.Schema {
@@ -96,10 +158,7 @@ func (d *derivation) rootSchema(path []*reflection.Schema) *reflection.Schema {
 }
 
 func (d *derivation) reflect(typeOf reflect.Type) *reflection.Schema {
-	rootType := typeOf
-	for rootType.Kind() == reflect.Pointer {
-		rootType = rootType.Elem()
-	}
+	rootType := jsoncodec.IndirectType(typeOf)
 	var owned *reflection.Schema
 	reflector := reflection.Reflector{
 		Anonymous: true,
@@ -131,6 +190,11 @@ func (d *derivation) collect(shape *reflection.Schema) *reflection.Schema {
 }
 
 func (d *derivation) typeName(typeOf reflect.Type) string {
+	// Namer sees nested pointer types before the reflector follows them.
+	// A pointer-only cycle cannot yield a model or a concrete JSON type.
+	if typeOf.Kind() == reflect.Pointer && jsoncodec.IndirectType(typeOf) == nil {
+		panic(fmt.Sprintf("%v: pointer cycle without a wire shape", typeOf))
+	}
 	// The reflector handles this hook before Mapper, which would bypass the
 	// domain owner and silently reinstate the replaced modeling contract.
 	if typeOf.Implements(reflect.TypeFor[interface{ JSONSchemaAlias() any }]()) {
@@ -194,7 +258,7 @@ func (d *derivation) model(typeOf reflect.Type) *reflection.Schema {
 		modelType := reflect.TypeOf(model)
 		if modelType.Kind() == reflect.Pointer {
 			// A pointer model encodes nil as null beside its element's wire shape.
-			return &reflection.Schema{OneOf: []*reflection.Schema{d.reflect(modelType.Elem()), {Type: schemaTypeNull}}}
+			return &reflection.Schema{AnyOf: nullableBranches(d.reflect(modelType.Elem()))}
 		}
 		return d.reflect(modelType)
 	})
@@ -219,21 +283,11 @@ func (d *derivation) modelTagTypes(field *reflection.Schema) bool {
 }
 
 func (d *derivation) tagShape(schema *reflection.Schema) *reflection.Schema {
-	var seen []*reflection.Schema
-	for {
-		wire, err := referencedShape(schema, d.definitions)
-		if err != nil {
-			panic(err)
-		}
-		if wire == nil || len(wire.OneOf) != 2 || wire.OneOf[1].Type != schemaTypeNull {
-			return wire
-		}
-		if slices.Contains(seen, wire) {
-			panic("nullable model references a cycle without a wire shape")
-		}
-		seen = append(seen, wire)
-		schema = wire.OneOf[0]
+	shape, err := nonNullShape(schema, d.definitions)
+	if err != nil {
+		panic(err)
 	}
+	return shape
 }
 
 func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
@@ -244,8 +298,9 @@ func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
 		}
 		var models []*reflection.Schema
 		reflector := reflection.Reflector{
-			Anonymous: true,
-			Namer:     d.typeName,
+			Anonymous:                  true,
+			RequiredFromJSONSchemaTags: true,
+			Namer:                      d.typeName,
 			Mapper: func(candidate reflect.Type) *reflection.Schema {
 				if candidate == projection.typeOf {
 					return nil
@@ -267,29 +322,22 @@ func (d *derivation) object(typeOf reflect.Type) *reflection.Schema {
 				}
 			}
 		}
-		for _, name := range projection.reflectedNullable {
-			property, exists := shape.Properties.Get(name)
-			if !exists || len(property.OneOf) != 2 || property.OneOf[1].Type != schemaTypeNull {
-				panic(fmt.Sprintf("unexpected nullable wrapper for property %q", name))
-			}
-			shape.Properties.Set(name, property.OneOf[0])
-		}
-		for _, name := range projection.nullable {
-			property, exists := shape.Properties.Get(name)
-			if !exists {
-				panic(fmt.Sprintf("nullable property %q has no wire shape", name))
-			}
-			shape.Properties.Set(name, d.nullableProperty(property))
-		}
+		projection.apply(shape)
 		return shape
 	})
 }
 
-func (d *derivation) nullableProperty(property *reflection.Schema) *reflection.Schema {
+// Null may already belong to the element's domain. An exclusive union
+// would reject it whenever both branches match.
+func nullableBranches(property *reflection.Schema) []*reflection.Schema {
+	return []*reflection.Schema{property, {Type: schemaTypeNull}}
+}
+
+func nullableProperty(property *reflection.Schema) *reflection.Schema {
 	// Field annotations describe the entire nullable property. Keep the original
 	// shape in the union so deferred domain constraints still reach their owner.
 	nullable := &reflection.Schema{
-		AnyOf:       []*reflection.Schema{property, {Type: schemaTypeNull}},
+		AnyOf:       nullableBranches(property),
 		Title:       property.Title,
 		Description: property.Description,
 		Default:     property.Default,
@@ -414,21 +462,21 @@ func wireShapePath(shape *reflection.Schema, definitions reflection.Definitions)
 	return path, nil
 }
 
-func constraintObjectShape(shape *reflection.Schema, definitions reflection.Definitions) (*reflection.Schema, error) {
-	shape, err := referencedShape(shape, definitions)
-	if err != nil || shape == nil || len(shape.AnyOf) != 2 {
-		return shape, err
+// The concrete branch supplies property names and keyword types. A Modeler
+// and the field that uses it can each admit null without losing that branch.
+func nonNullShape(shape *reflection.Schema, definitions reflection.Definitions) (*reflection.Schema, error) {
+	var seen []*reflection.Schema
+	for {
+		wire, err := referencedShape(shape, definitions)
+		if err != nil || wire == nil || len(wire.AnyOf) != 2 || wire.AnyOf[1].Type != schemaTypeNull {
+			return wire, err
+		}
+		if slices.Contains(seen, wire) {
+			return nil, errors.New("nullable model references a cycle without a wire shape")
+		}
+		seen = append(seen, wire)
+		shape = wire.AnyOf[0]
 	}
-	// A nullable property retains its wire shape beside the null alternative.
-	// Only that shape supplies property names; the projection leaves null valid.
-	left, right := shape.AnyOf[0], shape.AnyOf[1]
-	if left.Type == schemaTypeNull && right.Type != schemaTypeNull {
-		return referencedShape(right, definitions)
-	}
-	if right.Type == schemaTypeNull && left.Type != schemaTypeNull {
-		return referencedShape(left, definitions)
-	}
-	return shape, nil
 }
 
 func reflectWireType(typeOf reflect.Type) *reflection.Schema {

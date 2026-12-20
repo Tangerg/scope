@@ -10,7 +10,10 @@ import (
 	"golang.org/x/text/message"
 )
 
-var reasonPrinter = message.NewPrinter(language.English)
+var (
+	reasonPrinter = message.NewPrinter(language.English)
+	pointerEscape = strings.NewReplacer("~", "~0", "/", "~1")
+)
 
 // ValidationError reports why an instance fails its schema: one reason per
 // violated keyword, located by the instance's JSON Pointer, without the
@@ -18,6 +21,13 @@ var reasonPrinter = message.NewPrinter(language.English)
 type ValidationError struct {
 	reasons []string
 	cause   error
+}
+
+func instanceSyntaxError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, cause: err}
 }
 
 func newValidationError(err error) error {
@@ -52,10 +62,9 @@ func newValidationError(err error) error {
 
 func instancePointer(tokens []string) string {
 	var pointer strings.Builder
-	escape := strings.NewReplacer("~", "~0", "/", "~1")
 	for _, token := range tokens {
 		pointer.WriteByte('/')
-		pointer.WriteString(escape.Replace(token))
+		pointer.WriteString(pointerEscape.Replace(token))
 	}
 	return pointer.String()
 }

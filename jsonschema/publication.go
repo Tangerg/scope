@@ -12,66 +12,6 @@ import (
 	reflection "github.com/invopop/jsonschema"
 )
 
-// publish turns the derived tree into the published document: keyword
-// overlays fold into their owners, definitions the root never reaches are
-// dropped, and the rest are named after their Go types. Every step preserves
-// the set of valid instances.
-func (d *derivation) publish(root *reflection.Schema) *reflection.Schema {
-	nodes, reached := d.reach(root)
-	for _, node := range nodes {
-		flatten(node)
-	}
-	labels := definitionLabels(reached, d.sources)
-	for _, node := range nodes {
-		if name, local := strings.CutPrefix(node.Ref, definitionPrefix); local {
-			node.Ref = definitionPrefix + labels[name]
-		}
-	}
-	root.Definitions = nil
-	if len(reached) > 0 {
-		root.Definitions = make(reflection.Definitions, len(reached))
-		for _, name := range reached {
-			root.Definitions[labels[name]] = d.definitions[name]
-		}
-	}
-	root.Version = reflection.Version
-	return root
-}
-
-// reach lists every schema node reachable from root, following references
-// into the derivation's definitions, and the definitions it entered.
-func (d *derivation) reach(root *reflection.Schema) ([]*reflection.Schema, []string) {
-	var nodes []*reflection.Schema
-	var reached []string
-	visited := make(map[*reflection.Schema]struct{})
-	entered := make(map[string]struct{})
-	var visit func(*reflection.Schema)
-	visit = func(node *reflection.Schema) {
-		// The reflector shares its boolean schemas across concurrent
-		// derivations. These leaves have no owned definitions to rewrite.
-		if node == nil || node == reflection.FalseSchema || node == reflection.TrueSchema {
-			return
-		}
-		if _, seen := visited[node]; seen {
-			return
-		}
-		visited[node] = struct{}{}
-		nodes = append(nodes, node)
-		if name, local := strings.CutPrefix(node.Ref, definitionPrefix); local {
-			if _, seen := entered[name]; !seen {
-				entered[name] = struct{}{}
-				reached = append(reached, name)
-				visit(d.definitions[name])
-			}
-		}
-		for _, child := range subschemas(node) {
-			visit(child)
-		}
-	}
-	visit(root)
-	return nodes, reached
-}
-
 func subschemas(node *reflection.Schema) []*reflection.Schema {
 	children := slices.Concat(node.AllOf, node.AnyOf, node.OneOf, node.PrefixItems)
 	children = append(children, node.Not, node.If, node.Then, node.Else, node.Items, node.Contains,

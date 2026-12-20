@@ -220,8 +220,8 @@ func TestContextReplacementPreservesOpaqueReplayWithItsMessage(t *testing.T) {
 
 type tokenCounter func(context.Context, *chat.Request) (int64, error)
 
-func (c tokenCounter) CountInputTokens(ctx context.Context, r *chat.Request) (int64, error) {
-	return c(ctx, r)
+func (t tokenCounter) CountInputTokens(ctx context.Context, r *chat.Request) (int64, error) {
+	return t(ctx, r)
 }
 
 func TestRequestBudgetCountsFullShapeAndReportsProviderErrors(t *testing.T) {

@@ -11,6 +11,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	reflection "github.com/invopop/jsonschema"
+
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const (
@@ -25,6 +29,7 @@ const (
 	jsonSchemaDescriptionFieldTag = "jsonschema_description"
 	jsonSchemaExtrasFieldTag      = "jsonschema_extras"
 	nullableSchemaTag             = "nullable"
+	requiredSchemaTag             = "required"
 	typeSchemaTag                 = "type"
 	oneOfTypeSchemaTag            = "oneof_type"
 	anyOfTypeSchemaTag            = "anyof_type"
@@ -104,7 +109,11 @@ func (w *wireField) readSchemaTag() error {
 		case typeSchemaTag, oneOfTypeSchemaTag, anyOfTypeSchemaTag, oneOfReferenceSchemaTag, anyOfReferenceSchemaTag:
 			return fmt.Errorf("schema tag %q changes the wire shape; use the Go type or JSONSchemaModel", name)
 		}
-		if option == nullableSchemaTag {
+		switch option {
+		case requiredSchemaTag:
+			w.optional = false
+			continue
+		case nullableSchemaTag:
 			w.nullable = true
 			continue
 		}
@@ -128,9 +137,9 @@ func (w wireField) validateTag(tags []string) error {
 	if err := jsonv2.Unmarshal([]byte(`{}`), reflect.New(inspection).Interface()); err != nil {
 		return err
 	}
-	member := w.field.Type
-	for member.Kind() == reflect.Pointer {
-		member = member.Elem()
+	member := jsoncodec.IndirectType(w.field.Type)
+	if member == nil {
+		return errors.New("pointer cycle without a wire shape")
 	}
 	if !w.field.IsExported() && !w.embedded && exposesMethods(member, slices.Contains(tags[1:], omitZeroTagOption)) {
 		return errors.New("unexported embedded field cannot expose codec or IsZero methods")
@@ -170,9 +179,6 @@ func exposesMethods(member reflect.Type, omitZero bool) bool {
 
 func (w wireField) projection(position int) reflect.StructField {
 	jsonTag := w.name
-	if w.optional {
-		jsonTag += "," + omitZeroTagOption
-	}
 	if w.stringified {
 		jsonTag += "," + stringTagOption
 	}
@@ -197,9 +203,41 @@ func (w wireField) projection(position int) reflect.StructField {
 }
 
 type structProjection struct {
-	typeOf            reflect.Type
-	nullable          []string
-	reflectedNullable []string
+	typeOf reflect.Type
+	fields []wireField
+}
+
+// The reflector splits field options at every comma, including escaped ones
+// in a description or pattern. Field selection owns presence and nullability.
+// Keep the reflector's keyword refinements, including oneof_required groups.
+func (s structProjection) apply(shape *reflection.Schema) {
+	shape.Required = nil
+	for _, field := range s.fields {
+		if field.hidden {
+			continue
+		}
+		if !field.optional {
+			shape.Required = append(shape.Required, field.name)
+		}
+		wrapped := slices.Contains(strings.Split(field.schemaTag, ","), nullableSchemaTag)
+		if !field.nullable && !wrapped {
+			continue
+		}
+		property, ok := shape.Properties.Get(field.name)
+		if !ok {
+			panic(fmt.Sprintf("property %q has no wire shape", field.name))
+		}
+		if wrapped {
+			if len(property.OneOf) != 2 || property.OneOf[1].Type != schemaTypeNull {
+				panic(fmt.Sprintf("unexpected nullable wrapper for property %q", field.name))
+			}
+			property = property.OneOf[0]
+		}
+		if field.nullable {
+			property = nullableProperty(property)
+		}
+		shape.Properties.Set(field.name, property)
+	}
 }
 
 // The dependency's embedding rules predate JSON v2. Resolve the codec's field
@@ -233,19 +271,10 @@ func projectStructFields(typeOf reflect.Type) (structProjection, error) {
 	}
 	slices.SortFunc(selected, func(left, right wireField) int { return slices.Compare(left.index, right.index) })
 	projection := make([]reflect.StructField, len(selected))
-	var nullable, reflectedNullable []string
 	for index, field := range selected {
 		projection[index] = field.projection(index)
-		if field.nullable && !field.hidden {
-			nullable = append(nullable, field.name)
-		}
-		// The dependency's field-name pass splits escaped values again without
-		// honoring escapes. Track only the spurious wrapper it will introduce.
-		if !field.hidden && slices.Contains(strings.Split(field.schemaTag, ","), nullableSchemaTag) {
-			reflectedNullable = append(reflectedNullable, field.name)
-		}
 	}
-	return structProjection{typeOf: reflect.StructOf(projection), nullable: nullable, reflectedNullable: reflectedNullable}, nil
+	return structProjection{typeOf: reflect.StructOf(projection), fields: selected}, nil
 }
 
 type wireFieldVisit struct {

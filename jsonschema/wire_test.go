@@ -15,6 +15,45 @@ type wirePerson struct {
 	Age  int    `json:"age"`
 }
 
+func FuzzOpenSchemaAcceptsExactlyOneStrictDocument(f *testing.F) {
+	open, err := jsonschema.For[any]()
+	if err != nil {
+		f.Fatal(err)
+	}
+	schemas := []jsonschema.Schema{open, jsonschema.MustParse([]byte("true")), jsonschema.MustParse([]byte("{}"))}
+	for _, raw := range []string{`null`, `[{"x":9007199254740993}]`, `{}`, `[] []`, `{"k":1,"\u006b":0}`, `"\ud800"`, "", "\"\xff\""} {
+		f.Add([]byte(raw))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		valid := jsontext.Value(raw).IsValid()
+		for _, schema := range schemas {
+			err := schema.Validate(raw)
+			if valid != (err == nil) {
+				t.Fatalf("schema %s disagreed with the JSON codec: %v", schema.JSON(), err)
+			}
+			if err != nil {
+				detail, ok := errors.AsType[*jsonschema.ValidationError](err)
+				if !ok || !errors.Is(err, jsonschema.ErrValidation) || len(detail.Reasons()) == 0 {
+					t.Fatalf("missing syntax diagnostic: %v", err)
+				}
+			}
+		}
+	})
+}
+
+func TestObjectDocumentIsIndependentOfInstanceType(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"type":"boolean"}`, `{"type":["null","string"]}`} {
+		if !jsonschema.MustParse([]byte(raw)).IsObjectDocument() {
+			t.Errorf("object document was misclassified: %s", raw)
+		}
+	}
+	for _, schema := range []jsonschema.Schema{{}, jsonschema.MustParse([]byte("true")), jsonschema.MustParse([]byte("false"))} {
+		if schema.IsObjectDocument() {
+			t.Errorf("not an object document: %s", schema.JSON())
+		}
+	}
+}
+
 type opaqueEncoding struct{}
 
 func (opaqueEncoding) MarshalJSON() ([]byte, error) { return []byte(`{"value":true}`), nil }
@@ -196,16 +235,31 @@ func TestInstancePreservesSyntaxLocationAndNumberPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = schema.Validate([]byte(`{"data":{"id":1,"id":2}}`))
-	syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
-	if !errors.Is(err, jsonschema.ErrValidation) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/data/id" {
-		t.Fatalf("duplicate instance key lost its class or location: %v", err)
+	for _, contract := range []jsonschema.Schema{schema, jsonschema.MustParse([]byte("true"))} {
+		err = contract.Validate([]byte(`{"data":{"id":1,"id":2}}`))
+		syntax, ok := errors.AsType[*jsontext.SyntacticError](err)
+		if !errors.Is(err, jsonschema.ErrValidation) || !errors.Is(err, jsontext.ErrDuplicateName) || !ok || syntax.JSONPointer != "/data/id" {
+			t.Fatalf("duplicate instance key lost its class or location: %v", err)
+		}
 	}
 	if err := schema.Validate([]byte(`{"id":9007199254740993}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := schema.Validate([]byte(`{"id":9007199254740992}`)); !errors.Is(err, jsonschema.ErrValidation) {
 		t.Fatalf("neighboring integer matched schema const: %v", err)
+	}
+}
+
+func TestValidationReasonsEscapeEachInstancePointerToken(t *testing.T) {
+	schema := jsonschema.MustParse([]byte(`{"type":"array","items":{"properties":{"q~u/ery":{"type":"string"}}}}`))
+	err := schema.Validate([]byte(`[{"q~u/ery":42},{"q~u/ery":false}]`))
+	detail, ok := errors.AsType[*jsonschema.ValidationError](err)
+	if !ok {
+		t.Fatalf("missing validation reasons: %v", err)
+	}
+	reasons := detail.Reasons()
+	if len(reasons) != 2 || !strings.HasPrefix(reasons[0], "/0/q~0u~1ery: ") || !strings.HasPrefix(reasons[1], "/1/q~0u~1ery: ") {
+		t.Fatalf("invalid JSON pointers: %q", reasons)
 	}
 }
 

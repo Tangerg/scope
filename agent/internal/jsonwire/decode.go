@@ -92,27 +92,19 @@ func requiredMembers(t reflect.Type) []string {
 }
 
 func requiredFields(t reflect.Type) []string {
-	// The declaration belongs to the record, regardless of the destination
-	// pointer depth. A recursive pointer type never reaches a record.
-	seen := make(map[reflect.Type]bool)
-	for t.Kind() == reflect.Pointer {
-		if seen[t] {
-			return nil
-		}
-		seen[t] = true
-		t = t.Elem()
+	t = jsoncodec.IndirectType(t)
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil
 	}
 	var names []string
-	if t.Kind() == reflect.Struct {
-		for field := range t.Fields() {
-			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-			if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
-				names = append(names, requiredMembers(field.Type)...)
-				continue
-			}
-			if field.Tag.Get("jsonwire") == requiredTag {
-				names = append(names, name)
-			}
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
+			names = append(names, requiredMembers(field.Type)...)
+			continue
+		}
+		if field.Tag.Get("jsonwire") == requiredTag {
+			names = append(names, name)
 		}
 	}
 	return names

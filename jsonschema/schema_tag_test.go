@@ -62,3 +62,22 @@ func TestForPreservesOrdinarySchemaRefinements(t *testing.T) {
 		}
 	}
 }
+
+func TestRequiredIsAFieldOptionOnlyAtAnUnescapedComma(t *testing.T) {
+	type input struct {
+		Note string `json:"note,omitzero" jsonschema:"description=choice\\,required"`
+		Code string `json:"code,omitempty" jsonschema:"description=code\\,nullable,required"`
+	}
+	shape, err := jsonschema.For[input]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = shape.Validate([]byte(`{"code":"ok"}`)); err != nil {
+		t.Fatalf("description made note mandatory: %v", err)
+	}
+	for _, invalid := range []string{`{}`, `{"code":null}`, `{"note":"a"}`} {
+		if err = shape.Validate([]byte(invalid)); !errors.Is(err, jsonschema.ErrValidation) {
+			t.Errorf("escaped text changed the code contract for %s: %v", invalid, err)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package jsonschema_test
 
 import (
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/netip"
@@ -142,10 +143,10 @@ func TestForPreservesModelProjectionFailureCause(t *testing.T) {
 
 type textIdentifier struct{ value string }
 
-func (i textIdentifier) MarshalText() ([]byte, error) { return []byte(i.value), nil }
+func (t textIdentifier) MarshalText() ([]byte, error) { return []byte(t.value), nil }
 
-func (i *textIdentifier) UnmarshalText(text []byte) error {
-	i.value = string(text)
+func (t *textIdentifier) UnmarshalText(text []byte) error {
+	t.value = string(text)
 	return nil
 }
 
@@ -181,6 +182,52 @@ func (numericSeries) JSONSchemaModel() any { return []float64{} }
 type optionalLabel struct{}
 
 func (optionalLabel) JSONSchemaModel() any { return new(string) }
+
+type optionalModel[T any] struct{}
+
+func (optionalModel[T]) JSONSchemaModel() any { return new(T) }
+
+func TestPointerModelsComposeWithNullableElements(t *testing.T) {
+	type record struct {
+		Raw   optionalModel[json.RawMessage] `json:"raw"`
+		Label optionalModel[optionalLabel]   `json:"label" jsonschema:"minLength=2"`
+	}
+	schema, err := jsonschema.For[record]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, valid := range []string{`{"raw":null,"label":null}`, `{"raw":{"key":1},"label":"ok"}`} {
+		if err := schema.Validate([]byte(valid)); err != nil {
+			t.Errorf("rejected %s: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{`{"raw":null,"label":"x"}`, `{"raw":[],"label":42}`} {
+		if err := schema.Validate([]byte(invalid)); !errors.Is(err, jsonschema.ErrValidation) {
+			t.Errorf("lost the element contract for %s: %v", invalid, err)
+		}
+	}
+}
+
+type pointerCycle *pointerCycle
+
+type nullableCycle struct{}
+
+func (nullableCycle) JSONSchemaModel() any { return new(nullableCycle) }
+
+func TestOnlyCyclesWithoutConcreteWireShapesFail(t *testing.T) {
+	for name, derive := range map[string]func() (jsonschema.Schema, error){
+		"root":  jsonschema.For[pointerCycle],
+		"field": jsonschema.For[struct{ Value pointerCycle }],
+		"list":  jsonschema.For[[]pointerCycle],
+		"model": jsonschema.For[nullableCycle],
+	} {
+		t.Run(name, func(t *testing.T) {
+			if shape, err := derive(); shape.Valid() || !errors.Is(err, jsonschema.ErrInvalid) {
+				t.Fatalf("accepted pointer cycle: %s, %v", shape.JSON(), err)
+			}
+		})
+	}
+}
 
 func TestFieldRefinementsOnReferencedModels(t *testing.T) {
 	schema, err := jsonschema.For[struct {
