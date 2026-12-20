@@ -539,16 +539,14 @@ func (r *Runtime) load(ctx context.Context, root ProcessID) (Log, bool, error) {
 	return value.log, value.found, err
 }
 
-const (
-	localObservationPollInterval  = 10 * time.Millisecond
-	remoteObservationPollInterval = 250 * time.Millisecond
-)
+const remoteObservationPollInterval = 250 * time.Millisecond
 
 // follow hands each reader a whole snapshot after the Store has released it.
 // Capture the local wakeup before reading. A different writer can commit
 // without waking this Runtime, even while the old writer is still attached.
 func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
 	return func(yield func([]Entry, error) bool) {
+		var poll *time.Timer
 		for through == 0 || after < through {
 			commit := r.localTree(root).nextCommit()
 			entries, err := r.readEntries(ctx, root, after, through)
@@ -566,16 +564,18 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 					return
 				}
 			}
-			interval := localObservationPollInterval
-			if commit == nil {
-				interval = remoteObservationPollInterval
+			if poll == nil {
+				poll = time.NewTimer(remoteObservationPollInterval)
+				defer poll.Stop()
+			} else {
+				poll.Reset(remoteObservationPollInterval)
 			}
 			select {
 			case <-ctx.Done():
 				yield(nil, ctx.Err())
 				return
 			case <-commit:
-			case <-time.After(interval):
+			case <-poll.C:
 			}
 		}
 	}

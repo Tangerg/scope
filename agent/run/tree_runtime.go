@@ -38,8 +38,8 @@ type treeRuntime struct {
 	stopping        bool
 	failure         error
 	checkpointAfter uint64
-	// commit is closed and replaced after every acknowledged append so local
-	// readers wake immediately; it is nil once this writer stops.
+	// All readers of one committed head share a single wakeup. The writer
+	// needs no notification state until the first reader subscribes.
 	commit chan struct{}
 }
 
@@ -54,7 +54,6 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 		commands:      make(chan treeCommand, treeCommandCapacity),
 		results:       make(chan jobResult, dispatchResultCapacity),
 		done:          make(chan struct{}),
-		commit:        make(chan struct{}),
 		stopRequested: make(chan struct{}),
 		jobs:          make(map[EffectID]*dispatchJob),
 		steps:         make(map[ProcessID]context.CancelFunc),
@@ -174,8 +173,7 @@ func (t *treeRuntime) applyCommitted(batch Batch) error {
 			return err
 		}
 	}
-	close(t.commit)
-	t.commit = make(chan struct{})
+	t.wakeReaders()
 	return nil
 }
 
@@ -183,18 +181,33 @@ func (t *treeRuntime) nextCommit() <-chan struct{} {
 	if t == nil {
 		return nil
 	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.commit == nil {
+		select {
+		case <-t.done:
+			return nil
+		default:
+			t.commit = make(chan struct{})
+		}
+	}
 	return t.commit
 }
 
-// release wakes every local reader for the last time; they continue by polling
-// because another writer may now own the tree.
+func (t *treeRuntime) wakeReaders() {
+	if t.commit != nil {
+		close(t.commit)
+		t.commit = nil
+	}
+}
+
+// Closing the writer and notifying readers share the subscription lock so
+// no reader can subscribe after the last wakeup.
 func (t *treeRuntime) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	close(t.commit)
-	t.commit = nil
+	t.wakeReaders()
+	close(t.done)
 }
 
 func (t *treeRuntime) enqueue(p *processState) {
@@ -234,7 +247,6 @@ func (t *treeRuntime) next() (ProcessID, bool) {
 // starved by ready work; it returns once no owned work remains and the tree is
 // halted or done.
 func (t *treeRuntime) run() {
-	defer close(t.done)
 	defer t.release()
 	defer t.cancel()
 	t.failOn(t.resumeEffects())

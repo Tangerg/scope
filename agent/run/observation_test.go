@@ -583,30 +583,81 @@ func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
 	}
 }
 
-func TestIdleRemoteWatchBoundsStoreReads(t *testing.T) {
+func TestIdleWatchBoundsStoreReads(t *testing.T) {
+	for _, source := range []string{"local", "remote"} {
+		t.Run(source, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				memory := NewMemoryStore()
+				store := &publicObservationStore{store: memory}
+				writer := kernelRuntime(t, Config{Store: store})
+				program := lifecycleEchoProgram(t, writer, "test.local_watch")
+				h := controlValue(writer.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+				waitForKernelStep(t, t.Context(), h, 1)
+				reader := writer
+				if source == "remote" {
+					reader = kernelRuntime(t, Config{Store: store})
+				}
+				var reads int
+				store.read = func(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
+					reads++
+					return memory.Read(ctx, root, after)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				var updates int
+				var stopped error
+				for _, err := range reader.Watch(ctx, h.ID()) {
+					if err != nil {
+						stopped = err
+						break
+					}
+					updates++
+				}
+				if updates != 1 || !errors.Is(stopped, context.DeadlineExceeded) || reads < 1 || reads > 5 {
+					t.Fatalf("idle observer: updates=%d one-second reads=%d error=%v", updates, reads, stopped)
+				}
+			})
+		})
+	}
+}
+
+func TestWatchWakesAllLocalReadersWithoutPolling(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		base := publicBoundaryLog(t, false)
-		reads := 0
-		reader := kernelRuntime(t, Config{Store: &publicObservationStore{
-			load: func(context.Context, ProcessID) (Log, bool, error) { return base, true, nil },
-			read: func(context.Context, ProcessID, LSN) iter.Seq2[Entry, error] {
-				reads++
-				return func(func(Entry, error) bool) {}
-			},
-		}})
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		writer := kernelRuntime(t, Config{Store: NewMemoryStore()})
+		program := lifecycleEchoProgram(t, writer, "test.wake_watchers")
+		h := controlValue(writer.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
+		waitForKernelStep(t, t.Context(), h, 1)
+		ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 		defer cancel()
-		var updates int
-		var stopped error
-		for _, err := range reader.Watch(ctx, base.Root) {
-			if err != nil {
-				stopped = err
-				break
-			}
-			updates++
+		const readers = 3
+		observed := make(chan error, readers)
+		started := time.Now()
+		for range readers {
+			go func() {
+				for state, err := range writer.Watch(ctx, h.ID()) {
+					if err != nil {
+						observed <- err
+						return
+					}
+					if state.Processes[0].Termination.Valid() {
+						observed <- nil
+						return
+					}
+				}
+				observed <- errors.New("watch stopped before termination")
+			}()
 		}
-		if updates != 1 || !errors.Is(stopped, context.DeadlineExceeded) || reads < 1 || reads > 5 {
-			t.Fatalf("idle remote observer: updates=%d one-second reads=%d error=%v", updates, reads, stopped)
+		synctest.Wait()
+		if err := h.Answer(ctx, kernelWait().Key, 42); err != nil {
+			t.Fatal(err)
+		}
+		for range readers {
+			if err := <-observed; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if elapsed := time.Since(started); elapsed != 0 {
+			t.Fatalf("local observers needed a timer to see a commit: %v", elapsed)
 		}
 	})
 }
