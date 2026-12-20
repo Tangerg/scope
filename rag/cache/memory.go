@@ -3,12 +3,12 @@ package cache
 import (
 	"context"
 	"errors"
-	"math"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 // Memory retains up to capacity entries in insertion order. Each scope uses
@@ -23,19 +23,8 @@ type Memory struct {
 }
 
 type indexedEntry struct {
-	entry       Entry
-	squaredNorm float64
-}
-
-func (i indexedEntry) snapshot() Entry {
-	entry := i.entry
-	entry.Text = slices.Clone(entry.Text)
-	entry.Vector = make(vector.Coordinates[float64], len(i.entry.Vector))
-	norm := math.Sqrt(i.squaredNorm)
-	for index, coordinate := range i.entry.Vector {
-		entry.Vector[index] = coordinate / norm
-	}
-	return entry
+	direction Direction
+	entry     Entry
 }
 
 func NewMemory(capacity int) (*Memory, error) {
@@ -53,31 +42,36 @@ func (m *Memory) validate() error {
 	return nil
 }
 
-func (m *Memory) Put(ctx context.Context, entry Entry) error {
+// All retained rows in a scope have one width. Expiry only makes a row
+// ineligible for a hit. FIFO eviction releases the last binding.
+func (m *Memory) rows(scope string, direction Direction) ([]int, error) {
+	if scope == "" {
+		return nil, errors.New("rag/cache: missing scope")
+	}
+	if len(direction.scaled) == 0 {
+		return nil, vector.ErrInvalidCoordinates
+	}
+	rows := m.scopes[scope]
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	width := len(m.entries[rows[0]].direction.scaled)
+	return rows, vectorstore.RequireWidth(direction.scaled, width)
+}
+
+func (m *Memory) Put(ctx context.Context, direction Direction, entry Entry) error {
 	if err := m.validate(); err != nil {
 		return err
 	}
-	if entry.Scope == "" || entry.ExpiresAt.IsZero() {
-		return errors.New("rag/cache: invalid entry")
-	}
-	if _, err := entry.response(); err != nil {
-		return err
-	}
-	direction, squaredNorm, err := scaledDirection(entry.Vector)
-	if err != nil {
-		return err
-	}
-	entry.Vector, entry.Text = direction, slices.Clone(entry.Text)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	rows := m.scopes[entry.Scope]
-	if len(rows) > 0 && len(m.entries[rows[0]].entry.Vector) != len(direction) {
-		return errors.New("rag/cache: embedding dimensions changed")
+	if _, err := m.rows(entry.scope, direction); err != nil {
+		return err
 	}
-	m.insert(indexedEntry{entry: entry, squaredNorm: squaredNorm})
+	m.insert(indexedEntry{entry: entry, direction: direction})
 	return nil
 }
 
@@ -89,7 +83,7 @@ func (m *Memory) insert(value indexedEntry) {
 		m.entries = append(m.entries, value)
 	} else {
 		slot = m.oldest
-		scope := m.entries[slot].entry.Scope
+		scope := m.entries[slot].entry.scope
 		remaining := m.scopes[scope][1:]
 		if len(remaining) == 0 {
 			delete(m.scopes, scope)
@@ -99,40 +93,32 @@ func (m *Memory) insert(value indexedEntry) {
 		m.entries[slot] = value
 		m.oldest = (slot + 1) % m.capacity
 	}
-	scope := value.entry.Scope
+	scope := value.entry.scope
 	m.scopes[scope] = append(m.scopes[scope], slot)
 }
 
-// Nearest returns a detached unit vector. The latest insertion wins a tie.
-func (m *Memory) Nearest(ctx context.Context, scope string, input vector.Coordinates[float64], now time.Time) (Entry, float64, bool, error) {
+// Nearest returns the most similar unexpired answer. The latest insertion wins a tie.
+func (m *Memory) Nearest(ctx context.Context, scope string, query Direction, now time.Time) (Entry, float64, bool, error) {
 	if err := m.validate(); err != nil {
-		return Entry{}, 0, false, err
-	}
-	query, squaredNorm, err := scaledDirection(input)
-	if err != nil {
 		return Entry{}, 0, false, err
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	rows, err := m.rows(scope, query)
+	if err != nil {
+		return Entry{}, 0, false, err
+	}
 	var best *indexedEntry
 	var similarity float64
-	for _, index := range slices.Backward(m.scopes[scope]) {
+	for _, index := range slices.Backward(rows) {
 		if err := ctx.Err(); err != nil {
 			return Entry{}, 0, false, err
 		}
 		stored := &m.entries[index]
-		entry := &stored.entry
-		if !now.Before(entry.ExpiresAt) {
+		if !now.Before(stored.entry.expiresAt) {
 			continue
 		}
-		if len(entry.Vector) != len(query) {
-			return Entry{}, 0, false, errors.New("rag/cache: embedding dimensions changed")
-		}
-		dot := 0.
-		for i, coordinate := range query {
-			dot += coordinate * entry.Vector[i]
-		}
-		cosine := dot / math.Sqrt(squaredNorm*stored.squaredNorm)
+		cosine := query.cosine(stored.direction)
 		if best == nil || cosine > similarity {
 			best, similarity = stored, cosine
 			if cosine >= 1 {
@@ -143,26 +129,5 @@ func (m *Memory) Nearest(ctx context.Context, scope string, input vector.Coordin
 	if err := ctx.Err(); err != nil || best == nil {
 		return Entry{}, 0, false, err
 	}
-	return best.snapshot(), max(-1, min(1, similarity)), true, nil
-}
-
-// Scaling bounds the squared norm to [1, dimension]. A single square root
-// on the product avoids rounding each side of a perfect match separately.
-func scaledDirection(input vector.Coordinates[float64]) (vector.Coordinates[float64], float64, error) {
-	if err := input.Validate(); err != nil {
-		return nil, 0, err
-	}
-	if err := input.ValidateDirection(); err != nil {
-		return nil, 0, err
-	}
-	scale := 0.
-	for _, coordinate := range input {
-		scale = max(scale, math.Abs(coordinate))
-	}
-	output, squared := make(vector.Coordinates[float64], len(input)), 0.
-	for index, coordinate := range input {
-		output[index] = coordinate / scale
-		squared += output[index] * output[index]
-	}
-	return output, squared, nil
+	return best.entry, max(-1, min(1, similarity)), true, nil
 }

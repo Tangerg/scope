@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/embeddingclient"
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/rag/cache"
 )
@@ -142,35 +144,70 @@ func TestSemanticCacheBypassesInvocationBoundContent(t *testing.T) {
 	}
 }
 
+func mustEntry(tb testing.TB, scope string, expires time.Time, text ...string) cache.Entry {
+	entry, err := cache.NewEntry(scope, expires, "model", text...)
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	return entry
+}
+
+func mustDirection(tb testing.TB, values ...float64) cache.Direction {
+	direction, err := cache.NewDirection(values)
+	if err != nil {
+		tb.Helper()
+		tb.Fatal(err)
+	}
+	return direction
+}
+
+func TestDirectionOwnsFiniteNonzeroCoordinates(t *testing.T) {
+	for _, values := range [][]float64{nil, {0, 0}, {math.NaN(), 1}, {1, math.Inf(-1)}} {
+		if _, err := cache.NewDirection(values); !errors.Is(err, vector.ErrInvalidCoordinates) {
+			t.Fatalf("accepted %v: %v", values, err)
+		}
+	}
+	values := []float64{3, 4}
+	direction := mustDirection(t, values...)
+	values[0] = 0
+	unit := direction.Unit()
+	unit[0] = 0
+	if got := direction.Unit(); got[0] != .6 || got[1] != .8 {
+		t.Fatal(got)
+	}
+}
+
 func TestCacheRejectsInvalidEmbeddingEvidenceAndSkipsExpiredEntries(t *testing.T) {
 	index, err := cache.NewMemory(1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	entry := cache.Entry{Scope: "scope", Vector: []float64{4, 0}, Text: []string{"Answer"}, ExpiresAt: now.Add(time.Minute)}
+	direction := mustDirection(t, 4, 0)
+	entry := mustEntry(t, "scope", now.Add(time.Minute), "Answer")
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, _, err := index.Nearest(canceled, "scope", entry.Vector, now); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := index.Nearest(canceled, "scope", direction, now); !errors.Is(err, context.Canceled) {
 		t.Fatalf("empty index hid cancellation: %v", err)
 	}
-	if err := index.Put(t.Context(), entry); err != nil {
+	if err := index.Put(t.Context(), direction, entry); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, found, err := index.Nearest(t.Context(), "scope", []float64{0, 0}, now); found || err == nil {
+	if _, _, found, err := index.Nearest(t.Context(), "scope", cache.Direction{}, now); found || err == nil {
 		t.Fatalf("zero embedding was accepted: %v", err)
 	}
-	if _, _, found, err := index.Nearest(t.Context(), "scope", []float64{4}, now); found || err == nil {
+	if _, _, found, err := index.Nearest(t.Context(), "scope", mustDirection(t, 4), now); found || err == nil {
 		t.Fatalf("changed embedding dimensions were accepted: %v", err)
 	}
-	if _, _, found, err := index.Nearest(t.Context(), "scope", []float64{4, 0}, entry.ExpiresAt); found || err != nil {
+	if _, _, found, err := index.Nearest(t.Context(), "scope", direction, entry.ExpiresAt()); found || err != nil {
 		t.Fatalf("expired entry remained visible: %v", err)
 	}
-	if _, _, _, findErr := index.Nearest(canceled, "scope", entry.Vector, now); !errors.Is(findErr, context.Canceled) {
+	if _, _, _, findErr := index.Nearest(canceled, "scope", direction, now); !errors.Is(findErr, context.Canceled) {
 		t.Fatal(findErr)
 	}
-	entry.Scope = ""
-	if err := index.Put(t.Context(), entry); err == nil {
+	entry = cache.Entry{}
+	if err := index.Put(t.Context(), direction, entry); err == nil {
 		t.Fatal("unscoped cache entry admitted")
 	}
 }
@@ -254,38 +291,67 @@ func TestMemoryCacheCapacityAndEmbeddingSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	entry := cache.Entry{Scope: "original", Vector: []float64{4, 0}, Text: []string{"Answer"}, ExpiresAt: now.Add(time.Minute)}
+	direction := mustDirection(t, 4, 0)
+	entry := mustEntry(t, "original", now.Add(time.Minute), "Answer")
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if putErr := index.Put(canceled, entry); !errors.Is(putErr, context.Canceled) {
+	if putErr := index.Put(canceled, direction, entry); !errors.Is(putErr, context.Canceled) {
 		t.Fatalf("canceled write: %v", putErr)
 	}
-	if putErr := index.Put(t.Context(), entry); putErr != nil {
+	if putErr := index.Put(t.Context(), direction, entry); putErr != nil {
 		t.Fatal(putErr)
 	}
-	entry.Vector = []float64{4}
-	if putErr := index.Put(t.Context(), entry); putErr == nil {
+	direction = mustDirection(t, 4)
+	if putErr := index.Put(t.Context(), direction, entry); putErr == nil {
 		t.Fatal("changed embedding dimension was accepted in the same scope")
 	}
-	entry.Scope = "replacement"
-	if putErr := index.Put(t.Context(), entry); putErr != nil {
+	entry = mustEntry(t, "replacement", entry.ExpiresAt(), "Answer")
+	if putErr := index.Put(t.Context(), direction, entry); putErr != nil {
 		t.Fatal(putErr)
 	}
-	if _, _, found, findErr := index.Nearest(t.Context(), "original", []float64{4, 0}, now); found || findErr != nil {
+	if _, _, found, findErr := index.Nearest(t.Context(), "original", mustDirection(t, 4, 0), now); found || findErr != nil {
 		t.Fatalf("evicted entry is visible: %t, %v", found, findErr)
 	}
-	if _, score, found, findErr := index.Nearest(t.Context(), "replacement", entry.Vector, now); !found || score != 1 || findErr != nil {
+	if _, score, found, findErr := index.Nearest(t.Context(), "replacement", direction, now); !found || score != 1 || findErr != nil {
 		t.Fatalf("replacement = %g, %t, %v", score, found, findErr)
+	}
+}
+
+func TestExpiredScopeRejectsWidthChangesBeforeGeneration(t *testing.T) {
+	store, err := cache.NewMemory(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(123, 0)
+	entry := mustEntry(t, "faq", now, "answer")
+	if err := store.Put(t.Context(), mustDirection(t, 1, 2), entry); err != nil {
+		t.Fatal(err)
+	}
+	wider := mustDirection(t, 1, 2, 3)
+	entry = mustEntry(t, "faq", now.Add(time.Hour), "answer")
+	if _, _, _, readErr := store.Nearest(t.Context(), entry.Scope(), wider, now); !errors.Is(readErr, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("lookup: %v", readErr)
+	}
+	if writeErr := store.Put(t.Context(), wider, entry); !errors.Is(writeErr, vectorstore.ErrIncompatibleSpace) {
+		t.Fatalf("insert: %v", writeErr)
+	}
+	other := mustEntry(t, "other", entry.ExpiresAt(), "answer")
+	if err := store.Put(t.Context(), wider, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(t.Context(), wider, entry); err != nil {
+		t.Fatalf("evicted binding persisted: %v", err)
 	}
 }
 
 func TestMemoryRequiresCapacity(t *testing.T) {
 	var store cache.Memory
-	entry := cache.Entry{Scope: "scope", Text: []string{"answer"}, Vector: []float64{1}, ExpiresAt: time.Unix(10, 0)}
-	if err := store.Put(t.Context(), entry); err == nil {
+	direction := mustDirection(t, 1)
+	entry := mustEntry(t, "scope", time.Unix(10, 0), "answer")
+	if err := store.Put(t.Context(), direction, entry); err == nil {
 		t.Fatal("uninitialized memory accepted an entry")
 	}
-	if _, _, _, err := store.Nearest(t.Context(), "scope", entry.Vector, time.Unix(0, 0)); err == nil {
+	if _, _, _, err := store.Nearest(t.Context(), "scope", direction, time.Unix(0, 0)); err == nil {
 		t.Fatal("uninitialized memory reported a miss")
 	}
 }
@@ -298,27 +364,28 @@ func TestMemoryEvictsInGlobalOrderAndBreaksTiesWithinScope(t *testing.T) {
 	now := time.Unix(1234, 0)
 	put := func(scope, answer string, values ...float64) {
 		t.Helper()
-		entry := cache.Entry{Scope: scope, Vector: values, Text: []string{answer}, ExpiresAt: now.Add(time.Minute)}
-		if err := store.Put(t.Context(), entry); err != nil {
+		direction := mustDirection(t, values...)
+		text := []string{answer}
+		entry := mustEntry(t, scope, now.Add(time.Minute), text...)
+		if err := store.Put(t.Context(), direction, entry); err != nil {
 			t.Fatal(err)
 		}
-		entry.Text[0] = "changed"
-		entry.Vector[0] = 0
+		text[0] = "changed"
+		values[0] = 0
 	}
 	lookup := func(scope, want string, query ...float64) {
 		t.Helper()
-		got, score, found, err := store.Nearest(t.Context(), scope, query, now)
+		got, score, found, err := store.Nearest(t.Context(), scope, mustDirection(t, query...), now)
 		if err != nil || found != (want != "") {
 			t.Fatalf("%s: found=%v err=%v", scope, found, err)
 		}
 		if !found {
 			return
 		}
-		if got.Scope != scope || got.Text[0] != want || score != 1 {
-			t.Fatalf("%s: got %q at %.17g, want %q at 1", scope, got.Text, score, want)
+		text := slices.Collect(got.Text())
+		if got.Scope() != scope || !slices.Equal(text, []string{want}) || score != 1 {
+			t.Fatalf("%s: got %q at %.17g, want %q at 1", scope, text, score, want)
 		}
-		got.Text[0] = "changed"
-		got.Vector[0] = 0
 	}
 	put("a", "first", 1, 1)
 	put("b", "second", 1)
@@ -337,51 +404,58 @@ func TestMemoryEvictsInGlobalOrderAndBreaksTiesWithinScope(t *testing.T) {
 	lookup("c", "seventh", 1, 1, 1)
 }
 
-func BenchmarkScopedMemory(b *testing.B) {
-	const capacity = 4096
-	for _, n := range []int{1, 256} {
-		b.Run(fmt.Sprintf("scopes_%d", n), func(b *testing.B) {
-			store, err := cache.NewMemory(capacity)
-			if err != nil {
-				b.Fatal(err)
-			}
-			now := time.Unix(1000, 0)
-			entry := cache.Entry{Vector: []float64{1, 2, 3, 4, 5, 6, 7, 8}, Text: []string{"answer"}, ExpiresAt: now.Add(time.Hour)}
-			scopes := make([]string, n)
-			for i := range scopes {
-				scopes[i] = strconv.Itoa(i)
-			}
-			for i := range capacity {
-				entry.Scope = scopes[i%n]
-				if err := store.Put(b.Context(), entry); err != nil {
-					b.Fatal(err)
+func TestStoredAnswersAreAdmittedOnce(t *testing.T) {
+	expires := time.Unix(123, 0)
+	for _, sample := range []struct {
+		scope     string
+		expiresAt time.Time
+		model     string
+		text      []string
+	}{
+		{"", expires, "model", []string{"answer"}},
+		{"scope", time.Time{}, "model", []string{"answer"}},
+		{"scope", expires, " invalid", []string{"answer"}},
+		{"scope", expires, "model", nil},
+		{"scope", expires, "model", []string{"answer", ""}},
+		{"scope", expires, "model", []string{"\xff"}},
+	} {
+		if _, err := cache.NewEntry(sample.scope, sample.expiresAt, sample.model, sample.text...); err == nil {
+			t.Fatalf("admitted invalid answer: %+v", sample)
+		}
+	}
+}
+
+func TestConcurrentIndexRetainsImmutableDirectionsAndAnswers(t *testing.T) {
+	store, err := cache.NewMemory(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(2, 0)
+	coordinates := []float64{3, 4}
+	text := []string{"one", "two"}
+	entry := mustEntry(t, "scope", now.Add(time.Minute), text...)
+	direction := mustDirection(t, coordinates...)
+	var group sync.WaitGroup
+	group.Go(func() {
+		for i := range 128 {
+			coordinates[0] = float64(i)
+			text[1] = fmt.Sprint(i)
+		}
+	})
+	for range 4 {
+		group.Go(func() {
+			for range 32 {
+				if putErr := store.Put(t.Context(), direction, entry); putErr != nil {
+					t.Error(putErr)
+					return
+				}
+				got, score, found, findErr := store.Nearest(t.Context(), entry.Scope(), direction, now)
+				if findErr != nil || !found || score != 1 || !slices.Equal(slices.Collect(got.Text()), []string{"one", "two"}) {
+					t.Errorf("answer=%+v score=%g found=%t error=%v", got, score, found, findErr)
+					return
 				}
 			}
-			b.Run("nearest", func(b *testing.B) {
-				query := []float64{8, 7, 6, 5, 4, 3, 2, 1}
-				for b.Loop() {
-					if _, _, ok, err := store.Nearest(b.Context(), entry.Scope, query, now); !ok || err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-			b.Run("exact", func(b *testing.B) {
-				for b.Loop() {
-					if _, _, ok, err := store.Nearest(b.Context(), entry.Scope, entry.Vector, now); !ok || err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
-			b.Run("write", func(b *testing.B) {
-				i := 0
-				for b.Loop() {
-					entry.Scope = scopes[i%n]
-					i++
-					if err := store.Put(b.Context(), entry); err != nil {
-						b.Fatal(err)
-					}
-				}
-			})
 		})
 	}
+	group.Wait()
 }

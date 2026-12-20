@@ -17,33 +17,16 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embeddingclient"
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 const HitKey = "scope/semantic_cache"
 
-// Entry retains only the reusable answer. Provider receipts and opaque replay
-// state belong to the call that produced them.
-type Entry struct {
-	Scope     string
-	Vector    vector.Coordinates[float64]
-	Text      []string
-	Model     string
-	ExpiresAt time.Time
-}
-
-func (e Entry) response() (*chat.Response, error) {
-	message := chat.Message{Role: chat.RoleAssistant, Parts: make([]chat.Part, len(e.Text))}
-	for index, text := range e.Text {
-		message.Parts[index] = chat.NewTextPart(text)
-	}
-	return chat.NewResponse(&chat.Output{Message: &message, FinishReason: chat.FinishReasonStop}, &chat.ResponseMetadata{Model: e.Model, Usage: &chat.Usage{}})
-}
-
+// Index compares directions within a scope. A miss can pass the same
+// direction to Put. Both directions and answers may be retained.
 type Index interface {
-	Nearest(ctx context.Context, scope string, coordinates vector.Coordinates[float64], now time.Time) (Entry, float64, bool, error)
-	Put(context.Context, Entry) error
+	Nearest(ctx context.Context, scope string, query Direction, now time.Time) (Entry, float64, bool, error)
+	Put(context.Context, Direction, Entry) error
 }
 
 type Config struct {
@@ -144,16 +127,21 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	if err != nil {
 		return nil, err
 	}
-	entry, similarity, found, err := m.index.Nearest(ctx, scope, coordinates, time.Now())
+	// EmbedText transfers a private, validated vector.
+	direction, err := scaleDirection(coordinates, coordinates)
+	if err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+	}
+	entry, similarity, found, err := m.index.Nearest(ctx, scope, direction, time.Now())
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
 	if found {
-		response, responseErr := entry.response()
-		if entry.Scope != scope || math.IsNaN(similarity) || similarity < -1 || similarity > 1 || responseErr != nil {
-			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.Join(errors.New("rag/cache: index returned invalid evidence"), responseErr)}
+		if entry.scope != scope || math.IsNaN(similarity) || similarity < -1 || similarity > 1 {
+			return nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: errors.New("rag/cache: index returned invalid evidence")}
 		}
-		if time.Now().Before(entry.ExpiresAt) && similarity >= m.minimumSimilarity {
+		if time.Now().Before(entry.expiresAt) && similarity >= m.minimumSimilarity {
+			response := entry.response()
 			if checkErr := response.Metadata.Extra.Set(HitKey, similarity); checkErr != nil {
 				return nil, checkErr
 			}
@@ -164,19 +152,10 @@ func (m *Model) Call(ctx context.Context, request *chat.Request) (*chat.Response
 	if err != nil {
 		return response, err
 	}
-	if response.Output.FinishReason != chat.FinishReasonStop || !plainText(response.Output.Message) {
-		return response, nil
-	}
-	parts := response.Output.Message.Parts
-	entry = Entry{Scope: scope, Vector: coordinates, Text: make([]string, len(parts)), ExpiresAt: time.Now().Add(m.ttl)}
-	for index := range parts {
-		entry.Text[index] = parts[index].Text
-	}
-	if response.Metadata != nil {
-		entry.Model = response.Metadata.Model
-	}
-	if err := m.index.Put(ctx, entry); err != nil {
-		return response, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+	if answer, reusable := reusableEntry(scope, response, time.Now().Add(m.ttl)); reusable {
+		if err := m.index.Put(ctx, direction, answer); err != nil {
+			return response, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
+		}
 	}
 	return response, nil
 }
