@@ -539,10 +539,7 @@ func (s *Store) readTurn(ctx context.Context, tx pgx.Tx, key session.TurnKey) (t
 	if err != nil {
 		return turnRow{}, err
 	}
-	if err := jsonv2.Unmarshal(wire, &row.intent, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return turnRow{}, err
-	}
-	if err := row.intent.Validate(); err != nil {
+	if err := jsonv2.Unmarshal(wire, &row.intent); err != nil {
 		return turnRow{}, err
 	}
 	if digest != nil {
@@ -625,7 +622,7 @@ func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent sessi
 	if err := tx.Commit(ctx); err != nil {
 		return session.Turn{}, err
 	}
-	return session.Turn{Intent: intent.Clone(), History: view.Prompt()}, nil
+	return session.Turn{Intent: intent, History: view.Prompt()}, nil
 }
 
 func (s *Store) CompleteTurn(ctx context.Context, key session.TurnKey, completion session.TurnCompletion) (err error) {

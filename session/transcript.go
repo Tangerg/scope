@@ -63,16 +63,9 @@ func readMessages(data []byte) ([]chat.Message, error) {
 	return messages, nil
 }
 
-// Retry identity ignores object order, including inside raw provider values.
-// Number spellings and strings, such as tool arguments, remain exact.
+// Struct field order is part of the stored wire. Deterministic map encoding
+// and raw object ordering cover the remaining sources of key order variation
+// without converting provider numbers to floats.
 func canonicalWire(value any) (json.RawMessage, error) {
-	encoded, err := jsonv2.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	wire := jsontext.Value(encoded)
-	if err := wire.Format(jsontext.ReorderRawObjects(true)); err != nil {
-		return nil, err
-	}
-	return json.RawMessage(wire), nil
+	return jsonv2.Marshal(value, jsonv2.Deterministic(true), jsontext.ReorderRawObjects(true))
 }

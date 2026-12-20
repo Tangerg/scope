@@ -7,7 +7,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/Tangerg/scope/core/chat"
@@ -68,8 +67,10 @@ func TestBatchCanonicalizesRawObjectsWithoutRoundingNumbers(t *testing.T) {
 	if first.Receipt().Digest != second.Receipt().Digest || first.Transcript().JSON() != second.Transcript().JSON() {
 		t.Fatalf("equivalent object representations conflict:\n%s\n%s", first.Transcript().JSON(), second.Transcript().JSON())
 	}
-	if !strings.Contains(first.Transcript().JSON(), "9007199254740993") {
-		t.Fatalf("exact integer was rounded: %s", first.Transcript().JSON())
+	// A field reorder would change receipts that outlive the current binary.
+	const stored = `[{"role":"user","parts":[{"kind":"text","text":"question"}],"metadata":{"nested":{"a":{"c":3,"d":4},"z":9007199254740993}}}]`
+	if got := first.Transcript().JSON(); got != stored {
+		t.Fatalf("stored transcript changed: %s", got)
 	}
 	wire, err := jsonv2.Marshal(first, jsontext.CanonicalizeRawInts(true))
 	if err != nil {

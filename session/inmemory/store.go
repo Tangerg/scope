@@ -72,7 +72,7 @@ func (a admission) snapshot(messages []chat.Message) session.Turn {
 		Summary:  a.summary,
 		Messages: cloneMessages(messages[a.summary.Covered():a.head]),
 	}
-	return session.Turn{Intent: a.intent.Clone(), History: view.Prompt(), CompletionDigest: a.digest}
+	return session.Turn{Intent: a.intent, History: view.Prompt(), CompletionDigest: a.digest}
 }
 
 type pendingTurn struct {
@@ -265,6 +265,9 @@ func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent sessi
 	if err != nil {
 		return session.Turn{}, err
 	}
+	if err = turn.intent.Matches(intent); err != nil {
+		return session.Turn{}, err
+	}
 	return turn.snapshot(messages), nil
 }
 
@@ -275,12 +278,12 @@ func (s *Store) admit(ctx context.Context, key session.TurnKey, intent session.T
 	}
 	defer c.mu.Unlock()
 	if previous, found := c.turn(key.ID); found {
-		return previous, c.history.messages, previous.intent.Matches(intent)
+		return previous, c.history.messages, nil
 	}
 	if c.active != nil {
 		return admission{}, nil, session.ErrTurnInProgress
 	}
-	turn := admission{intent: intent.Clone(), head: session.Cursor(len(c.history.messages)), summary: c.history.summary}
+	turn := admission{intent: intent, head: session.Cursor(len(c.history.messages)), summary: c.history.summary}
 	c.active = &pendingTurn{id: key.ID, admission: turn}
 	return turn, c.history.messages, nil
 }

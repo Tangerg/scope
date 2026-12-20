@@ -108,8 +108,8 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 	}
 	keys := []session.TurnKey{{Conversation: id, ID: "early"}, {Conversation: id, ID: "recent"}}
 	intents := []session.TurnIntent{
-		{RunRef: "run-one", Binding: "fixture", User: chat.NewUserMessage(chat.NewTextPart("first"))},
-		{RunRef: "run-two", Binding: "fixture", User: chat.NewUserMessage(chat.NewTextPart("second"))},
+		mustIntent(t, session.TurnConfig{RunRef: "run-one", Binding: "fixture", User: chat.NewUserMessage(chat.NewTextPart("first"))}),
+		mustIntent(t, session.TurnConfig{RunRef: "run-two", Binding: "fixture", User: chat.NewUserMessage(chat.NewTextPart("second"))}),
 	}
 	type attempt struct {
 		index int
@@ -145,14 +145,14 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 	if err != nil || loaded.Intent.Matches(intent) != nil || loaded.CompletionDigest != "" {
 		t.Fatalf("resumed turn = %+v, %v", loaded, err)
 	}
-	completion := session.TurnCompletion{RunRef: intent.RunRef, Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("finished"))}}
+	completion := session.TurnCompletion{RunRef: intent.RunRef(), Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("finished"))}}
 	for _, writer := range []*postgres.Store{peer, store} {
 		if err = writer.CompleteTurn(t.Context(), key, completion); err != nil {
 			t.Fatal(err)
 		}
 	}
 	view, err := peer.View(t.Context(), id)
-	if err != nil || view.Revision() != (session.ViewRevision{Head: 6, Covered: 2}) || len(view.Messages) != 4 || view.Messages[2].Text() != intent.User.Text() {
+	if input := intent.Config(); err != nil || view.Revision() != (session.ViewRevision{Head: 6, Covered: 2}) || len(view.Messages) != 4 || view.Messages[2].Text() != input.User.Text() {
 		t.Fatalf("committed context = %+v, %v", view, err)
 	}
 	if err = peer.Compact(t.Context(), id, view.Revision(), mustSummary(t, 4, "Updated summary")); err != nil {
@@ -377,8 +377,8 @@ func TestNativeSessionRequiresAdmissionAndCompactionAcknowledgments(t *testing.T
 		t.Fatal(err)
 	}
 	key := session.TurnKey{Conversation: "c", ID: "turn"}
-	request := session.TurnIntent{RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("next"))}
-	batch, err := session.NewBatch("c", "initial", chat.NewUserMessage(chat.NewTextPart("first")), chat.NewAssistantMessage(chat.NewTextPart("answer")), request.User)
+	request := mustIntent(t, session.TurnConfig{RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("next"))})
+	batch, err := session.NewBatch("c", "initial", chat.NewUserMessage(chat.NewTextPart("first")), chat.NewAssistantMessage(chat.NewTextPart("answer")), request.Config().User)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,11 +415,11 @@ func TestNativeCompletionCommitsTheTranscriptAndTurnTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := session.TurnKey{Conversation: "c", ID: "first"}
-	intent := session.TurnIntent{RunRef: "run", Binding: "model", User: chat.NewUserMessage(chat.NewTextPart("request"))}
+	intent := mustIntent(t, session.TurnConfig{RunRef: "run", Binding: "model", User: chat.NewUserMessage(chat.NewTextPart("request"))})
 	if _, err = store.BeginTurn(ctx, key, intent); err != nil {
 		t.Fatal(err)
 	}
-	completion := session.TurnCompletion{RunRef: intent.RunRef, Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("answer"))}}
+	completion := session.TurnCompletion{RunRef: intent.RunRef(), Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("answer"))}}
 	t.Run("suppressed completion", func(t *testing.T) {
 		suppressWrite(t, pool, table+"_turns", "UPDATE")
 		if err := store.CompleteTurn(t.Context(), key, completion); !errors.Is(err, session.ErrTurnConflict) {
@@ -473,12 +473,12 @@ func TestNativeContextRejectsAStoredBoundaryInsideAnExchange(t *testing.T) {
 	if _, err = store.Append(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	intent := session.TurnIntent{Binding: "model", RunRef: "run", User: user}
+	intent := mustIntent(t, session.TurnConfig{Binding: "model", RunRef: "run", User: user})
 	key := session.TurnKey{Conversation: "conversation", ID: "previous"}
 	if _, err = store.BeginTurn(ctx, key, intent); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.CompleteTurn(ctx, key, session.TurnCompletion{RunRef: intent.RunRef}); err != nil {
+	if err = store.CompleteTurn(ctx, key, session.TurnCompletion{RunRef: intent.RunRef()}); err != nil {
 		t.Fatal(err)
 	}
 	turns := pgx.Identifier{"public", table + "_turns"}.Sanitize()
@@ -508,4 +508,13 @@ func TestNativeContextRejectsAStoredBoundaryInsideAnExchange(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(page.Messages, []chat.Message{result}) {
 		t.Fatalf("originals at boundary: %+v, %v", page, err)
 	}
+}
+
+func mustIntent(t *testing.T, config session.TurnConfig) session.TurnIntent {
+	t.Helper()
+	intent, err := session.NewTurnIntent(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return intent
 }

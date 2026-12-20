@@ -276,20 +276,36 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 }
 
 func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
-	request := session.TurnIntent{RunRef: "run", Binding: "program",
-		System: []chat.Message{chat.NewSystemMessage("policy")}, User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	config := session.TurnConfig{RunRef: "run", Binding: "program",
+		System: []chat.Message{chat.NewSystemMessage("policy")}, User: chat.NewUserMessage(chat.NewTextPart("question")),
+		Options: chat.Options{Temperature: new(0.5), Stop: []string{"done"}},
+	}
+	request, err := session.NewTurnIntent(config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	view := session.ContextView{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("history"))}}
 	turn, err := session.AcceptTurn(request, view)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.System[0].Parts[0].Text = "new policy"
+	config.System[0].Parts[0].Text = "new policy"
+	config.User.Parts[0].Text = "another user"
+	*config.Options.Temperature = 1
+	config.Options.Stop[0] = "past"
 	view.Messages[0].Parts[0].Text = "different history"
 	copyOfTurn := turn.Clone()
-	copyOfTurn.Intent.User.Parts[0].Text = "different question"
+	copyOfTurn.History[0].Parts[0].Text = "different copy"
+	exposed := copyOfTurn.Intent.Config()
+	exposed.User.Parts[0].Text = "different question"
+	exposed.Options.Stop[0] = "different stop"
+	*turn.Input().Options.Temperature = 2
 	input := turn.Input()
 	if len(input.Messages) != 3 || input.Messages[0].Text() != "policy" || input.Messages[1].Text() != "history" || input.Messages[2].Text() != "question" {
 		t.Fatalf("accepted input changed: %v", input.Messages)
+	}
+	if *input.Options.Temperature != 0.5 || input.Options.Stop[0] != "done" {
+		t.Fatalf("accepted options changed: %+v", input.Options)
 	}
 	for _, tc := range []struct {
 		message chat.Message
@@ -307,14 +323,17 @@ func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 }
 
 func TestAcceptTurnRejectsInconsistentSummaryBoundaries(t *testing.T) {
-	intent := session.TurnIntent{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("next"))}
+	intent, err := session.NewTurnIntent(session.TurnConfig{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("next"))})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, trial := range []struct {
 		covered session.Cursor
 		text    string
 	}{
 		{0, "unexpected summary"}, {1, " "}, {2, ""}, {1, "\xff"}, {1, strings.Repeat("x", (64<<10)+1)},
 	} {
-		if _, err := session.NewSummary(trial.covered, trial.text); !errors.Is(err, session.ErrUnsafeCompaction) {
+		if _, err = session.NewSummary(trial.covered, trial.text); !errors.Is(err, session.ErrUnsafeCompaction) {
 			t.Fatalf("admitted %d messages with %d byte summary: %v", trial.covered, len(trial.text), err)
 		}
 	}

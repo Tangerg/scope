@@ -15,7 +15,7 @@ import (
 func TestTurnRetryUsesCanonicalIntent(t *testing.T) {
 	store := new(inmemory.Store)
 	key := session.TurnKey{Conversation: "c", ID: "turn"}
-	request := session.TurnIntent{RunRef: "run", Binding: "model", User: chat.NewUserMessage(chat.NewTextPart("Question"))}
+	config := session.TurnConfig{RunRef: "run", Binding: "model", User: chat.NewUserMessage(chat.NewTextPart("Question"))}
 	for _, trial := range []struct {
 		state string
 		want  error
@@ -23,11 +23,12 @@ func TestTurnRetryUsesCanonicalIntent(t *testing.T) {
 		{`{"z":9007199254740993,"a":1}`, nil},
 		{`{ "a": 1, "z": 9007199254740993 }`, nil},
 		{`{"a":1,"z":9007199254740992}`, session.ErrTurnConflict},
+		{`{"a":1.0,"z":9007199254740993}`, session.ErrTurnConflict},
 	} {
-		if err := request.Options.Extensions.Set("model/state", json.RawMessage(trial.state)); err != nil {
+		if err := config.Options.Extensions.Set("model/state", json.RawMessage(trial.state)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.BeginTurn(t.Context(), key, request); !errors.Is(err, trial.want) {
+		if _, err := store.BeginTurn(t.Context(), key, mustIntent(t, config)); !errors.Is(err, trial.want) {
 			t.Errorf("retry with %s returned %v", trial.state, err)
 		}
 	}
@@ -37,8 +38,8 @@ func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
 	store := new(inmemory.Store)
 	ctx := t.Context()
 	key := session.TurnKey{Conversation: "c", ID: "stable"}
-	request := session.TurnIntent{RunRef: "run", Binding: "program",
-		System: []chat.Message{chat.NewSystemMessage("Use the approved policy.")}, User: chat.NewUserMessage(chat.NewTextPart("Question"))}
+	request := mustIntent(t, session.TurnConfig{RunRef: "run", Binding: "program",
+		System: []chat.Message{chat.NewSystemMessage("Use the approved policy.")}, User: chat.NewUserMessage(chat.NewTextPart("Question"))})
 	completion := session.TurnCompletion{RunRef: "run", Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("Answer"))}}
 	if completionErr := store.CompleteTurn(ctx, key, completion); !errors.Is(completionErr, session.ErrTurnNotFound) {
 		t.Fatalf("unadmitted completion = %v", completionErr)
@@ -52,14 +53,15 @@ func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
 	for range 8 {
 		readers.Go(func() {
 			repeated, repeatErr := store.BeginTurn(ctx, key, request)
-			if repeatErr != nil || repeated.Intent.RunRef != "run" || repeated.Input().Messages[0].Text() != "Use the approved policy." {
+			if repeatErr != nil || repeated.Intent.RunRef() != "run" || repeated.Input().Messages[0].Text() != "Use the approved policy." {
 				t.Errorf("repeated acceptance = %+v, %v", repeated, repeatErr)
 			}
 		})
 	}
 	readers.Wait()
-	changed := request
-	changed.User = chat.NewUserMessage(chat.NewTextPart("Different"))
+	config := request.Config()
+	config.User = chat.NewUserMessage(chat.NewTextPart("Different"))
+	changed := mustIntent(t, config)
 	if _, conflict := store.BeginTurn(ctx, key, changed); !errors.Is(conflict, session.ErrTurnConflict) {
 		t.Fatalf("changed intent = %v", conflict)
 	}
@@ -68,7 +70,7 @@ func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
 	if _, busy := store.BeginTurn(ctx, next, changed); !errors.Is(busy, session.ErrTurnInProgress) {
 		t.Fatalf("parallel admission = %v", busy)
 	}
-	batch, err := session.NewBatch("c", "direct", changed.User)
+	batch, err := session.NewBatch("c", "direct", config.User)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +93,7 @@ func TestOneManagedTurnOwnsTheSlotAndFrozenInput(t *testing.T) {
 		t.Fatalf("changed completion = %v", conflict)
 	}
 	got, err := store.LoadTurn(ctx, key)
-	if err != nil || got.CompletionDigest == "" || got.Intent.User.Text() != "Question" || got.Intent.Matches(request) != nil {
+	if input := got.Intent.Config(); err != nil || got.CompletionDigest == "" || input.User.Text() != "Question" || got.Intent.Matches(request) != nil {
 		t.Fatalf("loaded turn = %+v, %v", got, err)
 	}
 }
@@ -102,7 +104,7 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 	cancel()
 	store := new(inmemory.Store)
 	key := session.TurnKey{Conversation: "c", ID: "one"}
-	request := session.TurnIntent{RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("Ask"))}
+	request := mustIntent(t, session.TurnConfig{RunRef: "run", Binding: "program", User: chat.NewUserMessage(chat.NewTextPart("Ask"))})
 	completion := session.TurnCompletion{RunRef: "run"}
 	if _, err := store.LoadTurn(ctx, session.TurnKey{Conversation: "c", ID: "bad\x00id"}); !errors.Is(err, session.ErrInvalidTurnID) {
 		t.Fatalf("invalid turn lookup returned %v", err)
@@ -167,11 +169,11 @@ func TestTurnAndDirectAppendHaveIndependentIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intent := session.TurnIntent{Binding: "model", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("admitted"))}
+	intent := mustIntent(t, session.TurnConfig{Binding: "model", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("admitted"))})
 	if _, err = store.BeginTurn(ctx, key, intent); err != nil {
 		t.Fatal(err)
 	}
-	completion := session.TurnCompletion{RunRef: intent.RunRef, Messages: []chat.Message{intent.User}}
+	completion := session.TurnCompletion{RunRef: intent.RunRef(), Messages: []chat.Message{intent.Config().User}}
 	if err = store.CompleteTurn(ctx, key, completion); err == nil {
 		t.Fatal("completion replaced admitted input")
 	}
@@ -203,7 +205,7 @@ func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := session.TurnKey{Conversation: "c", ID: "turn"}
-	request := session.TurnIntent{RunRef: "run", Binding: "model", User: question("fourth")}
+	request := mustIntent(t, session.TurnConfig{RunRef: "run", Binding: "model", User: question("fourth")})
 	original, err := store.BeginTurn(ctx, key, request)
 	if err != nil {
 		t.Fatal(err)
@@ -213,11 +215,11 @@ func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
 	}
 	summary := original.History[0].Text()
 	original.History[1].Parts[0].Text = "changed"
-	original.Intent.User.Parts[0].Text = "changed"
+	original.Intent.Config().User.Parts[0].Text = "changed"
 	if err = store.Compact(ctx, "c", session.ViewRevision{Head: 3, Covered: 1}, mustSummary(t, 2, "second summary")); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.CompleteTurn(ctx, key, session.TurnCompletion{RunRef: request.RunRef}); err != nil {
+	if err = store.CompleteTurn(ctx, key, session.TurnCompletion{RunRef: request.RunRef()}); err != nil {
 		t.Fatal(err)
 	}
 	retry, err := store.BeginTurn(ctx, key, request)
@@ -230,11 +232,20 @@ func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, turn := range []session.Turn{retry, loaded} {
-		if turn.CompletionDigest == "" || turn.Intent.User.Text() != "fourth" || len(turn.History) != 3 || turn.History[0].Text() != summary || turn.History[1].Text() != "second" {
+		if input := turn.Intent.Config(); turn.CompletionDigest == "" || input.User.Text() != "fourth" || len(turn.History) != 3 || turn.History[0].Text() != summary || turn.History[1].Text() != "second" {
 			t.Fatalf("replayed turn = %+v", turn)
 		}
 	}
 	if loaded.History[2].Text() != "third" {
 		t.Fatalf("retry mutation leaked into history: %v", loaded.History)
 	}
+}
+
+func mustIntent(t *testing.T, config session.TurnConfig) session.TurnIntent {
+	t.Helper()
+	intent, err := session.NewTurnIntent(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return intent
 }

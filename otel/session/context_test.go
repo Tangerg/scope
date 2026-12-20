@@ -18,7 +18,10 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	turns := middleware.Turns(store)
 	user := chat.NewUserMessage(chat.NewTextPart("Private text"))
 	key := session.TurnKey{Conversation: id, ID: "private-turn"}
-	intent := session.TurnIntent{RunRef: "private-run", Binding: "fixture", User: user}
+	intent, err := session.NewTurnIntent(session.TurnConfig{RunRef: "private-run", Binding: "fixture", User: user})
+	if err != nil {
+		t.Fatal(err)
+	}
 	turn, err := turns.BeginTurn(t.Context(), key, intent)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +29,7 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	if _, loadErr := turns.LoadTurn(t.Context(), key); loadErr != nil {
 		t.Fatal(loadErr)
 	}
-	if completeErr := turns.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: turn.Intent.RunRef}); completeErr != nil {
+	if completeErr := turns.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: turn.Intent.RunRef()}); completeErr != nil {
 		t.Fatal(completeErr)
 	}
 	view, err := middleware.Context(store).View(t.Context(), id)

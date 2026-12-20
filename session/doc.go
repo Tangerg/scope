@@ -34,5 +34,6 @@
 // publishes a summary only against the revision it observed, and Recall reads
 // originals through RangeReader. TurnStore serializes managed admission and
 // publishes replay messages bound to a run reference, while the run log owns
-// execution and recovery.
+// execution and recovery. [NewTurnIntent] freezes the system prefix, user
+// message and option overrides. Retain that value across admission retries.
 package session

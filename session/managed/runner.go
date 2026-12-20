@@ -49,10 +49,14 @@ type Input struct {
 // Runtime log while this turn identity is available for reconnection.
 func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	start := r.startID(input.Key)
-	turn, err := r.config.Turns.BeginTurn(ctx, input.Key, session.TurnIntent{
+	intent, err := session.NewTurnIntent(session.TurnConfig{
 		RunRef: start.Root().String(), Binding: r.config.Program.ProgramRef().String(),
 		System: input.System, User: input.User, Options: input.Options,
 	})
+	if err != nil {
+		return nil, err
+	}
+	turn, err := r.config.Turns.BeginTurn(ctx, input.Key, intent)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +79,7 @@ func (r *Runner) Recover(ctx context.Context, key session.TurnKey) (*Handle, err
 		return nil, err
 	}
 	root := r.startID(key).Root()
-	if turn.Intent.RunRef != root.String() || turn.Intent.Binding != r.config.Program.ProgramRef().String() {
+	if turn.Intent.RunRef() != root.String() || turn.Intent.Binding() != r.config.Program.ProgramRef().String() {
 		return nil, session.ErrTurnConflict
 	}
 	handle, err := r.config.Runtime.Recover(ctx, r.config.Program, root)

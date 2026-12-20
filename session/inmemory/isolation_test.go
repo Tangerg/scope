@@ -31,7 +31,7 @@ func (p *pausedContext) Err() error {
 func TestStalledTurnDoesNotSerializeOtherConversations(t *testing.T) {
 	store := new(inmemory.Store)
 	key := session.TurnKey{Conversation: "slow", ID: "first"}
-	req := session.TurnIntent{Binding: "chat", RunRef: "slow-run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	req := mustIntent(t, session.TurnConfig{Binding: "chat", RunRef: "slow-run", User: chat.NewUserMessage(chat.NewTextPart("question"))})
 	if _, err := store.BeginTurn(t.Context(), key, req); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestStalledTurnDoesNotSerializeOtherConversations(t *testing.T) {
 	paused := &pausedContext{Context: t.Context(), entered: make(chan struct{}), resume: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- store.CompleteTurn(paused, key, session.TurnCompletion{RunRef: req.RunRef})
+		done <- store.CompleteTurn(paused, key, session.TurnCompletion{RunRef: req.RunRef()})
 	}()
 	select {
 	case <-paused.entered:
@@ -71,7 +71,7 @@ func TestStalledTurnDoesNotSerializeOtherConversations(t *testing.T) {
 func TestFailedAccessCannotPublishAnEmptyConversation(t *testing.T) {
 	store := new(inmemory.Store)
 	key := session.TurnKey{Conversation: "missing", ID: "first"}
-	req := session.TurnIntent{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("question"))}
+	req := mustIntent(t, session.TurnConfig{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("question"))})
 	if _, err := store.Read(t.Context(), key.Conversation); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestFailedAccessCannotPublishAnEmptyConversation(t *testing.T) {
 	if _, err := store.LoadTurn(t.Context(), key); !errors.Is(err, session.ErrTurnNotFound) {
 		t.Fatal(err)
 	}
-	if err := store.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: req.RunRef}); !errors.Is(err, session.ErrTurnNotFound) {
+	if err := store.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: req.RunRef()}); !errors.Is(err, session.ErrTurnNotFound) {
 		t.Fatal(err)
 	}
 	if err := store.Compact(t.Context(), key.Conversation, session.ViewRevision{}, session.Summary{}); !errors.Is(err, session.ErrUnsafeCompaction) {

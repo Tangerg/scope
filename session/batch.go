@@ -3,7 +3,6 @@ package session
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -88,9 +87,9 @@ func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &wire)
 }
 
-func (b *Batch) UnmarshalJSON(data []byte) error {
-	var wire batchWire[[]chat.Message]
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
+func (b *Batch) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[batchWire[[]chat.Message]](decoder)
+	if err != nil {
 		return fmt.Errorf("%w: decode batch: %w", ErrInvalidBatch, err)
 	}
 	batch, err := NewBatch(wire.ConversationID, wire.ID, wire.Messages...)
