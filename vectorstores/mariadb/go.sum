@@ -1,11 +1,13 @@
 filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
-github.com/Tangerg/scope/core v0.78.0 h1:8QJlG2pxaIHhvXi+3AeiARoPi+G911susyKfHgAQUUA=
-github.com/Tangerg/scope/core v0.78.0/go.mod h1:fz3XSze5G3kLrfVZfID0yrf6kMBFPVvd3cKeGE+S1NU=
-github.com/Tangerg/scope/jsonschema v0.78.0 h1:eDdH/BMRcydIGqy2r3hiAHK9SPDWNiJ3Qq18AhyfYt0=
-github.com/Tangerg/scope/jsonschema v0.78.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
-github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.78.0 h1:1+v4zUwfpQx5RTBEThvSAjYZMbUdTUJRk4eSPC2tj0o=
-github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.78.0/go.mod h1:4gWS15wtDOo4DQ6yk0AXb2eGOeAUZIf1XMjZXi6PpDo=
+github.com/Tangerg/scope/core v0.79.0 h1:8cNmoye9ccFA0OvlH00ZFOZFw57YRZOEKGe8rzLAvlo=
+github.com/Tangerg/scope/core v0.79.0/go.mod h1:JlX37Jy0sANsdr3EsvVfuPf85yqqpTNpavPbAoWiAf8=
+github.com/Tangerg/scope/httpguard v0.79.0 h1:+Dk1Z9pohDmDKJYh991/RXWI8tR+g9FrdWFXiph1D8k=
+github.com/Tangerg/scope/httpguard v0.79.0/go.mod h1:H754zB/GivMLaDZ41wzzrNULMqQgg8WamQRLbT4Pxnk=
+github.com/Tangerg/scope/jsonschema v0.79.0 h1:9lJK3Y+EYsmhLqNllakFjXNcvsmjSXK4WZlMKIKoWcA=
+github.com/Tangerg/scope/jsonschema v0.79.0/go.mod h1:kCl4tBdd0YIvD03OHFu5raTLQlNmmTacMkOcYz9izno=
+github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.79.0 h1:2uq4MlcwU0vjcZH+97m6BbGeYBU8fUXi7QPYrSg0B8M=
+github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.79.0/go.mod h1:7CERd0KHovZMxqZRIdb/l+bd0F73tFpX1wha0Y9W/wU=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
@@ -30,5 +32,7 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
+golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
 golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
 golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=

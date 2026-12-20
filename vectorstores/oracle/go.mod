@@ -3,13 +3,13 @@ module github.com/Tangerg/scope/vectorstores/oracle
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.78.0
-	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.78.0
+	github.com/Tangerg/scope/core v0.79.0
+	github.com/Tangerg/scope/vectorstores/protocol/sqlstore v0.79.0
 	github.com/sijms/go-ora/v3 v3.0.1
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.78.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.79.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
