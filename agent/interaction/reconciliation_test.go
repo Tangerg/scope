@@ -2,7 +2,9 @@ package interaction
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -106,10 +108,55 @@ func TestPortableToolRecoveryEnforcesTheCompleteResultContract(t *testing.T) {
 	}
 }
 
-type toolSearchFunc func(context.Context, string, []ToolCandidate) ([]string, error)
+type toolSearchFunc func(context.Context, string, ToolDirectory) ([]string, error)
 
-func (t toolSearchFunc) Search(ctx context.Context, query string, candidates []ToolCandidate) ([]string, error) {
+func (t toolSearchFunc) Search(ctx context.Context, query string, candidates ToolDirectory) ([]string, error) {
 	return t(ctx, query, candidates)
+}
+
+func TestLiveAndReplayedSearchAdmitTheSameMatches(t *testing.T) {
+	manifest := toolManifest{entries: map[string]toolManifestEntry{chat.ToolSearchName: {project: discoveryFromSearch}}}
+	var candidates []ToolCandidate
+	var names []string
+	for i := range maxSearchNames + 1 {
+		name := fmt.Sprintf("tool_%059d", i)
+		candidates = append(candidates, ToolCandidate{Name: name})
+		names = append(names, name)
+		manifest.entries[name] = toolManifestEntry{loading: chat.ToolLoadingDeferred}
+	}
+	directory := mustValue(NewToolDirectory(candidates))
+	for _, tc := range []struct {
+		name  string
+		hits  []string
+		valid bool
+	}{
+		{"miss", []string{}, true},
+		{"full", names[:maxSearchNames], true},
+		{"too many", names, false},
+		{"duplicate", []string{names[0], names[0]}, false},
+		{"outside scope", []string{"other"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			searcher := toolSearchFunc(func(context.Context, string, ToolDirectory) ([]string, error) {
+				return tc.hits, nil
+			})
+			live, err := searchCatalog(t.Context(), "find", searcher, directory)
+			if (err == nil) != tc.valid || tc.valid && (live.Loaded == nil || !slices.Equal(live.Loaded, tc.hits)) {
+				t.Fatalf("live search returned %+v, %v", live, err)
+			}
+			recorded := chat.ToolDiscoveryResult{Loaded: tc.hits}
+			output := tool.Output{Details: mustValue(jsonv2.Marshal(recorded))}
+			err = manifest.validateProjection(chat.ToolSearchName, output, &recorded, "")
+			if (err == nil) != tc.valid || err != nil && !errors.Is(err, ErrInvalidProtocol) {
+				t.Fatalf("replayed search returned %v", err)
+			}
+		})
+	}
+	for _, details := range []string{`{}`, `{"loaded":null}`} {
+		if _, err := discoveryFromSearch(tool.Output{Details: []byte(details)}); err == nil {
+			t.Fatalf("implicit miss accepted: %s", details)
+		}
+	}
 }
 
 func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *testing.T) {
@@ -121,7 +168,7 @@ func TestRecoveringSearchRequiresTheRecordedDiscoveryWithoutExecutingAgain(t *te
 	}}
 	tools := mustValue(NewToolSet(ToolSetConfig{
 		Entries: []ToolEntry{{Tool: target, Loading: chat.ToolLoadingDeferred}},
-		Discovery: DiscoveryConfig{Searcher: toolSearchFunc(func(context.Context, string, []ToolCandidate) ([]string, error) {
+		Discovery: DiscoveryConfig{Searcher: toolSearchFunc(func(context.Context, string, ToolDirectory) ([]string, error) {
 			searches.Add(1)
 			return nil, errors.New("search response acknowledgment was lost")
 		})},

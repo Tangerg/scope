@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/samber/lo"
 
@@ -53,11 +52,11 @@ func NewVector(config VectorConfig) (*Vector, error) {
 	return &Vector{encoder: config.Encoder, options: options, cache: newDirectoryIndex[*inmemory.Store]()}, nil
 }
 
-func (v *Vector) Search(ctx context.Context, query string, candidates []interaction.ToolCandidate) ([]string, error) {
-	if err := ctx.Err(); err != nil || len(candidates) == 0 {
+func (v *Vector) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+	if err := ctx.Err(); err != nil || directory.Len() == 0 {
 		return nil, err
 	}
-	index, err := v.cache.load(ctx, candidates, v.build)
+	index, err := v.cache.load(ctx, directory, v.build)
 	if err != nil {
 		return nil, err
 	}
@@ -79,30 +78,28 @@ func (v *Vector) Search(ctx context.Context, query string, candidates []interact
 	return names, nil
 }
 
-func (v *Vector) build(ctx context.Context, candidates []interaction.ToolCandidate) (*inmemory.Store, error) {
-	docs := make([]*document.Document, len(candidates))
-	for i, candidate := range candidates {
-		docs[i] = &document.Document{ID: candidate.Name, Text: candidate.Name + "\n" + candidate.Description}
-	}
-	if err := vectorstore.ValidateDocuments(docs); err != nil {
-		return nil, err
-	}
+func (v *Vector) build(ctx context.Context, directory interaction.ToolDirectory) (*inmemory.Store, error) {
 	var index *inmemory.Store
 	const batchSize = 32
-	for group := range slices.Chunk(docs, batchSize) {
+	for start := 0; start < directory.Len(); start += batchSize {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		texts := make([]string, len(group))
-		for i, doc := range group {
-			texts[i] = doc.Text
+		width := min(batchSize, directory.Len()-start)
+		texts := make([]string, width)
+		docs := make([]document.Document, width)
+		for i := range width {
+			candidate := directory.At(start + i)
+			text := candidate.Name + "\n" + candidate.Description
+			texts[i] = text
+			docs[i] = document.Document{ID: candidate.Name, Text: text}
 		}
 		coordinates, err := v.encoder.EncodeDocuments(ctx, texts)
 		if err != nil {
 			return nil, err
 		}
-		if len(coordinates) != len(group) {
-			return nil, fmt.Errorf("toolsearch: got %d embeddings for %d tools", len(coordinates), len(group))
+		if len(coordinates) != width {
+			return nil, fmt.Errorf("toolsearch: got %d embeddings for %d tools", len(coordinates), width)
 		}
 		if index == nil {
 			index, err = inmemory.NewStore(ctx, inmemory.StoreConfig{Space: v.encoder.Space(), Dimensions: len(coordinates[0])})
@@ -110,9 +107,9 @@ func (v *Vector) build(ctx context.Context, candidates []interaction.ToolCandida
 				return nil, err
 			}
 		}
-		batch := &vectorstore.Batch{Space: v.encoder.Space(), Records: make([]vectorstore.Record, len(group))}
-		for i, doc := range group {
-			batch.Records[i] = vectorstore.Record{Document: doc, Values: coordinates[i]}
+		batch := &vectorstore.Batch{Space: v.encoder.Space(), Records: make([]vectorstore.Record, width)}
+		for i := range docs {
+			batch.Records[i] = vectorstore.Record{Document: &docs[i], Values: coordinates[i]}
 		}
 		if err := index.Upsert(ctx, batch); err != nil {
 			return nil, err

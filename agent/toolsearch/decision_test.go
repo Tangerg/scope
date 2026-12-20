@@ -12,14 +12,14 @@ import (
 	"github.com/Tangerg/scope/core/decision"
 )
 
-type shortlistFunc func(context.Context, string, []interaction.ToolCandidate) ([]string, error)
+type shortlistFunc func(context.Context, string, interaction.ToolDirectory) ([]string, error)
 
-func (s shortlistFunc) Search(ctx context.Context, query string, candidates []interaction.ToolCandidate) ([]string, error) {
+func (s shortlistFunc) Search(ctx context.Context, query string, candidates interaction.ToolDirectory) ([]string, error) {
 	return s(ctx, query, candidates)
 }
 
 func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
-	candidates := []interaction.ToolCandidate{{Name: "lookup", Description: "Lookup orders"}, {Name: "archive", Description: "Archive orders"}, {Name: "quote", Description: "Quote a poem"}}
+	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Lookup orders"}, {Name: "archive", Description: "Archive orders"}, {Name: "quote", Description: "Quote a poem"}}))
 	var calls int
 	model := decision.ModelFunc(func(_ context.Context, request *decision.Request) (*decision.Response, error) {
 		calls++
@@ -43,13 +43,13 @@ func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
 }
 
 func TestDecisionSearchReportsInvalidHitsAndUnavailableJudgment(t *testing.T) {
-	candidates := []interaction.ToolCandidate{{Name: "lookup", Description: "Open a record"}}
+	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "lookup", Description: "Open a record"}}))
 	refuse := decision.ModelFunc(func(_ context.Context, _ *decision.Request) (*decision.Response, error) {
 		return &decision.Response{Answers: []decision.Answer{{Name: "lookup", Refusal: &decision.Refusal{}}}}, nil
 	})
 	for _, names := range [][]string{{"wrong"}, {"lookup", "lookup"}, make([]string, 33), {"lookup"}} {
 		search := exampleValue(toolsearch.NewDecision(toolsearch.DecisionConfig{Model: refuse,
-			Shortlist: shortlistFunc(func(context.Context, string, []interaction.ToolCandidate) ([]string, error) { return names, nil }),
+			Shortlist: shortlistFunc(func(context.Context, string, interaction.ToolDirectory) ([]string, error) { return names, nil }),
 		}))
 		if hits, err := search.Search(t.Context(), "lookup", candidates); hits != nil || err == nil {
 			t.Fatalf("unexpected matches: %v, %v", hits, err)

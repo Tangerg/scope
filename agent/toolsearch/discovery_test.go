@@ -119,7 +119,7 @@ type countingSearch struct {
 	result  *scenarioResult
 }
 
-func (c countingSearch) Search(ctx context.Context, query string, candidates []interaction.ToolCandidate) ([]string, error) {
+func (c countingSearch) Search(ctx context.Context, query string, candidates interaction.ToolDirectory) ([]string, error) {
 	c.result.finds++
 	c.result.searches++
 	found, err := c.keyword.Search(ctx, query, candidates)

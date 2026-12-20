@@ -19,12 +19,12 @@ func TestKeywordRanksDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidates := []interaction.ToolCandidate{
+	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "z_location", Description: "Find weather reports"},
 		{Name: "lookup_weather", Description: "Find recent reports"},
 		{Name: "a_location", Description: "Find weather reports"},
 		{Name: "summarize_note", Description: "Summarize a note"},
-	}
+	}))
 	hits, err := search.Search(t.Context(), "WEATHER, weather", candidates)
 	if err != nil || !slices.Equal(hits, []string{"lookup_weather", "a_location"}) {
 		t.Fatalf("search: %v, %v", hits, err)
@@ -44,7 +44,8 @@ func TestKeywordRanksDeterministically(t *testing.T) {
 
 func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
 	searcher := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: true}))
-	directory := []interaction.ToolCandidate{{Name: "lookup_weather", Description: "Read a report"}}
+	source := []interaction.ToolCandidate{{Name: "lookup_weather", Description: "Read a report"}}
+	directory := exampleValue(interaction.NewToolDirectory(source))
 	for range 2 {
 		got, err := searcher.Search(t.Context(), "weather", directory)
 		if err != nil || !slices.Equal(got, []string{"lookup_weather"}) {
@@ -55,7 +56,11 @@ func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
 	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || len(got) != 1 {
 		t.Fatalf("rebuilt search = %v, %v", got, err)
 	}
-	directory[0].Name = "purchase"
+	source[0].Name = "purchase"
+	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || !slices.Equal(got, []string{"lookup_weather"}) {
+		t.Fatalf("caller mutation changed the index: %v, %v", got, err)
+	}
+	directory = exampleValue(interaction.NewToolDirectory(source))
 	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || len(got) != 0 {
 		t.Fatalf("stale index hit = %v, %v", got, err)
 	}
@@ -119,12 +124,12 @@ func exampleValue[T any](value T, err error) T {
 }
 
 func TestKeywordRanksEachWordOncePerTool(t *testing.T) {
-	candidates := []interaction.ToolCandidate{
+	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "z_rain_rain", Description: "rain RAIN"},
 		{Name: "b_rain", Description: "Météo"},
 		{Name: "a", Description: "rain rain MÉTÉO"},
 		{Name: "c", Description: "rain"},
-	}
+	}))
 	for _, cached := range []bool{false, true} {
 		search := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: cached}))
 		for _, query := range []string{"rain Météo", "rain RAIN, météo météo"} {

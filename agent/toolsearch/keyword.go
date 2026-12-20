@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -38,7 +37,7 @@ func NewKeyword(config KeywordConfig) (Keyword, error) {
 
 var _ interaction.ToolSearcher = Keyword{}
 
-func (k Keyword) Search(ctx context.Context, query string, candidates []interaction.ToolCandidate) ([]string, error) {
+func (k Keyword) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -46,18 +45,18 @@ func (k Keyword) Search(ctx context.Context, query string, candidates []interact
 	for term := range strings.FieldsFuncSeq(strings.ToLower(query), wordSeparator) {
 		terms[term] = struct{}{}
 	}
-	index, err := k.cache.load(ctx, candidates, func(ctx context.Context, candidates []interaction.ToolCandidate) (keywordIndex, error) {
+	index, err := k.cache.load(ctx, directory, func(ctx context.Context, directory interaction.ToolDirectory) (keywordIndex, error) {
 		// A one-shot search only needs postings for the requested terms.
 		var filter map[string]struct{}
 		if k.cache == nil {
 			filter = terms
 		}
-		return indexKeywords(ctx, candidates, filter)
+		return indexKeywords(ctx, directory, filter)
 	})
 	if err != nil {
 		return nil, err
 	}
-	names, err := index.rank(ctx, candidates, terms, cmp.Or(k.limit, defaultSearchLimit))
+	names, err := index.rank(ctx, directory, terms, cmp.Or(k.limit, defaultSearchLimit))
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +69,8 @@ func (k Keyword) ClearIndex() {
 	k.cache.clear()
 }
 
+const nameWeight, descriptionWeight = 2, 1
+
 type posting struct {
 	candidate int
 	weight    int
@@ -77,10 +78,10 @@ type posting struct {
 
 type keywordIndex map[string][]posting
 
-func indexKeywords(ctx context.Context, candidates []interaction.ToolCandidate, filter map[string]struct{}) (keywordIndex, error) {
-	const nameWeight, descriptionWeight = 2, 1
+func indexKeywords(ctx context.Context, directory interaction.ToolDirectory, filter map[string]struct{}) (keywordIndex, error) {
 	index := make(keywordIndex)
-	for i, candidate := range candidates {
+	for i := range directory.Len() {
+		candidate := directory.At(i)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -105,41 +106,66 @@ func (k keywordIndex) add(candidate int, text string, weight int, filter map[str
 	}
 }
 
-func (k keywordIndex) rank(ctx context.Context, candidates []interaction.ToolCandidate, terms map[string]struct{}, limit int) ([]string, error) {
-	var scores, matches []int
+func (k keywordIndex) rank(ctx context.Context, directory interaction.ToolDirectory, terms map[string]struct{}, limit int) ([]string, error) {
+	// Keep the cursors for a one- or two-word query on the stack.
+	lists := make([][]posting, 0, 2)
+	next := directory.Len()
 	for term := range terms {
-		hits := k[term]
-		if len(hits) == 0 {
-			continue
+		if hits := k[term]; len(hits) > 0 {
+			lists = append(lists, hits)
+			next = min(next, hits[0].candidate)
 		}
-		if scores == nil {
-			scores = make([]int, len(candidates))
-			matches = make([]int, 0, len(hits))
+	}
+	if len(lists) == 0 {
+		return []string{}, ctx.Err()
+	}
+	// Posting lists follow the directory's name order. Score one bounded
+	// window at a time, skipping ranges that have no hits. Ties are already
+	// in order so no score needs more than the first limit names.
+	buckets := make([][]string, nameWeight*len(lists)+1)
+	for next < directory.Len() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		for _, hit := range hits {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		var scores [128]int
+		base, width := next, 0
+		next = directory.Len()
+		for i, list := range lists {
+			for len(list) != 0 {
+				hit := list[0]
+				offset := hit.candidate - base
+				if offset >= len(scores) {
+					next = min(next, hit.candidate)
+					break
+				}
+				scores[offset] += hit.weight
+				width = max(width, offset+1)
+				list = list[1:]
 			}
-			if scores[hit.candidate] == 0 {
-				matches = append(matches, hit.candidate)
+			lists[i] = list
+		}
+		for offset, score := range scores[:width] {
+			if score == 0 || len(buckets[score]) == limit {
+				continue
 			}
-			scores[hit.candidate] += hit.weight
+			if buckets[score] == nil {
+				buckets[score] = make([]string, 0, min(limit, width-offset))
+			}
+			buckets[score] = append(buckets[score], directory.At(base+offset).Name)
+		}
+		if best := buckets[len(buckets)-1]; len(best) == limit {
+			return best, ctx.Err()
 		}
 	}
-	slices.SortFunc(matches, func(a, b int) int {
-		if order := cmp.Compare(scores[b], scores[a]); order != 0 {
-			return order
+	var names []string
+	for i := len(buckets) - 1; i > 0 && len(names) < limit; i-- {
+		if len(names) == 0 {
+			names = buckets[i]
+		} else {
+			names = append(names, buckets[i][:min(limit-len(names), len(buckets[i]))]...)
 		}
-		return strings.Compare(candidates[a].Name, candidates[b].Name)
-	})
-	names := make([]string, min(len(matches), limit))
-	for i := range names {
-		names[i] = candidates[matches[i]].Name
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return names, nil
+	return names, ctx.Err()
 }
 
 func wordSeparator(r rune) bool {

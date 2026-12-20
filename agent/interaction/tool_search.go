@@ -4,7 +4,6 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -18,7 +17,6 @@ import (
 const (
 	maxSearchQueryBytes = 1024
 	maxSearchNames      = 32
-	maxSearchReplyBytes = 8192
 )
 
 type DiscoveryConfig struct {
@@ -56,17 +54,10 @@ func freezeDiscovery(manifest toolManifest, config DiscoveryConfig) (*chat.ToolD
 	return discovery.Clone(), nil
 }
 
-// ToolCandidate is the read-only search projection of one deferred entry.
-// Name is the exact name an Interaction offers the model for that tool.
-type ToolCandidate struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// ToolSearcher returns ranked names from candidates. A successful empty slice
-// is a search miss. The ToolSet owns candidate scope and validates every hit.
+// ToolSearcher returns ranked names from the directory. A successful empty
+// slice is a search miss. A ToolSet accepts up to 32 distinct hits.
 type ToolSearcher interface {
-	Search(ctx context.Context, query string, candidates []ToolCandidate) ([]string, error)
+	Search(ctx context.Context, query string, directory ToolDirectory) ([]string, error)
 }
 
 func newSearchTool(manifest toolManifest, searcher ToolSearcher) (searchTool, error) {
@@ -74,22 +65,21 @@ func newSearchTool(manifest toolManifest, searcher ToolSearcher) (searchTool, er
 		return searchTool{}, errors.New("tool searcher is typed nil")
 	}
 	var candidates []ToolCandidate
-	names := make(map[string]struct{})
 	for name, entry := range manifest.entries {
 		if entry.deferred() {
 			definition := entry.contract.Definition()
 			candidates = append(candidates, ToolCandidate{Name: name, Description: definition.Description})
-			names[name] = struct{}{}
 		}
 	}
 	if len(candidates) == 0 {
 		return searchTool{}, errors.New("tool search requires a deferred entry")
 	}
-	slices.SortFunc(candidates, func(left, right ToolCandidate) int { return strings.Compare(left.Name, right.Name) })
+	// Binding has already admitted unique model names and UTF-8 descriptions.
+	directory := sortedToolDirectory(candidates)
 	call, err := tool.NewFunc(tool.FuncConfig{
 		Name: chat.ToolSearchName, Description: "Find deferred tools by their purpose. Matching tools become available after the search result.",
 	}, func(ctx context.Context, input searchInput) (chat.ToolDiscoveryResult, error) {
-		return searchCatalog(ctx, input.Query, searcher, candidates, names)
+		return searchCatalog(ctx, input.Query, searcher, directory)
 	})
 	if err != nil {
 		return searchTool{}, err
@@ -105,35 +95,42 @@ type searchTool struct {
 	tool.Tool
 }
 
-func searchCatalog(ctx context.Context, query string, searcher ToolSearcher, candidates []ToolCandidate, directory map[string]struct{}) (chat.ToolDiscoveryResult, error) {
+func searchCatalog(ctx context.Context, query string, searcher ToolSearcher, directory ToolDirectory) (chat.ToolDiscoveryResult, error) {
 	query = strings.TrimSpace(query)
 	if len(query) > maxSearchQueryBytes || query == "" || !utf8.ValidString(query) {
 		return chat.ToolDiscoveryResult{}, errors.New("tool search requires a nonempty bounded UTF-8 query")
 	}
-	names, err := searcher.Search(ctx, query, slices.Clone(candidates))
+	names, err := searcher.Search(ctx, query, directory)
 	if err != nil {
 		return chat.ToolDiscoveryResult{}, err
 	}
-	if len(names) > maxSearchNames {
-		return chat.ToolDiscoveryResult{}, errors.New("tool search returned too many matches")
+	if names == nil {
+		names = []string{}
 	}
-	output := chat.ToolDiscoveryResult{Loaded: append([]string{}, names...)}
+	if err := validateSearchReply(names); err != nil {
+		return chat.ToolDiscoveryResult{}, err
+	}
+	output := chat.ToolDiscoveryResult{Loaded: slices.Clone(names)}
 	if validationErr := output.Validate(); validationErr != nil {
 		return chat.ToolDiscoveryResult{}, validationErr
 	}
-	for _, name := range names {
-		if _, found := directory[name]; !found {
+	for _, name := range output.Loaded {
+		if _, found := directory.Lookup(name); !found {
 			return chat.ToolDiscoveryResult{}, errors.New("tool search returned a name outside the deferred directory")
 		}
 	}
-	encoded, err := jsonv2.Marshal(output)
-	if err != nil {
-		return chat.ToolDiscoveryResult{}, err
-	}
-	if len(encoded) > maxSearchReplyBytes {
-		return chat.ToolDiscoveryResult{}, errors.New("tool search reply exceeds its encoding budget")
-	}
 	return output, nil
+}
+
+// The count and the model name grammar together bound the encoded reply.
+func validateSearchReply(names []string) error {
+	if names == nil {
+		return errors.New("tool search result requires an explicit loaded array")
+	}
+	if len(names) > maxSearchNames {
+		return errors.New("tool search returned too many matches")
+	}
+	return nil
 }
 
 func (searchTool) DiscoveryProjection() func(tool.Output) (*chat.ToolDiscoveryResult, error) {
@@ -145,8 +142,8 @@ func discoveryFromSearch(result tool.Output) (*chat.ToolDiscoveryResult, error) 
 	if err := jsonv2.Unmarshal(result.Details, &output, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, err
 	}
-	if output.Loaded == nil {
-		return nil, fmt.Errorf("tool search result requires an explicit loaded array")
+	if err := validateSearchReply(output.Loaded); err != nil {
+		return nil, err
 	}
 	return &output, nil
 }

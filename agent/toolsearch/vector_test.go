@@ -65,16 +65,14 @@ func TestVectorSearchRejectsInvalidBindingsAndChangedQueryPolicy(t *testing.T) {
 	}
 	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, Limit: 1}))
 	candidate := interaction.ToolCandidate{Name: "weather", Description: "forecast"}
-	if _, err := search.Search(t.Context(), "rain", []interaction.ToolCandidate{candidate, candidate}); err == nil || encoder.batches != 0 {
-		t.Fatal("duplicate catalog identities reached the encoder")
-	}
+
 	for _, query := range []*vectorstore.Query{
 		{Space: encoder.Space(), Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 2}},
 		{Space: "other", Values: []float64{1, 0}, Options: vectorstore.SearchOptions{TopK: 1}},
 		{Space: encoder.Space(), Values: []float64{1}, Options: vectorstore.SearchOptions{TopK: 1}},
 	} {
 		encoder.query = query
-		if hits, err := search.Search(t.Context(), "rain", []interaction.ToolCandidate{candidate}); err == nil || len(hits) != 0 {
+		if hits, err := search.Search(t.Context(), "rain", exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{candidate}))); err == nil || len(hits) != 0 {
 			t.Fatalf("accepted invalid query binding %+v", query)
 		}
 	}
@@ -83,7 +81,8 @@ func TestVectorSearchRejectsInvalidBindingsAndChangedQueryPolicy(t *testing.T) {
 func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 	encoder := new(catalogEncoder)
 	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, Limit: 1, MinScore: 0.9}))
-	candidates := []interaction.ToolCandidate{{Name: "archive"}, {Name: "weather", Description: "forecast"}}
+	source := []interaction.ToolCandidate{{Name: "archive"}, {Name: "weather", Description: "forecast"}}
+	candidates := exampleValue(interaction.NewToolDirectory(source))
 	for range 2 {
 		hits, err := search.Search(t.Context(), "will it rain?", candidates)
 		if err != nil || !slices.Equal(hits, []string{"weather"}) {
@@ -93,7 +92,8 @@ func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 	if encoder.batches != 1 || encoder.queries != 2 {
 		t.Fatalf("catalog batches %d, queries %d", encoder.batches, encoder.queries)
 	}
-	candidates[1].Description = "past readings"
+	source[1].Description = "past readings"
+	candidates = exampleValue(interaction.NewToolDirectory(source))
 	hits, err := search.Search(t.Context(), "will it rain?", candidates)
 	if err != nil || len(hits) != 0 || encoder.batches != 2 {
 		t.Fatalf("changed catalog returned %v after %d batches, %v", hits, encoder.batches, err)
@@ -102,7 +102,7 @@ func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 	if _, err = search.Search(t.Context(), "will it rain?", candidates); err != nil || encoder.batches != 3 {
 		t.Fatalf("evicted catalog reused its index: %d, %v", encoder.batches, err)
 	}
-	if _, err = search.Search(t.Context(), "will it rain?", nil); err != nil || encoder.batches != 3 || encoder.queries != 4 {
+	if _, err = search.Search(t.Context(), "will it rain?", interaction.ToolDirectory{}); err != nil || encoder.batches != 3 || encoder.queries != 4 {
 		t.Fatalf("empty scope charged an embedding: %+v, %v", encoder, err)
 	}
 }
@@ -110,16 +110,17 @@ func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 func TestVectorPublishesOnlyACompleteDirectory(t *testing.T) {
 	encoder := &catalogEncoder{failAt: 2}
 	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, MinScore: 0.9}))
-	candidates := make([]interaction.ToolCandidate, 33)
-	for i := range candidates {
-		candidates[i].Name = fmt.Sprintf("tool_%02d", i)
+	source := make([]interaction.ToolCandidate, 33)
+	for i := range source {
+		source[i].Name = fmt.Sprintf("tool_%02d", i)
 	}
-	candidates[32].Description = "forecast"
+	source[32].Description = "forecast"
+	candidates := exampleValue(interaction.NewToolDirectory(source))
 	if hits, err := search.Search(t.Context(), "rain", candidates); err == nil || len(hits) != 0 {
 		t.Fatalf("partial result escaped: %v, %v", hits, err)
 	}
 	hits, err := search.Search(t.Context(), "rain", candidates)
-	if err != nil || !slices.Equal(hits, []string{candidates[32].Name}) || encoder.batches != 4 {
+	if err != nil || !slices.Equal(hits, []string{source[32].Name}) || encoder.batches != 4 {
 		t.Fatalf("retry returned %v after %d batches, %v", hits, encoder.batches, err)
 	}
 }
@@ -127,7 +128,7 @@ func TestVectorPublishesOnlyACompleteDirectory(t *testing.T) {
 func TestVectorIndexBuildWaitHonorsCancellation(t *testing.T) {
 	encoder := &catalogEncoder{started: make(chan struct{}), release: make(chan struct{})}
 	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder}))
-	candidates := []interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}
+	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}))
 	done := make(chan error, 1)
 	go func() {
 		_, err := search.Search(t.Context(), "rain", candidates)
@@ -152,7 +153,7 @@ func TestClearIndexDetachesAnInFlightBuild(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		encoder := &catalogEncoder{started: make(chan struct{}), release: make(chan struct{})}
 		search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder}))
-		candidates := []interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}
+		candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}))
 		done := make(chan error, 1)
 		go func() {
 			_, err := search.Search(t.Context(), "rain", candidates)
@@ -179,6 +180,45 @@ func TestClearIndexDetachesAnInFlightBuild(t *testing.T) {
 		got, err := search.Search(t.Context(), "rain", candidates)
 		if err != nil || !slices.Equal(got, []string{"weather"}) || encoder.batches != 2 {
 			t.Fatalf("hits=%v batches=%d err=%v", got, encoder.batches, err)
+		}
+	})
+}
+
+func TestPublishedDirectoryServesHitsDuringAnotherBuild(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		encoder := new(catalogEncoder)
+		search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, MinScore: 0.9}))
+		active := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}, {Name: "archive"}}))
+		if got, err := search.Search(t.Context(), "rain", active); err != nil || !slices.Equal(got, []string{"weather"}) {
+			t.Fatalf("prime: %v, %v", got, err)
+		}
+		pending := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "archive", Description: "forecast"}}))
+		encoder.started, encoder.release = make(chan struct{}), make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			got, err := search.Search(t.Context(), "rain", pending)
+			if err == nil && !slices.Equal(got, []string{"archive"}) {
+				err = fmt.Errorf("wrong replacement scope: %v", got)
+			}
+			done <- err
+		}()
+		<-encoder.started
+		same := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{active.At(1), active.At(0)}))
+		ctx, cancel := context.WithCancel(t.Context())
+		hit := make(chan error, 1)
+		go func() {
+			got, err := search.Search(ctx, "rain", same)
+			if err == nil && !slices.Equal(got, []string{"weather"}) {
+				err = fmt.Errorf("wrong active scope: %v", got)
+			}
+			hit <- err
+		}()
+		synctest.Wait()
+		cancel()
+		activeErr := <-hit
+		close(encoder.release)
+		if err := <-done; err != nil || activeErr != nil || encoder.batches != 2 {
+			t.Fatalf("cache hit: %v, replacement: %v, builds: %d", activeErr, err, encoder.batches)
 		}
 	})
 }

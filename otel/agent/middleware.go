@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/otel/internal/instrument"
 )
@@ -73,6 +74,15 @@ func (m Middleware) Dispatch(next run.Dispatcher) run.Dispatcher {
 		})
 	}
 	return &observedDispatcher{middleware: m, next: next}
+}
+
+// ToolSearch measures portable and native client search without recording
+// query text or tool names.
+func (m Middleware) ToolSearch(next interaction.ToolSearcher) interaction.ToolSearcher {
+	if lo.IsNil(next) {
+		return nil
+	}
+	return observedSearch{middleware: m, next: next}
 }
 
 func (m Middleware) validate() error {

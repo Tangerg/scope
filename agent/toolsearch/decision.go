@@ -46,26 +46,21 @@ func NewDecision(config DecisionConfig) (*Decision, error) {
 	return &Decision{model: config.Model, threshold: config.Threshold, shortlist: shortlist}, nil
 }
 
-func (d *Decision) Search(ctx context.Context, query string, candidates []interaction.ToolCandidate) ([]string, error) {
-	names, err := d.shortlist.Search(ctx, query, slices.Clone(candidates))
+func (d *Decision) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+	names, err := d.shortlist.Search(ctx, query, directory)
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
 	if len(names) > maxDecisionCandidates {
 		return nil, fmt.Errorf("toolsearch: decision shortlist exceeds %d entries", maxDecisionCandidates)
 	}
-	byName := make(map[string]interaction.ToolCandidate, len(candidates))
-	for _, candidate := range candidates {
-		byName[candidate.Name] = candidate
-	}
 	input := decisionSearchInput{Query: query, Candidates: make([]interaction.ToolCandidate, 0, len(names))}
 	questions := make([]decision.Question, 0, len(names))
 	for _, name := range names {
-		candidate, found := byName[name]
+		candidate, found := directory.Lookup(name)
 		if !found {
-			return nil, fmt.Errorf("toolsearch: shortlist contains an unavailable or duplicate tool")
+			return nil, fmt.Errorf("toolsearch: unavailable tool %q in shortlist", name)
 		}
-		delete(byName, name)
 		input.Candidates = append(input.Candidates, candidate)
 		questions = append(questions, decision.Question{
 			Name: name, Predicate: &decision.PredicateQuestion{},
