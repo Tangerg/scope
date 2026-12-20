@@ -33,7 +33,7 @@ type treeRuntime struct {
 	jobs            map[EffectID]*dispatchJob
 	steps           map[*processState]context.CancelFunc
 	emitters        map[EffectID]*deltaEmitter
-	childQueue      []EffectID
+	childQueue      []childRequest
 	preparing       *childPreparation
 	stopping        bool
 	failure         error
@@ -460,7 +460,7 @@ func (t *treeRuntime) commitStep(result stepResult) error {
 		return err
 	}
 	for intent := range step.Intents() {
-		if err := t.dispatch(intent.ID, nil); err != nil {
+		if err := t.perform(p, intent); err != nil {
 			return err
 		}
 	}
@@ -487,30 +487,28 @@ func (t *treeRuntime) reject(p *processState, failure Failure) error {
 }
 
 func (t *treeRuntime) finish(p *processState) error {
-	if err := t.startNextChild(); err != nil {
-		return err
-	}
-	if !p.drained() || t.dispatching(p.started.Process) {
+	if !t.readyToExit(p) {
 		return nil
 	}
 	return t.append(t.ctx, []Record{Exited{Process: p.started.Process, Termination: p.terminal, At: recordedNow()}})
 }
 
-// dispatching reports a job still running for one of process's Effects. A
-// replay of an Unknown Effect may yet settle it, and that settlement must
-// precede the Exit.
-func (t *treeRuntime) dispatching(process ProcessID) bool {
-	for id := range t.jobs {
-		if id.Process == process {
-			return true
+// A replay can still resolve an Unknown. Only this process's pending
+// identities can block its Exit, regardless of work in the rest of the tree.
+func (t *treeRuntime) readyToExit(p *processState) bool {
+	if !p.drained() {
+		return false
+	}
+	for id := range p.pending {
+		if t.jobs[id] != nil {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func (t *treeRuntime) cancelWork(p *processState) {
-	id := p.started.Process
-	if t.preparing != nil && t.preparing.id.Process == id {
+	if t.preparing != nil && t.preparing.parent == p {
 		t.preparing.cancel()
 	}
 	if cancel := t.steps[p]; cancel != nil {
@@ -565,31 +563,14 @@ func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 		failure := newRuntimeFailure(failureRuntimeEffectRecoveryInvalid, ErrEffectOutcomeUnknown)
 		return t.append(t.ctx, []Record{EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()}})
 	default:
-		return t.dispatch(intent.ID, nil)
+		return t.perform(p, intent)
 	}
 }
 
-func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
-	p := t.state.lookup(id.Process)
-	if p == nil {
-		return ErrProcessNotFound
-	}
-	pending, ok := p.pending[id]
-	if !ok {
-		return ErrEffectNotPending
-	}
-	if p.terminal.Valid() {
-		return nil
-	}
-	if pending.effect.startsChild() {
-		t.childQueue = append(t.childQueue, id)
-		return t.startNextChild()
-	}
-	if pending.effect.Target() == EffectTargetFramework {
-		return t.framework(p, EffectIntent{ID: id, Effect: pending.effect})
-	}
+func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan commandResponse) {
+	id := intent.ID
 	ctx, cancel := context.WithCancel(t.ctx)
-	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: pending.effect}
+	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: intent.Effect}
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
 	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
@@ -606,15 +587,10 @@ func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
 		}
 		t.results <- dispatchResult{id: id, outcome: outcome}
 	}()
-	return nil
 }
 
 func (t *treeRuntime) dispatched(result dispatchResult) {
 	job := t.jobs[result.id]
-	if job == nil {
-		t.fail(ErrInvalidEffect)
-		return
-	}
 	delete(t.jobs, result.id)
 	job.cancel()
 	if t.failure != nil {
@@ -644,74 +620,74 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 	}
 }
 
-// A fresh Signal has a receipt of its own. Retrying it can acknowledge
-// the same receipt without admitting another message.
-func (t *treeRuntime) framework(parent *processState, intent EffectIntent) error {
-	var records []Record
-	var err error
+// A live Step and recovery both supply the committed declaration. Only
+// external calls can leave a job the Host may later replay.
+func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 	switch operation := intent.Effect.operation.(type) {
-	case *childSignal:
-		var child *processState
-		child, err = parent.child(operation.Child)
-		if err == nil {
-			records, err = t.signals(child, []Signal{operation.Signal})
-		}
+	case *dispatcherCall:
+		t.dispatch(p, intent, nil)
+		return nil
+	case *ChildSpec:
+		t.childQueue = append(t.childQueue, childRequest{parent: p, id: intent.ID, spec: operation})
+		return t.startNextChild()
 	case *childCancellation:
-		_, err = parent.child(operation.Child)
-		if err == nil {
-			return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Step: intent.ID.Step, Index: intent.ID.Index, At: recordedNow()}})
+		if _, err := p.child(operation.Child); err != nil {
+			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 		}
+		return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Step: intent.ID.Step, Index: intent.ID.Index, At: recordedNow()}})
+	case *childSignal:
+		child, err := p.child(operation.Child)
+		if err != nil {
+			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
+		}
+		records, err := t.signals(child, []Signal{operation.Signal})
+		if err != nil {
+			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
+		}
+		return t.append(t.ctx, append(records, EffectSettled{ID: intent.ID, Outcome: appliedSettlement(), At: recordedNow()}))
 	default:
 		return ErrInvalidEffect
 	}
-	if err != nil {
-		return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
-	}
-	return t.append(t.ctx, append(records, EffectSettled{ID: intent.ID, Outcome: appliedSettlement(), At: recordedNow()}))
 }
 
 // Preparing one child at a time avoids a second authority for grants and paths.
 // The actor still handles controls and inbox admissions while callbacks run.
 func (t *treeRuntime) startNextChild() error {
-	if t.preparing != nil || !t.accepting() {
+	if t.preparing != nil {
 		return nil
 	}
 	for len(t.childQueue) > 0 {
-		id := t.childQueue[0]
+		start := t.childQueue[0]
+		t.childQueue[0] = childRequest{}
 		t.childQueue = t.childQueue[1:]
-		parent := t.state.lookup(id.Process)
-		pending, ok := parent.pending[id]
-		if !ok {
-			return ErrEffectNotPending
-		}
+		parent, id := start.parent, start.id
 		if parent.terminal.Valid() {
 			if err := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)); err != nil {
 				return err
 			}
 			continue
 		}
-		spec, _ := pending.effect.ChildStart()
-		if _, err := t.state.admitChild(parent, spec); err != nil {
+		if _, err := t.state.admitChild(parent, *start.spec); err != nil {
 			if settleErr := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
 				return settleErr
 			}
 			continue
 		}
 		ctx, cancel := context.WithCancel(t.ctx)
-		t.preparing = &childPreparation{id: id, cancel: cancel}
+		t.preparing = &childPreparation{childRequest: start, cancel: cancel}
 		program := parent.program
-		go func() { t.results <- t.prepareChild(ctx, id, program, spec) }()
+		go func() { t.results <- t.prepareChild(ctx, id.Process, program, start.spec) }()
 		return nil
 	}
 	t.childQueue = nil
 	return nil
 }
 
-func (t *treeRuntime) prepareChild(ctx context.Context, id EffectID, parent Program[Payload, Payload], spec ChildSpec) childResult {
+func (t *treeRuntime) prepareChild(ctx context.Context, parentID ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
 	rejected := func(err error, classification FailureClassification) childResult {
-		return childResult{id: id, failure: newRuntimeFailure(classification, err)}
+		return childResult{failure: newRuntimeFailure(classification, err)}
 	}
-	child, err := id.Process.Child(spec.Key)
+	child, err := parentID.Child(spec.Key)
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
@@ -731,22 +707,19 @@ func (t *treeRuntime) prepareChild(ctx context.Context, id EffectID, parent Prog
 		if !failure.Valid() {
 			return rejected(err, failureRuntimeChildRequestCanceled)
 		}
-		return childResult{id: id, failure: failure}
+		return childResult{failure: failure}
 	}
-	return childResult{id: id, child: &preparedChild{process: child, program: program, execution: execution}}
+	return childResult{child: &preparedChild{process: child, program: program, execution: execution}}
 }
 
 func (t *treeRuntime) childPrepared(result childResult) {
-	if t.preparing == nil || t.preparing.id != result.id {
-		t.fail(ErrInvalidChildStart)
-		return
-	}
-	t.preparing.cancel()
+	start := t.preparing
+	start.cancel()
 	t.preparing = nil
 	if !t.accepting() {
 		return
 	}
-	if err := t.commitChild(result); err != nil {
+	if err := t.commitChild(start.childRequest, result); err != nil {
 		t.fail(err)
 		return
 	}
@@ -761,9 +734,8 @@ func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
 	return t.append(t.ctx, []Record{EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}})
 }
 
-func (t *treeRuntime) commitChild(result childResult) error {
-	id := result.id
-	parent := t.state.lookup(id.Process)
+func (t *treeRuntime) commitChild(start childRequest, result childResult) error {
+	id, parent := start.id, start.parent
 	if parent.terminal.Valid() {
 		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
 	}
@@ -771,16 +743,16 @@ func (t *treeRuntime) commitChild(result childResult) error {
 	if child == nil {
 		return t.rejectChild(id, result.failure)
 	}
-	// The parent can spend its budget while admission callbacks run.
-	spec, _ := parent.pending[id].effect.ChildStart()
-	if _, err := t.state.admitChild(parent, spec); err != nil {
+	// Starts are serialized. While the callback runs only termination
+	// or the parent's own spending can invalidate an admitted grant.
+	if _, err := parent.childGrant(start.spec.Budget); err != nil {
 		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 	}
 	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Step: id.Step, Index: id.Index, At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
-	p := parent.children[spec.Key]
+	p := parent.children[start.spec.Key]
 	p.program, p.execution = child.program, child.execution
 	return nil
 }
@@ -887,9 +859,7 @@ func (t *treeRuntime) replay(request treeCommand, p *processState, id EffectID) 
 	case !pending.effect.permitsReplay() || p.terminal.Valid():
 		request.reply <- commandResponse{err: ErrEffectReplayForbidden}
 	default:
-		if err := t.dispatch(id, request.reply); err != nil {
-			request.reply <- commandResponse{err: err}
-		}
+		t.dispatch(p, EffectIntent{ID: id, Effect: pending.effect}, request.reply)
 	}
 }
 
@@ -950,13 +920,18 @@ func (t *treeRuntime) emitter(request EffectRequest) DeltaEmitter {
 	return emitter.emit
 }
 
-type childPreparation struct {
+type childRequest struct {
+	parent *processState
 	id     EffectID
+	spec   *ChildSpec
+}
+
+type childPreparation struct {
+	childRequest
 	cancel context.CancelFunc
 }
 
 type childResult struct {
-	id      EffectID
 	child   *preparedChild
 	failure Failure
 }

@@ -260,7 +260,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 		if !t.limits.admitsDepth(depth) || children > 0 && depth == t.limits.MaxDepth {
 			return ErrInvalidLog
 		}
-		charge := func(start LSN, descendants uint64, debit allocation) bool {
+		charge := func(start LSN, descendants uint64, budget Budget) bool {
 			// The root Start, activation, and spawning Step precede every child Start.
 			if start < 4 || start <= process.spawnLSN || start >= cut || !claim(claimedStarts, start) {
 				return false
@@ -270,18 +270,16 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 			}
 			t.startedProcesses += 1 + descendants
 			var ok bool
-			process.allocated, ok = process.allocated.add(debit)
+			process.allocated, ok = process.started.Budget.allocate(process.allocated, budget)
 			return ok
 		}
 		for _, child := range process.children {
-			debit, err := process.childDebit(child.started.childSpec())
-			if err != nil || !charge(child.spawnLSN, 0, debit) {
+			if process.permitsChild(child.started.childSpec()) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
 				return ErrInvalidLog
 			}
 		}
 		for _, child := range process.reaped {
-			debit, ok := process.started.Budget.allocation(child.Budget)
-			if !ok || !charge(child.SpawnLSN, child.Descendants, debit) {
+			if !charge(child.SpawnLSN, child.Descendants, child.Budget) {
 				return ErrInvalidLog
 			}
 		}
@@ -385,8 +383,7 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation
 	if parent.terminal.Valid() {
 		return allocation{}, ErrInvalidChildStart
 	}
-	debit, err := parent.childDebit(spec)
-	if err != nil {
+	if err := parent.permitsChild(spec); err != nil {
 		return allocation{}, err
 	}
 	if parent.adopted(spec.Key) {
@@ -398,9 +395,5 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation
 	if parent.started.Process.Depth() >= t.limits.MaxDepth || !t.limits.admitsChildren(parent.startedChildren()+1, parent.activeChildren+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
-	allocated, ok := parent.allocated.add(debit)
-	if !ok || !parent.started.Budget.covers(parent.usage(), allocated, parent.reservedMessages()) {
-		return allocation{}, ErrResourceLimitExceeded
-	}
-	return allocated, nil
+	return parent.childGrant(spec.Budget)
 }

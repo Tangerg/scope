@@ -120,11 +120,16 @@ func (b *Budget) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(b))
 }
 
-func (b Budget) allocation(requested Budget) (allocation, bool) {
-	steps, stepsOK := b.Steps.allocation(requested.Steps)
-	effects, effectsOK := b.Effects.allocation(requested.Effects)
-	messages, messagesOK := b.Messages.allocation(requested.Messages)
-	return allocation{Steps: steps, Effects: effects, Messages: messages}, stepsOK && effectsOK && messagesOK
+// allocate projects the cumulative grants. Unlimited dimensions never
+// accrue a debit, even for a finite child.
+func (b Budget) allocate(granted allocation, child Budget) (allocation, bool) {
+	steps, stepsOK := b.Steps.allocate(granted.Steps, child.Steps)
+	effects, effectsOK := b.Effects.allocate(granted.Effects, child.Effects)
+	messages, messagesOK := b.Messages.allocate(granted.Messages, child.Messages)
+	if !stepsOK || !effectsOK || !messagesOK {
+		return allocation{}, false
+	}
+	return allocation{Steps: steps, Effects: effects, Messages: messages}, true
 }
 
 func (b Budget) covers(usage Usage, granted allocation, reservedMessages uint64) bool {
@@ -138,15 +143,6 @@ type allocation struct {
 	Steps    uint64
 	Effects  uint64
 	Messages uint64
-}
-
-func (a allocation) add(other allocation) (allocation, bool) {
-	if !resourceQuantitiesFit(math.MaxUint64, a.Steps, other.Steps) ||
-		!resourceQuantitiesFit(math.MaxUint64, a.Effects, other.Effects) ||
-		!resourceQuantitiesFit(math.MaxUint64, a.Messages, other.Messages) {
-		return allocation{}, false
-	}
-	return allocation{Steps: a.Steps + other.Steps, Effects: a.Effects + other.Effects, Messages: a.Messages + other.Messages}, true
 }
 
 func resourceQuantitiesFit(limit uint64, quantities ...uint64) bool {

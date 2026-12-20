@@ -76,19 +76,40 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 		{"mixed escalation", Budget{Effects: NewQuota(10)}, Budget{}, allocation{}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			debit, ok := test.parent.allocation(test.child)
+			debit, ok := test.parent.allocate(allocation{}, test.child)
 			if ok != test.allowed || ok && debit != test.debit {
 				t.Fatalf("debit=%+v allowed=%t", debit, ok)
 			}
 		})
 	}
-	debit, ok := finite.allocation(child)
-	total, fits := (allocation{Steps: 1}).add(debit)
-	if !ok || !fits || !finite.covers(Usage{CommittedSteps: 6}, total, 5) {
+	total, fits := finite.allocate(allocation{Steps: 1}, child)
+	if !fits || !finite.covers(Usage{CommittedSteps: 6}, total, 5) {
 		t.Fatal("prepared parent work was not reserved at the exact boundary")
 	}
 	if finite.covers(Usage{CommittedSteps: 7}, total, 0) || finite.covers(Usage{}, total, 6) {
 		t.Fatal("parent spent granted steps or reserved messages twice")
+	}
+}
+
+func TestChildGrantsAccumulateOnlyWithinEachFiniteQuota(t *testing.T) {
+	budget := Budget{Steps: NewQuota(^uint64(0)), Messages: NewQuota(5)}
+	first := Budget{Steps: NewQuota(^uint64(0) - 1), Messages: NewQuota(3)}
+	second := Budget{Steps: NewQuota(1), Effects: NewQuota(^uint64(0)), Messages: NewQuota(2)}
+	granted, ok := budget.allocate(allocation{}, first)
+	if !ok {
+		t.Fatal("first grant rejected")
+	}
+	total, ok := budget.allocate(granted, second)
+	if !ok || total != (allocation{Steps: ^uint64(0), Messages: 5}) {
+		t.Fatalf("exact grant=%+v allowed=%t", total, ok)
+	}
+	for _, extra := range []Budget{
+		{Steps: NewQuota(1), Messages: NewQuota(0)},
+		{Steps: NewQuota(0), Messages: NewQuota(1)},
+	} {
+		if invalid, allowed := budget.allocate(total, extra); allowed || invalid != (allocation{}) {
+			t.Fatalf("excess grant=%+v allowed=%t", invalid, allowed)
+		}
 	}
 }
 

@@ -374,21 +374,23 @@ func (p *processState) adopted(key ChildKey) bool {
 	return reaped || p.children[key] != nil
 }
 
-// childDebit is the static half of child admission: what p grants a child with
-// these terms. Live admission and checkpoint restoration both apply it, so a
-// restored tree can never hold a grant admission would have refused.
-func (p *processState) childDebit(spec ChildSpec) (allocation, error) {
+func (p *processState) permitsChild(spec ChildSpec) error {
 	if spec.ProgramRef.Build() != p.started.Program.Build() {
-		return allocation{}, ErrInvalidProgram
+		return ErrInvalidProgram
 	}
 	if !p.started.Capabilities.Allows(spec.Capabilities) {
+		return ErrResourceLimitExceeded
+	}
+	return nil
+}
+
+// A child grant is charged for the life of the tree, even after reaping.
+func (p *processState) childGrant(requested Budget) (allocation, error) {
+	allocated, ok := p.started.Budget.allocate(p.allocated, requested)
+	if !ok || !p.started.Budget.covers(p.usage(), allocated, p.reservedMessages()) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
-	debit, allowed := p.started.Budget.allocation(spec.Budget)
-	if !allowed {
-		return allocation{}, ErrResourceLimitExceeded
-	}
-	return debit, nil
+	return allocated, nil
 }
 
 func (p *processState) finish(at time.Time) {

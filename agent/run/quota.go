@@ -30,11 +30,14 @@ func (q Quota) Allows(quantities ...uint64) bool {
 	return !q.limited || resourceQuantitiesFit(q.maximum, quantities...)
 }
 
-func (q Quota) allocation(child Quota) (uint64, bool) {
+func (q Quota) allocate(granted uint64, child Quota) (uint64, bool) {
 	if !q.limited {
 		return 0, true
 	}
-	return child.maximum, child.limited && child.maximum <= q.maximum
+	if !child.limited || !q.Allows(granted, child.maximum) {
+		return 0, false
+	}
+	return granted + child.maximum, true
 }
 
 func (q *Quota) MarshalJSONTo(encoder *jsontext.Encoder) error {

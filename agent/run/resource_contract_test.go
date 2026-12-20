@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 )
 
 func TestExhaustedWorkBudgetsFailBeforeDispatch(t *testing.T) {
@@ -203,6 +205,116 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 			if err != nil || log.Validate() != nil {
 				t.Fatalf("grant decision did not produce a valid durable history: %v", err)
 			}
+		})
+	}
+}
+
+func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T) {
+	for _, cancelParent := range []bool{false, true} {
+		name := "parent spends during admission"
+		if cancelParent {
+			name = "cancel with a sibling queued"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+				defer cancel()
+				first := controlValue(ParseChildKey("first"))
+				second := controlValue(ParseChildKey("second"))
+				entered, release := make(chan struct{}), make(chan struct{})
+				var callbacks atomic.Int32
+				runtime := kernelRuntime(t, Config{
+					Budget: Budget{Messages: NewQuota(6)},
+					ProcessAdmitter: ProcessAdmitterFunc(func(ctx context.Context, admission ProcessAdmission) error {
+						key, child := admission.ProcessID().Key()
+						if !child {
+							return nil
+						}
+						callbacks.Add(1)
+						if key == first {
+							close(entered)
+							select {
+							case <-ctx.Done():
+								return ctx.Err()
+							case <-release:
+							}
+						}
+						return nil
+					}),
+				})
+				leaf := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+				start := func(key ChildKey, messages uint64) Effect {
+					return controlValue(NewChildStartEffect(ChildSpec{
+						Key: key, ProgramRef: leaf.ProgramRef(), Input: controlValue(EncodePayload(0)),
+						Budget: Budget{Messages: NewQuota(messages)},
+					}))
+				}
+				wait := kernelWait()
+				initial := controlValue(Yield(0, []Effect{start(first, 2), start(second, 0)}, wait))
+				parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.queued_starts"), step: func(_ context.Context, turn Turn) (Transition, error) {
+					if turn.Step == 1 {
+						return initial, nil
+					}
+					return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(turn.Messages.Len())))
+				}}
+				program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+					Definition: parent, Revision: "one", Children: []Program[Payload, Payload]{leaf.Erase()},
+				}))
+				handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+				<-entered
+				synctest.Wait()
+				if callbacks.Load() != 1 {
+					t.Fatal("started another admission before resolving the first grant")
+				}
+				if cancelParent {
+					if err := handle.Cancel(ctx, Cancellation{Target: handle.ID(), Reason: "stop"}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					// Four message slots cover both completions and both possible exits.
+					// This answer consumes one of the two remaining slots.
+					if err := handle.Pause(ctx, "hold deliveries"); err != nil {
+						t.Fatal(err)
+					}
+					if err := handle.Answer(ctx, wait.Key, 42); err != nil {
+						t.Fatal(err)
+					}
+					close(release)
+					synctest.Wait()
+					if err := handle.Resume(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				result := controlValue(handle.Await(ctx))
+				log := controlValue(runtime.History(ctx, handle.ID()))
+				if err := runtime.Restorable(ctx, program, log); err != nil {
+					t.Fatal(err)
+				}
+				var rejected []uint32
+				var children []Spawned
+				for _, entry := range log.Entries {
+					switch record := entry.Record.(type) {
+					case Spawned:
+						children = append(children, record)
+					case EffectSettled:
+						if record.Outcome.Status() == SettlementStatusFailed {
+							rejected = append(rejected, record.ID.Index)
+						}
+					}
+				}
+				if cancelParent {
+					if callbacks.Load() != 1 || len(children) != 0 || !slices.Equal(rejected, []uint32{0, 1}) || result.Termination().Status() != StatusCanceled {
+						t.Fatalf("canceled starts: callbacks=%d children=%v rejected=%v result=%v", callbacks.Load(), children, rejected, result.Termination())
+					}
+					return
+				}
+				if callbacks.Load() != 2 || len(children) != 1 || children[0].Index != 1 || children[0].Process != controlValue(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
+					t.Fatalf("grant reassigned: callbacks=%d children=%v rejected=%v", callbacks.Load(), children, rejected)
+				}
+				if got := controlValue(result.Output()); got != 4 || result.Usage().AcceptedMessages != 4 {
+					t.Fatalf("delivered %d, usage %+v", got, result.Usage())
+				}
+			})
 		})
 	}
 }
