@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	validation "github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -260,6 +262,29 @@ func TestValidationReasonsEscapeEachInstancePointerToken(t *testing.T) {
 	reasons := detail.Reasons()
 	if len(reasons) != 2 || !strings.HasPrefix(reasons[0], "/0/q~0u~1ery: ") || !strings.HasPrefix(reasons[1], "/1/q~0u~1ery: ") {
 		t.Fatalf("invalid JSON pointers: %q", reasons)
+	}
+}
+
+func TestDiagnosticsDoNotExposeCompiledConstraints(t *testing.T) {
+	schema := jsonschema.MustParse([]byte(`{"type":"integer","minimum":7}`))
+	err := schema.Validate([]byte("3"))
+	detail, ok := errors.AsType[*jsonschema.ValidationError](err)
+	if !ok || !errors.Is(err, jsonschema.ErrValidation) || len(detail.Reasons()) != 1 {
+		t.Fatalf("missing minimum diagnostic: %v", err)
+	}
+	if _, exposed := errors.AsType[*validation.ValidationError](err); exposed {
+		t.Error("instance error exposed the compiled constraint")
+	}
+	detail.Reasons()[0] = "changed"
+	if !strings.Contains(detail.Reasons()[0], "7") {
+		t.Fatalf("lost minimum diagnostic: %v", err)
+	}
+	_, err = jsonschema.Parse([]byte(`{"type":7}`))
+	if !errors.Is(err, jsonschema.ErrInvalid) || !strings.Contains(err.Error(), "type") {
+		t.Fatalf("missing schema diagnostic: %v", err)
+	}
+	if _, exposed := errors.AsType[*validation.SchemaValidationError](err); exposed {
+		t.Error("schema error exposed the validator's metaschema")
 	}
 }
 

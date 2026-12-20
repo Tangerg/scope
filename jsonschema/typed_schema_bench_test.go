@@ -54,3 +54,13 @@ func BenchmarkValidateDocument(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkExternalSchemaWireRoundTrip(b *testing.B) {
+	schema := jsonschema.MustParse([]byte(`{"type":"object","properties":{"query":{"type":"string","minLength":1}},"required":["query"],"additionalProperties":false}`))
+	for b.Loop() {
+		restored, err := jsonschema.Parse(schema.JSON())
+		if err != nil || !schema.Equal(restored) {
+			b.Fatalf("wire schema differs: %v", err)
+		}
+	}
+}

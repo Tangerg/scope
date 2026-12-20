@@ -17,23 +17,25 @@ var (
 
 // ValidationError reports why an instance fails its schema: one reason per
 // violated keyword, located by the instance's JSON Pointer, without the
-// schema locations a caller cannot act on.
+// schema locations a caller cannot act on. Syntax failures retain their JSON
+// location. Validator errors can reference the compiled rules, so only their
+// rendered diagnostics leave this package.
 type ValidationError struct {
 	reasons []string
-	cause   error
+	syntax  error
 }
 
 func instanceSyntaxError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, cause: err}
+	return &ValidationError{reasons: []string{"value is not valid JSON: " + err.Error()}, syntax: err}
 }
 
 func newValidationError(err error) error {
 	failed, ok := errors.AsType[*validation.ValidationError](err)
 	if !ok {
-		return &ValidationError{reasons: []string{err.Error()}, cause: err}
+		return &ValidationError{reasons: []string{err.Error()}}
 	}
 	var reasons []string
 	var collect func(*validation.ValidationError)
@@ -57,7 +59,7 @@ func newValidationError(err error) error {
 	if len(reasons) == 0 {
 		reasons = []string{failed.Error()}
 	}
-	return &ValidationError{reasons: reasons, cause: err}
+	return &ValidationError{reasons: reasons}
 }
 
 func instancePointer(tokens []string) string {
@@ -76,4 +78,6 @@ func (v *ValidationError) Error() string {
 	return ErrValidation.Error() + ": " + strings.Join(v.reasons, "; ")
 }
 
-func (v *ValidationError) Unwrap() []error { return []error{ErrValidation, v.cause} }
+func (*ValidationError) Is(target error) bool { return target == ErrValidation }
+
+func (v *ValidationError) Unwrap() error { return v.syntax }

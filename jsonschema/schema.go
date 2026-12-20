@@ -7,9 +7,12 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"reflect"
+	"runtime"
 	"strconv"
 	"sync"
+	"weak"
 
 	reflection "github.com/invopop/jsonschema"
 	validation "github.com/santhosh-tekuri/jsonschema/v6"
@@ -132,38 +135,54 @@ func (c Constraints) schema(shape *reflection.Schema, definitions reflection.Def
 // Schema is an immutable, compiled JSON Schema. Its zero value is invalid and
 // successfully constructed values are safe for concurrent validation.
 type Schema struct {
+	// Equal compares canonical bytes even across independent compilations.
+	_ [0]func()
+	*document
+}
+
+type document struct {
+	publish  sync.Once
 	raw      json.RawMessage
 	rootType string
 	compiled *validation.Schema // nil for documents with no instance assertions
 }
 
-// Only type-derived contracts and the two boolean schemas have bounded
-// cardinality. Never retain arbitrary caller-supplied object schemas.
+// A schema used only for validation needs no wire lookup or cleanup.
+func (d *document) wire() json.RawMessage {
+	d.publish.Do(func() { sharedDocuments.publish(d) })
+	return d.raw
+}
+
 var (
 	derivedByType   sync.Map // reflect.Type -> func() (Schema, error)
-	sharedDocuments = documents{byJSON: make(map[string]Schema)}
+	sharedDocuments = documentIndex{seed: maphash.MakeSeed()}
 )
 
-type documents struct {
-	mu     sync.RWMutex
-	byJSON map[string]Schema
+// A wire round trip may reuse a live schema. Neither the compiled validator
+// nor a copy of an external document belongs to the process-wide index.
+type documentIndex struct {
+	seed maphash.Seed
+	live sync.Map // uint64 -> weak.Pointer[document]
 }
 
-func (d *documents) lookup(raw []byte) (Schema, bool) {
-	d.mu.RLock()
-	schema, ok := d.byJSON[string(raw)]
-	d.mu.RUnlock()
-	return schema, ok
-}
-
-func (d *documents) publish(schema Schema) Schema {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if shared, ok := d.byJSON[string(schema.raw)]; ok {
-		return shared
+func (d *documentIndex) lookup(raw []byte) Schema {
+	stored, ok := d.live.Load(maphash.Bytes(d.seed, raw))
+	if !ok {
+		return Schema{}
 	}
-	d.byJSON[string(schema.raw)] = schema
-	return schema
+	doc := stored.(weak.Pointer[document]).Value()
+	if doc == nil || !bytes.Equal(doc.raw, raw) {
+		return Schema{}
+	}
+	return Schema{document: doc}
+}
+
+func (d *documentIndex) publish(doc *document) {
+	key := maphash.Bytes(d.seed, doc.raw)
+	ref := weak.Make(doc)
+	d.live.Store(key, ref)
+	// A delayed cleanup must never evict a newer publication of the same key.
+	runtime.AddCleanup(doc, func(key uint64) { d.live.CompareAndDelete(key, ref) }, key)
 }
 
 // For derives and compiles the JSON Schema contract for T. It follows
@@ -215,21 +234,19 @@ func deriveSchema(typeOf reflect.Type) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: encode derived schema: %w", ErrInvalid, err)
 	}
-	schema, err := Parse(raw)
-	if err != nil {
-		return Schema{}, err
-	}
-	return sharedDocuments.publish(schema), nil
+	return Parse(raw)
 }
 
 // Parse validates, compiles, and takes ownership of one self-contained JSON Schema
 // document. References may resolve within the document or to standard metaschemas;
-// implicit loading of external resources is prohibited.
+// implicit loading of external resources is prohibited. An exact wire match
+// can reuse a live, previously exported contract. Compilation errors report
+// ErrInvalid and the compiler's diagnostic without exposing its rules.
 func Parse(raw []byte) (Schema, error) {
 	if len(raw) > maxDocumentBytes {
 		return Schema{}, fmt.Errorf("%w: document exceeds %d bytes", ErrInvalid, maxDocumentBytes)
 	}
-	if schema, ok := sharedDocuments.lookup(raw); ok {
+	if schema := sharedDocuments.lookup(raw); schema.Valid() {
 		return schema, nil
 	}
 	// Minimal formatting and object ordering never expand the input.
@@ -237,10 +254,10 @@ func Parse(raw []byte) (Schema, error) {
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: document is not valid RFC 7493 JSON: %w", ErrInvalid, err)
 	}
-	if schema, ok := sharedDocuments.lookup(normalized); ok {
+	if schema := sharedDocuments.lookup(normalized); schema.Valid() {
 		return schema, nil
 	}
-	document, err := jsoncodec.Unmarshal[any](normalized)
+	value, err := jsoncodec.Unmarshal[any](normalized)
 	if err != nil {
 		return Schema{}, fmt.Errorf("%w: decode: %w", ErrInvalid, err)
 	}
@@ -249,26 +266,23 @@ func Parse(raw []byte) (Schema, error) {
 	compiler.DefaultDraft(validation.Draft2020)
 	compiler.AssertFormat()
 	registerFormats(compiler)
-	if err = compiler.AddResource(resourceURL, document); err != nil {
-		return Schema{}, fmt.Errorf("%w: add resource: %w", ErrInvalid, err)
+	if err = compiler.AddResource(resourceURL, value); err != nil {
+		return Schema{}, fmt.Errorf("%w: add resource: %s", ErrInvalid, err.Error())
 	}
 	compiled, err := compiler.Compile(resourceURL)
 	if err != nil {
-		return Schema{}, fmt.Errorf("%w: compile: %w", ErrInvalid, err)
+		return Schema{}, fmt.Errorf("%w: compile: %s", ErrInvalid, err.Error())
 	}
 	// The compiler recognizes true and {}. A document containing only its
 	// dialect (including For[any]) has the same instance contract. Still
 	// compile it first so the declared dialect is admitted by the compiler.
-	root, _ := document.(map[string]any)
-	schema := Schema{raw: normalized, compiled: compiled}
+	root, _ := value.(map[string]any)
+	doc := &document{raw: normalized, compiled: compiled}
 	if compiled.Bool != nil && *compiled.Bool || len(root) == 1 && root["$schema"] != nil {
-		schema.compiled = nil
+		doc.compiled = nil
 	}
-	if _, boolean := document.(bool); boolean {
-		return sharedDocuments.publish(schema), nil
-	}
-	schema.rootType, _ = root["type"].(string)
-	return schema, nil
+	doc.rootType, _ = root["type"].(string)
+	return Schema{document: doc}, nil
 }
 
 // MustParse is Parse for documents fixed at compile time; it panics on error.
@@ -283,19 +297,29 @@ func MustParse(raw []byte) Schema {
 // JSON returns a detached copy of the schema document. Pass this value to
 // SDKs that use their own encoders. Schema itself implements [encoding/json/v2.MarshalerTo]
 // through a pointer receiver.
-func (s Schema) JSON() json.RawMessage { return bytes.Clone(s.raw) }
+func (s Schema) JSON() json.RawMessage {
+	if !s.Valid() {
+		return nil
+	}
+	return bytes.Clone(s.wire())
+}
 
 // Type is the root's single "type" keyword, or empty when the root declares
 // none or several.
-func (s Schema) Type() string { return s.rootType }
+func (s Schema) Type() string {
+	if !s.Valid() {
+		return ""
+	}
+	return s.rootType
+}
 
 // IsObjectDocument distinguishes a schema object from a boolean schema.
 // Type describes accepted instances instead.
 func (s Schema) IsObjectDocument() bool {
-	return jsontext.Value(s.raw).Kind() == jsontext.KindBeginObject
+	return s.Valid() && jsontext.Value(s.raw).Kind() == jsontext.KindBeginObject
 }
 
-func (s Schema) Valid() bool { return len(s.raw) > 0 }
+func (s Schema) Valid() bool { return s.document != nil }
 
 // Equal compares valid schemas by their canonical JSON contract.
 func (s Schema) Equal(other Schema) bool {
@@ -334,7 +358,7 @@ func (s *Schema) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
 		return ErrInvalid
 	}
-	return jsoncodec.WriteValue(encoder, s.raw)
+	return jsoncodec.WriteValue(encoder, s.wire())
 }
 
 func (s *Schema) UnmarshalJSON(raw []byte) error {
