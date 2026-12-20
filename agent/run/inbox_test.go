@@ -128,21 +128,24 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 func TestCheckpointForksAppendIndependently(t *testing.T) {
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
-	original := newProcessState(started)
+	tree := controlValue(log.fold(nil))
 	for _, id := range []string{"a", "b", "c"} {
-		if err := original.admit(controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: started.Input})), started.Limits); err != nil {
+		message := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: started.Input})), At: started.At}
+		if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	capture := original.materialize(controlValue(NewExecutionState("snapshot", started.Input)))
-	left, right := capture.process(), capture.process()
-	for index, process := range []*processState{left, right} {
+	capture := tree.rootProcess.materialize(controlValue(NewExecutionState("snapshot", started.Input)))
+	cut := Log{Root: log.Root, Entries: []Entry{{LSN: tree.head + 1, Epoch: tree.epoch, Record: Checkpoint{Processes: []ProcessCheckpoint{capture}}}}}
+	left, right := controlValue(cut.fold(nil)), controlValue(cut.fold(nil))
+	for index, branch := range []*treeState{left, right} {
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: controlValue(EncodePayload(index))}))
-		if err := process.admit(signal, started.Limits); err != nil {
+		message := SignalAdmitted{Process: log.Root, Signal: signal, At: started.At}
+		if _, err := branch.apply(Entry{LSN: branch.head + 1, Epoch: branch.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if capture.Inbox.Len() != 3 || left.inbox().At(3).(Signal).ID() == right.inbox().At(3).(Signal).ID() {
+	if capture.Inbox.Len() != 3 || left.rootProcess.inbox().At(3).(Signal).ID() == right.rootProcess.inbox().At(3).(Signal).ID() {
 		t.Fatal("a recovery writer changed another branch")
 	}
 }
@@ -170,7 +173,8 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 	large := controlValue(EncodePayload(strings.Repeat("x", 64<<10)))
 	for index, payload := range []Payload{large, started.Input, started.Input} {
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}))
-		if err := process.admit(signal, started.Limits); err != nil {
+		message := SignalAdmitted{Process: started.Process, Signal: signal, At: started.At}
+		if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,7 +183,7 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 		transition = controlValue(Yield(1, nil, kernelWait()))
 	}
 	step := Stepped{Process: started.Process, Step: 1, Delivered: 3, Transition: transition, At: started.At}
-	if _, err := process.advance(step, started.Limits); err != nil {
+	if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: step}); err != nil {
 		t.Fatal(err)
 	}
 	switch boundary {

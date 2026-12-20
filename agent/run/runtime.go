@@ -819,9 +819,13 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	target, admissionErr := state.admitRecorded(entry)
+	if admissionErr != nil {
+		return admissionErr
+	}
 	switch record := entry.Record.(type) {
 	case Stepped:
-		if err := state.verifyStep(ctx, record); err != nil {
+		if err := target.verifyStep(ctx, record); err != nil {
 			return err
 		}
 	case EffectSettled:
@@ -833,7 +837,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 			return err
 		}
 	}
-	if _, err := state.apply(entry); err != nil {
+	if _, err := state.commit(entry); err != nil {
 		return err
 	}
 	started, ok := entry.Start()

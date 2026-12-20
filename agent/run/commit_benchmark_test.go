@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 // Each width uses one fully recovered, paused tree and the same number of
@@ -307,4 +309,31 @@ func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition,
 	}
 	b.marks <- time.Now()
 	return Yield(consumed, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
+}
+
+// Each run crosses the public binding, Step and durable delivery boundaries.
+// The already encoded result isolates admission from user serialization.
+func BenchmarkOutputAdmission(b *testing.B) {
+	input := controlValue(jsonschema.For[int]())
+	output := controlValue(jsonschema.For[[]int]())
+	descriptor := controlValue(NewDescriptor(DescriptorConfig{Name: "benchmark.output", Description: "Measure output admission.", InputSchema: input, OutputSchema: output}))
+	for _, size := range []int{1, 1024} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			payload := controlValue(EncodePayload(make([]int, size)))
+			definition := &boundaryDefinition{descriptor: descriptor, step: func(context.Context, Turn) (Transition, error) { return Complete(0, payload) }}
+			compiler := kernelRuntime(b, Config{}).Compiler()
+			program := controlValue(Bind[int, []int](compiler, BindingConfig{Definition: definition, Revision: "one"}))
+			b.ReportAllocs()
+			for b.Loop() {
+				runtime := controlValue(New(b.Context(), Config{Store: NewMemoryStore(), Build: kernelTestBuild}))
+				output, err := runtime.Run(b.Context(), program, 0)
+				if err != nil || len(output) != size {
+					b.Fatal(err)
+				}
+				if err := runtime.Close(b.Context()); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

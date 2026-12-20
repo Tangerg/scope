@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"math"
@@ -70,9 +71,7 @@ func (p *processState) status() Status {
 	}
 }
 
-// admitControl is the one rule deciding whether p accepts a control. Host
-// commands apply it before append and the fold applies it again, so an exited
-// process answers every command with ErrProcessFinished.
+// An exited process answers every control with ErrProcessFinished.
 func (p *processState) admitControl(kind ControlKind) error {
 	if p.exited() {
 		return ErrProcessFinished
@@ -109,8 +108,18 @@ func (p *processState) drained() bool {
 	return true
 }
 
-func (p *processState) ready() bool {
-	return !p.terminal.Valid() && !p.paused && !p.yielded
+// A pause prevents dispatch but cannot invalidate a Step already in flight.
+func (p *processState) canStep() bool { return !p.terminal.Valid() && !p.yielded }
+
+func (p *processState) ready() bool { return !p.paused && p.canStep() }
+
+func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
+	for _, signal := range signals {
+		if err := p.admissible(signal); err != nil {
+			return err
+		}
+	}
+	return p.admitMessages(limits, 0, nil, uint64(len(signals)))
 }
 
 // admissible enforces the process's contract for a new signal. The receipt
@@ -132,20 +141,6 @@ func (p *processState) admissible(signal Signal) error {
 		return nil
 	}
 	return p.program.descriptor.ValidateSignal(signal.Payload())
-}
-
-func (p *processState) admit(signal Signal, limits TreeLimits) error {
-	if err := p.admitMessages(limits, 0, nil, 1); err != nil {
-		return err
-	}
-	if err := p.admissible(signal); err != nil {
-		return err
-	}
-	if err := p.receipts.record(signal); err != nil {
-		return err
-	}
-	p.deliver(signal)
-	return nil
 }
 
 func (p *processState) inbox() Inbox {
@@ -184,22 +179,31 @@ func (p *processState) consume(messages Inbox) {
 	}
 }
 
-func (p *processState) advance(stepped Stepped, limits TreeLimits) (Inbox, error) {
-	if stepped.Step != p.usage.CommittedSteps+1 || p.terminal.Valid() {
-		return Inbox{}, ErrInvalidLog
+// verifyStep re-executes a committed Step against the restored Execution. A
+// different Transition proves the Definition is not deterministic over its
+// inputs, so continuing would diverge from what the log already promised.
+func (p *processState) verifyStep(ctx context.Context, stepped Stepped) error {
+	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
+	transition, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
+	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
+		return ctxErr
 	}
+	if err != nil || !transition.equal(stepped.Transition) {
+		return fmt.Errorf("%w: process %s step %d", ErrNondeterministicStep, stepped.Process, stepped.Step)
+	}
+	return nil
+}
+
+func (p *processState) advance(stepped Stepped) Inbox {
 	transition := stepped.Transition
-	if err := p.admitTransition(transition, limits, stepped.Delivered); err != nil {
-		return Inbox{}, err
-	}
 	consumed := p.inbox().prefix(transition.consumed)
 	switch transition.kind {
 	case TransitionKindComplete:
 		p.terminate(Termination{output: transition.output})
-		return consumed, nil
+		return consumed
 	case TransitionKindFail:
 		p.terminate(Termination{failure: transition.failure})
-		return consumed, nil
+		return consumed
 	}
 	p.yielded = transition.kind == TransitionKindYield && int(stepped.Delivered) == p.inbox().Len()
 	p.consume(consumed)
@@ -212,13 +216,13 @@ func (p *processState) advance(stepped Stepped, limits TreeLimits) (Inbox, error
 	for intent := range stepped.Intents() {
 		p.pending[intent.ID] = effectState{effect: intent.Effect}
 	}
-	return consumed, nil
+	return consumed
 }
 
 // failExecution records a Step the runtime rejected; the process then drains
 // its children and pending Effects before it can exit.
 func (p *processState) failExecution(failure Failure) error {
-	if p.terminal.Valid() {
+	if !p.canStep() {
 		return ErrInvalidLog
 	}
 	p.terminate(Termination{failure: failure})
@@ -496,10 +500,11 @@ func (p *processState) orderedPending() []PendingCheckpoint {
 	return ordered
 }
 
-// admitTransition is the one rule deciding whether p may commit transition
-// after delivered messages. Live commits apply it before append and the fold
-// applies it again, so a log can never hold a Step the Runtime would refuse.
-func (p *processState) admitTransition(transition Transition, limits TreeLimits, delivered uint32) error {
+func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
+	if !p.canStep() || step.Step != p.usage.CommittedSteps+1 {
+		return ErrInvalidLog
+	}
+	transition, delivered := step.Transition, step.Delivered
 	if !transition.Valid() || transition.consumed > delivered || uint64(delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidTransition
 	}

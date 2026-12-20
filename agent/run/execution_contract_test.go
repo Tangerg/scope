@@ -284,3 +284,39 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 		t.Fatalf("recovery repeated work or delivered uncertain outcomes: calls=%d usage=%+v", calls.Load(), result.Usage())
 	}
 }
+
+func TestPauseKeepsAnAlreadyDispatchedStepReplayable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.pause_during_step"), step: func(ctx context.Context, turn Turn) (Transition, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return Complete(0, controlValue(EncodePayload(42)))
+		case <-ctx.Done():
+			return Transition{}, ctx.Err()
+		}
+	}}
+	runtime := kernelRuntime(t, Config{})
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := handle.Pause(ctx, "hold later steps"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	result := controlValue(handle.Await(ctx))
+	if value, err := result.Output(); err != nil || value != 42 {
+		t.Fatalf("pause invalidated the running step: value=%d error=%v", value, err)
+	}
+	log := controlValue(runtime.History(ctx, handle.ID()))
+	if err := runtime.Restorable(ctx, program, log); err != nil {
+		t.Fatal("could not replay a step that finished after the pause", err)
+	}
+}

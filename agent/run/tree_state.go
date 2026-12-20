@@ -1,7 +1,6 @@
 package run
 
 import (
-	"context"
 	"fmt"
 	"iter"
 	"math"
@@ -26,16 +25,48 @@ func newTreeState(started Started) *treeState {
 	return &treeState{root: started.Process, limits: started.Limits}
 }
 
-// apply advances a contiguous, structurally admitted entry. Batch assigns
-// positions on commit, and Log or the Store reader checks them before replay.
+// A stored input must pass admission before a recovered Execution sees
+// it. Read-only projections can commit it immediately after admission.
 func (t *treeState) apply(entry Entry) (Inbox, error) {
+	if _, err := t.admitRecorded(entry); err != nil {
+		return Inbox{}, err
+	}
+	return t.commit(entry)
+}
+
+func (t *treeState) admitRecorded(entry Entry) (*processState, error) {
+	var p *processState
+	var err error
+	switch value := entry.Record.(type) {
+	case Stepped:
+		if p, err = t.process(value.Process); err == nil {
+			err = p.admitStep(value, t.limits)
+		}
+	case SignalAdmitted:
+		if p, err = t.process(value.Process); err == nil {
+			err = p.admitSignals([]Signal{value.Signal}, t.limits)
+		}
+	case ControlRequested:
+		if p, err = t.process(value.Process); err == nil {
+			err = p.admitControl(value.Kind)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+	}
+	return p, nil
+}
+
+// The writer admits its inputs before append. Only it can advance the tree
+// between that decision and the Store acknowledgment.
+func (t *treeState) commit(entry Entry) (Inbox, error) {
 	// Usage is the one counting rule: a record whose contribution would exhaust
 	// its owner's counter is rejected before any of its transition applies.
 	counted, usage, err := t.countUsage(entry.Record)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
-	consumed, err := t.applyRecord(entry)
+	consumed, err := t.applyRecord(entry, counted)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
 	}
@@ -64,7 +95,7 @@ func (t *treeState) countUsage(record Record) (*processState, Usage, error) {
 	return process, usage, nil
 }
 
-func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
+func (t *treeState) applyRecord(entry Entry, counted *processState) (Inbox, error) {
 	record := entry.Record
 	switch value := record.(type) {
 	case Started:
@@ -88,47 +119,23 @@ func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 		// A checkpoint materializes its own prefix; folding the prefix already
 		// produced that state, so the record adds nothing to replay.
 		return Inbox{}, nil
-	case SignalAdmitted, Stepped, ExecutionFailed:
-		return t.applyToProcess(value)
-	default:
-		return Inbox{}, ErrInvalidLog
-	}
-}
-
-func (t *treeState) applyToProcess(record Record) (Inbox, error) {
-	p, err := t.process(recordProcess(record))
-	if err != nil {
-		return Inbox{}, err
-	}
-	switch value := record.(type) {
 	case SignalAdmitted:
-		return Inbox{}, p.admit(value.Signal, t.limits)
+		if err := counted.receipts.record(value.Signal); err != nil {
+			return Inbox{}, err
+		}
+		counted.deliver(value.Signal)
+		return Inbox{}, nil
 	case Stepped:
-		return p.advance(value, t.limits)
+		return counted.advance(value), nil
 	case ExecutionFailed:
+		p, err := t.process(value.Process)
+		if err != nil {
+			return Inbox{}, err
+		}
 		return Inbox{}, p.failExecution(value.Failure)
 	default:
 		return Inbox{}, ErrInvalidLog
 	}
-}
-
-// verifyStep re-executes a committed Step against the restored Execution. A
-// different Transition proves the Definition is not deterministic over its
-// inputs, so continuing would diverge from what the log already promised.
-func (t *treeState) verifyStep(ctx context.Context, stepped Stepped) error {
-	p := t.lookup(stepped.Process)
-	if p == nil || p.execution == nil || uint64(stepped.Delivered) > uint64(p.inbox().Len()) {
-		return ErrInvalidLog
-	}
-	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
-	transition, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
-	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
-		return ctxErr
-	}
-	if err != nil || !transition.equal(stepped.Transition) {
-		return fmt.Errorf("%w: process %s step %d", ErrNondeterministicStep, stepped.Process, stepped.Step)
-	}
-	return nil
 }
 
 // lookup follows the durable child keys from the root. Reaping removes the
@@ -261,9 +268,6 @@ func (t *treeState) exit(exited Exited) error {
 func (t *treeState) control(control ControlRequested) error {
 	p, err := t.process(control.Process)
 	if err != nil {
-		return err
-	}
-	if err := p.admitControl(control.Kind); err != nil {
 		return err
 	}
 	switch control.Kind {

@@ -169,7 +169,7 @@ func (t *treeRuntime) applyCommitted(batch Batch) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range batch.entries {
-		if _, err := t.state.apply(entry.Entry); err != nil {
+		if _, err := t.state.commit(entry.Entry); err != nil {
 			return err
 		}
 	}
@@ -444,15 +444,14 @@ func (t *treeRuntime) stepped(result stepResult) {
 }
 
 func (t *treeRuntime) commitStep(p *processState, turn Turn, transition Transition) error {
-	delivered := uint32(turn.Messages.Len())
-	if err := p.admitTransition(transition, t.state.limits, delivered); err != nil {
+	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(turn.Messages.Len()), Transition: transition, At: recordedNow()}
+	if err := p.admitStep(step, t.state.limits); err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
 			failure = newRuntimeFailure(transitionClassification(err), err)
 		}
 		return t.reject(p, failure)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: delivered, Transition: transition, At: recordedNow()}
 	if err := t.append(t.ctx, []Record{step}); err != nil {
 		return err
 	}
@@ -787,18 +786,15 @@ func (t *treeRuntime) commitChild(result childResult) error {
 
 func (t *treeRuntime) signals(p *processState, signals []Signal) ([]Record, error) {
 	fresh, err := signalBatch(signals).unadmitted(p.receipts)
-	if err != nil {
+	if err != nil || len(fresh) == 0 {
 		return nil, err
 	}
-	var records []Record
-	for _, signal := range fresh {
-		if err := p.admissible(signal); err != nil {
-			return nil, err
-		}
-		records = append(records, SignalAdmitted{Process: p.started.Process, Signal: signal, At: recordedNow()})
-	}
-	if err := p.admitMessages(t.state.limits, 0, nil, uint64(len(records))); err != nil {
+	if err := p.admitSignals(fresh, t.state.limits); err != nil {
 		return nil, err
+	}
+	records := make([]Record, len(fresh))
+	for index, signal := range fresh {
+		records[index] = SignalAdmitted{Process: p.started.Process, Signal: signal, At: recordedNow()}
 	}
 	return records, nil
 }

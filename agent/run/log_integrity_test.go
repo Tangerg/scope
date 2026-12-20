@@ -620,3 +620,41 @@ func TestRepeatedUnknownRequiresAReplayableEffect(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	var calls int
+	yield := controlValue(Yield(0, nil, kernelWait()))
+	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.causal_step"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		calls++
+		return yield, nil
+	}}
+	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	root := hostStartID().Root()
+	at := time.Unix(1, 0).UTC()
+	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
+	first := Stepped{Process: root, Step: 1, Transition: yield, At: at}
+	later := first
+	later.Step = 2
+	for _, tc := range []struct {
+		name    string
+		records []Record
+		want    int
+	}{
+		{"skipped step", []Record{later}, 0},
+		{"yield without wakeup", []Record{first, later}, 1},
+		{"failure without wakeup", []Record{first, ExecutionFailed{Process: root, Failure: controlValue(NewFailure(FailureKindContract, "test.unexpected", "unexpected")), At: at}}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls = 0
+			log := integrityAppend(Log{Root: root}, start, Activated{})
+			log = integrityAppend(log, tc.records...)
+			if err := log.Validate(); !errors.Is(err, ErrInvalidLog) {
+				t.Errorf("log admitted an impossible step: %v", err)
+			}
+			if err := runtime.Restorable(t.Context(), program, log); !errors.Is(err, ErrInvalidLog) || calls != tc.want {
+				t.Errorf("restored impossible work: calls=%d want=%d error=%v", calls, tc.want, err)
+			}
+		})
+	}
+}
