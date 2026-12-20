@@ -3,22 +3,22 @@ module github.com/Tangerg/scope/models/anthropic
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.79.0
-	github.com/Tangerg/scope/models/protocol/anthropic v0.79.0
-	github.com/Tangerg/scope/models/protocol/openai v0.79.0
+	github.com/Tangerg/scope/core v0.80.0
+	github.com/Tangerg/scope/models/protocol/anthropic v0.80.0
+	github.com/Tangerg/scope/models/protocol/openai v0.80.0
 )
 
 require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	github.com/Tangerg/scope/httpguard v0.79.0 // indirect
-	github.com/Tangerg/scope/jsonschema v0.79.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.80.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.80.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.51.1 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2 // indirect
+	github.com/aws/smithy-go v1.31.2 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -26,6 +26,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
+	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/openai/openai-go/v4 v4.14.0 // indirect
 	github.com/pb33f/go-yaml v0.2.0 // indirect
@@ -43,7 +44,6 @@ require (
 	go.opentelemetry.io/otel v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
-	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
