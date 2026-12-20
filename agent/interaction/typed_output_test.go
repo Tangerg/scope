@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/scope/core/chatclient"
 )
 
-func ExamplePrepareTypedOutput() {
+func ExampleTypedOutput() {
 	ctx := context.Background()
 	type value struct {
 		Answer int `json:"answer"`
@@ -34,12 +34,12 @@ func ExamplePrepareTypedOutput() {
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
 		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	})
-	config, input, err := interaction.PrepareTypedOutput(interaction.Config{
-		Name: "typed.example", Description: "Return a typed value.", Revision: "typed-v1", Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2),
-	}, interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return the answer."))}}, format)
-	if err != nil {
-		panic(err)
+	config := interaction.Config{
+		Output: interaction.TypedOutput(format),
+		Name:   "typed.example", Description: "Return a typed value.", Revision: "typed-v1",
+		Model: interaction.CallModel(model), MaxModelCalls: run.NewQuota(2),
 	}
+	input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return the answer."))}}
 	runtime := exampleValue(run.New(ctx, run.Config{Build: "typed-example", Store: run.NewMemoryStore()}))
 	defer runtime.Close(ctx)
 	program := exampleValue(interaction.Compile(runtime.Compiler(), config))

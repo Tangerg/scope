@@ -40,6 +40,12 @@
 // corrected evidence. An interrupted call is redispatched only when its Tool
 // declares [tool.Definition.Effect]; every other one settles Unknown.
 //
+// Set [Config.Output] with [TypedOutput] to bind a decoder and request format
+// across preparations and retries. Its decoder runs in replayed Steps before
+// [CompletionValidator]. A change to decoding behavior requires a new Revision
+// even when the format sent to the model stays the same. Only a configured
+// CompletionValidator retains delegate artifacts beyond their round.
+//
 // # Steering and context
 //
 // [NewSteerSignal] applies unaddressed steering at the next safe boundary,

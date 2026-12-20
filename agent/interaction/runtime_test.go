@@ -19,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/tool"
 )
 
@@ -588,12 +589,17 @@ func childStart(t testing.TB, effect run.Effect) run.ChildSpec {
 }
 func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 	report := strings.Repeat("z", 16<<10)
-	for _, withValidator := range []bool{false, true} {
-		name := "without validator"
-		if withValidator {
-			name = "with validator"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		output        OutputContract
+		withValidator bool
+	}{
+		{name: "untyped"},
+		{name: "untyped with validator", withValidator: true},
+		{name: "typed", output: TypedOutput(chatclient.Text())},
+		{name: "typed with validator", output: TypedOutput(chatclient.Text()), withValidator: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			store := run.NewMemoryStore()
 			rt := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
 			stage := mustValue(workflow.Transform("report", func(delegateValue) (string, error) { return report, nil }))
@@ -601,6 +607,7 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 			delegate := mustValue(NewDelegate(DelegateConfig{Name: "report", Description: "Produce a report.", Child: run.ChildBinding{Program: child.Erase()}}))
 			calls := 0
 			cfg := Config{
+				Output: tc.output, MaxModelCalls: run.NewQuota(2),
 				Delegates: []Delegate{delegate},
 				Revision:  "compact",
 				ContextPolicy: func(*chat.Request) ([]chat.Message, error) {
@@ -614,7 +621,7 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 					return finalResponse("done"), nil
 				})),
 			}
-			if withValidator {
+			if tc.withValidator {
 				cfg.CompletionValidator = func(candidate CompletionCandidate) (CompletionDecision, error) {
 					proof := candidate.Artifacts()
 					if len(proof) != 1 || mustValue(proof[0].Output().Decode[string]()) != report {
@@ -644,8 +651,8 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 					}
 					t.Logf("retained strategy state: %d bytes", process.State.Payload().Size())
 					hasReport := strings.Contains(string(process.State.Payload().JSON()), report)
-					if hasReport != withValidator {
-						t.Fatalf("delegate evidence retained=%t with validator=%t", hasReport, withValidator)
+					if hasReport != tc.withValidator {
+						t.Fatalf("delegate evidence retained=%t with validator=%t", hasReport, tc.withValidator)
 					}
 					return
 				}

@@ -13,11 +13,14 @@ type workingContext struct {
 	visible toolNames
 }
 
-func (w *workingContext) admit(tools toolManifest) error {
+func (w *workingContext) admit(d *definition) error {
+	if err := d.output.admit(w.Input); err != nil {
+		return err
+	}
 	if err := w.Validate(); err != nil {
 		return err
 	}
-	return w.indexTools(tools)
+	return w.indexTools(d.tools)
 }
 
 // An external transcript must prove that a reachable call produced each

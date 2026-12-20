@@ -4,15 +4,20 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
 
 // Config describes one Interaction. Cumulative quotas default to unlimited;
 // the Host retains cancellation and capacity controls.
 type Config struct {
+	// Output optionally fixes a typed format. It requires a finite MaxModelCalls
+	// and a Revision covering the decoder. Input and PreparedContext.Request
+	// must then leave Options.OutputFormat unset.
+	Output OutputContract
 	// CompletionValidator optionally verifies a proposed final semantic output
 	// against the current WorkingContext and accumulated typed Delegate
-	// Artifacts. Nil accepts every otherwise valid completion.
+	// Artifacts. It runs only after Output accepts the completion.
 	CompletionValidator CompletionValidator
 	// ContextPolicy optionally rewrites the retained context before each model
 	// call. Nil keeps WorkingContext unchanged.
@@ -23,9 +28,9 @@ type Config struct {
 	Name            string
 	Description     string
 	// Revision identifies the Step-side callbacks the Interaction runs and
-	// replays: ContextPolicy, CompletionValidator and the ContextPreparer
-	// trigger. It is required exactly when one of them is set, as in every
-	// strategy. Declarative configuration is digested automatically, the
+	// replays: the Output decoder, ContextPolicy, CompletionValidator and
+	// the ContextPreparer trigger. It is required exactly when one of them
+	// is set. Declarative configuration is digested automatically, the
 	// ToolSet carries its own Revision, and Effect-side collaborators, such as
 	// the model, Tool execution and middleware, do not affect replay.
 	Revision string
@@ -48,7 +53,7 @@ type Config struct {
 // Go input/output against the same schemas used at dispatch and recovery.
 func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output], error) {
 	var zero run.Program[Input, Output]
-	callbacks := config.ContextPolicy != nil || config.CompletionValidator != nil || config.ContextPreparer != nil
+	callbacks := config.Output.format != nil || config.ContextPolicy != nil || config.CompletionValidator != nil || config.ContextPreparer != nil
 	if callbacks != (config.Revision != "") {
 		return zero, fmt.Errorf("%w: Revision must identify the configured Step-side callbacks", run.ErrInvalidProgram)
 	}
@@ -74,11 +79,13 @@ func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output],
 	}
 	policy := struct {
 		ContextPolicy, ContextPreparer, CompletionValidator bool
+		OutputFormat                                        *chat.OutputFormat `json:",omitzero"`
 		MaxModelCalls                                       run.Quota
 		Tools                                               toolConfiguration
 		MaxResponseBytes, MaxStreamDeltaBytes               int
 		Delegates                                           []configuredDelegate
 	}{
+		OutputFormat:        definition.output.format,
 		ContextPolicy:       config.ContextPolicy != nil,
 		ContextPreparer:     config.ContextPreparer != nil,
 		CompletionValidator: config.CompletionValidator != nil,

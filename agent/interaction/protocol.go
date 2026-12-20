@@ -3,7 +3,6 @@ package interaction
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
@@ -46,15 +45,24 @@ type modelRequest struct {
 	Request           workingContext `json:"request"`
 }
 
-func (m modelRequest) offer(d *definition) modelCall {
-	return modelCall{modelRequest: m, Tools: d.modelDefinitions(m.Request.visible), Discovery: d.tools.discovery}
+func (m modelRequest) offer(d *definition, prepared *PreparedContext) modelCall {
+	call := modelCall{modelRequest: m, Tools: d.modelDefinitions(m.Request.visible), Discovery: d.tools.discovery}
+	if prepared != nil {
+		call.Annotation = prepared.Annotation
+		if prepared.Request != nil {
+			call.Sent = new(d.output.project(*prepared.Request))
+			return call
+		}
+	}
+	call.Request.Input = d.output.project(m.Request.Input)
+	return call
 }
 
 func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if d.contextPolicy == nil {
 		return m, nil
 	}
-	messages, err := d.contextPolicy(m.offer(d).request())
+	messages, err := d.contextPolicy(m.offer(d, nil).request())
 	if err != nil {
 		return modelRequest{}, err
 	}
@@ -90,22 +98,24 @@ type modelCall struct {
 	Annotation            run.Payload         `json:"annotation,omitzero"`
 }
 
+// intent transfers a freshly decoded effect. A retained invocation must
+// detach the request and signal IDs before sharing the projection.
 func (m modelCall) intent() ModelCallIntent {
-	return ModelCallIntent{
-		Sequence: m.ModelCallSequence, Request: m.request(),
-		AppliedSteerSignalIDs: slices.Clone(m.AppliedSteerSignalIDs), Annotation: m.Annotation,
-	}
-}
-
-func (m modelCall) request() *chat.Request {
 	input := m.Request.Input
 	if m.Sent != nil {
 		input = *m.Sent
 	}
-	request := input.request()
-	request.Tools = slices.Clone(m.Tools)
-	request.Discovery = m.Discovery.Clone()
-	return request
+	request := input.view()
+	request.Tools = m.Tools
+	request.Discovery = m.Discovery
+	return ModelCallIntent{
+		Sequence: m.ModelCallSequence, Request: request,
+		AppliedSteerSignalIDs: m.AppliedSteerSignalIDs, Annotation: m.Annotation,
+	}
+}
+
+func (m modelCall) request() *chat.Request {
+	return m.intent().Request.Clone()
 }
 
 func (m modelCall) validate() error {

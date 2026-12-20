@@ -84,7 +84,12 @@ func TestRestorePreparationRequiresAnAvailableModelSequence(t *testing.T) {
 func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	tools := concurrentToolSetTest(t, 0, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
-	definition := mustValue(newDefinition(Config{Name: "test.restore", Description: "Reject contradictory continuation facts.", Tools: tools, Delegates: []Delegate{delegate}, MaxModelCalls: run.NewQuota(4)}))
+	cfg := Config{
+		Name: "test.restore", Description: "Reject contradictory continuation facts.",
+		Tools: tools, Delegates: []Delegate{delegate}, MaxModelCalls: run.NewQuota(4),
+		CompletionValidator: func(CompletionCandidate) (CompletionDecision, error) { return AcceptCompletion(), nil },
+	}
+	definition := mustValue(newDefinition(cfg))
 	call := requested("echo", "call")
 	second := requested("echo", "second")
 	reference := testTurn(3).EffectID(0)
@@ -95,6 +100,27 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	validArtifact := artifactRecord{ModelCallSequence: 1, ToolCallID: "evidence", DelegateName: "worker", Output: mustValue(run.EncodePayload(delegateValue{Value: 1}))}
 	state := func() executionState {
 		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, PendingEffect: awaited.From(testTurn(1))}
+	}
+	withEvidence := func() executionState {
+		value := state()
+		value.ModelCallCount = 2
+		value.ArtifactRecords = []artifactRecord{validArtifact}
+		return value
+	}
+	evidence := mustValue(withEvidence().snapshot())
+	if _, err := definition.Restore(t.Context(), evidence); err != nil {
+		t.Fatal("completed delegate evidence", err)
+	}
+	pending := withEvidence()
+	pending.Preparation = &contextPreparation{}
+	pending.ArtifactRecords[0].ModelCallSequence = pending.ModelCallCount
+	cfg.ContextPreparer = unusedPreparer
+	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), mustValue(pending.snapshot())); err != nil {
+		t.Fatal("preparation discarded the preceding round", err)
+	}
+	cfg.CompletionValidator = nil
+	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), evidence); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("accepted artifacts without a consumer", err)
 	}
 	valid := mustValue(state().snapshot())
 	if _, err := definition.Restore(t.Context(), valid); err != nil {
@@ -126,7 +152,8 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 			value.PendingSteer = &steerBatch{Messages: testInput().Messages, SignalIDs: []run.SignalID{steerID}}
 		}},
 		{"undeclared preparation", state, func(value *executionState) { value.Preparation = new(contextPreparation) }},
-		{"unknown artifact owner", state, func(value *executionState) {
+		{"pending model already has evidence", state, func(value *executionState) { value.ArtifactRecords = []artifactRecord{validArtifact} }},
+		{"unknown artifact owner", withEvidence, func(value *executionState) {
 			artifact := validArtifact
 			artifact.DelegateName = "missing"
 			value.ArtifactRecords = []artifactRecord{artifact}
@@ -136,14 +163,14 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 			artifact.ModelCallSequence = 2
 			value.ArtifactRecords = []artifactRecord{artifact}
 		}},
-		{"artifact violates child schema", state, func(value *executionState) {
+		{"artifact violates child schema", withEvidence, func(value *executionState) {
 			artifact := validArtifact
 			artifact.Output = mustValue(run.EncodePayload("wrong"))
 			value.ArtifactRecords = []artifactRecord{artifact}
 		}},
-		{"repeated artifact", state, func(value *executionState) { value.ArtifactRecords = []artifactRecord{validArtifact, validArtifact} }},
-		{"artifact order reversed", state, func(value *executionState) {
-			value.ModelCallCount = 2
+		{"repeated artifact", withEvidence, func(value *executionState) { value.ArtifactRecords = []artifactRecord{validArtifact, validArtifact} }},
+		{"artifact order reversed", withEvidence, func(value *executionState) {
+			value.ModelCallCount = 3
 			later := validArtifact
 			later.ModelCallSequence = 2
 			value.ArtifactRecords = []artifactRecord{later, validArtifact}

@@ -3,6 +3,7 @@ package interaction
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -31,7 +32,10 @@ func (m ModelInvocation) Intent() ModelCallIntent {
 	if m.call == nil {
 		return ModelCallIntent{}
 	}
-	return m.call.intent()
+	intent := m.call.intent()
+	intent.Request = intent.Request.Clone()
+	intent.AppliedSteerSignalIDs = slices.Clone(intent.AppliedSteerSignalIDs)
+	return intent
 }
 
 // ToolInvocationFromContext returns the enclosing interaction Tool dispatch.

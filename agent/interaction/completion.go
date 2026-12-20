@@ -24,6 +24,8 @@ func (a Artifact) Output() run.Payload { return a.record.Output }
 // CompletionCandidate is the immutable model context and semantic output
 // proposed by an Interaction together with all successful Delegate Artifacts
 // available at that boundary.
+// The execution only appends to admitted messages and artifacts. A candidate
+// can keep those prefixes across retries and detach only what a validator reads.
 type CompletionCandidate struct {
 	workingContext *chat.Request
 	output         Output

@@ -97,7 +97,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 	if !definition.maxModelCalls.Allows(e.ModelCallCount) {
 		return fmt.Errorf("%w: model call count exceeds configured limit", ErrInvalidExecutionState)
 	}
-	if err := e.WorkingContext.admit(definition.tools); err != nil {
+	if err := e.WorkingContext.admit(definition); err != nil {
 		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
 	}
 	if e.ToolRound != nil {
@@ -193,14 +193,18 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if definition.completionValidator == nil && len(e.ArtifactRecords) > 0 {
+		return fmt.Errorf("%w: artifacts require a completion validator", ErrInvalidExecutionState)
+	}
 	type artifactIdentity struct {
 		modelCallSequence uint64
 		toolCallID        string
 	}
 	seen := make(map[artifactIdentity]struct{}, len(e.ArtifactRecords))
-	// The current round's Delegate results are its Artifacts until it ends.
+	// ModelCallCount advances at dispatch. Only preparation for the next
+	// call leaves the most recently counted round fully settled.
 	latest := e.ModelCallCount
-	if e.ToolRound != nil {
+	if latest > 0 && e.Preparation == nil {
 		latest--
 	}
 	for index, artifact := range e.ArtifactRecords {
@@ -222,12 +226,9 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 	return ctx.Err()
 }
 
-// Only a CompletionValidator consumes Delegate evidence beyond the current
-// round. An Interaction without one can release it with the round even when
-// its restored state had retained earlier results.
+// Only a CompletionValidator consumes Delegate evidence beyond the current round.
 func (e *executionState) recordRoundArtifacts(definition *definition) error {
 	if definition.completionValidator == nil {
-		e.ArtifactRecords = nil
 		return nil
 	}
 	for index, result := range e.ToolRound.Results {

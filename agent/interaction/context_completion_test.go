@@ -363,3 +363,42 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		}
 	})
 }
+
+func TestCompletionCandidateKeepsItsPrefixAcrossRetries(t *testing.T) {
+	var first CompletionCandidate
+	d := mustValue(newDefinition(Config{
+		Name: "test.retry", Description: "Keep the original candidate.", MaxModelCalls: run.NewQuota(2),
+		CompletionValidator: func(candidate CompletionCandidate) (CompletionDecision, error) {
+			if candidate.Output().ModelCalls == 1 {
+				first = candidate
+				return RejectCompletion("Explain.")
+			}
+			return AcceptCompletion(), nil
+		},
+	}))
+	input := testInput()
+	input.Options.Temperature = new(0.3)
+	current := mustValue(d.Start(mustValue(run.EncodePayload(input))))
+	advance(t, current, 1)
+	for step, answer := range []string{"first", "second"} {
+		id := testTurn(uint64(step + 1)).EffectID(0)
+		arrival := run.Completion{Effect: id, Outcome: mustValue((resultEnvelope{ModelResult: finalResponse(answer)}).settlement())}
+		transition := advance(t, current, uint64(step+2), arrival)
+		if step == 0 {
+			got := first.WorkingContext()
+			*got.Options.Temperature = 1
+			got.Messages[0].Parts[0].Text = "changed"
+			first.Output().ModelResponse.Message.Parts[0].Text = "changed"
+			sent := mustValue(DecodeDispatchIntent(transition.Effects()[0])).(ModelCallIntent).Request
+			if len(sent.Messages) != 3 || sent.Messages[0].Text() != "work" || sent.Messages[1].Text() != "first" || *sent.Options.Temperature != 0.3 {
+				t.Fatal("candidate rewrote a retry")
+			}
+		} else if transition.Kind() != run.TransitionKindComplete {
+			t.Fatal("retry did not complete")
+		}
+	}
+	original := first.WorkingContext()
+	if len(original.Messages) != 1 || original.Messages[0].Text() != "work" || *original.Options.Temperature != 0.3 || first.Output().ModelResponse.Text() != "first" {
+		t.Fatal("retry rewrote the retained candidate")
+	}
+}

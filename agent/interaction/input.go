@@ -14,18 +14,13 @@ type Input struct {
 }
 
 func (i Input) Validate() error {
-	request := &chat.Request{Messages: i.Messages, Options: i.Options}
-	if err := request.Validate(); err != nil {
+	if err := i.view().Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	return nil
 }
 
-func (i Input) clone() Input {
-	return Input{Messages: cloneMessages(i.Messages), Options: i.Options.Clone()}
-}
-
-func (i Input) request() *chat.Request {
-	owned := i.clone()
-	return &chat.Request{Messages: owned.Messages, Options: owned.Options}
+// The caller must clone this borrowed request before handing it to a callback.
+func (i Input) view() *chat.Request {
+	return &chat.Request{Messages: i.Messages, Options: i.Options}
 }

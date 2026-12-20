@@ -84,7 +84,7 @@ func TestPreparationWireOnlyCarriesItsOwnInputs(t *testing.T) {
 	type invalidResult struct {
 		Prepared replacement `json:"prepared_context"`
 	}
-	sent := request.Request.request()
+	sent := request.Request.view()
 	sent.Tools = []tool.Definition{scriptTool{name: "unbound"}.Definition()}
 	value := invalidResult{Prepared: replacement{Messages: request.Request.Messages, Request: sent}}
 	if _, err := decodeResultEnvelope(mustValue(run.EncodePayload(value))); !errors.Is(err, ErrInvalidProtocol) {
@@ -150,7 +150,7 @@ func BenchmarkContextPreparation(b *testing.B) {
 			b.Run(fmt.Sprintf("tools=%d/request=%t", n, replacement), func(b *testing.B) {
 				p := PreparedContext{Messages: input.Messages}
 				if replacement {
-					sent := m.Request.request()
+					sent := m.Request.view().Clone()
 					sent.Messages = append(sent.Messages, chat.NewUserMessage(chat.NewTextPart("Only for this call.")))
 					p.Request = &Input{Messages: sent.Messages, Options: sent.Options}
 				}

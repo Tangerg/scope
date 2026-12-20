@@ -31,6 +31,7 @@ type definition struct {
 	delegates              []Delegate
 	delegatesByName        map[string]int
 	completionValidator    CompletionValidator
+	output                 OutputContract
 	tools                  toolManifest
 	maxConcurrentToolCalls int
 }
@@ -42,6 +43,14 @@ func newDefinition(config Config) (*definition, error) {
 	}
 	if !config.MaxModelCalls.Allows(1) {
 		return nil, fmt.Errorf("%w: MaxModelCalls must admit one model call", ErrInvalidConfig)
+	}
+	if format := config.Output.format; format != nil {
+		if _, bounded := config.MaxModelCalls.Maximum(); !bounded {
+			return nil, fmt.Errorf("%w: typed output requires a finite MaxModelCalls", ErrInvalidConfig)
+		}
+		if err = format.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: output format: %w", ErrInvalidConfig, err)
+		}
 	}
 	descriptor, err := newDescriptor(config.Name, config.Description)
 	if err != nil {
@@ -63,6 +72,7 @@ func newDefinition(config Config) (*definition, error) {
 		delegates:              delegates,
 		delegatesByName:        names,
 		completionValidator:    config.CompletionValidator,
+		output:                 config.Output,
 		tools:                  tools,
 		maxConcurrentToolCalls: config.Tools.concurrencyLimit(),
 	}, nil
@@ -143,7 +153,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 		return nil, fmt.Errorf("%w: decode: %w", ErrInvalidInput, err)
 	}
 	current := workingContext{Input: decoded}
-	if err := current.admit(d.tools); err != nil {
+	if err := current.admit(d); err != nil {
 		return nil, err
 	}
 	return &execution{
@@ -253,7 +263,7 @@ func (d *definition) ValidateResolution(effect run.Effect, unknown, outcome run.
 	case failure.Valid():
 		return checkModelResolution(unknown, failure)
 	case result.Prepared != nil:
-		_, err := result.Prepared.admit(d, intent.Preparation)
+		_, err := result.Prepared.admit(d, *intent.Preparation)
 		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
 		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
@@ -270,7 +280,7 @@ func (d *definition) settlePreparedContext(preparation *modelRequest, prepared P
 	if err != nil {
 		return run.Settlement{}, err
 	}
-	if _, err := prepared.admit(d, preparation); err != nil {
+	if _, err := prepared.admit(d, *preparation); err != nil {
 		return run.Settlement{}, err
 	}
 	if err := d.validateSettlementSize(operationPrepare, outcome); err != nil {

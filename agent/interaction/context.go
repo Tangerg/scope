@@ -42,7 +42,7 @@ func (c ContextInvocation) Request() *chat.Request {
 	if c.preparation == nil {
 		return nil
 	}
-	return c.preparation.offer(c.definition).request()
+	return c.preparation.offer(c.definition, nil).request()
 }
 
 // RequestFor projects the independent request this preparation would send,
@@ -54,11 +54,11 @@ func (c ContextInvocation) RequestFor(prepared PreparedContext) (*chat.Request, 
 	if err := prepared.validate(); err != nil {
 		return nil, err
 	}
-	call, err := prepared.bind(c.definition, *c.preparation)
+	request, err := prepared.admit(c.definition, *c.preparation)
 	if err != nil {
 		return nil, err
 	}
-	return call.request(), nil
+	return request.offer(c.definition, &prepared).request(), nil
 }
 
 // PreparedContext describes the changes made by one preparation. The zero
@@ -68,7 +68,8 @@ type PreparedContext struct {
 	// presented to the preparer. An explicit replacement must be nonempty.
 	Messages []chat.Message `json:"messages,omitzero"`
 	// Request overrides messages and options for this call alone. It inherits
-	// the retained tools and must preserve the retained context's replay records.
+	// the retained tools and any program-bound output format. It must leave
+	// that format unset and preserve the retained context's replay records.
 	Request *Input `json:"request,omitzero"`
 	// Annotation is opaque Host data exposed on the resulting model call intent.
 	Annotation run.Payload `json:"annotation,omitzero"`
@@ -88,34 +89,24 @@ func (p PreparedContext) validate() error {
 	return nil
 }
 
-func (p PreparedContext) bind(d *definition, original modelRequest) (modelCall, error) {
-	retained, err := p.admit(d, &original)
-	if err != nil {
-		return modelCall{}, err
-	}
-	original.Request = retained
-	call := original.offer(d)
-	call.Sent = p.Request
-	call.Annotation = p.Annotation
-	return call, nil
-}
-
 // A settlement must prove replay without rebuilding a tool catalog.
-func (p PreparedContext) admit(d *definition, original *modelRequest) (workingContext, error) {
-	current := original.Request
+func (p PreparedContext) admit(d *definition, original modelRequest) (modelRequest, error) {
 	if p.Messages != nil {
-		replaced, err := current.replace(d.tools, p.Messages)
+		replaced, err := original.Request.replace(d.tools, p.Messages)
 		if err != nil {
-			return workingContext{}, err
+			return modelRequest{}, err
 		}
-		current = replaced
+		original.Request = replaced
 	}
 	if p.Request != nil {
-		if err := chat.ValidateContextReplacement(current.Messages, p.Request.Messages, d.tools.discovery != nil); err != nil {
-			return workingContext{}, err
+		if err := d.output.admit(*p.Request); err != nil {
+			return modelRequest{}, fmt.Errorf("%w: prepared request: %w", ErrInvalidProtocol, err)
+		}
+		if err := chat.ValidateContextReplacement(original.Request.Messages, p.Request.Messages, d.tools.discovery != nil); err != nil {
+			return modelRequest{}, err
 		}
 	}
-	return current, nil
+	return original, nil
 }
 
 // A ContextReducer prepares a replacement for a selected model call.
