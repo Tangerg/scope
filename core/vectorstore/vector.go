@@ -71,10 +71,7 @@ type Record struct {
 }
 
 func (r Record) Validate() error {
-	if r.Document == nil {
-		return fmt.Errorf("%w: missing document", ErrInvalidDocument)
-	}
-	if err := validatePresentDocument(r.Document); err != nil {
+	if err := ValidateDocument(r.Document); err != nil {
 		return err
 	}
 	if err := r.Values.Validate(); err != nil {
@@ -84,19 +81,33 @@ func (r Record) Validate() error {
 }
 
 func (r *Record) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := r.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	err := validateStorage(r.Document)
+	if err == nil {
+		err = jsoncodec.Encode(encoder, (*wireRecord)(r))
 	}
-	return jsoncodec.Encode(encoder, (*wireRecord)(r))
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, storedError(err))
+	}
+	return nil
 }
 
 func (r *Record) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return jsoncodec.Admit(decoder, (*wireRecord)(r), ErrInvalidRequest, "vector record", func(value *wireRecord) error {
-		if err := (*Record)(value).Validate(); err != nil {
+	err := jsoncodec.Admit(decoder, (*wireRecord)(r), ErrInvalidRequest, "vector record", func(value *wireRecord) error {
+		if err := validateStorage(value.Document); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}
-		return nil
+		return requireCoordinates(value.Values)
 	})
+	return storedError(err)
+}
+
+// A missing member never reaches the coordinate decoder. Present values
+// already contain a nonempty vector of finite components.
+func requireCoordinates(values vector.Coordinates[float64]) error {
+	if values == nil {
+		return fmt.Errorf("%w: %w: values required", ErrInvalidRequest, vector.ErrInvalidCoordinates)
+	}
+	return nil
 }
 
 // Batch contains records from exactly one encoder space. Upsert borrows these
@@ -118,19 +129,35 @@ func (b *Batch) Clone() *Batch {
 }
 
 func (b *Batch) ValidateFor(space SpaceID) error {
-	if b == nil || len(b.Records) == 0 {
-		return fmt.Errorf("%w: empty vector batch", ErrInvalidRequest)
+	if err := b.requireRecords(); err != nil {
+		return err
 	}
 	if err := b.Space.Require(space); err != nil {
 		return err
 	}
-	seen := make(map[string]int, len(b.Records))
 	for i, record := range b.Records {
 		if err := record.Validate(); err != nil {
 			return fmt.Errorf("%w: records[%d]: %w", ErrInvalidRequest, i, err)
 		}
-		if err := uniqueID(seen, record.Document.ID, i); err != nil {
-			return err
+	}
+	return b.validateLayout()
+}
+
+func (b *Batch) requireRecords() error {
+	if b == nil || len(b.Records) == 0 {
+		return fmt.Errorf("%w: empty vector batch", ErrInvalidRequest)
+	}
+	return nil
+}
+
+func (b *Batch) validateLayout() error {
+	if len(b.Records) < 2 {
+		return nil
+	}
+	seen := make(documentIDs, len(b.Records))
+	for i, record := range b.Records {
+		if err := seen.add(record.Document, i); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}
 		if len(record.Values) != len(b.Records[0].Values) {
 			return fmt.Errorf("%w: mixed vector dimensions", ErrInvalidRequest)
@@ -172,34 +199,34 @@ type Querier interface {
 }
 
 func (b *Batch) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := b.ValidateFor(b.Space); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	wire := (*wireBatch)(b)
+	if err := wire.validate(); err != nil {
+		return err
 	}
-	return jsoncodec.Encode(encoder, (*wireBatch)(b))
+	return jsoncodec.Encode(encoder, wire)
 }
 
 func (b *Batch) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	return jsoncodec.Admit(decoder, (*wireBatch)(b), ErrInvalidRequest, "vector batch", func(value *wireBatch) error {
-		if err := (*Batch)(value).ValidateFor(value.Space); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
-		}
-		return nil
-	})
+	return jsoncodec.Admit(decoder, (*wireBatch)(b), ErrInvalidRequest, "vector batch", (*wireBatch).validate)
 }
 
 func (q *Query) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := q.ValidateFor(q.Space); err != nil {
+	wire := (*wireQuery)(q)
+	if err := wire.validate(); err != nil {
+		return err
+	}
+	if err := jsoncodec.Encode(encoder, wire); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}
-	return jsoncodec.Encode(encoder, (*wireQuery)(q))
+	return nil
 }
 
 func (q *Query) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return jsoncodec.Admit(decoder, (*wireQuery)(q), ErrInvalidRequest, "vector query", func(value *wireQuery) error {
-		if err := (*Query)(value).ValidateFor(value.Space); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+		if err := requireCoordinates(value.Values); err != nil {
+			return err
 		}
-		return nil
+		return value.validate()
 	})
 }
 
@@ -209,8 +236,26 @@ func (Record) JSONSchemaModel() any { return wireRecord{} }
 
 type wireBatch Batch
 
+func (w *wireBatch) validate() error {
+	batch := (*Batch)(w)
+	if err := batch.requireRecords(); err != nil {
+		return err
+	}
+	if err := w.Space.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+	return batch.validateLayout()
+}
+
 func (Batch) JSONSchemaModel() any { return wireBatch{} }
 
 type wireQuery Query
+
+func (w *wireQuery) validate() error {
+	if err := w.Space.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
+	}
+	return w.Options.validateLexicalText(w.LexicalText)
+}
 
 func (Query) JSONSchemaModel() any { return wireQuery{} }

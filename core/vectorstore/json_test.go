@@ -211,3 +211,31 @@ func TestQueryDefaultsOnlyWhenSearchOptionsAreOmittedOrEmpty(t *testing.T) {
 		t.Fatalf("null options replaced a policy: %+v, %v", query, err)
 	}
 }
+
+func TestStoredDocumentErrorsSurviveJSON(t *testing.T) {
+	doc := &document.Document{ID: "missing-content"}
+	batch := vectorstore.Batch{Space: "s", Records: []vectorstore.Record{{Document: doc, Values: []float64{1}}}}
+	response := vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{Document: doc, Score: 1}}}
+	const badBatch = `{"space":"s","records":[{"document":{"id":"missing-content"},"values":[1]}]}`
+	const badResponse = `{"results":[{"document":{"id":"missing-content"},"score":1}]}`
+	_, batchErr := jsonv2.Marshal(batch)
+	_, responseErr := jsonv2.Marshal(response)
+	for _, test := range []struct {
+		operation string
+		err       error
+		outer     error
+	}{
+		{"validate batch", batch.ValidateFor("s"), vectorstore.ErrInvalidRequest},
+		{"encode batch", batchErr, vectorstore.ErrInvalidRequest},
+		{"decode batch", jsonv2.Unmarshal([]byte(badBatch), &vectorstore.Batch{}), vectorstore.ErrInvalidRequest},
+		{"validate response", response.Validate(), vectorstore.ErrInvalidResponse},
+		{"encode response", responseErr, vectorstore.ErrInvalidResponse},
+		{"decode response", jsonv2.Unmarshal([]byte(badResponse), &vectorstore.SearchResponse{}), vectorstore.ErrInvalidResponse},
+	} {
+		for _, cause := range []error{test.outer, vectorstore.ErrInvalidDocument, document.ErrInvalidDocument} {
+			if !errors.Is(test.err, cause) {
+				t.Errorf("%s: error %v does not preserve %v", test.operation, test.err, cause)
+			}
+		}
+	}
+}

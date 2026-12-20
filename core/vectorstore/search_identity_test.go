@@ -15,13 +15,21 @@ func TestSearchResponseRejectsRepeatedDocumentIdentity(t *testing.T) {
 		{Document: &document.Document{ID: "same", Text: "second"}, Score: 0.8},
 	}}
 	var options vectorstore.SearchOptions
-	for _, validate := range []func() error{response.Validate, func() error { return response.ValidateFor(options) }} {
-		if err := validate(); !errors.Is(err, vectorstore.ErrInvalidResponse) {
-			t.Fatalf("duplicate search identity admitted: %v", err)
+	_, encodeErr := jsonv2.Marshal(response)
+	const repeated = `{"results":[{"document":{"id":"a","text":"one"},"score":1},{"document":{"id":"a","text":"two"},"score":0}]}`
+	var decoded vectorstore.SearchResponse
+	for operation, err := range map[string]error{
+		"validate":             response.Validate(),
+		"validate for options": response.ValidateFor(options),
+		"encode":               encodeErr,
+		"decode":               jsonv2.Unmarshal([]byte(repeated), &decoded),
+	} {
+		if !errors.Is(err, vectorstore.ErrInvalidResponse) || !errors.Is(err, vectorstore.ErrDuplicateDocumentID) {
+			t.Errorf("%s error = %v, want a duplicate ID in an invalid response", operation, err)
 		}
 	}
-	if _, err := jsonv2.Marshal(response); !errors.Is(err, vectorstore.ErrInvalidResponse) {
-		t.Fatalf("duplicate search identity encoded: %v", err)
+	if len(decoded.Results) != 0 {
+		t.Fatal("rejected results changed the response")
 	}
 	response.Results[1].Document.ID = "different"
 	if err := response.ValidateFor(options); err != nil {

@@ -10,6 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/decision"
+	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
@@ -32,6 +37,25 @@ func TestWireDTOFieldsExcludeArbitraryRuntimeValues(t *testing.T) {
 func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 	t.Parallel()
 
+	// Discover required fields from the declarations, but test their behavior.
+	// A syntactic nil check may never run, and a nested validator may own it.
+	type example interface{ Validate() error }
+	examples := make(map[string]reflect.Value)
+	for _, valid := range []example{
+		&chat.Response{Output: &chat.Output{FinishReason: chat.FinishReasonStop}},
+		&decision.ScoreAnswer{Value: new(0.0)},
+		&vectorstore.Record{Document: &document.Document{ID: "a", Text: "ok"}, Values: []float64{1}},
+		&vectorstore.SearchResult{Document: &document.Document{ID: "a", Text: "ok"}, Score: 1},
+	} {
+		if err := valid.Validate(); err != nil {
+			t.Fatalf("invalid %T example: %v", valid, err)
+		}
+		value := reflect.ValueOf(valid).Elem()
+		typ := value.Type()
+		pkg := strings.TrimPrefix(typ.PkgPath(), "github.com/Tangerg/scope/core/")
+		examples[pkg+"."+typ.Name()] = value
+	}
+
 	for _, wire := range wireStructs(t) {
 		for _, field := range wire.structure.Fields.List {
 			if _, pointer := field.Type.(*ast.StarExpr); !pointer || field.Tag == nil {
@@ -46,8 +70,16 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 				continue
 			}
 			for _, name := range field.Names {
-				if !hasRequiredPointerValidation(wire.file, wire.name, name.Name) {
-					t.Errorf("%s.%s is a required pointer without an explicit nil rejection in Validate", wire, name.Name)
+				valid, ok := examples[wire.String()]
+				if !ok {
+					t.Errorf("%s.%s needs a valid example to exercise required pointer presence", wire, name.Name)
+					continue
+				}
+				candidate := reflect.New(valid.Type())
+				candidate.Elem().Set(valid)
+				candidate.Elem().FieldByName(name.Name).SetZero()
+				if candidate.Interface().(example).Validate() == nil {
+					t.Errorf("%s.Validate accepted nil %s", wire, name.Name)
 				}
 			}
 		}
@@ -58,7 +90,6 @@ func TestWireDTOPointersHaveExplicitPresenceSemantics(t *testing.T) {
 type wireStruct struct {
 	packagePath string
 	name        string
-	file        *ast.File
 	structure   *ast.StructType
 }
 
@@ -94,7 +125,7 @@ func wireStructs(t *testing.T) []wireStruct {
 				typeSpec := specification.(*ast.TypeSpec)
 				structure, ok := typeSpec.Type.(*ast.StructType)
 				if ok && ast.IsExported(typeSpec.Name.Name) && hasJSONTag(structure) {
-					wires = append(wires, wireStruct{packagePath: packagePath, name: typeSpec.Name.Name, file: file, structure: structure})
+					wires = append(wires, wireStruct{packagePath: packagePath, name: typeSpec.Name.Name, structure: structure})
 				}
 			}
 		}
@@ -102,91 +133,9 @@ func wireStructs(t *testing.T) []wireStruct {
 	return wires
 }
 
-func hasRequiredPointerValidation(file *ast.File, typeName, fieldName string) bool {
-	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Name.Name != "Validate" || function.Recv == nil || len(function.Recv.List) != 1 || function.Body == nil {
-			continue
-		}
-		receiver := function.Recv.List[0]
-		if receiverTypeName(receiver.Type) != typeName || len(receiver.Names) != 1 {
-			continue
-		}
-		receiverName := receiver.Names[0].Name
-		validated := false
-		ast.Inspect(function.Body, func(node ast.Node) bool {
-			branch, ok := node.(*ast.IfStmt)
-			if ok && rejectsWithError(branch.Body) && conditionTestsNil(branch.Cond, receiverName, fieldName) {
-				validated = true
-			}
-			return !validated
-		})
-		if validated {
-			return true
-		}
-	}
-	return false
-}
-
-// conditionTestsNil reports whether condition is true whenever the field is
-// nil: the comparison itself or one operand of an || chain.
-func conditionTestsNil(condition ast.Expr, receiverName, fieldName string) bool {
-	switch typed := condition.(type) {
-	case *ast.ParenExpr:
-		return conditionTestsNil(typed.X, receiverName, fieldName)
-	case *ast.BinaryExpr:
-		switch typed.Op {
-		case token.LOR:
-			return conditionTestsNil(typed.X, receiverName, fieldName) || conditionTestsNil(typed.Y, receiverName, fieldName)
-		case token.EQL:
-			return requiredPointerNilComparison(typed.X, typed.Y, receiverName, fieldName) ||
-				requiredPointerNilComparison(typed.Y, typed.X, receiverName, fieldName)
-		}
-	}
-	return false
-}
-
-// rejectsWithError reports whether a branch ends by returning a non-nil error.
-func rejectsWithError(body *ast.BlockStmt) bool {
-	if len(body.List) == 0 {
-		return false
-	}
-	ret, ok := body.List[len(body.List)-1].(*ast.ReturnStmt)
-	if !ok || len(ret.Results) == 0 {
-		return false
-	}
-	last, isIdentifier := ret.Results[len(ret.Results)-1].(*ast.Ident)
-	return !isIdentifier || last.Name != "nil"
-}
-
 func hasJSONTagOption(tag, option string) bool {
 	parts := strings.Split(tag, ",")
 	return slices.Contains(parts[1:], option)
-}
-
-func receiverTypeName(receiver ast.Expr) string {
-	switch value := receiver.(type) {
-	case *ast.Ident:
-		return value.Name
-	case *ast.StarExpr:
-		if identifier, ok := value.X.(*ast.Ident); ok {
-			return identifier.Name
-		}
-	}
-	return ""
-}
-
-func requiredPointerNilComparison(value, nilValue ast.Expr, receiverName, fieldName string) bool {
-	nilIdentifier, ok := nilValue.(*ast.Ident)
-	if !ok || nilIdentifier.Name != "nil" {
-		return false
-	}
-	selector, ok := value.(*ast.SelectorExpr)
-	if !ok || selector.Sel.Name != fieldName {
-		return false
-	}
-	receiver, ok := selector.X.(*ast.Ident)
-	return ok && receiver.Name == receiverName
 }
 
 func wireFieldIgnored(field *ast.Field) bool {
@@ -226,31 +175,4 @@ func containsArbitraryRuntimeValue(expression ast.Expr) bool {
 		return !found
 	})
 	return found
-}
-
-func TestRequiredPointerValidationMustRejectNil(t *testing.T) {
-	for name, test := range map[string]struct {
-		body string
-		want bool
-	}{
-		"rejects":          {`if d.Field == nil { return errMissing }; return nil`, true},
-		"reversed":         {`if nil == d.Field { return fmt.Errorf("missing") }; return nil`, true},
-		"or chain":         {`if d.Other == nil || d.Field == nil { return errMissing }; return nil`, true},
-		"nested":           {`if d.Ready { if d.Field == nil { return errMissing } }; return nil`, true},
-		"compared only":    {`missing := d.Field == nil; _ = missing; return nil`, false},
-		"accepts nil":      {`if d.Field == nil { return nil }; return d.Field.Validate()`, false},
-		"no return":        {`if d.Field == nil { log(d) }; return nil`, false},
-		"guarded by and":   {`if d.Strict && d.Field == nil { return errMissing }; return nil`, false},
-		"other field only": {`if d.Other == nil { return errMissing }; return nil`, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			file, err := parser.ParseFile(token.NewFileSet(), "dto.go", "package p\n\nfunc (d *DTO) Validate() error {\n"+test.body+"\n}\n", 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := hasRequiredPointerValidation(file, "DTO", "Field"); got != test.want {
-				t.Fatalf("hasRequiredPointerValidation = %t, want %t", got, test.want)
-			}
-		})
-	}
 }

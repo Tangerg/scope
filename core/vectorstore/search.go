@@ -80,6 +80,10 @@ func (s SearchOptions) ValidateQuery(lexicalText string) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
+	return s.validateLexicalText(lexicalText)
+}
+
+func (s SearchOptions) validateLexicalText(lexicalText string) error {
 	if s.Mode == SearchModeHybrid {
 		if !utf8.ValidString(lexicalText) || strings.TrimSpace(lexicalText) == "" {
 			return fmt.Errorf("%w: hybrid search requires non-blank UTF-8 lexical text", ErrInvalidRequest)
@@ -151,11 +155,7 @@ func (s SearchResult) Compare(other SearchResult) int {
 }
 
 func (s SearchResult) Validate() error {
-	// Reads and writes use the same document and identity contract.
-	if s.Document == nil {
-		return fmt.Errorf("%w: missing document", ErrInvalidResponse)
-	}
-	if err := validatePresentDocument(s.Document); err != nil {
+	if err := ValidateDocument(s.Document); err != nil {
 		return fmt.Errorf("%w: result: %w", ErrInvalidResponse, err)
 	}
 	if err := s.Score.Validate(); err != nil {
@@ -176,10 +176,14 @@ func (s SearchResult) validateFilter(predicate filter.Predicate) error {
 }
 
 func (s *SearchResult) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := s.Validate(); err != nil {
-		return err
+	err := validateStorage(s.Document)
+	if err == nil {
+		err = jsoncodec.Encode(encoder, (*wireSearchResult)(s))
 	}
-	return jsoncodec.Encode(encoder, (*wireSearchResult)(s))
+	if err != nil {
+		return fmt.Errorf("%w: result: %w", ErrInvalidResponse, storedError(err))
+	}
+	return nil
 }
 
 func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -189,16 +193,15 @@ func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	}
 	decoded, err := jsoncodec.Decode[wire](decoder)
 	if err != nil {
-		return fmt.Errorf("%w: decode search result: %w", ErrInvalidResponse, err)
+		return fmt.Errorf("%w: decode search result: %w", ErrInvalidResponse, storedError(err))
 	}
 	if decoded.Score == nil {
 		return fmt.Errorf("%w: search result requires score", ErrInvalidResponse)
 	}
-	candidate := SearchResult{Document: decoded.Document, Score: *decoded.Score}
-	if err := candidate.Validate(); err != nil {
-		return err
+	if err := validateStorage(decoded.Document); err != nil {
+		return fmt.Errorf("%w: result: %w", ErrInvalidResponse, storedError(err))
 	}
-	*s = candidate
+	*s = SearchResult{Document: decoded.Document, Score: *decoded.Score}
 	return nil
 }
 
@@ -212,15 +215,23 @@ func (s *SearchResponse) Validate() error {
 	if s == nil {
 		return fmt.Errorf("%w: response is nil", ErrInvalidResponse)
 	}
-	identities := make(map[string]struct{}, len(s.Results))
 	for index, result := range s.Results {
 		if err := result.Validate(); err != nil {
 			return fmt.Errorf("%w: results[%d]: %w", ErrInvalidResponse, index, err)
 		}
-		if _, repeated := identities[result.Document.ID]; repeated {
-			return fmt.Errorf("%w: results[%d]: duplicate document ID %q", ErrInvalidResponse, index, result.Document.ID)
+	}
+	return s.validateRanking()
+}
+
+func (s *SearchResponse) validateRanking() error {
+	if len(s.Results) < 2 {
+		return nil
+	}
+	identities := make(documentIDs, len(s.Results))
+	for index, result := range s.Results {
+		if err := identities.add(result.Document, index); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidResponse, err)
 		}
-		identities[result.Document.ID] = struct{}{}
 		if index > 0 && s.Results[index-1].Score < result.Score {
 			return fmt.Errorf("%w: results are not sorted by descending score at index %d", ErrInvalidResponse, index)
 		}
@@ -229,7 +240,7 @@ func (s *SearchResponse) Validate() error {
 }
 
 func (s *SearchResponse) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if err := s.Validate(); err != nil {
+	if err := s.validateRanking(); err != nil {
 		return err
 	}
 	return jsoncodec.Encode(encoder, (*wireSearchResponse)(s))
@@ -240,7 +251,7 @@ func (s *SearchResponse) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		if value.Results == nil {
 			return fmt.Errorf("%w: search response requires results", ErrInvalidResponse)
 		}
-		return (*SearchResponse)(value).Validate()
+		return (*SearchResponse)(value).validateRanking()
 	})
 }
 

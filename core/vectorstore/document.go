@@ -1,6 +1,7 @@
 package vectorstore
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -11,33 +12,49 @@ import (
 // ValidateDocument checks stored identity and content. A prepared vector may describe
 // media without text; individual stores can reject media they cannot preserve.
 func ValidateDocument(doc *document.Document) error {
+	err := validateStorage(doc)
+	if err == nil {
+		err = doc.Validate()
+	}
+	return storedError(err)
+}
+
+// The document codec owns content and UTF-8 validation. Storage also
+// requires a document identity and its own metadata namespace.
+func validateStorage(doc *document.Document) error {
 	if doc == nil {
 		return fmt.Errorf("%w: missing document", ErrInvalidDocument)
 	}
-	return validatePresentDocument(doc)
-}
-
-func validatePresentDocument(doc *document.Document) error {
-	if err := doc.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
-	}
-	if err := ValidateDocumentID(doc.ID); err != nil {
+	if err := requireID(doc.ID); err != nil {
 		return err
 	}
-	if err := document.ValidateStoredMetadata(doc.Metadata); err != nil {
+	return document.ValidateStoredMetadata(doc.Metadata)
+}
+
+// Storage callers distinguish invalid documents from other record failures
+// such as a bad vector or score. Keep the content failure in the chain.
+func storedError(err error) error {
+	if err != nil && errors.Is(err, document.ErrInvalidDocument) {
 		return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
 	}
-	return nil
+	return err
 }
 
 // ValidateDocumentID checks the identity every stored document carries:
 // nonblank, valid UTF-8 text. Stores apply their native key rules after it.
 func ValidateDocumentID(id string) error {
-	if strings.TrimSpace(id) == "" {
-		return ErrMissingDocumentID
+	if err := requireID(id); err != nil {
+		return err
 	}
 	if !utf8.ValidString(id) {
 		return fmt.Errorf("%w: ID is not valid UTF-8", ErrInvalidDocument)
+	}
+	return nil
+}
+
+func requireID(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return ErrMissingDocumentID
 	}
 	return nil
 }
@@ -64,22 +81,27 @@ func ValidateDocuments(docs []*document.Document) error {
 	if len(docs) == 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidRequest, ErrEmptyDocuments)
 	}
-	seen := make(map[string]int, len(docs))
+	seen := make(documentIDs, len(docs))
 	for i, d := range docs {
 		if err := ValidateDocument(d); err != nil {
 			return fmt.Errorf("%w: documents[%d]: %w", ErrInvalidRequest, i, err)
 		}
-		if err := uniqueID(seen, d.ID, i); err != nil {
-			return err
+		if err := seen.add(d, i); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 		}
 	}
 	return nil
 }
 
-func uniqueID(seen map[string]int, id string, i int) error {
-	if first, ok := seen[id]; ok {
-		return fmt.Errorf("%w: %w %q at positions %d and %d", ErrInvalidRequest, ErrDuplicateDocumentID, id, first, i)
+type documentIDs map[string]int
+
+func (d documentIDs) add(doc *document.Document, index int) error {
+	if doc == nil {
+		return fmt.Errorf("%w: missing document at position %d", ErrInvalidDocument, index)
 	}
-	seen[id] = i
+	if first, ok := d[doc.ID]; ok {
+		return fmt.Errorf("%w %q at positions %d and %d", ErrDuplicateDocumentID, doc.ID, first, index)
+	}
+	d[doc.ID] = index
 	return nil
 }
