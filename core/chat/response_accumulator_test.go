@@ -244,6 +244,63 @@ func TestResponseAccumulatorDoesNotManufacturePartialResponse(t *testing.T) {
 	}
 }
 
+func TestResponseAccumulatorKeepsEarlierSnapshotsAcrossIndexGaps(t *testing.T) {
+	var stream chat.ResponseAccumulator
+	call := chat.ToolCallDelta{ID: "read", Name: "lookup", Arguments: "{"}
+	if err := stream.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{
+		chat.NewTextDelta("start"), at(1, chat.NewToolCallDelta(call)),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	before := slices.Collect(stream.Parts())
+	call.Arguments = "}"
+	err := stream.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{
+		at(99, chat.NewRefusalDelta("discard")),
+		at(1, chat.NewToolCallDelta(call)),
+		at(99, chat.NewTextDelta("conflict")),
+	}, FinishReason: chat.FinishReasonStop})
+	if !errors.Is(err, chat.ErrInvalidResponse) {
+		t.Fatalf("conflicting delta = %v", err)
+	}
+	if err = stream.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{
+		at(99, chat.NewTextDelta("a")), at(2, chat.NewTextDelta("b")),
+		at(99, chat.NewTextDelta("c")), at(1, chat.NewToolCallDelta(call)),
+		chat.NewTextDelta("-end"),
+	}, FinishReason: chat.FinishReasonToolCalls}); err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 2 || before[0].Text != "start" || before[1].ToolCall.Arguments != "{" {
+		t.Fatalf("previous snapshot = %+v", before)
+	}
+	before[1].ToolCall.ID = "changed"
+	response, err := stream.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := response.Message.Parts
+	if len(parts) != 4 || parts[1].ToolCall.ID != "read" || parts[1].ToolCall.Arguments != "{}" ||
+		response.Text() != "start-endacb" || stream.Text() != response.Text() {
+		t.Fatalf("final parts = %+v", parts)
+	}
+}
+
+func TestResponseAccumulatorObservesDeltasWithoutParts(t *testing.T) {
+	var state metadata.Map
+	if err := state.Set("test/key", "value"); err != nil {
+		t.Fatal(err)
+	}
+	for _, delta := range []*chat.ResponseDelta{
+		{Metadata: &chat.ResponseMetadata{}},
+		{MessageMetadata: state},
+		{FinishReason: chat.FinishReasonStop},
+	} {
+		var stream chat.ResponseAccumulator
+		if err := stream.Add(delta); err != nil || !stream.HasDeltas() {
+			t.Fatalf("missing evidence for %+v, error = %v", delta, err)
+		}
+	}
+}
+
 func TestResponseAccumulatorRejectsConflictingToolIdentityAtomically(t *testing.T) {
 	var accumulator chat.ResponseAccumulator
 	if err := accumulator.Add(&chat.ResponseDelta{Parts: []chat.PartDelta{chat.NewToolCallDelta(chat.ToolCallDelta{ID: "call-1", Name: "search", Arguments: "{"})}}); err != nil {

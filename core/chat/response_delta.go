@@ -19,13 +19,13 @@ import (
 type PartDeltaKind string
 
 const (
-	PartDeltaText      PartDeltaKind = "text"
-	PartDeltaMedia     PartDeltaKind = "media"
-	PartDeltaReasoning PartDeltaKind = "reasoning"
-	PartDeltaToolCall  PartDeltaKind = "tool_call"
-	PartDeltaDiscovery PartDeltaKind = "tool_discovery"
+	PartDeltaText      PartDeltaKind = PartDeltaKind(PartText)
+	PartDeltaMedia     PartDeltaKind = PartDeltaKind(PartMedia)
+	PartDeltaReasoning PartDeltaKind = PartDeltaKind(PartReasoning)
+	PartDeltaToolCall  PartDeltaKind = PartDeltaKind(PartToolCall)
+	PartDeltaDiscovery PartDeltaKind = PartDeltaKind(PartDiscovery)
 	PartDeltaCitation  PartDeltaKind = "citation"
-	PartDeltaRefusal   PartDeltaKind = "refusal"
+	PartDeltaRefusal   PartDeltaKind = PartDeltaKind(PartRefusal)
 )
 
 var deltaKinds = PartDelta{}.JSONSchemaConstraints().Union
@@ -36,22 +36,10 @@ func (p PartDeltaKind) Valid() bool { return slices.Contains(p.JSONSchemaEnum(),
 
 // partKind is the kind of the Part a delta builds; citations attach to text.
 func (p PartDeltaKind) partKind() PartKind {
-	switch p {
-	case PartDeltaText, PartDeltaCitation:
+	if p == PartDeltaCitation {
 		return PartText
-	case PartDeltaMedia:
-		return PartMedia
-	case PartDeltaReasoning:
-		return PartReasoning
-	case PartDeltaToolCall:
-		return PartToolCall
-	case PartDeltaDiscovery:
-		return PartDiscovery
-	case PartDeltaRefusal:
-		return PartRefusal
-	default:
-		return ""
 	}
+	return PartKind(p)
 }
 
 // PartDelta is one transport increment of the part named by Index. It is

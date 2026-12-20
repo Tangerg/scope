@@ -24,11 +24,7 @@ type ToolCall struct {
 // ToolCallDelta is one streaming fragment of a ToolCall. It cannot appear in a
 // Request; ResponseAccumulator is the only boundary that promotes fragments to
 // a complete ToolCall.
-type ToolCallDelta struct {
-	ID        string `json:"id" jsonschema:"minLength=1"`
-	Name      string `json:"name" jsonschema:"minLength=1"`
-	Arguments string `json:"arguments,omitempty"`
-}
+type ToolCallDelta ToolCall
 
 func (t ToolCallDelta) Validate() error {
 	return ToolCall(t).Validate()

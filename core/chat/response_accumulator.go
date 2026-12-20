@@ -16,32 +16,30 @@ import (
 // first use and is not safe for concurrent use.
 type ResponseAccumulator struct {
 	metadata        *ResponseMetadata
-	parts           []accumulatedPart
-	positions       map[int]int
+	parts           []*accumulatedPart
+	byIndex         map[int]*accumulatedPart
 	messageMetadata metadata.Map
 	finishReason    FinishReason
-	seen            bool
 }
 
-// accumulatedPart keeps growing text or tool arguments out of immutable strings.
-// The complete Part is materialized only at the outward snapshot boundary.
+// Parts stay at stable addresses because a live Builder cannot be copied.
+// Appending leaves all previously published string snapshots intact.
 type accumulatedPart struct {
 	part    Part
-	content []byte
+	content strings.Builder
 }
 
-func (a accumulatedPart) snapshot() Part {
+func (a *accumulatedPart) snapshot() Part {
 	part := a.part.Clone()
 	if part.Kind == PartToolCall {
-		part.ToolCall.Arguments = string(a.content)
+		part.ToolCall.Arguments = a.content.String()
 	} else {
-		part.Text = string(a.content)
+		part.Text = a.content.String()
 	}
 	return part
 }
 
-// Add validates and applies one delta atomically; a failed merge leaves the
-// accumulated stream unchanged.
+// Add applies one delta atomically. A failed merge leaves the stream unchanged.
 func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 	if r == nil {
 		return errors.New("chat: nil response accumulator")
@@ -49,10 +47,29 @@ func (r *ResponseAccumulator) Add(delta *ResponseDelta) error {
 	if err := delta.Validate(); err != nil {
 		return fmt.Errorf("chat: accumulate: %w", err)
 	}
-	if err := r.preflight(delta); err != nil {
-		return fmt.Errorf("chat: accumulate: %w: %w", ErrInvalidResponse, err)
+	if r.finishReason != "" {
+		return fmt.Errorf("chat: accumulate: %w: stream emitted a delta after its finish reason", ErrInvalidResponse)
 	}
-	r.merge(delta)
+
+	// New identities stay private until every extension agrees with its
+	// opening, including openings earlier in this same delta.
+	var opened map[int]*accumulatedPart
+	for i := range delta.Parts {
+		part := &delta.Parts[i]
+		current := r.lookup(part.Index)
+		if current == nil {
+			current = opened[part.Index]
+		}
+		if current == nil {
+			if opened == nil {
+				opened = make(map[int]*accumulatedPart)
+			}
+			opened[part.Index] = openPart(part)
+		} else if err := current.admit(part); err != nil {
+			return fmt.Errorf("chat: accumulate: %w: part %d at index %d: %w", ErrInvalidResponse, i, part.Index, err)
+		}
+	}
+	r.merge(delta, opened)
 	return nil
 }
 
@@ -70,7 +87,7 @@ func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 		if err == nil {
 			continue
 		}
-		if accumulator.seen {
+		if accumulator.HasDeltas() {
 			err = invocation.OutputObserved.Reconcile(err)
 		}
 		if accumulator.finishReason == "" {
@@ -87,7 +104,9 @@ func Collect(sequence iter.Seq2[*ResponseDelta, error]) (*Response, error) {
 
 // HasDeltas reports admitted stream evidence without promoting an incomplete
 // generation to a Response. Failed Add calls never establish this evidence.
-func (r *ResponseAccumulator) HasDeltas() bool { return r != nil && r.seen }
+func (r *ResponseAccumulator) HasDeltas() bool {
+	return r != nil && (r.metadata != nil || len(r.parts) != 0 || r.messageMetadata.Len() != 0 || r.finishReason != "")
+}
 
 // Text returns the currently accumulated visible text without manufacturing a
 // partial Response.
@@ -95,13 +114,13 @@ func (r *ResponseAccumulator) Text() string {
 	if r == nil {
 		return ""
 	}
-	var text strings.Builder
+	text := make([]string, 0, len(r.parts))
 	for _, part := range r.parts {
 		if part.part.Kind == PartText {
-			text.Write(part.content)
+			text = append(text, part.content.String())
 		}
 	}
-	return text.String()
+	return strings.Join(text, "")
 }
 
 // Parts yields independently owned snapshots of admitted parts in message order.
@@ -122,7 +141,7 @@ func (r *ResponseAccumulator) Parts() iter.Seq[Part] {
 // Response promotes the accumulated stream only after a terminal finish reason
 // has been observed and returns an independently owned snapshot.
 func (r *ResponseAccumulator) Response() (*Response, error) {
-	if r == nil || !r.seen {
+	if !r.HasDeltas() {
 		return nil, fmt.Errorf("%w: stream produced no deltas", ErrInvalidResponse)
 	}
 	if r.finishReason == "" {
@@ -144,77 +163,30 @@ func (r *ResponseAccumulator) Response() (*Response, error) {
 	return response, nil
 }
 
-// All cross-delta failures are checked before any owned state changes. The
-// temporary openings cover parts introduced earlier in the same delta.
-func (r *ResponseAccumulator) preflight(delta *ResponseDelta) error {
-	if r.finishReason != "" {
-		return errors.New("stream emitted a delta after its finish reason")
+func openPart(delta *PartDelta) *accumulatedPart {
+	part := Part{Kind: delta.Kind.partKind()}
+	if call := delta.ToolCall; call != nil {
+		part.ToolCall = &ToolCall{ID: call.ID, Name: call.Name}
 	}
-	var opened map[int]partOpening
-	for position, part := range delta.Parts {
-		opening, exists := r.opening(part.Index)
-		if !exists {
-			opening, exists = opened[part.Index]
-		}
-		if !exists {
-			if opened == nil {
-				opened = make(map[int]partOpening)
-			}
-			opened[part.Index] = newPartOpening(part)
-			continue
-		}
-		if err := opening.admit(part); err != nil {
-			return fmt.Errorf("part %d at index %d: %w", position, part.Index, err)
-		}
-	}
-	return nil
+	return &accumulatedPart{part: part}
 }
 
-func (r *ResponseAccumulator) opening(index int) (partOpening, bool) {
-	position, exists := r.positions[index]
-	if !exists {
-		return partOpening{}, false
-	}
-	part := r.parts[position].part
-	opening := partOpening{kind: part.Kind}
-	if part.ToolCall != nil {
-		opening.toolID, opening.toolName = part.ToolCall.ID, part.ToolCall.Name
-	}
-	return opening, true
-}
-
-// partOpening is what every later delta of one part must agree with.
-type partOpening struct {
-	kind     PartKind
-	toolID   string
-	toolName string
-}
-
-func newPartOpening(delta PartDelta) partOpening {
-	opening := partOpening{kind: delta.Kind.partKind()}
-	if delta.ToolCall != nil {
-		opening.toolID, opening.toolName = delta.ToolCall.ID, delta.ToolCall.Name
-	}
-	return opening
-}
-
-func (p partOpening) admit(delta PartDelta) error {
+func (a *accumulatedPart) admit(delta *PartDelta) error {
 	switch {
-	case delta.Kind.partKind() != p.kind:
-		return fmt.Errorf("%s delta cannot extend a %s part", delta.Kind, p.kind)
+	case delta.Kind.partKind() != a.part.Kind:
+		return fmt.Errorf("%s delta cannot extend a %s part", delta.Kind, a.part.Kind)
 	case delta.Kind == PartDeltaMedia:
 		return errors.New("media delta cannot extend a complete media part")
 	case delta.Kind == PartDeltaDiscovery:
 		return errors.New("tool discovery delta cannot extend a complete item")
-	case delta.Kind == PartDeltaToolCall && (delta.ToolCall.ID != p.toolID || delta.ToolCall.Name != p.toolName):
-		return fmt.Errorf("tool call %q (%q) cannot extend tool call %q (%q)", delta.ToolCall.ID, delta.ToolCall.Name, p.toolID, p.toolName)
+	case delta.Kind == PartDeltaToolCall && (delta.ToolCall.ID != a.part.ToolCall.ID || delta.ToolCall.Name != a.part.ToolCall.Name):
+		return fmt.Errorf("tool call %q (%q) cannot extend tool call %q (%q)", delta.ToolCall.ID, delta.ToolCall.Name, a.part.ToolCall.ID, a.part.ToolCall.Name)
 	default:
 		return nil
 	}
 }
 
-func (r *ResponseAccumulator) merge(delta *ResponseDelta) {
-	r.seen = true
+func (r *ResponseAccumulator) merge(delta *ResponseDelta, opened map[int]*accumulatedPart) {
 	if delta.Metadata != nil {
 		if r.metadata == nil {
 			r.metadata = &ResponseMetadata{}
@@ -222,44 +194,55 @@ func (r *ResponseAccumulator) merge(delta *ResponseDelta) {
 		r.metadata.mergeValidated(*delta.Metadata)
 	}
 	r.finishReason = delta.FinishReason
-	if len(delta.Parts) == 0 && delta.MessageMetadata.Len() == 0 {
-		return
-	}
 	r.messageMetadata.Merge(delta.MessageMetadata)
-	for _, part := range delta.Parts {
-		r.mergePart(part)
+	r.parts = slices.Grow(r.parts, len(opened))
+	for i := range delta.Parts {
+		part := &delta.Parts[i]
+		current := r.lookup(part.Index)
+		if current == nil {
+			current = opened[part.Index]
+			r.addPart(part.Index, current)
+		}
+		current.merge(part)
 	}
 }
 
-func (r *ResponseAccumulator) mergePart(delta PartDelta) {
-	position, exists := r.positions[delta.Index]
-	if !exists {
-		position = len(r.parts)
-		if r.positions == nil {
-			r.positions = make(map[int]int)
+// Arrival order doubles as the index until the first gap or reordering.
+func (r *ResponseAccumulator) addPart(index int, part *accumulatedPart) {
+	if r.byIndex == nil && index != len(r.parts) {
+		r.byIndex = make(map[int]*accumulatedPart, cap(r.parts))
+		for i, existing := range r.parts {
+			r.byIndex[i] = existing
 		}
-		r.positions[delta.Index] = position
-		part := Part{Kind: delta.Kind.partKind()}
-		if delta.ToolCall != nil {
-			part.ToolCall = &ToolCall{ID: delta.ToolCall.ID, Name: delta.ToolCall.Name}
-		}
-		r.parts = append(r.parts, accumulatedPart{part: part})
 	}
-	part := &r.parts[position]
-	part.part.Metadata.Merge(delta.Metadata)
+	if r.byIndex != nil {
+		r.byIndex[index] = part
+	}
+	r.parts = append(r.parts, part)
+}
+
+func (r *ResponseAccumulator) lookup(index int) *accumulatedPart {
+	if r.byIndex == nil && index < len(r.parts) {
+		return r.parts[index]
+	}
+	return r.byIndex[index]
+}
+
+func (a *accumulatedPart) merge(delta *PartDelta) {
+	a.part.Metadata.Merge(delta.Metadata)
 	switch delta.Kind {
 	case PartDeltaText, PartDeltaRefusal:
-		part.content = append(part.content, delta.Text...)
+		a.content.WriteString(delta.Text)
 	case PartDeltaReasoning:
-		part.content = append(part.content, delta.Text...)
-		part.part.ReasoningState = append(part.part.ReasoningState, delta.ReasoningState...)
+		a.content.WriteString(delta.Text)
+		a.part.ReasoningState = append(a.part.ReasoningState, delta.ReasoningState...)
 	case PartDeltaToolCall:
-		part.content = append(part.content, delta.ToolCall.Arguments...)
+		a.content.WriteString(delta.ToolCall.Arguments)
 	case PartDeltaMedia:
-		part.part.Media = delta.Media.Clone()
+		a.part.Media = delta.Media.Clone()
 	case PartDeltaDiscovery:
-		part.part.Discovery = delta.Discovery.Clone()
+		a.part.Discovery = delta.Discovery.Clone()
 	case PartDeltaCitation:
-		part.part.Citations = append(part.part.Citations, *delta.Citation)
+		a.part.Citations = append(a.part.Citations, *delta.Citation)
 	}
 }
