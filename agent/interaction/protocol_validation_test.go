@@ -25,18 +25,24 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 		{"second operation", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for _, envelope := range []effectEnvelope{{ModelCall: &modelCall{modelRequest: test.call}, ToolCall: test.other}, {Preparation: &test.call, ToolCall: test.other}} {
+			model := ModelCallIntent{Sequence: test.call.ModelCallSequence, Request: test.call.Request.view()}
+			for _, envelope := range []effectEnvelope{
+				{ModelCall: &model, ToolCall: test.other},
+				{Preparation: &test.call, ToolCall: test.other},
+			} {
 				if _, err := envelope.effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 					t.Fatalf("invalid dispatch command accepted: %v", err)
 				}
 			}
 		})
 	}
-	valid := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}
-	for _, call := range []modelCall{
-		{modelRequest: valid, Tools: []tool.Definition{{}}},
-		{modelRequest: valid, AppliedSteerSignalIDs: []run.SignalID{id, id}},
-		{modelRequest: valid, AppliedSteerSignalIDs: []run.SignalID{{}}},
+	for _, call := range []ModelCallIntent{
+		{Sequence: 1, Request: &chat.Request{Messages: request.Messages, Tools: []tool.Definition{{}}}},
+		{Sequence: 1, Request: &chat.Request{Messages: request.Messages, ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}}},
+		{Sequence: 1, Request: request.view(), AppliedSteerSignalIDs: []run.SignalID{id, id}},
+		{Sequence: 1, Request: request.view(), AppliedSteerSignalIDs: []run.SignalID{{}}},
+		{Sequence: 1, Request: request.view(), Annotation: mustValue(run.EncodePayload("orphan"))},
+		{Sequence: 1},
 	} {
 		if _, err := (effectEnvelope{ModelCall: &call}).effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid model call accepted: %+v, %v", call, err)

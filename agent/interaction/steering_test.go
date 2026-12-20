@@ -107,7 +107,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		prepared := mustValue((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
-		if model == nil || !reflect.DeepEqual(model.Request.Messages, test.want) || model.ModelCallSequence != 1 ||
+		if model == nil || !reflect.DeepEqual(model.Request.Messages, test.want) || model.Sequence != 1 || model.PreparedBy != testTurn(4).EffectID(0).Position() ||
 			!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
 			t.Fatalf("model request = %+v", model)
 		}

@@ -16,7 +16,7 @@ type invocationKey struct{}
 // ModelInvocation identifies the committed Effect behind a model call.
 type ModelInvocation struct {
 	Effect run.EffectRequest
-	call   *modelCall
+	call   *ModelCallIntent
 }
 
 // ModelInvocationFromContext returns the interaction dispatch enclosing a model
@@ -32,7 +32,7 @@ func (m ModelInvocation) Intent() ModelCallIntent {
 	if m.call == nil {
 		return ModelCallIntent{}
 	}
-	intent := m.call.intent()
+	intent := *m.call
 	intent.Request = intent.Request.Clone()
 	intent.AppliedSteerSignalIDs = slices.Clone(intent.AppliedSteerSignalIDs)
 	return intent

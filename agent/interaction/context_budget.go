@@ -42,7 +42,7 @@ func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvoca
 	if err != nil {
 		return PreparedContext{}, err
 	}
-	limit, err := b.config.Budget.Check(ctx, original.view())
+	limit, err := b.config.Budget.Check(ctx, original.Request)
 	if err != nil || limit == nil {
 		return PreparedContext{}, err
 	}
@@ -57,7 +57,7 @@ func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvoca
 	if err != nil {
 		return PreparedContext{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
-	limit, err = b.config.Budget.Check(ctx, sent.view())
+	limit, err = b.config.Budget.Check(ctx, sent.Request)
 	if err != nil {
 		return PreparedContext{}, invocation.PrerequisiteCompleted.Reconcile(err)
 	}

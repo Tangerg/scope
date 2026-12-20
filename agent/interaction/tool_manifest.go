@@ -147,6 +147,48 @@ func (t toolManifest) discloseHosted(item *chat.ToolDiscoveryItem, visible *tool
 	return nil
 }
 
+// An external transcript must prove that a reachable call produced each
+// disclosure. A stored search result cannot advertise itself.
+func (t toolManifest) visibility(messages []chat.Message) (toolNames, error) {
+	var visible toolNames
+	pending := make(map[string]string)
+	for _, message := range messages {
+		if message.Role != chat.RoleTool {
+			clear(pending)
+		}
+		for index := range message.Parts {
+			part := &message.Parts[index]
+			switch part.Kind {
+			case chat.PartDiscovery:
+				if err := t.discloseHosted(part.Discovery, &visible); err != nil {
+					return nil, err
+				}
+			case chat.PartToolCall:
+				call := part.ToolCall
+				if entry, available := t.available(call.Name, visible[call.Name]); available && entry.project != nil {
+					pending[call.ID] = call.Name
+				}
+			case chat.PartToolResult:
+				result := part.ToolResult
+				paired := pending[result.ID] == result.Name
+				if result.Discovery != nil && !paired {
+					return nil, fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
+				}
+				if paired && !result.IsError {
+					if err := t.validateProjection(result.Name, result.Output, result.Discovery, ""); err != nil {
+						return nil, err
+					}
+					if result.Discovery != nil {
+						visible.add(result.Discovery.Loaded)
+					}
+				}
+				delete(pending, result.ID)
+			}
+		}
+	}
+	return visible, nil
+}
+
 func (t toolManifest) propose(message *chat.Message, visible toolNames) (proposal, error) {
 	if message == nil {
 		return nil, nil

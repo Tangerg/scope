@@ -16,7 +16,10 @@ import (
 )
 
 func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
-	model := effectEnvelope{ModelCall: &modelCall{modelRequest: modelRequest{ModelCallSequence: 41, Request: workingContext{Input: testInput()}}, Tools: []tool.Definition{scriptTool{name: "echo"}.Definition()}}}
+	input := testInput()
+	sent := input.view()
+	sent.Tools = []tool.Definition{scriptTool{name: "echo"}.Definition()}
+	model := effectEnvelope{ModelCall: &ModelCallIntent{Sequence: 41, Request: sent}}
 	modelEffect := mustValue(model.effect(unrepeatable))
 	declared, err := DecodeDispatchIntent(modelEffect)
 	request, recognized := declared.(ModelCallIntent)
@@ -45,7 +48,7 @@ func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 		}
 	}
 	child := mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("child"))))
-	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &model.ModelCall.modelRequest})), unrepeatable))
+	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &modelRequest{ModelCallSequence: 41, Request: workingContext{Input: input}}})), unrepeatable))
 	if preparationIntent, ok := mustValue(DecodeDispatchIntent(preparation)).(PreparationIntent); !ok || preparationIntent.Sequence != 41 {
 		t.Fatal("preparation lost its model sequence")
 	}

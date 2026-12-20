@@ -24,7 +24,7 @@ const (
 // operation.
 type effectEnvelope struct {
 	Preparation *modelRequest        `json:"prepare_context,omitzero"`
-	ModelCall   *modelCall           `json:"model_call,omitzero"`
+	ModelCall   *ModelCallIntent     `json:"model_call,omitzero"`
 	ToolCall    *toolDispatchRequest `json:"tool_call,omitzero"`
 }
 
@@ -46,16 +46,20 @@ type modelRequest struct {
 	Request           workingContext `json:"request"`
 }
 
-func (m modelRequest) offer(d *definition, prepared *PreparedContext) modelCall {
-	call := modelCall{modelRequest: m, Tools: d.modelDefinitions(m.Request.visible), Discovery: d.tools.discovery}
+// A model Effect owns just the request it sends. Its one-time input
+// inherits the retained conversation's tool offering and output binding.
+func (m modelRequest) offer(d *definition, prepared *PreparedContext) ModelCallIntent {
+	input := m.Request.Input
+	call := ModelCallIntent{Sequence: m.ModelCallSequence}
 	if prepared != nil {
 		call.Annotation = prepared.Annotation
 		if prepared.Request != nil {
-			call.Sent = new(d.output.project(*prepared.Request))
-			return call
+			input = *prepared.Request
 		}
 	}
-	call.Request.Input = d.output.project(m.Request.Input)
+	call.Request = d.output.project(input).view()
+	call.Request.Tools = d.modelDefinitions(m.Request.visible)
+	call.Request.Discovery = d.tools.discovery
 	return call
 }
 
@@ -63,7 +67,7 @@ func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if d.contextPolicy == nil {
 		return m, nil
 	}
-	messages, err := d.contextPolicy(m.offer(d, nil).request())
+	messages, err := d.contextPolicy(m.offer(d, nil).Request.Clone())
 	if err != nil {
 		return modelRequest{}, err
 	}
@@ -84,65 +88,6 @@ func (m modelRequest) validate() error {
 	}
 	if err := m.Request.Validate(); err != nil {
 		return fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
-	}
-	return nil
-}
-
-// Only a model dispatch can carry the outcome of a preparation. The
-// retained request drives subsequent turns, even when Sent is present.
-type modelCall struct {
-	modelRequest
-	Tools                 []tool.Definition   `json:"tools,omitempty"`
-	Discovery             *chat.ToolDiscovery `json:"tool_discovery,omitzero"`
-	AppliedSteerSignalIDs []run.SignalID      `json:"applied_steer_signal_ids,omitempty"`
-	Sent                  *Input              `json:"sent_request,omitzero"`
-	Annotation            run.Payload         `json:"annotation,omitzero"`
-}
-
-// The conversation, tool declarations and options are borrowed until a
-// callback needs a mutable request or a decoded intent transfers ownership.
-func (m modelCall) view() *chat.Request {
-	input := m.Request.Input
-	if m.Sent != nil {
-		input = *m.Sent
-	}
-	request := input.view()
-	request.Tools = m.Tools
-	request.Discovery = m.Discovery
-	return request
-}
-
-func (m modelCall) intent() ModelCallIntent {
-	return ModelCallIntent{
-		Sequence: m.ModelCallSequence, Request: m.view(),
-		AppliedSteerSignalIDs: m.AppliedSteerSignalIDs, Annotation: m.Annotation,
-	}
-}
-
-func (m modelCall) request() *chat.Request {
-	return m.view().Clone()
-}
-
-func (m modelCall) validate() error {
-	if err := m.modelRequest.validate(); err != nil {
-		return err
-	}
-	if err := m.Discovery.ValidateFor(m.Tools); err != nil {
-		return fmt.Errorf("%w: model call tools: %w", ErrInvalidProtocol, err)
-	}
-	if len(m.AppliedSteerSignalIDs) > 0 {
-		if err := validateSteerSignalIDs(m.AppliedSteerSignalIDs); err != nil {
-			return fmt.Errorf("%w: model call applied steer SignalIDs: %w", ErrInvalidProtocol, err)
-		}
-	}
-	if m.Sent == nil {
-		return nil
-	}
-	if err := m.Sent.Validate(); err != nil {
-		return fmt.Errorf("%w: model call sent request: %w", ErrInvalidProtocol, err)
-	}
-	if err := chat.ValidateContextReplacement(m.Request.Messages, m.Sent.Messages, m.Discovery != nil); err != nil {
-		return fmt.Errorf("%w: model call sent request: %w", ErrInvalidProtocol, err)
 	}
 	return nil
 }
@@ -243,7 +188,7 @@ func (e effectEnvelope) effect(policy run.EffectPolicy) (run.Effect, error) {
 	}
 	payload, err := run.EncodePayload(e)
 	if err != nil {
-		return run.Effect{}, err
+		return run.Effect{}, fmt.Errorf("%w: encode effect: %w", ErrInvalidProtocol, err)
 	}
 	return run.NewDispatcherEffect(payload, policy)
 }

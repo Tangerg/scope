@@ -79,9 +79,9 @@ func (d *dispatcher) Dispatch(
 	}
 }
 
-func (d *dispatcher) dispatchModel(ctx context.Context, call *modelCall, emit run.DeltaEmitter) (run.Settlement, error) {
+func (d *dispatcher) dispatchModel(ctx context.Context, call *ModelCallIntent, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
-	response, cause := d.model.respond(ctx, call.request(), emit)
+	response, cause := d.model.respond(ctx, call.Request.Clone(), emit)
 	if response == nil && cause == nil {
 		cause = errors.New("interaction: model outcome unknown: nil response")
 	}

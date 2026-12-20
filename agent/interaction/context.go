@@ -43,7 +43,7 @@ func (c ContextInvocation) Request() *chat.Request {
 	if err != nil {
 		return nil
 	}
-	return call.request()
+	return call.Request.Clone()
 }
 
 // RequestFor projects the independent request this preparation would send,
@@ -53,23 +53,23 @@ func (c ContextInvocation) RequestFor(prepared PreparedContext) (*chat.Request, 
 	if err != nil {
 		return nil, err
 	}
-	return call.request(), nil
+	return call.Request.Clone(), nil
 }
 
-func (c ContextInvocation) offer(prepared *PreparedContext) (modelCall, error) {
+func (c ContextInvocation) offer(prepared *PreparedContext) (ModelCallIntent, error) {
 	if c.preparation == nil {
-		return modelCall{}, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
+		return ModelCallIntent{}, fmt.Errorf("%w: a bound context preparation is required", ErrInvalidProtocol)
 	}
 	original := *c.preparation
 	if prepared == nil {
 		return original.offer(c.definition, nil), nil
 	}
 	if err := prepared.validate(); err != nil {
-		return modelCall{}, err
+		return ModelCallIntent{}, err
 	}
 	retained, err := prepared.admit(c.definition, original)
 	if err != nil {
-		return modelCall{}, err
+		return ModelCallIntent{}, err
 	}
 	return retained.offer(c.definition, prepared), nil
 }

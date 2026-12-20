@@ -28,7 +28,7 @@ func TestModelFailureBudgetMeasuresCanonicalEvidenceWithoutDroppingUsage(t *test
 			settle := func(limit int) (run.Settlement, error) {
 				definition := mustValue(newDefinition(Config{Name: "test.failure.boundary", Description: "Bound canonical evidence bytes.", MaxResponseBytes: limit}))
 				dispatcher := mustValue(newDispatcher(definition, Config{Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return response.Clone(), cause }))}))
-				return dispatcher.dispatchModel(t.Context(), &modelCall{modelRequest: modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}, nil)
+				return dispatcher.dispatchModel(t.Context(), &ModelCallIntent{Sequence: 1, Request: testInput().view()}, nil)
 			}
 			encoded := mustValue(settle(0))
 			for _, offset := range []int{-1, 0, 1} {

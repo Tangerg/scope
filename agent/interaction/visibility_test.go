@@ -48,8 +48,8 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 		first := testTurn(1)
 		offered := mustValue(strategy.Step(t.Context(), first))
 		model := mustValue(decodeEffect(offered.Effects()[0].Payload())).ModelCall
-		if len(model.Tools) != 2 || model.Tools[1].Name != "hidden" {
-			t.Fatalf("missing tool after search: %v", model.Tools)
+		if len(model.Request.Tools) != 2 || model.Request.Tools[1].Name != "hidden" {
+			t.Fatalf("missing tool after search: %v", model.Request.Tools)
 		}
 		second := testTurn(2)
 		response := callResponse(requested("hidden", "follow-up"))

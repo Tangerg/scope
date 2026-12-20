@@ -172,21 +172,45 @@ type historyProjector struct {
 }
 
 type projectedProcess struct {
-	pending map[run.EffectID]projectedDispatch
-	current projectedRound
+	pending  map[run.EffectID]projectedDispatch
+	prepared *projectedPreparation
+	current  projectedRound
+}
+
+// A preparation can authorize a call only in the Step consuming its
+// completion. Steering may consume the same completion without using it.
+type projectedPreparation struct {
+	effect   run.EffectID
+	sequence uint64
+	retained *workingContext
+}
+
+func (p *projectedProcess) takePreparation(consumed run.Inbox) *projectedPreparation {
+	if p.prepared == nil {
+		return nil
+	}
+	for _, message := range consumed.All {
+		if result, ok := message.(run.Completion); ok && result.Effect == p.prepared.effect {
+			ready := p.prepared
+			p.prepared = nil
+			return ready
+		}
+	}
+	return nil
 }
 
 // Only the public results survive the round. Drop the offer at first claim
 // and the admitted execution inputs as soon as every call has an Effect.
 type projectedRound struct {
 	results  *RoundResults
-	offer    *modelCall
+	offer    *chat.Request
 	proposal proposal
 }
 
 type projectedDispatch struct {
 	unknown run.Settlement
 	intent  effectEnvelope
+	visible toolNames
 }
 
 // A refused proposal may legitimately appear in history. Its first external
@@ -261,8 +285,9 @@ func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
 		if process == nil {
 			return nil
 		}
+		prepared := process.takePreparation(consumed)
 		for intent := range record.Intents() {
-			if err := h.intended(process, intent, consumed); err != nil {
+			if err := h.intended(process, intent, consumed, prepared); err != nil {
 				return err
 			}
 		}
@@ -275,7 +300,7 @@ func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
 	return nil
 }
 
-func (h *historyProjector) intended(process *projectedProcess, intent run.EffectIntent, consumed run.Inbox) error {
+func (h *historyProjector) intended(process *projectedProcess, intent run.EffectIntent, consumed run.Inbox, prepared *projectedPreparation) error {
 	if intent.Effect.Target() == run.EffectTargetFramework {
 		return h.intendedDelegate(process, intent)
 	}
@@ -286,7 +311,8 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 	dispatch := projectedDispatch{intent: envelope}
 	if model := envelope.ModelCall; model != nil {
 		process.current = projectedRound{}
-		if err = model.Request.indexTools(h.definition.tools); err != nil {
+		dispatch.visible, err = h.modelVisibility(*model, prepared)
+		if err != nil {
 			return err
 		}
 	}
@@ -295,6 +321,23 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 		return h.intendedToolCall(process, intent, *envelope.ToolCall, consumed)
 	}
 	return nil
+}
+
+// A one-time request may omit a portable discovery exchange. The result
+// of the linked preparation owns the retained disclosure in that case.
+func (h *historyProjector) modelVisibility(m ModelCallIntent, prepared *projectedPreparation) (toolNames, error) {
+	if m.PreparedBy.Valid() {
+		if prepared == nil || m.PreparedBy != prepared.effect.Position() || m.Sequence != prepared.sequence {
+			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidResult)
+		}
+		if prepared.retained != nil {
+			if err := chat.ValidateContextReplacement(prepared.retained.Messages, m.Request.Messages, h.definition.tools.discovery != nil); err != nil {
+				return nil, fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
+			}
+			return prepared.retained.visible, nil
+		}
+	}
+	return h.definition.tools.visibility(m.Request.Messages)
 }
 
 func (h *historyProjector) intendedToolCall(process *projectedProcess, intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
@@ -374,19 +417,32 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	}
 	switch op {
 	case operationPrepare:
-		_, err = envelope.Prepared.admit(h.definition, *dispatch.intent.Preparation)
-		return err
+		retained, admissionErr := envelope.Prepared.admit(h.definition, *dispatch.intent.Preparation)
+		if admissionErr != nil {
+			return admissionErr
+		}
+		ready := &projectedPreparation{effect: settled.ID, sequence: retained.ModelCallSequence}
+		if envelope.Prepared.Request != nil {
+			if envelope.Prepared.Messages == nil {
+				if err = retained.Request.indexTools(h.definition.tools); err != nil {
+					return err
+				}
+			}
+			ready.retained = &retained.Request
+		}
+		process.prepared = ready
+		return nil
 	case operationModelCall:
 		response := envelope.ModelResult
-		proposed, proposalErr := h.definition.tools.propose(response.Message, dispatch.intent.ModelCall.Request.visible)
+		proposed, proposalErr := h.definition.tools.propose(response.Message, dispatch.visible)
 		if proposalErr != nil {
 			return proposalErr
 		}
 		if len(proposed) == 0 || !executesToolCalls(response.FinishReason) {
 			return nil
 		}
-		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.ModelCallSequence, count: uint32(len(proposed)), proposal: response.Message}
-		process.current = projectedRound{results: round, offer: dispatch.intent.ModelCall, proposal: proposed}
+		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.Sequence, count: uint32(len(proposed)), proposal: response.Message}
+		process.current = projectedRound{results: round, offer: dispatch.intent.ModelCall.Request, proposal: proposed}
 		h.projection.rounds = append(h.projection.rounds, round)
 	case operationToolCall:
 		call := h.projection.calls[settled.ID]

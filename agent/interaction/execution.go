@@ -87,22 +87,22 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if err != nil {
 		return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 	}
-	return e.offerModel(turn, consumedMessages, request, nil, appliedSteerSignalIDs)
+	call := request.offer(e.definition, nil)
+	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.Sequence, call.Request.Clone()) {
+		return e.emitPreparation(turn, consumedMessages, request, appliedSteerSignalIDs)
+	}
+	call.AppliedSteerSignalIDs = appliedSteerSignalIDs
+	return e.emitModel(turn, consumedMessages, request.Request, call)
 }
 
-func (e *execution) offerModel(turn run.Turn, consumedMessages uint32, request modelRequest, prepared *PreparedContext, applied []run.SignalID) (run.Transition, error) {
-	call := request.offer(e.definition, prepared)
-	if trigger := e.definition.preparationTrigger; prepared == nil && trigger != nil && trigger(call.ModelCallSequence, call.request()) {
-		return e.emitPreparation(turn, consumedMessages, request, applied)
-	}
-	call.AppliedSteerSignalIDs = applied
+func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, retained workingContext, call ModelCallIntent) (run.Transition, error) {
 	effect, err := effectEnvelope{ModelCall: &call}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.WorkingContext = request.Request
+	e.state.WorkingContext = retained
 	e.state.PendingEffect = awaited.From(turn)
-	e.state.ModelCallCount = call.ModelCallSequence
+	e.state.ModelCallCount = call.Sequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -123,7 +123,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if !arrival.settled {
+	if !arrival.position.Valid() {
 		return e.awaitPendingEffect(arrival)
 	}
 	e.state.PendingEffect = awaited.Single{}
@@ -143,7 +143,10 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return e.offerModel(turn, arrival.consumed, request, prepared, pending.Applied)
+	call := request.offer(e.definition, prepared)
+	call.PreparedBy = arrival.position
+	call.AppliedSteerSignalIDs = pending.Applied
+	return e.emitModel(turn, arrival.consumed, request.Request, call)
 }
 
 // awaitPendingEffect keeps steering that arrived before the awaited settlement.
@@ -157,7 +160,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if !arrival.settled {
+	if !arrival.position.Valid() {
 		return e.awaitPendingEffect(arrival)
 	}
 	consumedMessages := arrival.consumed
@@ -333,7 +336,7 @@ func collectSteerSignals(messages run.Inbox) (steerBatch, uint32, error) {
 // Steering may arrive without the settlement; failure is valid only when the
 // settlement definitely failed.
 type effectArrival struct {
-	settled  bool
+	position run.EffectPosition
 	result   resultEnvelope
 	failure  run.Failure
 	steer    steerBatch
@@ -349,14 +352,14 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 				return effectArrival{}, err
 			}
 		case run.Completion:
-			if arrival.settled || value.Effect != e.state.PendingEffect.ID() {
+			if arrival.position.Valid() || value.Effect != e.state.PendingEffect.ID() {
 				return effectArrival{}, ErrInvalidProtocol
 			}
 			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)
 			if err != nil {
 				return effectArrival{}, err
 			}
-			arrival.settled, arrival.result, arrival.failure = true, envelope, failure
+			arrival.position, arrival.result, arrival.failure = value.Effect.Position(), envelope, failure
 		default:
 			return effectArrival{}, ErrInvalidProtocol
 		}

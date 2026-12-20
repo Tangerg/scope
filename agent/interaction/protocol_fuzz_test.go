@@ -19,13 +19,13 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 	call := chat.ToolCall{ID: "call", Name: "ask", Arguments: `{}`}
 	for _, effect := range []effectEnvelope{
 		{
-			ModelCall: &modelCall{
-				modelRequest: modelRequest{
-					ModelCallSequence: 1,
-					Request: workingContext{Input: Input{Messages: []chat.Message{
-						chat.NewUserMessage(chat.NewTextPart("hello")),
-					}}},
-				},
+			ModelCall: &ModelCallIntent{
+				Sequence: 1,
+				Request: &chat.Request{Messages: []chat.Message{
+					chat.NewUserMessage(chat.NewTextPart("hello")),
+				}},
+				PreparedBy:            run.EffectPosition{Step: 1},
+				Annotation:            mustValue(run.EncodePayload("selected")),
 				AppliedSteerSignalIDs: []run.SignalID{signalID},
 			},
 		},

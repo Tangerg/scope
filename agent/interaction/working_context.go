@@ -1,10 +1,6 @@
 package interaction
 
-import (
-	"fmt"
-
-	"github.com/Tangerg/scope/core/chat"
-)
+import "github.com/Tangerg/scope/core/chat"
 
 // Only Input is durable. A replacement derives its own visibility from the
 // retained messages, so dropping an exchange also drops its disclosures.
@@ -23,44 +19,10 @@ func (w *workingContext) admit(d *definition) error {
 	return w.indexTools(d.tools)
 }
 
-// An external transcript must prove that a reachable call produced each
-// disclosure. A stored search result cannot advertise itself.
 func (w *workingContext) indexTools(tools toolManifest) error {
-	var visible toolNames
-	pending := make(map[string]string)
-	for _, message := range w.Messages {
-		if message.Role != chat.RoleTool {
-			clear(pending)
-		}
-		for index := range message.Parts {
-			part := &message.Parts[index]
-			switch part.Kind {
-			case chat.PartDiscovery:
-				if err := tools.discloseHosted(part.Discovery, &visible); err != nil {
-					return err
-				}
-			case chat.PartToolCall:
-				call := part.ToolCall
-				if entry, available := tools.available(call.Name, visible[call.Name]); available && entry.project != nil {
-					pending[call.ID] = call.Name
-				}
-			case chat.PartToolResult:
-				result := part.ToolResult
-				paired := pending[result.ID] == result.Name
-				if result.Discovery != nil && !paired {
-					return fmt.Errorf("%w: unpaired disclosure from tool %q", ErrInvalidProtocol, result.Name)
-				}
-				if paired && !result.IsError {
-					if err := tools.validateProjection(result.Name, result.Output, result.Discovery, ""); err != nil {
-						return err
-					}
-					if result.Discovery != nil {
-						visible.add(result.Discovery.Loaded)
-					}
-				}
-				delete(pending, result.ID)
-			}
-		}
+	visible, err := tools.visibility(w.Messages)
+	if err != nil {
+		return err
 	}
 	w.visible = visible
 	return nil
