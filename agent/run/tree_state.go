@@ -176,7 +176,7 @@ func (t *treeState) settle(settled EffectSettled) error {
 	}
 	effect := pending.effect
 	// Only a replay can produce another Unknown. A host resolution must be definite.
-	if pending.unknown.Valid() && settled.Outcome.Status() == SettlementStatusUnknown && !effect.permitsReplay() {
+	if pending.unknown != nil && settled.Outcome.Status() == SettlementStatusUnknown && !effect.permitsReplay() {
 		return ErrEffectReplayForbidden
 	}
 	if effect.Target() == EffectTargetFramework {
@@ -251,16 +251,9 @@ func (t *treeState) exit(exited Exited) error {
 	if p.exited() || !p.drained() || !p.terminal.equal(exited.Termination) {
 		return ErrInvalidLog
 	}
-	p.exitedAt = exited.At
-	close(p.done)
-	if parentID, child := exited.Process.Parent(); child {
-		parent := t.lookup(parentID)
-		if parent.terminal.Valid() {
-			key, _ := exited.Process.Key()
-			parent.reapChild(key)
-		} else {
-			parent.deliver(Exit{Child: exited.Process, Termination: p.terminal})
-		}
+	p.finish(exited.At)
+	if parent, child := exited.Process.Parent(); child {
+		t.lookup(parent).childExited(p)
 	}
 	return nil
 }
@@ -318,7 +311,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 				return ErrInvalidLog
 			}
 		}
-		if !process.started.Budget.covers(process.usage, process.allocated) || !t.limits.admitsChildren(children, process.activeChildren()) || process.admitMessages(t.limits, 0, nil, 0) != nil {
+		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, 0, 0) != nil {
 			return ErrInvalidLog
 		}
 		if process.exited() && !process.drained() || !t.checkpointExitsValid(process) {
@@ -342,7 +335,7 @@ func (t *treeState) checkpointExitsValid(process *processState) bool {
 			exits++
 		}
 	}
-	return exits == uint64(len(process.children))-process.activeChildren()
+	return exits == uint64(len(process.children))-process.activeChildren
 }
 
 func orderedProcesses(members iter.Seq[*processState]) []*processState {
@@ -428,20 +421,11 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation
 	if t.startedProcesses == math.MaxUint64 {
 		return allocation{}, ErrCounterExhausted
 	}
-	// Retained children bound the active count. Count exactly only at the
-	// limit or when a new message grant competes with reserved deliveries.
-	active := uint64(len(parent.children))
-	if active >= uint64(t.limits.MaxActiveChildren) || debit.Messages > 0 {
-		active = parent.activeChildren()
-	}
-	if parent.started.Process.Depth() >= t.limits.MaxDepth || !t.limits.admitsChildren(parent.startedChildren()+1, active+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
+	if parent.started.Process.Depth() >= t.limits.MaxDepth || !t.limits.admitsChildren(parent.startedChildren()+1, parent.activeChildren+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	allocated, ok := parent.allocated.add(debit)
-	if !ok || !parent.started.Budget.covers(parent.usage, allocated) {
-		return allocation{}, ErrResourceLimitExceeded
-	}
-	if debit.Messages > 0 && !parent.started.Budget.Messages.Allows(parent.usage.AcceptedMessages, allocated.Messages, active+parent.effectReservations(nil)) {
+	if !ok || !parent.started.Budget.covers(parent.usage, allocated, parent.reservedMessages()) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	return allocated, nil

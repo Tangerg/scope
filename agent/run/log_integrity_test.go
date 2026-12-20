@@ -581,9 +581,11 @@ func TestSteppedIntentsRetainTheIdentitiesDeclaredByTheTurn(t *testing.T) {
 func TestPendingEffectsFollowDeclarationOrder(t *testing.T) {
 	root := controlValue(ParseProcessID("ordering"))
 	process := newProcessState(Started{Process: root})
-	for _, step := range []uint64{10, 9, 2} {
+	effect := controlValue(NewDispatcherEffect(nullPayload, replaySameIdentity))
+	order := []uint64{10, 9, 2}
+	for _, step := range order {
 		id := EffectID{Process: root, Step: step}
-		process.pending[id] = effectState{}
+		process.prepare(EffectIntent{ID: id, Effect: effect}, Settlement{}, len(order))
 	}
 	var steps []uint64
 	for _, pending := range process.orderedPending() {

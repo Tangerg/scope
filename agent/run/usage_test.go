@@ -6,6 +6,55 @@ import (
 	"testing"
 )
 
+func TestPendingStartReservesAnExitUntilRejectedOrTransferredToAChild(t *testing.T) {
+	initial := integrityInitialLog(t)
+	parent := initial.Entries[0].Record.(Started)
+	parent.Budget.Messages = NewQuota(3)
+	parent.Limits.MaxPendingMessages = 3
+	initial.Entries[0].Record = parent
+	key := controlValue(ParseChildKey("worker"))
+	start := controlValue(NewChildStartEffect(ChildSpec{
+		Key: key, ProgramRef: parent.Program, Input: parent.Input, Budget: Budget{Messages: NewQuota(0)},
+	}))
+	call := controlValue(NewDispatcherEffect(parent.Input, replaySameIdentity))
+	unknown := EffectSettled{ID: EffectID{Process: initial.Root, Step: 1, Index: 1},
+		Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At}
+	prepared := integrityAppend(initial, Stepped{Process: initial.Root, Step: 1,
+		Transition: controlValue(Yield(0, []Effect{start, call})), At: parent.At}, unknown)
+	state := controlValue(prepared.fold(nil))
+	snapshot := controlValue(NewExecutionState("fixture", parent.Input))
+	captured := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(snapshot)}}
+	cut := Log{Root: initial.Root, Entries: []Entry{{LSN: prepared.Head() + 1, Epoch: prepared.Epoch(), Record: captured}}}
+	signal := func(name string) SignalAdmitted {
+		input := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(name)), Payload: parent.Input}))
+		return SignalAdmitted{Process: initial.Root, Signal: input, At: parent.At}
+	}
+	for name, log := range map[string]Log{"full": prepared, "restored": cut} {
+		t.Run(name, func(t *testing.T) {
+			if err := integrityAppend(log, signal("early")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+				t.Fatalf("pending exit reservation lost: %v", err)
+			}
+			child := controlValue(initial.Root.Child(key))
+			spawned := integrityAppend(log, Spawned{Process: child, Step: 1, Program: parent.Program, At: parent.At})
+			if err := spawned.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if err := integrityAppend(spawned, signal("early")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+				t.Fatalf("active child lost its exit reservation: %v", err)
+			}
+			rejected := controlValue(NewFailedSettlement(controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected")), Payload{}))
+			after := integrityAppend(log, EffectSettled{ID: EffectID{Process: initial.Root, Step: 1}, Outcome: rejected, At: parent.At},
+				unknown, signal("free"))
+			if err := after.Validate(); err != nil {
+				t.Fatalf("rejected child did not release the exit reservation: %v", err)
+			}
+			if err := integrityAppend(after, signal("extra")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+				t.Fatalf("unresolved call lost its completion reservation: %v", err)
+			}
+		})
+	}
+}
+
 func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)

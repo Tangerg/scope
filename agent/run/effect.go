@@ -98,6 +98,11 @@ func (e Effect) Payload() Payload {
 	return Payload{}
 }
 
+func (e Effect) startsChild() bool {
+	_, ok := e.operation.(*ChildSpec)
+	return ok
+}
+
 // ChildStart reports the child a framework Effect starts.
 func (e Effect) ChildStart() (ChildSpec, bool) {
 	if start, ok := e.operation.(*ChildSpec); ok {

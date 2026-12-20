@@ -580,7 +580,7 @@ func (t *treeRuntime) dispatch(id EffectID, reply chan commandResponse) error {
 	if p.terminal.Valid() {
 		return nil
 	}
-	if _, start := pending.effect.operation.(*ChildSpec); start {
+	if pending.effect.startsChild() {
 		t.childQueue = append(t.childQueue, id)
 		return t.startNextChild()
 	}
@@ -870,7 +870,7 @@ func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, err
 	if err != nil {
 		return effectState{}, err
 	}
-	if !pending.unknown.Valid() || t.jobs[id] != nil {
+	if pending.unknown == nil || t.jobs[id] != nil {
 		return effectState{}, ErrEffectNotPending
 	}
 	return pending, nil

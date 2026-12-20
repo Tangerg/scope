@@ -101,10 +101,10 @@ func (b Budget) allocation(requested Budget) (allocation, bool) {
 	return allocation{Steps: steps, Effects: effects, Messages: messages}, stepsOK && effectsOK && messagesOK
 }
 
-func (b Budget) covers(usage Usage, granted allocation) bool {
+func (b Budget) covers(usage Usage, granted allocation, reservedMessages uint64) bool {
 	return b.Steps.Allows(usage.CommittedSteps, granted.Steps) &&
 		b.Effects.Allows(usage.PreparedEffects, granted.Effects) &&
-		b.Messages.Allows(usage.AcceptedMessages, granted.Messages)
+		b.Messages.Allows(usage.AcceptedMessages, granted.Messages, reservedMessages)
 }
 
 // allocation is the permanent debit against a parent's finite dimensions.

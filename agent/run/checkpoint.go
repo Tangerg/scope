@@ -275,7 +275,7 @@ func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
 func (p ProcessCheckpoint) resourcesValid(retained uint64) bool {
 	budget, usage := p.Started.Budget, p.Usage
 	children := retained + uint64(len(p.ReapedChildren))
-	return budget.covers(usage, allocation{}) && (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && usage.PreparedEffects >= children && usage.AcceptedMessages >= children
+	return budget.covers(usage, allocation{}, 0) && (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && usage.PreparedEffects >= children && usage.AcceptedMessages >= children
 }
 
 func (p ProcessCheckpoint) reapedChildrenValid() bool {
@@ -314,14 +314,13 @@ func (p ProcessCheckpoint) process() *processState {
 		}
 	}
 	for _, pending := range p.Pending {
-		process.pending[pending.Intent.ID] = effectState{effect: pending.Intent.Effect, unknown: pending.Outcome}
+		process.prepare(pending.Intent, pending.Outcome, len(p.Pending))
 	}
 	if p.Terminal != nil {
 		process.terminal = *p.Terminal
 	}
 	if p.ExitedAt != nil {
-		process.exitedAt = *p.ExitedAt
-		close(process.done)
+		process.finish(*p.ExitedAt)
 	}
 	return process
 }

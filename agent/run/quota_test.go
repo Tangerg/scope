@@ -84,8 +84,11 @@ func TestBudgetAllocationIsIndependentPerDimension(t *testing.T) {
 	}
 	debit, ok := finite.allocation(child)
 	total, fits := (allocation{Steps: 1}).add(debit)
-	if !ok || !fits || !finite.covers(Usage{CommittedSteps: 6}, total) || finite.covers(Usage{CommittedSteps: 7}, total) {
+	if !ok || !fits || !finite.covers(Usage{CommittedSteps: 6}, total, 5) {
 		t.Fatal("prepared parent work was not reserved at the exact boundary")
+	}
+	if finite.covers(Usage{CommittedSteps: 7}, total, 0) || finite.covers(Usage{}, total, 6) {
+		t.Fatal("parent spent granted steps or reserved messages twice")
 	}
 }
 

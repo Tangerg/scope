@@ -14,11 +14,15 @@ import (
 // only while its outcome is unknown.
 type effectState struct {
 	effect  Effect
-	unknown Settlement
+	unknown *Settlement
 }
 
 func (e effectState) checkpoint(id EffectID) PendingCheckpoint {
-	return PendingCheckpoint{Intent: EffectIntent{ID: id, Effect: e.effect}, Outcome: e.unknown}
+	value := PendingCheckpoint{Intent: EffectIntent{ID: id, Effect: e.effect}}
+	if e.unknown != nil {
+		value.Outcome = *e.unknown
+	}
+	return value
 }
 
 // A withdrawn key stays bound to the first contract until its answer
@@ -40,18 +44,22 @@ type processState struct {
 	reaped      map[ChildKey]ReapedChild
 	waits       map[WaitKey]waitBinding
 	pending     map[EffectID]effectState
-	usage       Usage
-	allocated   allocation
-	paused      bool
-	yielded     bool
-	terminal    Termination
-	exitedAt    time.Time
-	execution   Execution
-	program     Program[Payload, Payload]
+	// Admission reads these counts on every Step and signal. Recovery
+	// rebuilds them from pending intents and retained children.
+	pendingStarts  uint64
+	activeChildren uint64
+	usage          Usage
+	allocated      allocation
+	paused         bool
+	yielded        bool
+	terminal       Termination
+	exitedAt       time.Time
+	execution      Execution
+	program        Program[Payload, Payload]
 }
 
 func newProcessState(started Started) *processState {
-	return &processState{done: make(chan struct{}), started: started, pending: make(map[EffectID]effectState)}
+	return &processState{done: make(chan struct{}), started: started}
 }
 
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
@@ -101,7 +109,7 @@ func (p *processState) drained() bool {
 		return false
 	}
 	for _, pending := range p.pending {
-		if !pending.unknown.Valid() {
+		if pending.unknown == nil {
 			return false
 		}
 	}
@@ -119,7 +127,7 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 			return err
 		}
 	}
-	return p.admitMessages(limits, 0, nil, uint64(len(signals)))
+	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0, 0)
 }
 
 // admissible enforces the process's contract for a new signal. The receipt
@@ -214,7 +222,7 @@ func (p *processState) advance(stepped Stepped) Inbox {
 		p.waits[wait.Key] = waitBinding{wait: wait, offeredAt: stepped.Step}
 	}
 	for intent := range stepped.Intents() {
-		p.pending[intent.ID] = effectState{effect: intent.Effect}
+		p.prepare(intent, Settlement{}, len(transition.effects))
 	}
 	return consumed
 }
@@ -263,7 +271,7 @@ func (p *processState) drain(termination Termination) {
 }
 
 func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
-	if _, start := effect.operation.(*ChildSpec); start {
+	if effect.startsChild() {
 		return ErrInvalidChildStart
 	}
 	signal, ok := effect.operation.(*childSignal)
@@ -284,6 +292,22 @@ func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
 	return nil
 }
 
+// A Step and a restored checkpoint introduce each pending identity once.
+// Repeated Unknown outcomes update that identity without reserving it again.
+func (p *processState) prepare(intent EffectIntent, unknown Settlement, batchSize int) {
+	if p.pending == nil {
+		p.pending = make(map[EffectID]effectState, batchSize)
+	}
+	state := effectState{effect: intent.Effect}
+	if unknown.Valid() {
+		state.unknown = new(unknown)
+	}
+	p.pending[intent.ID] = state
+	if intent.Effect.startsChild() {
+		p.pendingStarts++
+	}
+}
+
 // settleable is the one rule deciding whether a settlement of id may be
 // recorded. Host commands apply it before append and the fold applies it
 // again, so no log can settle an Effect after its process exited.
@@ -299,7 +323,7 @@ func (p *processState) settleable(id EffectID) (effectState, error) {
 }
 
 func (p *processState) validateResolution(pending effectState, outcome Settlement) error {
-	if !pending.unknown.Valid() || outcome.Status() == SettlementStatusUnknown {
+	if pending.unknown == nil || outcome.Status() == SettlementStatusUnknown {
 		return nil
 	}
 	validator, ok := p.program.Definition().(ResolutionValidator)
@@ -307,17 +331,20 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 		return nil
 	}
 	return invokeCallbackErr("Definition.ValidateResolution", func() error {
-		return validator.ValidateResolution(pending.effect, pending.unknown, outcome)
+		return validator.ValidateResolution(pending.effect, *pending.unknown, outcome)
 	})
 }
 
 func (p *processState) settle(pending effectState, settled EffectSettled) {
 	if settled.Outcome.Status() == SettlementStatusUnknown {
-		pending.unknown = settled.Outcome
+		pending.unknown = new(settled.Outcome)
 		p.pending[settled.ID] = pending
 		return
 	}
 	delete(p.pending, settled.ID)
+	if pending.effect.startsChild() {
+		p.pendingStarts--
+	}
 	if !p.terminal.Valid() {
 		p.deliver(Completion{Effect: settled.ID, Outcome: settled.Outcome})
 	}
@@ -362,21 +389,30 @@ func (p *processState) childDebit(spec ChildSpec) (allocation, error) {
 	return debit, nil
 }
 
+func (p *processState) finish(at time.Time) {
+	p.exitedAt = at
+	close(p.done)
+}
+
+// Checkpoints can also retain children whose Exit is already in the inbox.
 func (p *processState) retain(key ChildKey, child *processState) {
 	if p.children == nil {
 		p.children = make(map[ChildKey]*processState)
 	}
 	p.children[key] = child
+	if !child.exited() {
+		p.activeChildren++
+	}
 }
 
-func (p *processState) activeChildren() uint64 {
-	var count uint64
-	for _, child := range p.children {
-		if !child.exited() {
-			count++
-		}
+func (p *processState) childExited(child *processState) {
+	p.activeChildren--
+	if p.terminal.Valid() {
+		key, _ := child.started.Process.Key()
+		p.reapChild(key)
+		return
 	}
-	return count
+	p.deliver(Exit{Child: child.started.Process, Termination: child.terminal})
 }
 
 // subtree includes p and its unreaped descendants. A missing root has no members.
@@ -508,13 +544,17 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	if !transition.Valid() || transition.consumed > delivered || uint64(delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidTransition
 	}
-	if err := p.admitStepResources(len(transition.effects)); err != nil {
+	var starts uint64
+	for _, effect := range transition.effects {
+		if effect.startsChild() {
+			starts++
+		}
+	}
+	_, charge := UsageFromRecord(step)
+	if err := p.admitResources(limits, charge, transition.consumed, starts); err != nil {
 		return err
 	}
-	if err := p.admitMessages(limits, uint64(transition.consumed), transition.effects, 0); err != nil {
-		return err
-	}
-	if transition.kind == TransitionKindYield && len(transition.effects) == 0 && len(transition.waits) == 0 && p.activeChildren() == 0 && len(p.pending) == 0 && p.inbox().Len() == int(delivered) {
+	if transition.kind == TransitionKindYield && len(transition.effects) == 0 && len(transition.waits) == 0 && p.activeChildren == 0 && len(p.pending) == 0 && p.inbox().Len() == int(delivered) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
 	}
 	if err := p.admitWaits(transition.waits, delivered); err != nil {
@@ -544,21 +584,6 @@ func (p *processState) admitEffect(effect Effect) error {
 	}
 	if p.program.Valid() && effect.Target() == EffectTargetDispatcher && p.program.dispatcher == nil {
 		return fmt.Errorf("%w: the Program has no Dispatcher", ErrInvalidEffect)
-	}
-	return nil
-}
-
-// admitStepResources charges one Step and its prepared Effects against the
-// process budget, net of what its children hold.
-func (p *processState) admitStepResources(effects int) error {
-	if p.usage.CommittedSteps == math.MaxUint64 || !resourceQuantitiesFit(math.MaxUint64, p.usage.PreparedEffects, uint64(effects)) {
-		return ErrCounterExhausted
-	}
-	if !p.started.Budget.Steps.Allows(p.usage.CommittedSteps, p.allocated.Steps, 1) {
-		return ErrResourceLimitExceeded
-	}
-	if !p.started.Budget.Effects.Allows(p.usage.PreparedEffects, p.allocated.Effects, uint64(effects)) {
-		return ErrResourceLimitExceeded
 	}
 	return nil
 }
@@ -599,37 +624,30 @@ func (p *processState) result() Result[Payload] {
 	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exitedAt, termination: p.terminal, usage: p.usage}
 }
 
-func (p *processState) effectReservations(effects []Effect) uint64 {
-	reserved := uint64(len(p.pending)) + uint64(len(effects))
-	for _, pending := range p.pending {
-		if _, start := pending.effect.operation.(*ChildSpec); start {
-			reserved++
-		}
-	}
-	for _, effect := range effects {
-		if _, start := effect.operation.(*ChildSpec); start {
-			reserved++
-		}
-	}
-	return reserved
+// Every pending Effect owes a Completion. Starting a child also reserves
+// its Exit. A successful start transfers that reservation to the active child
+// until Exit, even if the parent has not consumed the Completion yet.
+func (p *processState) reservedMessages() uint64 {
+	return uint64(len(p.pending)) + p.pendingStarts + p.activeChildren
 }
 
-func (p *processState) admitMessages(limits TreeLimits, consumed uint64, effects []Effect, incoming uint64) error {
-	byEffect := p.effectReservations(effects)
-	check := func(children uint64) error {
-		reserved := children + byEffect
-		if !resourceQuantitiesFit(math.MaxUint64, p.usage.AcceptedMessages, reserved, incoming) {
-			return ErrCounterExhausted
-		}
-		if !p.started.Budget.Messages.Allows(p.usage.AcceptedMessages, p.allocated.Messages, reserved, incoming) || !resourceQuantitiesFit(limits.MaxPendingMessages, uint64(p.inbox().Len())-consumed, reserved, incoming) {
-			return ErrResourceLimitExceeded
-		}
-		return nil
-	}
-	// If even the retained children that already exited would fit, the
-	// reservation fits without visiting any siblings on the delivery path.
-	if err := check(uint64(len(p.children))); err == nil || len(p.children) == 0 {
+// Check the projected usage before committing a Step or signal batch.
+// Recovery applies the same limits to the restored obligations with zero charge.
+func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed uint32, starts uint64) error {
+	usage, err := p.usage.add(charge)
+	if err != nil {
 		return err
 	}
-	return check(p.activeChildren())
+	reserved := p.reservedMessages() + charge.PreparedEffects + starts
+	if !resourceQuantitiesFit(math.MaxUint64, usage.AcceptedMessages, reserved) {
+		return ErrCounterExhausted
+	}
+	if !p.started.Budget.covers(usage, p.allocated, reserved) {
+		return ErrResourceLimitExceeded
+	}
+	remaining := uint64(p.inbox().Len()) - uint64(consumed)
+	if !resourceQuantitiesFit(limits.MaxPendingMessages, remaining, charge.AcceptedMessages, reserved) {
+		return ErrResourceLimitExceeded
+	}
+	return nil
 }
