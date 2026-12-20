@@ -214,10 +214,9 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 			grandchildKey, _ := grandchild.Key()
 			state.rootProcess.retain(childKey, childState)
 			childState.retain(grandchildKey, newProcessState(Started{Process: grandchild}))
-			if err := state.control(ControlRequested{Process: test.target, Kind: test.kind, Reason: "stop"}); err != nil {
-				t.Fatal(err)
-			}
-			if cause := state.lookup(test.target).terminal.Cause(); cause != test.want {
+			target := state.lookup(test.target)
+			target.control(ControlRequested{Process: test.target, Kind: test.kind, Reason: "stop"})
+			if cause := target.terminal.Cause(); cause != test.want {
 				t.Fatalf("target cause=%s want=%s", cause, test.want)
 			}
 			if got := state.lookup(grandchild).terminal; got.Cause() != test.descendant || got.Reason() != "stop" {

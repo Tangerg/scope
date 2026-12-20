@@ -165,7 +165,7 @@ func (t *treeRuntime) applyCommitted(batch Batch) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range batch.entries {
-		if _, err := t.state.commit(entry.Entry); err != nil {
+		if _, err := t.state.foldEntry(t.ctx, entry.Entry, commitAdmitted); err != nil {
 			return err
 		}
 	}
@@ -845,7 +845,7 @@ func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) err
 
 // A Host may investigate a settled Unknown only while no replay owns it.
 func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, error) {
-	pending, err := p.settleable(id)
+	pending, err := p.settleable(id.Position())
 	if err != nil {
 		return effectState{}, err
 	}

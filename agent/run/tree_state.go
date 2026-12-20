@@ -1,7 +1,7 @@
 package run
 
 import (
-	"fmt"
+	"context"
 	"math"
 	"strings"
 )
@@ -23,91 +23,51 @@ func newTreeState(started Started) *treeState {
 	return &treeState{root: started.Process, limits: started.Limits}
 }
 
-// A stored input must pass admission before a recovered Execution sees
-// it. Read-only projections can commit it immediately after admission.
+// The writer admits inputs before append. History must prove the same
+// invariants. Only recovery also has a bound Definition to re-execute.
+type foldMode uint8
+
+const (
+	inspectHistory foldMode = iota
+	replayHistory
+	commitAdmitted
+)
+
 func (t *treeState) apply(entry Entry) (Inbox, error) {
-	if _, err := t.admitRecorded(entry); err != nil {
-		return Inbox{}, err
-	}
-	return t.commit(entry)
+	return t.foldEntry(context.Background(), entry, inspectHistory)
 }
 
-func (t *treeState) admitRecorded(entry Entry) (*processState, error) {
-	var p *processState
+func (t *treeState) foldEntry(ctx context.Context, entry Entry, mode foldMode) (Inbox, error) {
+	var consumed Inbox
 	var err error
 	switch value := entry.Record.(type) {
-	case Stepped:
-		if p, err = t.process(value.Process); err == nil {
-			err = p.admitStep(value, t.limits)
-		}
-	case SignalAdmitted:
-		if p, err = t.process(value.Process); err == nil {
-			err = p.admitSignals([]Signal{value.Signal}, t.limits)
-		}
-	case ControlRequested:
-		if p, err = t.process(value.Process); err == nil {
-			err = p.admitControl(value.Kind)
-		}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
-	}
-	return p, nil
-}
-
-// The writer admits its inputs before append. Only it can advance the tree
-// between that decision and the Store acknowledgment.
-func (t *treeState) commit(entry Entry) (Inbox, error) {
-	consumed, err := t.applyRecord(entry)
-	if err != nil {
-		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
-	}
-	t.head, t.epoch = entry.LSN, entry.Epoch
-	return consumed, nil
-}
-
-func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
-	record := entry.Record
-	switch value := record.(type) {
 	case Started:
 		t.rootProcess = newProcessState(value)
 		t.startedProcesses = 1
-		return Inbox{}, nil
 	case Spawned:
-		return Inbox{}, t.spawn(value, entry.LSN)
+		err = t.spawn(value, entry.LSN)
 	case ChildCanceled:
-		return Inbox{}, t.cancelChild(value)
-	case Activated:
-		// The admitted entry already carries the writer epoch.
-		return Inbox{}, nil
-	case EffectSettled:
-		return Inbox{}, t.settle(value)
+		err = t.cancelChild(value)
+	case Activated, Checkpoint:
+		// The entry carries its epoch. A checkpoint adds nothing to its prefix.
 	case Exited:
-		return Inbox{}, t.exit(value)
-	case ControlRequested:
-		return Inbox{}, t.control(value)
-	case Checkpoint:
-		// A checkpoint materializes its own prefix; folding the prefix already
-		// produced that state, so the record adds nothing to replay.
-		return Inbox{}, nil
-	case SignalAdmitted:
-		p := t.lookup(value.Process)
-		if err := p.receipts.record(value.Signal); err != nil {
-			return Inbox{}, err
+		err = t.exit(value)
+	default:
+		p := t.lookup(recordProcess(value))
+		if p == nil {
+			err = ErrProcessNotFound
+			break
 		}
-		p.deliver(value.Signal)
-		return Inbox{}, nil
-	case Stepped:
-		return t.lookup(value.Process).advance(value), nil
-	case ExecutionFailed:
-		p, err := t.process(value.Process)
+		consumed, err = p.applyRecord(ctx, entry, t.limits, mode)
 		if err != nil {
 			return Inbox{}, err
 		}
-		return Inbox{}, p.failExecution(value.Failure)
-	default:
-		return Inbox{}, ErrInvalidLog
 	}
+	if err != nil {
+		return Inbox{}, entry.rejected(err)
+	}
+	t.head, t.epoch = entry.LSN, entry.Epoch
+	return consumed, nil
 }
 
 // lookup follows the durable child keys from the root. Reaping removes the
@@ -135,34 +95,6 @@ func (t *treeState) process(id ProcessID) (*processState, error) {
 		return nil, ErrProcessNotFound
 	}
 	return p, nil
-}
-
-func (t *treeState) settle(settled EffectSettled) error {
-	process, err := t.process(settled.ID.Process)
-	if err != nil {
-		return err
-	}
-	pending, err := process.settleable(settled.ID)
-	if err != nil {
-		return err
-	}
-	effect := pending.effect
-	// Only a replay can produce another Unknown. A host resolution must be definite.
-	if pending.unknown != nil && settled.Outcome.Status() == SettlementStatusUnknown && !effect.permitsReplay() {
-		return ErrEffectReplayForbidden
-	}
-	if effect.Target() == EffectTargetFramework {
-		switch settled.Outcome.Status() {
-		case SettlementStatusUnknown:
-			return ErrInvalidLog
-		case SettlementStatusSucceeded:
-			if err := process.confirmSignal(effect, settled.Outcome); err != nil {
-				return err
-			}
-		}
-	}
-	process.settle(pending, settled)
-	return nil
 }
 
 func (t *treeState) cancelChild(canceled ChildCanceled) error {
@@ -226,23 +158,6 @@ func (t *treeState) exit(exited Exited) error {
 	p.finish(exited.At)
 	if parent, child := exited.Process.Parent(); child {
 		t.lookup(parent).childExited(p)
-	}
-	return nil
-}
-
-func (t *treeState) control(control ControlRequested) error {
-	p, err := t.process(control.Process)
-	if err != nil {
-		return err
-	}
-	switch control.Kind {
-	case ControlPause:
-		p.paused = true
-		p.compactInbox()
-	case ControlResume:
-		p.paused = false
-	default:
-		p.terminate(control.termination())
 	}
 	return nil
 }

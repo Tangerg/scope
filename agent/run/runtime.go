@@ -816,25 +816,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	target, admissionErr := state.admitRecorded(entry)
-	if admissionErr != nil {
-		return admissionErr
-	}
-	switch record := entry.Record.(type) {
-	case Stepped:
-		if err := target.verifyStep(ctx, record); err != nil {
-			return err
-		}
-	case EffectSettled:
-		process, err := state.process(record.ID.Process)
-		if err != nil {
-			return err
-		}
-		if err := process.validateResolution(process.pending[record.ID.Position()], record.Outcome); err != nil {
-			return err
-		}
-	}
-	if _, err := state.commit(entry); err != nil {
+	if _, err := state.foldEntry(ctx, entry, replayHistory); err != nil {
 		return err
 	}
 	started, ok := entry.Start()

@@ -16,8 +16,8 @@ var ErrInvalidProgram = errors.New("run: invalid program")
 
 // BindingConfig declares one Program. Bind freezes its canonical JSON, including
 // Configuration. Revision must identify the opaque callbacks the Definition's
-// Steps run, because replay depends on them; the Dispatcher and other
-// Effect-side collaborators do not affect replay.
+// Steps run, because replay depends on them. A Dispatcher allows external
+// Effects. Replacing its implementation preserves the binding contract.
 type BindingConfig struct {
 	Definition Definition
 	// Children lists this parent's static programs. Bind freezes the set
@@ -85,7 +85,7 @@ func Bind[I, O any](compiler *Compiler, config BindingConfig) (Program[I, O], er
 	}
 	reference, err := newProgramRef(programIdentityWire{
 		Name: descriptor.Name(), Build: compiler.build, Contract: descriptor.Digest(),
-		Configuration: configuration, Revision: config.Revision, Children: childDigest,
+		Configuration: configuration, Revision: config.Revision, Children: childDigest, Dispatch: config.Dispatcher != nil,
 	})
 	if err != nil {
 		return Program[I, O]{}, fmt.Errorf("%w: %w", ErrInvalidProgram, err)

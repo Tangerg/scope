@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
+	"fmt"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -41,6 +42,10 @@ func (e Entry) ValidateFor(root ProcessID) error {
 		return ErrInvalidLog
 	}
 	return e.validateMember(root)
+}
+
+func (e Entry) rejected(err error) error {
+	return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, e.LSN, err)
 }
 
 func (e Entry) validateAt(root ProcessID, next LSN) error {

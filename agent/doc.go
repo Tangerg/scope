@@ -65,7 +65,7 @@
 //     Effect owns its replay policy; nothing at dispatch time can change either.
 //   - A Program's Revision names the Step-side callbacks it replays, and every
 //     strategy requires one exactly when such callbacks are configured.
-//     Declarative configuration is digested automatically, and Effect-side
-//     collaborators such as models, tools, and middleware do not affect replay,
-//     so changing them never strands a recoverable run.
+//     Declarative configuration and the presence of a Dispatcher determine
+//     the binding contract. Replacing an existing Dispatcher or middleware
+//     preserves the declaration.
 package agent

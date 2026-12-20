@@ -27,16 +27,20 @@ func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[i
 	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
 }
 
-func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, dispatcher Dispatcher) Program[int, int] {
+func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinition {
 	t.Helper()
 	effect := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`0`))), policy))
-	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.lifecycle.call"), step: func(_ context.Context, turn Turn) (Transition, error) {
+	return &boundaryDefinition{descriptor: kernelDescriptor(t, "test.lifecycle.call"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
 		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
 	}}
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+}
+
+func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, dispatcher Dispatcher) Program[int, int] {
+	t.Helper()
+	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
 }
 
 func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {

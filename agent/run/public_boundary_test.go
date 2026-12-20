@@ -46,6 +46,7 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		{"contract", func(w *programIdentityWire) { w.Contract = ComputeDigest([]byte("changed-contract")) }},
 		{"configuration", func(w *programIdentityWire) { w.Configuration = ComputeDigest([]byte("changed-configuration")) }},
 		{"revision", func(w *programIdentityWire) { w.Revision = "changed-revision" }},
+		{"dispatch", func(w *programIdentityWire) { w.Dispatch = !w.Dispatch }},
 		{"children", func(w *programIdentityWire) { w.Children = ComputeDigest([]byte("changed-children")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -64,6 +65,8 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 	for _, invalid := range []string{
 		strings.Replace(string(encoded), `"revision":"parent"`, `"revision":" padded "`, 1),
 		strings.Replace(string(encoded), `"revision":"parent",`, "", 1),
+		strings.Replace(string(encoded), `,"dispatch":false`, "", 1),
+		strings.Replace(string(encoded), `"dispatch":false`, `"dispatch":null`, 1),
 		strings.Replace(string(encoded), `"build":"`+kernelTestBuild+`"`, `"build":""`, 1),
 		strings.Replace(string(encoded), `"name":"`+reference.Name()+`"`, `"name":"Invalid"`, 1),
 		strings.TrimSuffix(string(encoded), "}") + `,"digest":"` + reference.Digest().String() + `"}`,

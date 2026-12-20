@@ -25,6 +25,10 @@
 // as persisted, including each record's body. A [Batch] carries the writer's
 // epoch and starting position once and derives all entry coordinates.
 //
+// A [ProgramRef] fixes whether the Program can declare Dispatcher Effects.
+// A replacement Dispatcher preserves this contract. Adding or removing one
+// changes the ProgramRef, including for recovery from a Checkpoint.
+//
 // Store.Append acknowledges every Step, whose Transition is the only record of
 // the Effects it declares, before any of them is dispatched, and every
 // settlement before another Step consumes it. NewDispatcherEffect declares each

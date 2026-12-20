@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -36,6 +37,18 @@ func (p ProgramRef) Name() string   { return p.declaration.Name }
 func (p ProgramRef) Build() string  { return p.declaration.Build }
 func (p ProgramRef) Digest() Digest { return p.digest }
 func (p ProgramRef) Valid() bool    { return p.digest.Valid() }
+
+// A log can admit Effects from the declaration alone, even without the
+// implementation that will dispatch them during execution.
+func (p ProgramRef) admitEffect(effect Effect, granted CapabilitySet) error {
+	if !granted.Allows(effect.Policy().RequiredCapabilities) {
+		return ErrInvalidCapability
+	}
+	if !p.declaration.Dispatch && effect.Target() == EffectTargetDispatcher {
+		return fmt.Errorf("%w: the Program has no Dispatcher", ErrInvalidEffect)
+	}
+	return nil
+}
 
 func (p ProgramRef) String() string {
 	if !p.Valid() {
@@ -72,4 +85,5 @@ type programIdentityWire struct {
 	Configuration Digest `json:"configuration"`
 	Revision      string `json:"revision" jsonwire:"required"`
 	Children      Digest `json:"children"`
+	Dispatch      bool   `json:"dispatch" jsonwire:"required"`
 }

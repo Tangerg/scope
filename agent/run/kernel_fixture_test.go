@@ -209,3 +209,7 @@ func newTypedFixtureDefinition[T any](t *testing.T, name string) *typedFixtureDe
 	}
 	return &typedFixtureDefinition{descriptor: descriptor}
 }
+
+func unknownDispatch(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+	return NewSettlement(SettlementStatusUnknown, nullPayload)
+}

@@ -140,7 +140,7 @@ func (r ReapedEffects) valid(ancestor Started) bool {
 	}
 	var previous EffectPosition
 	for _, pending := range r.Effects {
-		if !pending.unknown() || !pending.validAfter(previous, ancestor) {
+		if !pending.unknown() || !pending.validAfter(previous, r.Program, ancestor.Capabilities) {
 			return false
 		}
 		previous = pending.Position
@@ -242,7 +242,7 @@ func (p ProcessCheckpoint) prepared(pos EffectPosition) bool {
 func (p ProcessCheckpoint) pendingValid() bool {
 	var previous EffectPosition
 	for _, pending := range p.Pending {
-		if !p.prepared(pending.Position) || !pending.validAfter(previous, p.Started) {
+		if !p.prepared(pending.Position) || !pending.validAfter(previous, p.Started.Program, p.Started.Capabilities) {
 			return false
 		}
 		previous = pending.Position
@@ -413,8 +413,8 @@ type PendingCheckpoint struct {
 
 func (p PendingCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
 
-func (p PendingCheckpoint) validAfter(previous EffectPosition, grant Started) bool {
-	if !p.Position.Valid() || previous.compare(p.Position) >= 0 || !p.Effect.Valid() || grant.permits(p.Effect.Policy()) != nil {
+func (p PendingCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
+	if !p.Position.Valid() || previous.compare(p.Position) >= 0 || !p.Effect.Valid() || program.admitEffect(p.Effect, grant) != nil {
 		return false
 	}
 	return !p.Outcome.Valid() || p.unknown() && p.Effect.Target() == EffectTargetDispatcher

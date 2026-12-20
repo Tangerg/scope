@@ -522,7 +522,7 @@ func integrityRuntime(t *testing.T, store Store) (*Runtime, Program[string, stri
 			t.Error(err)
 		}
 	})
-	program := controlValue(Bind[string, string](runtime.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one"}))
+	program := controlValue(Bind[string, string](runtime.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
 	return runtime, program
 }
 

@@ -79,6 +79,82 @@ func (p *processState) status() Status {
 	}
 }
 
+func (p *processState) applyRecord(ctx context.Context, entry Entry, limits TreeLimits, mode foldMode) (Inbox, error) {
+	switch value := entry.Record.(type) {
+	case Stepped:
+		if mode != commitAdmitted {
+			if err := p.admitStep(value, limits); err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+		}
+		if mode == replayHistory {
+			if err := p.verifyStep(ctx, value); err != nil {
+				return Inbox{}, err
+			}
+		}
+		return p.advance(value), nil
+	case EffectSettled:
+		pos := value.ID.Position()
+		var pending effectState
+		if mode == commitAdmitted {
+			pending = p.pending[pos]
+		} else {
+			var err error
+			pending, err = p.settleable(pos)
+			if err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+			if err = p.admitSettlement(pending, value.Outcome); err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+		}
+		if mode == replayHistory {
+			if err := p.validateResolution(pending, value.Outcome); err != nil {
+				return Inbox{}, err
+			}
+		}
+		p.settle(pending, value)
+	case SignalAdmitted:
+		if mode == commitAdmitted {
+			p.receipts.index(value.Signal.receipt, 1)
+		} else {
+			if err := p.admitSignals([]Signal{value.Signal}, limits); err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+			if err := p.receipts.record(value.Signal); err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+		}
+		p.deliver(value.Signal)
+	case ControlRequested:
+		if mode != commitAdmitted {
+			if err := p.admitControl(value.Kind); err != nil {
+				return Inbox{}, entry.rejected(err)
+			}
+		}
+		p.control(value)
+	case ExecutionFailed:
+		if err := p.failExecution(value.Failure); err != nil {
+			return Inbox{}, entry.rejected(err)
+		}
+	default:
+		return Inbox{}, ErrInvalidLog
+	}
+	return Inbox{}, nil
+}
+
+func (p *processState) control(control ControlRequested) {
+	switch control.Kind {
+	case ControlPause:
+		p.paused = true
+		p.compactInbox()
+	case ControlResume:
+		p.paused = false
+	default:
+		p.terminate(control.termination())
+	}
+}
+
 // An exited process answers every control with ErrProcessFinished.
 func (p *processState) admitControl(kind ControlKind) error {
 	if p.exited() {
@@ -143,8 +219,8 @@ func (p *processState) admissible(signal Signal) error {
 		}
 		return binding.wait.Admits(signal.Payload())
 	}
-	// Replay folds records before recovery binds the Program, which then
-	// validates every retained unaddressed Signal itself.
+	// Inspection has no bound Program. Recovery binds it before replay
+	// and checks the Signals retained in the checkpoint at binding time.
 	if !p.program.Valid() {
 		return nil
 	}
@@ -309,18 +385,33 @@ func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settle
 	}
 }
 
-// settleable is the one rule deciding whether a settlement of id may be
-// recorded. Host commands apply it before append and the fold applies it
-// again, so no log can settle an Effect after its process exited.
-func (p *processState) settleable(id EffectID) (effectState, error) {
+func (p *processState) settleable(pos EffectPosition) (effectState, error) {
 	if p.exited() {
 		return effectState{}, ErrProcessFinished
 	}
-	pending, ok := p.pending[id.Position()]
+	pending, ok := p.pending[pos]
 	if !ok {
 		return effectState{}, ErrEffectNotPending
 	}
 	return pending, nil
+}
+
+// Recorded settlements must prove their origin before a Definition sees
+// the evidence. The writer establishes these facts when it runs each Effect.
+func (p *processState) admitSettlement(pending effectState, outcome Settlement) error {
+	if pending.effect.Target() == EffectTargetFramework {
+		switch outcome.Status() {
+		case SettlementStatusUnknown:
+			return ErrInvalidLog
+		case SettlementStatusSucceeded:
+			return p.confirmSignal(pending.effect, outcome)
+		}
+		return nil
+	}
+	if pending.unknown != nil && outcome.Status() == SettlementStatusUnknown && !pending.effect.permitsReplay() {
+		return ErrEffectReplayForbidden
+	}
+	return nil
 }
 
 func (p *processState) validateResolution(pending effectState, outcome Settlement) error {
@@ -606,24 +697,9 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 		}
 	}
 	for _, effect := range transition.effects {
-		if err := p.admitEffect(effect); err != nil {
+		if err := p.started.Program.admitEffect(effect, p.started.Capabilities); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-// admitEffect is the one rule deciding whether p may declare effect: its Start
-// grant must cover the capabilities the Effect's policy requires, and a
-// dispatcher Effect needs a Dispatcher. A fold without a bound Program, as in
-// inspection, cannot check the Dispatcher; recovery binds each Program before
-// it folds that Program's Steps.
-func (p *processState) admitEffect(effect Effect) error {
-	if err := p.started.permits(effect.Policy()); err != nil {
-		return err
-	}
-	if p.program.Valid() && effect.Target() == EffectTargetDispatcher && p.program.dispatcher == nil {
-		return fmt.Errorf("%w: the Program has no Dispatcher", ErrInvalidEffect)
 	}
 	return nil
 }
