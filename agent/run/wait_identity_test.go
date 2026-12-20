@@ -135,3 +135,85 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 		t.Fatalf("changed question was published under the old key: %+v", result.Termination())
 	}
 }
+
+func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
+	log := integrityInitialLog(t)
+	started := log.Entries[0].Record.(Started)
+	wait := kernelWait()
+	answer := controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42))))
+	offer := controlValue(Yield(0, nil, wait))
+	log = integrityAppend(log,
+		Stepped{Process: log.Root, Step: 1, Transition: offer, At: started.At},
+		SignalAdmitted{Process: log.Root, Signal: answer, At: started.At})
+	cut := func(log Log) (Log, ProcessCheckpoint) {
+		t.Helper()
+		state := controlValue(log.fold(nil))
+		record := state.rootProcess.materialize(controlValue(NewExecutionState("fixture", started.Input)))
+		kind, encoded, err := EncodeRecord(Checkpoint{Processes: []ProcessCheckpoint{record}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: controlValue(DecodeRecord(kind, encoded))}}}, record
+	}
+	queued, cp := cut(log)
+	if len(cp.Waits) != 1 || cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(wait) {
+		t.Fatal("the inbox lost the contract that admitted its answer")
+	}
+	missing := cp
+	missing.Waits = nil
+	assertCheckpointRejected(t, log.Root, Checkpoint{Processes: []ProcessCheckpoint{missing}})
+	next := kernelWait()
+	next.Key = controlValue(ParseWaitKey("next"))
+	after := integrityAppend(queued, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, nil, next)), At: started.At})
+	restored, cp := cut(after)
+	if len(cp.Waits) != 1 || !cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(next) || len(cp.Receipts) != 1 || cp.Receipts[0] != answer.receipt {
+		t.Fatal("a consumed answer needs only its receipt alongside the next question")
+	}
+	if err := restored.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	retained := cp
+	retained.Waits = []WaitCheckpoint{{Wait: wait}, cp.Waits[0]}
+	assertCheckpointRejected(t, log.Root, Checkpoint{Processes: []ProcessCheckpoint{retained}})
+	wake := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("wake")), Payload: started.Input}))
+	for _, base := range []Log{after, restored} {
+		reuse := integrityAppend(base, SignalAdmitted{Process: base.Root, Signal: wake, At: started.At},
+			Stepped{Process: base.Root, Step: 3, Delivered: 1, Transition: controlValue(Yield(1, nil, wait)), At: started.At})
+		if !errors.Is(reuse.Validate(), ErrInvalidTransition) {
+			t.Fatal("consumed wait was reintroduced")
+		}
+	}
+}
+
+func TestYieldOrdersWaitsByKeyAndOnlyReoffersUnseenAnswers(t *testing.T) {
+	log := integrityInitialLog(t)
+	first, second := kernelWait(), kernelWait()
+	second.Key = controlValue(ParseWaitKey("second"))
+	waits := []Wait{second, first}
+	offer := controlValue(Yield(0, nil, waits...))
+	if waits[0].Key != second.Key || !offer.equal(controlValue(Yield(0, nil, first, second))) || offer.Waits()[0].Key != first.Key {
+		t.Fatal("a wait set depends on declaration order or reordered its caller's slice")
+	}
+	if _, err := Yield(0, nil, first, second, first); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatal("duplicate key admitted", err)
+	}
+	body := controlValue(EncodePayload(transitionWire{Kind: TransitionKindYield, Waits: waits}))
+	if _, err := body.Decode[Transition](); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatal("unsorted wait keys restored", err)
+	}
+	answer := func(wait Wait) SignalAdmitted {
+		return SignalAdmitted{Process: log.Root, Signal: controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42)))), At: recordedNow()}
+	}
+	log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: offer, At: recordedNow()}, answer(first), answer(second))
+	// Only the first answer was in the Step's snapshot.
+	next := func(wait Wait) Log {
+		return integrityAppend(log, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, nil, wait)), At: recordedNow()})
+	}
+	if err := next(first).Validate(); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("the late answer for another key hid a reuse: %v", err)
+	}
+	view := controlValue(next(second).Inspect())
+	if len(view.Processes[0].Waits) != 0 || view.Processes[0].Status != StatusRunning {
+		t.Fatal("a late answer must wake the process without reopening the wait")
+	}
+}

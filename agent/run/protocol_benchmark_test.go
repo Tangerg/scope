@@ -157,3 +157,43 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 		})
 	}
 }
+
+// Model one live question after a sequence of consumed answers. The log
+// retains the original contracts; a recovery cut only needs the live one.
+func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
+	program := treeFixtureProgram(b, kernelRuntime(b, Config{}), 0, true, false, Budget{})
+	root := hostStartID().Root()
+	at := time.Unix(1, 0).UTC()
+	payload := controlValue(EncodePayload(1))
+	state := controlValue(NewExecutionState("sum", payload))
+	wait := kernelWait()
+	wait.Question = controlValue(EncodePayload(strings.Repeat("q", 4096)))
+	for _, n := range []int{0, 128} {
+		records := []Record{Started{Process: root, Program: program.ProgramRef(), Input: payload, Limits: DefaultTreeLimits(), At: at}, Activated{}}
+		var delivered uint32
+		for i := 0; i <= n; i++ {
+			wait.Key = controlValue(ParseWaitKey(fmt.Sprintf("wait-%d", i)))
+			records = append(records, Stepped{Process: root, Step: uint64(i + 1), Delivered: delivered, Transition: controlValue(Yield(delivered, nil, wait)), At: at})
+			if i < n {
+				signal := controlValue(answerSignal(wait.Key, payload))
+				records = append(records, SignalAdmitted{Process: root, Signal: signal, At: at})
+				delivered = 1
+			}
+		}
+		log := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, records...)).Entries()}
+		process := controlValue(log.fold(nil)).rootProcess
+		b.Run(fmt.Sprintf("consumed_%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			var body []byte
+			for b.Loop() {
+				var err error
+				cp := Checkpoint{Processes: []ProcessCheckpoint{process.materialize(state)}}
+				_, body, err = EncodeRecord(cp)
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(len(body)), "encoded_B")
+		})
+	}
+}

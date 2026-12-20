@@ -86,10 +86,11 @@
 // Reusing the ID is idempotent only if the wait and canonical payload match.
 // A checkpoint retains [SignalReceipt] after a message is consumed.
 //
-// Yield declares local Wait values directly. A WaitKey permanently identifies its
-// question, answer schema, and byte limit: withdrawal stops admission but keeps
-// the contract, reintroduction must repeat it exactly, and an answered key never
-// reopens, so a new question needs a new key.
+// Yield declares a set of local waits in WaitKey order. Each key binds one
+// question, answer schema and byte limit. Withdrawal stops admission but keeps
+// the contract for reintroduction. A checkpoint retains it while the answer
+// is in the inbox. After consumption the receipt alone prevents reuse. An
+// answered key never reopens, so a new question needs a new key.
 //
 // # Observation
 //

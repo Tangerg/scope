@@ -50,8 +50,11 @@ func Continue(consumed uint32, effects ...Effect) (Transition, error) {
 	return t, nil
 }
 
+// Yield declares effects in dispatch order and waits as a set keyed by
+// WaitKey. Waits are exposed and persisted in key order.
 func Yield(consumed uint32, effects []Effect, waits ...Wait) (Transition, error) {
 	t := Transition{kind: TransitionKindYield, consumed: consumed, effects: slices.Clone(effects), waits: slices.Clone(waits)}
+	slices.SortFunc(t.waits, Wait.compare)
 	if !t.wellFormed() {
 		return Transition{}, ErrInvalidTransition
 	}
@@ -94,12 +97,10 @@ func (t Transition) declarationsValid() bool {
 			return false
 		}
 	}
-	keys := make(map[WaitKey]struct{}, len(t.waits))
-	for _, wait := range t.waits {
-		if _, duplicate := keys[wait.Key]; duplicate || !wait.Valid() {
+	for index, wait := range t.waits {
+		if !wait.Valid() || index > 0 && t.waits[index-1].compare(wait) >= 0 {
 			return false
 		}
-		keys[wait.Key] = struct{}{}
 	}
 	return true
 }

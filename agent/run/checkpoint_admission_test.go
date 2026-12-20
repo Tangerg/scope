@@ -11,6 +11,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		change func(*ProcessCheckpoint)
 	}{
 		{"duplicate wait", func(p *ProcessCheckpoint) {
+			p.Usage.CommittedSteps = 1
 			p.Waits = []WaitCheckpoint{{Wait: kernelWait(), Pending: true}, {Wait: kernelWait(), Pending: true}}
 		}},
 		{"duplicate receipt", func(p *ProcessCheckpoint) {
@@ -20,31 +21,35 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Usage.AcceptedMessages = 2
 		}},
 		{"answered wait", func(p *ProcessCheckpoint) {
+			p.Usage.CommittedSteps = 1
 			wait := kernelWait()
 			p.Waits = []WaitCheckpoint{{Wait: wait, Pending: true}}
-			signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("receipt")), Wait: wait.Key, Payload: p.Started.Input}))
+			signal := controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42))))
+			p.Inbox = controlValue(NewInbox(signal))
 			p.Receipts = []SignalReceipt{signal.receipt}
 			p.Usage.AcceptedMessages = 1
 		}},
 		{"two answers for one wait", func(p *ProcessCheckpoint) {
-			p.Waits = []WaitCheckpoint{{Wait: kernelWait()}}
+			p.Usage.CommittedSteps = 2
 			for _, id := range []string{"first", "second"} {
 				signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Wait: kernelWait().Key, Payload: p.Started.Input}))
 				p.Receipts = append(p.Receipts, signal.receipt)
 			}
 			p.Usage.AcceptedMessages = 2
 		}},
-		{"answer without its original contract", func(p *ProcessCheckpoint) {
+		{"answer before the first declaration", func(p *ProcessCheckpoint) {
 			signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
 			p.Receipts, p.Usage.AcceptedMessages = []SignalReceipt{signal.receipt}, 1
 		}},
 		{"answer outside its original schema", func(p *ProcessCheckpoint) {
+			p.Usage.CommittedSteps = 1
 			wait := kernelWait()
 			signal := controlValue(answerSignal(wait.Key, controlValue(EncodePayload("not an integer"))))
 			p.Waits = []WaitCheckpoint{{Wait: wait}}
 			p.Receipts, p.Inbox, p.Usage.AcceptedMessages = []SignalReceipt{signal.receipt}, controlValue(NewInbox(signal)), 1
 		}},
 		{"answer outside its original size bound", func(p *ProcessCheckpoint) {
+			p.Usage.CommittedSteps = 1
 			wait := kernelWait()
 			wait.MaxAnswerBytes = 1
 			signal := controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42))))
@@ -135,6 +140,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Usage.AcceptedMessages = 2
 		}},
 		{"terminal wait", func(p *ProcessCheckpoint) {
+			p.Usage.CommittedSteps = 1
 			p.Terminal = &Termination{cause: TerminationCauseHostCancellation, reason: "canceled"}
 			p.State, p.Waits = ExecutionState{}, []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 		}},

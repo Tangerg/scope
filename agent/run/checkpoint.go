@@ -156,7 +156,7 @@ func (p ProcessCheckpoint) valid(retained uint64) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.waitsAndReceiptsValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {
+	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid() || !p.pendingValid() || !p.inboxValid() || !p.resourcesValid(retained) {
 		return false
 	}
 	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded || p.Inbox.Len() != 0) {
@@ -165,24 +165,29 @@ func (p ProcessCheckpoint) valid(retained uint64) bool {
 	return p.ExitedAt == nil || p.Terminal != nil && !p.ExitedAt.IsZero()
 }
 
-func (p ProcessCheckpoint) waitsAndReceiptsValid() bool {
-	waits := make(map[WaitKey]WaitCheckpoint, len(p.Waits))
-	for index, wait := range p.Waits {
-		if !wait.Wait.Valid() || index > 0 && p.Waits[index-1].Wait.Key.String() >= wait.Wait.Key.String() || p.Terminal != nil && wait.Pending {
-			return false
-		}
-		waits[wait.Wait.Key] = wait
+func (p ProcessCheckpoint) waitsAndReceiptsValid(inbox map[SignalID]struct{}) bool {
+	if len(p.Waits) != 0 && (p.Terminal != nil || p.Usage.CommittedSteps == 0) {
+		return false
 	}
-	answered := make(map[WaitKey]struct{})
+	answers := make(map[WaitKey]bool)
 	for index, receipt := range p.Receipts {
 		if !receipt.ID.Valid() || !receipt.PayloadDigest.Valid() || index > 0 && p.Receipts[index-1].ID.String() >= receipt.ID.String() {
 			return false
 		}
 		if receipt.Wait.Valid() {
-			wait, exists := waits[receipt.Wait]
-			if !exists || wait.Pending || !claim(answered, receipt.Wait) {
+			if _, duplicate := answers[receipt.Wait]; duplicate || p.Usage.CommittedSteps == 0 {
 				return false
 			}
+			_, queued := inbox[receipt.ID]
+			answers[receipt.Wait] = queued
+		}
+	}
+	for index, wait := range p.Waits {
+		if !wait.Wait.Valid() || index > 0 && p.Waits[index-1].Wait.compare(wait.Wait) >= 0 {
+			return false
+		}
+		if queued, answered := answers[wait.Wait.Key]; answered && (!queued || wait.Pending) {
+			return false
 		}
 	}
 	return true
@@ -229,7 +234,7 @@ func (p ProcessCheckpoint) inboxValid() bool {
 			return false
 		}
 	}
-	return resourceQuantitiesFit(p.Usage.AcceptedMessages, uint64(len(p.Receipts)), uint64(len(effects)), uint64(len(children))) && resourceQuantitiesFit(p.Usage.PreparedEffects, uint64(len(p.Pending)), uint64(len(effects)))
+	return p.waitsAndReceiptsValid(signals) && resourceQuantitiesFit(p.Usage.AcceptedMessages, uint64(len(p.Receipts)), uint64(len(effects)), uint64(len(children))) && resourceQuantitiesFit(p.Usage.PreparedEffects, uint64(len(p.Pending)), uint64(len(effects)))
 }
 
 // claim records key and reports whether it was not already present.
@@ -252,7 +257,7 @@ func (p ProcessCheckpoint) signalAdmitted(signal Signal) bool {
 		return true
 	}
 	index, found = slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
-		return strings.Compare(wait.Wait.Key.String(), key.String())
+		return wait.Wait.compareKey(key)
 	})
 	return found && p.Waits[index].Wait.Admits(signal.Payload()) == nil
 }
@@ -298,10 +303,14 @@ func (p ProcessCheckpoint) process() *processState {
 			process.reaped[child.Key] = child.clone()
 		}
 	}
-	for _, wait := range p.Waits {
-		process.waits[wait.Wait.Key] = wait.Wait
-		if wait.Pending {
-			process.offered[wait.Wait.Key] = true
+	if len(p.Waits) != 0 {
+		process.waits = make(map[WaitKey]waitBinding, len(p.Waits))
+		for _, wait := range p.Waits {
+			binding := waitBinding{wait: wait.Wait}
+			if wait.Pending {
+				binding.offeredAt = p.Usage.CommittedSteps
+			}
+			process.waits[wait.Wait.Key] = binding
 		}
 	}
 	for _, pending := range p.Pending {
@@ -334,8 +343,8 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	return p
 }
 
-// Retaining the first contract after withdrawal keeps a WaitKey immutable even
-// when recovery starts after its original declaration.
+// WaitCheckpoint keeps a contract across withdrawal and while its answer
+// is queued. After consumption only the SignalReceipt closes the key.
 type WaitCheckpoint struct {
 	Wait    Wait `json:"wait"`
 	Pending bool `json:"pending" jsonwire:"required"`

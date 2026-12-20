@@ -2,6 +2,7 @@ package run
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -12,6 +13,9 @@ type Wait struct {
 	AnswerSchema   jsonschema.Schema `json:"answer_schema,omitzero"`
 	MaxAnswerBytes int               `json:"max_answer_bytes"`
 }
+
+func (w Wait) compareKey(key WaitKey) int { return strings.Compare(w.Key.String(), key.String()) }
+func (w Wait) compare(other Wait) int     { return w.compareKey(other.Key) }
 
 func (w Wait) Valid() bool {
 	return w.Key.Valid() && w.MaxAnswerBytes >= 0 && w.MaxAnswerBytes <= MaxPayloadBytes
