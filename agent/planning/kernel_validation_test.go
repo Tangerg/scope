@@ -83,7 +83,7 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 	observation.Sense = &awaitedSense{Effect: awaited.From(validationTurn(1))}
 	for _, pending := range []executionState{newState(), observation} {
 		wire := string(planningValue(pending.snapshot()).Payload().JSON())
-		wrongSlot := planningValue(run.ParsePayload([]byte(strings.Replace(wire, `"index":0`, `"index":1`, 1))))
+		wrongSlot := planningValue(run.ParsePayload([]byte(strings.Replace(wire, `/0"`, `/1"`, 1))))
 		if _, err := definition.Restore(t.Context(), planningValue(run.NewExecutionState(executionStateKind, wrongSlot))); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatal("a lone Action or observation occupied a second slot", err)
 		}

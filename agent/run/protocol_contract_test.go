@@ -44,6 +44,9 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 			t.Fatal("structural EffectID lost coordinates")
 		}
 		wire := controlValue(jsonv2.Marshal(value))
+		if string(wire) != `"`+value.String()+`"` {
+			t.Fatalf("effect JSON differs from its path: %s", wire)
+		}
 		var decoded EffectID
 		if err := jsonv2.Unmarshal(wire, &decoded); err != nil || decoded != value {
 			t.Fatalf("effect wire=%s error=%v", wire, err)
@@ -52,14 +55,23 @@ func TestPathIdentityOwnsAncestryAndCoordinates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, value := range []string{"root/0/0", "root/01/0", "root/1/01", "root/-1/0", "root/1/4294967296", "root/a/0", "root/1", "root/18446744073709551616/0"} {
+	for _, value := range []string{"root/0/0", "root/01/0", "root/1/01", "root/+1/0", "root/1/+0", "root/-1/0", "root/1/4294967296", "root/a/0", "root/1", "root/18446744073709551616/0"} {
 		if _, err := ParseEffectID(value); !errors.Is(err, ErrInvalidIdentity) {
 			t.Fatalf("accepted invalid coordinates %q", value)
 		}
 	}
-	for _, wire := range []string{`null`, `{}`, `{"process":"root","step":1}`, `{"process":"root","step":1,"index":0,"attempt":1}`} {
-		var id EffectID
-		if err := jsonv2.Unmarshal([]byte(wire), &id); err == nil {
+	previous := EffectID{Process: root, Step: 17}
+	path := controlValue(previous.AppendText([]byte("effect:")))
+	if string(path) != "effect:"+root.String()+"/17/0" {
+		t.Fatalf("effect lost its prefix or index: %s", path)
+	}
+	invalid := EffectID{Process: root}
+	if path, err := invalid.AppendText([]byte("prefix")); !errors.Is(err, ErrInvalidIdentity) || string(path) != "prefix" {
+		t.Fatalf("invalid EffectID changed its destination: %s %v", path, err)
+	}
+	for _, wire := range []string{`null`, `""`, `"root/01/0"`, `"root/1/00"`, `"root/1"`, `"root/0/1"`, `{}`, `{"process":"root","step":1,"index":0}`} {
+		id := previous
+		if err := jsonv2.Unmarshal([]byte(wire), &id); err == nil || id != previous {
 			t.Fatalf("accepted ambiguous EffectID %s", wire)
 		}
 	}

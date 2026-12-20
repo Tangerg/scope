@@ -70,7 +70,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	if _, err := definition.Restore(t.Context(), valid); err != nil {
 		t.Fatal("valid pending model failed to restore", err)
 	}
-	misplaced := bytes.Replace(valid.Payload().JSON(), []byte(`"index":0`), []byte(`"index":1`), 1)
+	misplaced := bytes.Replace(valid.Payload().JSON(), []byte(`/0"`), []byte(`/1"`), 1)
 	wrongSlot := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(misplaced))))
 	if _, err := definition.Restore(t.Context(), wrongSlot); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("a lone model request occupied a second slot", err)

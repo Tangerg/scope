@@ -26,14 +26,13 @@ func (s Single) ID() run.EffectID {
 
 func (s Single) Valid() bool { return s.ID().Valid() }
 
-func (s *Single) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	id := s.ID()
-	return id.MarshalJSONTo(encoder)
+func (s Single) AppendText(dst []byte) ([]byte, error) {
+	return s.ID().AppendText(dst)
 }
 
-func (s *Single) UnmarshalJSON(data []byte) error {
+func (s *Single) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var id run.EffectID
-	if err := id.UnmarshalJSON(data); err != nil {
+	if err := id.UnmarshalJSONFrom(decoder); err != nil {
 		return err
 	}
 	if id.Index != 0 {

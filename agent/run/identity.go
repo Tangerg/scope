@@ -9,9 +9,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 const maxIdentityBytes = 256
@@ -48,12 +45,14 @@ func (i identity) String() string { return i.value }
 func (i identity) Valid() bool    { return i.value != "" }
 func (i identity) IsZero() bool   { return !i.Valid() }
 
-func (i identity) MarshalText() ([]byte, error) {
+func (i identity) AppendText(dst []byte) ([]byte, error) {
 	if !i.Valid() {
-		return nil, ErrInvalidIdentity
+		return dst, ErrInvalidIdentity
 	}
-	return []byte(i.value), nil
+	return append(dst, i.value...), nil
 }
+
+func (i identity) MarshalText() ([]byte, error) { return i.AppendText(nil) }
 
 func (identity) JSONSchemaModel() any { return "" }
 
@@ -85,19 +84,16 @@ func (p ProcessID) Root() ProcessID {
 }
 
 func (p ProcessID) Parent() (ProcessID, bool) {
-	index := strings.LastIndexByte(p.path, '/')
-	if index < 0 {
+	parent, _, found := strings.CutLast(p.path, pathSeparator)
+	if !found {
 		return ProcessID{}, false
 	}
-	return ProcessID{path: p.path[:index]}, true
+	return ProcessID{path: parent}, true
 }
 
 func (p ProcessID) Key() (ChildKey, bool) {
-	index := strings.LastIndexByte(p.path, '/')
-	if index < 0 {
-		return ChildKey{}, false
-	}
-	return ChildKey{identity{p.path[index+1:]}}, true
+	_, key, found := strings.CutLast(p.path, pathSeparator)
+	return ChildKey{identity{key}}, found
 }
 
 // Depth counts p's ancestors, so a root process has depth zero.
@@ -113,25 +109,18 @@ func (p ProcessID) Child(key ChildKey) (ProcessID, error) {
 // Contains reports whether other lies in the subtree rooted at p. The relation
 // is reflexive: a process contains itself.
 func (p ProcessID) Contains(other ProcessID) bool {
-	for other.Valid() {
-		if p == other {
-			return true
-		}
-		parent, ok := other.Parent()
-		if !ok {
-			return false
-		}
-		other = parent
-	}
-	return false
+	suffix, matched := strings.CutPrefix(other.path, p.path)
+	return p.Valid() && matched && (suffix == "" || strings.HasPrefix(suffix, pathSeparator))
 }
 
-func (p ProcessID) MarshalText() ([]byte, error) {
+func (p ProcessID) AppendText(dst []byte) ([]byte, error) {
 	if !p.Valid() {
-		return nil, ErrInvalidIdentity
+		return dst, ErrInvalidIdentity
 	}
-	return []byte(p.path), nil
+	return append(dst, p.path...), nil
 }
+
+func (p ProcessID) MarshalText() ([]byte, error) { return p.AppendText(nil) }
 
 func (p *ProcessID) UnmarshalText(data []byte) error {
 	value, err := ParseProcessID(string(data))
@@ -204,10 +193,12 @@ func (c *ChildKey) UnmarshalText(data []byte) error {
 	return err
 }
 
+// EffectID identifies one intent. Its JSON form is the same canonical
+// process/step/index path accepted by ParseEffectID.
 type EffectID struct {
-	Process ProcessID `json:"process"`
-	Step    uint64    `json:"step"`
-	Index   uint32    `json:"index" jsonwire:"required"`
+	Process ProcessID
+	Step    uint64
+	Index   uint32
 }
 
 func (e EffectID) Valid() bool  { return e.Process.Valid() && e.Step > 0 }
@@ -222,33 +213,31 @@ func (e EffectID) Compare(other EffectID) int {
 // Precedes reports whether e was declared before other by the same process.
 // Effects of different processes have no declaration order.
 func (e EffectID) Precedes(other EffectID) bool {
-	if e.Process != other.Process {
-		return false
-	}
-	return e.Step < other.Step || e.Step == other.Step && e.Index < other.Index
+	return e.Process == other.Process && e.Compare(other) < 0
 }
 
 func (e EffectID) String() string {
-	if !e.Valid() {
-		return ""
-	}
-	return e.Process.String() + pathSeparator + strconv.FormatUint(e.Step, 10) + pathSeparator + strconv.FormatUint(uint64(e.Index), 10)
+	path, _ := e.AppendText(nil)
+	return string(path)
 }
 
-func cutLast(value, separator string) (before, after string, found bool) {
-	index := strings.LastIndex(value, separator)
-	if index < 0 {
-		return value, "", false
+func (e EffectID) AppendText(dst []byte) ([]byte, error) {
+	if !e.Valid() {
+		return dst, ErrInvalidIdentity
 	}
-	return value[:index], value[index+len(separator):], true
+	dst = append(dst, e.Process.path...)
+	dst = append(dst, pathSeparator...)
+	dst = strconv.AppendUint(dst, e.Step, 10)
+	dst = append(dst, pathSeparator...)
+	return strconv.AppendUint(dst, uint64(e.Index), 10), nil
 }
 
 func ParseEffectID(value string) (EffectID, error) {
-	rest, encodedIndex, found := cutLast(value, pathSeparator)
+	rest, encodedIndex, found := strings.CutLast(value, pathSeparator)
 	if !found {
 		return EffectID{}, ErrInvalidIdentity
 	}
-	encodedProcess, encodedStep, found := cutLast(rest, pathSeparator)
+	encodedProcess, encodedStep, found := strings.CutLast(rest, pathSeparator)
 	if !found {
 		return EffectID{}, ErrInvalidIdentity
 	}
@@ -257,43 +246,32 @@ func ParseEffectID(value string) (EffectID, error) {
 		return EffectID{}, err
 	}
 	step, err := strconv.ParseUint(encodedStep, 10, 64)
-	if err != nil || step == 0 {
+	if err != nil || strings.HasPrefix(encodedStep, "0") {
 		return EffectID{}, ErrInvalidIdentity
 	}
 	index, err := strconv.ParseUint(encodedIndex, 10, 32)
-	if err != nil {
+	if err != nil || len(encodedIndex) > 1 && encodedIndex[0] == '0' {
 		return EffectID{}, ErrInvalidIdentity
 	}
-	id := EffectID{Process: process, Step: step, Index: uint32(index)}
-	if id.String() != value {
-		return EffectID{}, ErrInvalidIdentity
-	}
-	return id, nil
+	return EffectID{Process: process, Step: step, Index: uint32(index)}, nil
 }
 
-func (e *EffectID) MarshalJSONTo(encoder *jsontext.Encoder) error {
-	if !e.Valid() {
-		return ErrInvalidIdentity
-	}
-	return jsoncodec.Encode(encoder, (*effectIDWire)(e))
-}
-
-func (e *EffectID) UnmarshalJSON(data []byte) error {
-	value, err := jsonwire.Decode[effectIDWire](data)
+func (e *EffectID) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	token, err := decoder.ReadToken()
 	if err != nil {
 		return err
 	}
-	candidate := EffectID(value)
-	if !candidate.Valid() {
+	if token.Kind() != jsontext.KindString {
 		return ErrInvalidIdentity
 	}
-	*e = candidate
-	return nil
+	id, err := ParseEffectID(token.String())
+	if err == nil {
+		*e = id
+	}
+	return err
 }
 
-func (EffectID) JSONSchemaModel() any { return effectIDWire{} }
-
-type effectIDWire EffectID
+func (EffectID) JSONSchemaModel() any { return "" }
 
 // Epoch fences writers: each Activated advances it, and a Store rejects any
 // batch appended under an older one.
