@@ -96,7 +96,7 @@ func Example_compactionAndRecall() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(view.Summary, answer.Text())
+	fmt.Println(view.Summary.Text(), answer.Text())
 	recall, err := session.NewRecall(session.RecallConfig{
 		Conversation: "design", Reader: store, MaxScanMessages: 4, MaxMatches: 1, MaxExcerptBytes: len("Door clearance is 2.4 meters."),
 	})

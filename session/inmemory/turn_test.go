@@ -107,7 +107,7 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 	if _, err := store.LoadTurn(ctx, session.TurnKey{Conversation: "c", ID: "bad\x00id"}); !errors.Is(err, session.ErrInvalidTurnID) {
 		t.Fatalf("invalid turn lookup returned %v", err)
 	}
-	compaction := session.Compaction{}
+
 	query := session.Range{Limit: 1}
 	for _, f := range []func() error{
 		func() error { _, err := store.BeginTurn(canceled, key, request); return err },
@@ -115,7 +115,7 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 		func() error { return store.CompleteTurn(canceled, key, completion) },
 		func() error { _, err := store.ReadRange(canceled, "c", query); return err },
 		func() error { _, err := store.View(canceled, "c"); return err },
-		func() error { return store.Compact(canceled, "c", compaction) },
+		func() error { return store.Compact(canceled, "c", session.ViewRevision{}, session.Summary{}) },
 	} {
 		if err := f(); !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
@@ -127,7 +127,7 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 		func() error { return store.CompleteTurn(ctx, session.TurnKey{}, session.TurnCompletion{}) },
 		func() error { _, err := store.ReadRange(ctx, "", query); return err },
 		func() error { _, err := store.View(ctx, " "); return err },
-		func() error { return store.Compact(ctx, " ", compaction) },
+		func() error { return store.Compact(ctx, " ", session.ViewRevision{}, session.Summary{}) },
 	} {
 		if err := f(); !errors.Is(err, session.ErrInvalidConversationID) {
 			t.Fatal(err)
@@ -150,7 +150,7 @@ func TestTurnAndContextRejectCanceledInvalidAndClosedWork(t *testing.T) {
 		func() error { _, err := store.LoadTurn(ctx, key); return err },
 		func() error { return store.CompleteTurn(ctx, key, completion) },
 		func() error { _, err := store.View(ctx, "c"); return err },
-		func() error { return store.Compact(ctx, "c", compaction) },
+		func() error { return store.Compact(ctx, "c", session.ViewRevision{}, session.Summary{}) },
 	} {
 		if err := f(); !errors.Is(err, session.ErrConversationClosed) {
 			t.Fatal(err)
@@ -199,7 +199,7 @@ func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
 	if _, err = store.Append(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Compact(ctx, "c", session.Compaction{Expected: session.ViewRevision{Head: 3}, Covered: 1, Summary: "first summary"}); err != nil {
+	if err = store.Compact(ctx, "c", session.ViewRevision{Head: 3}, mustSummary(t, 1, "first summary")); err != nil {
 		t.Fatal(err)
 	}
 	key := session.TurnKey{Conversation: "c", ID: "turn"}
@@ -214,7 +214,7 @@ func TestTurnKeepsItsRangeAndSummaryAcrossCompaction(t *testing.T) {
 	summary := original.History[0].Text()
 	original.History[1].Parts[0].Text = "changed"
 	original.Intent.User.Parts[0].Text = "changed"
-	if err = store.Compact(ctx, "c", session.Compaction{Expected: session.ViewRevision{Head: 3, Covered: 1}, Covered: 2, Summary: "second summary"}); err != nil {
+	if err = store.Compact(ctx, "c", session.ViewRevision{Head: 3, Covered: 1}, mustSummary(t, 2, "second summary")); err != nil {
 		t.Fatal(err)
 	}
 	if err = store.CompleteTurn(ctx, key, session.TurnCompletion{RunRef: request.RunRef}); err != nil {

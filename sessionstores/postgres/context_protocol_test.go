@@ -46,15 +46,19 @@ func TestManagedContextUsesIndexedRangesAndOneLockedBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.ReadRange(t.Context(), "view", session.Range{After: 1, Limit: 1})
-	if err != nil || got.Next != 2 || got.Head != 3 || len(got.Messages) != 1 || got.Messages[0].Text() != "Received" {
-		t.Fatalf("range = %+v, %v", got, err)
+	window := session.Range{After: 1, Limit: 1}
+	got, err := store.ReadRange(t.Context(), "view", window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next, nextErr := got.Next(window); nextErr != nil || next != 2 || got.Head != 3 || len(got.Messages) != 1 || got.Messages[0].Text() != "Received" {
+		t.Fatalf("range = %+v, next=%d, %v", got, next, nextErr)
 	}
 	view, err := store.View(t.Context(), "view")
-	if err != nil || len(view.Messages) != 3 || view.Revision.Head != 3 {
+	if err != nil || len(view.Messages) != 3 || view.Revision().Head != 3 {
 		t.Fatalf("view = %+v, %v", view, err)
 	}
-	if err := store.Compact(t.Context(), "view", session.Compaction{Expected: view.Revision, Covered: 2, Summary: "Earlier exchange"}); err != nil {
+	if err := store.Compact(t.Context(), "view", view.Revision(), mustSummary(t, 2, "Earlier exchange")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.LoadTurn(t.Context(), session.TurnKey{Conversation: "view", ID: "bad\x00id"}); !errors.Is(err, session.ErrInvalidTurnID) {
@@ -72,4 +76,13 @@ func contextProtocolRow(names []string, oids []uint32, values []string) []pgprot
 		row[i] = []byte(values[i])
 	}
 	return []pgproto3.BackendMessage{&pgproto3.RowDescription{Fields: fields}, &pgproto3.DataRow{Values: row}, &pgproto3.CommandComplete{CommandTag: []byte("SELECT 1")}}
+}
+
+func mustSummary(t *testing.T, covered session.Cursor, text string) session.Summary {
+	t.Helper()
+	summary, err := session.NewSummary(covered, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return summary
 }

@@ -33,7 +33,7 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	if err != nil || len(view.Messages) != 1 {
 		t.Fatalf("view = %+v, %v", view, err)
 	}
-	if stale := middleware.Context(store).Compact(t.Context(), id, session.Compaction{}); !errors.Is(stale, session.ErrContextConflict) {
+	if stale := middleware.Context(store).Compact(t.Context(), id, session.ViewRevision{}, session.Summary{}); !errors.Is(stale, session.ErrContextConflict) {
 		t.Fatalf("compaction = %v", stale)
 	}
 	if _, rangeErr := middleware.Range(store).ReadRange(t.Context(), id, session.Range{Limit: 1}); rangeErr != nil {
@@ -63,7 +63,9 @@ func TestSessionObservesManagedTurnAndActiveContext(t *testing.T) {
 	invalid := telemetry.Middleware{}
 	for _, invalidCall := range []func() error{
 		func() error { _, err := invalid.Context(store).View(t.Context(), id); return err },
-		func() error { return invalid.Context(store).Compact(t.Context(), id, session.Compaction{}) },
+		func() error {
+			return invalid.Context(store).Compact(t.Context(), id, session.ViewRevision{}, session.Summary{})
+		},
 		func() error { _, err := invalid.Range(store).ReadRange(t.Context(), id, session.Range{}); return err },
 		func() error { _, err := invalid.Recall(recall).Search(t.Context(), session.RecallQuery{}); return err },
 		func() error { _, err := invalid.Turns(store).LoadTurn(t.Context(), key); return err },

@@ -322,11 +322,18 @@ func (s *Store) appendTranscript(ctx context.Context, tx pgx.Tx, id session.Conv
 	return end, nil
 }
 
-func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.ConversationID) (session.ContextView, error) {
+// Stored bounds select original messages. Raw pages do not depend on a
+// valid summary, even when the active view needs repair.
+type viewBounds struct {
+	revision session.ViewRevision
+	summary  string
+}
+
+func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.ConversationID) (viewBounds, error) {
 	var head, covered int64
 	var closed bool
-	var view session.ContextView
-	err := tx.QueryRow(ctx, s.revisionSQL, id).Scan(&closed, &covered, &view.Summary, &head)
+	var view viewBounds
+	err := tx.QueryRow(ctx, s.revisionSQL, id).Scan(&closed, &covered, &view.summary, &head)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return view, nil
 	}
@@ -339,7 +346,7 @@ func (s *Store) revision(ctx context.Context, tx pgx.Tx, id session.Conversation
 	if covered < 0 || head < covered {
 		return view, session.ErrInvalidRange
 	}
-	view.Revision = session.ViewRevision{Head: session.Cursor(head), Covered: session.Cursor(covered)}
+	view.revision = session.ViewRevision{Head: session.Cursor(head), Covered: session.Cursor(covered)}
 	return view, nil
 }
 
@@ -414,16 +421,16 @@ func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query 
 	if err != nil {
 		return session.Page{}, err
 	}
-	head := view.Revision.Head
-	if query.After > head {
-		return session.Page{}, session.ErrInvalidRange
+	head := view.revision.Head
+	next, err := query.End(head)
+	if err != nil {
+		return session.Page{}, err
 	}
-	next := query.After + min(session.Cursor(query.Limit), head-query.After)
 	messages, err := s.readMessages(ctx, tx, id, query.After, next)
 	if err != nil {
 		return session.Page{}, err
 	}
-	return session.Page{Messages: messages, Next: next, Head: head}, nil
+	return session.Page{Messages: messages, Head: head}, nil
 }
 
 func (s *Store) contextView(ctx context.Context, tx pgx.Tx, id session.ConversationID) (session.ContextView, error) {
@@ -434,12 +441,16 @@ func (s *Store) contextView(ctx context.Context, tx pgx.Tx, id session.Conversat
 	return s.viewAt(ctx, tx, id, view)
 }
 
-func (s *Store) viewAt(ctx context.Context, tx pgx.Tx, id session.ConversationID, view session.ContextView) (session.ContextView, error) {
-	messages, err := s.readMessages(ctx, tx, id, view.Revision.Covered, view.Revision.Head)
+func (s *Store) viewAt(ctx context.Context, tx pgx.Tx, id session.ConversationID, bounds viewBounds) (session.ContextView, error) {
+	summary, err := session.NewSummary(bounds.revision.Covered, bounds.summary)
 	if err != nil {
 		return session.ContextView{}, err
 	}
-	view.Messages = messages
+	messages, err := s.readMessages(ctx, tx, id, bounds.revision.Covered, bounds.revision.Head)
+	if err != nil {
+		return session.ContextView{}, err
+	}
+	view := session.ContextView{Summary: summary, Messages: messages}
 	if err := view.ValidateBoundary(); err != nil {
 		return session.ContextView{}, err
 	}
@@ -469,7 +480,7 @@ func (s *Store) lock(ctx context.Context, tx pgx.Tx, id session.ConversationID) 
 	return nil
 }
 
-func (s *Store) Compact(ctx context.Context, id session.ConversationID, compaction session.Compaction) (err error) {
+func (s *Store) Compact(ctx context.Context, id session.ConversationID, expected session.ViewRevision, summary session.Summary) (err error) {
 	if validationErr := id.Validate(); validationErr != nil {
 		return validationErr
 	}
@@ -485,10 +496,10 @@ func (s *Store) Compact(ctx context.Context, id session.ConversationID, compacti
 	if err != nil {
 		return err
 	}
-	if err = compaction.ValidateFor(view); err != nil {
+	if err = view.ValidateCompaction(expected, summary); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, s.updateSummarySQL, id, int64(compaction.Covered), compaction.Summary)
+	tag, err := tx.Exec(ctx, s.updateSummarySQL, id, int64(summary.Covered()), summary.Text())
 	if err != nil {
 		return err
 	}
@@ -513,7 +524,7 @@ func (s *Store) assertIdle(ctx context.Context, tx pgx.Tx, id session.Conversati
 // intent, even when the conversation has grown since admission.
 type turnRow struct {
 	intent session.TurnIntent
-	view   session.ContextView
+	view   viewBounds
 	digest string
 }
 
@@ -521,7 +532,7 @@ func (s *Store) readTurn(ctx context.Context, tx pgx.Tx, key session.TurnKey) (t
 	var row turnRow
 	var wire []byte
 	var digest *string
-	err := tx.QueryRow(ctx, s.loadTurnSQL, key.Conversation, key.ID).Scan(&wire, &row.view.Revision.Head, &row.view.Revision.Covered, &row.view.Summary, &digest)
+	err := tx.QueryRow(ctx, s.loadTurnSQL, key.Conversation, key.ID).Scan(&wire, &row.view.revision.Head, &row.view.revision.Covered, &row.view.summary, &digest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return turnRow{}, session.ErrTurnNotFound
 	}
@@ -603,7 +614,8 @@ func (s *Store) BeginTurn(ctx context.Context, key session.TurnKey, intent sessi
 	if err != nil {
 		return session.Turn{}, err
 	}
-	tag, err := tx.Exec(ctx, s.insertTurnSQL, key.Conversation, key.ID, string(wire), int64(view.Revision.Head), int64(view.Revision.Covered), view.Summary)
+	revision := view.Revision()
+	tag, err := tx.Exec(ctx, s.insertTurnSQL, key.Conversation, key.ID, string(wire), int64(revision.Head), int64(revision.Covered), view.Summary.Text())
 	if err != nil {
 		return session.Turn{}, err
 	}

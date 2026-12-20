@@ -107,7 +107,7 @@ func AcceptTurn(intent TurnIntent, view ContextView) (Turn, error) {
 	if err := view.ValidateBoundary(); err != nil {
 		return Turn{}, err
 	}
-	turn := Turn{Intent: intent.Clone(), History: view.Prompt()}
+	turn := Turn{Intent: intent.Clone(), History: historyMessages(view.Prompt()).clone()}
 	if err := turn.Validate(); err != nil {
 		return Turn{}, err
 	}

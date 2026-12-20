@@ -62,36 +62,41 @@ func (r *Recall) Search(ctx context.Context, query RecallQuery) (RecallResult, e
 		return RecallResult{}, err
 	}
 	result := RecallResult{Next: query.After}
+	var lastHead Cursor
 	for remaining := r.config.MaxScanMessages; remaining > 0; {
 		if err := ctx.Err(); err != nil {
 			return RecallResult{}, err
 		}
-		limit := min(remaining, MaxPageMessages)
-		page, err := r.config.Reader.ReadRange(ctx, r.config.Conversation, Range{After: result.Next, Limit: limit})
+		window := Range{After: result.Next, Limit: min(remaining, MaxPageMessages)}
+		page, err := r.config.Reader.ReadRange(ctx, r.config.Conversation, window)
 		if err != nil {
 			return RecallResult{}, err
 		}
+		next, err := page.Next(window)
+		if err != nil {
+			return RecallResult{}, err
+		}
+		if page.Head < lastHead {
+			return RecallResult{}, ErrInvalidRange
+		}
+		lastHead = page.Head
 		if remaining == r.config.MaxScanMessages {
 			result.Head = page.Head
 		}
-		if len(page.Messages) > limit || page.Next < result.Next || page.Next-result.Next != Cursor(len(page.Messages)) || page.Next > page.Head {
-			return RecallResult{}, ErrInvalidRange
-		}
-		if page.Head < result.Head || len(page.Messages) == 0 && result.Next < result.Head {
-			return RecallResult{}, ErrInvalidRange
-		}
-		for _, message := range page.Messages {
-			result.Next++
+		for i, message := range page.Messages {
 			text := message.Text()
 			if at := pattern.FindStringIndex(text); at != nil {
+				position := window.After + Cursor(i) + 1
 				result.Matches = append(result.Matches, RecallMatch{
-					Conversation: r.config.Conversation, Position: result.Next, Excerpt: recallExcerpt(text, at[0], r.config.MaxExcerptBytes),
+					Conversation: r.config.Conversation, Position: position, Excerpt: recallExcerpt(text, at[0], r.config.MaxExcerptBytes),
 				})
 				if len(result.Matches) == r.config.MaxMatches {
+					result.Next = position
 					return result, nil
 				}
 			}
 		}
+		result.Next = next
 		remaining = int(min(Cursor(remaining-len(page.Messages)), result.Head-result.Next))
 	}
 	return result, nil

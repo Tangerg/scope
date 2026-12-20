@@ -91,11 +91,15 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := store.ReadRange(t.Context(), id, session.Range{After: 1, Limit: 2})
-	if err != nil || page.Next != 3 || page.Head != 4 || len(page.Messages) != 2 || page.Messages[1].Text() != "recent" {
-		t.Fatalf("indexed page = %+v, %v", page, err)
+	window := session.Range{After: 1, Limit: 2}
+	page, err := store.ReadRange(t.Context(), id, window)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err = store.Compact(t.Context(), id, session.Compaction{Expected: session.ViewRevision{Head: 4}, Covered: 2, Summary: "Prior exchange"}); err != nil {
+	if next, nextErr := page.Next(window); nextErr != nil || next != 3 || page.Head != 4 || len(page.Messages) != 2 || page.Messages[1].Text() != "recent" {
+		t.Fatalf("indexed page = %+v, next=%d, %v", page, next, nextErr)
+	}
+	if err = store.Compact(t.Context(), id, session.ViewRevision{Head: 4}, mustSummary(t, 2, "Prior exchange")); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := postgres.NewStore(t.Context(), postgres.StoreConfig{Pool: pool, TableName: table})
@@ -148,10 +152,10 @@ func TestNativeSessionReopensWithTheSameRangesAndTurnAdmission(t *testing.T) {
 		}
 	}
 	view, err := peer.View(t.Context(), id)
-	if err != nil || view.Revision != (session.ViewRevision{Head: 6, Covered: 2}) || len(view.Messages) != 4 || view.Messages[2].Text() != intent.User.Text() {
+	if err != nil || view.Revision() != (session.ViewRevision{Head: 6, Covered: 2}) || len(view.Messages) != 4 || view.Messages[2].Text() != intent.User.Text() {
 		t.Fatalf("committed context = %+v, %v", view, err)
 	}
-	if err = peer.Compact(t.Context(), id, session.Compaction{Expected: view.Revision, Covered: 4, Summary: "Updated summary"}); err != nil {
+	if err = peer.Compact(t.Context(), id, view.Revision(), mustSummary(t, 4, "Updated summary")); err != nil {
 		t.Fatal(err)
 	}
 	retry, err := store.BeginTurn(t.Context(), key, intent)
@@ -393,11 +397,11 @@ func TestNativeSessionRequiresAdmissionAndCompactionAcknowledgments(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Compact(ctx, "c", session.Compaction{Expected: view.Revision, Covered: 2, Summary: "first exchange"}); err == nil {
+	if err = store.Compact(ctx, "c", view.Revision(), mustSummary(t, 2, "first exchange")); err == nil {
 		t.Fatal("unrecorded compaction acknowledged")
 	}
 	current, err := store.View(ctx, "c")
-	if err != nil || current.Revision != view.Revision || current.Summary != view.Summary {
+	if err != nil || current.Revision() != view.Revision() || current.Summary != view.Summary {
 		t.Fatalf("failed compaction changed view: %+v, %v", current, err)
 	}
 }

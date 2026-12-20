@@ -3,20 +3,12 @@ package session
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	coresession "github.com/Tangerg/scope/session"
 )
-
-func (m Middleware) Context(next coresession.ContextStore) coresession.ContextStore {
-	if lo.IsNil(next) {
-		return nil
-	}
-	return contextStore{middleware: m, next: next}
-}
 
 type contextStore struct {
 	middleware Middleware
@@ -31,32 +23,25 @@ func (c contextStore) View(ctx context.Context, id coresession.ConversationID) (
 	defer errortelemetry.Finish(&err, observation.finish)
 	view, err = c.next.View(ctx, id)
 	if err == nil {
-		trace.SpanFromContext(ctx).SetAttributes(attribute.Int("session.active.message.count", len(view.Messages)), attribute.Bool("session.active.has_summary", view.Summary != ""))
+		trace.SpanFromContext(ctx).SetAttributes(attribute.Int("session.active.message.count", len(view.Messages)), attribute.Bool("session.active.has_summary", view.Summary.Covered() != 0))
 	}
 	return view, err
 }
 
-func (c contextStore) Compact(ctx context.Context, id coresession.ConversationID, compaction coresession.Compaction) (err error) {
+func (c contextStore) Compact(ctx context.Context, id coresession.ConversationID, expected coresession.ViewRevision, summary coresession.Summary) (err error) {
 	if validationErr := c.middleware.validate(); validationErr != nil {
 		return validationErr
 	}
 	ctx, observation := c.middleware.start(ctx, operationCompact, id)
 	defer errortelemetry.Finish(&err, observation.finish)
-	err = c.next.Compact(ctx, id, compaction)
-	if err == nil && compaction.Expected.Head >= compaction.Covered && compaction.Covered >= compaction.Expected.Covered {
+	err = c.next.Compact(ctx, id, expected, summary)
+	if err == nil {
 		trace.SpanFromContext(ctx).SetAttributes(
-			attribute.Int64("session.compaction.input.message.count", int64(compaction.Expected.Head-compaction.Expected.Covered)),
-			attribute.Int64("session.compaction.retained.message.count", int64(compaction.Expected.Head-compaction.Covered)),
+			attribute.Int64("session.compaction.input.message.count", int64(expected.Head-expected.Covered)),
+			attribute.Int64("session.compaction.retained.message.count", int64(expected.Head-summary.Covered())),
 		)
 	}
 	return err
-}
-
-func (m Middleware) Range(next coresession.RangeReader) coresession.RangeReader {
-	if lo.IsNil(next) {
-		return nil
-	}
-	return rangeReader{middleware: m, next: next}
 }
 
 type rangeReader struct {
@@ -79,13 +64,6 @@ func (r rangeReader) ReadRange(ctx context.Context, id coresession.ConversationI
 
 type RecallSearcher interface {
 	Search(context.Context, coresession.RecallQuery) (coresession.RecallResult, error)
-}
-
-func (m Middleware) Recall(next RecallSearcher) RecallSearcher {
-	if lo.IsNil(next) {
-		return nil
-	}
-	return recallSearcher{middleware: m, next: next}
 }
 
 type recallSearcher struct {

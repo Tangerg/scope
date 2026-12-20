@@ -174,10 +174,10 @@ func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
 		page session.Page
 		want error
 	}{
-		{session.Page{Messages: []chat.Message{one}, Next: 1, Head: 1}, nil},
+		{session.Page{Messages: []chat.Message{one}, Head: 1}, nil},
 		{session.Page{}, nil},
 		{session.Page{Head: 2}, session.ErrInvalidRange},
-		{session.Page{Messages: []chat.Message{two}, Next: 3, Head: 1}, session.ErrInvalidRange},
+		{session.Page{Messages: []chat.Message{one, two}, Head: 1}, session.ErrInvalidRange},
 	} {
 		recall, err := session.NewRecall(session.RecallConfig{Conversation: "scope", MaxScanMessages: 4, MaxMatches: 2, MaxExcerptBytes: 20,
 			Reader: rangeProbe(func(_ context.Context, id session.ConversationID, query session.Range) (session.Page, error) {
@@ -205,12 +205,12 @@ func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
 	}
 	config.Reader = rangeProbe(func(_ context.Context, _ session.ConversationID, query session.Range) (session.Page, error) {
 		if query.After == 0 {
-			return session.Page{Messages: []chat.Message{one}, Next: 1, Head: 2}, nil
+			return session.Page{Messages: []chat.Message{one}, Head: 2}, nil
 		}
 		if query.Limit != 1 {
 			t.Fatalf("requested messages beyond the observed head: %+v", query)
 		}
-		return session.Page{Messages: []chat.Message{two}, Next: 2, Head: 3}, nil
+		return session.Page{Messages: []chat.Message{two}, Head: 3}, nil
 	})
 	recall, err := session.NewRecall(config)
 	if err != nil {
@@ -219,10 +219,10 @@ func TestRecallValidatesPagesAndStopsAtTheFirstObservedHead(t *testing.T) {
 	if page, searchErr := recall.Search(t.Context(), session.RecallQuery{Text: "query"}); searchErr != nil || page.Next != 2 || page.Head != 2 || len(page.Matches) != 0 {
 		t.Fatalf("moving raw head leaked into recall page: %+v, %v", page, searchErr)
 	}
-	for _, second := range []session.Page{{Next: 1, Head: 3}, {Messages: []chat.Message{newer}, Next: 2, Head: 2}} {
+	for _, second := range []session.Page{{Head: 3}, {Messages: []chat.Message{newer}, Head: 2}} {
 		config.Reader = rangeProbe(func(_ context.Context, _ session.ConversationID, query session.Range) (session.Page, error) {
 			if query.After == 0 {
-				return session.Page{Messages: []chat.Message{one}, Next: 1, Head: 3}, nil
+				return session.Page{Messages: []chat.Message{one}, Head: 3}, nil
 			}
 			return second, nil
 		})
@@ -254,14 +254,12 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 	if _, appendErr := store.Append(t.Context(), batch); appendErr != nil {
 		t.Fatal(appendErr)
 	}
-	for _, trial := range []session.Compaction{
-		{Expected: session.ViewRevision{Head: 3}, Covered: 2, Summary: "  "},
-		{Expected: session.ViewRevision{Head: 3}, Covered: 0, Summary: "Valid summary"},
-		{Expected: session.ViewRevision{Head: 3}, Covered: 1, Summary: "Valid summary"},
-	} {
-		if compactErr := store.Compact(t.Context(), "c", trial); !errors.Is(compactErr, session.ErrUnsafeCompaction) {
-			t.Fatal(compactErr)
-		}
+	summary, err := session.NewSummary(1, "Valid summary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compactErr := store.Compact(t.Context(), "c", session.ViewRevision{Head: 3}, summary); !errors.Is(compactErr, session.ErrUnsafeCompaction) {
+		t.Fatalf("compacted through assistant turn: %v", compactErr)
 	}
 	sporadic := errors.New("summary provider error")
 	compactor, err := session.NewCompactor(session.CompactorConfig{Store: store, KeepTurns: 1, Summarizer: session.SummarizerFunc(func(context.Context, []chat.Message) (string, error) { return "unused answer", sporadic })})
@@ -272,7 +270,7 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 		t.Fatalf("failed summary amended context: %t, %v", compacted, compactErr)
 	}
 	active, err := store.View(t.Context(), "c")
-	if err != nil || active.Revision.Head != 3 || active.Revision.Covered != 0 || active.Summary != "" {
+	if err != nil || active.Revision().Head != 3 || active.Revision().Covered != 0 || active.Summary.Text() != "" {
 		t.Fatalf("committed view changed: %+v, %v", active, err)
 	}
 }
@@ -280,7 +278,7 @@ func TestCompactorRejectsUnsafeTurnBoundaryAndPreservesViewOnFailure(t *testing.
 func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 	request := session.TurnIntent{RunRef: "run", Binding: "program",
 		System: []chat.Message{chat.NewSystemMessage("policy")}, User: chat.NewUserMessage(chat.NewTextPart("question"))}
-	view := session.ContextView{Revision: session.ViewRevision{Head: 1}, Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("history"))}}
+	view := session.ContextView{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("history"))}}
 	turn, err := session.AcceptTurn(request, view)
 	if err != nil {
 		t.Fatal(err)
@@ -310,15 +308,26 @@ func TestAcceptTurnOwnsTheSelectedInput(t *testing.T) {
 
 func TestAcceptTurnRejectsInconsistentSummaryBoundaries(t *testing.T) {
 	intent := session.TurnIntent{Binding: "chat", RunRef: "run", User: chat.NewUserMessage(chat.NewTextPart("next"))}
-	previous := []chat.Message{chat.NewUserMessage(chat.NewTextPart("previous"))}
-	for _, view := range []session.ContextView{
-		{Revision: session.ViewRevision{Head: 1}, Summary: "unexpected summary", Messages: previous},
-		{Revision: session.ViewRevision{Covered: 1, Head: 2}, Summary: " ", Messages: previous},
-		{Revision: session.ViewRevision{Covered: 1, Head: 1}, Summary: "no retained turn"},
-		{Revision: session.ViewRevision{Covered: 1, Head: 2}, Summary: "split", Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("answer"))}},
+	for _, trial := range []struct {
+		covered session.Cursor
+		text    string
+	}{
+		{0, "unexpected summary"}, {1, " "}, {2, ""}, {1, "\xff"}, {1, strings.Repeat("x", (64<<10)+1)},
 	} {
-		if _, err := session.AcceptTurn(intent, view); !errors.Is(err, session.ErrUnsafeCompaction) {
-			t.Errorf("accepted view %+v: %v", view, err)
+		if _, err := session.NewSummary(trial.covered, trial.text); !errors.Is(err, session.ErrUnsafeCompaction) {
+			t.Fatalf("admitted %d messages with %d byte summary: %v", trial.covered, len(trial.text), err)
+		}
+	}
+	summary, err := session.NewSummary(1, "prior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []session.ContextView{
+		{Summary: summary},
+		{Summary: summary, Messages: []chat.Message{chat.NewAssistantMessage(chat.NewTextPart("answer"))}},
+	} {
+		if _, acceptErr := session.AcceptTurn(intent, view); !errors.Is(acceptErr, session.ErrUnsafeCompaction) {
+			t.Errorf("accepted view %+v: %v", view, acceptErr)
 		}
 	}
 }
@@ -345,5 +354,115 @@ func TestSummaryKeepsUsageAfterContradictoryFailure(t *testing.T) {
 	}
 	if len(receipts) != 1 || receipts[0].Source != metering.Summary || receipts[0].Counts.Output != metering.Reported(7) {
 		t.Fatalf("summary usage: %+v", receipts)
+	}
+}
+
+func TestRecallRejectsHeadRegressionAfterGrowth(t *testing.T) {
+	heads := []session.Cursor{3, 5, 4}
+	reader := rangeProbe(func(_ context.Context, _ session.ConversationID, query session.Range) (session.Page, error) {
+		return session.Page{
+			Head:     heads[query.After],
+			Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("match"))},
+		}, nil
+	})
+	recall, err := session.NewRecall(session.RecallConfig{Conversation: "c", Reader: reader, MaxScanMessages: 3, MaxMatches: 3, MaxExcerptBytes: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, searchErr := recall.Search(t.Context(), session.RecallQuery{Text: "match"}); !errors.Is(searchErr, session.ErrInvalidRange) || len(result.Matches) != 0 {
+		t.Fatalf("regressing page returned partial results: %+v, %v", result, searchErr)
+	}
+}
+
+func TestPageAdvancesOnlyByDeliveredMessages(t *testing.T) {
+	const last = ^session.Cursor(0)
+	window := session.Range{After: last - 2, Limit: session.MaxPageMessages}
+	message := chat.NewUserMessage(chat.NewTextPart("retained"))
+	page := session.Page{Head: last, Messages: []chat.Message{message}}
+	if end, err := window.End(last); err != nil || end != last {
+		t.Fatalf("bounded end = %d, %v", end, err)
+	}
+	if next, err := page.Next(window); err != nil || next != last-1 {
+		t.Fatalf("short page = %d, %v", next, err)
+	}
+	page.Messages = append(page.Messages, message)
+	if next, err := page.Next(window); err != nil || next != last {
+		t.Fatalf("last page = %d, %v", next, err)
+	}
+	window.Limit = 1
+	if _, err := page.Next(window); !errors.Is(err, session.ErrInvalidRange) {
+		t.Fatalf("accepted more than requested: %v", err)
+	}
+	window.After = last
+	if _, err := page.Next(window); !errors.Is(err, session.ErrInvalidRange) {
+		t.Fatalf("accepted cursor overflow: %v", err)
+	}
+}
+
+type fixedContext struct {
+	view session.ContextView
+}
+
+func (f fixedContext) View(context.Context, session.ConversationID) (session.ContextView, error) {
+	return f.view, nil
+}
+func (f fixedContext) Compact(context.Context, session.ConversationID, session.ViewRevision, session.Summary) error {
+	return errors.New("unexpected compaction")
+}
+
+func TestContextConsumersRejectInvalidBoundariesBeforeSummarization(t *testing.T) {
+	summary, err := session.NewSummary(1, "earlier conversation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fixedContext{view: session.ContextView{Summary: summary, Messages: []chat.Message{
+		chat.NewAssistantMessage(chat.NewTextPart("answer")), chat.NewUserMessage(chat.NewTextPart("next")),
+	}}}
+	reader, err := session.NewActiveReader(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if messages, readErr := reader.Read(t.Context(), "c"); !errors.Is(readErr, session.ErrUnsafeCompaction) || messages != nil {
+		t.Fatalf("invalid active history = %+v, %v", messages, readErr)
+	}
+	compactor, err := session.NewCompactor(session.CompactorConfig{
+		Store: store, KeepTurns: 1, Summarizer: session.SummarizerFunc(func(context.Context, []chat.Message) (string, error) {
+			t.Fatal("summarizer received a split turn")
+			return "", nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, compactErr := compactor.Compact(t.Context(), "c"); changed || !errors.Is(compactErr, session.ErrUnsafeCompaction) {
+		t.Fatalf("compacted incomplete turn = %v, %v", changed, compactErr)
+	}
+}
+
+func TestRecallResumesAtTheFirstUnreadMessage(t *testing.T) {
+	store := new(inmemory.Store)
+	match := chat.NewUserMessage(chat.NewTextPart("needle"))
+	skip := chat.NewUserMessage(chat.NewTextPart("other"))
+	batch, err := session.NewBatch("c", "first", skip, match, match, skip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Append(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	recall, err := session.NewRecall(session.RecallConfig{Reader: store, Conversation: "c", MaxScanMessages: 4, MaxMatches: 1, MaxExcerptBytes: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := session.RecallQuery{Text: "needle"}
+	for _, want := range []session.Cursor{2, 3, 4} {
+		result, searchErr := recall.Search(t.Context(), query)
+		if searchErr != nil || result.Head != 4 || result.Next != want {
+			t.Fatalf("after %d: %+v, %v", query.After, result, searchErr)
+		}
+		if want < 4 && (len(result.Matches) != 1 || result.Matches[0].Position != want) || want == 4 && len(result.Matches) != 0 {
+			t.Fatalf("matches at %d: %+v", want, result.Matches)
+		}
+		query.After = result.Next
 	}
 }

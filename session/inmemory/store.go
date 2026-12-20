@@ -39,8 +39,7 @@ type conversation struct {
 // releasing the conversation lock.
 type history struct {
 	messages []chat.Message
-	covered  session.Cursor
-	summary  string
+	summary  session.Summary
 }
 
 func (h *history) append(transcript session.Transcript) error {
@@ -54,26 +53,24 @@ func (h *history) append(transcript session.Transcript) error {
 
 func (h history) view() session.ContextView {
 	return session.ContextView{
-		Revision: session.ViewRevision{Head: session.Cursor(len(h.messages)), Covered: h.covered},
 		Summary:  h.summary,
-		Messages: h.messages[h.covered:],
+		Messages: h.messages[h.summary.Covered():],
 	}
 }
 
 // The transcript is append-only. A turn freezes its bounds and the summary
 // it saw, without retaining a separate copy of every earlier message.
 type admission struct {
-	intent   session.TurnIntent
-	revision session.ViewRevision
-	summary  string
-	digest   string
+	intent  session.TurnIntent
+	head    session.Cursor
+	summary session.Summary
+	digest  string
 }
 
 func (a admission) snapshot(messages []chat.Message) session.Turn {
 	view := session.ContextView{
-		Revision: a.revision,
 		Summary:  a.summary,
-		Messages: messages[a.revision.Covered:a.revision.Head],
+		Messages: cloneMessages(messages[a.summary.Covered():a.head]),
 	}
 	return session.Turn{Intent: a.intent.Clone(), History: view.Prompt(), CompletionDigest: a.digest}
 }
@@ -211,11 +208,11 @@ func (s *Store) ReadRange(ctx context.Context, id session.ConversationID, query 
 		return session.Page{}, err
 	}
 	head := session.Cursor(len(stored.messages))
-	if query.After > head {
-		return session.Page{}, session.ErrInvalidRange
+	end, err := query.End(head)
+	if err != nil {
+		return session.Page{}, err
 	}
-	end := query.After + min(session.Cursor(query.Limit), head-query.After)
-	return session.Page{Messages: cloneMessages(stored.messages[query.After:end]), Next: end, Head: head}, nil
+	return session.Page{Messages: cloneMessages(stored.messages[query.After:end]), Head: head}, nil
 }
 
 func (s *Store) View(ctx context.Context, id session.ConversationID) (session.ContextView, error) {
@@ -231,7 +228,7 @@ func (s *Store) View(ctx context.Context, id session.ConversationID) (session.Co
 	return view, nil
 }
 
-func (s *Store) Compact(ctx context.Context, id session.ConversationID, compaction session.Compaction) error {
+func (s *Store) Compact(ctx context.Context, id session.ConversationID, expected session.ViewRevision, summary session.Summary) error {
 	if err := id.Validate(); err != nil {
 		return err
 	}
@@ -240,18 +237,17 @@ func (s *Store) Compact(ctx context.Context, id session.ConversationID, compacti
 		return err
 	}
 	if c == nil {
-		return compaction.ValidateFor(session.ContextView{})
+		return (session.ContextView{}).ValidateCompaction(expected, summary)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := compaction.ValidateFor(c.history.view()); err != nil {
+	if err := c.history.view().ValidateCompaction(expected, summary); err != nil {
 		return err
 	}
-	c.history.covered = compaction.Covered
-	c.history.summary = compaction.Summary
+	c.history.summary = summary
 	return nil
 }
 
@@ -284,8 +280,7 @@ func (s *Store) admit(ctx context.Context, key session.TurnKey, intent session.T
 	if c.active != nil {
 		return admission{}, nil, session.ErrTurnInProgress
 	}
-	view := c.history.view()
-	turn := admission{intent: intent.Clone(), revision: view.Revision, summary: view.Summary}
+	turn := admission{intent: intent.Clone(), head: session.Cursor(len(c.history.messages)), summary: c.history.summary}
 	c.active = &pendingTurn{id: key.ID, admission: turn}
 	return turn, c.history.messages, nil
 }

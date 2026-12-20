@@ -87,7 +87,7 @@ func TestFailedAccessCannotPublishAnEmptyConversation(t *testing.T) {
 	if err := store.CompleteTurn(t.Context(), key, session.TurnCompletion{RunRef: req.RunRef}); !errors.Is(err, session.ErrTurnNotFound) {
 		t.Fatal(err)
 	}
-	if err := store.Compact(t.Context(), key.Conversation, session.Compaction{}); !errors.Is(err, session.ErrUnsafeCompaction) {
+	if err := store.Compact(t.Context(), key.Conversation, session.ViewRevision{}, session.Summary{}); !errors.Is(err, session.ErrUnsafeCompaction) {
 		t.Fatal(err)
 	}
 	canceled, cancel := context.WithCancel(t.Context())

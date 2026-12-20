@@ -41,6 +41,9 @@ func (c *Compactor) Compact(ctx context.Context, id ConversationID) (bool, error
 	if err != nil {
 		return false, err
 	}
+	if err = view.ValidateBoundary(); err != nil {
+		return false, err
+	}
 	firstKept, turns := 0, 0
 	for index := len(view.Messages) - 1; index >= 0; index-- {
 		if view.Messages[index].Role == chat.RoleUser {
@@ -54,17 +57,21 @@ func (c *Compactor) Compact(ctx context.Context, id ConversationID) (bool, error
 	if firstKept == 0 {
 		return false, nil
 	}
-	covered := view.Revision.Covered + Cursor(firstKept)
-	compaction := Compaction{Expected: view.Revision, Covered: covered}
-	if checkErr := validateCompactionPrefix(view, covered); checkErr != nil {
-		return false, checkErr
+	expected := view.Revision()
+	covered := expected.Covered + Cursor(firstKept)
+	if err = view.validatePrefix(covered); err != nil {
+		return false, err
 	}
-	input := ContextView{Summary: view.Summary, Messages: view.Messages[:firstKept]}.Prompt()
-	compaction.Summary, err = c.config.Summarizer.Summarize(ctx, input)
+	view.Messages = view.Messages[:firstKept:firstKept]
+	text, err := c.config.Summarizer.Summarize(ctx, view.Prompt())
 	if err != nil {
 		return false, err
 	}
-	if err := c.config.Store.Compact(ctx, id, compaction); err != nil {
+	summary, err := NewSummary(covered, text)
+	if err != nil {
+		return false, err
+	}
+	if err := c.config.Store.Compact(ctx, id, expected, summary); err != nil {
 		return false, err
 	}
 	return true, nil

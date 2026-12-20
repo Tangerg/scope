@@ -120,6 +120,34 @@ func (m Middleware) Conversations(next coresession.Lister) coresession.Lister {
 	return historyLister{middleware: m, next: next}
 }
 
+func (m Middleware) Context(next coresession.ContextStore) coresession.ContextStore {
+	if lo.IsNil(next) {
+		return nil
+	}
+	return contextStore{middleware: m, next: next}
+}
+
+func (m Middleware) Range(next coresession.RangeReader) coresession.RangeReader {
+	if lo.IsNil(next) {
+		return nil
+	}
+	return rangeReader{middleware: m, next: next}
+}
+
+func (m Middleware) Recall(next RecallSearcher) RecallSearcher {
+	if lo.IsNil(next) {
+		return nil
+	}
+	return recallSearcher{middleware: m, next: next}
+}
+
+func (m Middleware) Turns(next coresession.TurnStore) coresession.TurnStore {
+	if lo.IsNil(next) {
+		return nil
+	}
+	return turnStore{middleware: m, next: next}
+}
+
 func (m Middleware) validate() error {
 	if lo.IsNil(m.tracer) || lo.IsNil(m.duration) {
 		return fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)

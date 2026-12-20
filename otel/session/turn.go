@@ -3,18 +3,9 @@ package session
 import (
 	"context"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/otel/errortelemetry"
 	coresession "github.com/Tangerg/scope/session"
 )
-
-func (m Middleware) Turns(next coresession.TurnStore) coresession.TurnStore {
-	if lo.IsNil(next) {
-		return nil
-	}
-	return turnStore{middleware: m, next: next}
-}
 
 type turnStore struct {
 	middleware Middleware
