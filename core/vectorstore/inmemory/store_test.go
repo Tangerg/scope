@@ -432,20 +432,26 @@ func TestStore_DeleteIDs(t *testing.T) {
 		mustDoc(t, "2", "b", map[string]any{"k": "v"}),
 		mustDoc(t, "3", "c", map[string]any{"k": "v"}),
 	}
-	createReq := docs
-	if err := store.Upsert(ctx, batch(createReq)); err != nil {
-		t.Fatalf("Index: %v", err)
+	if err := store.Upsert(ctx, batch(docs)); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := store.DeleteIDs(ctx, nil); err != nil {
-		t.Fatalf("DeleteIDs(nil): %v", err)
+	req := &vectorstore.Query{Space: testSpace, Values: vectorFor("x")}
+	if before, err := search(store, ctx, req); err != nil || len(before) != len(docs) {
+		t.Fatalf("initial results = %v, %v", before, err)
 	}
-	if err := store.DeleteIDs(ctx, []string{"1", "missing"}); err != nil {
+	for _, ids := range [][]string{nil, {"missing", "missing"}} {
+		if err := store.DeleteIDs(ctx, ids); err != nil {
+			t.Fatal(err)
+		}
+		if hits, err := search(store, ctx, req); err != nil || len(hits) != len(docs) {
+			t.Fatalf("results after deleting %v = %v, %v", ids, hits, err)
+		}
+	}
+	if err := store.DeleteIDs(ctx, []string{"missing", "1", "1"}); err != nil {
 		t.Fatalf("DeleteIDs: %v", err)
 	}
 
-	req := &vectorstore.Query{Space: testSpace, Values: vectorFor("x"), Options: vectorstore.SearchOptions{TopK: vectorstore.DefaultTopK}}
-	req.Options.TopK = 10
 	got, err := search(store, ctx, req)
 	if err != nil {
 		t.Fatalf("Search: %v", err)

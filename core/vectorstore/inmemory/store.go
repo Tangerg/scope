@@ -3,7 +3,6 @@ package inmemory
 import (
 	"context"
 	"fmt"
-
 	"slices"
 	"sync"
 
@@ -105,10 +104,10 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("inmemory: index documents: %w", err)
 	}
-	records := s.writableLocked()
 	for _, r := range owned {
-		records[r.doc.ID] = r
+		s.records[r.doc.ID] = r
 	}
+	s.snapshotCache = nil
 	return nil
 }
 
@@ -145,18 +144,22 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	out := make([]vectorstore.SearchResult, len(hits))
-	for i, hit := range hits {
-		out[i] = vectorstore.SearchResult{Document: hit.Document.Clone(), Score: hit.Score}
+	// The ranking belongs to this query. A partial window can still
+	// reference discarded documents beyond the returned slice.
+	if len(hits) < cap(hits) {
+		hits = slices.Clone(hits)
+	}
+	for i := range hits {
+		hits[i].Document = hits[i].Document.Clone()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &vectorstore.SearchResponse{Results: out}, nil
+	return &vectorstore.SearchResponse{Results: hits}, nil
 }
 
-// Upsert replaces whole records. Readers share one immutable slice until
-// the next write, and unfinished searches can keep using the previous slice.
+// Readers share one immutable slice until a record changes. Unfinished
+// searches can keep using their previous slice.
 func (s *Store) snapshot() []*record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -167,11 +170,6 @@ func (s *Store) snapshot() []*record {
 		}
 	}
 	return s.snapshotCache
-}
-
-func (s *Store) writableLocked() map[string]*record {
-	s.snapshotCache = nil
-	return s.records
 }
 
 func (s *Store) search(ctx context.Context, query []float64, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
@@ -252,12 +250,12 @@ func (s *Store) deleteLocked(ctx context.Context, ids []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(ids) == 0 || len(s.records) == 0 {
-		return nil
-	}
-	records := s.writableLocked()
+	before := len(s.records)
 	for _, id := range ids {
-		delete(records, id)
+		delete(s.records, id)
+	}
+	if len(s.records) != before {
+		s.snapshotCache = nil
 	}
 	return nil
 }
@@ -266,5 +264,6 @@ func (s *Store) deleteLocked(ctx context.Context, ids []string) error {
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	clear(s.writableLocked())
+	clear(s.records)
+	s.snapshotCache = nil
 }

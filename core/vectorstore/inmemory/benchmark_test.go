@@ -11,17 +11,23 @@ import (
 )
 
 func BenchmarkQuery(b *testing.B) {
+	const (
+		readOnly = iota
+		replace
+		removeMissing
+	)
 	for _, tc := range []struct {
 		name                      string
 		records, dimensions, topK int
-		update                    bool
+		change                    int
 	}{
-		{"small", 32, 8, 5, false},
-		{"top10", 4096, 16, 10, false},
-		{"dense", 1024, 384, 10, false},
-		{"broad", 8192, 8, 4096, false},
-		{"all", 1024, 16, 1024, false},
-		{"mixed", 1024, 16, 10, true},
+		{"small", 32, 8, 5, readOnly},
+		{"top10", 4096, 16, 10, readOnly},
+		{"dense", 1024, 384, 10, readOnly},
+		{"broad", 8192, 8, 4096, readOnly},
+		{"all", 1024, 16, 1024, readOnly},
+		{"mixed", 1024, 16, 10, replace},
+		{"missing-delete", 1024, 16, 10, removeMissing},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			s, err := inmemory.NewStore(b.Context(), inmemory.StoreConfig{Space: testSpace, Dimensions: tc.dimensions})
@@ -44,8 +50,13 @@ func BenchmarkQuery(b *testing.B) {
 			update := &vectorstore.Batch{Space: testSpace, Records: records[1:2]}
 			b.ReportAllocs()
 			for b.Loop() {
-				if tc.update {
+				switch tc.change {
+				case replace:
 					if err := s.Upsert(b.Context(), update); err != nil {
+						b.Fatal(err)
+					}
+				case removeMissing:
+					if err := s.DeleteIDs(b.Context(), []string{"missing"}); err != nil {
 						b.Fatal(err)
 					}
 				}
