@@ -190,6 +190,12 @@ func (s Stepped) valid() bool {
 	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.Consumed() <= s.Delivered && !s.At.IsZero()
 }
 
+// Delivery does not consume the inbox. Only an arrival after this turn's
+// snapshot can make a Yield immediately runnable.
+func (s Stepped) suspends(inbox Inbox) bool {
+	return s.Transition.kind == TransitionKindYield && int(s.Delivered) == inbox.Len()
+}
+
 // Intents yields declared Effects in order under their committed identities.
 func (s Stepped) Intents() iter.Seq[EffectIntent] {
 	return func(yield func(EffectIntent) bool) {

@@ -110,7 +110,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if checkpoint, ok := entry.Record.(Checkpoint); ok && checkpoint.Processes[0].Usage.CommittedSteps == 2 {
+		if checkpoint, ok := entry.Record.(Checkpoint); ok && checkpoint.Processes[0].Progress.CommittedSteps == 2 {
 			captured = true
 			break
 		}
@@ -156,8 +156,12 @@ func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
 		return Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: controlValue(DecodeRecord(kind, encoded))}}}, record
 	}
 	queued, cp := cut(log)
-	if len(cp.Waits) != 1 || cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(wait) {
+	if len(cp.PriorReceipts) != 0 || len(cp.Waits) != 1 || cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(wait) {
 		t.Fatal("the inbox lost the contract that admitted its answer")
+	}
+	receipts := controlValue(queued.fold(nil)).rootProcess.receipts
+	if receipts.byID[answer.ID()] != answer.receipt || !receipts.answered(answer.Wait()) {
+		t.Fatal("restoring a queued answer lost its retry identity")
 	}
 	missing := cp
 	missing.Waits = nil
@@ -166,7 +170,7 @@ func TestWaitContractEndsWhenItsAnswerLeavesTheInbox(t *testing.T) {
 	next.Key = controlValue(ParseWaitKey("next"))
 	after := integrityAppend(queued, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, nil, next)), At: started.At})
 	restored, cp := cut(after)
-	if len(cp.Waits) != 1 || !cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(next) || len(cp.Receipts) != 1 || cp.Receipts[0] != answer.receipt {
+	if len(cp.Waits) != 1 || !cp.Waits[0].Pending || !cp.Waits[0].Wait.equal(next) || len(cp.PriorReceipts) != 1 || cp.PriorReceipts[0] != answer.receipt {
 		t.Fatal("a consumed answer needs only its receipt alongside the next question")
 	}
 	if err := restored.Validate(); err != nil {

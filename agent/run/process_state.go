@@ -48,7 +48,7 @@ type processState struct {
 	// rebuilds them from pending intents and retained children.
 	pendingStarts  uint64
 	activeChildren uint64
-	usage          Usage
+	progress       ProcessProgress
 	allocated      allocation
 	paused         bool
 	yielded        bool
@@ -203,6 +203,7 @@ func (p *processState) verifyStep(ctx context.Context, stepped Stepped) error {
 }
 
 func (p *processState) advance(stepped Stepped) Inbox {
+	p.progress.CommittedSteps = stepped.Step
 	transition := stepped.Transition
 	consumed := p.inbox().prefix(transition.consumed)
 	switch transition.kind {
@@ -213,7 +214,7 @@ func (p *processState) advance(stepped Stepped) Inbox {
 		p.terminate(Termination{failure: transition.failure})
 		return consumed
 	}
-	p.yielded = transition.kind == TransitionKindYield && int(stepped.Delivered) == p.inbox().Len()
+	p.yielded = stepped.suspends(p.inbox())
 	p.consume(consumed)
 	if len(transition.waits) != 0 && p.waits == nil {
 		p.waits = make(map[WaitKey]waitBinding, len(transition.waits))
@@ -342,6 +343,7 @@ func (p *processState) settle(pending effectState, settled EffectSettled) {
 		return
 	}
 	delete(p.pending, settled.ID)
+	p.progress.CompletedEffects++
 	if pending.effect.startsChild() {
 		p.pendingStarts--
 	}
@@ -469,7 +471,7 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 }
 
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
-	value := ProcessCheckpoint{Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Usage: p.usage, Paused: p.paused, Yielded: p.yielded}
+	value := ProcessCheckpoint{Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Progress: p.progress, Paused: p.paused, Yielded: p.yielded}
 	if p.terminal.Valid() {
 		terminal := p.terminal
 		value.Terminal = &terminal
@@ -477,7 +479,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 	if p.exited() {
 		value.ExitedAt = new(p.exitedAt)
 	}
-	value.Receipts = slices.SortedFunc(maps.Values(p.receipts.byID), func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	value.PriorReceipts = p.receipts.prior(value.Inbox)
 	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), func(a, b ReapedChild) int { return strings.Compare(a.Key.String(), b.Key.String()) })
 	value.Waits = p.orderedWaits()
 	value.Pending = p.orderedPending()
@@ -485,7 +487,7 @@ func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
 }
 
 func (p *processState) inspect(epoch Epoch) ProcessInspection {
-	inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage, StartedAt: p.started.At}
+	inspected := ProcessInspection{ID: p.started.Process, Program: p.started.Program, Status: p.status(), Usage: p.usage(), StartedAt: p.started.At}
 	if p.exited() {
 		inspected.Termination = p.terminal
 		inspected.FinishedAt = p.exitedAt
@@ -504,7 +506,7 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 }
 
 func (p *processState) waitPending(binding waitBinding) bool {
-	return binding.offeredAt == p.usage.CommittedSteps && !p.receipts.answered(binding.wait.Key)
+	return binding.offeredAt == p.progress.CommittedSteps && !p.receipts.answered(binding.wait.Key)
 }
 
 func (p *processState) orderedWaits() []WaitCheckpoint {
@@ -536,8 +538,14 @@ func (p *processState) orderedPending() []PendingCheckpoint {
 	return ordered
 }
 
+// A suspended process needs a future completion, exit or wait answer.
+// An already delivered message cannot wake it a second time.
+func hasWakeSource(effects int, children uint64, offer bool) bool {
+	return effects != 0 || children != 0 || offer
+}
+
 func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
-	if !p.canStep() || step.Step != p.usage.CommittedSteps+1 {
+	if !p.canStep() || step.Step != p.progress.CommittedSteps+1 {
 		return ErrInvalidLog
 	}
 	transition, delivered := step.Transition, step.Delivered
@@ -554,7 +562,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	if err := p.admitResources(limits, charge, transition.consumed, starts); err != nil {
 		return err
 	}
-	if transition.kind == TransitionKindYield && len(transition.effects) == 0 && len(transition.waits) == 0 && p.activeChildren == 0 && len(p.pending) == 0 && p.inbox().Len() == int(delivered) {
+	if step.suspends(p.inbox()) && !hasWakeSource(len(p.pending)+len(transition.effects), p.activeChildren, len(transition.waits) != 0) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
 	}
 	if err := p.admitWaits(transition.waits, delivered); err != nil {
@@ -621,7 +629,11 @@ func (p *processState) result() Result[Payload] {
 	if !p.exited() {
 		return Result[Payload]{}
 	}
-	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exitedAt, termination: p.terminal, usage: p.usage}
+	return Result[Payload]{process: p.started.Process, startedAt: p.started.At, finishedAt: p.exitedAt, termination: p.terminal, usage: p.usage()}
+}
+
+func (p *processState) usage() Usage {
+	return p.progress.usage(len(p.pending), uint64(len(p.receipts.byID)), p.startedChildren()-p.activeChildren)
 }
 
 // Every pending Effect owes a Completion. Starting a child also reserves
@@ -634,7 +646,7 @@ func (p *processState) reservedMessages() uint64 {
 // Check the projected usage before committing a Step or signal batch.
 // Recovery applies the same limits to the restored obligations with zero charge.
 func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed uint32, starts uint64) error {
-	usage, err := p.usage.add(charge)
+	usage, err := p.usage().add(charge)
 	if err != nil {
 		return err
 	}

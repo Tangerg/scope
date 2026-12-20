@@ -11,12 +11,12 @@ import (
 	"testing"
 )
 
-func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
+func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)
 	child := ReapedChild{Key: controlValue(ParseChildKey("past")), SpawnLSN: 5}
 	state := controlValue(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 2}, ReapedChildren: []ReapedChild{child}}}}
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
@@ -27,13 +27,17 @@ func TestCheckpointWireHasOnlyChildOwnedAccounting(t *testing.T) {
 		{`"spawn_lsn":5,"budget":`, `"spawn_lsn":5,"missing_budget":`},
 		{`,"descendants":0`, ``},
 		{`"reaped_children":`, `"children":`},
+		{`"progress":{`, `"progress":{"accepted_messages":501,`},
+		{`"progress":{`, `"progress":{"prepared_effects":3,`},
+		{`"progress":{`, `"usage":{},"progress":{`},
+		{`"prior_receipts":`, `"receipts":[],"prior_receipts":`},
 	} {
 		changed := bytes.Replace(encoded, []byte(edit.from), []byte(edit.to), 1)
 		if bytes.Equal(encoded, changed) {
 			t.Fatalf("missing encoded field %s", edit.from)
 		}
 		if _, err := DecodeRecord(kind, changed); !errors.Is(err, ErrInvalidLog) {
-			t.Fatalf("invalid child accounting admitted after changing %s: %v", edit.from, err)
+			t.Fatalf("invalid accounting admitted after changing %s: %v", edit.from, err)
 		}
 	}
 }
@@ -44,11 +48,12 @@ func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
 	start.Budget.Steps = NewQuota(7)
 	state := controlValue(NewExecutionState("fixture", start.Input))
 	cut := Checkpoint{Processes: []ProcessCheckpoint{{
-		Started: start,
-		State:   state,
-		Usage:   Usage{CommittedSteps: 3},
-		Paused:  true,
-		Waits:   []WaitCheckpoint{{Wait: kernelWait(), Pending: true}},
+		Started:  start,
+		State:    state,
+		Progress: ProcessProgress{CommittedSteps: 3},
+		Paused:   true,
+		Yielded:  true,
+		Waits:    []WaitCheckpoint{{Wait: kernelWait(), Pending: true}},
 	}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
@@ -59,8 +64,9 @@ func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
 		fields    []string
 	}{
 		{"started", []string{"budget", "capabilities"}},
-		{"process", []string{"inbox", "receipts", "reaped_children", "waits", "pending", "usage", "paused", "yielded"}},
+		{"process", []string{"inbox", "prior_receipts", "reaped_children", "waits", "pending", "progress", "paused", "yielded"}},
 		{"wait", []string{"pending"}},
+		{"progress", []string{"committed_steps", "completed_effects"}},
 	} {
 		for _, field := range group.fields {
 			t.Run(group.container+"/"+field, func(t *testing.T) {
@@ -73,6 +79,8 @@ func TestCheckpointRequiresExplicitRecoveryFacts(t *testing.T) {
 				switch group.container {
 				case "started":
 					members = process["started"].(map[string]any)
+				case "progress":
+					members = process["progress"].(map[string]any)
 				case "wait":
 					members = process["waits"].([]any)[0].(map[string]any)
 				}

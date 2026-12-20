@@ -108,7 +108,7 @@ func TestFanoutRecoveryRejectsInvalidProgressBeforeActivation(t *testing.T) {
 					}
 					root := testTurn(2).Process
 					started := run.Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Now()}
-					checkpoint := run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, State: snapshot, Usage: run.Usage{CommittedSteps: 2, PreparedEffects: 2}}}}
+					checkpoint := run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, State: snapshot, Progress: run.ProcessProgress{CommittedSteps: 2, CompletedEffects: 2}}}}
 					store := run.NewMemoryStore()
 					batch, err := run.NewBatch(root, 0, 0, started, run.Activated{}, checkpoint)
 					if err != nil {

@@ -80,6 +80,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 		Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At},
 		Stepped{Process: log.Root, Step: 2, Delivered: 3, Transition: controlValue(Complete(3, parent.Input)), At: recordedNow()},
 		Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
+	assertUsageAtEveryCheckpoint(t, log)
 	inspection := controlValue(log.Inspect())
 	root, found := inspection.Process(log.Root)
 	if !found || len(inspection.Processes) != 1 || root.Usage != (Usage{CommittedSteps: 2, PreparedEffects: 2, AcceptedMessages: 4}) {
@@ -102,9 +103,64 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 		t.Fatalf("duplicate settlement certified usage: %+v, %v", got, err)
 	}
 	state = controlValue(log.fold(nil))
-	before := state.rootProcess.usage
-	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage != before {
-		t.Fatalf("rejected settlement advanced committed usage: %+v, %v", state.rootProcess.usage, err)
+	before := state.rootProcess.usage()
+	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage() != before {
+		t.Fatalf("rejected settlement advanced committed usage: %+v, %v", state.rootProcess.usage(), err)
+	}
+}
+
+func TestCancellationBeforeFirstStepRetainsDiscardedSignal(t *testing.T) {
+	log := integrityInitialLog(t)
+	start := log.Entries[0].Record.(Started)
+	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("early")), Payload: start.Input}))
+	log = integrityAppend(log,
+		SignalAdmitted{Process: log.Root, Signal: signal, At: start.At},
+		ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: "stop", At: start.At})
+	assertUsageAtEveryCheckpoint(t, log)
+	state := controlValue(log.fold(nil))
+	checkpoint := controlValue(state.checkpoint())
+	root := checkpoint.Processes[0]
+	if root.Inbox.Len() != 0 || len(root.PriorReceipts) != 1 || root.PriorReceipts[0] != signal.receipt {
+		t.Fatal("discarding the message lost its retry identity")
+	}
+}
+
+func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
+	t.Helper()
+	charges := make(map[ProcessID]Usage)
+	for i, entry := range log.Entries {
+		if owner, charge := UsageFromRecord(entry.Record); owner.Valid() {
+			charges[owner] = controlValue(charges[owner].add(charge))
+		}
+		if entry.Epoch == 0 {
+			continue
+		}
+		prefix := Log{Root: log.Root, Entries: log.Entries[:i+1]}
+		state := controlValue(prefix.fold(nil))
+		var checkpoint Checkpoint
+		for _, p := range orderedProcesses(state.rootProcess.subtree) {
+			id := p.started.Process
+			if got := p.usage(); got != charges[id] {
+				t.Fatalf("record %d, process %v: live %+v, history %+v", entry.LSN, id, got, charges[id])
+			}
+			var snapshot ExecutionState
+			if !p.terminal.Valid() {
+				snapshot = controlValue(NewExecutionState("fixture", p.started.Input))
+			}
+			checkpoint.Processes = append(checkpoint.Processes, p.materialize(snapshot))
+		}
+		kind, body, err := EncodeRecord(checkpoint)
+		if err != nil {
+			t.Fatalf("record %d: %v", entry.LSN, err)
+		}
+		cut := Log{Root: log.Root, Entries: []Entry{{LSN: entry.LSN + 1, Epoch: entry.Epoch, Record: controlValue(DecodeRecord(kind, body))}}}
+		view := controlValue(cut.Inspect())
+		for _, process := range checkpoint.Processes {
+			id := process.Started.Process
+			if got, found := view.Process(id); !found || got.Usage != charges[id] {
+				t.Fatalf("record %d, process %v: restored %+v, history %+v", entry.LSN, id, got.Usage, charges[id])
+			}
+		}
 	}
 }
 

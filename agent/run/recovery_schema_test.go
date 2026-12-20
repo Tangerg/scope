@@ -19,7 +19,7 @@ func TestRecoveryRejectsCheckpointOutputOutsideProgramContractBeforeActivation(t
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: controlValue(EncodePayload(42))}
-			captured := ProcessCheckpoint{Started: started, Terminal: &terminal, Usage: Usage{CommittedSteps: 1}}
+			captured := ProcessCheckpoint{Started: started, Terminal: &terminal, Progress: ProcessProgress{CommittedSteps: 1}}
 			if exited {
 				captured.ExitedAt = &started.At
 			}
@@ -54,13 +54,12 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			child := Started{Process: controlValue(root.Child(key)), Program: leaf.ProgramRef(), Input: parent.Input, At: parent.At}
 			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
-				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Usage: Usage{CommittedSteps: 1, PreparedEffects: 1, AcceptedMessages: 1}, Yielded: true},
-				{Started: child, SpawnLSN: 5, Terminal: &terminal, Usage: Usage{CommittedSteps: 1}},
+				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
+				{Started: child, SpawnLSN: 5, Terminal: &terminal, Progress: ProcessProgress{CommittedSteps: 1}},
 			}}
 			if exited {
 				checkpoint.Processes[1].ExitedAt = &child.At
 				checkpoint.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: child.Process, Termination: terminal}))
-				checkpoint.Processes[0].Usage.AcceptedMessages++
 				checkpoint.Processes[0].Yielded = false
 			}
 			store.log = Log{Root: root, Entries: []Entry{{LSN: 10, Epoch: 1, Record: checkpoint}}}
@@ -114,7 +113,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					if checkpointed {
 						records = append(records, Checkpoint{Processes: []ProcessCheckpoint{{
 							Started: started, State: controlValue(NewExecutionState("test.boundary", 0)), Inbox: controlValue(NewInbox(signal)),
-							Receipts: []SignalReceipt{signal.receipt}, Usage: Usage{CommittedSteps: 1, AcceptedMessages: 1}, Waits: waits,
+							Progress: ProcessProgress{CommittedSteps: 1}, Waits: waits,
 						}}})
 					}
 					if err := store.Append(t.Context(), controlValue(NewBatch(root, 0, 0, records...))); err != nil {
@@ -152,7 +151,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			switch test.termination.Status() {
 			case StatusCompleted:
 				records = append(records, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
-				checkpoint.Processes[0].Usage.CommittedSteps = 1
+				checkpoint.Processes[0].Progress.CommittedSteps = 1
 			case StatusFailed:
 				records = append(records, ExecutionFailed{Process: log.Root, Failure: test.termination.failure, At: started.At})
 			case StatusCanceled:
@@ -187,7 +186,7 @@ func TestRecoveryRejectsUnaddressedSignalsOutsideProgramContractBeforeActivation
 			if checkpointed {
 				checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
 					Started: started, State: controlValue(NewExecutionState("fixture", started.Input)),
-					Inbox: controlValue(NewInbox(signal)), Receipts: []SignalReceipt{signal.receipt}, Usage: Usage{AcceptedMessages: 1},
+					Inbox: controlValue(NewInbox(signal)),
 				}}}
 				log.Entries = []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}
 			}

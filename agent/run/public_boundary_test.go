@@ -549,7 +549,7 @@ func publicBoundaryMutateRecords(entries []Entry) {
 		for index := range record.Processes {
 			process := &record.Processes[index]
 			process.Inbox = Inbox{}
-			clear(process.Receipts)
+			clear(process.PriorReceipts)
 			clear(process.Waits)
 			clear(process.Pending)
 			if process.Terminal != nil {

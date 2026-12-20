@@ -22,6 +22,32 @@ const (
 	defaultMaxActiveChildren  uint32 = 16
 )
 
+// ProcessProgress keeps the two cumulative counts that outlive their
+// source records. An unknown settlement remains pending until resolved.
+type ProcessProgress struct {
+	CommittedSteps   uint64 `json:"committed_steps" jsonwire:"required"`
+	CompletedEffects uint64 `json:"completed_effects" jsonwire:"required"`
+}
+
+func (p *ProcessProgress) UnmarshalJSON(data []byte) error {
+	type wire ProcessProgress
+	return jsonwire.DecodeInto(data, (*wire)(p))
+}
+
+func (p ProcessProgress) preparedEffects(pending int) uint64 {
+	return p.CompletedEffects + uint64(pending)
+}
+
+// A definite completion counts even when termination discards the message.
+// Signals and child exits are the only other sources of accepted messages.
+func (p ProcessProgress) usage(pending int, signals, exits uint64) Usage {
+	return Usage{
+		CommittedSteps:   p.CommittedSteps,
+		PreparedEffects:  p.preparedEffects(pending),
+		AcceptedMessages: p.CompletedEffects + signals + exits,
+	}
+}
+
 // Counters are projections of committed records; transient delta delivery cannot
 // change durable usage. Each decoded counter must be present, including zero.
 type Usage struct {
@@ -55,8 +81,8 @@ func (u Usage) AddRecord(record Record) (Usage, error) {
 }
 
 // UsageFromRecord projects the contribution owned by one committed record.
-// Live folding, historical totals, and observers use this same rule, including
-// child exits that contribute to their parent after the child is reaped.
+// History and observers retain charges for processes already reaped. A
+// live process can derive its own totals directly from the current state.
 func UsageFromRecord(record Record) (ProcessID, Usage) {
 	switch value := record.(type) {
 	case Stepped:

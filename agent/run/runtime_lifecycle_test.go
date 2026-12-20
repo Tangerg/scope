@@ -1069,7 +1069,7 @@ func TestTerminationWaitsForAnInFlightReplay(t *testing.T) {
 		t.Fatalf("log invalid after a replay settled during termination: %v", err)
 	}
 	cut := controlValue(state.rootProcess.checkpoint())
-	if cut.Inbox.Len() != 0 || len(cut.Pending) != 0 || cut.Usage.AcceptedMessages != 1 {
+	if cut.Inbox.Len() != 0 || len(cut.Pending) != 0 || result.Usage().AcceptedMessages != 1 || state.rootProcess.usage().AcceptedMessages != 1 {
 		t.Fatalf("late settlement was not counted exactly once and retired: %+v", cut)
 	}
 	var settledAt, exitedAt LSN

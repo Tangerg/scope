@@ -381,11 +381,11 @@ func (t *treeRuntime) advance(id ProcessID) error {
 	if !p.ready() || t.steps[id] != nil {
 		return nil
 	}
-	if p.usage.CommittedSteps == math.MaxUint64 {
+	if p.progress.CommittedSteps == math.MaxUint64 {
 		failure, _ := StepFailure(ErrCounterExhausted)
 		return t.reject(p, failure)
 	}
-	turn := Turn{Process: id, Step: p.usage.CommittedSteps + 1, Messages: p.inbox()}
+	turn := Turn{Process: id, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
 	ctx, cancel := context.WithCancel(t.ctx)
 	t.steps[id] = cancel
 	execution := p.execution

@@ -60,42 +60,15 @@ func (t *treeState) admitRecorded(entry Entry) (*processState, error) {
 // The writer admits its inputs before append. Only it can advance the tree
 // between that decision and the Store acknowledgment.
 func (t *treeState) commit(entry Entry) (Inbox, error) {
-	// Usage is the one counting rule: a record whose contribution would exhaust
-	// its owner's counter is rejected before any of its transition applies.
-	counted, usage, err := t.countUsage(entry.Record)
+	consumed, err := t.applyRecord(entry)
 	if err != nil {
 		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
-	}
-	consumed, err := t.applyRecord(entry, counted)
-	if err != nil {
-		return Inbox{}, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
-	}
-	if counted != nil {
-		counted.usage = usage
 	}
 	t.head, t.epoch = entry.LSN, entry.Epoch
 	return consumed, nil
 }
 
-// countUsage returns the owner a record charges and its usage after the charge.
-// Transitions read the usage before the record, so the charge lands after them.
-func (t *treeState) countUsage(record Record) (*processState, Usage, error) {
-	owner, increment := UsageFromRecord(record)
-	if !owner.Valid() {
-		return nil, Usage{}, nil
-	}
-	process, err := t.process(owner)
-	if err != nil {
-		return nil, Usage{}, err
-	}
-	usage, err := process.usage.add(increment)
-	if err != nil {
-		return nil, Usage{}, err
-	}
-	return process, usage, nil
-}
-
-func (t *treeState) applyRecord(entry Entry, counted *processState) (Inbox, error) {
+func (t *treeState) applyRecord(entry Entry) (Inbox, error) {
 	record := entry.Record
 	switch value := record.(type) {
 	case Started:
@@ -120,13 +93,14 @@ func (t *treeState) applyRecord(entry Entry, counted *processState) (Inbox, erro
 		// produced that state, so the record adds nothing to replay.
 		return Inbox{}, nil
 	case SignalAdmitted:
-		if err := counted.receipts.record(value.Signal); err != nil {
+		p := t.lookup(value.Process)
+		if err := p.receipts.record(value.Signal); err != nil {
 			return Inbox{}, err
 		}
-		counted.deliver(value.Signal)
+		p.deliver(value.Signal)
 		return Inbox{}, nil
 	case Stepped:
-		return counted.advance(value), nil
+		return t.lookup(value.Process).advance(value), nil
 	case ExecutionFailed:
 		p, err := t.process(value.Process)
 		if err != nil {
@@ -425,7 +399,7 @@ func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	allocated, ok := parent.allocated.add(debit)
-	if !ok || !parent.started.Budget.covers(parent.usage, allocated, parent.reservedMessages()) {
+	if !ok || !parent.started.Budget.covers(parent.usage(), allocated, parent.reservedMessages()) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	return allocated, nil

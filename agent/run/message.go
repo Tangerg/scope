@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -115,13 +116,13 @@ func (s *signalReceipts) record(signal Signal) error {
 	if _, exists := s.byID[signal.ID()]; exists || s.answered(signal.Wait()) {
 		return ErrSignalConflict
 	}
-	s.index(signal.receipt)
+	s.index(signal.receipt, 1)
 	return nil
 }
 
-func (s *signalReceipts) index(receipt SignalReceipt) {
+func (s *signalReceipts) index(receipt SignalReceipt, count int) {
 	if s.byID == nil {
-		s.byID = make(map[SignalID]SignalReceipt)
+		s.byID = make(map[SignalID]SignalReceipt, count)
 	}
 	s.byID[receipt.ID] = receipt
 	if receipt.Wait.Valid() {
@@ -129,6 +130,40 @@ func (s *signalReceipts) index(receipt SignalReceipt) {
 			s.byWait = make(map[WaitKey]SignalID)
 		}
 		s.byWait[receipt.Wait] = receipt.ID
+	}
+}
+
+// A queued signal carries its own receipt. A checkpoint needs separate
+// receipts only for signals that have already left the inbox.
+func (s signalReceipts) prior(inbox Inbox) []SignalReceipt {
+	if len(s.byID) == 0 {
+		return nil
+	}
+	n := inbox.signalCount()
+	if n == len(s.byID) {
+		return nil
+	}
+	queued := make(map[SignalID]struct{}, n)
+	for signal := range inbox.signals {
+		queued[signal.ID()] = struct{}{}
+	}
+	prior := make([]SignalReceipt, 0, len(s.byID)-n)
+	for id, receipt := range s.byID {
+		if _, exists := queued[id]; !exists {
+			prior = append(prior, receipt)
+		}
+	}
+	slices.SortFunc(prior, func(a, b SignalReceipt) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	return prior
+}
+
+func (s *signalReceipts) restore(prior []SignalReceipt, inbox Inbox) {
+	n := len(prior) + inbox.signalCount()
+	for _, receipt := range prior {
+		s.index(receipt, n)
+	}
+	for signal := range inbox.signals {
+		s.index(signal.receipt, n)
 	}
 }
 
@@ -199,6 +234,22 @@ func (i Inbox) All(yield func(int, Message) bool) {
 			return
 		}
 	}
+}
+
+func (i Inbox) signals(yield func(Signal) bool) {
+	for _, message := range i.messages {
+		if signal, ok := message.(Signal); ok && !yield(signal) {
+			return
+		}
+	}
+}
+
+func (i Inbox) signalCount() int {
+	count := 0
+	for range i.signals {
+		count++
+	}
+	return count
 }
 
 func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {

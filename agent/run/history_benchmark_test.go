@@ -20,7 +20,7 @@ func BenchmarkRuntimeHistory(b *testing.B) {
 			for step := uint64(1); step <= uint64(steps); step++ {
 				records = append(records, Stepped{Process: root, Step: step, Transition: controlValue(Continue(0)), At: when})
 				if step%8 == 0 {
-					capture := ProcessCheckpoint{Started: started, State: state, Usage: Usage{CommittedSteps: step}}
+					capture := ProcessCheckpoint{Started: started, State: state, Progress: ProcessProgress{CommittedSteps: step}}
 					records = append(records, Checkpoint{Processes: []ProcessCheckpoint{capture}})
 				}
 			}

@@ -391,7 +391,7 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: started.Input}
 			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
-			process := ProcessCheckpoint{Started: started, Usage: Usage{CommittedSteps: 1}, Terminal: &terminal}
+			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: &terminal}
 			if exited {
 				exit := Exited{Process: log.Root, Termination: terminal, At: started.At}
 				log = integrityAppend(log, exit)
