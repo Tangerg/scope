@@ -11,7 +11,7 @@ import (
 // Ranked keeps native distance through the cross-page merge; conversion to a
 // public score can round distinct distances to the same value.
 type Ranked struct {
-	Result   *vectorstore.SearchResult
+	Result   vectorstore.SearchResult
 	Distance float64
 }
 
@@ -22,5 +22,5 @@ func MergeNearest(ranked, page []Ranked, limit int) []Ranked {
 	slices.SortFunc(ranked, func(a, b Ranked) int {
 		return cmp.Or(cmp.Compare(a.Distance, b.Distance), strings.Compare(a.Result.Document.ID, b.Result.Document.ID))
 	})
-	return ranked[:min(len(ranked), limit)]
+	return slices.Delete(ranked, min(len(ranked), limit), len(ranked))
 }

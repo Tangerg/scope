@@ -255,13 +255,13 @@ func TestNativeSchemaOwnsMetricAndCoreJSON(t *testing.T) {
 			if err != nil || len(got.Results) != len(docs) {
 				t.Fatal(got, err)
 			}
-			byID := make(map[string]*vectorstore.SearchResult)
+			byID := make(map[string]vectorstore.SearchResult)
 			for _, r := range got.Results {
 				byID[r.Document.ID] = r
 			}
 			for _, d := range docs {
-				r := byID[d.ID]
-				if r == nil || !r.Document.Metadata.Equal(d.Metadata) {
+				r, found := byID[d.ID]
+				if !found || !r.Document.Metadata.Equal(d.Metadata) {
 					t.Fatalf("record did not round-trip: %+v", d)
 				}
 			}

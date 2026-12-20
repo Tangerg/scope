@@ -10,7 +10,7 @@ import (
 )
 
 func TestSearchResponseRejectsRepeatedDocumentIdentity(t *testing.T) {
-	response := &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{
+	response := &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{
 		{Document: &document.Document{ID: "same", Text: "first"}, Score: 0.9},
 		{Document: &document.Document{ID: "same", Text: "second"}, Score: 0.8},
 	}}

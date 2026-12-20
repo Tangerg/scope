@@ -43,7 +43,7 @@ type distanceRow struct {
 }
 
 type rankedResult struct {
-	result   *vectorstore.SearchResult
+	result   vectorstore.SearchResult
 	distance float64
 }
 

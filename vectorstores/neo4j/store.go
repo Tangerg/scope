@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
@@ -180,7 +179,7 @@ func (s *Store) createConstraint(ctx context.Context) error {
 
 func (s *Store) verify(ctx context.Context) error {
 	_, err := s.transact(ctx, neo4j.AccessModeRead, func(tx neo4j.ManagedTransaction) (any, error) {
-		query := fmt.Sprintf("SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties WHERE name = $%s AND type = 'UNIQUENESS' AND entityType = 'NODE' AND labelsOrTypes = [$%s] AND properties = [$%s] RETURN count(*) AS %s", bindingParam, labelParam, propertyParam, countColumn)
+		query := fmt.Sprintf("SHOW NODE UNIQUENESS CONSTRAINTS YIELD name, labelsOrTypes, properties WHERE name = $%s AND labelsOrTypes = [$%s] AND properties = [$%s] RETURN count(*) AS %s", bindingParam, labelParam, propertyParam, countColumn)
 		result, err := tx.Run(ctx, query, map[string]any{bindingParam: s.constraintName(), labelParam: s.label, propertyParam: s.idProperty})
 		if err != nil {
 			return nil, err
@@ -521,7 +520,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return nil, fmt.Errorf("neo4j: score candidates: %w", err)
 	}
 	scores := value.([]vectorstore.Score)
-	results := make([]*vectorstore.SearchResult, 0, len(selected))
+	results := make([]vectorstore.SearchResult, 0, len(selected))
 	for i, node := range selected {
 		result, err := vectorstore.NewSearchResult(node.document, scores[i])
 		if err != nil {
@@ -531,13 +530,10 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 			results = append(results, result)
 		}
 	}
-	slices.SortFunc(results, func(left, right *vectorstore.SearchResult) int {
-		if order := cmp.Compare(right.Score, left.Score); order != 0 {
-			return order
-		}
-		return strings.Compare(left.Document.ID, right.Document.ID)
-	})
-	results = results[:min(len(results), request.Options.ResultLimit())]
+	slices.SortFunc(results, vectorstore.SearchResult.Compare)
+	if limit := request.Options.ResultLimit(); len(results) > limit {
+		results = slices.Clone(results[:limit])
+	}
 	response := &vectorstore.SearchResponse{Results: results}
 	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err

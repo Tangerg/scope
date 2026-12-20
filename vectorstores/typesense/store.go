@@ -323,7 +323,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 			return nil, err
 		}
 		if len(keys) == 0 {
-			return &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{}}, nil
+			return &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{}}, nil
 		}
 	}
 	session := newSearchSession(s.schema, request.Options, *s.searchParameters(request, query), keys)

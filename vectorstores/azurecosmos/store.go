@@ -194,7 +194,7 @@ func (s *Store) query(ctx context.Context, query string, parameters []azcosmos.Q
 
 type rankedResult struct {
 	raw    float64
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 }
 
 func (s *Store) CheckQuery(ctx context.Context, space vectorstore.SpaceID, opts vectorstore.SearchOptions) error {
@@ -272,7 +272,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	slices.SortFunc(ranked, func(left, right rankedResult) int {
 		return cmp.Or(cmp.Compare(s.schema.nearness(right.raw), s.schema.nearness(left.raw)), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	results := make([]*vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
+	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
 	for _, row := range ranked {
 		if row.result.Score < request.Options.MinScore {
 			continue

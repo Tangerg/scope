@@ -78,7 +78,7 @@ func TestLiveMetadataAndNativeSchemaRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, doc := range docs {
-		found := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
+		found := slices.IndexFunc(response.Results, func(hit vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
 		if found < 0 || !doc.Metadata.Equal(response.Results[found].Document.Metadata) {
 			t.Fatalf("native round trip changed %q", doc.ID)
 		}

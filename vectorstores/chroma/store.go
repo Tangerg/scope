@@ -117,7 +117,7 @@ type metadataWire struct {
 }
 
 type rankedResult struct {
-	result   *vectorstore.SearchResult
+	result   vectorstore.SearchResult
 	distance float64
 }
 
@@ -283,7 +283,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 		}
 		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
 	})
-	results := make([]*vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
+	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
 	for _, row := range ranked {
 		if row.result.Score >= request.Options.MinScore {
 			results = append(results, row.result)

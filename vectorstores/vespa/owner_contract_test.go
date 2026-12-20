@@ -74,13 +74,36 @@ func TestCanonicalMetadataAndNativeIdentityRoundTrip(t *testing.T) {
 		t.Fatalf("results=%v", response)
 	}
 	for _, doc := range input {
-		index := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
+		index := slices.IndexFunc(response.Results, func(hit vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
 		if index < 0 {
 			t.Fatalf("lost ID %q", doc.ID)
 		}
 		got := response.Results[index].Document.Metadata
 		if !got.Equal(doc.Metadata) {
 			t.Fatalf("metadata %q: got=%v want=%v", doc.ID, got, doc.Metadata)
+		}
+	}
+}
+
+func TestTopKReleasesUnselectedDocuments(t *testing.T) {
+	store, _ := newFixtureStore(t, StoreConfig{})
+	input := make([]*document.Document, 64)
+	for i := range input {
+		input[i] = &document.Document{ID: fmt.Sprintf("doc-%d", i), Text: "text"}
+	}
+	if err := store.Upsert(t.Context(), fixtureBatch(input)); err != nil {
+		t.Fatal(err)
+	}
+	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{
+		Space: fixtureSpace, Values: fixtureVector("text"), Options: vectorstore.SearchOptions{TopK: 1},
+	}, fixtureBudget)
+	if err != nil || len(response.Results) != 1 {
+		t.Fatalf("top hit: %v, %v", response, err)
+	}
+	hits := response.Results
+	for _, hit := range hits[len(hits):cap(hits)] {
+		if hit.Document != nil {
+			t.Fatalf("top hit retained unselected document %q", hit.Document.ID)
 		}
 	}
 }

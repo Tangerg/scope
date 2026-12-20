@@ -119,16 +119,17 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 	if err != nil {
 		return nil, err
 	}
-	results := make([]*vectorstore.SearchResult, 0, len(selected))
+	results := make([]vectorstore.SearchResult, 0, len(selected))
 	for group := range slices.Chunk(selected, queryGroupSize) {
-		ranked, err := s.rankGroup(meter, group, exactRanking{query: narrowed, width: width, options: request.Options})
+		results, err = s.rankGroup(results, meter, group, exactRanking{query: narrowed, width: width, options: request.Options})
 		if err != nil {
 			return nil, err
 		}
-		results = append(results, ranked...)
 	}
-	slices.SortStableFunc(results, func(left, right *vectorstore.SearchResult) int { return cmp.Compare(right.Score, left.Score) })
-	results = results[:min(len(results), request.Options.ResultLimit())]
+	slices.SortStableFunc(results, func(left, right vectorstore.SearchResult) int { return cmp.Compare(right.Score, left.Score) })
+	if limit := request.Options.ResultLimit(); len(results) > limit {
+		results = slices.Clone(results[:limit])
+	}
 	response := &vectorstore.SearchResponse{Results: results}
 	if err := response.ValidateFor(request.Options); err != nil {
 		return nil, err
@@ -146,7 +147,7 @@ type exactRanking struct {
 
 // rankGroup ranks one group of selected records exactly and requires every
 // selected identity back.
-func (s *Store) rankGroup(meter *vectorstore.ScanMeter, group []nativeRecord, ranking exactRanking) ([]*vectorstore.SearchResult, error) {
+func (s *Store) rankGroup(results []vectorstore.SearchResult, meter *vectorstore.ScanMeter, group []nativeRecord, ranking exactRanking) ([]vectorstore.SearchResult, error) {
 	ids := make([]string, len(group))
 	for index, record := range group {
 		literal, err := quoteLiteral(s.nativeID(record.document.ID))
@@ -166,22 +167,16 @@ func (s *Store) rankGroup(meter *vectorstore.ScanMeter, group []nativeRecord, ra
 	if len(hits) != len(group) {
 		return nil, errors.New("vespa: exact query omitted selected documents; check native visibility and query limits")
 	}
-	var results []*vectorstore.SearchResult
 	for _, hit := range hits {
-		result, err := s.admitHit(hit, ranking)
+		results, err = s.appendHit(results, hit, ranking)
 		if err != nil {
 			return nil, err
-		}
-		if result != nil {
-			results = append(results, result)
 		}
 	}
 	return results, nil
 }
 
-// admitHit decodes one exact hit and returns nil for a hit the filter or the
-// minimum score excludes.
-func (s *Store) admitHit(hit queryHit, ranking exactRanking) (*vectorstore.SearchResult, error) {
+func (s *Store) appendHit(results []vectorstore.SearchResult, hit queryHit, ranking exactRanking) ([]vectorstore.SearchResult, error) {
 	rawID, present, err := hit.Fields.Decode[string](nativeIDField)
 	if err != nil || !present {
 		return nil, errors.New("vespa: search summary lacks its native document ID")
@@ -205,10 +200,13 @@ func (s *Store) admitHit(hit queryHit, ranking exactRanking) (*vectorstore.Searc
 		return nil, err
 	}
 	matches, err := filter.Match(ranking.options.Filter, record.document.Metadata)
-	if err != nil || !matches || score < ranking.options.MinScore {
+	if err != nil {
 		return nil, err
 	}
-	return &vectorstore.SearchResult{Document: record.document, Score: score}, nil
+	if matches && score >= ranking.options.MinScore {
+		results = append(results, vectorstore.SearchResult{Document: record.document, Score: score})
+	}
+	return results, nil
 }
 
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {

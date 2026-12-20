@@ -192,7 +192,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		slices.SortFunc(ranked, compareResults)
 		ranked = ranked[:min(len(ranked), request.Options.ResultLimit())]
 	}
-	results := make([]*vectorstore.SearchResult, len(ranked))
+	results := make([]vectorstore.SearchResult, len(ranked))
 	for i, hit := range ranked {
 		results[i] = hit.result
 	}

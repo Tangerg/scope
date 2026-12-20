@@ -54,7 +54,7 @@ func search(
 	store *inmemory.Store,
 	ctx context.Context,
 	request *vectorstore.Query,
-) ([]*vectorstore.SearchResult, error) {
+) ([]vectorstore.SearchResult, error) {
 	response, err := store.Query(ctx, request)
 	if err != nil {
 		return nil, err

@@ -23,14 +23,14 @@ type metadataRows struct {
 }
 
 func (*metadataRows) Columns() []string { return []string{"id", "metadata"} }
-func (r *metadataRows) Close() error    { r.closed = true; return r.closeErr }
+func (m *metadataRows) Close() error    { m.closed = true; return m.closeErr }
 
-func (r *metadataRows) Next(dest []driver.Value) error {
-	if len(r.values) == 0 {
+func (m *metadataRows) Next(dest []driver.Value) error {
+	if len(m.values) == 0 {
 		return io.EOF
 	}
-	copy(dest, r.values[0])
-	r.values = r.values[1:]
+	copy(dest, m.values[0])
+	m.values = m.values[1:]
 	return nil
 }
 
@@ -128,11 +128,16 @@ func TestDeleteValidatesEveryPageBeforeFirstWrite(t *testing.T) {
 
 func TestMergeNearestRetainsNativeDistanceAndBinaryTieOrder(t *testing.T) {
 	candidate := func(id string, distance float64) sqlstore.Ranked {
-		return sqlstore.Ranked{Result: &vectorstore.SearchResult{Document: &document.Document{ID: id}}, Distance: distance}
+		return sqlstore.Ranked{Result: vectorstore.SearchResult{Document: &document.Document{ID: id}}, Distance: distance}
 	}
 	a, b, c := candidate("A", 1), candidate("a", 1), candidate("first", 0)
 	got := sqlstore.MergeNearest([]sqlstore.Ranked{b}, []sqlstore.Ranked{a, c}, 2)
 	if !slices.Equal(got, []sqlstore.Ranked{c, a}) {
 		t.Fatalf("top two across pages: %v", got)
+	}
+	for _, discarded := range got[len(got):cap(got)] {
+		if discarded.Result.Document != nil {
+			t.Fatal("retained a discarded document between pages")
+		}
 	}
 }

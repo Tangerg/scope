@@ -226,6 +226,15 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 			if response.Results[0].Document.ID != "closer" || response.Results[1].Document.ID != "empty" || response.Results[2].Document.ID != "nil" {
 				t.Fatal("equal native scores must use ID order", response)
 			}
+			response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)
+			if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != "closer" {
+				t.Fatalf("top hit: %v, %v", response, err)
+			}
+			for _, hit := range response.Results[1:cap(response.Results)] {
+				if hit.Document != nil {
+					t.Fatalf("top hit retained unselected document %q", hit.Document.ID)
+				}
+			}
 			response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, Filter: nativePredicate(t, "ok == true")}}, fixtureBudget)
 			if err != nil || len(response.Results) != 1 || response.Results[0].Document.ID != "raw/路径`" {
 				t.Fatalf("filtered TopK response=%v err=%v", response, err)
@@ -251,35 +260,47 @@ func TestNativeCanonicalRecordsAndTopK(t *testing.T) {
 	}
 }
 
-func TestNativePreflightFailureHasNoModelOrDeleteEffects(t *testing.T) {
+func TestNativeScanRejectsInvalidMetadataAndPartialReads(t *testing.T) {
 	f := newNativeFixture(t)
 	store := f.store(t, SimilarityCosine)
-	docs := make([]*document.Document, 1030)
+	docs := make([]*document.Document, 2*transactionBatchSize+1)
 	for i := range docs {
 		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%04d", i), Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})}
 	}
-	if setErr := docs[len(docs)-1].Metadata.Set("rank", "wrong type"); setErr != nil {
+	last := docs[len(docs)-1]
+	budget := fixtureBudget
+	budget.MaxRecords = len(docs)
+	if setErr := last.Metadata.Set("rank", "wrong type"); setErr != nil {
 		t.Fatal(setErr)
 	}
 	nativeIndex(t, store, docs...)
 	predicate := nativePredicate(t, "rank < 2")
-	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, MinScore: 1, Filter: predicate}}, fixtureBudget)
-	if response != nil || err == nil {
+	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, MinScore: 1, Filter: predicate}}, budget)
+	if response != nil || err == nil || !strings.Contains(err.Error(), last.ID) {
 		t.Fatalf("response=%v err=%v", response, err)
 	}
-	if err = store.DeleteMatching(t.Context(), predicate, fixtureBudget); err == nil {
-		t.Fatal("accepted wrong-type predicate")
+	if err = store.DeleteMatching(t.Context(), predicate, budget); err == nil || !strings.Contains(err.Error(), last.ID) {
+		t.Fatalf("expected filter failure on %s, got %v", last.ID, err)
 	}
 	if len(f.ids(t)) != len(docs) {
 		t.Fatal("preflight deleted records")
 	}
 	// Valid large batches cross both native score and delete chunk boundaries.
-	nativeIndex(t, store, &document.Document{ID: docs[len(docs)-1].ID, Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})})
-	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1030, Filter: predicate}}, fixtureBudget)
-	if err != nil || len(response.Results) != 1030 {
+	nativeIndex(t, store, &document.Document{ID: last.ID, Text: "query", Metadata: modeltest.Metadata(t, map[string]int{"rank": 1})})
+	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: len(docs), Filter: predicate}}
+	short := budget
+	short.MaxRecords--
+	if partial, scanErr := store.QueryByScan(t.Context(), query, short); partial != nil || !errors.Is(scanErr, vectorstore.ErrScanBudget) {
+		t.Fatalf("partial response=%v err=%v", partial, scanErr)
+	}
+	if deleteErr := store.DeleteMatching(t.Context(), predicate, short); !errors.Is(deleteErr, vectorstore.ErrScanBudget) {
+		t.Fatalf("short delete budget: %v", deleteErr)
+	}
+	response, err = store.QueryByScan(t.Context(), query, budget)
+	if err != nil || len(response.Results) != len(docs) {
 		t.Fatalf("response count=%v err=%v", response, err)
 	}
-	if err := store.DeleteMatching(t.Context(), predicate, fixtureBudget); err != nil {
+	if err := store.DeleteMatching(t.Context(), predicate, budget); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.ids(t)) != 0 {
@@ -324,7 +345,7 @@ func TestNativeIndexRollsBackLateConstraintFailure(t *testing.T) {
 	if _, err := f.query(t.Context(), "CREATE CONSTRAINT FOR (n:"+quoteIdentifier(f.label)+") REQUIRE n.text IS UNIQUE", nil); err != nil {
 		t.Fatal(err)
 	}
-	docs := make([]*document.Document, 1030)
+	docs := make([]*document.Document, 2*transactionBatchSize+1)
 	for i := range docs {
 		docs[i] = &document.Document{ID: fmt.Sprintf("doc-%04d", i), Text: fmt.Sprintf("text-%04d", i)}
 	}
@@ -372,7 +393,7 @@ func TestNativeSearchUsesCapturedDocumentAndVector(t *testing.T) {
 		t.Fatal("captured source changed", err)
 	}
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
-	if err != nil || response.First().Score != 0.5 || response.First().Document.Text != "far" {
+	if first, ok := response.First(); err != nil || !ok || first.Score != 0.5 || first.Document.Text != "far" {
 		t.Fatalf("current result=%v err=%v", response, err)
 	}
 }
@@ -479,6 +500,20 @@ func TestNativeConstructorAndCancellation(t *testing.T) {
 	}
 }
 
+func TestNativeConstraintBindsSpaceAndDimensions(t *testing.T) {
+	f := newNativeFixture(t)
+	f.store(t, SimilarityCosine)
+	foreign := f.config(SimilarityCosine, false)
+	foreign.Space = "foreign"
+	wider := f.config(SimilarityCosine, true)
+	wider.Dimensions++
+	for _, config := range []StoreConfig{foreign, wider} {
+		if store, err := NewStore(t.Context(), config); store != nil || !errors.Is(err, vectorstore.ErrIncompatibleSpace) {
+			t.Fatalf("space %q, dimensions %d: store=%v err=%v", config.Space, config.Dimensions, store, err)
+		}
+	}
+}
+
 func TestNativeConfiguredPropertiesAndVectorDimensions(t *testing.T) {
 	f := newNativeFixture(t)
 	config := f.config(SimilarityEuclidean, true)
@@ -489,7 +524,7 @@ func TestNativeConfiguredPropertiesAndVectorDimensions(t *testing.T) {
 	}
 	nativeIndex(t, store, &document.Document{ID: "original", Text: "query", Metadata: modeltest.Metadata(t, map[string]json.RawMessage{"value": json.RawMessage(`{"nested":true}`)})})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, "value['nested'] == true")}}, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.ID != "original" {
+	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "original" {
 		t.Fatalf("custom properties response=%v err=%v", response, err)
 	}
 	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("different width")}, fixtureBudget)

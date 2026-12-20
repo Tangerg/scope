@@ -229,7 +229,7 @@ func TestNativeCanonicalMetadataAndTopK(t *testing.T) {
 				t.Fatal("equal scores must use ID order")
 			}
 			response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1, Filter: nativePredicate(t, "ok == true")}}, fixtureBudget)
-			if err != nil || len(response.Results) != 1 || response.First().Document.ID != "original/路径'" {
+			if first, ok := response.First(); err != nil || !ok || len(response.Results) != 1 || first.Document.ID != "original/路径'" {
 				t.Fatalf("filtered response=%v err=%v", response, err)
 			}
 			if err = store.DeleteMatching(t.Context(), nativePredicate(t, "value == 9007199254740993"), fixtureBudget); err != nil {
@@ -316,7 +316,7 @@ func TestNativeScanScoresOnlyMatchingRows(t *testing.T) {
 	predicate := filter.EQ("tag", "selected")
 	request := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: predicate}}
 	response, err := store.QueryByScan(t.Context(), request, fixtureBudget)
-	if err != nil || response == nil || len(response.Results) != 1 || response.First().Document.ID != "match" {
+	if first, ok := response.First(); err != nil || !ok || len(response.Results) != 1 || first.Document.ID != "match" {
 		t.Fatalf("scan response=%v error=%v", response, err)
 	}
 	if calls != 2 {
@@ -350,11 +350,11 @@ func TestNativeSearchUsesCapturedVectorsAndMetadata(t *testing.T) {
 	}
 	query := &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query")}
 	response, err := store.QueryByScan(t.Context(), query, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.Text != "query" || response.First().Score != 1 || string(response.First().Document.Metadata.Raw("value")) != `"before"` {
+	if first, ok := response.First(); err != nil || !ok || first.Document.Text != "query" || first.Score != 1 || string(first.Document.Metadata.Raw("value")) != `"before"` {
 		t.Fatalf("captured: %v %v", response, err)
 	}
 	response, err = store.QueryByScan(t.Context(), query, fixtureBudget)
-	if err != nil || response.First().Score != .5 || response.First().Document.Text != "far" {
+	if first, ok := response.First(); err != nil || !ok || first.Score != .5 || first.Document.Text != "far" {
 		t.Fatalf("current response=%v err=%v", response, err)
 	}
 }
@@ -364,12 +364,12 @@ func TestNativeDotRetainsRawRanking(t *testing.T) {
 	store := f.store(t, SimilarityDotProduct)
 	nativeIndex(t, store, &document.Document{ID: "a-lower", Text: "query"}, &document.Document{ID: "z-higher", Text: "big"})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("big query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.ID != "z-higher" || response.First().Score != 1 {
+	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "z-higher" || first.Score != 1 {
 		t.Fatalf("saturated response=%v err=%v", response, err)
 	}
 	nativeIndex(t, store, &document.Document{ID: "huge", Text: "huge"})
 	response, err = store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{TopK: 1}}, fixtureBudget)
-	if err != nil || response.First().Document.ID != "huge" {
+	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "huge" {
 		t.Fatalf("large finite dot response=%v err=%v", response, err)
 	}
 }
@@ -465,7 +465,7 @@ func TestNativeCustomColumnsAndSchemaRejection(t *testing.T) {
 	}
 	nativeIndex(t, store, &document.Document{ID: "original/路径", Text: "query", Metadata: modeltest.Metadata(t, map[string]json.Number{"value": json.Number("9007199254740993")})})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query"), Options: vectorstore.SearchOptions{Filter: nativePredicate(t, "value == 9007199254740993")}}, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.ID != "original/路径" {
+	if first, ok := response.First(); err != nil || !ok || first.Document.ID != "original/路径" {
 		t.Fatalf("custom response=%v err=%v", response, err)
 	}
 	if err = store.DeleteMatching(t.Context(), nativePredicate(t, "value == 9007199254740993"), fixtureBudget); err != nil {
@@ -571,7 +571,7 @@ func TestNativeMutationProtocolIgnoresClientClockSkew(t *testing.T) {
 	}
 	nativeIndex(t, store, &document.Document{ID: "one", Text: "far"})
 	response, err := store.QueryByScan(t.Context(), &vectorstore.Query{Space: fixtureSpace, Values: fixtureVector("query")}, fixtureBudget)
-	if err != nil || response.First() == nil || response.First().Document.Text != "far" {
+	if first, ok := response.First(); err != nil || !ok || first.Document.Text != "far" {
 		t.Fatalf("deleted identity could not be inserted again: %v, %v", response, err)
 	}
 }

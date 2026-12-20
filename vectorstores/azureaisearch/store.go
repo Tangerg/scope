@@ -300,7 +300,7 @@ func admitOptions(opts vectorstore.SearchOptions) error {
 }
 
 type rankedResult struct {
-	result   *vectorstore.SearchResult
+	result   vectorstore.SearchResult
 	rawScore float64
 }
 
@@ -334,7 +334,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	if err != nil {
 		return nil, err
 	}
-	results := make([]*vectorstore.SearchResult, 0, len(ranked))
+	results := make([]vectorstore.SearchResult, 0, len(ranked))
 	for _, row := range ranked {
 		if row.result.Score >= request.Options.MinScore {
 			results = append(results, row.result)

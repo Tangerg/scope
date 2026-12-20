@@ -18,7 +18,7 @@ type nativeRecord struct {
 }
 
 type rankedDocument struct {
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 	raw    float64
 }
 

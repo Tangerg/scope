@@ -153,6 +153,6 @@ func encodeRecord(doc *document.Document) (*qdrantclient.PointStruct, error) {
 }
 
 type scoredDocument struct {
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 	rank   float64
 }

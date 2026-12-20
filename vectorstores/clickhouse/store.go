@@ -404,8 +404,8 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 }
 
 // readResults admits every native row and keeps those at or above MinScore.
-func (s *Store) readResults(rows *sql.Rows, options vectorstore.SearchOptions) ([]*vectorstore.SearchResult, error) {
-	results := make([]*vectorstore.SearchResult, 0, options.ResultLimit())
+func (s *Store) readResults(rows *sql.Rows, options vectorstore.SearchOptions) ([]vectorstore.SearchResult, error) {
+	results := make([]vectorstore.SearchResult, 0, options.ResultLimit())
 	for rows.Next() {
 		result, err := s.scanResult(rows)
 		if err != nil {
@@ -421,15 +421,15 @@ func (s *Store) readResults(rows *sql.Rows, options vectorstore.SearchOptions) (
 	return results, nil
 }
 
-func (s *Store) scanResult(rows *sql.Rows) (*vectorstore.SearchResult, error) {
+func (s *Store) scanResult(rows *sql.Rows) (vectorstore.SearchResult, error) {
 	doc := &document.Document{}
 	var encoded string
 	var distance float64
 	if err := rows.Scan(&doc.ID, &doc.Text, &encoded, &distance); err != nil {
-		return nil, fmt.Errorf("clickhouse: scan search row: %w", err)
+		return vectorstore.SearchResult{}, fmt.Errorf("clickhouse: scan search row: %w", err)
 	}
 	if err := doc.UnmarshalStoredMetadata([]byte(encoded)); err != nil {
-		return nil, fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
+		return vectorstore.SearchResult{}, fmt.Errorf("clickhouse: decode metadata for %q: %w", doc.ID, err)
 	}
 	return vectorstore.NewSearchResult(doc, s.distanceMetric.score(distance))
 }

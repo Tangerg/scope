@@ -173,7 +173,7 @@ func TestLiveExactMetadataAndNamespace(t *testing.T) {
 		t.Fatalf("native result count: response=%v error=%v", response, err)
 	}
 	for _, expected := range docs {
-		index := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == expected.ID })
+		index := slices.IndexFunc(response.Results, func(hit vectorstore.SearchResult) bool { return hit.Document.ID == expected.ID })
 		if index < 0 {
 			t.Fatalf("native ID %q missing", expected.ID)
 		}

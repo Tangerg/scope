@@ -1,6 +1,7 @@
 package vectorstore
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -138,18 +139,24 @@ type SearchResult struct {
 	Score    Score              `json:"score"`
 }
 
-func NewSearchResult(matched *document.Document, score Score) (*SearchResult, error) {
-	result := &SearchResult{Document: matched, Score: score}
+func NewSearchResult(matched *document.Document, score Score) (SearchResult, error) {
+	result := SearchResult{Document: matched, Score: score}
 	if err := result.Validate(); err != nil {
-		return nil, fmt.Errorf("vectorstore: create search result: %w", err)
+		return SearchResult{}, fmt.Errorf("vectorstore: create search result: %w", err)
 	}
 	return result, nil
 }
 
-func (s *SearchResult) Validate() error {
-	if s == nil {
-		return fmt.Errorf("%w: result is nil", ErrInvalidResponse)
+// Compare orders valid results by decreasing score and then by document ID.
+// Native rankings with their own tie order retain that order instead.
+func (s SearchResult) Compare(other SearchResult) int {
+	if order := cmp.Compare(other.Score, s.Score); order != 0 {
+		return order
 	}
+	return strings.Compare(s.Document.ID, other.Document.ID)
+}
+
+func (s SearchResult) Validate() error {
 	// Reads and writes use the same document and identity contract.
 	if s.Document == nil {
 		return fmt.Errorf("%w: missing document", ErrInvalidResponse)
@@ -163,7 +170,7 @@ func (s *SearchResult) Validate() error {
 	return nil
 }
 
-func (s *SearchResult) validateFilter(predicate filter.Predicate) error {
+func (s SearchResult) validateFilter(predicate filter.Predicate) error {
 	matches, err := filter.Match(predicate, s.Document.Metadata)
 	if err != nil {
 		return fmt.Errorf("evaluate metadata filter: %w", err)
@@ -204,7 +211,7 @@ func (s *SearchResult) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 // SearchResponse reports each document identity at most once, in descending
 // score order. JSON requires a results array; an empty array reports no matches.
 type SearchResponse struct {
-	Results []*SearchResult `json:"results"`
+	Results []SearchResult `json:"results"`
 }
 
 func (s *SearchResponse) Validate() error {
@@ -265,11 +272,11 @@ func (s *SearchResponse) ValidateFor(options SearchOptions) error {
 	return nil
 }
 
-func (s *SearchResponse) First() *SearchResult {
+func (s *SearchResponse) First() (SearchResult, bool) {
 	if s == nil || len(s.Results) == 0 {
-		return nil
+		return SearchResult{}, false
 	}
-	return s.Results[0]
+	return s.Results[0], true
 }
 
 func (s *SearchResponse) Documents() []*document.Document {
@@ -278,9 +285,7 @@ func (s *SearchResponse) Documents() []*document.Document {
 	}
 	documents := make([]*document.Document, len(s.Results))
 	for i, result := range s.Results {
-		if result != nil {
-			documents[i] = result.Document
-		}
+		documents[i] = result.Document
 	}
 	return documents
 }

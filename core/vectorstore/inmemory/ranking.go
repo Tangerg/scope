@@ -1,7 +1,6 @@
 package inmemory
 
 import (
-	"cmp"
 	"slices"
 
 	"github.com/Tangerg/scope/core/vectorstore"
@@ -21,7 +20,7 @@ func newRanking(limit, size int) ranking {
 }
 
 func (r *ranking) add(hit vectorstore.SearchResult) {
-	if r.cutoff != nil && compareResults(hit, *r.cutoff) >= 0 {
+	if r.cutoff != nil && hit.Compare(*r.cutoff) >= 0 {
 		return
 	}
 	if len(r.hits) == cap(r.hits) {
@@ -32,14 +31,7 @@ func (r *ranking) add(hit vectorstore.SearchResult) {
 }
 
 func (r *ranking) top() []vectorstore.SearchResult {
-	slices.SortFunc(r.hits, compareResults)
+	slices.SortFunc(r.hits, vectorstore.SearchResult.Compare)
 	r.hits = r.hits[:min(r.limit, len(r.hits))]
 	return r.hits
-}
-
-func compareResults(a, b vectorstore.SearchResult) int {
-	if a.Score != b.Score {
-		return cmp.Compare(b.Score, a.Score)
-	}
-	return cmp.Compare(a.Document.ID, b.Document.ID)
 }

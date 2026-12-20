@@ -31,7 +31,7 @@ func TestLiveCurrentOwners(t *testing.T) {
 					t.Fatalf("native binary results: response=%v error=%v", response, err)
 				}
 				for _, doc := range docs {
-					index := slices.IndexFunc(response.Results, func(hit *vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
+					index := slices.IndexFunc(response.Results, func(hit vectorstore.SearchResult) bool { return hit.Document.ID == doc.ID })
 					if index < 0 {
 						t.Fatalf("missing binary ID %q", doc.ID)
 					}

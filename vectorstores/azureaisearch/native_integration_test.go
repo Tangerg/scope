@@ -154,7 +154,7 @@ func TestNativeSchemaMetricsAndCoreMetadata(t *testing.T) {
 				t.Fatal("store overrode native metric")
 			}
 			if metric == "cosine" {
-				opposite := response.Results[slices.IndexFunc(response.Results, func(row *vectorstore.SearchResult) bool { return row.Document.ID == "two" })]
+				opposite := response.Results[slices.IndexFunc(response.Results, func(row vectorstore.SearchResult) bool { return row.Document.ID == "two" })]
 				if opposite.Score > 1e-6 {
 					t.Fatalf("native cosine opposite = %v", opposite.Score)
 				}

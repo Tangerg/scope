@@ -218,7 +218,7 @@ func (s *Store) admitListed(meter *vectorstore.ScanMeter, row types.ListOutputVe
 
 type rankedResult struct {
 	distance float64
-	result   *vectorstore.SearchResult
+	result   vectorstore.SearchResult
 }
 
 // admitOptions holds validated options to what one native QueryVectors call
@@ -270,7 +270,7 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (*vectors
 	slices.SortFunc(ranked, func(left, right rankedResult) int {
 		return cmp.Or(cmp.Compare(left.distance, right.distance), cmp.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	results := make([]*vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
+	results := make([]vectorstore.SearchResult, 0, min(len(ranked), request.Options.ResultLimit()))
 	for _, row := range ranked {
 		if row.result.Score < request.Options.MinScore {
 			continue

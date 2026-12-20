@@ -32,7 +32,7 @@ func (f *fakeVectorSearcher) Query(_ context.Context, req *vectorstore.Query) (*
 	doc, _ := document.NewDocument("hit", nil)
 	doc.ID = "hit"
 	doc.Metadata = f.metadata.Clone()
-	return &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{{Document: doc, Score: 0.75}}}, nil
+	return &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{Document: doc, Score: 0.75}}}, nil
 }
 
 func TestNewVectorStoreRetrieverRejectsInvalidConfig(t *testing.T) {

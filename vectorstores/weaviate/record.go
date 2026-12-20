@@ -225,7 +225,7 @@ func encodeRecord(doc *document.Document) (*pb.BatchObject, error) {
 }
 
 type rankedDocument struct {
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 	rank   float64
 }
 

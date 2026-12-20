@@ -19,7 +19,7 @@ func TestModelErrorsAreClassifiable(t *testing.T) {
 	if _, err := vectorstore.NewSearchResult(nil, 1); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 		t.Fatalf("NewSearchResult error = %v, want ErrInvalidResponse", err)
 	}
-	if err := (&vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{nil}}).Validate(); !errors.Is(err, vectorstore.ErrInvalidResponse) {
+	if err := (&vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{}}}).Validate(); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 		t.Fatalf("SearchResponse.Validate error = %v, want ErrInvalidResponse", err)
 	}
 }
@@ -34,7 +34,7 @@ func TestJSONRejectsInvalidModels(t *testing.T) {
 		{name: "search options", value: vectorstore.SearchOptions{TopK: -1}, want: vectorstore.ErrInvalidOptions},
 		{name: "search request", value: vectorstore.Query{}, want: vectorstore.ErrInvalidRequest},
 		{name: "search result", value: vectorstore.SearchResult{}, want: vectorstore.ErrInvalidResponse},
-		{name: "search response", value: vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{nil}}, want: vectorstore.ErrInvalidResponse},
+		{name: "search response", value: vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{}}}, want: vectorstore.ErrInvalidResponse},
 		{name: "score", value: vectorstore.Score(2), want: vectorstore.ErrInvalidScore},
 	}
 
@@ -61,7 +61,7 @@ func TestJSONRoundTripsVectorstoreModels(t *testing.T) {
 	if decoded.Space != q.Space || !slices.Equal(decoded.Values, q.Values) || decoded.Options.TopK != q.Options.TopK || decoded.Options.MinScore != q.Options.MinScore || !q.Options.Filter.Equal(decoded.Options.Filter) {
 		t.Fatalf("decoded query=%#v", decoded)
 	}
-	response := &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{{Document: doc, Score: 0.9}}}
+	response := &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{Document: doc, Score: 0.9}}}
 	var decodedResponse vectorstore.SearchResponse
 	roundTripJSON(t, response, &decodedResponse)
 	if len(decodedResponse.Results) != 1 || decodedResponse.Results[0].Document.ID != doc.ID || decodedResponse.Results[0].Score != 0.9 {
@@ -145,8 +145,8 @@ func TestJSONUnmarshalRejectsInvalidModels(t *testing.T) {
 }
 
 func TestSearchResponseJSONReplacesResultsOnlyAfterAdmission(t *testing.T) {
-	existing := &vectorstore.SearchResult{Document: &document.Document{ID: "original", Text: "text"}, Score: 1}
-	response := vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{existing}}
+	existing := vectorstore.SearchResult{Document: &document.Document{ID: "original", Text: "text"}, Score: 1}
+	response := vectorstore.SearchResponse{Results: []vectorstore.SearchResult{existing}}
 	for _, input := range []string{`{}`, `{"results":null}`, `{"results":[null]}`, `{"results":[],"extra":false}`} {
 		if err := jsonv2.Unmarshal([]byte(input), &response); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 			t.Fatalf("decode %s = %v", input, err)

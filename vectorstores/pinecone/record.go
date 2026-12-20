@@ -226,6 +226,6 @@ func nativeFilter(predicate filter.Predicate) (*pineconesdk.MetadataFilter, erro
 }
 
 type scoredDocument struct {
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 	rank   float64
 }

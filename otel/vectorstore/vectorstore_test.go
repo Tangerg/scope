@@ -130,7 +130,7 @@ func TestIndexPreservesNarrowCapabilityAndError(t *testing.T) {
 
 func TestSearchPreservesMatchesAndRecordsCount(t *testing.T) {
 	middleware, rig := newVectorStoreMiddleware(t)
-	want := &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{{Document: &document.Document{ID: "one", Text: "one"}, Score: 0.9}}}
+	want := &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{{Document: &document.Document{ID: "one", Text: "one"}, Score: 0.9}}}
 	wrapped := middleware.Query(querierFunc(func(context.Context, *vectorstore.Query) (*vectorstore.SearchResponse, error) {
 		return want, nil
 	}))

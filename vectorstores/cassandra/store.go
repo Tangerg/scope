@@ -291,7 +291,7 @@ type storedCandidate struct {
 }
 
 type rankedResult struct {
-	result           *vectorstore.SearchResult
+	result           vectorstore.SearchResult
 	nativeSimilarity float64
 }
 
@@ -459,7 +459,7 @@ func (s *Store) QueryByScan(ctx context.Context, request *vectorstore.Query, bud
 		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
 	})
 	limit := min(len(ranked), request.Options.ResultLimit())
-	results := make([]*vectorstore.SearchResult, limit)
+	results := make([]vectorstore.SearchResult, limit)
 	for i := range results {
 		results[i] = ranked[i].result
 	}

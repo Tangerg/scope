@@ -1,11 +1,9 @@
 package mongodb
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -228,7 +226,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err != nil {
 		return nil, err
 	}
-	var matches []*vectorstore.SearchResult
+	var matches []vectorstore.SearchResult
 	for _, group := range groups {
 		where := nativeWhere
 		if group != nil {
@@ -240,9 +238,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		}
 		matches = append(matches, hits...)
 	}
-	slices.SortFunc(matches, func(left, right *vectorstore.SearchResult) int {
-		return cmp.Or(cmp.Compare(right.Score, left.Score), strings.Compare(left.Document.ID, right.Document.ID))
-	})
+	slices.SortFunc(matches, vectorstore.SearchResult.Compare)
 	response := &vectorstore.SearchResponse{}
 	for _, hit := range matches[:min(len(matches), request.Options.ResultLimit())] {
 		if hit.Score >= request.Options.MinScore {
@@ -286,7 +282,7 @@ func binaryCollation() *options.Collation {
 	return &options.Collation{Locale: binaryCollationLocale}
 }
 
-func (s *Store) queryMatches(ctx context.Context, pipeline mongo.Pipeline) (matches []*vectorstore.SearchResult, err error) {
+func (s *Store) queryMatches(ctx context.Context, pipeline mongo.Pipeline) (matches []vectorstore.SearchResult, err error) {
 	cursor, err := s.collection.Aggregate(ctx, pipeline, options.Aggregate().SetCollation(binaryCollation()))
 	if err != nil {
 		return nil, err

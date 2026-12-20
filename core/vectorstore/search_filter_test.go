@@ -34,7 +34,7 @@ func TestSearchResponseValidateForEnforcesMetadataFilter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response := &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{
+			response := &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{
 				{Document: &document.Document{ID: "doc", Text: "content", Metadata: facts}, Score: 1},
 			}}
 			err = response.ValidateFor(vectorstore.SearchOptions{Filter: test.predicate})

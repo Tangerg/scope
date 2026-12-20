@@ -211,14 +211,14 @@ func (s *Store) Query(ctx context.Context, request *vectorstore.Query) (response
 
 // rank reads the nearest rows in distance order and keeps those at or above
 // MinScore.
-func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) ([]*vectorstore.SearchResult, error) {
+func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstore.SearchOptions, queryVector pgvec.Vector) ([]vectorstore.SearchResult, error) {
 	statement := fmt.Sprintf("SELECT id,content,%s,embedding,embedding %s $1 AS distance FROM %s ORDER BY distance,id LIMIT $2", s.metadataColumn, s.distanceMetric.Operator(), s.fullTable)
 	rows, err := transaction.Query(ctx, statement, queryVector, options.ResultLimit())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	results := []*vectorstore.SearchResult{}
+	results := []vectorstore.SearchResult{}
 	for rows.Next() {
 		var id []byte
 		var text string
@@ -240,7 +240,7 @@ func (s *Store) rank(ctx context.Context, transaction pgx.Tx, options vectorstor
 			return nil, err
 		}
 		if score >= options.MinScore {
-			results = append(results, &vectorstore.SearchResult{Document: doc, Score: score})
+			results = append(results, vectorstore.SearchResult{Document: doc, Score: score})
 		}
 	}
 	return results, rows.Err()

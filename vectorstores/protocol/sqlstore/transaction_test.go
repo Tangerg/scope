@@ -17,19 +17,19 @@ type txConnection struct {
 	options                                   driver.TxOptions
 }
 
-func (c *txConnection) BeginTx(_ context.Context, options driver.TxOptions) (driver.Tx, error) {
-	c.begins++
-	c.options = options
-	return c, c.beginErr
+func (t *txConnection) BeginTx(_ context.Context, options driver.TxOptions) (driver.Tx, error) {
+	t.begins++
+	t.options = options
+	return t, t.beginErr
 }
 
-func (c *txConnection) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
-	c.deletes++
-	return driver.RowsAffected(1), c.execErr
+func (t *txConnection) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	t.deletes++
+	return driver.RowsAffected(1), t.execErr
 }
 
-func (c *txConnection) Commit() error   { c.commits++; return c.commitErr }
-func (c *txConnection) Rollback() error { c.rollbacks++; return c.rollbackErr }
+func (t *txConnection) Commit() error   { t.commits++; return t.commitErr }
+func (t *txConnection) Rollback() error { t.rollbacks++; return t.rollbackErr }
 
 func TestTransactionCommitsOnlyAfterNormalSuccess(t *testing.T) {
 	failure := errors.New("native failure")

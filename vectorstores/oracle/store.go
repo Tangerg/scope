@@ -530,7 +530,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 	if err != nil {
 		return nil, err
 	}
-	results := make([]*vectorstore.SearchResult, len(ranked))
+	results := make([]vectorstore.SearchResult, len(ranked))
 	for index, candidate := range ranked {
 		results[index] = candidate.Result
 	}
@@ -620,7 +620,7 @@ func (s *Store) searchRows(ctx context.Context, transaction *sql.Tx, request *ve
 		if score < request.Options.MinScore {
 			continue
 		}
-		results = append(results, sqlstore.Ranked{Result: &vectorstore.SearchResult{Document: doc, Score: score}, Distance: distance})
+		results = append(results, sqlstore.Ranked{Result: vectorstore.SearchResult{Document: doc, Score: score}, Distance: distance})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("oracle: read rows: %w", err)

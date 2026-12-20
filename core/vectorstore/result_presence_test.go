@@ -11,17 +11,17 @@ import (
 
 func TestSearchResponseJSONRequiresReportedResults(t *testing.T) {
 	for _, data := range []string{
-		`null`, `{}`, `{"results":null}`,
+		`null`, `{}`, `{"results":null}`, `{"results":[null]}`,
 		`{"results":[{"document":{"id":"doc","text":"text"}}]}`,
 		`{"results":[{"document":{"id":"doc","text":"text"},"score":null}]}`,
 	} {
 		t.Run(data, func(t *testing.T) {
-			kept := &vectorstore.SearchResult{Document: &document.Document{ID: "kept", Text: "text"}, Score: 0.8}
-			response := vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{kept}}
+			kept := vectorstore.SearchResult{Document: &document.Document{ID: "kept", Text: "text"}, Score: 0.8}
+			response := vectorstore.SearchResponse{Results: []vectorstore.SearchResult{kept}}
 			if err := jsonv2.Unmarshal([]byte(data), &response); !errors.Is(err, vectorstore.ErrInvalidResponse) {
 				t.Fatalf("decode error = %v, want ErrInvalidResponse", err)
 			}
-			if response.First() != kept || kept.Document.ID != "kept" || kept.Score != 0.8 {
+			if first, ok := response.First(); !ok || first != kept || kept.Document.ID != "kept" || kept.Score != 0.8 {
 				t.Fatal("rejected results changed the retained response")
 			}
 		})
@@ -33,6 +33,9 @@ func TestSearchResponseJSONRequiresReportedResults(t *testing.T) {
 		var response vectorstore.SearchResponse
 		if err := jsonv2.Unmarshal([]byte(data), &response); err != nil {
 			t.Fatal(err)
+		}
+		if _, ok := response.First(); ok != (len(response.Results) > 0) {
+			t.Fatalf("unexpected first result presence for %s", data)
 		}
 		encoded, err := jsonv2.Marshal(response)
 		if err != nil || string(encoded) != data {

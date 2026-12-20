@@ -128,7 +128,7 @@ func TestNativeDistanceScores(t *testing.T) {
 
 func TestResultOrdering(t *testing.T) {
 	hit := func(id string, distance float64) rankedResult {
-		return rankedResult{result: &vectorstore.SearchResult{Document: &document.Document{ID: id, Text: "text"}, Score: vectorstore.ScoreFromCosineDistance(distance)}, distance: distance}
+		return rankedResult{result: vectorstore.SearchResult{Document: &document.Document{ID: id, Text: "text"}, Score: vectorstore.ScoreFromCosineDistance(distance)}, distance: distance}
 	}
 	rows := []rankedResult{hit("z", 1), hit("id ", 0), hit("id", 0), hit("ID", 0)}
 	slices.SortFunc(rows, compareResults)

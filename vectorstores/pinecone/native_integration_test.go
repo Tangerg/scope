@@ -108,7 +108,7 @@ func TestLocalNativeExactMetadataAndScores(t *testing.T) {
 			}
 			for _, hit := range page.Matches {
 				score := store.schema.score(float64(hit.Score))
-				if !slices.ContainsFunc(response.Results, func(result *vectorstore.SearchResult) bool {
+				if !slices.ContainsFunc(response.Results, func(result vectorstore.SearchResult) bool {
 					return result.Document.ID == hit.Vector.Id && result.Score == score
 				}) {
 					t.Fatalf("native score not preserved: %v", hit)

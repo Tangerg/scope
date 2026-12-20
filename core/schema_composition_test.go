@@ -94,7 +94,7 @@ func TestCoreProtocolSchemasAcceptActualNestedWireValues(t *testing.T) {
 	assertProtocolWire(t, transcription.Response{Output: &transcription.Output{Text: ""}})
 	assertProtocolWire(t, moderation.Response{Outputs: []*moderation.Output{{Categories: moderation.Categories{"category": {Flagged: false, Score: 0}}}}})
 	assertProtocolWire(t, vectorstore.SearchOptions{})
-	assertProtocolWire(t, vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{}})
+	assertProtocolWire(t, vectorstore.SearchResponse{Results: []vectorstore.SearchResult{}})
 	assertProtocolWire(t, vector.Coordinates[float32]{1, 0})
 }
 

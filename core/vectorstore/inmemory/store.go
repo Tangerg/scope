@@ -145,9 +145,9 @@ func (s *Store) Query(ctx context.Context, req *vectorstore.Query) (*vectorstore
 	if err != nil {
 		return nil, fmt.Errorf("inmemory: search: %w", err)
 	}
-	out := make([]*vectorstore.SearchResult, len(hits))
+	out := make([]vectorstore.SearchResult, len(hits))
 	for i, hit := range hits {
-		out[i] = &vectorstore.SearchResult{Document: hit.Document.Clone(), Score: hit.Score}
+		out[i] = vectorstore.SearchResult{Document: hit.Document.Clone(), Score: hit.Score}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

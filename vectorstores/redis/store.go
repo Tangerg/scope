@@ -263,7 +263,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, scan *scan
 	slices.SortFunc(ranked, func(left, right rankedHit) int {
 		return cmp.Or(cmp.Compare(left.distance, right.distance), strings.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	var results []*vectorstore.SearchResult
+	var results []vectorstore.SearchResult
 	for _, hit := range ranked[:min(len(ranked), request.Options.ResultLimit())] {
 		if hit.result.Score >= request.Options.MinScore {
 			results = append(results, hit.result)
@@ -421,7 +421,7 @@ func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, 
 }
 
 type rankedHit struct {
-	result   *vectorstore.SearchResult
+	result   vectorstore.SearchResult
 	distance float64
 }
 

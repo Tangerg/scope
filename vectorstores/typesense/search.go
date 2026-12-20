@@ -22,7 +22,7 @@ type searchSession struct {
 	seen    map[string]struct{}
 	page    int
 	total   *int
-	results []*vectorstore.SearchResult
+	results []vectorstore.SearchResult
 }
 
 func newSearchSession(schema collectionSchema, options vectorstore.SearchOptions, query searchQuery, keys []string) *searchSession {

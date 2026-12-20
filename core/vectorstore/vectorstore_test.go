@@ -103,22 +103,21 @@ func TestSearchResponseValidate(t *testing.T) {
 	second, _ := document.NewDocument("second", nil)
 	first.ID = "first"
 	second.ID = "second"
-	valid := []*vectorstore.SearchResult{{Document: first, Score: 0.9}, {Document: second, Score: 0.5}}
+	valid := []vectorstore.SearchResult{{Document: first, Score: 0.9}, {Document: second, Score: 0.5}}
 	if err := (&vectorstore.SearchResponse{Results: valid}).ValidateFor(options); err != nil {
 		t.Fatal(err)
 	}
 
 	tests := []struct {
 		name    string
-		results []*vectorstore.SearchResult
+		results []vectorstore.SearchResult
 	}{
-		{name: "too many", results: append(valid, &vectorstore.SearchResult{Document: second, Score: 0.5})},
-		{name: "nil result", results: []*vectorstore.SearchResult{nil}},
-		{name: "nil document", results: []*vectorstore.SearchResult{{Score: 0.9}}},
-		{name: "missing document ID", results: []*vectorstore.SearchResult{{Document: &document.Document{Text: "text"}, Score: 0.9}}},
-		{name: "out of range", results: []*vectorstore.SearchResult{{Document: first, Score: 1.1}}},
-		{name: "below threshold", results: []*vectorstore.SearchResult{{Document: first, Score: 0.4}}},
-		{name: "not sorted", results: []*vectorstore.SearchResult{{Document: first, Score: 0.5}, {Document: second, Score: 0.9}}},
+		{name: "too many", results: append(valid, vectorstore.SearchResult{Document: &document.Document{ID: "third", Text: "third"}, Score: 0.5})},
+		{name: "nil document", results: []vectorstore.SearchResult{{Score: 0.9}}},
+		{name: "missing document ID", results: []vectorstore.SearchResult{{Document: &document.Document{Text: "text"}, Score: 0.9}}},
+		{name: "out of range", results: []vectorstore.SearchResult{{Document: first, Score: 1.1}}},
+		{name: "below threshold", results: []vectorstore.SearchResult{{Document: first, Score: 0.4}}},
+		{name: "not sorted", results: []vectorstore.SearchResult{{Document: first, Score: 0.5}, {Document: second, Score: 0.9}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

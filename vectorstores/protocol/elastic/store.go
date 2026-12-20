@@ -267,7 +267,7 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 }
 
 type rankedResult struct {
-	result *vectorstore.SearchResult
+	result vectorstore.SearchResult
 	// native orders results across candidate groups before Core normalization
 	// can saturate distinct native scores.
 	native float64
@@ -318,7 +318,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *ve
 		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
 	})
 	ranked = ranked[:min(len(ranked), request.Options.ResultLimit())]
-	var results []*vectorstore.SearchResult
+	var results []vectorstore.SearchResult
 	for _, hit := range ranked {
 		if hit.result.Score >= request.Options.MinScore {
 			results = append(results, hit.result)

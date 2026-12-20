@@ -36,7 +36,7 @@ func ProvenanceConformance(t *testing.T, roundTrip func(*testing.T, *document.Do
 				selection = filter.EQ("source", "catalog")
 			}
 			response, err := roundTrip(t, want.Clone(), selection)
-			if err != nil || response == nil || len(response.Results) != 1 || response.Results[0] == nil {
+			if err != nil || response == nil || len(response.Results) != 1 {
 				t.Fatalf("business predicate did not retrieve the record: %v, %v", response, err)
 			}
 			got := response.Results[0].Document

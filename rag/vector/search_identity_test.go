@@ -24,7 +24,7 @@ func (duplicateSource) Query(context.Context, *vectorstore.Query) (*vectorstore.
 }
 
 func duplicateResponse() *vectorstore.SearchResponse {
-	return &vectorstore.SearchResponse{Results: []*vectorstore.SearchResult{
+	return &vectorstore.SearchResponse{Results: []vectorstore.SearchResult{
 		{Document: &document.Document{ID: "same-id", Text: "first version"}, Score: 0.9},
 		{Document: &document.Document{ID: "same-id", Text: "conflicting second version"}, Score: 0.8},
 	}}

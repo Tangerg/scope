@@ -173,7 +173,7 @@ func TestLiveExactMetadata(t *testing.T) {
 			t.Fatalf("response=%v error=%v", response, err)
 		}
 		for _, doc := range docs {
-			if !slices.ContainsFunc(response.Results, func(hit *vectorstore.SearchResult) bool {
+			if !slices.ContainsFunc(response.Results, func(hit vectorstore.SearchResult) bool {
 				return hit.Document.ID == doc.ID && hit.Document.Text == doc.Text && hit.Document.Metadata.Equal(doc.Metadata)
 			}) {
 				t.Fatalf("native JSON changed: %v", doc)
