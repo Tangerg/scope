@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/Tangerg/scope/httpguard"
 )
@@ -92,5 +93,23 @@ func TestFrameLimitRefusesAnUnboundedConfiguration(t *testing.T) {
 			}()
 			limit.Client()
 		}()
+	}
+}
+
+func TestFrameLimitChargesTheLastDelimiterByteBeforeGrantingTheNextEvent(t *testing.T) {
+	const prefix = ":\n\n"
+	for _, ending := range []string{"\n", "\r", "\r\n"} {
+		event := "data: one" + ending + ending
+		limit := len(event) - 1
+		source := strings.NewReader(prefix + event + event)
+		response := &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(iotest.OneByteReader(source)),
+		}
+		httpguard.FrameLimit{MaxBytes: int64(limit), TooLarge: errFrameTooLarge}.Limit(response, httpguard.BodyEvents)
+		data, err := io.ReadAll(response.Body)
+		if !errors.Is(err, errFrameTooLarge) || string(data) != prefix+event[:limit] || source.Len() != len(event) {
+			t.Errorf("ending %q: data=%q, unread=%d, err=%v", ending, data, source.Len(), err)
+		}
 	}
 }

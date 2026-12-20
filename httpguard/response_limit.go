@@ -14,13 +14,13 @@ import (
 type ResponseBodyLimit int64
 
 func (r ResponseBodyLimit) Apply(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	return r.limit(request, next, false)
+	return r.apply(request, next, r.document)
 }
 
-// Successful streaming bodies have a per-event contract, so their error
-// envelopes must be bounded without imposing a limit on the entire stream.
+// ApplyErrors bounds error envelopes while leaving successful bodies such as
+// audio and binary streams to their protocol-specific readers.
 func (r ResponseBodyLimit) ApplyErrors(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	return r.limit(request, next, true)
+	return r.apply(request, next, nil)
 }
 
 // ApplyEventStream serves SDK streaming calls, whose decoders read every
@@ -28,21 +28,19 @@ func (r ResponseBodyLimit) ApplyErrors(request *http.Request, next func(*http.Re
 // and the whole body of every other response is bounded, so long-lived streams
 // keep backpressure without a total byte ceiling.
 func (r ResponseBodyLimit) ApplyEventStream(request *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	if r <= 0 {
-		return nil, errors.New("httpguard: response body limit must be positive")
-	}
-	if next == nil {
-		return nil, errors.New("httpguard: next request handler must not be nil")
-	}
-	response, err := next(request)
-	if err != nil {
-		return response, err
-	}
-	FrameLimit{MaxBytes: int64(r), TooLarge: &http.MaxBytesError{Limit: int64(r)}}.Limit(response, BodyEvents)
-	return response, nil
+	return r.apply(request, next, r.events)
 }
 
-func (r ResponseBodyLimit) limit(request *http.Request, next func(*http.Request) (*http.Response, error), errorsOnly bool) (*http.Response, error) {
+func (r ResponseBodyLimit) document(body io.ReadCloser) io.ReadCloser {
+	return http.MaxBytesReader(nil, body, int64(r))
+}
+
+func (r ResponseBodyLimit) events(body io.ReadCloser) io.ReadCloser {
+	limit := FrameLimit{MaxBytes: int64(r), TooLarge: &http.MaxBytesError{Limit: int64(r)}}
+	return limit.bound(body, lineStart)
+}
+
+func (r ResponseBodyLimit) apply(request *http.Request, next func(*http.Request) (*http.Response, error), onSuccess func(io.ReadCloser) io.ReadCloser) (*http.Response, error) {
 	if r <= 0 {
 		return nil, errors.New("httpguard: response body limit must be positive")
 	}
@@ -53,10 +51,11 @@ func (r ResponseBodyLimit) limit(request *http.Request, next func(*http.Request)
 	if err != nil || response == nil || response.Body == nil {
 		return response, err
 	}
-	if errorsOnly && response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
-		return response, nil
+	if !successful(response) {
+		response.Body = r.document(response.Body)
+	} else if onSuccess != nil {
+		response.Body = onSuccess(response.Body)
 	}
-	response.Body = http.MaxBytesReader(nil, response.Body, int64(r))
 	return response, nil
 }
 
@@ -94,7 +93,7 @@ func (r *ResponseBudget) Apply(request *http.Request, next func(*http.Request) (
 	if err := errors.Join(readErr, body.Close()); err != nil {
 		return nil, fmt.Errorf("httpguard: read budgeted response: %w", err)
 	}
-	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices && !jsontext.Value(content).IsValid() {
+	if successful(response) && !jsontext.Value(content).IsValid() {
 		return nil, errors.New("httpguard: budgeted response is not valid JSON")
 	}
 	response.Body = io.NopCloser(bytes.NewReader(content))

@@ -1,6 +1,7 @@
 package httpguard
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"mime"
@@ -25,15 +26,20 @@ const (
 	BodyEvents
 )
 
-func (m BodyMode) events(response *http.Response) bool {
-	switch m {
-	case BodyEvents:
-		return successful(response)
-	case BodyDocumentOrEvents:
-		return successfulEventStream(response)
-	default:
-		return false
+func (b BodyMode) frame(response *http.Response) frameState {
+	if !successful(response) {
+		return documentFrame
 	}
+	switch b {
+	case BodyEvents:
+		return lineStart
+	case BodyDocumentOrEvents:
+		mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+		if err == nil && strings.EqualFold(mediaType, mediaTypeEventStream) {
+			return lineStart
+		}
+	}
+	return documentFrame
 }
 
 // FrameLimit bounds the bytes a reader admits per frame: a whole document, or
@@ -56,14 +62,17 @@ func (f FrameLimit) validate() {
 // read, before a decoder can allocate for an untrusted response.
 func (f FrameLimit) Limit(response *http.Response, mode BodyMode) {
 	f.validate()
-	if response == nil || response.Body == nil {
-		return
+	f.wrap(response, mode)
+}
+
+func (f FrameLimit) wrap(response *http.Response, mode BodyMode) {
+	if response != nil && response.Body != nil {
+		response.Body = f.bound(response.Body, mode.frame(response))
 	}
-	var frames frameAdmission = &documentFrame{remaining: f.MaxBytes}
-	if mode.events(response) {
-		frames = &eventFrames{limit: f.MaxBytes, remaining: f.MaxBytes}
-	}
-	response.Body = &boundedBody{body: response.Body, frames: frames, tooLarge: f.TooLarge}
+}
+
+func (f FrameLimit) bound(body io.ReadCloser, state frameState) *boundedBody {
+	return &boundedBody{body: body, limit: f, remaining: f.MaxBytes, state: state}
 }
 
 type eventStreamKey struct{}
@@ -94,136 +103,110 @@ type frameLimitTransport struct {
 
 func (f frameLimitTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	response, err := f.base.RoundTrip(request)
-	if response != nil {
-		mode, _ := request.Context().Value(eventStreamKey{}).(BodyMode)
-		f.limit.Limit(response, mode)
-	}
+	mode, _ := request.Context().Value(eventStreamKey{}).(BodyMode)
+	f.limit.wrap(response, mode)
 	return response, err
-}
-
-func successfulEventStream(response *http.Response) bool {
-	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	return successful(response) && err == nil && strings.EqualFold(mediaType, mediaTypeEventStream)
 }
 
 func successful(response *http.Response) bool {
 	return response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices
 }
 
-type frameAdmission interface {
-	// available reports the bytes the current frame still admits.
-	available() int64
-	admit(read []byte) (accepted int, ok bool)
-}
+type frameState uint8
+
+const (
+	documentFrame frameState = iota
+	lineStart
+	lineData
+	dataLineCR
+	blankLineCR
+)
 
 type boundedBody struct {
-	body     io.ReadCloser
-	frames   frameAdmission
-	tooLarge error
-	failed   bool
+	body      io.ReadCloser
+	limit     FrameLimit
+	remaining int64
+	state     frameState
 }
 
 func (b *boundedBody) Read(destination []byte) (int, error) {
-	if b.failed {
-		return 0, b.tooLarge
+	if b.remaining < 0 {
+		return 0, b.limit.TooLarge
 	}
-	// One byte past the frame proves the excess; reading further would take
-	// bytes from the remote that no decoder can receive.
-	if available := b.frames.available(); available < int64(len(destination))-1 {
-		destination = destination[:available+1]
+	// Read only the one byte that proves an excess. A new frame can
+	// only increase the allowance, so only the last byte can overflow.
+	if b.remaining < int64(len(destination))-1 {
+		destination = destination[:b.remaining+1]
 	}
-	read, readErr := b.body.Read(destination)
-	if accepted, ok := b.frames.admit(destination[:read]); !ok {
-		b.failed = true
-		return accepted, b.tooLarge
+	n, err := b.body.Read(destination)
+	if b.state == documentFrame {
+		b.remaining -= int64(n)
+	} else {
+		b.admitEvents(destination[:n])
 	}
-	return read, readErr
+	if b.remaining < 0 {
+		return n - 1, b.limit.TooLarge
+	}
+	return n, err
 }
 
 func (b *boundedBody) Close() error {
 	return b.body.Close()
 }
 
-type documentFrame struct{ remaining int64 }
-
-func (d *documentFrame) available() int64 { return d.remaining }
-
-func (d *documentFrame) admit(read []byte) (int, bool) {
-	if int64(len(read)) > d.remaining {
-		accepted := int(d.remaining)
-		d.remaining = 0
-		return accepted, false
-	}
-	d.remaining -= int64(len(read))
-	return len(read), true
-}
-
-type eventScan uint8
-
-const (
-	lineStart eventScan = iota
-	lineData
-	dataLineCR
-	blankLineCR
-)
-
-// eventFrames counts wire bytes up to the empty line that ends an event, so a
-// multi-line event cannot bypass a decoder's per-line scanner limit.
-type eventFrames struct {
-	limit     int64
-	remaining int64
-	scan      eventScan
-}
-
-func (e *eventFrames) available() int64 { return e.remaining }
-
-func (e *eventFrames) admit(read []byte) (int, bool) {
-	for index, value := range read {
-		if !e.admitByte(value) {
-			return index, false
-		}
-	}
-	return len(read), true
-}
-
-func (e *eventFrames) admitByte(value byte) bool {
-	if e.scan == dataLineCR || e.scan == blankLineCR {
-		// A split CRLF charges both bytes to the event the blank line ends.
-		eventEnded := e.scan == blankLineCR
-		e.scan = lineStart
-		if value == '\n' {
-			admitted := e.charge()
-			if admitted && eventEnded {
-				e.remaining = e.limit
+func (b *boundedBody) admitEvents(data []byte) {
+	nextCR := 0
+	for at := 0; at < len(data); {
+		if b.state == dataLineCR || b.state == blankLineCR {
+			// Charge both bytes of CRLF to the same event, even on split reads.
+			if data[at] == '\n' {
+				b.remaining--
+				at++
 			}
-			return admitted
+			b.endLine()
+			continue
 		}
-		if eventEnded {
-			e.remaining = e.limit
+
+		first := data[at]
+		at++
+		b.remaining--
+		switch first {
+		case '\r':
+			if b.state == lineStart {
+				b.state = blankLineCR
+			} else {
+				b.state = dataLineCR
+			}
+		case '\n':
+			b.endLine()
+		default:
+			b.state = lineData
+			if at == len(data) {
+				return
+			}
+			// Bound each LF search by the next CR. Both searches advance
+			// monotonically even when a stream uses only one delimiter.
+			if at > nextCR {
+				nextCR = indexOrEnd(data, at, '\r')
+			}
+			end := indexOrEnd(data[:nextCR], at, '\n')
+			b.remaining -= int64(end - at)
+			at = end
 		}
 	}
-	if !e.charge() {
-		return false
-	}
-	switch value {
-	case '\r':
-		if e.scan == lineData {
-			e.scan = dataLineCR
-		} else {
-			e.scan = blankLineCR
-		}
-	case '\n':
-		if e.scan != lineData {
-			e.remaining = e.limit
-		}
-		e.scan = lineStart
-	default:
-		e.scan = lineData
-	}
-	return true
 }
 
-func (e *eventFrames) charge() bool {
-	e.remaining--
-	return e.remaining >= 0
+func indexOrEnd(data []byte, start int, value byte) int {
+	if index := bytes.IndexByte(data[start:], value); index >= 0 {
+		return start + index
+	}
+	return len(data)
+}
+
+func (b *boundedBody) endLine() {
+	// A delimiter that crossed the limit cannot start a new frame.
+	if b.remaining >= 0 && (b.state == lineStart || b.state == blankLineCR) {
+		b.remaining = b.limit.MaxBytes
+	}
+	b.state = lineStart
 }
