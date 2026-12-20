@@ -68,6 +68,44 @@ func validationWorld(t testing.TB) WorldState {
 	return mustWorldState(t, mustCondition(t, "world.ready", TruthTrue))
 }
 
+func TestPlanningRestoreDistinguishesNullInputFromAbsent(t *testing.T) {
+	config := validationConfig(t)
+	nullable := planningValue(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
+	current := planningValue(config.binding(nullable)).Definition
+	input := planningValue(run.ParsePayload([]byte("null")))
+	if err := current.Descriptor().ValidateInput(input); err != nil {
+		t.Fatal(err)
+	}
+	initial := planningValue(current.Start(input))
+	checkpoint := planningValue(initial.Snapshot())
+	if _, err := current.Restore(t.Context(), checkpoint); err != nil {
+		t.Fatalf("lost explicit null: %v", err)
+	}
+	stringsOnly := planningValue(validationDefinition(config))
+	if _, err := stringsOnly.Restore(t.Context(), checkpoint); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatalf("non-nullable input accepted null: %v", err)
+	}
+	absent := planningValue(run.ParsePayload([]byte(`{"world_state":{"conditions":[]}}`)))
+	if _, err := current.Restore(t.Context(), planningValue(run.NewExecutionState(executionStateKind, absent))); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatalf("accepted missing input: %v", err)
+	}
+}
+
+func TestActionRequiresAnExplicitObservation(t *testing.T) {
+	for _, raw := range []string{
+		`{"input":"ok","action":{"name":"finish"}}`,
+		`{"input":"ok","action":{"name":"finish","world_state":null}}`,
+	} {
+		if _, err := decodeEffect(planningValue(run.ParsePayload([]byte(raw)))); !errors.Is(err, ErrInvalidProtocol) {
+			t.Errorf("accepted missing observation in %s: %v", raw, err)
+		}
+	}
+	empty := planningValue(run.ParsePayload([]byte(`{"input":"ok","action":{"name":"finish","world_state":{"conditions":[]}}}`)))
+	if _, err := decodeEffect(empty); err != nil {
+		t.Fatalf("rejected empty observation: %v", err)
+	}
+}
+
 func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 	config := validationConfig(t)
 	definition := planningValue(validationDefinition(config))

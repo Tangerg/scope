@@ -45,7 +45,7 @@ func (d *deadlineDefinition) Start(input run.Payload) (run.Execution, error) {
 }
 
 func (d *deadlineDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, deadlineStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded deadlineState) error {
+	decoded, err := restore.Decode(ctx, state, deadlineStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *deadlineState) error {
 		if err := decoded.validate(); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}

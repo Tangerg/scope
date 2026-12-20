@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,13 +18,34 @@ import (
 // supply it. The declaration owns the rule; callers never restate the names.
 const requiredTag = "required"
 
-// memberPresent records presence without copying the value, which can contain
-// an entire execution snapshot.
-type memberPresent bool
+// Only missing names need storage. Skip complete values (possibly entire
+// snapshots) and leave unknown-member and type checking to the typed decode.
+type missingMembers []string
 
-func (m *memberPresent) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	*m = decoder.PeekKind() != jsontext.KindNull
-	return decoder.SkipValue()
+func (m *missingMembers) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	start, err := decoder.ReadToken()
+	if err != nil {
+		return err
+	}
+	if start.Kind() != jsontext.KindBeginObject {
+		return errors.New("expected a JSON object")
+	}
+	for decoder.PeekKind() != jsontext.KindEndObject {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return err
+		}
+		if decoder.PeekKind() != jsontext.KindNull {
+			if index := slices.Index(*m, name.String()); index >= 0 {
+				*m = slices.Delete(*m, index, index+1)
+			}
+		}
+		if err := decoder.SkipValue(); err != nil {
+			return err
+		}
+	}
+	_, endErr := decoder.ReadToken()
+	return endErr
 }
 
 // Decode strictly decodes data into T: unknown and duplicate members are
@@ -36,14 +58,12 @@ func Decode[T any](data []byte) (T, error) {
 		return value, errors.New("JSON value is empty")
 	}
 	if required := requiredMembers(reflect.TypeFor[T]()); len(required) != 0 {
-		var fields map[string]memberPresent
-		if err := jsonv2.Unmarshal(data, &fields); err != nil {
+		missing := missingMembers(slices.Clone(required))
+		if err := jsonv2.Unmarshal(data, &missing); err != nil {
 			return value, err
 		}
-		for _, name := range required {
-			if !fields[name] {
-				return value, fmt.Errorf("required JSON member %q is missing or null", name)
-			}
+		if len(missing) != 0 {
+			return value, fmt.Errorf("required JSON member %q is missing or null", missing[0])
 		}
 	}
 	return jsoncodec.Unmarshal[T](data)
@@ -66,6 +86,22 @@ func requiredMembers(t reflect.Type) []string {
 	if cached, found := requiredByType.Load(t); found {
 		return cached.([]string)
 	}
+	names := requiredFields(t)
+	cached, _ := requiredByType.LoadOrStore(t, names)
+	return cached.([]string)
+}
+
+func requiredFields(t reflect.Type) []string {
+	// The declaration belongs to the record, regardless of the destination
+	// pointer depth. A recursive pointer type never reaches a record.
+	seen := make(map[reflect.Type]bool)
+	for t.Kind() == reflect.Pointer {
+		if seen[t] {
+			return nil
+		}
+		seen[t] = true
+		t = t.Elem()
+	}
 	var names []string
 	if t.Kind() == reflect.Struct {
 		for field := range t.Fields() {
@@ -79,8 +115,7 @@ func requiredMembers(t reflect.Type) []string {
 			}
 		}
 	}
-	cached, _ := requiredByType.LoadOrStore(t, names)
-	return cached.([]string)
+	return names
 }
 
 // ExactlyOne checks the presence of the mutually exclusive members of a

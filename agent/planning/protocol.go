@@ -3,6 +3,7 @@ package planning
 import (
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -30,7 +31,12 @@ func (e effectEnvelope) operation() operation {
 // actionCall names the bound Action; the binding owns its description.
 type actionCall struct {
 	Name       string     `json:"name"`
-	WorldState WorldState `json:"world_state"`
+	WorldState WorldState `json:"world_state" jsonwire:"required"`
+}
+
+func (a *actionCall) UnmarshalJSON(data []byte) error {
+	type wire actionCall
+	return jsonwire.DecodeInto(data, (*wire)(a))
 }
 
 // The settlement status owns whether an operation succeeded. A successful

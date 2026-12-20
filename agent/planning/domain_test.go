@@ -98,9 +98,14 @@ func TestPlanningValuesUseStrictPortableJSON(t *testing.T) {
 			t.Fatal("invalid WorldState replaced the last complete observation")
 		}
 	}
-	var truth Truth
-	if err := truth.UnmarshalJSON([]byte(`"true" false`)); !errors.Is(err, ErrInvalidCondition) {
-		t.Fatalf("trailing Truth error = %v", err)
+	truth := TruthTrue
+	if err := jsonv2.Unmarshal([]byte(`"true" false`), &truth); err == nil {
+		t.Fatal("accepted trailing data after Truth")
+	}
+	for _, invalid := range []string{`true`, `false`, `null`, `"unknown"`} {
+		if err := jsonv2.Unmarshal([]byte(invalid), &truth); !errors.Is(err, ErrInvalidCondition) || truth != TruthTrue {
+			t.Fatalf("invalid Truth %s left %v, %v", invalid, truth, err)
+		}
 	}
 }
 
@@ -376,6 +381,8 @@ func TestPlanDecodingCannotReplaceAValidActionSequenceWithInvalidReferences(t *t
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
+		`{}`,
+		`null`,
 		`{"actions":[""]}`,
 		`{"actions":["invalid name"]}`,
 		`{"actions":[1]}`,

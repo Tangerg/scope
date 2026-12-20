@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 )
 
 // Truth is the three-valued truth of one observed condition. TruthUnknown is
@@ -20,7 +19,7 @@ const (
 	TruthTrue    Truth = "true"
 )
 
-func (t Truth) Valid() bool { return t == TruthUnknown || t == TruthFalse || t == TruthTrue }
+func (t Truth) Valid() bool { return t == TruthUnknown || t.known() }
 
 // TruthUnknown is absence, never a serialized value; known, JSONSchemaEnum, and the
 // JSON codec all project wireTruths, so the wire tokens and schema cannot diverge.
@@ -39,14 +38,17 @@ func (t *Truth) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return encoder.WriteToken(jsontext.String(t.String()))
 }
 
-func (t *Truth) UnmarshalJSON(data []byte) error {
-	encoded, err := jsonwire.Decode[string](data)
+func (t *Truth) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	token, err := decoder.ReadToken()
 	if err != nil {
 		return fmt.Errorf("%w: decode Truth: %w", ErrInvalidCondition, err)
 	}
-	decoded := Truth(encoded)
+	if token.Kind() != jsontext.KindString {
+		return fmt.Errorf("%w: truth must be a string", ErrInvalidCondition)
+	}
+	decoded := Truth(token.String())
 	if !decoded.known() {
-		return fmt.Errorf("%w: unsupported truth %q", ErrInvalidCondition, encoded)
+		return fmt.Errorf("%w: unsupported truth %q", ErrInvalidCondition, decoded)
 	}
 	*t = decoded
 	return nil

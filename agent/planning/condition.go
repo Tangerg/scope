@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -40,8 +39,8 @@ func (c *Condition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &conditionWire{Key: run.QualifiedName(c.key), Truth: c.truth})
 }
 
-func (c *Condition) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[conditionWire](data)
+func (c *Condition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[conditionWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidCondition, err)
 	}

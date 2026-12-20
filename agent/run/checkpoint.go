@@ -89,29 +89,29 @@ type ReapedChild struct {
 	Unknown     []UnknownEffect `json:"unknown,omitempty"`
 }
 
-func (c ReapedChild) valid(parent ProcessID) bool {
-	if !c.Key.Valid() || c.SpawnLSN == 0 {
+func (r ReapedChild) valid(parent ProcessID) bool {
+	if !r.Key.Valid() || r.SpawnLSN == 0 {
 		return false
 	}
-	child, err := parent.Child(c.Key)
+	child, err := parent.Child(r.Key)
 	if err != nil {
 		return false
 	}
-	for index, unknown := range c.Unknown {
+	for index, unknown := range r.Unknown {
 		id := unknown.Effect.Intent.ID
 		if !unknown.Program.Valid() || !unknown.Effect.valid() || !unknown.Effect.unknown() || !child.Contains(id.Process) {
 			return false
 		}
-		if index > 0 && c.Unknown[index-1].Effect.Intent.ID.Compare(id) >= 0 {
+		if index > 0 && r.Unknown[index-1].Effect.Intent.ID.Compare(id) >= 0 {
 			return false
 		}
 	}
 	return true
 }
 
-func (c ReapedChild) clone() ReapedChild {
-	c.Unknown = slices.Clone(c.Unknown)
-	return c
+func (r ReapedChild) clone() ReapedChild {
+	r.Unknown = slices.Clone(r.Unknown)
+	return r
 }
 
 // UnknownEffect is an Effect a reaped process left Unknown, with the Program
@@ -121,9 +121,9 @@ type UnknownEffect struct {
 	Effect  PendingCheckpoint `json:"effect"`
 }
 
-func (c *ReapedChild) UnmarshalJSON(data []byte) error {
+func (r *ReapedChild) UnmarshalJSON(data []byte) error {
 	type wire ReapedChild
-	return jsonwire.DecodeInto(data, (*wire)(c))
+	return jsonwire.DecodeInto(data, (*wire)(r))
 }
 
 type ProcessCheckpoint struct {

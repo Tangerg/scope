@@ -92,7 +92,7 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 }
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := restore.Decode(ctx, state, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value firstSuccessState) error {
+	value, err := restore.Decode(ctx, state, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
 		return value.validate(ctx, f.policy)
 	})
 	if err != nil {

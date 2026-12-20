@@ -51,6 +51,22 @@ func TestDelegateArtifactsRestoreWithTheOriginalCallOrder(t *testing.T) {
 	}
 }
 
+func TestRestoreRequiresExplicitModelCallCount(t *testing.T) {
+	definition := mustValue(newDefinition(Config{Name: "test.presence", Description: "Restore the model call count."}))
+	initial := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
+	checkpoint := mustValue(initial.Snapshot())
+	if _, err := definition.Restore(t.Context(), checkpoint); err != nil {
+		t.Fatalf("explicit zero model calls: %v", err)
+	}
+	for _, replacement := range []string{"", `"model_call_count":null,`} {
+		raw := bytes.Replace(checkpoint.Payload().JSON(), []byte(`"model_call_count":0,`), []byte(replacement), 1)
+		incomplete := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(raw))))
+		if _, err := definition.Restore(t.Context(), incomplete); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Errorf("accepted incomplete checkpoint %s: %v", raw, err)
+		}
+	}
+}
+
 func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	tools := concurrentToolSetTest(t, 0, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})

@@ -42,9 +42,6 @@ func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
 
 func (i *inputGateDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
 	value, err := restore.Decode(ctx, state, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
-		if value == nil {
-			return ErrInvalidExecutionState
-		}
 		if value.Request.Valid() {
 			if err := i.descriptor.ValidateInput(value.Request); err != nil {
 				return fmt.Errorf("%w: request: %w", ErrInvalidExecutionState, err)
@@ -55,7 +52,7 @@ func (i *inputGateDefinition) Restore(ctx context.Context, state run.ExecutionSt
 	if err != nil {
 		return nil, err
 	}
-	return &inputGateExecution{definition: i, state: *value}, nil
+	return &inputGateExecution{definition: i, state: value}, nil
 }
 
 // After publication the committed Wait owns the question. An empty state

@@ -37,7 +37,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 // exact definition.
 func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
 	excluded := make(excludedActions)
-	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded executionState) error {
+	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.restore(ctx, d, excluded)
 	})
 	if err != nil {

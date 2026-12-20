@@ -156,15 +156,12 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 // the current Interaction state schema and rejects unknown fields.
 func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
 	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		if decoded == nil {
-			return ErrInvalidExecutionState
-		}
 		return decoded.validate(ctx, d)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: *decoded}, nil
+	return &execution{definition: d, state: decoded}, nil
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {

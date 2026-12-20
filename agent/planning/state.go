@@ -13,7 +13,7 @@ import (
 // request its initial observation; otherwise the awaited variant alone decides
 // what the next Step accepts, so no separate phase can disagree with it.
 type executionState struct {
-	Input      run.Payload    `json:"input" jsonwire:"required"`
+	Input      run.Payload    `json:"input"`
 	WorldState WorldState     `json:"world_state" jsonwire:"required"`
 	Attempts   []Attempt      `json:"attempts,omitempty"`
 	Sense      *awaitedSense  `json:"sense,omitzero"`

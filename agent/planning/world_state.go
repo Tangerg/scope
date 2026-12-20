@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
@@ -143,10 +142,13 @@ func (w *WorldState) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &worldStateWire{Conditions: w.conditions})
 }
 
-func (w *WorldState) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[worldStateWire](data)
+func (w *WorldState) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[worldStateWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidWorldState, err)
+	}
+	if wire.Conditions == nil {
+		return fmt.Errorf("%w: conditions array is required", ErrInvalidWorldState)
 	}
 	value, err := worldStateFromOwned(wire.Conditions)
 	if err != nil {
@@ -157,7 +159,7 @@ func (w *WorldState) UnmarshalJSON(data []byte) error {
 }
 
 type worldStateWire struct {
-	Conditions []Condition `json:"conditions" jsonwire:"required"`
+	Conditions []Condition `json:"conditions"`
 }
 
 func (WorldState) JSONSchemaModel() any { return worldStateWire{} }

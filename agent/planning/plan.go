@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -19,12 +18,16 @@ type Plan struct {
 }
 
 func NewPlan(actions ...string) (Plan, error) {
+	return planFromOwned(slices.Clone(actions))
+}
+
+func planFromOwned(actions []string) (Plan, error) {
 	for index, name := range actions {
 		if !run.QualifiedName(name).Valid() {
 			return Plan{}, fmt.Errorf("%w: invalid Action name %q at step %d", ErrInvalidPlan, name, index)
 		}
 	}
-	return Plan{actions: slices.Clone(actions)}, nil
+	return Plan{actions: actions}, nil
 }
 
 // Actions returns an independently owned slice of Action names in execution order.
@@ -36,12 +39,15 @@ func (p *Plan) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &planWire{Actions: p.actions})
 }
 
-func (p *Plan) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[planWire](data)
+func (p *Plan) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	wire, err := jsoncodec.Decode[planWire](decoder)
 	if err != nil {
 		return fmt.Errorf("%w: decode: %w", ErrInvalidPlan, err)
 	}
-	value, err := NewPlan(wire.Actions...)
+	if wire.Actions == nil {
+		return fmt.Errorf("%w: actions array is required", ErrInvalidPlan)
+	}
+	value, err := planFromOwned(wire.Actions)
 	if err != nil {
 		return err
 	}
@@ -50,5 +56,5 @@ func (p *Plan) UnmarshalJSON(data []byte) error {
 }
 
 type planWire struct {
-	Actions []string `json:"actions" jsonwire:"required"`
+	Actions []string `json:"actions"`
 }
