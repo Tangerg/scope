@@ -608,7 +608,7 @@ func (r *Runtime) scanUntil(ctx context.Context, root ProcessID, after LSN, visi
 			if err != nil {
 				return false, err
 			}
-			if err := entry.validateAt(root, next); err != nil {
+			if err := entry.admitAt(root, next); err != nil {
 				return false, err
 			}
 			next++
@@ -643,14 +643,7 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 	if err != nil {
 		return false, err
 	}
-	id, answered := receipts.byWait[wait]
-	if !answered {
-		return false, nil
-	}
-	if receipts.byID[id].PayloadDigest != answer.digest() {
-		return false, ErrSignalConflict
-	}
-	return true, nil
+	return receipts.confirmAnswer(wait, answer.digest())
 }
 
 // receipts reads a process's admitted Signals from the recovery cut, or from
@@ -874,13 +867,18 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		}
 		process.terminal.output = result
 	}
-	for _, message := range process.inbox().All {
+	original := process.inbox()
+	inbox := original
+	for index, message := range original.All {
 		if signal, ok := message.(Signal); ok && !signal.Wait().Valid() {
-			if _, signalErr := bound.descriptor.AdmitSignal(signal.Payload()); signalErr != nil {
-				return signalErr
+			payload, err := bound.descriptor.AdmitSignal(signal.Payload())
+			if err != nil {
+				return err
 			}
+			inbox.retainCheck(original, index, signal, payload)
 		}
 	}
+	process.messages = inbox.messages
 	process.program = bound
 	return nil
 }

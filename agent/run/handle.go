@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"time"
 )
 
@@ -52,11 +53,15 @@ func (h *Handle[O]) Inspect(ctx context.Context) (TreeInspection, error) {
 // a SignalID with a different wait or payload is ErrSignalConflict. Once this writer
 // can no longer admit input, only an exact retry succeeds.
 func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool, error) {
+	return h.deliver(ctx, signalBatch(slices.Clone(signals)).unadmitted)
+}
+
+func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	if h.admissionClosed() {
-		err := h.committedSignals(ctx, signals)
+		err := h.committedSignals(ctx, delivery)
 		if err != nil && h.tree != nil {
 			h.tree.mu.RLock()
 			failed := h.tree.failure != nil
@@ -67,9 +72,9 @@ func (h *Handle[O]) DeliverSignals(ctx context.Context, signals ...Signal) (bool
 		}
 		return false, err
 	}
-	response, err := h.request(ctx, h.id, signalCommand{signals: append([]Signal(nil), signals...)})
+	response, err := h.request(ctx, h.id, delivery)
 	if err != nil && ctx.Err() == nil && h.admissionClosed() {
-		if confirmation := h.committedSignals(ctx, signals); confirmation != nil {
+		if confirmation := h.committedSignals(ctx, delivery); confirmation != nil {
 			return false, errors.Join(err, confirmation)
 		}
 		return false, nil
@@ -98,12 +103,12 @@ func (h *Handle[O]) admissionClosed() bool {
 
 // A stopped writer can acknowledge an exact retry from committed facts. It has
 // no authority to admit another input, even if another writer has recovered it.
-func (h *Handle[O]) committedSignals(ctx context.Context, signals []Signal) error {
+func (h *Handle[O]) committedSignals(ctx context.Context, delivery signalCommand) error {
 	receipts, exited, err := h.runtime.receipts(ctx, h.id)
 	if err != nil {
 		return err
 	}
-	fresh, err := signalBatch(signals).unadmitted(receipts)
+	fresh, err := delivery(receipts)
 	if err != nil || len(fresh) == 0 {
 		return err
 	}
@@ -113,10 +118,9 @@ func (h *Handle[O]) committedSignals(ctx context.Context, signals []Signal) erro
 	return ErrProcessNotActive
 }
 
-// Answer delivers value to the process's pending Wait. The SignalID derives
-// from the WaitKey, so repeating the same answer is confirmed without being
-// admitted twice, and a different answer to an answered Wait is
-// ErrSignalConflict. An answer the Wait does not admit is ErrSignalRejected.
+// Answer delivers value to the pending Wait. An existing answer is confirmed
+// by WaitKey even when DeliverSignals supplied its own SignalID. Changing that
+// answer is ErrSignalConflict. A value the Wait rejects is ErrSignalRejected.
 func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) error {
 	if !wait.Valid() {
 		return ErrSignalRejected
@@ -129,7 +133,12 @@ func (h *Handle[O]) Answer[A any](ctx context.Context, wait WaitKey, value A) er
 	if err != nil {
 		return err
 	}
-	_, err = h.DeliverSignals(ctx, signal)
+	_, err = h.deliver(ctx, func(receipts signalReceipts) ([]Signal, error) {
+		if answered, conflict := receipts.confirmAnswer(wait, signal.receipt.PayloadDigest); conflict != nil || answered {
+			return nil, conflict
+		}
+		return signalBatch{signal}.unadmitted(receipts)
+	})
 	return err
 }
 
@@ -388,12 +397,25 @@ type recordingCommand interface {
 	records(t *treeRuntime, p *processState) ([]Record, error)
 }
 
-type signalCommand struct{ signals []Signal }
+// The same receipt decision applies at the writer and after its last commit.
+// Only the writer can turn new signals into records.
+type signalCommand func(signalReceipts) ([]Signal, error)
 
 func (signalCommand) command() {}
 
 func (s signalCommand) records(t *treeRuntime, p *processState) ([]Record, error) {
-	return t.signals(p, s.signals)
+	fresh, err := s(p.receipts)
+	if err != nil || len(fresh) == 0 {
+		return nil, err
+	}
+	if err := p.admitSignals(fresh, t.state.limits); err != nil {
+		return nil, err
+	}
+	records := make([]Record, len(fresh))
+	for index, signal := range fresh {
+		records[index] = SignalAdmitted{Process: p.started.Process, Signal: signal, At: recordedNow()}
+	}
+	return records, nil
 }
 
 type controlCommand struct {

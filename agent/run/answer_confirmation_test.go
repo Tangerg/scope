@@ -83,3 +83,47 @@ func TestAnsweredConfirmsOnlyAddressedReceipts(t *testing.T) {
 		})
 	}
 }
+
+func TestAnswerConfirmsCustomSignalAcrossConsumptionAndExit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
+	program := lifecycleEchoProgram(t, runtime, "test.answer_by_wait")
+	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+	waitForKernelStep(t, ctx, handle, 1)
+	if err := handle.Pause(ctx, "hold answer in inbox"); err != nil {
+		t.Fatal(err)
+	}
+	key := kernelWait().Key
+	custom := controlValue(NewSignal(SignalConfig{
+		ID: controlValue(ParseSignalID("caller")), Wait: key, Payload: controlValue(EncodePayload(42)),
+	}))
+	if accepted, err := handle.DeliverSignals(ctx, custom); err != nil || !accepted {
+		t.Fatalf("custom answer admitted=%t error=%v", accepted, err)
+	}
+	confirm := func() {
+		t.Helper()
+		before := controlValue(handle.Inspect(ctx)).Head
+		if err := handle.Answer(ctx, key, 42); err != nil {
+			t.Errorf("retry of committed answer: %v", err)
+		}
+		if err := handle.Answer(ctx, key, 43); !errors.Is(err, ErrSignalConflict) {
+			t.Errorf("conflicting answer: %v", err)
+		}
+		differentID := controlValue(answerSignal(key, custom.Payload()))
+		if admitted, err := handle.DeliverSignals(ctx, differentID); err == nil || admitted {
+			t.Error("raw signal delivery confirmed an ID it never admitted")
+		}
+		if after := controlValue(handle.Inspect(ctx)).Head; after != before {
+			t.Errorf("confirmation advanced head from %d to %d", before, after)
+		}
+	}
+	confirm()
+	if err := handle.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlValue(controlValue(handle.Await(ctx)).Output()); got != 42 {
+		t.Fatalf("output=%d, want the original answer", got)
+	}
+	confirm()
+}

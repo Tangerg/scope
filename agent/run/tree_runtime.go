@@ -646,7 +646,8 @@ func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 		if err != nil {
 			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 		}
-		records, err := t.signals(child, []Signal{operation.Signal})
+		delivery := signalCommand(signalBatch{operation.Signal}.unadmitted)
+		records, err := delivery.records(t, child)
 		if err != nil {
 			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
 		}
@@ -762,21 +763,6 @@ func (t *treeRuntime) commitChild(start childRequest, result childResult) error 
 	p := parent.children[start.spec.Key]
 	p.program, p.execution = child.program, child.execution
 	return nil
-}
-
-func (t *treeRuntime) signals(p *processState, signals []Signal) ([]Record, error) {
-	fresh, err := signalBatch(signals).unadmitted(p.receipts)
-	if err != nil || len(fresh) == 0 {
-		return nil, err
-	}
-	if err := p.admitSignals(fresh, t.state.limits); err != nil {
-		return nil, err
-	}
-	records := make([]Record, len(fresh))
-	for index, signal := range fresh {
-		records[index] = SignalAdmitted{Process: p.started.Process, Signal: signal, At: recordedNow()}
-	}
-	return records, nil
 }
 
 func (t *treeRuntime) command(request treeCommand) {

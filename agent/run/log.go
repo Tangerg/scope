@@ -84,28 +84,24 @@ func (l Log) base() (*treeState, []Entry, error) {
 		return nil, nil, err
 	}
 	first := l.Entries[0]
-	if err := l.validateEntries(started.Limits); err != nil {
-		return nil, nil, err
+	epoch := first.Epoch
+	for index, entry := range l.Entries {
+		if err := entry.admitAt(l.Root, first.LSN+LSN(index)); err != nil {
+			return nil, nil, err
+		}
+		if err := entry.admitAfter(epoch, started.Limits); err != nil {
+			return nil, nil, err
+		}
+		if index == 0 {
+			first = entry
+		}
+		epoch = entry.Epoch
 	}
 	if checkpoint, ok := first.Record.(Checkpoint); ok {
 		state, err := checkpoint.tree(first.LSN, first.Epoch)
 		return state, l.Entries[1:], err
 	}
 	return newTreeState(started), l.Entries, nil
-}
-
-func (l Log) validateEntries(limits TreeLimits) error {
-	first, epoch := l.Entries[0].LSN, l.Entries[0].Epoch
-	for index, entry := range l.Entries {
-		if err := entry.validateAt(l.Root, first+LSN(index)); err != nil {
-			return err
-		}
-		if err := entry.admitAfter(epoch, limits); err != nil {
-			return err
-		}
-		epoch = entry.Epoch
-	}
-	return nil
 }
 
 func (l Log) Clone() (Log, error) {

@@ -1,7 +1,6 @@
 package interaction
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -40,32 +39,22 @@ func (s steerBatch) validate() error {
 	return validateSteerSignalIDs(s.SignalIDs)
 }
 
-func (s *steerBatch) appendSignal(signal run.Signal, messages []chat.Message) error {
-	if signal.Wait().Valid() {
-		return fmt.Errorf("%w: steer Signal must not address a wait", ErrInvalidSteer)
-	}
-	s.Messages = append(s.Messages, messages...)
-	s.SignalIDs = append(s.SignalIDs, signal.ID())
-	return nil
-}
-
 func (s *steerBatch) collectSignal(message run.Message) (bool, error) {
 	signal, ok := message.(run.Signal)
 	if !ok || signal.Wait().Valid() {
 		return false, nil
 	}
-	return true, s.collectInput(signal)
-}
-
-func (s *steerBatch) collectInput(signal run.Signal) error {
 	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidSteer, err)
+		return true, fmt.Errorf("%w: %w", ErrInvalidSteer, err)
 	}
-	if validationErr := validateSteeringMessages(envelope.Steer.Messages); validationErr != nil {
-		return validationErr
+	messages := envelope.Steer.Messages
+	if err := validateSteeringMessages(messages); err != nil {
+		return true, err
 	}
-	return s.appendSignal(signal, envelope.Steer.Messages)
+	s.Messages = append(s.Messages, messages...)
+	s.SignalIDs = append(s.SignalIDs, signal.ID())
+	return true, nil
 }
 
 func validateSteerSignalIDs(ids []run.SignalID) error {
@@ -97,13 +86,7 @@ func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, erro
 	if err := validateSteeringMessages(messages); err != nil {
 		return run.Signal{}, err
 	}
-	payload, err := jsonv2.Marshal(steerSignal{
-		Steer: steerInput{Messages: messages},
-	}, jsonv2.Deterministic(true))
-	if err != nil {
-		return run.Signal{}, err
-	}
-	value, err := run.ParsePayload(payload)
+	value, err := run.EncodePayload(steerSignal{Steer: steerInput{Messages: messages}})
 	if err != nil {
 		return run.Signal{}, err
 	}

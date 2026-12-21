@@ -348,8 +348,12 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 	for _, message := range messages.All {
 		switch value := message.(type) {
 		case run.Signal:
-			if err := arrival.steer.collectInput(value); err != nil {
+			recognized, err := arrival.steer.collectSignal(value)
+			if err != nil {
 				return effectArrival{}, err
+			}
+			if !recognized {
+				return effectArrival{}, ErrInvalidSteer
 			}
 		case run.Completion:
 			if arrival.position.Valid() || value.Effect != e.state.PendingEffect.ID() {

@@ -118,9 +118,11 @@ func (p *processState) applyRecord(ctx context.Context, entry Entry, limits Tree
 		if mode == commitAdmitted {
 			p.receipts.index(value.Signal.receipt, 1)
 		} else {
-			if err := p.admitSignals([]Signal{value.Signal}, limits); err != nil {
+			signals := []Signal{value.Signal}
+			if err := p.admitSignals(signals, limits); err != nil {
 				return Inbox{}, entry.rejected(err)
 			}
+			value.Signal = signals[0]
 			if err := p.receipts.record(value.Signal); err != nil {
 				return Inbox{}, entry.rejected(err)
 			}
@@ -197,36 +199,34 @@ func (p *processState) canStep() bool { return !p.terminal.Valid() && !p.yielded
 
 func (p *processState) ready() bool { return !p.paused && p.canStep() }
 
+// The batch owns its signal values. Admission enriches only the payload's
+// schema check, preserving the canonical bytes and original receipt.
 func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
-	for _, signal := range signals {
-		if err := p.admissible(signal); err != nil {
-			return err
-		}
-	}
-	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0, 0)
-}
-
-// admissible enforces the process's contract for a new signal. The receipt
-// index owns signal identity and whether a wait has already been answered.
-func (p *processState) admissible(signal Signal) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
-	if signal.Wait().Valid() {
-		binding, found := p.waits[signal.Wait()]
-		if !found || !p.waitPending(binding) {
-			return ErrSignalRejected
+	for i := range signals {
+		signal := &signals[i]
+		var payload Payload
+		var err error
+		if key := signal.Wait(); key.Valid() {
+			binding, found := p.waits[key]
+			if !found || !p.waitPending(binding) {
+				return ErrSignalRejected
+			}
+			payload, err = binding.wait.AdmitAnswer(signal.payload)
+		} else if p.program.Valid() {
+			payload, err = p.program.descriptor.AdmitSignal(signal.payload)
+		} else {
+			// Inspection has no bound Program.
+			continue
 		}
-		_, err := binding.wait.AdmitAnswer(signal.Payload())
-		return err
+		if err != nil {
+			return err
+		}
+		signal.payload = payload
 	}
-	// Inspection has no bound Program. Recovery binds it before replay
-	// and checks the Signals retained in the checkpoint at binding time.
-	if !p.program.Valid() {
-		return nil
-	}
-	_, err := p.program.descriptor.AdmitSignal(signal.Payload())
-	return err
+	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0, 0)
 }
 
 func (p *processState) inbox() Inbox {

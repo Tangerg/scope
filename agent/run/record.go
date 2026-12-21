@@ -310,6 +310,20 @@ func knownRecord(record Record) bool {
 	}
 }
 
+func admitRecord(record Record) (Record, error) {
+	if checkpoint, ok := record.(Checkpoint); ok {
+		admitted, err := checkpoint.admit()
+		if err != nil {
+			return nil, err
+		}
+		return admitted, nil
+	}
+	if err := validateRecord(record); err != nil {
+		return nil, err
+	}
+	return record, nil
+}
+
 func validateRecord(record Record) error {
 	if !knownRecord(record) || !record.valid() {
 		return ErrInvalidLog
@@ -339,10 +353,7 @@ func DecodeRecord(kind RecordKind, data []byte) (Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !record.valid() {
-		return nil, ErrInvalidLog
-	}
-	return record, nil
+	return admitRecord(record)
 }
 
 func decodeRecord(kind RecordKind, data []byte) (Record, error) {

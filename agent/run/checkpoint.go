@@ -20,25 +20,46 @@ type Checkpoint struct {
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
 func (c Checkpoint) valid() bool {
+	_, err := c.admit()
+	return err == nil
+}
+
+func (c Checkpoint) admit() (Checkpoint, error) {
 	if len(c.Processes) == 0 || !c.Processes[0].Started.Process.IsRoot() {
-		return false
+		return Checkpoint{}, ErrInvalidLog
 	}
 	// Children precede their parent in reverse canonical order. Count each
 	// resident child from its own identity when checking the parent's usage.
 	retained := make(map[ProcessID]uint64)
+	var owned []ProcessCheckpoint
 	for index, process := range slices.Backward(c.Processes) {
 		id := process.Started.Process
-		if !process.valid(retained[id], c.Processes[0].Started.Limits) || index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
-			return false
+		if index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
+			return Checkpoint{}, ErrInvalidLog
+		}
+		if !process.admit(retained[id], c.Processes[0].Started.Limits) {
+			return Checkpoint{}, ErrInvalidLog
+		}
+		if !process.Inbox.shares(c.Processes[index].Inbox) {
+			if owned == nil {
+				owned = slices.Clone(c.Processes)
+			}
+			owned[index] = process
 		}
 		delete(retained, id)
 		if parent, child := id.Parent(); child {
 			retained[parent]++
 		} else if index != 0 {
-			return false
+			return Checkpoint{}, ErrInvalidLog
 		}
 	}
-	return len(retained) == 0
+	if len(retained) != 0 {
+		return Checkpoint{}, ErrInvalidLog
+	}
+	if owned != nil {
+		c.Processes = owned
+	}
+	return c, nil
 }
 
 func (c Checkpoint) root() ProcessID {
@@ -181,11 +202,11 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 
 // A live process is exactly one that still owns ExecutionState; only a
 // terminal process can have exited.
-func (p ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
+func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.deliveryValid(retained) {
+	if p.State.Valid() != (p.Terminal == nil) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
 		return false
 	}
 	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded || p.Inbox.Len() != 0) {
@@ -250,21 +271,27 @@ func (p ProcessCheckpoint) pendingValid() bool {
 	return true
 }
 
-func (p ProcessCheckpoint) deliveryValid(retained uint64) bool {
+func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 	signals := make(map[SignalID]struct{}, p.Inbox.signalCount())
 	answers := make(map[WaitKey]bool)
 	effects := make(map[EffectID]struct{})
 	children := make(map[ProcessID]struct{})
-	for _, message := range p.Inbox.All {
+	original := p.Inbox
+	for index, message := range original.All {
 		switch value := message.(type) {
 		case Signal:
 			if !claim(signals, value.ID()) {
 				return false
 			}
 			if key := value.Wait(); key.Valid() {
-				if answers[key] || !p.waitAdmits(value) {
+				if answers[key] {
 					return false
 				}
+				payload, err := p.admitAnswer(value)
+				if err != nil {
+					return false
+				}
+				p.Inbox.retainCheck(original, index, value, payload)
 				answers[key] = true
 			}
 		case Completion:
@@ -298,15 +325,14 @@ func claim[K comparable](seen map[K]struct{}, key K) bool {
 	return true
 }
 
-func (p ProcessCheckpoint) waitAdmits(signal Signal) bool {
+func (p ProcessCheckpoint) admitAnswer(signal Signal) (Payload, error) {
 	index, found := slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
 		return wait.Wait.compareKey(key)
 	})
 	if !found {
-		return false
+		return Payload{}, ErrInvalidLog
 	}
-	_, err := p.Waits[index].Wait.AdmitAnswer(signal.Payload())
-	return err == nil
+	return p.Waits[index].Wait.AdmitAnswer(signal.Payload())
 }
 
 // completionOwed requires an undelivered completion to settle an Effect this

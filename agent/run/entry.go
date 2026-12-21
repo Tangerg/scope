@@ -40,18 +40,18 @@ func (e Entry) ValidateFor(root ProcessID) error {
 	if !root.IsRoot() {
 		return ErrInvalidLog
 	}
-	return e.validateMember(root)
+	return e.admitMember(root)
 }
 
 func (e Entry) rejected(err error) error {
 	return fmt.Errorf("%w: record %d: %w", ErrInvalidLog, e.LSN, err)
 }
 
-func (e Entry) validateAt(root ProcessID, next LSN) error {
+func (e *Entry) admitAt(root ProcessID, next LSN) error {
 	if e.LSN != next {
 		return ErrInvalidLog
 	}
-	return e.validateMember(root)
+	return e.admitMember(root)
 }
 
 func (e Entry) startsTree(root ProcessID) bool {
@@ -96,14 +96,16 @@ func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
 
 // Each batch or log segment admits its root once, then checks membership
 // and the allowed position of each record against that root.
-func (e Entry) validateMember(root ProcessID) error {
+func (e *Entry) admitMember(root ProcessID) error {
 	if !e.validPosition(root) {
 		return ErrInvalidLog
 	}
-	if err := validateRecord(e.Record); err != nil {
+	record, err := admitRecord(e.Record)
+	if err != nil {
 		return err
 	}
-	process := recordProcess(e.Record)
+	e.Record = record
+	process := recordProcess(record)
 	if process.Valid() && process.Root() != root {
 		return ErrInvalidLog
 	}

@@ -42,7 +42,7 @@ func freezeBatch(root ProcessID, epoch Epoch, after LSN, limits TreeLimits, reco
 	previous := Entry{LSN: after, Epoch: epoch}
 	for i, record := range records {
 		entry := previous.next(record)
-		if err := entry.validateMember(root); err != nil {
+		if err := entry.admitMember(root); err != nil {
 			return Batch{}, err
 		}
 		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(records) != 1 {

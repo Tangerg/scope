@@ -101,6 +101,9 @@
 // Use [Signal.ID], [Signal.Wait] and [Signal.Payload] to inspect the message.
 // Reusing the ID is idempotent only if the wait and canonical payload match.
 // A checkpoint retains [SignalReceipt] after a message is consumed.
+// Handle.Answer and Runtime.Answered confirm an answer by WaitKey and
+// canonical payload, including an answer submitted under a custom SignalID.
+// Handle.DeliverSignals still confirms only the exact original IDs.
 //
 // Yield declares a set of local waits in WaitKey order. Each key binds one
 // question, answer schema and byte limit. Withdrawal stops admission but keeps

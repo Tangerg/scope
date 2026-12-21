@@ -154,12 +154,12 @@ func FuzzInteractionSteeringSignal(f *testing.F) {
 			return
 		}
 		var batch steerBatch
-		if admissionErr := batch.collectInput(signal); admissionErr != nil {
+		if recognized, admissionErr := batch.collectSignal(signal); !recognized || admissionErr != nil {
 			return
 		}
 		encoded := mustValue(NewSteerSignal(id, batch.Messages...))
 		var restored steerBatch
-		if restoreErr := restored.collectInput(encoded); restoreErr != nil {
+		if recognized, restoreErr := restored.collectSignal(encoded); !recognized || restoreErr != nil {
 			t.Fatal("accepted external guidance did not round trip", restoreErr)
 		}
 		reencoded := mustValue(NewSteerSignal(id, restored.Messages...))
