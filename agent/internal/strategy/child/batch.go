@@ -7,13 +7,18 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Cursor belongs to one fixed batch. It can restart at zero after restore
-// because it only skips irreversible transitions in the owning slots.
+// Cursor belongs to one fixed launch. The process and Step address the
+// whole declaration. The two offsets only skip irreversible transitions
+// and can restart at zero on restore.
 type Cursor struct {
+	process      run.ProcessID
+	step         uint64
 	firstRequest int
 	firstOpen    int
 	running      map[run.ProcessID]int
 }
+
+func NewCursor(turn run.Turn) Cursor { return Cursor{process: turn.Process, step: turn.Step} }
 
 // Batch addresses the owning strategy's slots without retaining a second
 // slice or a closure over a former window.
@@ -21,14 +26,15 @@ type Batch struct {
 	cursor *Cursor
 	size   int
 	at     func(position int) *Invocation
+	key    func(int) (run.ChildKey, error)
 }
 
-func (c *Cursor) Batch(size int, at func(position int) *Invocation) Batch {
-	return Batch{cursor: c, size: size, at: at}
+func (c *Cursor) Batch(size int, at func(position int) *Invocation, key func(int) (run.ChildKey, error)) Batch {
+	return Batch{cursor: c, size: size, at: at, key: key}
 }
 
 func (b Batch) Admitted() bool {
-	for b.cursor.firstRequest < b.size && !b.at(b.cursor.firstRequest).Request().Valid() {
+	for b.cursor.firstRequest < b.size && !b.at(b.cursor.firstRequest).Starting() {
 		b.cursor.firstRequest++
 	}
 	return b.cursor.firstRequest == b.size
@@ -47,12 +53,16 @@ func (b Batch) Drained() bool {
 func (b Batch) Accept(message run.Message) (int, error) {
 	switch value := message.(type) {
 	case run.Completion:
-		if uint64(value.Effect.Index) >= uint64(b.size) {
+		if value.Effect.Process != b.cursor.process || value.Effect.Step != b.cursor.step || uint64(value.Effect.Index) >= uint64(b.size) {
 			return -1, nil
 		}
 		position := int(value.Effect.Index)
 		invocation := b.at(position)
-		if accepted, err := invocation.Accept(message); !accepted {
+		key, err := b.key(position)
+		if err != nil {
+			return -1, err
+		}
+		if accepted, err := invocation.Confirm(value, key); !accepted {
 			return -1, err
 		}
 		if b.cursor.running != nil {
@@ -101,35 +111,53 @@ func (b Batch) acceptExit(exit *run.Exit) int {
 	return -1
 }
 
-// Parent checks the batch as one declaration: each unanswered child start sits at its
-// own Effect index within one Step, each started child carries the key
-// expected at its position, and all share one parent. It returns that parent,
-// or zero when no invocation has reached the Runtime yet.
-func (b Batch) Parent(ctx context.Context, expectedKey func(position int) (run.ChildKey, error)) (run.ProcessID, error) {
-	var parent run.ProcessID
+// Restore binds the outstanding starts of a fixed window to one launch.
+// The kernel guarantees distinct positions, so membership and count suffice.
+func (b Batch) Restore(ctx context.Context, point run.RestorePoint) (uint64, error) {
 	var step uint64
+	outstanding := 0
+	for id := range point.Effects {
+		if uint64(id.Index) >= uint64(b.size) || !b.at(int(id.Index)).Starting() || step != 0 && step != id.Step {
+			return 0, errInvalidBatch
+		}
+		step = id.Step
+		outstanding++
+	}
+	return step, b.bind(ctx, point.Process(), step, outstanding)
+}
+
+// RestoreAdmitted requires all starts to have settled. Any remaining
+// Effects belong to the enclosing strategy.
+func (b Batch) RestoreAdmitted(ctx context.Context, parent run.ProcessID) error {
+	return b.bind(ctx, parent, 0, 0)
+}
+
+func (b Batch) bind(ctx context.Context, parent run.ProcessID, step uint64, outstanding int) error {
 	for position := range b.size {
 		if err := ctx.Err(); err != nil {
-			return run.ProcessID{}, err
+			return err
 		}
-		current, declared, err := b.at(position).declaration(position, expectedKey)
+		invocation := b.at(position)
+		if invocation.Done() {
+			continue
+		}
+		if invocation.Starting() {
+			outstanding--
+			continue
+		}
+		key, err := b.key(position)
 		if err != nil {
-			return run.ProcessID{}, err
+			return err
 		}
-		if current.Valid() {
-			if parent.Valid() && parent != current {
-				return run.ProcessID{}, errInvalidBatch
-			}
-			parent = current
-		}
-		if declared != 0 {
-			if step != 0 && step != declared {
-				return run.ProcessID{}, errInvalidBatch
-			}
-			step = declared
+		if err = invocation.BindRunning(parent, key); err != nil {
+			return err
 		}
 	}
-	return parent, nil
+	if outstanding != 0 {
+		return errInvalidBatch
+	}
+	*b.cursor = Cursor{process: parent, step: step}
+	return nil
 }
 
 var errInvalidBatch = errors.New("child: invocations do not form one declared batch")

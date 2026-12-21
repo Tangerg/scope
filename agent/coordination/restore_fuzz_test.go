@@ -6,6 +6,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
@@ -29,5 +30,5 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 		run.Exit{Child: process, Termination: ended("winner")},
 	)))
 	draining := require(execution.Snapshot())
-	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, run.RestorePoint{State: initial}, run.RestorePoint{State: requested}, run.RestorePoint{State: started}, run.RestorePoint{State: draining})
+	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, run.RestorePoint{State: initial}, runtest.RestorePoint(requested, turn(1).Process, turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()), runtest.RestorePoint(started, turn(1).Process, turn(1).EffectID(1).Position()), runtest.RestorePoint(draining, turn(1).Process, turn(3).EffectID(0).Position()))
 }

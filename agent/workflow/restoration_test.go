@@ -7,6 +7,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
@@ -123,22 +124,22 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 	}{
 		{"past graph", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1})}},
 		{"completed repeats output", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1})}},
-		{"completed retains child", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending(request)}}},
+		{"completed retains child", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
 		{"wrong input schema", executionState{CurrentValue: mustPayload(t, "bad")}},
-		{"single child on map", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending(request)}}},
-		{"fanout wrong length", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request)}}}},
-		{"fanout repeated obligation", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request), child.Pending(request)}}}},
-		{"fanout invalid cursor", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending(request)}}}},
-		{"single child beside fan-out", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending(request)}, Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(request)}}}},
+		{"single child on map", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
+		{"fanout wrong length", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending()}}}},
+		{"fanout missing second start", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(), child.Pending()}}}},
+		{"fanout invalid cursor", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
+		{"single child beside fan-out", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}, Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending()}}}},
 		{"fanout without a window", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{}}},
-		{"fanout finished still active", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending(request)}}}},
+		{"fanout finished still active", executionState{CurrentValue: mustPayload(t, []int{1}), Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			state, err := row.state.snapshot()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(state, first.Process, request.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("state admitted or unclassified: %v", err)
 			}
 		})

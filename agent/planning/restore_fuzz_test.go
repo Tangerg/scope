@@ -18,7 +18,7 @@ func FuzzPlanningRestoreRoundTrip(f *testing.F) {
 	}
 	states := make([]run.RestorePoint, len(seeds))
 	for index, seed := range seeds {
-		states[index] = planningValue(runtest.RestorePoint(run.ExecutionState{}, validationTurn(uint64(index+1)).EffectID(0)))
+		states[index] = runtest.RestorePoint(run.ExecutionState{}, validationTurn(1).Process, validationTurn(uint64(index+1)).EffectID(0).Position())
 		states[index].State = planningValue(seed.snapshot())
 		if _, err := definition.Restore(f.Context(), states[index]); err != nil {
 			f.Fatalf("seed %d is not a restorable state: %v", index, err)

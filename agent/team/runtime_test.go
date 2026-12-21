@@ -224,7 +224,7 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: run.RestorePoint{State: state}, Turn: fourth}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(state, third.Process, third.EffectID(0).Position()), Turn: fourth}}})
 }
 
 func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {

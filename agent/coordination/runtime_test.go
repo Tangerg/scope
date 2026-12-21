@@ -175,7 +175,7 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 	}
 	state := require(execution.Snapshot())
 	third := turn(3, run.Exit{Child: a, Termination: ended(-1)}, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})})
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: run.RestorePoint{State: state}, Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: runtest.RestorePoint(state, turn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 
 func TestDeadlineUsesSameIdentityTimerAndCompletesAtAbsoluteTime(t *testing.T) {

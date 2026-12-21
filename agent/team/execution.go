@@ -26,7 +26,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		return run.Transition{}, err
 	}
 	for _, message := range turn.Messages.All {
-		if err := e.accept(message); err != nil {
+		if err := e.accept(turn.Process, message); err != nil {
 			return run.Transition{}, err
 		}
 	}
@@ -65,7 +65,7 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consum
 	return e.applyDecision(ctx, turn, decision, consumed)
 }
 
-func (e *execution) accept(message run.Message) error {
+func (e *execution) accept(parent run.ProcessID, message run.Message) error {
 	state := &e.state
 	target := state.Coordinator
 	switch value := message.(type) {
@@ -78,15 +78,17 @@ func (e *execution) accept(message run.Message) error {
 		if state.Coordinator != nil {
 			break
 		}
-		position := uint64(state.batchStart) + uint64(value.Effect.Index)
-		if position < uint64(len(state.Tasks)) {
-			target = &state.Tasks[position].Invocation
-		} else if index := position - uint64(len(state.Tasks)); index < uint64(len(state.Controls)) {
-			control := &state.Controls[index]
-			if control.Effect != nil && *control.Effect == value.Effect {
-				*control = controlState{Control: control.Control, Result: new(value.Outcome)}
-				return nil
+		if value.Effect.Process != parent || value.Effect.Step != state.decisionStep {
+			return ErrInvalidProtocol
+		}
+		task, control := state.action(value.Effect.Index)
+		if task != nil {
+			if matched, err := task.Invocation.Confirm(value, task.Request.Key); matched || err != nil {
+				return err
 			}
+		} else if control != nil && control.Result == nil {
+			control.Result = new(value.Outcome)
+			return nil
 		}
 	}
 	if target != nil {
@@ -112,12 +114,9 @@ func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32, exits uint6
 		return run.Transition{}, run.ErrCounterExhausted
 	}
 	number := e.state.TurnNumber + 1
-	input := Turn{Number: number, State: e.state.WorkingState, Tasks: make([]Task, len(e.state.Tasks)), Controls: make([]ControlReceipt, len(e.state.Controls)), Workers: make([]run.Descriptor, len(e.definition.workers))}
+	input := Turn{Number: number, State: e.state.WorkingState, Tasks: make([]Task, len(e.state.Tasks)), Controls: e.state.Controls, Workers: make([]run.Descriptor, len(e.definition.workers))}
 	for index, task := range e.state.Tasks {
 		input.Tasks[index] = task.project()
-	}
-	for index, control := range e.state.Controls {
-		input.Controls[index] = control.project()
 	}
 	for index, worker := range e.definition.workers {
 		input.Workers[index] = worker.Program.Descriptor()
@@ -192,7 +191,9 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 
 func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision Decision) ([]run.Effect, error) {
 	state := &e.state
-	state.batchStart, state.nextReceipt = len(state.Tasks), len(state.Tasks)
+	state.nextReceipt = len(state.Tasks)
+	state.Launched = uint32(len(decision.Tasks))
+	state.decisionStep = turn.Step
 	effects := make([]run.Effect, 0, len(decision.Tasks)+len(decision.Controls))
 	for _, request := range decision.Tasks {
 		if err := ctx.Err(); err != nil {
@@ -205,27 +206,26 @@ func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision 
 		if err != nil {
 			return nil, err
 		}
-		invocation, effect, err := child.Start(turn.NextEffectID(effects), spec)
+		effect, err := run.NewChildStartEffect(spec)
 		if err != nil {
 			return nil, err
 		}
-		state.Tasks = append(state.Tasks, taskState{Request: request, Invocation: invocation})
+		state.Tasks = append(state.Tasks, taskState{Request: request, Invocation: child.Pending()})
 		effects = append(effects, effect)
 	}
-	controls := make([]controlState, 0, len(decision.Controls))
+	controls := make([]ControlReceipt, 0, len(decision.Controls))
 	for _, control := range decision.Controls {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		target, found := state.controlTarget(control.Task)
-		if !found {
+		if !state.controlTarget(control.Task) {
 			return nil, ErrInvalidDecision
 		}
-		effect, err := control.effect(turn.Process, target)
+		effect, err := control.effect(turn.Process)
 		if err != nil {
 			return nil, err
 		}
-		controls = append(controls, controlState{Control: control, Effect: new(turn.NextEffectID(effects))})
+		controls = append(controls, ControlReceipt{Control: control})
 		effects = append(effects, effect)
 	}
 	state.Controls = controls

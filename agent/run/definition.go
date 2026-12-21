@@ -23,6 +23,10 @@ type RestorePoint struct {
 	inbox   Inbox
 }
 
+// Process identifies the owner of a checkpoint, including one with no pending
+// Effects. The initial state check before the first Turn has no owner yet.
+func (r RestorePoint) Process() ProcessID { return r.process }
+
 // Effects visits pending operations (including Unknown) in declaration order,
 // then the Completions still queued in delivery order. Each identity occurs
 // once. A Strategy can bind a single outstanding request without persisting

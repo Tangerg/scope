@@ -349,33 +349,24 @@ func verifyExecutionStep(
 	if checkErr := requireEquivalent("resulting Execution state", leftAfter, rightAfter); checkErr != nil {
 		return false, checkErr
 	}
-	*point, err = RestorePoint(leftAfter, UnconsumedEffects(*point, turn, leftTransition)...)
-	if err != nil {
-		return false, err
-	}
+	*point = RestorePoint(leftAfter, turn.Process, UnconsumedEffects(*point, turn, leftTransition)...)
 	return false, verifyExactRestore(ctx, definition, *point)
 }
 
-// RestorePoint supplies the kernel side of a hand-written conformance
-// case. Effects must belong to the same Process.
-func RestorePoint(state run.ExecutionState, effects ...run.EffectID) (run.RestorePoint, error) {
-	checkpoint := run.ProcessCheckpoint{State: state}
-	if len(effects) != 0 {
-		checkpoint.Started.Process = effects[0].Process
-		checkpoint.Pending = make([]run.PendingCheckpoint, len(effects))
-		for i, id := range effects {
-			if id.Process != checkpoint.Started.Process {
-				return run.RestorePoint{}, errors.New("runtest: RestorePoint spans multiple processes")
-			}
-			checkpoint.Pending[i].Position = id.Position()
-		}
+// RestorePoint supplies the kernel side of a hand-written conformance case.
+// All outstanding positions belong to process, including queued completions.
+func RestorePoint(state run.ExecutionState, process run.ProcessID, effects ...run.EffectPosition) run.RestorePoint {
+	checkpoint := run.ProcessCheckpoint{State: state, Started: run.Started{Process: process}}
+	checkpoint.Pending = make([]run.PendingCheckpoint, len(effects))
+	for index, position := range effects {
+		checkpoint.Pending[index].Position = position
 	}
-	return checkpoint.RestorePoint(), nil
+	return checkpoint.RestorePoint()
 }
 
-// UnconsumedEffects projects the next RestorePoint for a recorded successful
+// UnconsumedEffects projects the outstanding positions after a successful
 // Step. A Completion remains outstanding until the Step consumes its message.
-func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectID {
+func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
 	consumed := make(map[run.EffectID]struct{})
 	for i, message := range turn.Messages.All {
 		if uint32(i) == transition.Consumed() {
@@ -385,14 +376,14 @@ func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Tr
 			consumed[completion.Effect] = struct{}{}
 		}
 	}
-	var remaining []run.EffectID
+	var remaining []run.EffectPosition
 	for id := range before.Effects {
 		if _, done := consumed[id]; !done {
-			remaining = append(remaining, id)
+			remaining = append(remaining, id.Position())
 		}
 	}
 	for i := range transition.EffectCount() {
-		remaining = append(remaining, turn.EffectID(uint32(i)))
+		remaining = append(remaining, turn.EffectID(uint32(i)).Position())
 	}
 	return remaining
 }

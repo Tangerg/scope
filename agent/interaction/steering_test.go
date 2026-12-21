@@ -43,7 +43,7 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 		if transition.Kind() != run.TransitionKindYield || transition.Consumed() != 1 || transition.EffectCount() != 0 {
 			t.Fatal("steering repeated a model effect")
 		}
-		execution = mustValue(definition.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).EffectID(0)))))
+		execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).Process, testTurn(1).EffectID(0).Position())))
 	}
 	completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("candidate before steering")}).settlement())}
 	revised := advance(t, execution, 4, completion)
@@ -81,7 +81,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	}
 	correction := steer(t, "correction")
 	advance(t, execution, 3, correction)
-	execution = mustValue(definition.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).EffectID(0)))))
+	execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).Process, testTurn(1).EffectID(0).Position())))
 	stale := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}).settlement())
 	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
 	prepare := mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation
@@ -104,7 +104,7 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 		{PreparedContext{}, prepare.Request.Messages},
 		{PreparedContext{Messages: retrieved}, retrieved},
 	} {
-		execution = mustValue(definition.Restore(t.Context(), mustValue(runtest.RestorePoint(pending, testTurn(4).EffectID(0)))))
+		execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(pending, testTurn(1).Process, testTurn(4).EffectID(0).Position())))
 		prepared := mustValue((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall

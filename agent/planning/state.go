@@ -33,7 +33,7 @@ type awaitedAction struct {
 	Child *child.Invocation `json:"child,omitzero"`
 }
 
-func (e *executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
+func (e *executionState) restore(ctx context.Context, definition *definition, excluded excludedActions, point run.RestorePoint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -75,14 +75,14 @@ func (e *executionState) restore(ctx context.Context, definition *definition, ex
 		if err != nil {
 			return err
 		}
-		return e.Action.validate(binding, uint64(len(e.Attempts))+1)
+		return e.Action.restore(binding, uint64(len(e.Attempts))+1, point)
 	case len(e.Attempts) != 0:
 		return fmt.Errorf("%w: only the initial observation awaits nothing", ErrInvalidExecutionState)
 	}
 	return nil
 }
 
-func (a awaitedAction) validate(binding actionDeclaration, attempt uint64) error {
+func (a awaitedAction) restore(binding actionDeclaration, attempt uint64, point run.RestorePoint) error {
 	if !binding.delegatesToChild() {
 		if a.Child != nil {
 			return fmt.Errorf("%w: dispatcher Action requires exactly its Effect", ErrInvalidExecutionState)
@@ -92,7 +92,11 @@ func (a awaitedAction) validate(binding actionDeclaration, attempt uint64) error
 	if a.Child == nil {
 		return fmt.Errorf("%w: child Action requires exactly its running child", ErrInvalidExecutionState)
 	}
-	if err := a.Child.ValidateSingle(func() (run.ChildKey, error) { return planningChildKey(a.Name, attempt) }); err != nil {
+	key, err := planningChildKey(a.Name, attempt)
+	if err != nil {
+		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
+	}
+	if err = a.Child.RestoreSingle(point, key); err != nil {
 		return fmt.Errorf("%w: child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil

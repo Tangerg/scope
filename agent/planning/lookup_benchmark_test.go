@@ -49,7 +49,7 @@ func BenchmarkActionHistory(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				recovered := execution{definition: definition, state: captured, excluded: make(excludedActions)}
-				if err := captured.restore(b.Context(), definition, recovered.excluded); err != nil {
+				if err := captured.restore(b.Context(), definition, recovered.excluded, run.RestorePoint{}); err != nil {
 					b.Fatal(err)
 				}
 				problem := recovered.problem()

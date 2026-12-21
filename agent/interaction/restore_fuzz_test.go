@@ -26,9 +26,9 @@ func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 	for index, seed := range seeds {
 		switch index {
 		case 1, 2:
-			states[index] = mustValue(runtest.RestorePoint(run.ExecutionState{}, testTurn(1).EffectID(0)))
+			states[index] = runtest.RestorePoint(run.ExecutionState{}, testTurn(1).Process, testTurn(1).EffectID(0).Position())
 		case 3:
-			states[index] = mustValue(runtest.RestorePoint(run.ExecutionState{}, reference))
+			states[index] = runtest.RestorePoint(run.ExecutionState{}, testTurn(1).Process, reference.Position())
 		}
 		states[index].State = mustValue(seed.snapshot())
 		if _, err := definition.Restore(f.Context(), states[index]); err != nil {

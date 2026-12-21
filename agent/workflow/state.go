@@ -38,11 +38,14 @@ type fanoutProgress struct {
 	cursor    child.Cursor
 }
 
-func (f *fanoutProgress) batch() child.Batch {
-	return f.cursor.Batch(len(f.Window), func(index int) *child.Invocation { return &f.Window[index] })
+func (f *fanoutProgress) batch(stage Stage) child.Batch {
+	return f.cursor.Batch(len(f.Window), func(index int) *child.Invocation { return &f.Window[index] }, func(position int) (run.ChildKey, error) {
+		_, key, err := stage.fanoutChild(uint32(len(f.Completed) + position))
+		return key, err
+	})
 }
 
-func (e *executionState) validate(ctx context.Context, definition *definition) error {
+func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -56,7 +59,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 		if e.CurrentValue.Valid() || e.Fanout != nil {
 			return fmt.Errorf("%w: pending child retains other stage progress", ErrInvalidExecutionState)
 		}
-		return e.Child.validate(stage)
+		return e.Child.restore(stage, point)
 	}
 	current, err := e.CurrentValue.CheckedAgainst(stage.inputSchema)
 	if err != nil {
@@ -64,16 +67,23 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 	}
 	e.CurrentValue = current
 	if e.Fanout != nil {
-		return e.restoreFanout(ctx, stage)
+		return e.restoreFanout(ctx, stage, point)
+	}
+	for range point.Effects {
+		return ErrInvalidExecutionState
 	}
 	return nil
 }
 
-func (s singleChild) validate(stage Stage) error {
+func (s *singleChild) restore(stage Stage, point run.RestorePoint) error {
 	if !s.belongsTo(stage) {
 		return fmt.Errorf("%w: single-child progress does not match its Stage", ErrInvalidExecutionState)
 	}
-	if err := s.Invocation.ValidateSingle(func() (run.ChildKey, error) { return singleChildKey(stage, s.Case, s.Iteration) }); err != nil {
+	key, err := singleChildKey(stage, s.Case, s.Iteration)
+	if err != nil {
+		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
+	}
+	if err = s.Invocation.RestoreSingle(point, key); err != nil {
 		return fmt.Errorf("%w: single child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil
@@ -97,7 +107,7 @@ func singleChildKey(stage Stage, caseID string, iteration uint64) (run.ChildKey,
 	return workflowChildKey(singleBindingIdentityKind, stage.id, caseID, strconv.FormatUint(iteration, 10))
 }
 
-func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
+func (e executionState) restoreFanout(ctx context.Context, stage Stage, point run.RestorePoint) error {
 	if stage.kind != StageKindFork && stage.kind != StageKindMap {
 		return fmt.Errorf("%w: fan-out progress requires a fork or map stage", ErrInvalidExecutionState)
 	}
@@ -110,10 +120,8 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 	if err != nil || width == 0 || width != len(e.Fanout.Window) {
 		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
 	}
-	if _, err := e.Fanout.batch().Parent(ctx, func(position int) (run.ChildKey, error) {
-		_, key, err := stage.fanoutChild(uint32(start + position))
-		return key, err
-	}); err != nil {
+	batch := e.Fanout.batch(stage)
+	if _, err := batch.Restore(ctx, point); err != nil {
 		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
 	}
 	schema := stage.children[0].binding.Program.Descriptor().OutputSchema()
@@ -127,7 +135,7 @@ func (e executionState) restoreFanout(ctx context.Context, stage Stage) error {
 			}
 		}
 	}
-	if e.Fanout.batch().Drained() {
+	if batch.Drained() {
 		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
 	}
 	for index, output := range e.Fanout.Completed {

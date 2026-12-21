@@ -140,13 +140,13 @@ func (c Control) validate() error {
 	return nil
 }
 
-func (c Control) effect(parent run.ProcessID, task taskState) (run.Effect, error) {
+func (c Control) effect(parent run.ProcessID) (run.Effect, error) {
 	if c.validate() != nil {
 		return run.Effect{}, ErrInvalidDecision
 	}
-	id, started := task.processID(parent)
-	if !started {
-		return run.Effect{}, ErrInvalidDecision
+	id, err := parent.Child(c.Task)
+	if err != nil {
+		return run.Effect{}, err
 	}
 	if c.Signal != nil {
 		return run.NewChildSignalEffect(id, *c.Signal)

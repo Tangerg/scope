@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func BenchmarkFirstSuccessBatch(b *testing.B) {
@@ -21,7 +22,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 			for index := range calls {
 				key := require(run.ParseChildKey(fmt.Sprintf("candidate-%d", index)))
 				id := start.EffectID(uint32(index))
-				calls[index] = candidateCall{Key: key, Invocation: child.Pending(id)}
+				calls[index] = candidateCall{Key: key, Invocation: child.Pending()}
 				process := require(start.Process.Child(key))
 				messages[size-1-index] = run.Completion{Effect: id, Outcome: settled(process)}
 				running[index] = candidateCall{Key: key, Invocation: child.Running(process)}
@@ -36,7 +37,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					copy(execution.state.Calls, calls)
-					execution.state.cursor = child.Cursor{}
+					execution.state.cursor = child.NewCursor(start)
 					if _, err := execution.Step(b.Context(), resume); err != nil {
 						b.Fatal(err)
 					}
@@ -56,9 +57,14 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 			})
 			b.Run("validate", func(b *testing.B) {
 				state := firstSuccessState{Calls: calls}
+				ids := make([]run.EffectPosition, size)
+				for index := range ids {
+					ids[index] = start.EffectID(uint32(index)).Position()
+				}
+				point := runtest.RestorePoint(run.ExecutionState{}, turn(1).Process, ids...)
 				b.ReportAllocs()
 				for b.Loop() {
-					if err := state.validate(b.Context(), definition.policy); err != nil {
+					if err := state.restore(b.Context(), definition.policy, point); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -90,10 +96,15 @@ func BenchmarkFirstSuccessRecovery(b *testing.B) {
 			execution := firstSuccessExecution{definition: &def, state: firstSuccessState{Calls: calls}}
 			require(execution.Step(b.Context(), turn(2, exits[0])))
 			won := require(execution.Snapshot())
+			ids := make([]run.EffectPosition, len(receipts))
+			for index := range ids {
+				ids[index] = turn(2).EffectID(uint32(index)).Position()
+			}
+			point := runtest.RestorePoint(won, turn(1).Process, ids...)
 			cancellations, drain := turn(3, receipts...), turn(4, exits[1:]...)
 			b.ReportAllocs()
 			for b.Loop() {
-				restored := require(def.Restore(b.Context(), run.RestorePoint{State: won}))
+				restored := require(def.Restore(b.Context(), point))
 				require(restored.Step(b.Context(), cancellations))
 				if result := require(restored.Step(b.Context(), drain)); result.Kind() != run.TransitionKindComplete {
 					b.Fatal("competition did not complete")

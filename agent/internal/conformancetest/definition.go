@@ -87,7 +87,11 @@ func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoin
 	if err != nil {
 		return nil, err
 	}
-	return &recordingExecution{execution: execution, recorder: r, effects: slices.Collect(point.Effects)}, nil
+	recorded := &recordingExecution{execution: execution, recorder: r}
+	for id := range point.Effects {
+		recorded.effects = append(recorded.effects, id.Position())
+	}
+	return recorded, nil
 }
 
 func (r *recordingDefinition) record(point run.RestorePoint, turn run.Turn) {
@@ -103,7 +107,7 @@ func (r *recordingDefinition) recordedCases() []runtest.ExecutionConformanceCase
 }
 
 type recordingExecution struct {
-	effects   []run.EffectID
+	effects   []run.EffectPosition
 	execution run.Execution
 	recorder  *recordingDefinition
 }
@@ -119,10 +123,7 @@ func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	if err != nil {
 		return run.Transition{}, err
 	}
-	point, err := runtest.RestorePoint(state, r.effects...)
-	if err != nil {
-		return run.Transition{}, err
-	}
+	point := runtest.RestorePoint(state, turn.Process, r.effects...)
 	r.recorder.record(point, turn)
 	r.effects = runtest.UnconsumedEffects(point, turn, transition)
 	return transition, nil

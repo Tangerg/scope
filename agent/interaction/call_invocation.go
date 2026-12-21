@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"encoding/json/jsontext"
-	"fmt"
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -135,16 +134,13 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 }
 
 func (c *callInvocation) acceptDelegate(completion run.Completion, key run.ChildKey) error {
-	start, err := child.AcceptStart(completion)
+	start, err := child.AcceptStart(completion, key)
 	if err != nil {
 		return err
 	}
 	if rejection := start.Rejection(); rejection.Valid() {
 		c.progress = new(rejectedDelegateStartResult(rejection))
 		return nil
-	}
-	if actual, _ := start.Process().Key(); actual != key {
-		return fmt.Errorf("%w: child start does not match the delegate", ErrInvalidProtocol)
 	}
 	c.progress = runningDelegate{}
 	return nil

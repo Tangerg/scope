@@ -59,7 +59,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 				}
 			}
 			checked = 0
-			_ = mustValue(d.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(ready.Snapshot()), testTurn(3).EffectID(0), testTurn(3).EffectID(1)))))
+			_ = mustValue(d.Restore(t.Context(), runtest.RestorePoint(mustValue(ready.Snapshot()), testTurn(1).Process, testTurn(3).EffectID(0).Position(), testTurn(3).EffectID(1).Position())))
 			if checked != 2 {
 				t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 			}

@@ -213,23 +213,23 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		if err != nil {
 			return run.Transition{}, fmt.Errorf("%s %q %s %d: %w", stage.kind, stage.id, stage.kind.fanoutMemberNoun(), index, err)
 		}
-		invocation, effect, err := child.Start(turn.NextEffectID(effects), spec)
+		effect, err := run.NewChildStartEffect(spec)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		window[position] = invocation
+		window[position] = child.Pending()
 		effects = append(effects, effect)
 	}
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	progress.Window, progress.cursor = window, child.Cursor{}
+	progress.Window, progress.cursor = window, child.NewCursor(turn)
 	e.state.Fanout = progress
 	return run.Yield(consumedMessages, effects)
 }
 
 func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	batch := e.state.Fanout.batch()
+	batch := e.state.Fanout.batch(e.stage())
 	for _, message := range turn.Messages.All {
 		position, err := batch.Accept(message)
 		if err != nil {

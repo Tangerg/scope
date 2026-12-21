@@ -18,14 +18,14 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 			calls := make([]chat.ToolCall, size)
 			batch := callBatch{Invocations: make([]callInvocation, size)}
 			turn := testTurn(3)
-			ids := make([]run.EffectID, size)
+			ids := make([]run.EffectPosition, size)
 			for index := range batch.Invocations {
-				ids[index] = turn.EffectID(uint32(index))
+				ids[index] = turn.EffectID(uint32(index)).Position()
 				calls[index] = requested("echo", fmt.Sprint(index))
-				batch.Invocations[index] = callInvocation{reference: ids[index].Position()}
+				batch.Invocations[index] = callInvocation{reference: ids[index]}
 			}
 			batch.window = admittedCalls(b, current.tools, calls...)
-			point := mustValue(runtest.RestorePoint(run.ExecutionState{}, ids...))
+			point := runtest.RestorePoint(run.ExecutionState{}, turn.Process, ids...)
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := batch.validate(b.Context(), current, point); err != nil {
@@ -79,16 +79,16 @@ func BenchmarkPendingCallCheckpoint(b *testing.B) {
 			tools := concurrentToolSetTest(b, size, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
 			d := mustValue(newDefinition(Config{Name: "test.checkpoint", Description: "Checkpoint a dispatched window.", Tools: tools}))
 			calls := make([]chat.ToolCall, size)
-			ids := make([]run.EffectID, size)
+			ids := make([]run.EffectPosition, size)
 			for i := range calls {
 				calls[i] = requested("echo", fmt.Sprint(i))
-				ids[i] = testTurn(3).EffectID(uint32(i))
+				ids[i] = testTurn(3).EffectID(uint32(i)).Position()
 			}
 			current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
 			advance(b, current, 1)
 			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
 			advance(b, current, 3)
-			point := mustValue(runtest.RestorePoint(mustValue(current.Snapshot()), ids...))
+			point := runtest.RestorePoint(mustValue(current.Snapshot()), testTurn(1).Process, ids...)
 			b.ReportAllocs()
 			for b.Loop() {
 				point.State = mustValue(current.Snapshot())

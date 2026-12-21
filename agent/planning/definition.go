@@ -37,7 +37,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	excluded := make(excludedActions)
 	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.restore(ctx, d, excluded)
+		return decoded.restore(ctx, d, excluded, point)
 	})
 	if err != nil {
 		return nil, err
@@ -49,12 +49,7 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 		if err != nil {
 			return nil, err
 		}
-	case decoded.Action != nil && decoded.Action.Child.Request().Valid():
-		request, requestErr := awaited.Single(point, ErrInvalidExecutionState)
-		if requestErr != nil || request != decoded.Action.Child.Request() {
-			return nil, ErrInvalidExecutionState
-		}
-	default:
+	case decoded.Action == nil:
 		for range point.Effects {
 			return nil, ErrInvalidExecutionState
 		}

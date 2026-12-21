@@ -6,41 +6,57 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// The winning Step issues only cancellations. Their Effects own the targets.
-// An index is still pending until its receipt arrives, regardless of when the
-// target exits. Only the settled suffix can be dropped without moving slots.
+// A winner declares only cancellations, all in one Step. The kernel retains
+// their identities even after the targets exit. Rebuild this delivery index
+// from those identities instead of checkpointing another list of receipts.
 type cancellationBatch struct {
-	Process run.ProcessID `json:"process"`
-	Step    uint64        `json:"step"`
-	Pending []bool        `json:"pending"`
+	process run.ProcessID
+	step    uint64
+	pending []bool
+}
+
+func (c *cancellationBatch) restore(point run.RestorePoint, calls []candidateCall, winner uint32) error {
+	for id := range point.Effects {
+		if c.pending == nil {
+			if id.Step <= 1 {
+				return ErrInvalidExecutionState
+			}
+			// A gap also needed a distinct admitted loser. Rejected starts
+			// never had a process that could be canceled.
+			eligible := 0
+			for index, call := range calls {
+				if uint32(index) != winner && !call.Invocation.Rejection().Valid() {
+					eligible++
+				}
+			}
+			c.process, c.step = id.Process, id.Step
+			c.pending = make([]bool, eligible)
+		}
+		if id.Step != c.step || uint64(id.Index) >= uint64(len(c.pending)) {
+			return ErrInvalidExecutionState
+		}
+		c.pending[id.Index] = true
+	}
+	c.trim()
+	return nil
 }
 
 func (c *cancellationBatch) accept(completion run.Completion) error {
 	id := completion.Effect
-	if c == nil || id.Process != c.Process || id.Step != c.Step || uint64(id.Index) >= uint64(len(c.Pending)) || !c.Pending[id.Index] {
+	if id.Process != c.process || id.Step != c.step || uint64(id.Index) >= uint64(len(c.pending)) || !c.pending[id.Index] {
 		return ErrInvalidProtocol
 	}
 	if completion.Outcome.Status() != run.SettlementStatusSucceeded {
 		return fmt.Errorf("%w: competition cancellation failed", ErrInvalidProtocol)
 	}
-	c.Pending[id.Index] = false
-	for len(c.Pending) > 0 && !c.Pending[len(c.Pending)-1] {
-		c.Pending = c.Pending[:len(c.Pending)-1]
-	}
+	c.pending[id.Index] = false
+	c.trim()
 	return nil
 }
 
-func (c *cancellationBatch) valid(parent run.ProcessID, calls []candidateCall, winner uint32) bool {
-	if !c.Process.Valid() || parent.Valid() && c.Process != parent || c.Step == 0 || len(c.Pending) == 0 || !c.Pending[len(c.Pending)-1] {
-		return false
+// Only the settled suffix can be released without moving receipt slots.
+func (c *cancellationBatch) trim() {
+	for len(c.pending) > 0 && !c.pending[len(c.pending)-1] {
+		c.pending = c.pending[:len(c.pending)-1]
 	}
-	// A settled gap also needed a distinct admitted loser. A rejected
-	// start never had a process that could be canceled.
-	eligible := 0
-	for index, call := range calls {
-		if uint32(index) != winner && !call.Invocation.Rejection().Valid() {
-			eligible++
-		}
-	}
-	return len(c.Pending) <= eligible
 }

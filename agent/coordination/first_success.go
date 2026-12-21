@@ -93,7 +93,7 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	value, err := restore.Decode(ctx, point.State, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
-		return value.validate(ctx, f.policy)
+		return value.restore(ctx, f.policy, point)
 	})
 	if err != nil {
 		return nil, err
@@ -117,24 +117,34 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 	if len(f.state.Proposals) != 0 {
 		return f.start(turn)
 	}
-	selecting := f.state.Winner == nil && f.state.batch().Admitted()
+	batch := f.state.batch()
+	selecting := f.state.Winner == nil && batch.Admitted()
 	var exits []int
 	for _, message := range turn.Messages.All {
-		index, err := f.accept(message)
+		if completion, ok := message.(run.Completion); ok && f.state.Winner != nil {
+			if err := f.state.cancellations.accept(completion); err != nil {
+				return run.Transition{}, err
+			}
+			continue
+		}
+		index, err := batch.Accept(message)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		if index >= 0 && selecting {
+		if index < 0 {
+			return run.Transition{}, ErrInvalidProtocol
+		}
+		if selecting {
 			exits = append(exits, index)
 		}
 	}
 	var effects []run.Effect
-	if f.state.Winner == nil && f.state.batch().Admitted() {
+	if f.state.Winner == nil && batch.Admitted() {
 		// The last start admits every early exit. Later turns only judge the
 		// exits they received, including the first turn after a validated restore.
 		candidates := slices.All(f.state.Calls)
 		if selecting {
-			candidates = f.state.exitsInOrder(exits)
+			candidates = exitsInOrder(f.state.Calls, exits)
 		}
 		winner, err := f.definition.policy.firstAccepted(ctx, candidates)
 		if err != nil {
@@ -162,39 +172,15 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 	effects := make([]run.Effect, 0, len(f.state.Proposals))
 	calls := make([]candidateCall, 0, len(f.state.Proposals))
 	for _, candidate := range f.state.Proposals {
-		invocation, effect, err := child.Start(turn.NextEffectID(effects), candidate)
+		effect, err := run.NewChildStartEffect(candidate)
 		if err != nil {
 			return run.Transition{}, err
 		}
-		calls = append(calls, candidateCall{Key: candidate.Key, Invocation: invocation})
+		calls = append(calls, candidateCall{Key: candidate.Key, Invocation: child.Pending()})
 		effects = append(effects, effect)
 	}
-	f.state = firstSuccessState{Calls: calls}
+	f.state = firstSuccessState{Calls: calls, cursor: child.NewCursor(turn)}
 	return run.Yield(0, effects)
-}
-
-// accept returns the index of a new exit, or -1 for a settled start or cancellation.
-func (f *firstSuccessExecution) accept(message run.Message) (int, error) {
-	if completion, ok := message.(run.Completion); ok && f.state.Winner != nil {
-		if err := f.state.Cancellations.accept(completion); err != nil {
-			return -1, err
-		}
-		if len(f.state.Cancellations.Pending) == 0 {
-			f.state.Cancellations = nil
-		}
-		return -1, nil
-	}
-	position, err := f.state.batch().Accept(message)
-	if err != nil {
-		return -1, err
-	}
-	if position < 0 {
-		return -1, ErrInvalidProtocol
-	}
-	if _, exited := message.(run.Exit); exited {
-		return position, nil
-	}
-	return -1, nil
 }
 
 func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, error) {
@@ -215,7 +201,7 @@ func (f *firstSuccessExecution) cancelRemaining(turn run.Turn) ([]run.Effect, er
 		for i := range pending {
 			pending[i] = true
 		}
-		f.state.Cancellations = &cancellationBatch{Process: turn.Process, Step: turn.Step, Pending: pending}
+		f.state.cancellations = cancellationBatch{process: turn.Process, step: turn.Step, pending: pending}
 	}
 	return effects, nil
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
@@ -134,9 +135,9 @@ func TestRestorePreparationRequiresAnAvailableModelSequence(t *testing.T) {
 	}
 }
 
-func interactionPoint(state executionState, effects ...run.EffectID) run.RestorePoint {
+func interactionPoint(state executionState, effects ...run.EffectPosition) run.RestorePoint {
 	snapshot := mustValue(state.snapshot())
-	return mustValue(runtest.RestorePoint(snapshot, effects...))
+	return runtest.RestorePoint(snapshot, testTurn(1).Process, effects...)
 }
 
 func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
@@ -164,29 +165,29 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		return value
 	}
 	evidence := mustValue(withEvidence().snapshot())
-	if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(evidence, testTurn(4).EffectID(0)))); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(evidence, testTurn(1).Process, testTurn(4).EffectID(0).Position())); err != nil {
 		t.Fatal("completed delegate evidence", err)
 	}
 	pending := withEvidence()
 	pending.Preparation = &contextPreparation{}
 	pending.ArtifactRecords[0].ModelCallSequence = pending.ModelCallCount
 	cfg.ContextPreparer = unusedPreparer
-	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(pending.snapshot()), testTurn(4).EffectID(0)))); err != nil {
+	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), runtest.RestorePoint(mustValue(pending.snapshot()), testTurn(1).Process, testTurn(4).EffectID(0).Position())); err != nil {
 		t.Fatal("preparation discarded the preceding round", err)
 	}
 	cfg.CompletionValidator = nil
-	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), mustValue(runtest.RestorePoint(evidence, testTurn(4).EffectID(0)))); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := mustValue(newDefinition(cfg)).Restore(t.Context(), runtest.RestorePoint(evidence, testTurn(1).Process, testTurn(4).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("accepted artifacts without a consumer", err)
 	}
 	valid := mustValue(state().snapshot())
 	if bytes.Contains(valid.Payload().JSON(), []byte("pending_effect")) {
 		t.Fatal("snapshot duplicated the Effect identity")
 	}
-	if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(valid, testTurn(1).EffectID(0)))); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(valid, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
 		t.Fatal("valid pending model failed to restore", err)
 	}
-	for _, effects := range [][]run.EffectID{nil, {testTurn(1).EffectID(1)}, {reference, otherReference}} {
-		if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(valid, effects...))); !errors.Is(err, ErrInvalidExecutionState) {
+	for _, effects := range [][]run.EffectPosition{nil, {testTurn(1).EffectID(1).Position()}, {reference.Position(), otherReference.Position()}} {
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(valid, testTurn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("restored single model with effects %v: %v", effects, err)
 		}
 	}
@@ -287,7 +288,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(encoded, reference))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(encoded, testTurn(1).Process, reference.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("contradictory state was admitted or lost its classification: %v", err)
 			}
 		})
@@ -299,16 +300,16 @@ func TestToolBatchBindsOnlyOutstandingKernelEffects(t *testing.T) {
 	current, original := pendingToolExecution(t, d)
 	state := mustValue(current.Snapshot())
 	other := testTurn(4).EffectID(0)
-	for _, effects := range [][]run.EffectID{nil, {other}, {original, other}} {
-		if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, effects...))); !errors.Is(err, ErrInvalidExecutionState) {
+	for _, effects := range [][]run.EffectPosition{nil, {other.Position()}, {original.Position(), other.Position()}} {
+		if _, err := d.Restore(t.Context(), runtest.RestorePoint(state, testTurn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Errorf("restored a call with mismatched kernel effects %v: %v", effects, err)
 		}
 	}
-	current = mustValue(d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, original))))
+	current = mustValue(d.Restore(t.Context(), runtest.RestorePoint(state, testTurn(1).Process, original.Position())))
 	question := mustValue(newInputRequest([]byte(`"Confirm?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	advance(t, current, 4, run.Completion{Effect: original, Outcome: mustValue((toolDispatchResult{InputRequest: &question}).settlement())})
 	state = mustValue(current.Snapshot())
-	if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, original))); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := d.Restore(t.Context(), runtest.RestorePoint(state, testTurn(1).Process, original.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Errorf("question still owned a settled effect: %v", err)
 	}
 	if _, err := d.Restore(t.Context(), run.RestorePoint{State: state}); err != nil {
@@ -336,7 +337,7 @@ func TestCallCheckpointHasOneProcessRelativeObligation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			data := bytes.Replace(wire, issued, []byte(`"invocations":[`+shape+`]`), 1)
 			broken := mustValue(run.NewExecutionState(state.Kind(), mustValue(run.ParsePayload(data))))
-			if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(broken, effect))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := d.Restore(t.Context(), runtest.RestorePoint(broken, testTurn(1).Process, effect.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("accepted malformed obligation", err)
 			}
 		})
@@ -355,7 +356,7 @@ func TestDelegateCannotAcknowledgeAnotherCallsChild(t *testing.T) {
 	turn := testTurn(4)
 	sibling := mustValue(turn.Process.Child(mustValue(DelegateChildKey(1, second))))
 	turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(sibling))))}))
-	if _, err := current.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := current.Step(t.Context(), turn); !errors.Is(err, child.ErrInvalidMessage) {
 		t.Fatal("another call's child answered the start", err)
 	}
 }
@@ -374,7 +375,7 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 			}},
 		}}
 	}
-	if _, err := definition.Restore(t.Context(), interactionPoint(base(), firstRef, secondRef)); err != nil {
+	if _, err := definition.Restore(t.Context(), interactionPoint(base(), firstRef.Position(), secondRef.Position())); err != nil {
 		t.Fatal("valid pending delegation was rejected", err)
 	}
 	for _, row := range []struct {
@@ -402,7 +403,7 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			state := base()
 			row.change(&state)
-			if _, err := definition.Restore(t.Context(), interactionPoint(state, firstRef, secondRef)); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), interactionPoint(state, firstRef.Position(), secondRef.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored delegation acquired another call's ownership", err)
 			}
 		})
@@ -425,7 +426,7 @@ func TestRestoredContinuationCannotOwnAnotherCallsOriginalEffect(t *testing.T) {
 			}},
 		}}
 		invocation := &state.ToolRound.Batch.Invocations[0]
-		pending := []run.EffectID{continued}
+		pending := []run.EffectPosition{continued.Position()}
 		if awaitingInput {
 			invocation.progress = newInputWait(first.Position(), continued.Position(), question)
 			pending = nil
@@ -437,7 +438,7 @@ func TestRestoredContinuationCannotOwnAnotherCallsOriginalEffect(t *testing.T) {
 			invocation.progress = newInputWait(first.Position(), third.Position(), question)
 		} else {
 			invocation.progress = resumedCall{position: third.Position()}
-			pending[0] = third
+			pending[0] = third.Position()
 		}
 		if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatal("continuation claimed another call's original effect", err)
@@ -461,9 +462,9 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			modelOutcome := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third"))}).settlement())
 			advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: modelOutcome})
 			advance(t, execution, 3)
-			pending := make([]run.EffectID, row.concurrency)
+			pending := make([]run.EffectPosition, row.concurrency)
 			for index := range pending {
-				pending[index] = testTurn(3).EffectID(uint32(index))
+				pending[index] = testTurn(3).EffectID(uint32(index)).Position()
 			}
 			snapshot := mustValue(execution.Snapshot())
 			issued := mustValue(snapshot.Payload().Decode[executionState]()).ToolRound.Batch.Invocations
@@ -482,14 +483,14 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			}
 			continued := testTurn(4).EffectID(0)
 			shared := mustValue(snapshot.Payload().Decode[executionState]())
-			resumed := append([]run.EffectID{continued}, pending[1:]...)
+			resumed := append([]run.EffectPosition{continued.Position()}, pending[1:]...)
 			shared.ToolRound.Batch.Invocations[0].progress = resumedCall{position: continued.Position()}
 			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: continued.Position()}
 			if _, err := definition.Restore(t.Context(), interactionPoint(shared, resumed...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("two continuations claimed one receipt", err)
 			}
-			resumed[1] = testTurn(4).EffectID(1)
-			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: resumed[1].Position()}
+			resumed[1] = testTurn(4).EffectID(1).Position()
+			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: resumed[1]}
 			if _, err := definition.Restore(t.Context(), interactionPoint(shared, resumed...)); err != nil {
 				t.Fatal("distinct continuations failed to restore", err)
 			}
@@ -500,17 +501,17 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			first := mustValue(run.EncodePayload(issued[0]))
 			gap := bytes.Replace(snapshot.Payload().JSON(), first.JSON(), []byte("null"), 1)
 			broken := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(gap))))
-			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(broken, pending...))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(broken, testTurn(1).Process, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("an issued prefix contained a missing invocation", err)
 			}
-			execution = mustValue(definition.Restore(t.Context(), mustValue(runtest.RestorePoint(snapshot, pending...))))
+			execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(snapshot, testTurn(1).Process, pending...)))
 			if row.concurrency == 2 {
 				toolOutcome := mustValue((toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: tool.NewTextOutput("first result")}}).settlement())
 				advance(t, execution, 4, run.Completion{Effect: testTurn(3).EffectID(0), Outcome: toolOutcome})
-				pending[0] = testTurn(4).EffectID(0)
+				pending[0] = testTurn(4).EffectID(0).Position()
 			}
 			snapshot = mustValue(execution.Snapshot())
-			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(snapshot, pending...))); err != nil {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(snapshot, testTurn(1).Process, pending...)); err != nil {
 				t.Fatal("valid issued calls did not restore", err)
 			}
 			state := mustValue(snapshot.Payload().Decode[executionState]())

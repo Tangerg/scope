@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
@@ -26,16 +27,25 @@ var errInvalidObligation = errors.New("child: invalid obligation")
 
 type obligation interface{ valid() bool }
 
-// JSON needs exported embedded pointers to allocate only the selected
-// shape during decoding. The same shape encodes directly on a snapshot.
-// Only Invocation can replace its private obligation.
-type StartRequest struct {
-	ID run.EffectID `json:"request"`
+// Active identities are live projections. A snapshot stores the phase only:
+// the kernel owns the request and parent, the strategy owns the child key.
+type singleStart struct {
+	id  run.EffectID
+	key run.ChildKey
 }
 
-type RunningChild struct {
-	ID run.ProcessID `json:"process"`
-}
+type runningChild struct{ id run.ProcessID }
+
+// A decoded phase can round-trip without an identity. A batch routes starting
+// slots by index. Lone starts and running children bind their own identities.
+type activePhase string
+
+const (
+	starting activePhase = "starting"
+	running  activePhase = "running"
+)
+
+func (a activePhase) valid() bool { return a == starting || a == running }
 
 type ChildExit struct {
 	Outcome run.Termination `json:"termination"`
@@ -46,24 +56,28 @@ type StartRejection struct {
 }
 
 type invocationWire struct {
-	*StartRequest
-	*RunningChild
 	*ChildExit
 	*StartRejection
 }
 
-func (s *StartRequest) valid() bool { return s.ID.Valid() }
+func (s *singleStart) valid() bool { return s.id.Valid() && s.key.Valid() }
 
-func (r *RunningChild) valid() bool {
-	_, child := r.ID.Parent()
+func (r *runningChild) valid() bool {
+	_, child := r.id.Parent()
 	return child
 }
 
 func (c *ChildExit) valid() bool      { return c.Outcome.Valid() }
 func (s *StartRejection) valid() bool { return s.Failure.Valid() }
 
-func Pending(id run.EffectID) Invocation  { return Invocation{current: &StartRequest{ID: id}} }
-func Running(id run.ProcessID) Invocation { return Invocation{current: &RunningChild{ID: id}} }
+// Pending is a slot in a declaration whose owner routes completions by index.
+func Pending() Invocation { return Invocation{current: starting} }
+
+func single(id run.EffectID, key run.ChildKey) Invocation {
+	return Invocation{current: &singleStart{id: id, key: key}}
+}
+
+func Running(id run.ProcessID) Invocation { return Invocation{current: &runningChild{id: id}} }
 
 func Exited(outcome run.Termination) Invocation {
 	return Invocation{current: &ChildExit{Outcome: outcome}}
@@ -73,16 +87,9 @@ func Rejected(failure run.Failure) Invocation {
 	return Invocation{current: &StartRejection{Failure: failure}}
 }
 
-func (i Invocation) Request() run.EffectID {
-	if request, ok := i.current.(*StartRequest); ok {
-		return request.ID
-	}
-	return run.EffectID{}
-}
-
 func (i Invocation) Process() run.ProcessID {
-	if process, ok := i.current.(*RunningChild); ok {
-		return process.ID
+	if process, ok := i.current.(*runningChild); ok {
+		return process.id
 	}
 	return run.ProcessID{}
 }
@@ -107,7 +114,7 @@ func Start(request run.EffectID, spec run.ChildSpec) (Invocation, run.Effect, er
 	if err != nil {
 		return Invocation{}, run.Effect{}, err
 	}
-	return Pending(request), effect, nil
+	return single(request, spec.Key), effect, nil
 }
 
 func (i Invocation) Valid() bool { return i.current != nil && i.current.valid() }
@@ -116,26 +123,43 @@ func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !i.Valid() {
 		return errInvalidObligation
 	}
-	return jsoncodec.Encode(encoder, &i.current)
+	switch current := i.current.(type) {
+	case activePhase:
+		return encoder.WriteToken(jsontext.String(string(current)))
+	case *singleStart:
+		return encoder.WriteToken(jsontext.String(string(starting)))
+	case *runningChild:
+		return encoder.WriteToken(jsontext.String(string(running)))
+	default:
+		return jsoncodec.Encode(encoder, &current)
+	}
 }
 
 func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	if decoder.PeekKind() == jsontext.KindString {
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return err
+		}
+		switch activePhase(token.String()) {
+		case starting:
+			i.current = starting
+		case running:
+			i.current = running
+		default:
+			return errInvalidObligation
+		}
+		return nil
+	}
 	wire, err := jsoncodec.Decode[invocationWire](decoder)
 	if err != nil {
 		return err
 	}
-	if !jsonwire.ExactlyOne(wire.StartRequest != nil, wire.RunningChild != nil, wire.ChildExit != nil, wire.StartRejection != nil) {
-		return errors.New("child: invocation must hold exactly one obligation")
+	if !jsonwire.ExactlyOne(wire.ChildExit != nil, wire.StartRejection != nil) {
+		return errInvalidObligation
 	}
-	var current obligation
-	switch {
-	case wire.StartRequest != nil:
-		current = wire.StartRequest
-	case wire.RunningChild != nil:
-		current = wire.RunningChild
-	case wire.ChildExit != nil:
-		current = wire.ChildExit
-	default:
+	var current obligation = wire.ChildExit
+	if wire.StartRejection != nil {
 		current = wire.StartRejection
 	}
 	if !current.valid() {
@@ -143,6 +167,43 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	}
 	i.current = current
 	return nil
+}
+
+// Starting is also available between decoding the phase and binding its request.
+func (i Invocation) Starting() bool {
+	_, ok := i.current.(*singleStart)
+	return ok || i.current == starting
+}
+
+// BindRunning derives the child from the strategy's key and the owner
+// of the checkpoint. Start identities belong to the enclosing declaration.
+func (i *Invocation) BindRunning(parent run.ProcessID, key run.ChildKey) error {
+	if i.current != running {
+		return errInvalidObligation
+	}
+	process, err := parent.Child(key)
+	if err != nil {
+		return err
+	}
+	*i = Running(process)
+	return nil
+}
+
+// RestoreSingle binds a lone child. Its terminal result would already have
+// advanced the enclosing execution beyond this phase.
+func (i *Invocation) RestoreSingle(point run.RestorePoint, key run.ChildKey) error {
+	if i.current == starting {
+		id, err := awaited.Single(point, errInvalidBatch)
+		if err != nil {
+			return err
+		}
+		*i = single(id, key)
+		return nil
+	}
+	for range point.Effects {
+		return errInvalidBatch
+	}
+	return i.BindRunning(point.Process(), key)
 }
 
 func (i Invocation) Done() bool {
@@ -156,7 +217,7 @@ func (i Invocation) Done() bool {
 
 // AcceptStart admits the outcome after the caller has matched a start request.
 // It binds the child to its parent even for strategies with their own call slots.
-func AcceptStart(completion run.Completion) (Invocation, error) {
+func AcceptStart(completion run.Completion, expected run.ChildKey) (Invocation, error) {
 	process, rejection, err := completion.Outcome.ChildStartResult()
 	if err != nil {
 		return Invocation{}, fmt.Errorf("%w: %w", ErrInvalidMessage, err)
@@ -167,23 +228,38 @@ func AcceptStart(completion run.Completion) (Invocation, error) {
 	if parent, _ := process.Parent(); parent != completion.Effect.Process {
 		return Invocation{}, ErrInvalidMessage
 	}
+	if actual, _ := process.Key(); actual != expected {
+		return Invocation{}, ErrInvalidMessage
+	}
 	return Running(process), nil
 }
 
-// Accept applies message to the invocation it answers.
+// Confirm advances the start already matched by a declaration's owner.
+func (i *Invocation) Confirm(completion run.Completion, key run.ChildKey) (bool, error) {
+	if i.current != starting {
+		return false, nil
+	}
+	return i.acceptStart(completion, key)
+}
+
+func (i *Invocation) acceptStart(completion run.Completion, key run.ChildKey) (bool, error) {
+	next, err := AcceptStart(completion, key)
+	if err != nil {
+		return false, err
+	}
+	*i = next
+	return true, nil
+}
+
+// Accept applies a single start receipt or the exit of a running child.
 func (i *Invocation) Accept(message run.Message) (bool, error) {
 	switch value := message.(type) {
 	case run.Completion:
-		request, ok := i.current.(*StartRequest)
-		if !ok || value.Effect != request.ID {
+		request, ok := i.current.(*singleStart)
+		if !ok || value.Effect != request.id {
 			return false, nil
 		}
-		next, err := AcceptStart(value)
-		if err != nil {
-			return false, err
-		}
-		*i = next
-		return true, nil
+		return i.acceptStart(value, request.key)
 	case run.Exit:
 		return i.acceptExit(&value), nil
 	default:
@@ -192,44 +268,10 @@ func (i *Invocation) Accept(message run.Message) (bool, error) {
 }
 
 func (i *Invocation) acceptExit(exit *run.Exit) bool {
-	process, ok := i.current.(*RunningChild)
-	if !ok || exit.Child != process.ID {
+	process, ok := i.current.(*runningChild)
+	if !ok || exit.Child != process.id {
 		return false
 	}
 	*i = Exited(exit.Termination)
 	return true
-}
-
-// ValidateSingle checks a lone pending start or running child.
-func (i Invocation) ValidateSingle(expectedKey func() (run.ChildKey, error)) error {
-	if i.Done() {
-		return errInvalidBatch
-	}
-	_, _, err := i.declaration(0, func(int) (run.ChildKey, error) { return expectedKey() })
-	return err
-}
-
-// Only unanswered starts retain their declaration Step. A running child
-// retains the parent and key instead. A result retains neither.
-func (i Invocation) declaration(position int, expectedKey func(int) (run.ChildKey, error)) (run.ProcessID, uint64, error) {
-	if !i.Valid() {
-		return run.ProcessID{}, 0, errInvalidBatch
-	}
-	switch value := i.current.(type) {
-	case *StartRequest:
-		if uint64(value.ID.Index) != uint64(position) {
-			return run.ProcessID{}, 0, errInvalidBatch
-		}
-		return value.ID.Process, value.ID.Step, nil
-	case *RunningChild:
-		key, _ := value.ID.Key()
-		expected, err := expectedKey(position)
-		if err != nil || key != expected {
-			return run.ProcessID{}, 0, errInvalidBatch
-		}
-		parent, _ := value.ID.Parent()
-		return parent, 0, nil
-	default:
-		return run.ProcessID{}, 0, nil
-	}
 }

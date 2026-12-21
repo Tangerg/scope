@@ -11,10 +11,10 @@ import (
 )
 
 type firstSuccessState struct {
-	Proposals     []run.ChildSpec    `json:"proposals,omitempty"`
-	Calls         []candidateCall    `json:"calls,omitempty"`
-	Winner        *uint32            `json:"winner,omitzero"`
-	Cancellations *cancellationBatch `json:"cancellations,omitzero"`
+	Proposals     []run.ChildSpec `json:"proposals,omitempty"`
+	Calls         []candidateCall `json:"calls,omitempty"`
+	Winner        *uint32         `json:"winner,omitzero"`
+	cancellations cancellationBatch
 	cursor        child.Cursor
 }
 
@@ -26,51 +26,61 @@ type candidateCall struct {
 }
 
 func (f *firstSuccessState) batch() child.Batch {
-	return f.cursor.Batch(len(f.Calls), func(index int) *child.Invocation { return &f.Calls[index].Invocation })
+	return f.cursor.Batch(len(f.Calls), func(index int) *child.Invocation { return &f.Calls[index].Invocation }, func(index int) (run.ChildKey, error) { return f.Calls[index].Key, nil })
 }
 
 func (f *firstSuccessState) drained() bool {
-	return f.Cancellations == nil && f.batch().Drained()
+	return len(f.cancellations.pending) == 0 && f.batch().Drained()
 }
 
-func (f *firstSuccessState) validate(ctx context.Context, policy FirstSuccess) error {
+func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, point run.RestorePoint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if len(f.Proposals) != 0 {
-		if len(f.Calls) != 0 || f.Winner != nil || f.Cancellations != nil {
+		if len(f.Calls) != 0 || f.Winner != nil {
 			return ErrInvalidExecutionState
 		}
 		if err := validateCandidateKeys(f.Proposals, policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		for range point.Effects {
+			return ErrInvalidExecutionState
 		}
 		return nil
 	}
 	if err := validateCandidateKeys(f.Calls, policy.MaxCandidates, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 	}
-	parent, err := f.batch().Parent(ctx, func(i int) (run.ChildKey, error) { return f.Calls[i].Key, nil })
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
-	}
-	if f.Winner == nil && f.Cancellations != nil {
-		return ErrInvalidExecutionState
+	batch := f.batch()
+	if f.Winner == nil {
+		declared, err := batch.Restore(ctx, point)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		if declared > 1 {
+			return ErrInvalidExecutionState
+		}
+	} else {
+		if uint64(*f.Winner) >= uint64(len(f.Calls)) {
+			return ErrInvalidExecutionState
+		}
+		if err := batch.RestoreAdmitted(ctx, point.Process()); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+		}
+		if err := f.cancellations.restore(point, f.Calls, *f.Winner); err != nil {
+			return err
+		}
 	}
 	// The Step that drained every obligation already returned a terminal result.
 	if f.drained() {
 		return ErrInvalidExecutionState
 	}
-	if !f.batch().Admitted() {
-		if f.Winner != nil {
-			return ErrInvalidExecutionState
-		}
+	if !batch.Admitted() {
 		return nil
 	}
 	candidates := f.Calls
 	if f.Winner != nil {
-		if uint64(*f.Winner) >= uint64(len(candidates)) || f.Cancellations != nil && !f.Cancellations.valid(parent, f.Calls, *f.Winner) {
-			return ErrInvalidExecutionState
-		}
 		// Another accepted candidate may have finished while cancellation drained.
 		i := int(*f.Winner)
 		candidates = candidates[i : i+1]
@@ -107,11 +117,11 @@ func validateCandidateKeys[T any](candidates []T, maximum uint32, keyOf func(T) 
 }
 
 // Exits within one turn compete in proposal order regardless of delivery order.
-func (f firstSuccessState) exitsInOrder(indices []int) iter.Seq2[int, candidateCall] {
+func exitsInOrder(calls []candidateCall, indices []int) iter.Seq2[int, candidateCall] {
 	slices.Sort(indices)
 	return func(yield func(int, candidateCall) bool) {
 		for _, index := range indices {
-			if !yield(index, f.Calls[index]) {
+			if !yield(index, calls[index]) {
 				return
 			}
 		}

@@ -393,13 +393,9 @@ func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {
 
 func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
 	first, second := definitionTurn(1).EffectID(0), definitionTurn(1).EffectID(1)
-	other := run.EffectID{Process: (run.StartID{Scope: "runtest", Key: "foreign"}).Root(), Step: 1}
-	if _, err := RestorePoint(run.ExecutionState{}, first, other); err == nil {
-		t.Fatal("accepted effects spanning processes")
-	}
-	point, err := RestorePoint(run.ExecutionState{}, first, second)
-	if err != nil {
-		t.Fatal(err)
+	point := RestorePoint(run.ExecutionState{}, first.Process, first.Position(), second.Position())
+	if point.Process() != first.Process || RestorePoint(run.ExecutionState{}, first.Process).Process() != first.Process {
+		t.Fatal("an idle process lost its identity")
 	}
 	payload, err := run.EncodePayload(7)
 	if err != nil {
@@ -422,7 +418,7 @@ func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := UnconsumedEffects(point, turn, transition); !slices.Equal(got, []run.EffectID{first, turn.EffectID(0)}) {
+	if got := UnconsumedEffects(point, turn, transition); !slices.Equal(got, []run.EffectPosition{first.Position(), turn.EffectID(0).Position()}) {
 		t.Fatalf("effects after partial consumption: %v", got)
 	}
 	if got := slices.Collect(point.Effects); !slices.Equal(got, []run.EffectID{first, second}) {

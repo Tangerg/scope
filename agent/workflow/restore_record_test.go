@@ -19,7 +19,7 @@ func singleChildRecord(t testing.TB) (*definition, executionState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{Child: &singleChild{Invocation: child.Pending(testTurn(1).EffectID(0))}}
+	state := executionState{Child: &singleChild{Invocation: child.Pending()}}
 	return mustDefinition(t, "test.call", stage), state
 }
 
@@ -45,10 +45,10 @@ func TestRestoreRejectsASingleChildWithoutItsInvocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: encoded}); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
 		t.Fatalf("valid single child rejected: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: withoutChildInvocation(t, encoded)}); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(withoutChildInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("single child without invocation admitted: %v", err)
 	}
 }
@@ -59,7 +59,7 @@ func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, run.RestorePoint{State: encoded}, run.RestorePoint{State: withoutChildInvocation(f, encoded)})
+	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, runtest.RestorePoint(encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()), runtest.RestorePoint(withoutChildInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()))
 }
 
 func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
@@ -101,7 +101,7 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 			if saved.CurrentValue.Valid() {
 				t.Fatal("waiting workflow retained the input already handed to its child")
 			}
-			if _, restoreErr := program.Definition().Restore(t.Context(), run.RestorePoint{State: process.State}); restoreErr != nil {
+			if _, restoreErr := program.Definition().Restore(t.Context(), process.RestorePoint()); restoreErr != nil {
 				t.Fatal("cannot restore the pending call", restoreErr)
 			}
 			saved.CurrentValue = mustPayload(t, input)
@@ -109,7 +109,9 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 			if snapshotErr != nil {
 				t.Fatal(snapshotErr)
 			}
-			if _, restoreErr := program.Definition().Restore(t.Context(), run.RestorePoint{State: duplicate}); !errors.Is(restoreErr, ErrInvalidExecutionState) {
+			point := process.RestorePoint()
+			point.State = duplicate
+			if _, restoreErr := program.Definition().Restore(t.Context(), point); !errors.Is(restoreErr, ErrInvalidExecutionState) {
 				t.Fatal("restored a second copy of the handed-off input", restoreErr)
 			}
 			return

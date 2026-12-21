@@ -94,7 +94,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	decoded, err := restore.Decode(ctx, point.State, stateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.validate(ctx, d)
+		return decoded.restore(ctx, d, point)
 	})
 	if err != nil {
 		return nil, err
