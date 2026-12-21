@@ -749,31 +749,31 @@ func (r *Runtime) Fold(ctx context.Context, root ProcessID, visit func(Entry, In
 	if err != nil {
 		return nil, err
 	}
-	return &Fold{state: state, runtime: r}, nil
+	return &Fold{state: &state, runtime: r}, nil
 }
 
-func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN, visit func(Entry, Inbox) error) (Log, *treeState, error) {
+func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN, visit func(Entry, Inbox) error) (Log, treeState, error) {
 	if r == nil {
-		return Log{}, nil, ErrInvalidConfig
+		return Log{}, treeState{}, ErrInvalidConfig
 	}
 	entries, err := r.readEntries(ctx, root, 0, through)
 	if err != nil {
-		return Log{}, nil, err
+		return Log{}, treeState{}, err
 	}
 	if len(entries) == 0 {
-		return Log{}, nil, ErrTreeNotFound
+		return Log{}, treeState{}, ErrTreeNotFound
 	}
 	history := Log{Root: root, Entries: entries}
 	started, err := history.rootStarted()
 	if err != nil {
-		return Log{}, nil, err
+		return Log{}, treeState{}, err
 	}
 	// scanUntil already admitted each entry and its position.
 	state := newTreeState(started)
 	if err := state.advanceSnapshot(entries, visit); err != nil {
-		return Log{}, nil, err
+		return Log{}, treeState{}, err
 	}
-	return history, state, nil
+	return history, *state, nil
 }
 
 func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef) (Program[Payload, Payload], error) {

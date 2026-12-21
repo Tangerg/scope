@@ -48,12 +48,12 @@ func freezeBatch(root ProcessID, epoch Epoch, after LSN, limits TreeLimits, reco
 		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(records) != 1 {
 			return Batch{}, ErrInvalidLog
 		}
-		kind, encoded, err := encodeAdmittedRecord(record)
+		kind, encoded, err := encodeAdmittedRecord(entry.Record)
 		if err != nil {
 			return Batch{}, err
 		}
 		if entry.LSN == 1 {
-			limits = record.(Started).Limits
+			limits = entry.Record.(Started).Limits
 		}
 		if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
 			return Batch{}, err

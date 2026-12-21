@@ -20,13 +20,15 @@ type Checkpoint struct {
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
 func (c Checkpoint) valid() bool {
-	_, err := c.admit()
+	_, err := c.admitProcesses()
 	return err == nil
 }
 
-func (c Checkpoint) admit() (Checkpoint, error) {
+// Keep the original record unless a queued answer gained a schema proof.
+// Only then does admission return a replacement process slice.
+func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 	if len(c.Processes) == 0 || !c.Processes[0].Started.Process.IsRoot() {
-		return Checkpoint{}, ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
 	// Children precede their parent in reverse canonical order. Count each
 	// resident child from its own identity when checking the parent's usage.
@@ -35,10 +37,10 @@ func (c Checkpoint) admit() (Checkpoint, error) {
 	for index, process := range slices.Backward(c.Processes) {
 		id := process.Started.Process
 		if index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
-			return Checkpoint{}, ErrInvalidLog
+			return nil, ErrInvalidLog
 		}
 		if !process.admit(retained[id], c.Processes[0].Started.Limits) {
-			return Checkpoint{}, ErrInvalidLog
+			return nil, ErrInvalidLog
 		}
 		if !process.Inbox.shares(c.Processes[index].Inbox) {
 			if owned == nil {
@@ -50,16 +52,13 @@ func (c Checkpoint) admit() (Checkpoint, error) {
 		if parent, child := id.Parent(); child {
 			retained[parent]++
 		} else if index != 0 {
-			return Checkpoint{}, ErrInvalidLog
+			return nil, ErrInvalidLog
 		}
 	}
 	if len(retained) != 0 {
-		return Checkpoint{}, ErrInvalidLog
+		return nil, ErrInvalidLog
 	}
-	if owned != nil {
-		c.Processes = owned
-	}
-	return c, nil
+	return owned, nil
 }
 
 func (c Checkpoint) root() ProcessID {

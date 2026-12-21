@@ -186,6 +186,32 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 	}
 }
 
+func TestCheckpointAnswerAdmissionLeavesTheBorrowedInboxUnchanged(t *testing.T) {
+	log := integrityInitialLog(t)
+	start := log.Entries[0].Record.(Started)
+	wait := kernelWait()
+	answer := controlValue(answerSignal(wait.Key, controlValue(EncodePayload(42))))
+	source := Checkpoint{Processes: []ProcessCheckpoint{{
+		Started:  start,
+		State:    controlValue(NewExecutionState("fixture", start.Input)),
+		Progress: ProcessProgress{CommittedSteps: 1},
+		Waits:    []WaitCheckpoint{{Wait: wait}},
+		Inbox:    controlValue(NewInbox(answer)),
+	}}}
+	batch := controlValue(NewBatch(log.Root, 1, 4, source))
+	admitted := batch.Entries()[0].Record.(Checkpoint)
+	if source.Processes[0].Inbox.At(0).(Signal).Payload().checked.Value().Valid() {
+		t.Fatal("admission changed the borrowed checkpoint")
+	}
+	if !admitted.Processes[0].Inbox.At(0).(Signal).Payload().checked.Value().Equal(wait.AnswerSchema) {
+		t.Fatal("batch lost the answer's schema proof")
+	}
+	admitted.Processes[0].Waits[0].Wait.MaxAnswerBytes = 1
+	if _, err := NewBatch(log.Root, 1, 4, admitted); !errors.Is(err, ErrInvalidLog) {
+		t.Fatalf("schema proof bypassed the new answer size bound: %v", err)
+	}
+}
+
 func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *testing.T) {
 	log := integrityInitialLog(t)
 	parent := log.Entries[0].Record.(Started)

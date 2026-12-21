@@ -316,11 +316,15 @@ func knownRecord(record Record) bool {
 
 func admitRecord(record Record) (Record, error) {
 	if checkpoint, ok := record.(Checkpoint); ok {
-		admitted, err := checkpoint.admit()
+		processes, err := checkpoint.admitProcesses()
 		if err != nil {
 			return nil, err
 		}
-		return admitted, nil
+		if processes != nil {
+			checkpoint.Processes = processes
+			return checkpoint, nil
+		}
+		return record, nil
 	}
 	if err := validateRecord(record); err != nil {
 		return nil, err
