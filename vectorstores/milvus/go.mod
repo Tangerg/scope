@@ -15,7 +15,7 @@ require (
 	github.com/RoaringBitmap/roaring/v2 v2.34.0 // indirect
 	github.com/Tangerg/scope/jsonschema v0.80.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
-	github.com/bits-and-blooms/bitset v1.30.0 // indirect
+	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cockroachdb/errors v1.14.0 // indirect
