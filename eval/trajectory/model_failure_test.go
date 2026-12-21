@@ -390,11 +390,11 @@ func TestContradictoryModelResolutionIsRejectedOnImportAndRecovery(t *testing.T)
 	if _, importErr := trajectory.New(trajectory.Config{Log: log, Coverage: interactionCoverage(t, log)}); !errors.Is(importErr, trajectory.ErrInvalidTrajectory) || !errors.Is(importErr, interaction.ErrInvalidProtocol) {
 		t.Fatalf("trajectory admitted conflicting evidence: %v", importErr)
 	}
-	projection, err := interaction.NewHistoryProjection(program)
+	projector, err := interaction.NewHistoryProjector(program)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := projection.SettledResults(log); !errors.Is(err, interaction.ErrInvalidProtocol) {
+	if _, err := projector.Project(log); !errors.Is(err, interaction.ErrInvalidProtocol) {
 		t.Fatalf("tool history accepted conflicting evidence: %v", err)
 	}
 	if err := store.Append(t.Context(), batch); err != nil {

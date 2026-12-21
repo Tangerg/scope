@@ -23,19 +23,19 @@ type RunnerConfig struct {
 }
 
 type Runner struct {
-	config     RunnerConfig
-	projection *interaction.HistoryProjection
+	config    RunnerConfig
+	projector *interaction.HistoryProjector
 }
 
 func NewRunner(config RunnerConfig) (*Runner, error) {
 	if lo.IsNil(config.Turns) || config.Runtime == nil || !config.Program.Valid() || !(run.StartID{Scope: config.StartScope, Key: "turn"}).Valid() {
 		return nil, fmt.Errorf("session/managed: runner requires a store, Runtime, program and valid start scope")
 	}
-	projection, err := interaction.NewHistoryProjection(config.Program)
+	projector, err := interaction.NewHistoryProjector(config.Program)
 	if err != nil {
 		return nil, err
 	}
-	return &Runner{config: config, projection: projection}, nil
+	return &Runner{config: config, projector: projector}, nil
 }
 
 type Input struct {
@@ -118,10 +118,11 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 		if err != nil {
 			return result, err
 		}
-		completion.Messages, err = h.runner.projection.ToolTranscript(log, result.ProcessID())
+		projection, err := h.runner.projector.Project(log)
 		if err != nil {
 			return result, err
 		}
+		completion.Messages = projection.ToolTranscript(result.ProcessID())
 		output, err := result.Output()
 		if err != nil {
 			return result, err

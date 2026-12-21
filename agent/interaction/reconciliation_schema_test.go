@@ -97,7 +97,7 @@ func TestRawResolutionCannotPublishSuccessOutsideTheBoundToolSchema(t *testing.T
 		t.Fatalf("invalid success acquired a receipt: %v", err)
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	_, err := mustValue(NewHistoryProjection(program)).SettledResults(historyWithOutcome(t, log, effect, forged))
+	_, err := mustValue(NewHistoryProjector(program)).Project(historyWithOutcome(t, log, effect, forged))
 	if !errors.Is(err, tool.ErrInvalidResult) {
 		t.Errorf("history accepted an invalid successful result: %v", err)
 	}

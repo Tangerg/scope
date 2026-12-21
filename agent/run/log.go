@@ -84,7 +84,7 @@ func (l Log) base() (*treeState, []Entry, error) {
 		return nil, nil, err
 	}
 	first := l.Entries[0]
-	if err := l.validateEntries(first.LSN, first.Epoch, started.Limits); err != nil {
+	if err := l.validateEntries(started.Limits); err != nil {
 		return nil, nil, err
 	}
 	if checkpoint, ok := first.Record.(Checkpoint); ok {
@@ -94,7 +94,8 @@ func (l Log) base() (*treeState, []Entry, error) {
 	return newTreeState(started), l.Entries, nil
 }
 
-func (l Log) validateEntries(first LSN, epoch Epoch, limits TreeLimits) error {
+func (l Log) validateEntries(limits TreeLimits) error {
+	first, epoch := l.Entries[0].LSN, l.Entries[0].Epoch
 	for index, entry := range l.Entries {
 		if err := entry.validateAt(l.Root, first+LSN(index)); err != nil {
 			return err
@@ -140,51 +141,29 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 	return state.walk(rest, visit)
 }
 
-// Fold is one tree's log folded through its head. Advance applies only the
-// entries a later read of the same log adds, so a reader that re-reads a growing
-// log pays for its new entries instead of the whole history. The zero Fold is
-// empty. A Fold is not safe for concurrent use.
+// Fold follows one append-only history. Its Runtime binds the Store and
+// tree for its lifetime. Detached Logs cannot prove a common prefix and
+// are read independently with Log.Walk. A Fold is not safe for concurrent use.
 type Fold struct {
-	state *treeState
+	state   *treeState
+	runtime *Runtime
 }
 
-// Advance applies the entries of log after the Fold's head, calling visit for
-// each as Walk does. An empty Fold folds log from its base. Otherwise log must
-// belong to the same tree and contain the Fold's head, so it may begin at a later
-// Checkpoint. An error empties the Fold; state that visit accumulated must be
-// rebuilt from a later Advance.
-func (f *Fold) Advance(log Log, visit func(Entry, Inbox) error) error {
-	state, err := f.advance(log, visit)
-	f.state = state
-	return err
-}
-
-func (f *Fold) advance(log Log, visit func(Entry, Inbox) error) (*treeState, error) {
+// Advance visits only entries committed since the previous successful read.
+// As with Log.Walk, discard accumulated results on error. A failed Fold
+// cannot be advanced again.
+func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) error {
 	if f.state == nil {
-		return log.fold(visit)
+		return ErrInvalidLog
 	}
-	state := f.state
-	if _, err := log.rootStarted(); err != nil {
-		return nil, err
+	entries, err := f.runtime.readEntries(ctx, f.state.root, f.state.head, 0)
+	if err == nil {
+		err = f.state.advanceSnapshot(entries, visit)
 	}
-	first := log.Entries[0]
-	if log.Root != state.root || !first.validPosition(state.root) || first.LSN > state.head {
-		return nil, ErrInvalidLog
+	if err != nil {
+		*f = Fold{}
 	}
-	// The last entry's LSN cannot prove that the intervening entries exist.
-	index := state.head - first.LSN
-	if index >= LSN(len(log.Entries)) {
-		return nil, ErrInvalidLog
-	}
-	overlap := log.Entries[index]
-	if overlap.LSN != state.head || overlap.Epoch != state.epoch {
-		return nil, ErrInvalidLog
-	}
-	log.Entries = log.Entries[index+1:]
-	if err := log.validateEntries(state.head+1, state.epoch, state.limits); err != nil {
-		return nil, err
-	}
-	return state.walk(log.Entries, visit)
+	return err
 }
 
 // Head is the position of the last applied entry, zero for an empty Fold.

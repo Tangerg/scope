@@ -190,26 +190,27 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	}
 }
 
-func TestFoldRequiresTheActualOverlapEntry(t *testing.T) {
-	log := integrityAppend(integrityInitialLog(t), Activated{})
-	misplaced := log.Entries[2]
-	misplaced.LSN++
+func TestFoldRejectsBrokenStoreContinuity(t *testing.T) {
+	log := integrityInitialLog(t)
+	extended := integrityAppend(log, Activated{})
 	for _, test := range []struct {
-		name    string
-		entries []Entry
+		name   string
+		change func(*Entry)
 	}{
-		{"wrong position in the same epoch", []Entry{log.Entries[0], log.Entries[1], misplaced}},
-		{"missing activation", []Entry{log.Entries[0], log.Entries[2]}},
-		{"no start or checkpoint", log.Entries[1:]},
+		{"missing position", func(entry *Entry) { entry.LSN++ }},
+		{"missing activation", func(entry *Entry) { entry.Epoch++ }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var fold Fold
-			if err := fold.Advance(log, nil); err != nil {
-				t.Fatal(err)
+			store := &integrityStore{log: log}
+			runtime := kernelRuntime(t, Config{Store: store})
+			fold := controlValue(runtime.Fold(t.Context(), log.Root, nil))
+			store.log = controlValue(extended.Clone())
+			test.change(&store.log.Entries[2])
+			if err := fold.Advance(t.Context(), nil); !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
+				t.Fatalf("broken history returned %v at position %d", err, fold.Head())
 			}
-			err := fold.Advance(Log{Root: log.Root, Entries: test.entries}, nil)
-			if !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
-				t.Fatalf("invalid overlap returned %v at position %d", err, fold.Head())
+			if _, err := fold.Inspect(); !errors.Is(err, ErrInvalidLog) {
+				t.Fatal("failed fold published a snapshot")
 			}
 		})
 	}

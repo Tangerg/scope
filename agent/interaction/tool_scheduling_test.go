@@ -112,7 +112,7 @@ func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
 	if output := awaitOutput(t, handle); output.ModelCalls != 2 {
 		t.Fatalf("model calls = %d", output.ModelCalls)
 	}
-	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(mustValue(runtime.History(t.Context(), handle.ID()))))
+	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(mustValue(runtime.History(t.Context(), handle.ID())))).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].CallCount() != uint32(len(calls)) {
 		t.Fatal("mixed round did not complete all four calls")
 	}
@@ -173,7 +173,7 @@ func TestConcurrentToolCompletionRetainsTheProviderOrder(t *testing.T) {
 		}
 		return false
 	})
-	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
 	if len(rounds) != 1 || rounds[0].Complete() || len(rounds[0].Entries()) != 1 || rounds[0].Entries()[0].ToolCallIndex != 1 || idempotencyKey(rounds[0].Entries()[0].Reference) != second {
 		t.Fatal("an early second result changed the provider's proposal indexes")
 	}

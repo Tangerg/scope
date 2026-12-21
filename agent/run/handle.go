@@ -153,7 +153,7 @@ func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, rea
 	if err != nil || reply.head == 0 {
 		return Log{}, false, err
 	}
-	history, err := h.runtime.history(ctx, h.id, reply.head)
+	history, _, err := h.runtime.history(ctx, h.id, reply.head, nil)
 	return history, err == nil, err
 }
 

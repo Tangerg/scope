@@ -196,8 +196,8 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 				t.Fatalf("oversized %s: error=%v calls=%d, want %d", op, err, calls.Load(), before)
 			}
 			history := mustValue(runtime.History(t.Context(), handle.ID()))
-			projection := mustValue(NewHistoryProjection(program))
-			if _, err := projection.SettledResults(historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
+			projector := mustValue(NewHistoryProjector(program))
+			if _, err := projector.Project(historyWithOutcome(t, history, id, outcome)); !errors.Is(err, ErrModelResponseTooLarge) {
 				t.Fatalf("history admitted oversized %s: %v", op, err)
 			}
 			correct := mustValue((resultEnvelope{ModelResult: finalResponse("finished")}).settlement())

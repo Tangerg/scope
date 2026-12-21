@@ -269,16 +269,16 @@ func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) (*tree
 	return t, nil
 }
 
-func (t *treeState) advanceSnapshot(entries []Entry) error {
+func (t *treeState) advanceSnapshot(entries []Entry, visit func(Entry, Inbox) error) error {
+	epoch := t.epoch
 	for _, entry := range entries {
-		if err := entry.admitAfter(t.epoch, t.limits); err != nil {
+		if err := entry.admitAfter(epoch, t.limits); err != nil {
 			return err
 		}
-		if _, err := t.apply(entry); err != nil {
-			return err
-		}
+		epoch = entry.Epoch
 	}
-	return nil
+	_, err := t.walk(entries, visit)
+	return err
 }
 
 func (t *treeState) inspect() TreeInspection {

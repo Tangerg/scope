@@ -49,7 +49,7 @@ func TestAdvertisementDefectPreservesCompletedExternalWork(t *testing.T) {
 				t.Fatalf("termination=%+v calls=%d", result.Termination(), calls)
 			}
 			log := mustValue(runtime.History(t.Context(), handle.ID()))
-			rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+			rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
 			if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Disposition != ResultSucceeded {
 				t.Fatal("successful external result retracted by declaration defect")
 			}
@@ -150,8 +150,8 @@ func TestOrdinaryToolCannotRevealDeferredToolsThroughRecovery(t *testing.T) {
 		t.Fatalf("forged settlement: %v, model calls=%d", err, modelCalls)
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	projector := mustValue(NewHistoryProjection(program))
-	if _, err := projector.SettledResults(historyWithOutcome(t, log, request.ID(), forged)); !errors.Is(err, ErrInvalidProtocol) {
+	projector := mustValue(NewHistoryProjector(program))
+	if _, err := projector.Project(historyWithOutcome(t, log, request.ID(), forged)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("history admitted the forged settlement: %v", err)
 	}
 	correct := mustValue(SettleToolResult(program, request, result, ResultSucceeded))

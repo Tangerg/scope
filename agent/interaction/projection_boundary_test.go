@@ -234,8 +234,8 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 		}
 		return false
 	})
-	projection := mustValue(NewHistoryProjection(program))
-	rounds := mustValue(projection.SettledResults(log))
+	projector := mustValue(NewHistoryProjector(program))
+	rounds := mustValue(projector.Project(log)).SettledResults()
 	if len(rounds) != 1 || rounds[0].Complete() || rounds[0].CallCount() != 2 || len(rounds[0].Entries()) != 1 || rounds[0].Entries()[0].ToolCallIndex != 0 {
 		t.Fatal("missing outcome changed provider indexes or fabricated completion")
 	}
@@ -266,8 +266,8 @@ func TestSparseRoundsRetainProviderOrderAndOnlyCommittedReferences(t *testing.T)
 	awaitOutput(t, handle)
 	before := rounds[0].Digest()
 	history := mustValue(runtime.History(t.Context(), handle.ID()))
-	completed := mustValue(projection.SettledResults(history))
-	fresh := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(history))
+	completed := mustValue(projector.Project(history)).SettledResults()
+	fresh := mustValue(mustValue(NewHistoryProjector(program)).Project(history)).SettledResults()
 	if rounds[0].Complete() || len(rounds[0].Entries()) != 1 || rounds[0].Digest() != before {
 		t.Fatal("resolution changed a previously returned sparse round")
 	}
@@ -288,13 +288,14 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
 	different := mustValue(Compile(runtime.Compiler(), Config{Name: program.Descriptor().Name(), Description: program.Descriptor().Description(), MaxModelCalls: run.NewQuota(1), Model: CallModel(model)}))
-	if got := mustValue(mustValue(NewHistoryProjection(different)).SettledResults(log)); len(got) != 0 {
+	foreign := mustValue(mustValue(NewHistoryProjector(different)).Project(log))
+	if len(foreign.SettledResults()) != 0 {
 		t.Fatal("program name overrode exact binding identity")
 	}
 	if got := PendingToolInputs(different, mustValue(log.Inspect())); len(got) != 0 {
 		t.Fatal("foreign program acquired an input question")
 	}
-	if got := mustValue(mustValue(NewHistoryProjection(different)).DelegateAttributions(log)); len(got) != 0 {
+	if len(foreign.DelegateAttributions()) != 0 {
 		t.Fatal("foreign program acquired a delegated child")
 	}
 	stage := mustValue(workflow.Transform("finish", func(Input) (Output, error) {
@@ -302,11 +303,11 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	}))
 	otherStrategy := mustValue(workflow.Compile[Input, Output](runtime.Compiler(), workflow.Config{Name: "test.workflow", Description: "Another strategy with identical Go shapes.", Revision: "finish", Stages: []workflow.Stage{stage}}))
 	for _, invalid := range []run.Program[Input, Output]{{}, otherStrategy} {
-		if _, err := NewHistoryProjection(invalid); err == nil {
+		if _, err := NewHistoryProjector(invalid); err == nil {
 			t.Fatal("non-interaction program acquired a history projection")
 		}
 	}
-	if _, err := (&HistoryProjection{}).SettledResults(log); err == nil {
+	if _, err := (&HistoryProjector{}).Project(log); err == nil {
 		t.Fatal("unbound projection acquired settled results")
 	}
 	broken := mustValue(log.Clone())
@@ -328,12 +329,9 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 
 func assertProjectionRejection(t *testing.T, program run.Program[Input, Output], log run.Log) {
 	t.Helper()
-	projection := mustValue(NewHistoryProjection(program))
-	if _, err := projection.SettledResults(log); err == nil {
+	projector := mustValue(NewHistoryProjector(program))
+	if _, err := projector.Project(log); err == nil {
 		t.Fatal("invalid log acquired settled results")
-	}
-	if _, err := projection.DelegateAttributions(log); err == nil {
-		t.Fatal("invalid log acquired delegate attribution")
 	}
 }
 
@@ -365,12 +363,13 @@ func TestDelegateProjectionDistinguishesAdmissionRejectionAndChildFailure(t *tes
 			handle := startInteraction(t, runtime, program)
 			awaitOutput(t, handle)
 			log := mustValue(runtime.History(t.Context(), handle.ID()))
-			rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+			history := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+			rounds := history.SettledResults()
 			if len(rounds) != 1 || !rounds[0].Complete() || len(rounds[0].Entries()) != 1 || !rounds[0].Entries()[0].Result.IsError {
 				t.Fatal("unsuccessful delegate became a successful result")
 			}
 			entry := rounds[0].Entries()[0]
-			attribution := mustValue(mustValue(NewHistoryProjection(program)).DelegateAttributions(log))
+			attribution := history.DelegateAttributions()
 			if rejected {
 				if entry.Disposition != ResultRejected || len(attribution) != 0 {
 					t.Fatal("unstarted delegate acquired a child lifecycle")

@@ -63,6 +63,8 @@
 // Superseded preparations never contribute to the next offer.
 // Return an empty [PreparedContext] to keep the checked conversation without
 // recording its messages again. A replacement must include at least one message.
-// [HistoryProjection] reads settled tool rounds and delegate attributions from
-// the complete history, because a Checkpoint does not keep them.
+// [NewHistoryProjector] binds an interaction program. Use [HistoryProjector.Project]
+// once per complete [run.Log] and share the resulting [HistoryProjection] across
+// readers of settled tool rounds, transcripts and attributions. A checkpoint
+// does not retain these exchanges.
 package interaction

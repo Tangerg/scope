@@ -365,7 +365,7 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 		if readErr != nil {
 			return readErr
 		}
-		if err = state.advanceSnapshot(entries); err != nil {
+		if err = state.advanceSnapshot(entries, nil); err != nil {
 			return err
 		}
 		if err = ctx.Err(); err != nil {
@@ -744,31 +744,43 @@ func (r *Runtime) committed(ctx context.Context, root ProcessID) (*treeState, er
 // History reads the complete log of root's tree, for projections that need
 // facts a checkpoint no longer carries, such as settled tool rounds.
 func (r *Runtime) History(ctx context.Context, root ProcessID) (Log, error) {
-	return r.history(ctx, root, 0)
+	log, _, err := r.history(ctx, root, 0, nil)
+	return log, err
 }
 
-func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN) (Log, error) {
+// Fold reads a complete history as Log.Walk does, then keeps a cursor on
+// the same Store and root. Advance reads only new entries, including across
+// writer takeovers. A failed visit invalidates the whole projection.
+func (r *Runtime) Fold(ctx context.Context, root ProcessID, visit func(Entry, Inbox) error) (*Fold, error) {
+	_, state, err := r.history(ctx, root, 0, visit)
+	if err != nil {
+		return nil, err
+	}
+	return &Fold{state: state, runtime: r}, nil
+}
+
+func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN, visit func(Entry, Inbox) error) (Log, *treeState, error) {
 	if r == nil {
-		return Log{}, ErrInvalidConfig
+		return Log{}, nil, ErrInvalidConfig
 	}
 	entries, err := r.readEntries(ctx, root, 0, through)
 	if err != nil {
-		return Log{}, err
+		return Log{}, nil, err
 	}
 	if len(entries) == 0 {
-		return Log{}, ErrTreeNotFound
+		return Log{}, nil, ErrTreeNotFound
 	}
 	history := Log{Root: root, Entries: entries}
 	started, err := history.rootStarted()
 	if err != nil {
-		return Log{}, err
+		return Log{}, nil, err
 	}
-	// scanUntil already admitted each entry and its position. As in Watch,
-	// validate the epochs, budgets and transitions before publishing the cut.
-	if err := newTreeState(started).advanceSnapshot(entries); err != nil {
-		return Log{}, err
+	// scanUntil already admitted each entry and its position.
+	state := newTreeState(started)
+	if err := state.advanceSnapshot(entries, visit); err != nil {
+		return Log{}, nil, err
 	}
-	return history, nil
+	return history, state, nil
 }
 
 func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef) (Program[Payload, Payload], error) {

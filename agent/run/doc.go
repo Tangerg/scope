@@ -113,7 +113,9 @@
 // Store.Load serves recovery and Store.Read serves history, each bounded by what
 // it returns. Runtime.Watch follows committed inspections, Observe reads history
 // after an LSN and survives recovery, and Runtime.History reads the complete log
-// for facts a Checkpoint no longer carries. Hosts own log retention.
+// for facts a Checkpoint no longer carries. Use Runtime.Fold for incremental
+// reads from one Store and root, Log.Walk for an independent snapshot.
+// Hosts own log retention.
 // Config.Deltas is a separate best-effort stream that may drop increments but
 // never changes committed results; keep its channel open until Close returns.
 package run

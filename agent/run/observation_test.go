@@ -682,7 +682,9 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := controlValue(runtime.History(ctx, handle.ID()))
-	var fold Fold
+	store := &integrityStore{}
+	reader := kernelRuntime(t, Config{Store: store})
+	var fold *Fold
 	visited := LSN(0)
 	visit := func(entry Entry, _ Inbox) error {
 		if entry.LSN != visited+1 {
@@ -697,16 +699,21 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		if err := fold.Advance(prefix, visit); err != nil {
+		store.log = prefix
+		if fold == nil {
+			fold, err = reader.Fold(ctx, prefix.Root, visit)
+		} else {
+			err = fold.Advance(ctx, visit)
+		}
+		if err != nil {
 			t.Fatalf("advance to %d: %v", prefix.Head(), err)
 		}
 		if got := controlValue(fold.Inspect()); !reflect.DeepEqual(got, want) || visited != prefix.Head() {
 			t.Fatalf("fold at %d = %+v, want %+v", prefix.Head(), got, want)
 		}
 	}
-	other := Log{Root: controlValue(ParseProcessID("other-tree")), Entries: history.Entries}
-	if err := fold.Advance(other, nil); !errors.Is(err, ErrInvalidLog) || fold.Head() != 0 {
-		t.Fatalf("advance over another tree = %v at head %d, want an emptied Fold", err, fold.Head())
+	if err := fold.Advance(ctx, visit); err != nil || fold.Head() != history.Head() {
+		t.Fatalf("unchanged history: head=%d, err=%v", fold.Head(), err)
 	}
 }
 

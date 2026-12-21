@@ -42,7 +42,7 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 			source := testTurn(1).EffectID(0)
 			call := ModelCallIntent{Sequence: 1, Request: prepared.Request.view(), PreparedBy: source.Position()}
 			ready := projectedPreparation{effect: source, sequence: 1, retained: &m.Request}
-			if _, err := (&historyProjector{definition: d}).modelVisibility(call, &ready); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, ErrInvalidProtocol) {
+			if _, err := (&HistoryProjector{definition: d}).modelVisibility(call, &ready); !errors.Is(err, chat.ErrContextReplay) || !errors.Is(err, ErrInvalidProtocol) {
 				t.Errorf("invalid model dispatch: %v", err)
 			}
 			reduced := false
@@ -257,21 +257,19 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 	if len(intents) != 5 {
 		t.Fatalf("got %d effects", len(intents))
 	}
-	projection := mustValue(NewHistoryProjection(program))
+	projector := mustValue(NewHistoryProjector(program))
 	for index, entry := range log.Entries {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == intents[0].ID {
 			prefix := log
 			prefix.Entries = prefix.Entries[:index+1]
-			if results := mustValue(projection.SettledResults(prefix)); len(results) != 0 {
+			if results := mustValue(projector.Project(prefix)).SettledResults(); len(results) != 0 {
 				t.Fatal("preparation alone produced a tool round")
 			}
 		}
 	}
-	for _, view := range []*HistoryProjection{projection, mustValue(NewHistoryProjection(program))} {
-		rounds := mustValue(view.SettledResults(log))
-		if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intents[2].ID {
-			t.Fatal("missing tool attribution after applying the one-time request")
-		}
+	rounds := mustValue(projector.Project(log)).SettledResults()
+	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intents[2].ID {
+		t.Fatal("missing tool attribution after applying the one-time request")
 	}
 	for _, test := range []struct {
 		name   string

@@ -191,7 +191,7 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 }
 
 // DecodeToolSettlement projects the committed outcome for call.
-// [HistoryProjection.SettledResults] admits completed outputs against a bound Program.
+// [HistoryProjector.Project] admits completed outputs against a bound Program.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
 	if call.Validate() != nil || !outcome.Valid() {
 		return ToolSettlement{}, ErrInvalidProtocol

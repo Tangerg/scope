@@ -261,9 +261,9 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if !slices.Equal(calls, []tool.IdempotencyKey{idempotencyKey(intents[1]), idempotencyKey(intents[2])}) {
 		t.Fatalf("idempotency keys %v are not the committed tool intents %v", calls, intents)
 	}
-	rounds, err := mustValue(NewHistoryProjection(program)).SettledResults(log)
-	if err != nil || len(rounds) != 1 || !rounds[0].Complete() {
-		t.Fatalf("rounds=%+v err=%v", rounds, err)
+	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
+	if len(rounds) != 1 || !rounds[0].Complete() {
+		t.Fatalf("rounds=%+v", rounds)
 	}
 	if rounds[0].ProcessID() != handle.ID() || rounds[0].ModelEffectID() != intents[0] || rounds[0].ModelCallSequence() != 1 || rounds[0].CallCount() != 2 || !rounds[0].Digest().Valid() {
 		t.Fatal("round attribution is not derived from its model intent")
@@ -489,9 +489,10 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	attributed, err := mustValue(NewHistoryProjection(program)).DelegateAttributions(log)
-	if err != nil || len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
-		t.Fatalf("attribution=%+v err=%v", attributed, err)
+	projection := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+	attributed := projection.DelegateAttributions()
+	if len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
+		t.Fatalf("attribution=%+v", attributed)
 	}
 	for _, attribution := range attributed {
 		key, _ := attribution.ProcessID().Key()
@@ -500,9 +501,9 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 			t.Fatal("delegation attribution lost its intent or child identity")
 		}
 	}
-	rounds, err := mustValue(NewHistoryProjection(program)).SettledResults(log)
-	if err != nil || len(rounds) != 1 || !rounds[0].Complete() {
-		t.Fatalf("rounds=%+v err=%v", rounds, err)
+	rounds := projection.SettledResults()
+	if len(rounds) != 1 || !rounds[0].Complete() {
+		t.Fatalf("rounds=%+v", rounds)
 	}
 	inspection, err := log.Inspect()
 	if err != nil || len(inspection.Processes) != 1 {

@@ -86,29 +86,18 @@ func (r RoundResults) entries() []ResultEntry {
 	return entries
 }
 
-// Once every call has settled, neither a new claim nor another outcome is
-// legal. Only partial reads need to detach claims from future settlements.
-func (r *RoundResults) snapshot() (RoundResults, error) {
-	if r.data != nil {
-		return *r, nil
-	}
+func (r *RoundResults) encode() error {
 	entries := r.entries()
 	if len(entries) == 0 {
-		return RoundResults{}, nil
+		return nil
 	}
 	wire := roundResultsWire{Model: r.model, Sequence: r.sequence, CallCount: r.CallCount(), Entries: entries}
 	data, err := jsonv2.Marshal(wire, jsonv2.Deterministic(true))
 	if err != nil {
-		return RoundResults{}, err
+		return err
 	}
-	if r.Complete() {
-		r.data = data
-		return *r, nil
-	}
-	partial := *r
-	partial.claims = slices.Clone(r.claims)
-	partial.data = data
-	return partial, nil
+	r.data = data
+	return nil
 }
 
 type ResultEntry struct {

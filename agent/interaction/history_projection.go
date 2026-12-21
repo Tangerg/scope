@@ -4,109 +4,114 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sync"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// HistoryProjection reads one interaction Program's settled tool rounds,
-// delegate attributions and tool attributions from the complete history that
-// run.Runtime.History returns. A checkpoint does not keep settled rounds, so the
-// projection folds the caller-owned Log from its Start. It keeps that fold and
-// extends it by the entries a later read of the same growing log adds, so a
-// Host re-reading after each commit pays for each entry once. A log of another
-// tree, or one that does not contain the last projected entry, is folded again
-// from its Start. It is safe for concurrent use and owns no acknowledgment,
-// execution, persistence or retry policy.
-type HistoryProjection struct {
+// HistoryProjector binds the exact interaction Program whose committed
+// dispatches it can interpret. A Project call owns no state from other reads.
+type HistoryProjector struct {
 	program    run.ProgramRef
 	definition *definition
-	mu         sync.Mutex
-	projector  *historyProjector
 }
 
-// NewHistoryProjection binds a projection to a compiled interaction Program.
-// Programs with the same Go types but another definition are rejected.
-func NewHistoryProjection[I, O any](program run.Program[I, O]) (*HistoryProjection, error) {
+func NewHistoryProjector[I, O any](program run.Program[I, O]) (*HistoryProjector, error) {
 	definition, err := definitionOf(program)
 	if err != nil {
 		return nil, err
 	}
-	return &HistoryProjection{program: program.ProgramRef(), definition: definition}, nil
+	return &HistoryProjector{program: program.ProgramRef(), definition: definition}, nil
+}
+
+// Project folds one caller-owned history from its Start. Two stores may issue
+// identical coordinates for unrelated histories. Only the resulting immutable
+// projection may be reused, even if the caller supplies the same Log again.
+func (h *HistoryProjector) Project(log run.Log) (*HistoryProjection, error) {
+	if h == nil || h.definition == nil {
+		return nil, ErrInvalidResult
+	}
+	if !log.Complete() {
+		return nil, fmt.Errorf("%w: projection requires the complete history", ErrInvalidResult)
+	}
+	fold := historyFold{
+		HistoryProjector: h,
+		projection:       &HistoryProjection{calls: make(map[run.EffectID]*projectedCall)},
+		processes:        make(map[run.ProcessID]*projectedProcess),
+		delegates:        make(map[run.ProcessID]*projectedCall),
+	}
+	if _, err := log.Walk(fold.apply); err != nil {
+		return nil, err
+	}
+	view := fold.projection
+	for _, round := range view.rounds {
+		if err := round.encode(); err != nil {
+			return nil, err
+		}
+	}
+	return view, nil
+}
+
+// HistoryProjection is a concurrent, read-only view of the committed tool
+// exchanges of one history. It retains no execution or acknowledgment authority.
+type HistoryProjection struct {
+	rounds    []*RoundResults
+	delegates []DelegateAttribution
+	// A continuation and its initial Effect point at the same proposed call.
+	calls map[run.EffectID]*projectedCall
 }
 
 // SettledResults returns the rounds with at least one settled call. Only
 // committed intents, in proposal order and with the bound execution policy,
-// establish references. A claimed call requires an executable
-// proposal whose siblings satisfy their bound contracts and were offered in
-// the same model request.
-func (h *HistoryProjection) SettledResults(log run.Log) ([]RoundResults, error) {
-	return project(h, log, func(projection *interactionProjection) ([]RoundResults, error) {
-		var result []RoundResults
-		for _, round := range projection.rounds {
-			snapshot, err := round.snapshot()
-			if err != nil {
-				return nil, err
-			}
-			if snapshot.data == nil {
-				continue
-			}
-			if result == nil {
-				result = make([]RoundResults, 0, len(projection.rounds))
-			}
-			result = append(result, snapshot)
+// establish references.
+func (h *HistoryProjection) SettledResults() []RoundResults {
+	var results []RoundResults
+	for _, round := range h.rounds {
+		if round.data == nil {
+			continue
 		}
-		return result, nil
-	})
+		if results == nil {
+			results = make([]RoundResults, 0, len(h.rounds))
+		}
+		results = append(results, *round)
+	}
+	return results
 }
 
 // ToolTranscript projects committed, complete tool exchanges for one process.
 // Each assistant proposal retains its original part order and provider replay.
-func (h *HistoryProjection) ToolTranscript(log run.Log, process run.ProcessID) ([]chat.Message, error) {
-	return project(h, log, func(projection *interactionProjection) ([]chat.Message, error) {
-		var messages []chat.Message
-		for _, round := range projection.rounds {
-			if round.ProcessID() != process || !round.Complete() {
-				continue
-			}
-			results := make([]chat.ToolResult, len(round.claims))
-			for index, claim := range round.claims {
-				results[index] = claim.result.toolResult(*claim.call)
-			}
-			messages = append(messages, round.proposal.Clone(), chat.NewToolMessage(results...).Clone())
+func (h *HistoryProjection) ToolTranscript(process run.ProcessID) []chat.Message {
+	var messages []chat.Message
+	for _, round := range h.rounds {
+		if round.ProcessID() != process || !round.Complete() {
+			continue
 		}
-		return messages, nil
-	})
+		results := make([]chat.ToolResult, len(round.claims))
+		for index, claim := range round.claims {
+			results[index] = claim.result.toolResult(*claim.call)
+		}
+		messages = append(messages, round.proposal.Clone(), chat.NewToolMessage(results...).Clone())
+	}
+	return messages
 }
 
 // DelegateAttributions returns the started delegate children and the proposed
 // calls that own them.
-func (h *HistoryProjection) DelegateAttributions(log run.Log) ([]DelegateAttribution, error) {
-	return project(h, log, func(projection *interactionProjection) ([]DelegateAttribution, error) {
-		return slices.Clone(projection.delegates), nil
-	})
+func (h *HistoryProjection) DelegateAttributions() []DelegateAttribution {
+	return slices.Clone(h.delegates)
 }
 
-// ToolAttribution returns the model call proposal that a committed Tool
-// Effect, or a continuation of it, executes. It reports false for an Effect
-// that is not a Tool call of this Program.
-func (h *HistoryProjection) ToolAttribution(log run.Log, effect run.EffectID) (ToolAttribution, bool, error) {
-	type found struct {
-		attribution ToolAttribution
-		ok          bool
+// ToolAttribution returns the model call proposal a committed Tool Effect or
+// a continuation of it executes.
+func (h *HistoryProjection) ToolAttribution(effect run.EffectID) (ToolAttribution, bool) {
+	call, ok := h.calls[effect]
+	if !ok {
+		return ToolAttribution{}, false
 	}
-	result, err := project(h, log, func(projection *interactionProjection) (found, error) {
-		call, ok := projection.calls[effect]
-		if !ok {
-			return found{}, nil
-		}
-		return found{attribution: ToolAttribution{
-			reference: call.round.claims[call.index].reference, modelEffect: call.round.model,
-			modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(),
-		}, ok: true}, nil
-	})
-	return result.attribution, result.ok, err
+	return ToolAttribution{
+		reference: call.round.claims[call.index].reference, modelEffect: call.round.model,
+		modelCallSequence: call.round.sequence, toolCallIndex: call.index, toolCall: call.toolCall(),
+	}, true
 }
 
 // ToolAttribution identifies the model call proposal a Tool Effect executes.
@@ -126,47 +131,9 @@ func (t ToolAttribution) ModelCallSequence() uint64   { return t.modelCallSequen
 func (t ToolAttribution) ToolCallIndex() uint32       { return t.toolCallIndex }
 func (t ToolAttribution) ToolCall() chat.ToolCall     { return t.toolCall }
 
-// project reads the projection of log under the lock that serializes folding,
-// so read owns no state a later extension changes.
-func project[T any](h *HistoryProjection, log run.Log, read func(*interactionProjection) (T, error)) (T, error) {
-	var zero T
-	if h == nil || h.definition == nil {
-		return zero, ErrInvalidResult
-	}
-	if !log.Complete() {
-		return zero, fmt.Errorf("%w: projection requires the complete history", ErrInvalidResult)
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	// Complete histories start at position one. A shorter read or a different
-	// root needs a new fold and all of its derived state together.
-	if h.projector == nil || h.projector.root != log.Root || h.projector.fold.Head() > run.LSN(len(log.Entries)) {
-		h.projector = newHistoryProjector(log.Root, h.program, h.definition)
-	}
-	if err := h.projector.fold.Advance(log, h.projector.apply); err != nil {
-		h.projector = nil
-		return zero, err
-	}
-	return read(&h.projector.projection)
-}
-
-type interactionProjection struct {
-	rounds    []*RoundResults
-	delegates []DelegateAttribution
-	// calls resolves every claimed Tool or delegate Effect, continuations
-	// included, to its proposed call.
-	calls map[run.EffectID]*projectedCall
-}
-
-// historyProjector folds one Program's committed history into its tool rounds
-// and delegate attributions. Each method owns one record kind, so the rules
-// pairing a settlement with its intent have a single home.
-type historyProjector struct {
-	root       run.ProcessID
-	fold       run.Fold
-	program    run.ProgramRef
-	definition *definition
-	projection interactionProjection
+type historyFold struct {
+	*HistoryProjector
+	projection *HistoryProjection
 	processes  map[run.ProcessID]*projectedProcess
 	delegates  map[run.ProcessID]*projectedCall
 }
@@ -258,18 +225,7 @@ func (p *projectedRound) nextCall(d *definition) (proposedCall, error) {
 	return p.proposal[len(p.results.claims)], nil
 }
 
-func newHistoryProjector(root run.ProcessID, program run.ProgramRef, definition *definition) *historyProjector {
-	return &historyProjector{
-		root:       root,
-		program:    program,
-		definition: definition,
-		projection: interactionProjection{calls: make(map[run.EffectID]*projectedCall)},
-		processes:  make(map[run.ProcessID]*projectedProcess),
-		delegates:  make(map[run.ProcessID]*projectedCall),
-	}
-}
-
-func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
+func (h *historyFold) apply(entry run.Entry, consumed run.Inbox) error {
 	if start, ok := entry.Start(); ok && start.Program == h.program {
 		h.processes[start.Process] = &projectedProcess{pending: make(map[run.EffectID]projectedDispatch)}
 	}
@@ -300,7 +256,7 @@ func (h *historyProjector) apply(entry run.Entry, consumed run.Inbox) error {
 	return nil
 }
 
-func (h *historyProjector) intended(process *projectedProcess, intent run.EffectIntent, consumed run.Inbox, prepared *projectedPreparation) error {
+func (h *historyFold) intended(process *projectedProcess, intent run.EffectIntent, consumed run.Inbox, prepared *projectedPreparation) error {
 	if intent.Effect.Target() == run.EffectTargetFramework {
 		return h.intendedDelegate(process, intent)
 	}
@@ -325,7 +281,7 @@ func (h *historyProjector) intended(process *projectedProcess, intent run.Effect
 
 // A one-time request may omit a portable discovery exchange. The result
 // of the linked preparation owns the retained disclosure in that case.
-func (h *historyProjector) modelVisibility(m ModelCallIntent, prepared *projectedPreparation) (toolNames, error) {
+func (h *HistoryProjector) modelVisibility(m ModelCallIntent, prepared *projectedPreparation) (toolNames, error) {
 	if m.PreparedBy.Valid() {
 		if prepared == nil || m.PreparedBy != prepared.effect.Position() || m.Sequence != prepared.sequence {
 			return nil, fmt.Errorf("%w: model call does not consume its preparation", ErrInvalidResult)
@@ -340,7 +296,7 @@ func (h *historyProjector) modelVisibility(m ModelCallIntent, prepared *projecte
 	return h.definition.tools.visibility(m.Request.Messages)
 }
 
-func (h *historyProjector) intendedToolCall(process *projectedProcess, intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
+func (h *historyFold) intendedToolCall(process *projectedProcess, intent run.EffectIntent, request toolDispatchRequest, consumed run.Inbox) error {
 	if request.Resume != nil {
 		previous, found := h.projection.calls[request.Resume.Reference]
 		if !found || previous.round != process.current.results || !request.Resume.precedes(intent.ID) {
@@ -363,7 +319,7 @@ func (h *historyProjector) intendedToolCall(process *projectedProcess, intent ru
 	return nil
 }
 
-func (h *historyProjector) intendedDelegate(process *projectedProcess, intent run.EffectIntent) error {
+func (h *historyFold) intendedDelegate(process *projectedProcess, intent run.EffectIntent) error {
 	spec, ok := intent.Effect.ChildStart()
 	if !ok {
 		return run.ErrInvalidChildStart
@@ -379,7 +335,7 @@ func (h *historyProjector) intendedDelegate(process *projectedProcess, intent ru
 	return nil
 }
 
-func (h *historyProjector) claim(current *projectedRound, effect run.EffectID) {
+func (h *historyFold) claim(current *projectedRound, effect run.EffectID) {
 	round := current.results
 	index := uint32(len(round.claims))
 	round.claims = append(round.claims, roundClaim{reference: effect, call: current.proposal[index].ToolCall})
@@ -389,7 +345,7 @@ func (h *historyProjector) claim(current *projectedRound, effect run.EffectID) {
 	}
 }
 
-func (h *historyProjector) settled(settled run.EffectSettled) error {
+func (h *historyFold) settled(settled run.EffectSettled) error {
 	process := h.processes[settled.ID.Process]
 	if process == nil {
 		return nil
@@ -456,7 +412,7 @@ func (h *historyProjector) settled(settled run.EffectSettled) error {
 	return nil
 }
 
-func (h *historyProjector) exited(exited run.Exited) error {
+func (h *historyFold) exited(exited run.Exited) error {
 	call, found := h.delegates[exited.Process]
 	if !found {
 		return nil

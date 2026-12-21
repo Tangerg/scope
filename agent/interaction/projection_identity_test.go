@@ -92,8 +92,8 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatal("fixture did not issue two distinct direct tool effects")
 	}
-	projection := mustValue(NewHistoryProjection(program))
-	round := mustValue(projection.SettledResults(log))[0]
+	projector := mustValue(NewHistoryProjector(program))
+	round := mustValue(projector.Project(log)).SettledResults()[0]
 	for index, intent := range intents {
 		if ref, ok := round.Reference(uint32(index)); !ok || ref != intent.ID {
 			t.Fatal("call did not own its declared effect", index, ref)
@@ -162,7 +162,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	if !intent.ID.Valid() {
 		t.Fatal("fixture did not emit a continuation")
 	}
-	rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log))
+	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("the admitted answer did not complete the call")
 	}
@@ -274,7 +274,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if rounds := mustValue(mustValue(NewHistoryProjection(program)).SettledResults(log)); len(rounds) != 1 || !rounds[0].Complete() {
+	if rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("valid delegated output was not projected")
 	}
 	corrupt := mustValue(log.Clone())
@@ -419,9 +419,9 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 				step, ok := entry.Record.(run.Stepped)
 				if ok && step.Process == toolCall.ID.Process && step.Step == toolCall.ID.Step {
 					prefix := run.Log{Root: log.Root, Entries: log.Entries[:index]}
-					rounds, err := mustValue(NewHistoryProjection(program)).SettledResults(prefix)
-					if err != nil || len(rounds) != 0 {
-						t.Fatalf("a proposal without an external call corrupted the history: %v %v", rounds, err)
+					rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(prefix)).SettledResults()
+					if len(rounds) != 0 {
+						t.Fatalf("a proposal without an external call corrupted the history: %v", rounds)
 					}
 					break
 				}

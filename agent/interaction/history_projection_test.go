@@ -43,42 +43,62 @@ func roundDigests(t *testing.T, rounds []RoundResults) []string {
 	return digests
 }
 
-// Each read must reach the same verdict as a fresh projection of that history,
-// whatever the projection remembers from earlier reads.
-func TestHistoryProjectionRereadsMatchFreshProjection(t *testing.T) {
-	program, log := toolRoundHistory(t, 3)
-	projection := mustValue(NewHistoryProjection(program))
-	var prefix run.Log
-	for end := range log.Entries {
-		prefix = run.Log{Root: log.Root, Entries: log.Entries[:end+1]}
-		if prefix.Validate() != nil {
-			continue
+func TestHistoryProjectionSeparatesStoresWithIdenticalCoordinates(t *testing.T) {
+	first := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
+	second := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore()})
+	echo := scriptTool{name: "echo", invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
+		return tool.Result{Output: tool.NewTextOutput(requestedCall(input))}, nil
+	}}
+	replies := []*chat.Response{
+		callResponse(requested("echo", "red")), finalResponse("done"),
+		callResponse(requested("echo", "blue")), finalResponse("done"),
+	}
+	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		reply := replies[0]
+		replies = replies[1:]
+		return reply, nil
+	})
+	program := compileTest(t, first, Config{Model: CallModel(model), Tools: toolSetTest(t, echo)})
+	history := func(runtime *run.Runtime) run.Log {
+		handle := startInteraction(t, runtime, program)
+		awaitOutput(t, handle)
+		return mustValue(runtime.History(t.Context(), handle.ID()))
+	}
+	a, b := history(first), history(second)
+	if a.Root != b.Root || a.Head() != b.Head() || a.Epoch() != b.Epoch() {
+		t.Fatal("expected two independent histories with identical coordinates")
+	}
+	projector := mustValue(NewHistoryProjector(program))
+	for _, test := range []struct {
+		log  run.Log
+		want string
+	}{{a, "red"}, {b, "blue"}, {a, "red"}} {
+		rounds := mustValue(projector.Project(test.log)).SettledResults()
+		if got := rounds[0].Entries()[0].Call.ID; got != test.want {
+			t.Fatalf("tool call = %q, want %q", got, test.want)
 		}
-		fresh, freshErr := mustValue(NewHistoryProjection(program)).SettledResults(prefix)
-		reread, rereadErr := projection.SettledResults(prefix)
-		if (freshErr == nil) != (rereadErr == nil) || !reflect.DeepEqual(roundDigests(t, fresh), roundDigests(t, reread)) {
-			t.Fatalf("prefix %d: reread %v/%v, fresh %v/%v", end+1, roundDigests(t, reread), rereadErr, roundDigests(t, fresh), freshErr)
-		}
 	}
-	if got := mustValue(projection.SettledResults(log)); len(got) != 3 {
-		t.Fatalf("complete history projected %d rounds", len(got))
-	}
-	earlier := run.Log{Root: log.Root, Entries: log.Entries[:len(log.Entries)/2]}
-	for earlier.Validate() != nil {
-		earlier.Entries = earlier.Entries[:len(earlier.Entries)-1]
-	}
-	fresh := roundDigests(t, mustValue(mustValue(NewHistoryProjection(program)).SettledResults(earlier)))
-	if got := roundDigests(t, mustValue(projection.SettledResults(earlier))); !reflect.DeepEqual(got, fresh) {
-		t.Fatalf("an earlier history after a later one projected %v, want %v", got, fresh)
-	}
+}
 
+func TestHistoryProjectionOwnsOneSnapshot(t *testing.T) {
+	program, log := toolRoundHistory(t, 3)
+	projector := mustValue(NewHistoryProjector(program))
+	projection := mustValue(projector.Project(log))
+	rounds := projection.SettledResults()
+	if len(rounds) != 3 {
+		t.Fatalf("complete history projected %d rounds", len(rounds))
+	}
+	want := roundDigests(t, rounds)
+	rounds[0] = RoundResults{}
+	log.Entries[2].LSN++
+	if _, err := projector.Project(log); err == nil {
+		t.Fatal("an invalid prefix reused a projected history")
+	}
 	var wg sync.WaitGroup
-	want := roundDigests(t, mustValue(projection.SettledResults(log)))
 	for range 8 {
 		wg.Go(func() {
-			got, err := projection.SettledResults(log)
-			if err != nil || !reflect.DeepEqual(roundDigests(t, got), want) {
-				t.Errorf("concurrent read = %v, %v", got, err)
+			if got := roundDigests(t, projection.SettledResults()); !reflect.DeepEqual(got, want) {
+				t.Errorf("concurrent snapshot read = %v, want %v", got, want)
 			}
 		})
 	}
@@ -87,13 +107,10 @@ func TestHistoryProjectionRereadsMatchFreshProjection(t *testing.T) {
 
 func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 	program, log := toolRoundHistory(t, 2)
-	projection := mustValue(NewHistoryProjection(program))
+	projection := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
 	var attributed []string
 	for _, intent := range loggedIntents(log) {
-		attribution, found, err := projection.ToolAttribution(log, intent.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		attribution, found := projection.ToolAttribution(intent.ID)
 		if _, isTool := mustValue(DecodeDispatchIntent(intent.Effect)).(ToolCallIntent); isTool != found {
 			t.Fatalf("Effect %s attributed=%t, Tool call=%t", intent.ID, found, isTool)
 		}
@@ -111,15 +128,15 @@ func TestHistoryProjectionAttributesEachToolEffectToItsProposal(t *testing.T) {
 
 func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
 	program, log := toolRoundHistory(t, 1)
-	projection := mustValue(NewHistoryProjection(program))
-	first := mustValue(projection.ToolTranscript(log, log.Root))
+	projection := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+	first := projection.ToolTranscript(log.Root)
 	want := []chat.Message{first[0].Clone(), first[1].Clone()}
 	first[0].Parts[0].ToolCall.Name = "edited"
 	first[1].Parts[0].ToolResult.Output.Content[0].Text = "edited"
-	if next := mustValue(projection.ToolTranscript(log, log.Root)); !reflect.DeepEqual(next, want) {
+	if next := projection.ToolTranscript(log.Root); !reflect.DeepEqual(next, want) {
 		t.Fatalf("caller edits changed a subsequent transcript: %+v", next)
 	}
-	entry := mustValue(projection.SettledResults(log))[0].Entries()[0]
+	entry := projection.SettledResults()[0].Entries()[0]
 	if entry.Call != *want[0].Parts[0].ToolCall || !reflect.DeepEqual(entry.Result, *want[1].Parts[0].ToolResult) {
 		t.Fatal("snapshot and transcript disagree on the committed exchange")
 	}
@@ -128,15 +145,15 @@ func TestTranscriptReadOwnsItsProposalAndResults(t *testing.T) {
 func BenchmarkSettledResultsReread(b *testing.B) {
 	const rounds = 16
 	program, log := toolRoundHistory(b, rounds)
-	projection := mustValue(NewHistoryProjection(program))
-	if got := mustValue(projection.SettledResults(log)); len(got) != rounds {
+	projection := mustValue(mustValue(NewHistoryProjector(program)).Project(log))
+	if got := projection.SettledResults(); len(got) != rounds {
 		b.Fatalf("got %d rounds, want %d", len(got), rounds)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		results, err := projection.SettledResults(log)
-		if err != nil || len(results) != rounds {
-			b.Fatalf("reread returned %d rounds, error %v", len(results), err)
+		results := projection.SettledResults()
+		if len(results) != rounds {
+			b.Fatalf("reread returned %d rounds", len(results))
 		}
 	}
 }
