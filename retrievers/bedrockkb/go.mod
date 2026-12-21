@@ -3,9 +3,9 @@ module github.com/Tangerg/scope/retrievers/bedrockkb
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.80.0
-	github.com/Tangerg/scope/httpguard v0.80.0
-	github.com/Tangerg/scope/rag v0.80.0
+	github.com/Tangerg/scope/core v0.81.0
+	github.com/Tangerg/scope/httpguard v0.81.0
+	github.com/Tangerg/scope/rag v0.81.0
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime v1.69.2
@@ -13,7 +13,7 @@ require (
 )
 
 require (
-	github.com/Tangerg/scope/jsonschema v0.80.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.81.0 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 // indirect
