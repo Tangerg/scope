@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -33,7 +32,6 @@ type contextPreparation struct {
 // executionState is the complete Strategy-owned recovery state. WorkingContext
 // owns messages and options; the Program owns Tools. ToolRound owns each pending round.
 type executionState struct {
-	PendingEffect   awaited.Single      `json:"pending_effect,omitzero"`
 	Preparation     *contextPreparation `json:"preparation,omitzero"`
 	WorkingContext  workingContext      `json:"working_context"`
 	ModelCallCount  uint64              `json:"model_call_count" jsonwire:"required"`
@@ -109,8 +107,10 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 		}
 	}
 	next := e.phase()
-	if err := e.validateEnvelope(next); err != nil {
-		return err
+	if e.PendingSteer != nil {
+		if err := e.PendingSteer.validate(); err != nil {
+			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
+		}
 	}
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
@@ -147,19 +147,6 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 		}
 		round.Batch.window = window
 		return round.Batch.validate(ctx, definition)
-	}
-	return nil
-}
-
-func (e executionState) validateEnvelope(next phase) error {
-	pending := next == phaseAwaitingContext || next == phaseAwaitingModel
-	if pending != e.PendingEffect.Valid() {
-		return fmt.Errorf("%w: pending model effect does not match phase", ErrInvalidExecutionState)
-	}
-	if e.PendingSteer != nil {
-		if err := e.PendingSteer.validate(); err != nil {
-			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
-		}
 	}
 	return nil
 }

@@ -100,8 +100,8 @@ func (c *capabilityTestDefinition) Start(Payload) (Execution, error) {
 	return &capabilityTestExecution{required: c.required}, nil
 }
 
-func (c *capabilityTestDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
-	phase, err := state.Decode[uint8]("test.capability")
+func (c *capabilityTestDefinition) Restore(ctx context.Context, point RestorePoint) (Execution, error) {
+	phase, err := point.State.Decode[uint8]("test.capability")
 	if err != nil {
 		return nil, err
 	}

@@ -71,7 +71,7 @@ func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
 	state := require(execution.Snapshot())
 	key := transition.Waits()[0].Key
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Wait: key, Payload: require(run.EncodePayload("yes"))}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", State: state, Turn: turn(2, signal)}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{turn(2, signal)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "local wait", Point: run.RestorePoint{State: state}, Turn: turn(2, signal)}}})
 }
 
 func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
@@ -175,7 +175,7 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 	}
 	state := require(execution.Snapshot())
 	third := turn(3, run.Exit{Child: a, Termination: ended(-1)}, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})})
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", State: state, Turn: third}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: run.RestorePoint{State: state}, Turn: third}}})
 }
 
 func TestDeadlineUsesSameIdentityTimerAndCompletesAtAbsoluteTime(t *testing.T) {
@@ -202,7 +202,7 @@ func TestCoordinationRejectsMalformedPolicyAndState(t *testing.T) {
 	definition := require(newInputGate("test.input", "Ask.", InputGate{RequestSchema: require(jsonschema.For[string]()), AnswerSchema: require(jsonschema.For[string]())}))
 	for _, wire := range []string{`{"phase":"waiting"}`, `{"phase":"completed","request":"duplicate"}`, `{"phase":"waiting","request":"question","unexpected":1}`} {
 		state := require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(wire)))))
-		if _, err := definition.Restore(t.Context(), state); err == nil {
+		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); err == nil {
 			t.Fatalf("accepted %s", wire)
 		}
 	}

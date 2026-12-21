@@ -24,8 +24,8 @@ func (e externalCallDefinition) Start(run.Payload) (run.Execution, error) {
 	return externalCallExecution(e), nil
 }
 
-func (e externalCallDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	if _, err := state.Decode[int](externalCallStateKind); err != nil {
+func (e externalCallDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	if _, err := point.State.Decode[int](externalCallStateKind); err != nil {
 		return nil, err
 	}
 	return externalCallExecution(e), nil

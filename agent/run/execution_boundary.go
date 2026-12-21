@@ -18,12 +18,12 @@ func startExecution(definition Definition, input Payload) (Execution, error) {
 	return execution, err
 }
 
-func restoreExecution(ctx context.Context, definition Definition, state ExecutionState) (Execution, error) {
+func restoreExecution(ctx context.Context, definition Definition, point RestorePoint) (Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	execution, err := invokeCallback("Definition.Restore", func() (Execution, error) {
-		return definition.Restore(restoreContext{Context: ctx}, state)
+		return definition.Restore(restoreContext{Context: ctx}, point)
 	})
 	if err == nil && lo.IsNil(execution) {
 		return nil, errors.New("definition.Restore returned nil execution")
@@ -63,7 +63,7 @@ func initializeExecution(
 		failure := newRuntimeFailure(failureRuntimeProcessSnapshotFailed, err)
 		return nil, failure, fmt.Errorf("capture initial Execution state: %w", err)
 	}
-	restored, err := restoreExecution(ctx, definition, state)
+	restored, err := restoreExecution(ctx, definition, RestorePoint{State: state})
 	if err != nil {
 		failure := newRuntimeFailure(failureRuntimeProcessSnapshotUnrestorable, err)
 		return nil, failure, fmt.Errorf("validate initial Execution state: %w", err)

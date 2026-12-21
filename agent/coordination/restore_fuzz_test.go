@@ -29,5 +29,5 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 		run.Exit{Child: process, Termination: ended("winner")},
 	)))
 	draining := require(execution.Snapshot())
-	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, initial, requested, started, draining)
+	conformancetest.FuzzRestoreRoundTrip(f, program.Definition(), firstSuccessStateKind, run.RestorePoint{State: initial}, run.RestorePoint{State: requested}, run.RestorePoint{State: started}, run.RestorePoint{State: draining})
 }

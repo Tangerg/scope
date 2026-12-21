@@ -231,8 +231,8 @@ func (c *checkpointFailureDefinition) Start(Payload) (Execution, error) {
 	return &checkpointFailureExecution{failure: c.failure}, nil
 }
 
-func (c *checkpointFailureDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	advanced, err := state.Decode[bool](checkpointFailureStateKind)
+func (c *checkpointFailureDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	advanced, err := point.State.Decode[bool](checkpointFailureStateKind)
 	if err != nil {
 		return nil, err
 	}
@@ -271,8 +271,8 @@ func (c *checkpointParentDefinition) Start(input Payload) (Execution, error) {
 	return &checkpointParentExecution{fixture: fixture, fastEntered: c.fastEntered}, nil
 }
 
-func (c *checkpointParentDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
-	fixture, err := c.fixture.Restore(ctx, state)
+func (c *checkpointParentDefinition) Restore(ctx context.Context, point RestorePoint) (Execution, error) {
+	fixture, err := c.fixture.Restore(ctx, point)
 	if err != nil {
 		return nil, err
 	}

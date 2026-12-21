@@ -193,11 +193,11 @@ func (codecDefinition) Start(input run.Payload) (run.Execution, error) {
 	return codecExecution{input: input}, nil
 }
 
-func (codecDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+func (codecDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return codecExecution{input: state.Payload()}, nil
+	return codecExecution{input: point.State.Payload()}, nil
 }
 
 type codecExecution struct{ input run.Payload }

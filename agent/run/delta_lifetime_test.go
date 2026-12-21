@@ -20,7 +20,7 @@ func TestReapedUnknownKeepsEvidenceWithoutDeltaStream(t *testing.T) {
 	id := lifecycleUnknown(t, ctx, handle)
 	tree := handle.tree
 	tree.mu.RLock()
-	stream := weak.Make(tree.state.lookup(id.Process).pending[id.Position()].stream)
+	stream := weak.Make(tree.state.lookup(id.Process).pending[id.Position()].dispatch.stream)
 	tree.mu.RUnlock()
 	if stream.Value() == nil {
 		t.Fatal("missing stream before replay")

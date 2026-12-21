@@ -224,7 +224,7 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", State: state, Turn: fourth}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: run.RestorePoint{State: state}, Turn: fourth}}})
 }
 
 func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
@@ -236,7 +236,7 @@ func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
 	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
 	for _, raw := range []string{`{"completed":true,"working_state":"duplicate"}`, `{"working_state":"initial","turn_number":0,"coordinator":{}}`, `{"working_state":"initial","turn_number":0,"unknown":true}`} {
 		state := require(run.NewExecutionState(stateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := compiled.Restore(t.Context(), state); err == nil {
+		if _, err := compiled.Restore(t.Context(), run.RestorePoint{State: state}); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
 	}

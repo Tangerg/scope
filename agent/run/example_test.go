@@ -45,8 +45,8 @@ func (echoDefinition) Start(input run.Payload) (run.Execution, error) {
 	return echoExecution{input: input}, nil
 }
 
-func (echoDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	input, err := state.Decode[string](echoStateKind)
+func (echoDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	input, err := point.State.Decode[string](echoStateKind)
 	if err != nil {
 		return nil, err
 	}

@@ -58,8 +58,8 @@ func (t *treeFixtureDefinition) Start(Payload) (Execution, error) {
 	return &treeFixtureExecution{definition: t}, nil
 }
 
-func (t *treeFixtureDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	value, err := state.Decode[treeFixtureState]("test.tree")
+func (t *treeFixtureDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	value, err := point.State.Decode[treeFixtureState]("test.tree")
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +139,8 @@ func (b *boundaryDefinition) Start(Payload) (Execution, error) {
 	return &boundaryExecution{step: b.step}, nil
 }
 
-func (b *boundaryDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	if _, err := state.Decode[int]("test.boundary"); err != nil {
+func (b *boundaryDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	if _, err := point.State.Decode[int]("test.boundary"); err != nil {
 		return nil, err
 	}
 	return &boundaryExecution{step: b.step}, nil
@@ -178,8 +178,8 @@ func (t *typedFixtureDefinition) Start(input Payload) (Execution, error) {
 	return &typedFixtureExecution{state: input}, nil
 }
 
-func (t *typedFixtureDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
-	return &typedFixtureExecution{state: state.Payload()}, nil
+func (t *typedFixtureDefinition) Restore(ctx context.Context, point RestorePoint) (Execution, error) {
+	return &typedFixtureExecution{state: point.State.Payload()}, nil
 }
 
 type typedFixtureExecution struct {

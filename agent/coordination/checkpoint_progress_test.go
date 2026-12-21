@@ -75,7 +75,7 @@ func TestInputGateRestoresAnExplicitNullQuestion(t *testing.T) {
 	gate := require(Compile[run.Payload, run.Payload](compiler, Config{Name: "test.null_question", Description: "Ask a nullable question.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema}}))
 	question := require(run.EncodePayload((*string)(nil)))
 	execution := require(gate.Definition().Start(question))
-	restored := require(gate.Definition().Restore(t.Context(), require(execution.Snapshot())))
+	restored := require(gate.Definition().Restore(t.Context(), run.RestorePoint{State: require(execution.Snapshot())}))
 	waits := require(restored.Step(t.Context(), turn(1))).Waits()
 	if len(waits) != 1 || !waits[0].Question.Equal(question) {
 		t.Fatal("explicit null question was treated as already published")

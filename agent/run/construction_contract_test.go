@@ -96,7 +96,7 @@ func (d *defectiveDefinition) Start(Payload) (Execution, error) {
 	}
 }
 
-func (d *defectiveDefinition) Restore(context.Context, ExecutionState) (Execution, error) {
+func (d *defectiveDefinition) Restore(context.Context, RestorePoint) (Execution, error) {
 	switch d.mode {
 	case restoreReturnsNil:
 		return nil, nil

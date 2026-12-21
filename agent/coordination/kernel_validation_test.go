@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -53,7 +54,7 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	waiting := require(execution.Snapshot())
 	wrong := require(run.NewSignal(run.SignalConfig{ID: answer.ID(), Wait: require(run.ParseWaitKey("other")), Payload: answer.Payload()}))
 	for _, messages := range [][]run.Message{nil, {wrong}, {answer, answer}, {run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("yes")}}} {
-		restored := require(definition.Restore(t.Context(), waiting))
+		restored := require(definition.Restore(t.Context(), run.RestorePoint{State: waiting}))
 		if transition, err := restored.Step(t.Context(), turn(2, messages...)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("unaddressed answer advanced the gate: %v, %v", transition, err)
 		}
@@ -66,10 +67,10 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	if !present || !output.Equal(answer.Payload()) {
 		t.Fatal("completion changed the admitted answer")
 	}
-	conformancetest.CheckRestoreCancellation(t, definition, waiting)
+	conformancetest.CheckRestoreCancellation(t, definition, run.RestorePoint{State: waiting})
 	for _, raw := range []string{`null`, `{"request":42}`, `{"phase":"unknown"}`, `{"phase":"waiting","request":42}`, `{"phase":"completed","request":"question"}`} {
 		state := require(run.NewExecutionState(inputGateStateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid gate state lost its owning classification: %s, %v", raw, err)
 		}
 	}
@@ -102,14 +103,22 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	if first.EffectCount() != 1 || first.Kind() != run.TransitionKindYield {
 		t.Fatal("deadline did not prepare one timer")
 	}
-	waiting := require(execution.Snapshot())
+	waiting := require(runtest.RestorePoint(require(execution.Snapshot()), turn(1).EffectID(0)))
+	if !initial.Payload().Equal(waiting.State.Payload()) {
+		t.Fatal("timer identity leaked into deadline snapshot")
+	}
+	for _, effects := range [][]run.EffectID{{turn(2).EffectID(0)}, {turn(1).EffectID(1)}, {turn(1).EffectID(0), turn(1).EffectID(1)}} {
+		if _, err := definition.Restore(t.Context(), require(runtest.RestorePoint(waiting.State, effects...))); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Fatalf("invalid timer identity %v: %v", effects, err)
+		}
+	}
 	conformancetest.CheckRestoreCancellation(t, definition, waiting)
 	for _, raw := range []string{
 		`{}`, `{"timer":{}}`, `{"deadline":"2027-01-02T03:04:05Z","phase":"ready"}`,
 		`{"deadline":"2027-01-02T03:04:05Z","timer":"coordination-test/1/1"}`,
 	} {
 		state := require(run.NewExecutionState(deadlineStateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("invalid deadline state admitted: %s, %v", raw, err)
 		}
 	}
@@ -134,7 +143,7 @@ func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
 	if !ok || !require(output.Decode[time.Time]()).Equal(deadline) {
 		t.Fatal("timer completion changed its absolute deadline")
 	}
-	done := require(definition.Restore(t.Context(), require(restored.Snapshot())))
+	done := require(definition.Restore(t.Context(), run.RestorePoint{State: require(restored.Snapshot())}))
 	if _, err := done.Step(t.Context(), turn(3)); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("completed deadline restarted", err)
 	}
@@ -177,9 +186,9 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	}
 	execution := require(definition.Start(require(run.EncodePayload([]run.ChildSpec{a, b}))))
 	initial := require(execution.Snapshot())
-	conformancetest.CheckRestoreCancellation(t, definition, initial)
+	conformancetest.CheckRestoreCancellation(t, definition, run.RestorePoint{State: initial})
 	missing := require(run.ParsePayload([]byte(`{"calls":[{"key":"a","invocation":null},{"key":"b","invocation":null}]}`)))
-	if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(firstSuccessStateKind, missing))); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(firstSuccessStateKind, missing))}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("competition restored candidates without obligations", err)
 	}
 	for _, state := range []firstSuccessState{
@@ -191,7 +200,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 		{Calls: []candidateCall{{Key: b.Key, Invocation: child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))}}},
 	} {
 		encoded := require(run.NewExecutionState(firstSuccessStateKind, state))
-		if _, err := definition.Restore(t.Context(), encoded); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: encoded}); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("contradictory competition state admitted: %+v, %v", state, err)
 		}
 	}
@@ -277,7 +286,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 	if !slices.Equal(judged, []string{"a"}) {
 		t.Fatal("selection lost an exit delivered before admission", judged)
 	}
-	execution = require(definition.Restore(t.Context(), require(execution.Snapshot())))
+	execution = require(definition.Restore(t.Context(), run.RestorePoint{State: require(execution.Snapshot())}))
 	judged = nil
 	cancel := require(execution.Step(t.Context(), turn(4,
 		run.Exit{Child: children[2], Termination: ended("arrived first")},
@@ -348,7 +357,7 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
-			if _, err := program.Definition().Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := program.Definition().Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored obligations were not bound to candidate declarations: %v", err)
 			}
 		})
@@ -385,7 +394,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	won := require(execution.Snapshot())
 	for _, first := range []uint32{0, 1} {
 		t.Run([]string{"first receipt", "last receipt"}[first], func(t *testing.T) {
-			partial := require(definition.Restore(t.Context(), won))
+			partial := require(definition.Restore(t.Context(), run.RestorePoint{State: won}))
 			receipt := func(index uint32) run.Completion {
 				return run.Completion{Effect: turn(2).EffectID(index), Outcome: settled(struct{}{})}
 			}
@@ -402,17 +411,17 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			failure := receipt(other)
 			failure.Outcome = require(run.NewFailedSettlement(require(run.NewFailure(run.FailureKindContract, "test.cancel", "failed")), run.Payload{}))
 			for _, msg := range []run.Message{receipt(first), stale, foreign, failure, receipt(2)} {
-				restored := require(definition.Restore(t.Context(), saved))
+				restored := require(definition.Restore(t.Context(), run.RestorePoint{State: saved}))
 				if _, err := restored.Step(t.Context(), turn(4, msg)); !errors.Is(err, ErrInvalidProtocol) {
 					t.Fatalf("invalid receipt %v accepted: %v", msg, err)
 				}
 			}
-			restored := require(definition.Restore(t.Context(), saved))
+			restored := require(definition.Restore(t.Context(), run.RestorePoint{State: saved}))
 			waiting := require(restored.Step(t.Context(), turn(4, run.Exit{Child: processA, Termination: ended(3)})))
 			if waiting.Kind() != run.TransitionKindYield {
 				t.Fatal("exits settled a cancellation receipt")
 			}
-			restored = require(definition.Restore(t.Context(), require(restored.Snapshot())))
+			restored = require(definition.Restore(t.Context(), run.RestorePoint{State: require(restored.Snapshot())}))
 			finished := require(restored.Step(t.Context(), turn(5, receipt(other))))
 			payload, ok := finished.Output()
 			if !ok {
@@ -426,7 +435,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	}
 
 	drain := func(value int) firstSuccessState {
-		restored := require(definition.Restore(t.Context(), won))
+		restored := require(definition.Restore(t.Context(), run.RestorePoint{State: won}))
 		waiting := require(restored.Step(t.Context(), turn(3,
 			run.Completion{Effect: turn(2).EffectID(0), Outcome: settled(struct{}{})},
 			run.Completion{Effect: turn(2).EffectID(1), Outcome: settled(struct{}{})},
@@ -436,7 +445,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			t.Fatal("competition finished before the last exit")
 		}
 		snapshot := require(restored.Snapshot())
-		resumed := require(definition.Restore(t.Context(), snapshot))
+		resumed := require(definition.Restore(t.Context(), run.RestorePoint{State: snapshot}))
 		transition := require(resumed.Step(t.Context(), turn(4, run.Exit{Child: processC, Termination: ended(-1)})))
 		output, ok := transition.Output()
 		if !ok {
@@ -462,7 +471,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 			s := state
 			s.Calls = slices.Clone(s.Calls)
 			test.mutate(&s)
-			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(firstSuccessStateKind, s))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(firstSuccessStateKind, s))}); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("competition accepted a state inconsistent with its predicate: %v", err)
 			}
 		})

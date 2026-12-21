@@ -44,8 +44,8 @@ func (d *deadlineDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &deadlineExecution{state: state}, nil
 }
 
-func (d *deadlineDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, deadlineStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *deadlineState) error {
+func (d *deadlineDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	decoded, err := restore.Decode(ctx, point.State, deadlineStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *deadlineState) error {
 		if err := decoded.validate(); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}
@@ -54,14 +54,18 @@ func (d *deadlineDefinition) Restore(ctx context.Context, state run.ExecutionSta
 	if err != nil {
 		return nil, err
 	}
-	return &deadlineExecution{state: decoded}, nil
+	execution := &deadlineExecution{state: decoded}
+	for timer := range point.Effects {
+		if execution.timer.Valid() || timer.Step != 1 || timer.Index != 0 {
+			return nil, ErrInvalidExecutionState
+		}
+		execution.timer = timer
+	}
+	return execution, nil
 }
 
-// deadlineState is ready until its one timer is armed; the timer Effect alone
-// records that it was, so no separate phase can disagree with it.
 type deadlineState struct {
-	Deadline time.Time      `json:"deadline"`
-	Timer    awaited.Single `json:"timer,omitzero"`
+	Deadline time.Time `json:"deadline"`
 }
 
 // validate states the rule without classifying it: Start reports a breach as
@@ -73,28 +77,31 @@ func (d deadlineState) validate() error {
 	return nil
 }
 
-type deadlineExecution struct{ state deadlineState }
+type deadlineExecution struct {
+	state deadlineState
+	timer run.EffectID
+}
 
 func (d *deadlineExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	if d.state.Timer.Valid() {
+	if d.timer.Valid() {
 		return d.acceptTimer(turn.Messages)
 	}
-	if turn.Messages.Len() != 0 {
-		return run.Transition{}, fmt.Errorf("%w: deadline does not accept external Signals", ErrInvalidProtocol)
+	if turn.Step != 1 || turn.Messages.Len() != 0 {
+		return run.Transition{}, fmt.Errorf("%w: expected an empty first Turn", ErrInvalidProtocol)
 	}
 	effect, err := newTimerEffect(d.state.Deadline)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	d.state.Timer = awaited.From(turn)
+	d.timer = turn.EffectID(0)
 	return run.Yield(0, []run.Effect{effect})
 }
 
 func (d *deadlineExecution) acceptTimer(messages run.Inbox) (run.Transition, error) {
-	_, failure, err := d.state.Timer.Settlement[timerReached](messages, ErrInvalidProtocol)
+	_, failure, err := awaited.Settlement[timerReached](d.timer, messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}

@@ -38,7 +38,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 			if restore {
 				checked = 0
 				snapshot := mustValue(e.Snapshot())
-				ready = mustValue(d.Restore(t.Context(), snapshot))
+				ready = mustValue(d.Restore(t.Context(), run.RestorePoint{State: snapshot}))
 				if restored := mustValue(ready.Snapshot()); !snapshot.Payload().Equal(restored.Payload()) {
 					t.Fatal("rebuilding proposal admission changed the recorded state")
 				}
@@ -58,7 +58,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 				}
 			}
 			checked = 0
-			_ = mustValue(d.Restore(t.Context(), mustValue(ready.Snapshot())))
+			_ = mustValue(d.Restore(t.Context(), run.RestorePoint{State: mustValue(ready.Snapshot())}))
 			if checked != 2 {
 				t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 			}

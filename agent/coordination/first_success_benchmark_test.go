@@ -93,7 +93,7 @@ func BenchmarkFirstSuccessRecovery(b *testing.B) {
 			cancellations, drain := turn(3, receipts...), turn(4, exits[1:]...)
 			b.ReportAllocs()
 			for b.Loop() {
-				restored := require(def.Restore(b.Context(), won))
+				restored := require(def.Restore(b.Context(), run.RestorePoint{State: won}))
 				require(restored.Step(b.Context(), cancellations))
 				if result := require(restored.Step(b.Context(), drain)); result.Kind() != run.TransitionKindComplete {
 					b.Fatal("competition did not complete")

@@ -40,8 +40,8 @@ func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &inputGateExecution{definition: i, state: inputGateState{Request: input}}, nil
 }
 
-func (i *inputGateDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := restore.Decode(ctx, state, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
+func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := restore.Decode(ctx, point.State, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
 		if value.Request.Valid() {
 			request, err := i.descriptor.AdmitInput(value.Request)
 			if err != nil {

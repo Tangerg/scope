@@ -10,22 +10,27 @@ import (
 	"time"
 )
 
-// The pending map owns the position. An admitted settlement stays here
-// only while its outcome is unknown.
+// The pending map owns the position. A declared Effect needs no mutable
+// dispatch state until it streams across retries or has an Unknown outcome.
 type effectState struct {
-	effect  Effect
-	unknown *Settlement
-	// Only same-epoch replays share a stream. Checkpoints and reaped
-	// children retain the outcome, never the observation channel.
-	stream *deltaEmitter
+	effect   Effect
+	dispatch *dispatchState
+}
+
+type dispatchState struct {
+	unknown Settlement
+	stream  *deltaEmitter
+}
+
+func (e effectState) unknown() Settlement {
+	if e.dispatch == nil {
+		return Settlement{}
+	}
+	return e.dispatch.unknown
 }
 
 func (e effectState) checkpoint(pos EffectPosition) PendingCheckpoint {
-	value := PendingCheckpoint{Position: pos, Effect: e.effect}
-	if e.unknown != nil {
-		value.Outcome = *e.unknown
-	}
-	return value
+	return PendingCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknown()}
 }
 
 // A withdrawn key stays bound to the first contract until its answer
@@ -190,7 +195,7 @@ func (p *processState) drained() bool {
 		return false
 	}
 	for _, pending := range p.pending {
-		if pending.unknown == nil {
+		if !pending.unknown().Valid() {
 			return false
 		}
 	}
@@ -343,10 +348,9 @@ func (p *processState) drain(termination Termination) {
 	p.execution = nil
 	p.messages = nil
 	p.nextMessage = 0
-	for pos, pending := range p.pending {
-		if pending.stream != nil {
-			pending.stream = nil
-			p.pending[pos] = pending
+	for _, pending := range p.pending {
+		if pending.dispatch != nil {
+			pending.dispatch.stream = nil
 		}
 	}
 	for key, child := range p.children {
@@ -388,12 +392,21 @@ func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settle
 	}
 	state := effectState{effect: effect}
 	if unknown.Valid() {
-		state.unknown = new(unknown)
+		state.dispatch = &dispatchState{unknown: unknown}
 	}
 	p.pending[pos] = state
 	if effect.startsChild() {
 		p.pendingStarts++
 	}
+}
+
+func (p *processState) dispatchState(pos EffectPosition) *dispatchState {
+	pending := p.pending[pos]
+	if pending.dispatch == nil {
+		pending.dispatch = new(dispatchState)
+		p.pending[pos] = pending
+	}
+	return pending.dispatch
 }
 
 func (p *processState) settleable(pos EffectPosition) (effectState, error) {
@@ -419,14 +432,15 @@ func (p *processState) admitSettlement(pending effectState, outcome Settlement) 
 		}
 		return nil
 	}
-	if pending.unknown != nil && outcome.Status() == SettlementStatusUnknown && !pending.effect.permitsReplay() {
+	if pending.unknown().Valid() && outcome.Status() == SettlementStatusUnknown && !pending.effect.permitsReplay() {
 		return ErrEffectReplayForbidden
 	}
 	return nil
 }
 
 func (p *processState) validateResolution(pending effectState, outcome Settlement) error {
-	if pending.unknown == nil || outcome.Status() == SettlementStatusUnknown {
+	unknown := pending.unknown()
+	if !unknown.Valid() || outcome.Status() == SettlementStatusUnknown {
 		return nil
 	}
 	validator, ok := p.program.Definition().(ResolutionValidator)
@@ -434,14 +448,13 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 		return nil
 	}
 	return invokeCallbackErr("Definition.ValidateResolution", func() error {
-		return validator.ValidateResolution(pending.effect, *pending.unknown, outcome)
+		return validator.ValidateResolution(pending.effect, unknown, outcome)
 	})
 }
 
 func (p *processState) settle(pending effectState, settled EffectSettled) {
 	if settled.Outcome.Status() == SettlementStatusUnknown {
-		pending.unknown = new(settled.Outcome)
-		p.pending[settled.ID.Position()] = pending
+		p.dispatchState(settled.ID.Position()).unknown = settled.Outcome
 		return
 	}
 	delete(p.pending, settled.ID.Position())

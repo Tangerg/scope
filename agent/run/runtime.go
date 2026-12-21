@@ -892,7 +892,7 @@ func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root 
 		if process.terminal.Valid() {
 			continue
 		}
-		execution, err := restoreExecution(ctx, process.program.definition, captured.State)
+		execution, err := restoreExecution(ctx, process.program.definition, captured.RestorePoint())
 		if err != nil {
 			return err
 		}

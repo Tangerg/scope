@@ -57,8 +57,8 @@ type testDefinition struct{ descriptor run.Descriptor }
 func (t testDefinition) Descriptor() run.Descriptor               { return t.descriptor }
 func (t testDefinition) Start(run.Payload) (run.Execution, error) { return &testExecution{}, nil }
 
-func (t testDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[testExecution](t.descriptor.Name())
+func (t testDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[testExecution](t.descriptor.Name())
 	return &value, err
 }
 

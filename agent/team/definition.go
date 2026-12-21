@@ -92,8 +92,8 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	return &execution{definition: d, state: executionState{WorkingState: input}}, nil
 }
 
-func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, stateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
+func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	decoded, err := restore.Decode(ctx, point.State, stateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.validate(ctx, d)
 	})
 	if err != nil {

@@ -59,8 +59,8 @@ func (callDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &callExecution{state: callState{Input: input}}, nil
 }
 
-func (callDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[callState](callStateKind)
+func (callDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[callState](callStateKind)
 	if err != nil {
 		return nil, err
 	}

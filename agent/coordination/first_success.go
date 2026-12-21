@@ -91,8 +91,8 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 	return &firstSuccessExecution{definition: f, state: firstSuccessState{Proposals: candidates}}, nil
 }
 
-func (f *firstSuccessDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := restore.Decode(ctx, state, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
+func (f *firstSuccessDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := restore.Decode(ctx, point.State, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
 		return value.validate(ctx, f.policy)
 	})
 	if err != nil {

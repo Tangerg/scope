@@ -11,7 +11,33 @@ type Definition interface {
 	// Descriptor supplies the contract at bind time. The resulting Program owns it.
 	Descriptor() Descriptor
 	Start(input Payload) (Execution, error)
-	Restore(ctx context.Context, state ExecutionState) (Execution, error)
+	Restore(ctx context.Context, point RestorePoint) (Execution, error)
+}
+
+// RestorePoint joins Strategy state to the Effects awaiting consumption.
+// The Runtime supplies the initial snapshot with no outstanding Effects.
+type RestorePoint struct {
+	State   ExecutionState
+	process ProcessID
+	pending []PendingCheckpoint
+	inbox   Inbox
+}
+
+// Effects visits pending operations (including Unknown) in declaration order,
+// then the Completions still queued in delivery order. Each identity occurs
+// once. A Strategy can bind a single outstanding request without persisting
+// another copy of its identity.
+func (r RestorePoint) Effects(yield func(EffectID) bool) {
+	for _, pending := range r.pending {
+		if !yield(pending.Position.ID(r.process)) {
+			return
+		}
+	}
+	for _, message := range r.inbox.All {
+		if completion, ok := message.(Completion); ok && !yield(completion.Effect) {
+			return
+		}
+	}
 }
 
 // ResolutionValidator checks a definite outcome that replaces an Unknown

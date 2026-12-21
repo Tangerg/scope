@@ -59,8 +59,8 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 }
 
 // Restore rejects progress inconsistent with the exact definition bindings.
-func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
+func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.validate(ctx, d)
 	})
 	if err != nil {

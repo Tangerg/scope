@@ -98,7 +98,7 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 		t.Errorf("input supplied a second format: %v", err)
 	}
 	state := executionState{WorkingContext: workingContext{Input: input}}
-	if _, err := d.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Errorf("restored a second format: %v", err)
 	}
 	request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}

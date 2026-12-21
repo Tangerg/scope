@@ -3,56 +3,38 @@
 package awaited
 
 import (
-	"encoding/json/jsontext"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// Single identifies the sole dispatcher Effect of a Step. The index is
-// always zero. Only the persisted EffectID needs to carry it.
-type Single struct {
-	process run.ProcessID
-	step    uint64
-}
-
-func From(turn run.Turn) Single {
-	return Single{process: turn.Process, step: turn.Step}
-}
-
-func (s Single) ID() run.EffectID {
-	return run.EffectID{Process: s.process, Step: s.step}
-}
-
-func (s Single) Valid() bool { return s.ID().Valid() }
-
-func (s Single) AppendText(dst []byte) ([]byte, error) {
-	return s.ID().AppendText(dst)
-}
-
-func (s *Single) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
-	var id run.EffectID
-	if err := id.UnmarshalJSONFrom(decoder); err != nil {
-		return err
+// Single binds a Strategy awaiting one dispatcher operation to its original
+// Step even when intervening Steps accepted steering before the Completion.
+func Single(point run.RestorePoint, invalidState error) (run.EffectID, error) {
+	var single run.EffectID
+	for id := range point.Effects {
+		if single.Valid() || id.Index != 0 {
+			return run.EffectID{}, invalidState
+		}
+		single = id
 	}
-	if id.Index != 0 {
-		return fmt.Errorf("%w: a single Effect must occupy index zero", run.ErrInvalidIdentity)
+	if !single.Valid() {
+		return run.EffectID{}, fmt.Errorf("%w: missing outstanding Effect", invalidState)
 	}
-	*s = Single{process: id.Process, step: id.Step}
-	return nil
+	return single, nil
 }
 
 // Settlement reads the settlement from messages, which must be
 // exactly its Completion. A failed settlement returns its Failure; a
 // successful one decodes its payload as T. Every protocol violation wraps
 // invalidProtocol.
-func (s Single) Settlement[T any](messages run.Inbox, invalidProtocol error) (T, *run.Failure, error) {
+func Settlement[T any](expected run.EffectID, messages run.Inbox, invalidProtocol error) (T, *run.Failure, error) {
 	var zero T
 	if messages.Len() != 1 {
 		return zero, nil, fmt.Errorf("%w: exactly the awaited Completion is required", invalidProtocol)
 	}
 	completion, ok := messages.At(0).(run.Completion)
-	if !ok || completion.Effect != s.ID() {
+	if !ok || completion.Effect != expected {
 		return zero, nil, fmt.Errorf("%w: message does not settle the awaited Effect", invalidProtocol)
 	}
 	if failure, failed := completion.Outcome.Failure(); failed {

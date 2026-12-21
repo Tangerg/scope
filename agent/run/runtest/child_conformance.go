@@ -274,8 +274,8 @@ func (c *childDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &childExecution{definition: c, state: childState{Input: input}}, nil
 }
 
-func (c *childDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[childState](childFixtureKind)
+func (c *childDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[childState](childFixtureKind)
 	if err != nil {
 		return nil, err
 	}

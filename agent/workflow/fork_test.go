@@ -357,8 +357,8 @@ func (m *managedBranchDefinition) Start(input run.Payload) (run.Execution, error
 	return &managedBranchExecution{Branch: m.branch, Value: decoded.Value}, nil
 }
 
-func (m *managedBranchDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	execution, err := state.Decode[managedBranchExecution]("test.branch")
+func (m *managedBranchDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	execution, err := point.State.Decode[managedBranchExecution]("test.branch")
 	if err != nil {
 		return nil, err
 	}

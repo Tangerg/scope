@@ -86,7 +86,7 @@ func TestUppercaseExecutionRejectsInvalidAdvancementAndRestoresExactly(t *testin
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := program.Definition().Restore(ctx, before); !errors.Is(err, context.Canceled) {
+	if _, err := program.Definition().Restore(ctx, agentrun.RestorePoint{State: before}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -122,7 +122,7 @@ func TestDefinitionsRejectInvalidBindingsAndBoundaryValues(t *testing.T) {
 		state := compositionValue(execution.Snapshot())
 		extended := compositionValue(agentrun.ParsePayload(append(bytes.TrimSuffix(state.Payload().JSON(), []byte("}")), []byte(`,"unknown":true}`)...)))
 		invalid := compositionValue(agentrun.NewExecutionState(state.Kind(), extended))
-		if _, err := row.program.Definition().Restore(t.Context(), invalid); err == nil {
+		if _, err := row.program.Definition().Restore(t.Context(), agentrun.RestorePoint{State: invalid}); err == nil {
 			t.Fatal("unknown state field admitted")
 		}
 	}

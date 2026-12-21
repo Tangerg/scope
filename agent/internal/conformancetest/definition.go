@@ -60,7 +60,7 @@ func Run(t *testing.T, binding run.BindingConfig, config run.Config, input run.P
 		t.Fatal("no runtime turns recorded")
 	}
 	for _, sample := range cases {
-		CheckRestoreCancellation(t, original, sample.State)
+		CheckRestoreCancellation(t, original, sample.Point)
 	}
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: original, Input: input, InitialTurn: cases[0].Turn, RestoredCases: cases})
 	return result
@@ -82,18 +82,18 @@ func (r *recordingDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &recordingExecution{execution: execution, recorder: r}, nil
 }
 
-func (r *recordingDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	execution, err := r.definition.Restore(ctx, state)
+func (r *recordingDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	execution, err := r.definition.Restore(ctx, point)
 	if err != nil {
 		return nil, err
 	}
-	return &recordingExecution{execution: execution, recorder: r}, nil
+	return &recordingExecution{execution: execution, recorder: r, effects: slices.Collect(point.Effects)}, nil
 }
 
-func (r *recordingDefinition) record(state run.ExecutionState, turn run.Turn) {
+func (r *recordingDefinition) record(point run.RestorePoint, turn run.Turn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.cases = append(r.cases, runtest.ExecutionConformanceCase{Name: fmt.Sprintf("step_%d", turn.Step), State: state, Turn: turn})
+	r.cases = append(r.cases, runtest.ExecutionConformanceCase{Name: fmt.Sprintf("step_%d", turn.Step), Point: point, Turn: turn})
 }
 
 func (r *recordingDefinition) recordedCases() []runtest.ExecutionConformanceCase {
@@ -103,6 +103,7 @@ func (r *recordingDefinition) recordedCases() []runtest.ExecutionConformanceCase
 }
 
 type recordingExecution struct {
+	effects   []run.EffectID
 	execution run.Execution
 	recorder  *recordingDefinition
 }
@@ -118,6 +119,11 @@ func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Trans
 	if err != nil {
 		return run.Transition{}, err
 	}
-	r.recorder.record(state, turn)
+	point, err := runtest.RestorePoint(state, r.effects...)
+	if err != nil {
+		return run.Transition{}, err
+	}
+	r.recorder.record(point, turn)
+	r.effects = runtest.UnconsumedEffects(point, turn, transition)
 	return transition, nil
 }

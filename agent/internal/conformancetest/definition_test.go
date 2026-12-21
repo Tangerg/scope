@@ -16,7 +16,7 @@ func (r recordingFailureDefinition) Start(run.Payload) (run.Execution, error) {
 	return nil, r.cause
 }
 
-func (r recordingFailureDefinition) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
+func (r recordingFailureDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
 	return nil, r.cause
 }
 
@@ -43,7 +43,7 @@ func TestRecorderDoesNotPromoteFailedCallbacksToConformanceCases(t *testing.T) {
 	if _, err := definition.Start(run.Payload{}); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
-	if _, err := definition.Restore(t.Context(), run.ExecutionState{}); !errors.Is(err, cause) {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{}); !errors.Is(err, cause) {
 		t.Fatal(err)
 	}
 	state, err := run.NewExecutionState("test", 1)

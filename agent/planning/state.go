@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -24,16 +23,14 @@ type executionState struct {
 // Action whose effects it checks; it is empty for the initial observation and
 // after a failed attempt.
 type awaitedSense struct {
-	Effect   awaited.Single `json:"effect"`
-	Confirms string         `json:"confirms,omitempty"`
+	Confirms string `json:"confirms,omitempty"`
 }
 
 // awaitedAction is an Action in flight. Its binding decides whether it runs as
-// a dispatcher Effect or as a child Process, and exactly that one is recorded.
+// a dispatcher Effect or as a child Process. Only the child has its own state.
 type awaitedAction struct {
-	Name   string            `json:"name"`
-	Effect awaited.Single    `json:"effect,omitzero"`
-	Child  *child.Invocation `json:"child,omitzero"`
+	Name  string            `json:"name"`
+	Child *child.Invocation `json:"child,omitzero"`
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, excluded excludedActions) error {
@@ -69,9 +66,6 @@ func (e *executionState) restore(ctx context.Context, definition *definition, ex
 	}
 	switch {
 	case e.Sense != nil:
-		if !e.Sense.Effect.Valid() {
-			return fmt.Errorf("%w: observation Effect is invalid", ErrInvalidExecutionState)
-		}
 		if e.Sense.Confirms != "" {
 			_, err := e.pendingAction(definition, excluded, e.Sense.Confirms)
 			return err
@@ -90,12 +84,12 @@ func (e *executionState) restore(ctx context.Context, definition *definition, ex
 
 func (a awaitedAction) validate(binding actionDeclaration, attempt uint64) error {
 	if !binding.delegatesToChild() {
-		if !a.Effect.Valid() || a.Child != nil {
+		if a.Child != nil {
 			return fmt.Errorf("%w: dispatcher Action requires exactly its Effect", ErrInvalidExecutionState)
 		}
 		return nil
 	}
-	if a.Effect.Valid() || a.Child == nil {
+	if a.Child == nil {
 		return fmt.Errorf("%w: child Action requires exactly its running child", ErrInvalidExecutionState)
 	}
 	if err := a.Child.ValidateSingle(func() (run.ChildKey, error) { return planningChildKey(a.Name, attempt) }); err != nil {

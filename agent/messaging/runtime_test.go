@@ -33,11 +33,11 @@ func (s senderDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &senderExecution{message: &message}, nil
 }
 
-func (s senderDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+func (s senderDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	execution, err := state.Decode[senderExecution]("test.sender")
+	execution, err := point.State.Decode[senderExecution]("test.sender")
 	return &execution, err
 }
 

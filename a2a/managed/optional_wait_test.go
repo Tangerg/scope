@@ -29,8 +29,8 @@ func (u unconstrainedWaitDefinition) Start(run.Payload) (run.Execution, error) {
 	return &unconstrainedWaitExecution{IncludeQuestion: u.includeQuestion}, nil
 }
 
-func (u unconstrainedWaitDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[unconstrainedWaitExecution](unconstrainedWaitKind)
+func (u unconstrainedWaitDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[unconstrainedWaitExecution](unconstrainedWaitKind)
 	return &value, err
 }
 

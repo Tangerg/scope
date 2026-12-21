@@ -115,11 +115,11 @@ func (r rejectionDefinition) Start(_ run.Payload) (run.Execution, error) {
 	return &rejectionExecution{effect: r.effect}, nil
 }
 
-func (r rejectionDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+func (r rejectionDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	sent, err := state.Decode[bool](rejectionStateKind)
+	sent, err := point.State.Decode[bool](rejectionStateKind)
 	if err != nil {
 		return nil, err
 	}

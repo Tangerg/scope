@@ -12,11 +12,11 @@ import (
 // CheckRestoreCancellation interrupts a built-in validator after each observed
 // cancellation checkpoint. Sampling Err before canceling models cancellation
 // arriving just after a successful check, without timing or scheduler races.
-func CheckRestoreCancellation(t *testing.T, definition run.Definition, state run.ExecutionState) {
+func CheckRestoreCancellation(t *testing.T, definition run.Definition, point run.RestorePoint) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	counter := &restoreCancellationContext{Context: ctx, cancel: cancel}
-	_, err := definition.Restore(counter, state)
+	_, err := definition.Restore(counter, point)
 	cancel()
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func CheckRestoreCancellation(t *testing.T, definition run.Definition, state run
 	for after := int64(1); after < checks; after++ {
 		ctx, cancel := context.WithCancel(t.Context())
 		interrupted := &restoreCancellationContext{Context: ctx, cancel: cancel, after: after}
-		execution, err := definition.Restore(interrupted, state)
+		execution, err := definition.Restore(interrupted, point)
 		cancel()
 		if execution != nil || !errors.Is(err, context.Canceled) {
 			t.Fatalf("Restore canceled after check %d = %T, %v; want nil, context.Canceled", after, execution, err)

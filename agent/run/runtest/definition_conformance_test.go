@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -56,8 +57,8 @@ func (d *definitionConformanceDefinition) Start(input run.Payload) (run.Executio
 	return &definitionConformanceExecution{definition: d, value: value.Value}, nil
 }
 
-func (d *definitionConformanceDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[definitionConformanceInput]("agenttest.definition_conformance")
+func (d *definitionConformanceDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[definitionConformanceInput]("agenttest.definition_conformance")
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +116,7 @@ func TestRunDefinitionConformanceAcceptsIsolatedDeterministicDefinition(t *testi
 		Input:          input,
 		FollowingTurns: []run.Turn{definitionTurn(2), definitionTurn(3)},
 		RestoredCases: []ExecutionConformanceCase{{
-			Name: "after one Step", State: restoredState, Turn: definitionTurn(2),
+			Name: "after one Step", Point: run.RestorePoint{State: restoredState}, Turn: definitionTurn(2),
 		}},
 	})
 }
@@ -193,7 +194,7 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 		{"restored following", func(c *DefinitionConformanceConfig) { c.RestoredCases[0].FollowingTurns = []run.Turn{invalid} }, "restored case"},
 		{"rejected name", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Name = " padded" }, "invalid name"},
 		{"rejected duplicate", func(c *DefinitionConformanceConfig) { c.RejectedCases = append(c.RejectedCases, c.RejectedCases[0]) }, "duplicated"},
-		{"rejected state", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].State = run.ExecutionState{} }, "invalid state"},
+		{"rejected state", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Point.State = run.ExecutionState{} }, "invalid state"},
 		{"rejected turn", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].Turn = invalid }, "rejected case"},
 		{"rejected kind", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].FailureKind = run.FailureKindInvalid }, "exact Failure kind and code"},
 		{"rejected code", func(c *DefinitionConformanceConfig) { c.RejectedCases[0].FailureCode = "Rejected" }, "exact Failure kind and code"},
@@ -201,8 +202,8 @@ func TestDefinitionConformanceValidatesEveryConfiguredTurn(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			config := DefinitionConformanceConfig{
 				Definition: definition, Input: input, InitialTurn: definitionTurn(1),
-				RestoredCases: []ExecutionConformanceCase{{Name: "sample", State: state, Turn: definitionTurn(1)}},
-				RejectedCases: []RejectedStepConformanceCase{{Name: "rejected", State: state, Turn: definitionTurn(1), FailureKind: run.FailureKindContract, FailureCode: "agenttest.rejected"}},
+				RestoredCases: []ExecutionConformanceCase{{Name: "sample", Point: run.RestorePoint{State: state}, Turn: definitionTurn(1)}},
+				RejectedCases: []RejectedStepConformanceCase{{Name: "rejected", Point: run.RestorePoint{State: state}, Turn: definitionTurn(1), FailureKind: run.FailureKindContract, FailureCode: "agenttest.rejected"}},
 			}
 			test.mutate(&config)
 			if err := config.Validate(); err == nil || !strings.Contains(err.Error(), test.want) {
@@ -291,7 +292,7 @@ func (r *rejectingDefinition) Start(run.Payload) (run.Execution, error) {
 	return &rejectingExecution{err: r.err}, nil
 }
 
-func (r *rejectingDefinition) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
+func (r *rejectingDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
 	return &rejectingExecution{err: r.err}, nil
 }
 
@@ -315,7 +316,7 @@ func TestVerifyRejectedStepRequiresAStableClassification(t *testing.T) {
 		t.Fatal(err)
 	}
 	sample := RejectedStepConformanceCase{Turn: definitionTurn(1),
-		Name: "sample", State: state,
+		Name: "sample", Point: run.RestorePoint{State: state},
 		FailureKind: run.FailureKindContract, FailureCode: "agenttest.rejected",
 	}
 	if verifyErr := verifyRejectedStep(t.Context(),
@@ -352,7 +353,7 @@ type terminalDefinition struct{ descriptor run.Descriptor }
 func (t terminalDefinition) Descriptor() run.Descriptor             { return t.descriptor }
 func (terminalDefinition) Start(run.Payload) (run.Execution, error) { return &terminalExecution{}, nil }
 
-func (terminalDefinition) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
+func (terminalDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
 	return &terminalExecution{}, nil
 }
 
@@ -387,5 +388,44 @@ func TestDefinitionConformanceEndsAtTheTerminalTransition(t *testing.T) {
 	config.FollowingTurns = []run.Turn{definitionTurn(2)}
 	if err := verifyFreshExecutions(t.Context(), config); err == nil || !strings.Contains(err.Error(), "follows a terminal Transition") {
 		t.Fatalf("Turn after termination = %v", err)
+	}
+}
+
+func TestRestorePointRetainsExactlyUnconsumedEffects(t *testing.T) {
+	first, second := definitionTurn(1).EffectID(0), definitionTurn(1).EffectID(1)
+	other := run.EffectID{Process: (run.StartID{Scope: "runtest", Key: "foreign"}).Root(), Step: 1}
+	if _, err := RestorePoint(run.ExecutionState{}, first, other); err == nil {
+		t.Fatal("accepted effects spanning processes")
+	}
+	point, err := RestorePoint(run.ExecutionState{}, first, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := run.EncodePayload(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := run.NewSettlement(run.SettlementStatusSucceeded, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := definitionTurn(2)
+	turn.Messages, err = run.NewInbox(run.Completion{Effect: second, Outcome: outcome}, run.Completion{Effect: first, Outcome: outcome})
+	if err != nil {
+		t.Fatal(err)
+	}
+	effect, err := run.NewDispatcherEffect(payload, run.EffectPolicy{Replay: run.ReplayPolicyNever})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transition, err := run.Yield(1, []run.Effect{effect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := UnconsumedEffects(point, turn, transition); !slices.Equal(got, []run.EffectID{first, turn.EffectID(0)}) {
+		t.Fatalf("effects after partial consumption: %v", got)
+	}
+	if got := slices.Collect(point.Effects); !slices.Equal(got, []run.EffectID{first, second}) {
+		t.Fatalf("earlier point changed: %v", got)
 	}
 }

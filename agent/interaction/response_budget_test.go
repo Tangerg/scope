@@ -224,7 +224,7 @@ func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 	snapshot := mustValue(state.snapshot())
 	for _, limit := range []int{size - 1, size} {
 		def := mustValue(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
-		_, err := def.Restore(t.Context(), snapshot)
+		_, err := def.Restore(t.Context(), run.RestorePoint{State: snapshot})
 		if limit < size {
 			if !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, ErrInvalidExecutionState) {
 				t.Errorf("restored %d-byte model envelope with limit %d: %v", size, limit, err)

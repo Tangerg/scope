@@ -112,7 +112,7 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := definition.Restore(t.Context(), missing); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: missing}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("restored a window with a missing invocation", err)
 	}
 	first := testTurn(1)
@@ -138,7 +138,7 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), state); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: state}); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("state admitted or unclassified: %v", err)
 			}
 		})

@@ -343,8 +343,8 @@ func (p *postgresDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &postgresExecution{input: input}, nil
 }
 
-func (p *postgresDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[string]("postgres.fixture")
+func (p *postgresDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[string]("postgres.fixture")
 	if err != nil {
 		return nil, err
 	}

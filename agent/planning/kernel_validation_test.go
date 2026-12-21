@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -78,15 +78,15 @@ func TestPlanningRestoreDistinguishesNullInputFromAbsent(t *testing.T) {
 	}
 	initial := planningValue(current.Start(input))
 	checkpoint := planningValue(initial.Snapshot())
-	if _, err := current.Restore(t.Context(), checkpoint); err != nil {
+	if _, err := current.Restore(t.Context(), run.RestorePoint{State: checkpoint}); err != nil {
 		t.Fatalf("lost explicit null: %v", err)
 	}
 	stringsOnly := planningValue(validationDefinition(config))
-	if _, err := stringsOnly.Restore(t.Context(), checkpoint); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := stringsOnly.Restore(t.Context(), run.RestorePoint{State: checkpoint}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("non-nullable input accepted null: %v", err)
 	}
 	absent := planningValue(run.ParsePayload([]byte(`{"world_state":{"conditions":[]}}`)))
-	if _, err := current.Restore(t.Context(), planningValue(run.NewExecutionState(executionStateKind, absent))); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := current.Restore(t.Context(), run.RestorePoint{State: planningValue(run.NewExecutionState(executionStateKind, absent))}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("accepted missing input: %v", err)
 	}
 }
@@ -111,24 +111,28 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 	definition := planningValue(validationDefinition(config))
 	newState := func() executionState {
 		return executionState{Input: planningValue(run.EncodePayload("task")), WorldState: validationWorld(t),
-			Action: &awaitedAction{Name: config.Actions[0].Action().Name(), Effect: awaited.From(validationTurn(2))}}
+			Action: &awaitedAction{Name: config.Actions[0].Action().Name()}}
 	}
-	if _, err := definition.Restore(t.Context(), planningValue(newState().snapshot())); err != nil {
+	if _, err := definition.Restore(t.Context(), planningValue(runtest.RestorePoint(planningValue(newState().snapshot()), validationTurn(2).EffectID(0)))); err != nil {
 		t.Fatalf("valid pending action rejected: %v", err)
 	}
 	initial := executionState{Input: planningValue(run.EncodePayload("task")), WorldState: validationWorld(t)}
 	observation := initial
-	observation.Sense = &awaitedSense{Effect: awaited.From(validationTurn(1))}
+	observation.Sense = &awaitedSense{}
 	for _, pending := range []executionState{newState(), observation} {
-		wire := string(planningValue(pending.snapshot()).Payload().JSON())
-		wrongSlot := planningValue(run.ParsePayload([]byte(strings.Replace(wire, `/0"`, `/1"`, 1))))
-		if _, err := definition.Restore(t.Context(), planningValue(run.NewExecutionState(executionStateKind, wrongSlot))); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatal("a lone Action or observation occupied a second slot", err)
+		snapshot := planningValue(pending.snapshot())
+		if strings.Contains(string(snapshot.Payload().JSON()), `"effect"`) {
+			t.Fatal("snapshot retained a kernel identity")
+		}
+		for _, effects := range [][]run.EffectID{nil, {validationTurn(2).EffectID(1)}, {validationTurn(1).EffectID(0), validationTurn(2).EffectID(0)}} {
+			if _, err := definition.Restore(t.Context(), planningValue(runtest.RestorePoint(snapshot, effects...))); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatalf("restored one pending operation with effects %v: %v", effects, err)
+			}
 		}
 	}
 	encoded := string(planningValue(initial.snapshot()).Payload().JSON())
 	withoutEffect := planningValue(run.ParsePayload([]byte(strings.TrimSuffix(encoded, "}") + `,"sense":{}}`)))
-	if _, err := definition.Restore(t.Context(), planningValue(run.NewExecutionState(executionStateKind, withoutEffect))); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: planningValue(run.NewExecutionState(executionStateKind, withoutEffect))}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("observation without its Effect restored: %v", err)
 	}
 	for _, test := range []struct {
@@ -136,19 +140,19 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 		change func(*executionState)
 	}{
 		{"observation beside action", func(s *executionState) {
-			s.Sense = &awaitedSense{Effect: awaited.From(validationTurn(2))}
+			s.Sense = &awaitedSense{}
 		}},
 		{"input schema", func(s *executionState) { s.Input = planningValue(run.EncodePayload(42)) }},
 		{"unknown action", func(s *executionState) { s.Action.Name = "action.unknown" }},
 		{"unknown confirmed action", func(s *executionState) {
-			s.Action, s.Sense = nil, &awaitedSense{Effect: awaited.From(validationTurn(2)), Confirms: "action.unknown"}
+			s.Action, s.Sense = nil, &awaitedSense{Confirms: "action.unknown"}
 		}},
 		{"action after reaching the goal", func(s *executionState) {
 			s.WorldState = planningValue(s.WorldState.Apply(slices.Collect(config.Goal.Conditions())...))
 		}},
 		{"confirmation of an action started after reaching the goal", func(s *executionState) {
 			s.WorldState = planningValue(s.WorldState.Apply(slices.Collect(config.Goal.Conditions())...))
-			s.Action, s.Sense = nil, &awaitedSense{Effect: awaited.From(validationTurn(3)), Confirms: s.Action.Name}
+			s.Action, s.Sense = nil, &awaitedSense{Confirms: s.Action.Name}
 		}},
 		{"inapplicable action", func(s *executionState) { s.WorldState = WorldState{} }},
 		{"excluded current action", func(s *executionState) {
@@ -167,10 +171,8 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 			s.Attempts = []Attempt{{ActionName: run.QualifiedName(s.Action.Name), Status: AttemptSucceeded}, {ActionName: run.QualifiedName(s.Action.Name), Status: AttemptSucceeded}, {ActionName: run.QualifiedName(s.Action.Name), Status: AttemptSucceeded}}
 		}},
 		{"dispatcher retains child", func(s *executionState) {
-			s.Action.Effect = awaited.Single{}
 			s.Action.Child = new(child.Running(planningValue(validationTurn(1).Process.Child(planningValue(planningChildKey(s.Action.Name, 1))))))
 		}},
-		{"missing effect", func(s *executionState) { s.Action.Effect = awaited.Single{} }},
 		{"initial observation repeats attempts", func(s *executionState) {
 			s.Attempts = []Attempt{{ActionName: run.QualifiedName(s.Action.Name), Status: AttemptSucceeded}}
 			s.Action = nil
@@ -179,7 +181,7 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state := newState()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), planningValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), planningValue(runtest.RestorePoint(planningValue(state.snapshot()), validationTurn(2).EffectID(0)))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored contradictory progress: %v", err)
 			}
 		})
@@ -198,8 +200,11 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 		return executionState{Input: planningValue(run.EncodePayload("task")), WorldState: validationWorld(t),
 			Action: &awaitedAction{Name: config.Actions[0].Action().Name(), Child: new(child.Running(planningValue(validationTurn(1).Process.Child(key))))}}
 	}
-	if _, err := definition.Restore(t.Context(), planningValue(newState().snapshot())); err != nil {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: planningValue(newState().snapshot())}); err != nil {
 		t.Fatalf("valid child ownership rejected: %v", err)
+	}
+	if _, err := definition.Restore(t.Context(), planningValue(runtest.RestorePoint(planningValue(newState().snapshot()), validationTurn(2).EffectID(0)))); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("running child retained its start Effect", err)
 	}
 	failed := planningValue(run.NewFailure(run.FailureKindExternal, "test.admission.rejected", "child refused"))
 	for _, test := range []struct {
@@ -217,12 +222,11 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 			s.Action.Child = new(child.Pending(validationTurn(2).EffectID(1)))
 		}},
 		{"already rejected", func(s *executionState) { s.Action.Child = new(child.Rejected(failed)) }},
-		{"child beside its Effect", func(s *executionState) { s.Action.Effect = awaited.From(validationTurn(2)) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newState()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), planningValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: planningValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored child ownership outside its declared action: %v", err)
 			}
 		})
@@ -248,16 +252,16 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 				return Plan{}, false, nil
 			})
 			definition := planningValue(validationDefinition(config))
-			request := awaited.From(validationTurn(3))
-			state := executionState{Input: planningValue(run.EncodePayload("work")), Sense: &awaitedSense{Effect: request}}
+			request := validationTurn(3).EffectID(0)
+			state := executionState{Input: planningValue(run.EncodePayload("work")), Sense: &awaitedSense{}}
 			observed := validationWorld(t)
 			if test.confirm {
 				state.Sense.Confirms = config.Actions[0].Action().Name()
 				state.WorldState = observed
 				observed = planningValue(observed.Apply(slices.Collect(config.Goal.Conditions())...))
 			}
-			execution := planningValue(definition.Restore(t.Context(), planningValue(state.snapshot())))
-			completion := run.Completion{Effect: request.ID(), Outcome: planningValue(senseSettlement(observed, nil))}
+			execution := planningValue(definition.Restore(t.Context(), planningValue(runtest.RestorePoint(planningValue(state.snapshot()), request))))
+			completion := run.Completion{Effect: request, Outcome: planningValue(senseSettlement(observed, nil))}
 			next := planningValue(execution.Step(t.Context(), validationTurn(4, completion)))
 			payload, completed := next.Output()
 			if !completed {
@@ -423,7 +427,7 @@ func TestPlanningChildRejectionIsObservedBeforeReplanning(t *testing.T) {
 	if envelope.operation() != operationSense {
 		t.Fatal("child rejection replanned against an old world observation")
 	}
-	restored := planningValue(definition.Restore(t.Context(), planningValue(execution.Snapshot())))
+	restored := planningValue(definition.Restore(t.Context(), planningValue(runtest.RestorePoint(planningValue(execution.Snapshot()), validationTurn(3).EffectID(0)))))
 	complete := planningValue(restored.Step(t.Context(), validationTurn(4, run.Completion{Effect: validationTurn(3).EffectID(0), Outcome: planningValue(senseSettlement(validationWorld(t), nil))})))
 	payload, completed := complete.Output()
 	if !completed {

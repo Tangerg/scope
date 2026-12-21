@@ -32,8 +32,8 @@ func (d definition) Start(p run.Payload) (run.Execution, error) {
 	return &execution{Text: text}, err
 }
 
-func (d definition) Restore(_ context.Context, s run.ExecutionState) (run.Execution, error) {
-	v, err := s.Decode[execution](d.descriptor.Name())
+func (d definition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	v, err := point.State.Decode[execution](d.descriptor.Name())
 	return &v, err
 }
 

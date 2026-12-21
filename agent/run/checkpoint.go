@@ -195,6 +195,12 @@ type ProcessCheckpoint struct {
 	ExitedAt *time.Time `json:"exited_at,omitzero"`
 }
 
+// RestorePoint borrows Pending and Inbox. Keep the checkpoint unchanged
+// for the lifetime of the view.
+func (p ProcessCheckpoint) RestorePoint() RestorePoint {
+	return RestorePoint{State: p.State, process: p.Started.Process, pending: p.Pending, inbox: p.Inbox}
+}
+
 func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 	type wire ProcessCheckpoint
 	return jsonwire.DecodeInto(data, (*wire)(p))

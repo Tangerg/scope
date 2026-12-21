@@ -15,6 +15,7 @@ import (
 const actionChildKeyNamespace = "planning.action"
 
 type execution struct {
+	pending    run.EffectID
 	definition *definition
 	state      executionState
 	excluded   excludedActions
@@ -60,12 +61,13 @@ func (e *execution) requestSense(turn run.Turn, consumedMessages uint32, confirm
 		return run.Transition{}, err
 	}
 	e.state.Action = nil
-	e.state.Sense = &awaitedSense{Effect: awaited.From(turn), Confirms: confirms}
+	e.pending = turn.EffectID(0)
+	e.state.Sense = &awaitedSense{Confirms: confirms}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
 func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	sensed, failure, err := e.state.Sense.Effect.Settlement[senseResult](turn.Messages, ErrInvalidProtocol)
+	sensed, failure, err := awaited.Settlement[senseResult](e.pending, turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -79,6 +81,7 @@ func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transit
 		e.confirmAction(binding.action)
 	}
 	e.state.Sense = nil
+	e.pending = run.EffectID{}
 	return e.decide(ctx, turn, 1)
 }
 
@@ -151,7 +154,8 @@ func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding 
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.Action = &awaitedAction{Name: binding.action.name, Effect: awaited.From(turn)}
+	e.pending = turn.EffectID(0)
+	e.state.Action = &awaitedAction{Name: binding.action.name}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -184,7 +188,7 @@ func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding a
 
 func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	name := e.state.Action.Name
-	_, failure, err := e.state.Action.Effect.Settlement[actionCompleted](turn.Messages, ErrInvalidProtocol)
+	_, failure, err := awaited.Settlement[actionCompleted](e.pending, turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}

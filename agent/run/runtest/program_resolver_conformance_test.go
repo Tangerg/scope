@@ -21,7 +21,7 @@ func (r resolverTestDefinition) Start(run.Payload) (run.Execution, error) {
 	return nil, errors.New("runtest: resolver fixture does not execute")
 }
 
-func (r resolverTestDefinition) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
+func (r resolverTestDefinition) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
 	return nil, errors.New("runtest: resolver fixture does not execute")
 }
 

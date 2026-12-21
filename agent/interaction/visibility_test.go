@@ -40,7 +40,7 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 		t.Fatalf("start projected one search %d times", projections)
 	}
 	snapshot := mustValue(current.Snapshot())
-	recovered := mustValue(d.Restore(t.Context(), snapshot))
+	recovered := mustValue(d.Restore(t.Context(), run.RestorePoint{State: snapshot}))
 	if projections != 2 || !mustValue(recovered.Snapshot()).Payload().Equal(snapshot.Payload()) {
 		t.Fatalf("restore must rebuild the view once from the transcript, projections=%d", projections)
 	}
@@ -128,7 +128,7 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 		WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1,
 		ToolRound: &toolCallRound{Response: response, Results: []toolCallResult{rejectedCallResult("truncated")}},
 	}
-	if _, err := d.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("rejected round restored with an unbound disclosure: %v", err)
 	}
 	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
@@ -139,7 +139,7 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 		t.Fatalf("truncation bypassed hosted disclosure admission: %v", err)
 	}
 	response.Message.Parts[1].Discovery.Loaded[0] = "hidden"
-	recovered := mustValue(d.Restore(t.Context(), mustValue(state.snapshot())))
+	recovered := mustValue(d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}))
 	_ = mustValue(recovered.Step(t.Context(), testTurn(3)))
 	next := testTurn(4)
 	next.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())}))

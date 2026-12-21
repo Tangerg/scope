@@ -322,7 +322,7 @@ func failingDefinitionConfig(t *testing.T) (*definitionConformanceDefinition, De
 	}
 	return definition, DefinitionConformanceConfig{
 		Definition: definition, Input: input, InitialTurn: definitionTurn(1),
-		RestoredCases: []ExecutionConformanceCase{{Name: "captured", State: state, Turn: definitionTurn(1)}},
+		RestoredCases: []ExecutionConformanceCase{{Name: "captured", Point: run.RestorePoint{State: state}, Turn: definitionTurn(1)}},
 	}
 }
 
@@ -357,7 +357,7 @@ func changedRestoredStateSuite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.Definition = &definitionProbe{describe: definition.Descriptor, start: definition.Start, restore: func(context.Context, run.ExecutionState) (run.Execution, error) {
+	config.Definition = &definitionProbe{describe: definition.Descriptor, start: definition.Start, restore: func(context.Context, run.RestorePoint) (run.Execution, error) {
 		return definition.Start(changed)
 	}}
 	RunDefinitionConformance(t, config)
@@ -365,9 +365,9 @@ func changedRestoredStateSuite(t *testing.T) {
 
 func unclassifiedRejectionSuite(t *testing.T) {
 	definition, config := failingDefinitionConfig(t)
-	config.RejectedCases = []RejectedStepConformanceCase{{Name: "declared", State: config.RestoredCases[0].State, Turn: definitionTurn(1), FailureKind: run.FailureKindContract, FailureCode: "test.rejected"}}
-	config.Definition = &definitionProbe{describe: definition.Descriptor, start: definition.Start, restore: func(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-		execution, err := definition.Restore(ctx, state)
+	config.RejectedCases = []RejectedStepConformanceCase{{Name: "declared", Point: config.RestoredCases[0].Point, Turn: definitionTurn(1), FailureKind: run.FailureKindContract, FailureCode: "test.rejected"}}
+	config.Definition = &definitionProbe{describe: definition.Descriptor, start: definition.Start, restore: func(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+		execution, err := definition.Restore(ctx, point)
 		if err != nil {
 			return nil, err
 		}

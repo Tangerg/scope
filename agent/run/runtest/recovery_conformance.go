@@ -528,8 +528,8 @@ func (r *recoveryDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &recoveryExecution{definition: r, state: recoveryState{Input: input}}, nil
 }
 
-func (r *recoveryDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[recoveryState](recoveryFixtureKind)
+func (r *recoveryDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[recoveryState](recoveryFixtureKind)
 	if err != nil {
 		return nil, err
 	}

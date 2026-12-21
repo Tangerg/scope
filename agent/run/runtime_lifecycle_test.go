@@ -732,11 +732,11 @@ func (c *childControlDefinition) Start(Payload) (Execution, error) {
 	return &childControlExecution{definition: c}, nil
 }
 
-func (c *childControlDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
+func (c *childControlDefinition) Restore(ctx context.Context, point RestorePoint) (Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	phase, err := state.Decode[childControlPhase]("test.child_control")
+	phase, err := point.State.Decode[childControlPhase]("test.child_control")
 	if err != nil {
 		return nil, err
 	}

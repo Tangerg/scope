@@ -47,8 +47,8 @@ func (fixtureDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &fixtureExecution{Value: value.Value, NullOutput: value.NullOutput}, nil
 }
 
-func (fixtureDefinition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	execution, err := state.Decode[fixtureExecution]("test.trajectory")
+func (fixtureDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	execution, err := point.State.Decode[fixtureExecution]("test.trajectory")
 	if err != nil {
 		return nil, err
 	}

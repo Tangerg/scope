@@ -140,11 +140,11 @@ func (*uppercaseDefinition) Start(input agentrun.Payload) (agentrun.Execution, e
 	return &uppercaseExecution{Text: decoded.Text}, nil
 }
 
-func (*uppercaseDefinition) Restore(ctx context.Context, state agentrun.ExecutionState) (agentrun.Execution, error) {
+func (*uppercaseDefinition) Restore(ctx context.Context, point agentrun.RestorePoint) (agentrun.Execution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	execution, err := state.Decode[uppercaseExecution](uppercaseStateKind)
+	execution, err := point.State.Decode[uppercaseExecution](uppercaseStateKind)
 	if err != nil {
 		return nil, err
 	}

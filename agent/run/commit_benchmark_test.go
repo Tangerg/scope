@@ -198,8 +198,8 @@ func (e *effectCommitDefinition) Start(Payload) (Execution, error) {
 	return &effectCommitExecution{marks: e.marks}, nil
 }
 
-func (e *effectCommitDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	completed, err := state.Decode[int]("benchmark.effects")
+func (e *effectCommitDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	completed, err := point.State.Decode[int]("benchmark.effects")
 	if err != nil {
 		return nil, err
 	}
@@ -284,8 +284,8 @@ func (b *boundedEffectDefinition) Start(Payload) (Execution, error) {
 	return &boundedEffectExecution{marks: b.marks, effects: b.effects}, nil
 }
 
-func (b *boundedEffectDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	completed, err := state.Decode[int]("benchmark.effects")
+func (b *boundedEffectDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	completed, err := point.State.Decode[int]("benchmark.effects")
 	if err != nil {
 		return nil, err
 	}

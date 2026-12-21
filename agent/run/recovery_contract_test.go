@@ -24,8 +24,8 @@ func (d *dynamicChildDefinition) Start(Payload) (Execution, error) {
 	return &dynamicChildExecution{definition: d}, nil
 }
 
-func (d *dynamicChildDefinition) Restore(_ context.Context, state ExecutionState) (Execution, error) {
-	exited, err := state.Decode[bool]("test.dynamic_child")
+func (d *dynamicChildDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
+	exited, err := point.State.Decode[bool]("test.dynamic_child")
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +205,11 @@ type contextDefinition struct{ descriptor Descriptor }
 func (c contextDefinition) Descriptor() Descriptor         { return c.descriptor }
 func (contextDefinition) Start(Payload) (Execution, error) { return contextExecution{}, nil }
 
-func (contextDefinition) Restore(ctx context.Context, state ExecutionState) (Execution, error) {
+func (contextDefinition) Restore(ctx context.Context, point RestorePoint) (Execution, error) {
 	if ctx.Value(contextValueKey{}) != nil {
 		return nil, errors.New("host context leaked into restoration")
 	}
-	if _, err := state.Decode[bool]("test.context"); err != nil {
+	if _, err := point.State.Decode[bool]("test.context"); err != nil {
 		return nil, err
 	}
 	return contextExecution{}, nil

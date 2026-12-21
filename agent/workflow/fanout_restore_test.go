@@ -68,7 +68,7 @@ func TestFanoutRestoreAdmitsSuccessAndFailureVariants(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if _, err := definition.Restore(t.Context(), snapshot); err != nil {
+					if _, err := definition.Restore(t.Context(), run.RestorePoint{State: snapshot}); err != nil {
 						t.Fatalf("valid fan-out outcome rejected: %v", err)
 					}
 				})
@@ -103,7 +103,7 @@ func TestFanoutRecoveryRejectsInvalidProgressBeforeActivation(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if _, restoreErr := definition.Restore(t.Context(), snapshot); !errors.Is(restoreErr, ErrInvalidExecutionState) {
+					if _, restoreErr := definition.Restore(t.Context(), run.RestorePoint{State: snapshot}); !errors.Is(restoreErr, ErrInvalidExecutionState) {
 						t.Fatalf("invalid fan-out progress admitted: %v", restoreErr)
 					}
 					root := testTurn(2).Process

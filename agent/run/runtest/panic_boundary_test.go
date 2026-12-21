@@ -14,7 +14,7 @@ func (p panickingCallbacks) Descriptor() run.Descriptor { panic(p.cause) }
 
 func (p panickingCallbacks) Start(run.Payload) (run.Execution, error) { panic(p.cause) }
 
-func (p panickingCallbacks) Restore(context.Context, run.ExecutionState) (run.Execution, error) {
+func (p panickingCallbacks) Restore(context.Context, run.RestorePoint) (run.Execution, error) {
 	panic(p.cause)
 }
 
@@ -30,7 +30,7 @@ func TestDefinitionConformancePreservesTypedPanicEvidence(t *testing.T) {
 	for operation, call := range map[string]func() error{
 		"Definition.Descriptor": func() error { _, err := callDescriptor(fixture); return err },
 		"Definition.Start":      func() error { _, err := callStart(fixture, run.Payload{}); return err },
-		"Definition.Restore":    func() error { _, err := callRestore(t.Context(), fixture, run.ExecutionState{}); return err },
+		"Definition.Restore":    func() error { _, err := callRestore(t.Context(), fixture, run.RestorePoint{}); return err },
 		"Execution.Step":        func() error { _, err := callStep(t.Context(), fixture, definitionTurn(1)); return err },
 		"Execution.Snapshot":    func() error { _, err := callSnapshot(fixture); return err },
 	} {

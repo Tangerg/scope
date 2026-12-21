@@ -49,8 +49,8 @@ func (d definition) Start(in run.Payload) (run.Execution, error) {
 	return &execution{wait: d.wait}, nil
 }
 
-func (d definition) Restore(_ context.Context, s run.ExecutionState) (run.Execution, error) {
-	v, err := s.Decode[state]("test.booking")
+func (d definition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	v, err := point.State.Decode[state]("test.booking")
 	return &execution{wait: d.wait, state: v}, err
 }
 

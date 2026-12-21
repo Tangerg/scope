@@ -9,6 +9,7 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -161,16 +162,26 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	}, nil
 }
 
-// Restore recreates an Interaction solely from its opaque state. It accepts
-// the current Interaction state schema and rejects unknown fields.
-func (d *definition) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, state, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
+func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
+	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.validate(ctx, d)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &execution{definition: d, state: decoded}, nil
+	execution := &execution{definition: d, state: decoded}
+	switch decoded.phase() {
+	case phaseAwaitingContext, phaseAwaitingModel:
+		execution.pending, err = awaited.Single(point, ErrInvalidExecutionState)
+		if err != nil {
+			return nil, err
+		}
+	case phaseReadyModel, phaseToolRound:
+		for range point.Effects {
+			return nil, ErrInvalidExecutionState
+		}
+	}
+	return execution, nil
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {

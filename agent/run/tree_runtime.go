@@ -549,7 +549,7 @@ func (t *treeRuntime) activate() error {
 	for _, p := range members {
 		work = work[:0]
 		for pos, pending := range p.pending {
-			if pending.unknown == nil {
+			if !pending.unknown().Valid() {
 				work = append(work, pos)
 			}
 		}
@@ -851,7 +851,7 @@ func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, err
 	if err != nil {
 		return effectState{}, err
 	}
-	if pending.unknown == nil || t.jobs[id] != nil {
+	if !pending.unknown().Valid() || t.jobs[id] != nil {
 		return effectState{}, ErrEffectNotPending
 	}
 	return pending, nil
@@ -922,14 +922,13 @@ func (t *treeRuntime) emitter(p *processState, id EffectID) DeltaEmitter {
 	}
 	pos := id.Position()
 	pending := p.pending[pos]
-	if pending.stream != nil {
-		return pending.stream.emit
+	if pending.dispatch != nil && pending.dispatch.stream != nil {
+		return pending.dispatch.stream.emit
 	}
 	emitter := &deltaEmitter{effect: id, epoch: t.state.epoch, channel: t.runtime.deltas}
 	if pending.effect.permitsReplay() {
-		pending.stream = emitter
 		t.mu.Lock()
-		p.pending[pos] = pending
+		p.dispatchState(pos).stream = emitter
 		t.mu.Unlock()
 	}
 	return emitter.emit

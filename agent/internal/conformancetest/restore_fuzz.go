@@ -10,12 +10,12 @@ import (
 // Snapshot. A member absent from a record never reaches its type's decoder, so
 // an admitted state that snapshots into one Restore refuses exposes a check the
 // Strategy left to a decoder that never ran.
-func FuzzRestoreRoundTrip(f *testing.F, definition run.Definition, kind string, seeds ...run.ExecutionState) {
+func FuzzRestoreRoundTrip(f *testing.F, definition run.Definition, kind string, seeds ...run.RestorePoint) {
 	f.Helper()
-	for _, seed := range seeds {
-		f.Add([]byte(seed.Payload().JSON()))
+	for index, seed := range seeds {
+		f.Add(uint64(index), []byte(seed.State.Payload().JSON()))
 	}
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(t *testing.T, index uint64, data []byte) {
 		payload, err := run.ParsePayload(data)
 		if err != nil {
 			return
@@ -24,7 +24,9 @@ func FuzzRestoreRoundTrip(f *testing.F, definition run.Definition, kind string, 
 		if err != nil {
 			return
 		}
-		execution, err := definition.Restore(t.Context(), state)
+		point := seeds[index%uint64(len(seeds))]
+		point.State = state
+		execution, err := definition.Restore(t.Context(), point)
 		if err != nil {
 			return
 		}
@@ -32,7 +34,8 @@ func FuzzRestoreRoundTrip(f *testing.F, definition run.Definition, kind string, 
 		if err != nil {
 			t.Fatalf("admitted state cannot snapshot: %v", err)
 		}
-		restored, err := definition.Restore(t.Context(), first)
+		point.State = first
+		restored, err := definition.Restore(t.Context(), point)
 		if err != nil {
 			t.Fatalf("admitted state does not restore from its own snapshot: %v\nrecord: %s", err, data)
 		}

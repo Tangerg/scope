@@ -13,13 +13,13 @@ import (
 type definitionProbe struct {
 	describe func() run.Descriptor
 	start    func(run.Payload) (run.Execution, error)
-	restore  func(context.Context, run.ExecutionState) (run.Execution, error)
+	restore  func(context.Context, run.RestorePoint) (run.Execution, error)
 }
 
 func (d *definitionProbe) Descriptor() run.Descriptor                     { return d.describe() }
 func (d *definitionProbe) Start(input run.Payload) (run.Execution, error) { return d.start(input) }
 
-func (d *definitionProbe) Restore(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+func (d *definitionProbe) Restore(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
 	return d.restore(ctx, state)
 }
 
@@ -72,11 +72,11 @@ func TestDefinitionConformanceRejectsBrokenLifecycleContracts(t *testing.T) {
 			})
 		}, "Snapshot returned an invalid state"},
 		{"restore failure", func(probe *definitionProbe) {
-			probe.restore = func(context.Context, run.ExecutionState) (run.Execution, error) { return nil, cause }
+			probe.restore = func(context.Context, run.RestorePoint) (run.Execution, error) { return nil, cause }
 		}, "Definition.Restore: fixture callback refused"},
 		{"restored step failure", func(probe *definitionProbe) {
 			restore := probe.restore
-			probe.restore = func(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
 				execution, err := restore(ctx, state)
 				if err != nil {
 					return nil, err
@@ -87,13 +87,13 @@ func TestDefinitionConformanceRejectsBrokenLifecycleContracts(t *testing.T) {
 			}
 		}, "Execution.Step: fixture callback refused"},
 		{"nil restore", func(probe *definitionProbe) {
-			probe.restore = func(context.Context, run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(context.Context, run.RestorePoint) (run.Execution, error) {
 				return (*executionProbe)(nil), nil
 			}
 		}, "Restore returned a nil Execution"},
 		{"invalid restored snapshot", func(probe *definitionProbe) {
 			restore := probe.restore
-			probe.restore = func(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
 				execution, err := restore(ctx, state)
 				if err != nil {
 					return nil, err
@@ -169,7 +169,7 @@ func TestDefinitionConformanceRejectsUnusableInputsAndRestoredCases(t *testing.T
 		t.Fatalf("input schema mismatch = %v", err)
 	}
 	var typedNil *executionProbe
-	if _, err := verifyExecutionStep(t.Context(), definition, typedNil, typedNil, definitionTurn(1)); err == nil || !strings.Contains(err.Error(), "nil Execution") {
+	if _, err := verifyExecutionStep(t.Context(), definition, typedNil, typedNil, &run.RestorePoint{}, definitionTurn(1)); err == nil || !strings.Contains(err.Error(), "nil Execution") {
 		t.Fatalf("nil execution pair = %v", err)
 	}
 }
@@ -182,11 +182,11 @@ func TestRestorationConformanceRejectsUnfaithfulOrFailedRecovery(t *testing.T) {
 		want      string
 	}{
 		{"first restore fails", func(probe *definitionProbe, _ run.ExecutionState) {
-			probe.restore = func(context.Context, run.ExecutionState) (run.Execution, error) { return nil, cause }
+			probe.restore = func(context.Context, run.RestorePoint) (run.Execution, error) { return nil, cause }
 		}, "Definition.Restore"},
 		{"second restore fails", func(probe *definitionProbe, _ run.ExecutionState) {
 			restore, calls := probe.restore, 0
-			probe.restore = func(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
 				calls++
 				if calls == 2 {
 					return nil, cause
@@ -195,7 +195,7 @@ func TestRestorationConformanceRejectsUnfaithfulOrFailedRecovery(t *testing.T) {
 			}
 		}, "Definition.Restore"},
 		{"restored snapshot fails", func(probe *definitionProbe, _ run.ExecutionState) {
-			probe.restore = func(context.Context, run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(context.Context, run.RestorePoint) (run.Execution, error) {
 				return &executionProbe{snapshot: func() (run.ExecutionState, error) { return run.ExecutionState{}, cause }}, nil
 			}
 		}, "Execution.Snapshot"},
@@ -206,7 +206,7 @@ func TestRestorationConformanceRejectsUnfaithfulOrFailedRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			probe.restore = func(context.Context, run.ExecutionState) (run.Execution, error) {
+			probe.restore = func(context.Context, run.RestorePoint) (run.Execution, error) {
 				return &executionProbe{snapshot: func() (run.ExecutionState, error) { return changed, nil }}, nil
 			}
 		}, "restored state"},
@@ -227,7 +227,7 @@ func TestRestorationConformanceRejectsUnfaithfulOrFailedRecovery(t *testing.T) {
 			}
 			probe := &definitionProbe{describe: base.Descriptor, start: base.Start, restore: base.Restore}
 			test.configure(probe, state)
-			err = verifyRestoredExecutions(t.Context(), probe, ExecutionConformanceCase{Turn: definitionTurn(1), State: state})
+			err = verifyRestoredExecutions(t.Context(), probe, ExecutionConformanceCase{Turn: definitionTurn(1), Point: run.RestorePoint{State: state}})
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("invalid restore accepted: %v, want %s", err, test.want)
 			}
@@ -302,7 +302,7 @@ func TestConformanceReportsFailuresAtEachExecutionComparisonBoundary(t *testing.
 				right = &executionProbe{snapshot: right.Snapshot, step: badStep}
 			}
 			if test.restored {
-				probe.restore = func(ctx context.Context, state run.ExecutionState) (run.Execution, error) {
+				probe.restore = func(ctx context.Context, state run.RestorePoint) (run.Execution, error) {
 					execution, restoreErr := base.Restore(ctx, state)
 					if restoreErr != nil {
 						return nil, restoreErr
@@ -310,7 +310,7 @@ func TestConformanceReportsFailuresAtEachExecutionComparisonBoundary(t *testing.
 					return &executionProbe{snapshot: execution.Snapshot, step: badStep}, nil
 				}
 			}
-			_, err = verifyExecutionStep(t.Context(), probe, left, right, definitionTurn(1))
+			_, err = verifyExecutionStep(t.Context(), probe, left, right, &run.RestorePoint{}, definitionTurn(1))
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("comparison defect was accepted or misreported: %v, want %s", err, test.want)
 			}
@@ -346,7 +346,7 @@ func TestConformanceRejectsEqualTransitionsWithDifferentResultingState(t *testin
 		}
 		return right.Snapshot()
 	}
-	_, err = verifyExecutionStep(t.Context(), definition, left, changed, definitionTurn(1))
+	_, err = verifyExecutionStep(t.Context(), definition, left, changed, &run.RestorePoint{}, definitionTurn(1))
 	if !errors.Is(err, errConformanceValuesDiffer) || !strings.Contains(err.Error(), "resulting Execution state") {
 		t.Fatalf("equal Transitions hid divergent resulting state: %v", err)
 	}

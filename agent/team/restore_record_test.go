@@ -36,15 +36,15 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 // its invocation must still be refused.
 func TestTeamRestoreRejectsATaskWithoutItsInvocation(t *testing.T) {
 	definition, encoded := pendingTaskRecord(t)
-	if _, err := definition.Restore(t.Context(), encoded); err != nil {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: encoded}); err != nil {
 		t.Fatalf("valid task rejected: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), withoutTaskInvocation(t, encoded)); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: withoutTaskInvocation(t, encoded)}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("task without invocation admitted: %v", err)
 	}
 }
 
 func FuzzTeamRestoreRoundTrip(f *testing.F) {
 	definition, encoded := pendingTaskRecord(f)
-	conformancetest.FuzzRestoreRoundTrip(f, definition, stateKind, encoded, withoutTaskInvocation(f, encoded))
+	conformancetest.FuzzRestoreRoundTrip(f, definition, stateKind, run.RestorePoint{State: encoded}, run.RestorePoint{State: withoutTaskInvocation(f, encoded)})
 }

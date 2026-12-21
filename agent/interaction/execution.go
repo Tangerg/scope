@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
@@ -14,6 +13,7 @@ import (
 )
 
 type execution struct {
+	pending    run.EffectID
 	definition *definition
 	state      executionState
 }
@@ -101,7 +101,7 @@ func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, retained w
 		return run.Transition{}, err
 	}
 	e.state.WorkingContext = retained
-	e.state.PendingEffect = awaited.From(turn)
+	e.pending = turn.EffectID(0)
 	e.state.ModelCallCount = call.Sequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -113,7 +113,7 @@ func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, requ
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.PendingEffect = awaited.From(turn)
+	e.pending = turn.EffectID(0)
 	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -126,7 +126,7 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	if !arrival.position.Valid() {
 		return e.awaitPendingEffect(arrival)
 	}
-	e.state.PendingEffect = awaited.Single{}
+	e.pending = run.EffectID{}
 	if arrival.failure.Valid() {
 		return run.Fail(arrival.consumed, arrival.failure)
 	}
@@ -164,7 +164,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 		return e.awaitPendingEffect(arrival)
 	}
 	consumedMessages := arrival.consumed
-	e.state.PendingEffect = awaited.Single{}
+	e.pending = run.EffectID{}
 	if arrival.failure.Valid() {
 		return run.Fail(consumedMessages, arrival.failure)
 	}
@@ -356,7 +356,7 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 				return effectArrival{}, ErrInvalidSteer
 			}
 		case run.Completion:
-			if arrival.position.Valid() || value.Effect != e.state.PendingEffect.ID() {
+			if arrival.position.Valid() || value.Effect != e.pending {
 				return effectArrival{}, ErrInvalidProtocol
 			}
 			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)

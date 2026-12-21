@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -182,10 +182,11 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 			tools := mustValue(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: test.visible}, {Tool: scriptTool{name: "hidden"}, Loading: chat.ToolLoadingDeferred}}}))
 			def := mustValue(newDefinition(Config{Name: "test.visibility", Description: "Restore confirmed discoveries.", Tools: tools}))
 			state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: test.count}
+			var effects []run.EffectID
 			if test.count > 0 {
-				state.PendingEffect = awaited.From(testTurn(5))
+				effects = []run.EffectID{testTurn(5).EffectID(0)}
 			}
-			if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); err != nil {
+			if _, err := def.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(state.snapshot()), effects...))); err != nil {
 				t.Fatalf("base checkpoint: %v", err)
 			}
 			name := chat.SanitizeToolName(test.visible.Definition().Name)
@@ -195,7 +196,7 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 			state.WorkingContext.Messages = append(state.WorkingContext.Messages, chat.NewToolMessage(chat.ToolResult{
 				ID: "search", Name: name, Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`))), Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"hidden"}},
 			}))
-			_, err := def.Restore(t.Context(), mustValue(state.snapshot()))
+			_, err := def.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(state.snapshot()), effects...)))
 			if (err == nil) != test.admit || err != nil && !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restore: %v", err)
 			}
@@ -204,12 +205,12 @@ func TestRestoreRequiresAReachableSourceForDeferredVisibility(t *testing.T) {
 				result := last.Parts[0].ToolResult
 				saved := result.Discovery
 				result.Discovery = nil
-				if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+				if _, err := def.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(state.snapshot()), effects...))); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored tool output with its disclosure removed: %v", err)
 				}
 				result.Discovery = saved
 				last.Parts[0].ToolResult.Output = mustValue(tool.NewJSONOutput([]byte(`{"loaded":[]}`)))
-				if _, err := def.Restore(t.Context(), mustValue(state.snapshot())); !errors.Is(err, ErrInvalidExecutionState) {
+				if _, err := def.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(state.snapshot()), effects...))); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Fatalf("restored disclosure without supporting output: %v", err)
 				}
 			}

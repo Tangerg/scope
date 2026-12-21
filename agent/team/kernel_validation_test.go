@@ -68,7 +68,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 			Controls: []controlState{{Control: Control{Task: taskKey, CancelReason: &reason}, Effect: &controlEffect}},
 		}
 	}
-	if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, newState()))); err != nil {
+	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(stateKind, newState()))}); err != nil {
 		t.Fatalf("valid progress rejected: %v", err)
 	}
 	valid := require(run.NewExecutionState(stateKind, newState()))
@@ -79,7 +79,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 	} {
 		payload := bytes.Replace(valid.Payload().JSON(), original, []byte(invalid), 1)
 		progress := require(run.NewExecutionState(stateKind, require(run.ParsePayload(payload))))
-		if _, err := definition.Restore(t.Context(), progress); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: progress}); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("restored invalid task obligation %s: %v", invalid, err)
 		}
 	}
@@ -133,14 +133,14 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state := newState()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), require(run.NewExecutionState(stateKind, state))); err == nil {
+			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(stateKind, state))}); err == nil {
 				t.Fatal("restored progress that disagreed with the bound team contract")
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := definition.Restore(ctx, require(run.NewExecutionState(stateKind, newState()))); !errors.Is(err, context.Canceled) {
+	if _, err := definition.Restore(ctx, run.RestorePoint{State: require(run.NewExecutionState(stateKind, newState()))}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled restoration: %v", err)
 	}
 }
@@ -151,7 +151,7 @@ func restoredCoordinator(t testing.TB, def run.Definition, tasks []taskState) *e
 		TurnNumber: 2, Tasks: tasks, Coordinator: new(child.Pending(testTurn(1).EffectID(0))),
 	}
 	state.ReportedExits = new(state.progress().exits)
-	restored, err := def.Restore(t.Context(), require(run.NewExecutionState(stateKind, state)))
+	restored, err := def.Restore(t.Context(), run.RestorePoint{State: require(run.NewExecutionState(stateKind, state))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	if string(actual) != string(expected) {
 		t.Fatalf("control changed its recipient or signal: %s", actual)
 	}
-	restored := require(definition.Restore(t.Context(), require(execution.Snapshot())))
+	restored := require(definition.Restore(t.Context(), run.RestorePoint{State: require(execution.Snapshot())}))
 	receipt := run.Completion{Effect: testTurn(2).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, require(run.ParsePayload([]byte(`null`)))))}
 	waiting := require(restored.Step(t.Context(), testTurn(3, receipt)))
 	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
@@ -240,7 +240,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
 		t.Fatal("task completion started another coordinator before the control outcome existed")
 	}
-	restored := require(definition.Restore(t.Context(), require(execution.Snapshot())))
+	restored := require(definition.Restore(t.Context(), run.RestorePoint{State: require(execution.Snapshot())}))
 	receipt := run.Completion{Effect: testTurn(2).EffectID(0), Outcome: require(run.NewFailedSettlement(require(run.NewFailure(run.FailureKindContract, "test.task.finished", "task was already finished")), run.Payload{}))}
 	next := require(restored.Step(t.Context(), testTurn(4, receipt)))
 	turnSpec := childStart(t, next.Effects()[0])
@@ -333,7 +333,7 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 				WorkingState: input("working"), TurnNumber: test.number,
 				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Pending(id)}},
 			}))
-			execution := require(definition.Restore(t.Context(), state))
+			execution := require(definition.Restore(t.Context(), run.RestorePoint{State: state}))
 			receipt := run.Completion{Effect: id, Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(require(id.Process.Child(require(run.ParseChildKey("last")))))))}
 			if transition, err := execution.Step(t.Context(), testTurn(2, receipt)); !errors.Is(err, test.want) || transition.Valid() {
 				t.Fatalf("exhausted bound admitted another coordinator: %+v, %v", transition, err)

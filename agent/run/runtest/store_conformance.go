@@ -516,8 +516,8 @@ func (s *storeDefinition) Start(input run.Payload) (run.Execution, error) {
 	return &storeExecution{input: input}, nil
 }
 
-func (s *storeDefinition) Restore(_ context.Context, state run.ExecutionState) (run.Execution, error) {
-	value, err := state.Decode[string](storeFixtureKind)
+func (s *storeDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
+	value, err := point.State.Decode[string](storeFixtureKind)
 	if err != nil {
 		return nil, err
 	}
