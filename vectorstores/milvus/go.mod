@@ -3,7 +3,7 @@ module github.com/Tangerg/scope/vectorstores/milvus
 go 1.27.5
 
 require (
-	github.com/Tangerg/scope/core v0.80.0
+	github.com/Tangerg/scope/core v0.81.0
 	github.com/milvus-io/milvus-proto/go-api/v3 v3.0.8
 	github.com/milvus-io/milvus/client/v3 v3.0.1
 	github.com/samber/lo v1.53.0
@@ -13,7 +13,7 @@ require (
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.34.0 // indirect
-	github.com/Tangerg/scope/jsonschema v0.80.0 // indirect
+	github.com/Tangerg/scope/jsonschema v0.81.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
