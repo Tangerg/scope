@@ -116,6 +116,10 @@ func (s Spawned) Settlement() (EffectSettled, error) {
 	if !s.valid() {
 		return EffectSettled{}, ErrInvalidChildStart
 	}
+	return s.settlement()
+}
+
+func (s Spawned) settlement() (EffectSettled, error) {
 	payload, err := EncodePayload(s.Process)
 	if err != nil {
 		return EffectSettled{}, err

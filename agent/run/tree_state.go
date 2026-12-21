@@ -34,10 +34,10 @@ const (
 )
 
 func (t *treeState) apply(entry Entry) (Inbox, error) {
-	return t.foldEntry(context.Background(), entry, inspectHistory)
+	return t.foldEntry(context.Background(), entry, inspectHistory, t.spawn)
 }
 
-func (t *treeState) foldEntry(ctx context.Context, entry Entry, mode foldMode) (Inbox, error) {
+func (t *treeState) foldEntry(ctx context.Context, entry Entry, mode foldMode, spawn func(Spawned, LSN) error) (Inbox, error) {
 	var consumed Inbox
 	var err error
 	switch value := entry.Record.(type) {
@@ -45,7 +45,7 @@ func (t *treeState) foldEntry(ctx context.Context, entry Entry, mode foldMode) (
 		t.rootProcess = newProcessState(value)
 		t.startedProcesses = 1
 	case Spawned:
-		err = t.spawn(value, entry.LSN)
+		err = spawn(value, entry.LSN)
 	case ChildCanceled:
 		err = t.cancelChild(value)
 	case Activated, Checkpoint:
@@ -126,14 +126,18 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
 	pending := parent.pending[spawned.Position]
 	spec, ok := pending.effect.ChildStart()
 	key, _ := spawned.Process.Key()
-	if !ok || spec.Key != key || spec.ProgramRef != spawned.Program {
+	if !ok || parent.terminal.Valid() || spec.Key != key || spec.ProgramRef != spawned.Program {
 		return ErrInvalidChildStart
 	}
 	allocated, err := t.admitChild(parent, spec)
 	if err != nil {
 		return err
 	}
-	settled, err := spawned.Settlement()
+	return t.adopt(parent, spec, allocated, spawned, lsn)
+}
+
+func (t *treeState) adopt(parent *processState, spec ChildSpec, allocated allocation, spawned Spawned, lsn LSN) error {
+	settled, err := spawned.settlement()
 	if err != nil {
 		return err
 	}
@@ -141,9 +145,9 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
 	child := newProcessState(started)
 	child.spawnLSN = lsn
 	parent.allocated = allocated
-	parent.retain(key, child)
+	parent.retain(spec.Key, child)
 	t.startedProcesses++
-	parent.settle(pending, settled)
+	parent.settle(parent.pending[spawned.Position], settled)
 	return nil
 }
 
@@ -293,9 +297,6 @@ func (t *treeState) inspect() TreeInspection {
 
 // admitChild returns the parent's cumulative allocation if the start commits.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation, error) {
-	if parent.terminal.Valid() {
-		return allocation{}, ErrInvalidChildStart
-	}
 	if err := parent.permitsChild(spec); err != nil {
 		return allocation{}, err
 	}

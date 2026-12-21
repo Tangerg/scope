@@ -821,7 +821,7 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := state.foldEntry(ctx, entry, replayHistory); err != nil {
+	if _, err := state.foldEntry(ctx, entry, replayHistory, state.spawn); err != nil {
 		return err
 	}
 	started, ok := entry.Start()

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -101,5 +102,41 @@ func TestActiveChildLimitReleasesAtExitBeforeConsumption(t *testing.T) {
 	after := integrityAppend(log, Stepped{Process: children[0].Process, Step: 1, Transition: controlValue(Complete(0, root.Input)), At: root.At}, Exited{Process: children[0].Process, Termination: Termination{output: root.Input}, At: root.At}, children[1])
 	if err := after.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("committed=%t", committed), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+			defer cancel()
+			store := NewMemoryStore()
+			interrupted := errors.New("spawn append interrupted")
+			fault := &lifecycleFaultStore{store: store, kind: RecordKindSpawned, cause: interrupted, commitFirst: committed}
+			cfg := Config{Store: fault, Budget: Budget{Messages: NewQuota(3)}}
+			rt := kernelRuntime(t, cfg)
+			// One completion, one exit, and exactly one message granted to the child.
+			program := treeFixtureProgram(t, rt, 1, false, false, Budget{Messages: NewQuota(1)})
+			h := controlValue(rt.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
+			if _, err := h.Await(ctx); !errors.Is(err, interrupted) {
+				t.Fatalf("missing store failure: %v", err)
+			}
+			if p := h.tree.state.rootProcess; p.allocated != (allocation{}) || p.startedChildren() != 0 {
+				t.Fatal("writer spent a grant before receiving acknowledgement")
+			}
+			cfg.Store = store
+			recovered := kernelRuntime(t, cfg)
+			handle := controlValue(recovered.Recover(ctx, program, h.ID()))
+			if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 1 {
+				t.Fatalf("child exits = %d", output)
+			}
+			log := controlValue(recovered.History(ctx, h.ID()))
+			replay := controlValue(recovered.restore(ctx, program.Erase(), log))
+			for _, p := range []*processState{handle.tree.state.rootProcess, replay.rootProcess} {
+				if p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
+					t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())
+				}
+			}
+		})
 	}
 }

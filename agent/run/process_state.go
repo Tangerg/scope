@@ -489,10 +489,14 @@ func (p *processState) permitsChild(spec ChildSpec) error {
 // A child grant is charged for the life of the tree, even after reaping.
 func (p *processState) childGrant(requested Budget) (allocation, error) {
 	allocated, ok := p.started.Budget.allocate(p.allocated, requested)
-	if !ok || !p.started.Budget.covers(p.usage(), allocated, p.reservedMessages()) {
+	if !ok || !p.coversGrant(allocated) {
 		return allocation{}, ErrResourceLimitExceeded
 	}
 	return allocated, nil
+}
+
+func (p *processState) coversGrant(allocated allocation) bool {
+	return p.started.Budget.covers(p.usage(), allocated, p.reservedMessages())
 }
 
 func (p *processState) finish(at time.Time) {
