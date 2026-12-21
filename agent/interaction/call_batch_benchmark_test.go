@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -16,18 +18,83 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 			calls := make([]chat.ToolCall, size)
 			batch := callBatch{Invocations: make([]callInvocation, size)}
 			turn := testTurn(3)
+			ids := make([]run.EffectID, size)
 			for index := range batch.Invocations {
-				id := turn.EffectID(uint32(index))
+				ids[index] = turn.EffectID(uint32(index))
 				calls[index] = requested("echo", fmt.Sprint(index))
-				batch.Invocations[index] = callInvocation{Reference: id, Pending: &id}
+				batch.Invocations[index] = callInvocation{reference: ids[index].Position()}
 			}
 			batch.window = admittedCalls(b, current.tools, calls...)
+			point := mustValue(runtest.RestorePoint(run.ExecutionState{}, ids...))
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := batch.validate(b.Context(), current); err != nil {
+				if err := batch.validate(b.Context(), current, point); err != nil {
 					b.Fatal(err)
 				}
 			}
+		})
+	}
+}
+
+func BenchmarkReversedToolCompletions(b *testing.B) {
+	for _, n := range []int{4, 64, 256, 1024} {
+		b.Run(fmt.Sprintf("calls_%d", n), func(b *testing.B) {
+			tools := concurrentToolSetTest(b, n, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
+			d := mustValue(newDefinition(Config{Name: "test.completions", Description: "Consume a reversed batch.", Tools: tools}))
+			calls := make([]chat.ToolCall, n)
+			messages := make([]run.Message, n)
+			batch := callBatch{Invocations: make([]callInvocation, n)}
+			declared := testTurn(3)
+			turn := testTurn(4)
+			result := succeededCallResult(tool.NewTextOutput("ok"))
+			outcome := mustValue((toolDispatchResult{Completion: &result}).settlement())
+			initial := make([]callInvocation, n)
+			for index := range calls {
+				id := declared.EffectID(uint32(index))
+				calls[index] = requested("echo", fmt.Sprint(index))
+				initial[index] = callInvocation{reference: id.Position()}
+				messages[n-1-index] = run.Completion{Effect: id, Outcome: outcome}
+			}
+			batch.window = admittedCalls(b, d.tools, calls...)
+			turn.Messages = mustValue(run.NewInbox(messages...))
+			round := &toolCallRound{Results: make([]toolCallResult, 0, n)}
+			e := execution{definition: d, state: executionState{ToolRound: round}}
+			b.ReportAllocs()
+			for b.Loop() {
+				round.Batch = &batch
+				round.Results = round.Results[:0]
+				copy(batch.Invocations, initial)
+				transition, err := e.advanceCalls(b.Context(), turn)
+				if err != nil || transition.Kind() != run.TransitionKindContinue || len(round.Results) != n {
+					b.Fatal("incomplete batch", err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPendingCallCheckpoint(b *testing.B) {
+	for _, size := range []int{4, 64, 256} {
+		b.Run(fmt.Sprintf("calls_%d", size), func(b *testing.B) {
+			tools := concurrentToolSetTest(b, size, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
+			d := mustValue(newDefinition(Config{Name: "test.checkpoint", Description: "Checkpoint a dispatched window.", Tools: tools}))
+			calls := make([]chat.ToolCall, size)
+			ids := make([]run.EffectID, size)
+			for i := range calls {
+				calls[i] = requested("echo", fmt.Sprint(i))
+				ids[i] = testTurn(3).EffectID(uint32(i))
+			}
+			current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+			advance(b, current, 1)
+			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
+			advance(b, current, 3)
+			point := mustValue(runtest.RestorePoint(mustValue(current.Snapshot()), ids...))
+			b.ReportAllocs()
+			for b.Loop() {
+				point.State = mustValue(current.Snapshot())
+				current = mustValue(d.Restore(b.Context(), point))
+			}
+			b.ReportMetric(float64(len(point.State.Payload().JSON())), "wire-B")
 		})
 	}
 }

@@ -348,7 +348,7 @@ func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
 	if completion.Effect.Process != p.Started.Process || !p.prepared(pos) {
 		return false
 	}
-	_, pending := slices.BinarySearchFunc(p.Pending, pos, func(pending PendingCheckpoint, other EffectPosition) int { return pending.Position.compare(other) })
+	_, pending := slices.BinarySearchFunc(p.Pending, pos, func(pending PendingCheckpoint, other EffectPosition) int { return pending.Position.Compare(other) })
 	return !pending
 }
 
@@ -450,7 +450,7 @@ type PendingCheckpoint struct {
 func (p PendingCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
 
 func (p PendingCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
-	if !p.Position.Valid() || previous.compare(p.Position) >= 0 || !p.Effect.Valid() || program.admitEffect(p.Effect, grant) != nil {
+	if !p.Position.Valid() || previous.Compare(p.Position) >= 0 || !p.Effect.Valid() || program.admitEffect(p.Effect, grant) != nil {
 		return false
 	}
 	return !p.Outcome.Valid() || p.unknown() && p.Effect.Target() == EffectTargetDispatcher

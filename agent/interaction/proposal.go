@@ -20,6 +20,13 @@ type proposedCall struct {
 	disclosed  bool
 }
 
+func (p proposedCall) effect(tools toolManifest) (run.Effect, error) {
+	if p.child != nil {
+		return run.NewChildStartEffect(*p.child)
+	}
+	return (toolDispatchRequest{Call: *p.ToolCall}).effect(tools)
+}
+
 // rejectedBatch tells the model that one refused call kept every call of its
 // proposal from running, after the reason it can act on.
 func rejectedBatch(reason string) string { return reason + "; no call in this batch ran" }

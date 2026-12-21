@@ -3,171 +3,10 @@ package interaction
 import (
 	"context"
 	"fmt"
-	"strconv"
+	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/tool"
 )
-
-const toolInputWaitPrefix = "tool.input."
-
-// inputWait names the answer to one settled request. A continuation that asks
-// again has another EffectID and therefore cannot accept a retry of an old answer.
-type inputWait struct {
-	Effect  run.EffectID      `json:"effect"`
-	Request tool.InputRequest `json:"request"`
-}
-
-func (i inputWait) key() (run.WaitKey, error) {
-	return run.ParseWaitKey(toolInputWaitPrefix + strconv.FormatUint(i.Effect.Step, 10) + "." + strconv.FormatUint(uint64(i.Effect.Index), 10))
-}
-
-func (i inputWait) wait() (run.Wait, error) {
-	key, err := i.key()
-	if err != nil {
-		return run.Wait{}, err
-	}
-	question, err := run.ParsePayload(i.Request.Prompt())
-	if err != nil {
-		return run.Wait{}, err
-	}
-	return run.Wait{Key: key, Question: question, AnswerSchema: i.Request.ResponseSchema(), MaxAnswerBytes: tool.MaxInputBytes}, nil
-}
-
-// Only the answer to this wait can declare the continuation of its original call.
-func (i *inputWait) resume(call chat.ToolCall, reference run.EffectID, signal run.Signal, tools toolManifest) (run.Effect, bool, error) {
-	if i == nil {
-		return run.Effect{}, false, nil
-	}
-	key, err := i.key()
-	if err != nil || signal.Wait() != key {
-		return run.Effect{}, false, err
-	}
-	effect, err := toolDispatchRequest{Call: call, Resume: &toolResume{Reference: reference, InputRequest: i.Request, InputResponse: signal.Payload().JSON()}}.effect(tools)
-	if err != nil {
-		return run.Effect{}, false, err
-	}
-	return effect, true, nil
-}
-
-type callInvocation struct {
-	Reference run.EffectID      `json:"reference"`
-	Pending   *run.EffectID     `json:"pending,omitzero"`
-	Input     *inputWait        `json:"input,omitzero"`
-	Child     *child.Invocation `json:"child,omitzero"`
-	Result    *toolCallResult   `json:"result,omitzero"`
-}
-
-// acceptDelegate applies the delegated child's messages; once the child is
-// rejected or terminates, its outcome becomes the call's result.
-func (c *callInvocation) acceptDelegate(message run.Message) (bool, error) {
-	matched, err := c.Child.Accept(message)
-	if err != nil || !matched {
-		return matched, err
-	}
-	if rejection := c.Child.Rejection(); rejection.Valid() {
-		*c = callInvocation{Reference: c.Reference, Result: new(rejectedDelegateStartResult(rejection))}
-	} else if outcome := c.Child.Termination(); outcome.Valid() {
-		result, err := delegateCallResult(outcome)
-		if err != nil {
-			return false, err
-		}
-		*c = callInvocation{Reference: c.Reference, Result: &result}
-	}
-	return true, nil
-}
-
-// acceptAnswer turns the answer to this call's open question into the Effect
-// that resumes the tool under the call's original reference.
-func (c *callInvocation) acceptAnswer(call chat.ToolCall, signal run.Signal, next run.EffectID, tools toolManifest) (run.Effect, bool, error) {
-	effect, matched, err := c.Input.resume(call, c.Reference, signal, tools)
-	if err != nil || !matched {
-		return run.Effect{}, false, err
-	}
-	*c = callInvocation{Reference: c.Reference, Pending: new(next)}
-	return effect, true, nil
-}
-
-// acceptToolSettlement records the outcome of the call's pending Effect: a
-// question, a result, or the definite dispatch failure that ends the
-// interaction. A Host may resolve the Effect with any settlement, so the
-// completed result is admitted here against the bound program.
-func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run.Completion, definition *definition) (bool, *run.Failure, error) {
-	if c.Pending == nil || completion.Effect != *c.Pending {
-		return false, nil, nil
-	}
-	envelope, failure, err := definition.decodeSettlement(operationToolCall, completion.Outcome)
-	if err != nil {
-		return true, nil, err
-	}
-	if failure.Valid() {
-		return true, &failure, nil
-	}
-	outcome := envelope.ToolResult
-	if outcome.InputRequest != nil {
-		*c = callInvocation{Reference: c.Reference, Input: &inputWait{Effect: completion.Effect, Request: *outcome.InputRequest}}
-		return true, nil, nil
-	}
-	if err = definition.validateCallResult(call.Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
-		return true, nil, err
-	}
-	*c = callInvocation{Reference: c.Reference, Result: outcome.Completion}
-	if outcome.AdvertisementFailure == "" {
-		return true, nil, nil
-	}
-	advertisement, err := run.NewFailure(FailureToolAdvertisementInvalid.Kind(), FailureToolAdvertisementInvalid.Code(), outcome.AdvertisementFailure)
-	return true, &advertisement, err
-}
-
-// validate admits the call's current state and returns the only additional
-// identity it can own: a tool continuation issued after its original Effect.
-func (c callInvocation) validate(call proposedCall) (run.EffectID, error) {
-	if !jsonwire.ExactlyOne(c.Pending != nil, c.Input != nil, c.Child != nil, c.Result != nil) {
-		return run.EffectID{}, ErrInvalidExecutionState
-	}
-	if c.Result != nil {
-		return run.EffectID{}, nil
-	}
-	if call.child != nil {
-		return run.EffectID{}, c.validateDelegate(call.child.Key)
-	}
-	var effect run.EffectID
-	switch {
-	case c.Pending != nil:
-		effect = *c.Pending
-	case c.Input != nil && c.Input.Request.Valid():
-		effect = c.Input.Effect
-	default:
-		return run.EffectID{}, ErrInvalidExecutionState
-	}
-	if effect == c.Reference {
-		return run.EffectID{}, nil
-	}
-	if effect.Process != c.Reference.Process || effect.Step <= c.Reference.Step {
-		return run.EffectID{}, ErrInvalidExecutionState
-	}
-	return effect, nil
-}
-
-func (c callInvocation) validateDelegate(expected run.ChildKey) error {
-	if c.Child == nil {
-		return ErrInvalidExecutionState
-	}
-	if c.Child.Request() == c.Reference {
-		return nil
-	}
-	process := c.Child.Process()
-	if parent, _ := process.Parent(); parent != c.Reference.Process {
-		return ErrInvalidExecutionState
-	}
-	if actual, _ := process.Key(); actual != expected {
-		return ErrInvalidExecutionState
-	}
-	return nil
-}
 
 type callBatch struct {
 	// Only calls that have acquired an Effect own recovery state. The window
@@ -183,85 +22,178 @@ func (c callBatch) limit(d *definition) int {
 	return min(len(c.window), d.maxConcurrentToolCalls)
 }
 
-func (c callBatch) active() int {
-	count := 0
-	for _, invocation := range c.Invocations {
-		if invocation.Result == nil {
-			count++
-		}
+// The first Step fills the available slots in proposal order. Later Steps
+// can mix continuations with new declarations, still in increasing order.
+func (c callBatch) declared(position run.EffectPosition) (int, bool) {
+	if position.Step == c.Invocations[0].reference.Step {
+		index := int(position.Index)
+		return index, uint64(position.Index) < uint64(len(c.Invocations)) && c.Invocations[index].reference == position
 	}
-	return count
+	return slices.BinarySearchFunc(c.Invocations, position, func(invocation callInvocation, target run.EffectPosition) int {
+		return invocation.reference.Compare(target)
+	})
 }
 
-// An open batch must fill the concurrency limit while calls remain unstarted.
-func (c callBatch) validate(ctx context.Context, definition *definition) error {
+func (c callBatch) pending(position run.EffectPosition) (int, bool) {
+	if index, found := c.declared(position); found {
+		return index, c.Invocations[index].progress == nil
+	}
+	for index, invocation := range c.Invocations {
+		if resumed, ok := invocation.progress.(resumedCall); ok && resumed.position == position {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+// A continuation follows its own reference. It can collide only with another
+// continuation or a later reference. Only the former need separate storage.
+func (c callBatch) validate(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	count, started := len(c.window), len(c.Invocations)
 	limit := c.limit(definition)
-	active := c.active()
-	if started > count || active == 0 || active > limit || started < count && active < limit {
+	if started < limit || started > count {
 		return ErrInvalidExecutionState
 	}
-	// The first Step fills every available slot, for Tools and Delegates
-	// alike. Later Steps may resume Tools before declaring more calls.
-	first := c.Invocations[0].Reference
-	if !first.Valid() {
-		return ErrInvalidExecutionState
-	}
-	var continuations map[run.EffectID]struct{}
+	first := c.Invocations[0].reference
+	active, outstanding := started, 0
+	var continuations map[run.EffectPosition]bool
 	for index, invocation := range c.Invocations {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		id := invocation.Reference
+		id := invocation.reference
 		if index < limit {
-			expected := first
-			expected.Index = uint32(index)
-			if id != expected {
+			if id.Step != first.Step || uint64(id.Index) != uint64(index) {
 				return ErrInvalidExecutionState
 			}
-		} else if uint64(id.Index) >= uint64(limit) || !c.Invocations[index-1].Reference.Precedes(id) {
+		} else if uint64(id.Index) >= uint64(limit) || c.Invocations[index-1].reference.Compare(id) >= 0 {
 			return ErrInvalidExecutionState
 		}
-		// References are strictly ordered. A continuation follows its
-		// own reference, so it can collide only with another continuation
-		// or with a reference yet to be visited.
 		if _, claimed := continuations[id]; claimed {
 			return ErrInvalidExecutionState
 		}
 		call := c.window[index]
-		continued, err := invocation.validate(call)
-		if err != nil {
-			return err
+		var continued run.EffectPosition
+		var pending bool
+		switch progress := invocation.progress.(type) {
+		case nil:
+			outstanding++
+		case *toolCallResult:
+			active--
+			if err := definition.validateCallResult(call.Name, *progress, ""); err != nil {
+				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
+			}
+		case runningDelegate:
+			if call.child == nil {
+				return ErrInvalidExecutionState
+			}
+		case resumedCall:
+			if call.child != nil {
+				return ErrInvalidExecutionState
+			}
+			continued, pending = progress.position, true
+			outstanding++
+		case *inputWait:
+			if call.child != nil || !progress.Request.Valid() {
+				return ErrInvalidExecutionState
+			}
+			continued = progress.Continuation
 		}
 		if continued.Valid() {
-			if _, claimed := continuations[continued]; claimed || uint64(continued.Index) >= uint64(limit) {
+			if _, claimed := continuations[continued]; claimed || continued.Step <= id.Step || uint64(continued.Index) >= uint64(limit) {
 				return ErrInvalidExecutionState
 			}
 			if continuations == nil {
-				continuations = make(map[run.EffectID]struct{})
+				continuations = make(map[run.EffectPosition]bool)
 			}
-			continuations[continued] = struct{}{}
+			continuations[continued] = pending
 		}
-		if invocation.Result != nil {
-			if err := definition.validateCallResult(call.Name, *invocation.Result, ""); err != nil {
-				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
+	}
+	if active == 0 || active > limit || started < count && active < limit {
+		return ErrInvalidExecutionState
+	}
+	// The kernel supplies each pending or delivered-but-unconsumed Effect
+	// exactly once. Match by position, independently of delivery order.
+	for id := range point.Effects {
+		position := id.Position()
+		if !continuations[position] {
+			index, found := c.declared(position)
+			if !found || c.Invocations[index].progress != nil {
+				return ErrInvalidExecutionState
 			}
 		}
+		outstanding--
+	}
+	if outstanding != 0 {
+		return ErrInvalidExecutionState
 	}
 	return nil
 }
 
-func (c callBatch) waits() ([]run.Wait, error) {
+func (c callBatch) obligations() (int, []run.Wait, error) {
+	active := len(c.Invocations)
 	var waits []run.Wait
 	for _, invocation := range c.Invocations {
-		if invocation.Input == nil {
+		switch progress := invocation.progress.(type) {
+		case *toolCallResult:
+			active--
+		case *inputWait:
+			wait, err := progress.wait(invocation.reference)
+			if err != nil {
+				return 0, nil, fmt.Errorf("%w: tool input: %w", ErrInvalidExecutionState, err)
+			}
+			waits = append(waits, wait)
+		}
+	}
+	return active, waits, nil
+}
+
+func (c callBatch) complete(completion run.Completion, d *definition) (*run.Failure, error) {
+	index, found := c.pending(completion.Effect.Position())
+	if !found {
+		return nil, ErrInvalidProtocol
+	}
+	call := c.window[index]
+	invocation := &c.Invocations[index]
+	if call.child != nil {
+		return nil, invocation.acceptDelegate(completion, call.child.Key)
+	}
+	return invocation.acceptToolSettlement(*call.ToolCall, completion, d)
+}
+
+func (c callBatch) exit(parent run.ProcessID, exit run.Exit) error {
+	if owner, _ := exit.Child.Parent(); owner != parent {
+		return ErrInvalidProtocol
+	}
+	key, _ := exit.Child.Key()
+	for index, invocation := range c.Invocations {
+		if _, running := invocation.progress.(runningDelegate); !running || c.window[index].child.Key != key {
 			continue
 		}
-		wait, err := invocation.Input.wait()
+		result, err := delegateCallResult(exit.Termination)
 		if err != nil {
-			return nil, fmt.Errorf("%w: tool input: %w", ErrInvalidExecutionState, err)
+			return err
 		}
-		waits = append(waits, wait)
+		c.Invocations[index].progress = &result
+		return nil
 	}
-	return waits, nil
+	return ErrInvalidProtocol
+}
+
+func (c callBatch) answer(signal run.Signal, next run.EffectID, tools toolManifest) (run.Effect, error) {
+	for index, invocation := range c.Invocations {
+		input, waiting := invocation.progress.(*inputWait)
+		if !waiting {
+			continue
+		}
+		effect, matched, err := input.resume(*c.window[index].ToolCall, invocation.reference.ID(next.Process), signal, tools)
+		if err != nil {
+			return run.Effect{}, err
+		}
+		if matched {
+			c.Invocations[index].progress = resumedCall{position: next.Position()}
+			return effect, nil
+		}
+	}
+	return run.Effect{}, ErrInvalidProtocol
 }

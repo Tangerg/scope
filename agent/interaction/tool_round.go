@@ -3,6 +3,7 @@ package interaction
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -104,8 +105,10 @@ func opensToolRound(finish chat.FinishReason) bool {
 func executesToolCalls(finish chat.FinishReason) bool { return finish == chat.FinishReasonToolCalls }
 
 func (t *toolCallRound) finishCalls() {
+	t.Results = slices.Grow(t.Results, len(t.Batch.Invocations))
 	for _, invocation := range t.Batch.Invocations {
-		t.Results = append(t.Results, *invocation.Result)
+		result := invocation.progress.(*toolCallResult)
+		t.Results = append(t.Results, *result)
 	}
 	t.Batch = nil
 }

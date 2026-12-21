@@ -404,7 +404,7 @@ func (h *historyFold) settled(settled run.EffectSettled) error {
 		call := h.projection.calls[settled.ID]
 		result := envelope.ToolResult
 		if result.InputRequest != nil {
-			call.input = &inputWait{Effect: settled.ID, Request: *result.InputRequest}
+			call.input = newInputWait(call.round.claims[call.index].reference.Position(), settled.ID.Position(), *result.InputRequest)
 			return nil
 		}
 		return call.settle(h.definition, result.Completion, result.AdvertisementFailure)
@@ -448,6 +448,9 @@ func (p *projectedCall) settle(definition *definition, result *toolCallResult, a
 }
 
 func (p *projectedCall) resume(effect run.Effect, consumed run.Inbox, tools toolManifest) error {
+	if p.input == nil {
+		return ErrInvalidResult
+	}
 	for _, message := range consumed.All {
 		signal, ok := message.(run.Signal)
 		if !ok {

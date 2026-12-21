@@ -91,20 +91,20 @@ func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			effect := testTurn(1).EffectID(0)
-			invocation := &callInvocation{Reference: effect, Pending: &effect}
+			invocation := &callInvocation{reference: effect.Position()}
 			completion := &toolCallResult{Disposition: ResultSucceeded, Output: mustValue(tool.NewJSONOutput([]byte(`{"loaded":["hidden"]}`)))}
 			if len(row.advertised) > 0 {
 				completion.Discovery = &chat.ToolDiscoveryResult{Loaded: row.advertised}
 			}
 			outcome := mustValue(toolDispatchResult{Completion: completion}.settlement())
-			matched, failure, err := invocation.acceptToolSettlement(call, run.Completion{Effect: effect, Outcome: outcome}, definition)
+			failure, err := invocation.acceptToolSettlement(call, run.Completion{Effect: effect, Outcome: outcome}, definition)
 			if row.admitted {
-				if !matched || failure != nil || err != nil || invocation.Result == nil {
-					t.Fatalf("matched=%t failure=%v err=%v", matched, failure, err)
+				if _, completed := invocation.progress.(*toolCallResult); failure != nil || err != nil || !completed {
+					t.Fatalf("completed=%t failure=%v err=%v", completed, failure, err)
 				}
 				return
 			}
-			if !errors.Is(err, ErrInvalidProtocol) || invocation.Result != nil || invocation.Pending == nil {
+			if !errors.Is(err, ErrInvalidProtocol) || invocation.progress != nil {
 				t.Fatalf("admitted %v: err=%v", row.advertised, err)
 			}
 		})

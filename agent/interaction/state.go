@@ -88,7 +88,7 @@ func (e *executionState) nextModelRequest() (modelRequest, error) {
 	return modelRequest{ModelCallSequence: e.ModelCallCount + 1, Request: e.WorkingContext}, nil
 }
 
-func (e *executionState) validate(ctx context.Context, definition *definition) error {
+func (e *executionState) validate(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition) e
 			return err
 		}
 		round.Batch.window = window
-		return round.Batch.validate(ctx, definition)
+		return round.Batch.validate(ctx, definition, point)
 	}
 	return nil
 }

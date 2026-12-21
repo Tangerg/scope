@@ -154,6 +154,22 @@ func (i Invocation) Done() bool {
 	}
 }
 
+// AcceptStart admits the outcome after the caller has matched a start request.
+// It binds the child to its parent even for strategies with their own call slots.
+func AcceptStart(completion run.Completion) (Invocation, error) {
+	process, rejection, err := completion.Outcome.ChildStartResult()
+	if err != nil {
+		return Invocation{}, fmt.Errorf("%w: %w", ErrInvalidMessage, err)
+	}
+	if rejection.Valid() {
+		return Rejected(rejection), nil
+	}
+	if parent, _ := process.Parent(); parent != completion.Effect.Process {
+		return Invocation{}, ErrInvalidMessage
+	}
+	return Running(process), nil
+}
+
 // Accept applies message to the invocation it answers.
 func (i *Invocation) Accept(message run.Message) (bool, error) {
 	switch value := message.(type) {
@@ -162,18 +178,11 @@ func (i *Invocation) Accept(message run.Message) (bool, error) {
 		if !ok || value.Effect != request.ID {
 			return false, nil
 		}
-		child, rejection, err := value.Outcome.ChildStartResult()
+		next, err := AcceptStart(value)
 		if err != nil {
-			return false, fmt.Errorf("%w: %w", ErrInvalidMessage, err)
+			return false, err
 		}
-		if !child.Valid() {
-			*i = Rejected(rejection)
-			return true, nil
-		}
-		if parent, _ := child.Parent(); parent != request.ID.Process {
-			return false, ErrInvalidMessage
-		}
-		*i = Running(child)
+		*i = next
 		return true, nil
 	case run.Exit:
 		return i.acceptExit(&value), nil

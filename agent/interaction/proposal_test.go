@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
@@ -58,7 +59,7 @@ func TestProposalAdmissionSurvivesScheduling(t *testing.T) {
 				}
 			}
 			checked = 0
-			_ = mustValue(d.Restore(t.Context(), run.RestorePoint{State: mustValue(ready.Snapshot())}))
+			_ = mustValue(d.Restore(t.Context(), mustValue(runtest.RestorePoint(mustValue(ready.Snapshot()), testTurn(3).EffectID(0), testTurn(3).EffectID(1)))))
 			if checked != 2 {
 				t.Fatalf("restoring an active window ran %d validations, want 2", checked)
 			}
@@ -102,7 +103,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				var launched run.Transition
 				for b.Loop() {
 					e := execution{definition: d, state: executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}}
-					if err := e.state.validate(b.Context(), d); err != nil {
+					if err := e.state.validate(b.Context(), d, run.RestorePoint{}); err != nil {
 						b.Fatal(err)
 					}
 					var err error
@@ -139,7 +140,7 @@ func BenchmarkAdmissionToLastWindow(b *testing.B) {
 			for b.Loop() {
 				round := &toolCallRound{Response: response}
 				state := executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: round}
-				if err := state.validate(b.Context(), d); err != nil {
+				if err := state.validate(b.Context(), d, run.RestorePoint{}); err != nil {
 					b.Fatal(err)
 				}
 				for !round.answered() {

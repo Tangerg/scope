@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
@@ -135,6 +134,11 @@ func TestRestorePreparationRequiresAnAvailableModelSequence(t *testing.T) {
 	}
 }
 
+func interactionPoint(state executionState, effects ...run.EffectID) run.RestorePoint {
+	snapshot := mustValue(state.snapshot())
+	return mustValue(runtest.RestorePoint(snapshot, effects...))
+}
+
 func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	tools := concurrentToolSetTest(t, 0, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
@@ -148,8 +152,6 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 	second := requested("echo", "second")
 	reference := testTurn(3).EffectID(0)
 	otherReference := testTurn(3).EffectID(1)
-	foreign := run.EffectID{Process: mustValue(run.ParseProcessID("foreign")), Step: 3}
-	request := mustValue(newInputRequest([]byte(`"approve"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	steerID := mustValue(run.ParseSignalID("guidance"))
 	validArtifact := artifactRecord{ModelCallSequence: 1, ToolCallID: "evidence", DelegateName: "worker", Output: mustValue(run.EncodePayload(delegateValue{Value: 1}))}
 	state := func() executionState {
@@ -189,7 +191,7 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		}
 	}
 	round := func() executionState {
-		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: callResponse(call), Batch: &callBatch{Invocations: []callInvocation{{Reference: reference, Pending: &reference}}}}}
+		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: callResponse(call), Batch: &callBatch{Invocations: []callInvocation{{reference: reference.Position()}}}}}
 	}
 	for _, row := range []struct {
 		name   string
@@ -253,31 +255,25 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"truncated call dispatched", round, func(value *executionState) { value.ToolRound.Response.FinishReason = chat.FinishReasonLength }},
 		{"call without model", round, func(value *executionState) { value.ModelCallCount = 0 }},
 		{"missing invocation", round, func(value *executionState) { value.ToolRound.Batch.Invocations = nil }},
-		{"empty invocation", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference}
+		{"running delegate for ordinary tool", round, func(value *executionState) {
+			value.ToolRound.Batch.Invocations[0].progress = runningDelegate{}
 		}},
-		{"delegate invocation for ordinary tool", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Child: new(child.Pending(reference))}
+		{"same-step continuation changes identity", round, func(value *executionState) {
+			value.ToolRound.Batch.Invocations[0].progress = resumedCall{position: otherReference.Position()}
 		}},
-		{"two owners of one obligation", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0].Input = &inputWait{Effect: reference, Request: request}
-		}},
-		{"pending from foreign process", round, func(value *executionState) { value.ToolRound.Batch.Invocations[0].Pending = &foreign }},
-		{"same-step continuation changes identity", round, func(value *executionState) { value.ToolRound.Batch.Invocations[0].Pending = &otherReference }},
-
 		{"duplicate logical reference", round, func(value *executionState) {
 			value.ToolRound.Response = callResponse(call, second)
-			value.ToolRound.Batch.Invocations = append(value.ToolRound.Batch.Invocations, callInvocation{Reference: reference, Pending: &reference})
+			value.ToolRound.Batch.Invocations = append(value.ToolRound.Batch.Invocations, callInvocation{reference: reference.Position()})
 		}},
 		{"too many concurrent obligations", round, func(value *executionState) {
 			value.ToolRound.Response = callResponse(call, second)
-			value.ToolRound.Batch.Invocations = append(value.ToolRound.Batch.Invocations, callInvocation{Reference: otherReference, Pending: &otherReference})
+			value.ToolRound.Batch.Invocations = append(value.ToolRound.Batch.Invocations, callInvocation{reference: otherReference.Position()})
 		}},
 		{"result without disposition", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Result: new(toolCallResult)}
+			value.ToolRound.Batch.Invocations[0] = callInvocation{reference: reference.Position(), progress: new(toolCallResult)}
 		}},
 		{"finished batch retained", round, func(value *executionState) {
-			value.ToolRound.Batch.Invocations[0] = callInvocation{Reference: reference, Result: &toolCallResult{Disposition: ResultSucceeded}}
+			value.ToolRound.Batch.Invocations[0] = callInvocation{reference: reference.Position(), progress: &toolCallResult{Disposition: ResultSucceeded}}
 		}},
 		{"tool result discloses unbound tool", round, func(value *executionState) {
 			value.ToolRound.Batch = nil
@@ -291,10 +287,76 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(encoded, testTurn(1).EffectID(0)))); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(encoded, reference))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("contradictory state was admitted or lost its classification: %v", err)
 			}
 		})
+	}
+}
+
+func TestToolBatchBindsOnlyOutstandingKernelEffects(t *testing.T) {
+	d := mustValue(newDefinition(Config{Name: "test.restore.pending", Description: "Bind calls to the kernel.", Tools: toolSetTest(t, scriptTool{name: "echo"})}))
+	current, original := pendingToolExecution(t, d)
+	state := mustValue(current.Snapshot())
+	other := testTurn(4).EffectID(0)
+	for _, effects := range [][]run.EffectID{nil, {other}, {original, other}} {
+		if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, effects...))); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Errorf("restored a call with mismatched kernel effects %v: %v", effects, err)
+		}
+	}
+	current = mustValue(d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, original))))
+	question := mustValue(newInputRequest([]byte(`"Confirm?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
+	advance(t, current, 4, run.Completion{Effect: original, Outcome: mustValue((toolDispatchResult{InputRequest: &question}).settlement())})
+	state = mustValue(current.Snapshot())
+	if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(state, original))); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Errorf("question still owned a settled effect: %v", err)
+	}
+	if _, err := d.Restore(t.Context(), run.RestorePoint{State: state}); err != nil {
+		t.Fatal("a question needs no outstanding effect", err)
+	}
+}
+
+func TestCallCheckpointHasOneProcessRelativeObligation(t *testing.T) {
+	d := mustValue(newDefinition(Config{Name: "test.restore.obligation", Description: "Restore a single call.", Tools: toolSetTest(t, scriptTool{name: "echo"})}))
+	current, effect := pendingToolExecution(t, d)
+	state := mustValue(current.Snapshot())
+	wire := state.Payload().JSON()
+	issued := []byte(`"invocations":["3/0"]`)
+	if !bytes.Contains(wire, issued) || bytes.Contains(wire, []byte(effect.Process.String())) {
+		t.Fatalf("a declaration should retain only its position: %s", wire)
+	}
+	for name, shape := range map[string]string{
+		"no progress":           `{"reference":"3/0"}`,
+		"two obligations":       `{"reference":"3/0","continuation":"4/0","running":{}}`,
+		"foreign position":      `{"reference":"3/0","continuation":"foreign/4/0"}`,
+		"duplicate pending":     `{"reference":"3/0","pending":"3/0"}`,
+		"child override":        `{"reference":"3/0","running":{"process":"interaction-test/unrelated"}}`,
+		"input without request": `{"reference":"3/0","input":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := bytes.Replace(wire, issued, []byte(`"invocations":[`+shape+`]`), 1)
+			broken := mustValue(run.NewExecutionState(state.Kind(), mustValue(run.ParsePayload(data))))
+			if _, err := d.Restore(t.Context(), mustValue(runtest.RestorePoint(broken, effect))); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatal("accepted malformed obligation", err)
+			}
+		})
+	}
+}
+
+func TestDelegateCannotAcknowledgeAnotherCallsChild(t *testing.T) {
+	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	d := mustValue(newDefinition(Config{Name: "test.delegate.owners", Description: "Bind a start to its call.", Delegates: []Delegate{delegate}}))
+	first := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
+	second := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
+	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+	advance(t, current, 1)
+	advance(t, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(first, second)}).settlement())})
+	advance(t, current, 3)
+	turn := testTurn(4)
+	sibling := mustValue(turn.Process.Child(mustValue(DelegateChildKey(1, second))))
+	turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(sibling))))}))
+	if _, err := current.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatal("another call's child answered the start", err)
 	}
 }
 
@@ -304,16 +366,15 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 	firstCall := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	secondCall := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
 	firstRef, secondRef := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
-	secondProcess := mustValue(secondRef.Process.Child(mustValue(DelegateChildKey(1, secondCall))))
 	base := func() executionState {
 		return executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(firstCall, secondCall), Batch: &callBatch{Invocations: []callInvocation{
-				{Reference: firstRef, Child: new(child.Pending(firstRef))},
-				{Reference: secondRef, Child: new(child.Pending(secondRef))},
+				{reference: firstRef.Position()},
+				{reference: secondRef.Position()},
 			}},
 		}}
 	}
-	if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(base().snapshot())}); err != nil {
+	if _, err := definition.Restore(t.Context(), interactionPoint(base(), firstRef, secondRef)); err != nil {
 		t.Fatal("valid pending delegation was rejected", err)
 	}
 	for _, row := range []struct {
@@ -323,29 +384,25 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 		{"missing sibling from the declared launch", func(state *executionState) {
 			state.ToolRound.Batch.Invocations = state.ToolRound.Batch.Invocations[:1]
 		}},
-		{"undeclared child key", func(state *executionState) {
-			process := mustValue(firstRef.Process.Child(mustValue(run.ParseChildKey("unrelated"))))
-			state.ToolRound.Batch.Invocations[0].Child = new(child.Running(process))
-		}},
-		{"another call's child", func(state *executionState) {
-			state.ToolRound.Batch.Invocations[0].Child = new(child.Running(secondProcess))
+		{"tool continuation for delegate", func(state *executionState) {
+			state.ToolRound.Batch.Invocations[0].progress = resumedCall{position: testTurn(4).EffectID(0).Position()}
 		}},
 		{"child start index differs from call slot", func(state *executionState) {
 			changed := testTurn(3).EffectID(2)
-			state.ToolRound.Batch.Invocations[0] = callInvocation{Reference: changed, Child: new(child.Pending(changed))}
+			state.ToolRound.Batch.Invocations[0] = callInvocation{reference: changed.Position()}
 		}},
 		{"spawns claim separate steps", func(state *executionState) {
 			changed := testTurn(4).EffectID(1)
-			state.ToolRound.Batch.Invocations[1] = callInvocation{Reference: changed, Child: new(child.Pending(changed))}
+			state.ToolRound.Batch.Invocations[1] = callInvocation{reference: changed.Position()}
 		}},
 		{"successful result violates child output", func(state *executionState) {
-			state.ToolRound.Batch.Invocations[0] = callInvocation{Reference: firstRef, Result: &toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: []byte(`"wrong child shape"`)}}}
+			state.ToolRound.Batch.Invocations[0] = callInvocation{reference: firstRef.Position(), progress: &toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: []byte(`"wrong child shape"`)}}}
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			state := base()
 			row.change(&state)
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), interactionPoint(state, firstRef, secondRef)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored delegation acquired another call's ownership", err)
 			}
 		})
@@ -362,25 +419,27 @@ func TestRestoredContinuationCannotOwnAnotherCallsOriginalEffect(t *testing.T) {
 		state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third")),
 			Batch: &callBatch{Invocations: []callInvocation{
-				{Reference: first, Pending: &continued},
-				{Reference: second, Result: &toolCallResult{Disposition: ResultSucceeded}},
-				{Reference: third, Result: &toolCallResult{Disposition: ResultSucceeded}},
+				{reference: first.Position(), progress: resumedCall{position: continued.Position()}},
+				{reference: second.Position(), progress: &toolCallResult{Disposition: ResultSucceeded}},
+				{reference: third.Position(), progress: &toolCallResult{Disposition: ResultSucceeded}},
 			}},
 		}}
 		invocation := &state.ToolRound.Batch.Invocations[0]
+		pending := []run.EffectID{continued}
 		if awaitingInput {
-			invocation.Pending = nil
-			invocation.Input = &inputWait{Effect: continued, Request: question}
+			invocation.progress = newInputWait(first.Position(), continued.Position(), question)
+			pending = nil
 		}
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); err != nil {
+		if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); err != nil {
 			t.Fatal("valid partially completed batch was rejected", err)
 		}
 		if awaitingInput {
-			invocation.Input.Effect = third
+			invocation.progress = newInputWait(first.Position(), third.Position(), question)
 		} else {
-			invocation.Pending = &third
+			invocation.progress = resumedCall{position: third.Position()}
+			pending[0] = third
 		}
-		if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+		if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatal("continuation claimed another call's original effect", err)
 		}
 	}
@@ -402,6 +461,10 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 			modelOutcome := mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "first"), requested("echo", "second"), requested("echo", "third"))}).settlement())
 			advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: modelOutcome})
 			advance(t, execution, 3)
+			pending := make([]run.EffectID, row.concurrency)
+			for index := range pending {
+				pending[index] = testTurn(3).EffectID(uint32(index))
+			}
 			snapshot := mustValue(execution.Snapshot())
 			issued := mustValue(snapshot.Payload().Decode[executionState]()).ToolRound.Batch.Invocations
 			if len(issued) != row.concurrency {
@@ -412,56 +475,53 @@ func TestRestorePreservesProviderOrderOfDirectToolEffects(t *testing.T) {
 				testTurn(4).EffectID(0),
 			} {
 				state := mustValue(snapshot.Payload().Decode[executionState]())
-				state.ToolRound.Batch.Invocations[len(issued)-1] = callInvocation{Reference: misplaced, Pending: &misplaced}
-				if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+				state.ToolRound.Batch.Invocations[len(issued)-1] = callInvocation{reference: misplaced.Position()}
+				if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 					t.Errorf("restored a first batch split across slots or steps: %v, %v", misplaced, err)
 				}
 			}
 			continued := testTurn(4).EffectID(0)
 			shared := mustValue(snapshot.Payload().Decode[executionState]())
-			shared.ToolRound.Batch.Invocations[0].Pending = &continued
-			shared.ToolRound.Batch.Invocations[1].Pending = &continued
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(shared.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+			resumed := append([]run.EffectID{continued}, pending[1:]...)
+			shared.ToolRound.Batch.Invocations[0].progress = resumedCall{position: continued.Position()}
+			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: continued.Position()}
+			if _, err := definition.Restore(t.Context(), interactionPoint(shared, resumed...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("two continuations claimed one receipt", err)
 			}
-			shared.ToolRound.Batch.Invocations[1].Pending = new(testTurn(4).EffectID(1))
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(shared.snapshot())}); err != nil {
+			resumed[1] = testTurn(4).EffectID(1)
+			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: resumed[1].Position()}
+			if _, err := definition.Restore(t.Context(), interactionPoint(shared, resumed...)); err != nil {
 				t.Fatal("distinct continuations failed to restore", err)
 			}
-			shared.ToolRound.Batch.Invocations[1].Pending = new(testTurn(4).EffectID(uint32(row.concurrency)))
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(shared.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+			shared.ToolRound.Batch.Invocations[1].progress = resumedCall{position: testTurn(4).EffectID(uint32(row.concurrency)).Position()}
+			if _, err := definition.Restore(t.Context(), interactionPoint(shared, resumed...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("continuation occupied a slot beyond the concurrency limit", err)
 			}
 			first := mustValue(run.EncodePayload(issued[0]))
 			gap := bytes.Replace(snapshot.Payload().JSON(), first.JSON(), []byte("null"), 1)
 			broken := mustValue(run.NewExecutionState(executionStateKind, mustValue(run.ParsePayload(gap))))
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: broken}); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(broken, pending...))); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("an issued prefix contained a missing invocation", err)
 			}
-			execution = mustValue(definition.Restore(t.Context(), run.RestorePoint{State: snapshot}))
+			execution = mustValue(definition.Restore(t.Context(), mustValue(runtest.RestorePoint(snapshot, pending...))))
 			if row.concurrency == 2 {
 				toolOutcome := mustValue((toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: tool.NewTextOutput("first result")}}).settlement())
 				advance(t, execution, 4, run.Completion{Effect: testTurn(3).EffectID(0), Outcome: toolOutcome})
+				pending[0] = testTurn(4).EffectID(0)
 			}
 			snapshot = mustValue(execution.Snapshot())
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: snapshot}); err != nil {
+			if _, err := definition.Restore(t.Context(), mustValue(runtest.RestorePoint(snapshot, pending...))); err != nil {
 				t.Fatal("valid issued calls did not restore", err)
 			}
 			state := mustValue(snapshot.Payload().Decode[executionState]())
 			calls := state.ToolRound.Batch.Invocations
 			state.ToolRound.Batch.Invocations = calls[:2]
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("unstarted call left an available concurrency slot", err)
 			}
 			state.ToolRound.Batch.Invocations = calls
-			calls[0].Reference, calls[2].Reference = calls[2].Reference, calls[0].Reference
-			for i := range calls {
-				call := &calls[i]
-				if call.Pending != nil {
-					call.Pending = new(call.Reference)
-				}
-			}
-			if _, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
+			calls[0].reference, calls[2].reference = calls[2].reference, calls[0].reference
+			if _, err := definition.Restore(t.Context(), interactionPoint(state, pending...)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("provider calls claimed each other's committed effects", err)
 			}
 		})

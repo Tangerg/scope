@@ -206,7 +206,8 @@ func (e EffectPosition) ID(owner ProcessID) EffectID {
 	return EffectID{Process: owner, Step: e.Step, Index: e.Index}
 }
 
-func (e EffectPosition) compare(other EffectPosition) int {
+// Compare orders two declarations within the same process by Step and index.
+func (e EffectPosition) Compare(other EffectPosition) int {
 	return cmp.Or(cmp.Compare(e.Step, other.Step), cmp.Compare(e.Index, other.Index))
 }
 
@@ -277,13 +278,13 @@ func (e EffectID) IsZero() bool { return e == EffectID{} }
 // Compare is the canonical Effect order: by process path, then by declaration
 // within the process. Checkpoints, inspection and recovery list Effects in it.
 func (e EffectID) Compare(other EffectID) int {
-	return cmp.Or(e.Process.compare(other.Process), e.Position().compare(other.Position()))
+	return cmp.Or(e.Process.compare(other.Process), e.Position().Compare(other.Position()))
 }
 
 // Precedes reports whether e was declared before other by the same process.
 // Effects of different processes have no declaration order.
 func (e EffectID) Precedes(other EffectID) bool {
-	return e.Process == other.Process && e.Position().compare(other.Position()) < 0
+	return e.Process == other.Process && e.Position().Compare(other.Position()) < 0
 }
 
 func (e EffectID) String() string {

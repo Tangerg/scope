@@ -129,14 +129,16 @@ func TestRestoreChecksBoundOutputsInPartialAndFlushedBatches(t *testing.T) {
 			}{{`{"id":7}`, true}, {`{"id":"wrong"}`, false}} {
 				completed := toolCallResult{Disposition: ResultSucceeded, Output: tool.Output{Details: json.RawMessage(test.details)}}
 				round := &toolCallRound{Response: callResponse(requested("checked", "first"), requested("checked", "second"))}
+				var pending []run.EffectID
 				if batch.active {
 					first, second := testTurn(3).EffectID(0), testTurn(3).EffectID(1)
-					round.Batch = &callBatch{Invocations: []callInvocation{{Reference: first, Result: &completed}, {Reference: second, Pending: &second}}}
+					round.Batch = &callBatch{Invocations: []callInvocation{{reference: first.Position(), progress: &completed}, {reference: second.Position()}}}
+					pending = []run.EffectID{second}
 				} else {
 					round.Results = []toolCallResult{completed}
 				}
 				checkpoint := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: round}
-				_, err := definition.Restore(t.Context(), run.RestorePoint{State: mustValue(checkpoint.snapshot())})
+				_, err := definition.Restore(t.Context(), interactionPoint(checkpoint, pending...))
 				if test.admit && err != nil || !test.admit && (!errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, tool.ErrInvalidResult)) {
 					t.Errorf("details=%s admit=%v restore=%v", test.details, test.admit, err)
 				}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -374,45 +373,30 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
 	batch := e.state.ToolRound.Batch
 	calls := batch.window
-	active := batch.active()
-	limit := batch.limit(e.definition)
-	for index := len(batch.Invocations); index < len(calls) && active < limit; index++ {
-		if err := ctx.Err(); err != nil {
-			return run.Transition{}, err
-		}
-		id := turn.NextEffectID(effects)
-		invocation, effect, err := e.declareCall(id, calls[index])
-		if err != nil {
-			return run.Transition{}, err
-		}
-		batch.Invocations = append(batch.Invocations, invocation)
-		effects = append(effects, effect)
-		active++
-	}
-	if active == 0 {
-		e.state.ToolRound.finishCalls()
-		return run.Continue(consumed)
-	}
-	waits, err := batch.waits()
+	active, waits, err := batch.obligations()
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Yield(consumed, effects, waits...)
-}
-
-func (e *execution) declareCall(id run.EffectID, call proposedCall) (callInvocation, run.Effect, error) {
-	if call.child != nil {
-		invocation, effect, err := child.Start(id, *call.child)
-		if err != nil {
-			return callInvocation{}, run.Effect{}, err
+	available := min(batch.limit(e.definition)-active, len(calls)-len(batch.Invocations))
+	batch.Invocations = slices.Grow(batch.Invocations, available)
+	effects = slices.Grow(effects, available)
+	for range available {
+		if err = ctx.Err(); err != nil {
+			return run.Transition{}, err
 		}
-		return callInvocation{Reference: id, Child: &invocation}, effect, nil
+		effect, declareErr := calls[len(batch.Invocations)].effect(e.definition.tools)
+		if declareErr != nil {
+			return run.Transition{}, declareErr
+		}
+		id := turn.NextEffectID(effects)
+		batch.Invocations = append(batch.Invocations, callInvocation{reference: id.Position()})
+		effects = append(effects, effect)
 	}
-	effect, err := (toolDispatchRequest{Call: *call.ToolCall}).effect(e.definition.tools)
-	if err != nil {
-		return callInvocation{}, run.Effect{}, err
+	if active+available == 0 {
+		e.state.ToolRound.finishCalls()
+		return run.Continue(consumed)
 	}
-	return callInvocation{Reference: id, Pending: &id}, effect, nil
+	return run.Yield(consumed, effects, waits...)
 }
 
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -420,52 +404,37 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 	var effects []run.Effect
 	var steer steerBatch
 	for offset, message := range turn.Messages.All {
-		if recognized, steerErr := steer.collectSignal(message); steerErr != nil {
-			return run.Transition{}, steerErr
-		} else if recognized {
-			continue
-		}
-		accepted := false
-		for index := range batch.Invocations {
-			invocation := &batch.Invocations[index]
-			if invocation.Result != nil {
-				continue
+		switch value := message.(type) {
+		case run.Completion:
+			if value.Effect.Process != turn.Process {
+				return run.Transition{}, ErrInvalidProtocol
 			}
-			matched, failure, acceptErr := e.acceptCall(turn, message, *batch.window[index].ToolCall, invocation, &effects)
-			if acceptErr != nil {
-				return run.Transition{}, acceptErr
+			failure, err := batch.complete(value, e.definition)
+			if err != nil {
+				return run.Transition{}, err
 			}
 			if failure != nil {
 				return run.Fail(uint32(offset+1), *failure)
 			}
-			if matched {
-				accepted = true
-				break
+		case run.Exit:
+			if err := batch.exit(turn.Process, value); err != nil {
+				return run.Transition{}, err
 			}
-		}
-		if !accepted {
+		case run.Signal:
+			if recognized, steerErr := steer.collectSignal(value); steerErr != nil {
+				return run.Transition{}, steerErr
+			} else if recognized {
+				continue
+			}
+			effect, err := batch.answer(value, turn.NextEffectID(effects), e.definition.tools)
+			if err != nil {
+				return run.Transition{}, err
+			}
+			effects = append(effects, effect)
+		default:
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
 	e.state.addSteer(steer)
 	return e.scheduleCalls(ctx, turn, uint32(turn.Messages.Len()), effects)
-}
-
-func (e *execution) acceptCall(turn run.Turn, message run.Message, call chat.ToolCall, invocation *callInvocation, effects *[]run.Effect) (bool, *run.Failure, error) {
-	if invocation.Child != nil {
-		matched, err := invocation.acceptDelegate(message)
-		return matched, nil, err
-	}
-	switch value := message.(type) {
-	case run.Signal:
-		effect, matched, err := invocation.acceptAnswer(call, value, turn.NextEffectID(*effects), e.definition.tools)
-		if matched && err == nil {
-			*effects = append(*effects, effect)
-		}
-		return matched, nil, err
-	case run.Completion:
-		return invocation.acceptToolSettlement(call, value, e.definition)
-	default:
-		return false, nil, nil
-	}
 }

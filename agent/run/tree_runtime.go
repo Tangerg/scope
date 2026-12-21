@@ -553,7 +553,7 @@ func (t *treeRuntime) activate() error {
 				work = append(work, pos)
 			}
 		}
-		slices.SortFunc(work, EffectPosition.compare)
+		slices.SortFunc(work, EffectPosition.Compare)
 		for _, pos := range work {
 			intent := EffectIntent{ID: pos.ID(p.started.Process), Effect: p.pending[pos].effect}
 			if err := t.resumeEffect(p, intent); err != nil {

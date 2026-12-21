@@ -673,7 +673,7 @@ func (p *processState) pendingCheckpoints(yield func(PendingCheckpoint) bool) {
 	for pos := range p.pending {
 		positions = append(positions, pos)
 	}
-	slices.SortFunc(positions, EffectPosition.compare)
+	slices.SortFunc(positions, EffectPosition.Compare)
 	for _, pos := range positions {
 		if !yield(p.pending[pos].checkpoint(pos)) {
 			return
