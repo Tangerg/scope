@@ -6,6 +6,7 @@ import (
 	"iter"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -44,10 +45,7 @@ func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, po
 		if err := validateCandidateKeys(f.Proposals, policy.MaxCandidates, func(s run.ChildSpec) run.ChildKey { return s.Key }); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
 		}
-		for range point.Effects {
-			return ErrInvalidExecutionState
-		}
-		return nil
+		return awaited.None(point, ErrInvalidExecutionState)
 	}
 	if err := validateCandidateKeys(f.Calls, policy.MaxCandidates, func(c candidateCall) run.ChildKey { return c.Key }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)

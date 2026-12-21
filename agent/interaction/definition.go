@@ -9,7 +9,6 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 	"github.com/Tangerg/scope/core/tool"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
@@ -164,24 +163,12 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.validate(ctx, d, point)
+		return decoded.restore(ctx, d, point)
 	})
 	if err != nil {
 		return nil, err
 	}
-	execution := &execution{definition: d, state: decoded}
-	switch decoded.phase() {
-	case phaseAwaitingContext, phaseAwaitingModel:
-		execution.pending, err = awaited.Single(point, ErrInvalidExecutionState)
-		if err != nil {
-			return nil, err
-		}
-	case phaseReadyModel, phaseToolRound:
-		for range point.Effects {
-			return nil, ErrInvalidExecutionState
-		}
-	}
-	return execution, nil
+	return &execution{definition: d, state: decoded}, nil
 }
 
 func (d *definition) delegate(name string) (Delegate, bool) {

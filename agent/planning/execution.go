@@ -15,20 +15,8 @@ import (
 const actionChildKeyNamespace = "planning.action"
 
 type execution struct {
-	pending    run.EffectID
 	definition *definition
 	state      executionState
-	excluded   excludedActions
-}
-
-// excludedActions indexes the attempt history for this execution. Recovery
-// rebuilds it in attempt order, so only the history crosses a checkpoint.
-type excludedActions map[string]bool
-
-func (e excludedActions) record(attempt Attempt) {
-	if attempt.Status != AttemptSucceeded {
-		e[string(attempt.ActionName)] = true
-	}
 }
 
 func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -61,13 +49,12 @@ func (e *execution) requestSense(turn run.Turn, consumedMessages uint32, confirm
 		return run.Transition{}, err
 	}
 	e.state.Action = nil
-	e.pending = turn.EffectID(0)
-	e.state.Sense = &awaitedSense{Confirms: confirms}
+	e.state.Sense = &awaitedSense{effect: turn.EffectID(0), Confirms: confirms}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
 func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	sensed, failure, err := awaited.Settlement[senseResult](e.pending, turn.Messages, ErrInvalidProtocol)
+	sensed, failure, err := awaited.Settlement[senseResult](e.state.Sense.effect, turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -81,7 +68,6 @@ func (e *execution) acceptSense(ctx context.Context, turn run.Turn) (run.Transit
 		e.confirmAction(binding.action)
 	}
 	e.state.Sense = nil
-	e.pending = run.EffectID{}
 	return e.decide(ctx, turn, 1)
 }
 
@@ -90,22 +76,17 @@ func (e *execution) confirmAction(action Action) {
 	if !e.state.WorldState.Satisfies(action.effects...) {
 		status = AttemptUnconfirmed
 	}
-	e.recordAttempt(Attempt{ActionName: run.QualifiedName(action.name), Status: status})
+	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(action.name), Status: status})
 }
 
 func (e *execution) recordFailedAction(name, reason string) {
-	e.recordAttempt(Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(reason)})
-}
-
-func (e *execution) recordAttempt(attempt Attempt) {
-	e.state.Attempts = append(e.state.Attempts, attempt)
-	e.excluded.record(attempt)
+	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(reason)})
 }
 
 func (e *execution) problem() Problem {
-	actions := make([]Action, 0, len(e.definition.bindings)-len(e.excluded))
+	actions := make([]Action, 0, len(e.definition.bindings)-len(e.state.excluded))
 	for _, binding := range e.definition.bindings {
-		if !e.excluded[binding.action.name] {
+		if !e.state.excluded[binding.action.name] {
 			actions = append(actions, binding.action)
 		}
 	}
@@ -154,8 +135,7 @@ func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding 
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.pending = turn.EffectID(0)
-	e.state.Action = &awaitedAction{Name: binding.action.name}
+	e.state.Action = &awaitedAction{effect: turn.EffectID(0), Name: binding.action.name}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
@@ -188,7 +168,7 @@ func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding a
 
 func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	name := e.state.Action.Name
-	_, failure, err := awaited.Settlement[actionCompleted](e.pending, turn.Messages, ErrInvalidProtocol)
+	_, failure, err := awaited.Settlement[actionCompleted](e.state.Action.effect, turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}

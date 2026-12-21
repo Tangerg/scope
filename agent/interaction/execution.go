@@ -12,7 +12,6 @@ import (
 )
 
 type execution struct {
-	pending    run.EffectID
 	definition *definition
 	state      executionState
 }
@@ -100,7 +99,7 @@ func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, retained w
 		return run.Transition{}, err
 	}
 	e.state.WorkingContext = retained
-	e.pending = turn.EffectID(0)
+	e.state.pending = turn.EffectID(0)
 	e.state.ModelCallCount = call.Sequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -112,7 +111,7 @@ func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, requ
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.pending = turn.EffectID(0)
+	e.state.pending = turn.EffectID(0)
 	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
@@ -123,15 +122,13 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 		return run.Transition{}, err
 	}
 	if !arrival.position.Valid() {
-		return e.awaitPendingEffect(arrival)
+		return run.Yield(arrival.consumed, nil)
 	}
-	e.pending = run.EffectID{}
 	if arrival.failure.Valid() {
 		return run.Fail(arrival.consumed, arrival.failure)
 	}
 	pending := e.state.Preparation
 	e.state.Preparation = nil
-	e.state.addSteer(arrival.steer)
 	if e.state.PendingSteer != nil {
 		// The completed preparation belongs to the earlier input. Re-plan from
 		// the retained conversation so policy and retrieval apply once to the revised input.
@@ -148,22 +145,15 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 	return e.emitModel(turn, arrival.consumed, request.Request, call)
 }
 
-// awaitPendingEffect keeps steering that arrived before the awaited settlement.
-func (e *execution) awaitPendingEffect(arrival effectArrival) (run.Transition, error) {
-	e.state.addSteer(arrival.steer)
-	return run.Yield(arrival.consumed, nil)
-}
-
 func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	arrival, err := e.collectEffectResult(turn.Messages, operationModelCall)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	if !arrival.position.Valid() {
-		return e.awaitPendingEffect(arrival)
+		return run.Yield(arrival.consumed, nil)
 	}
 	consumedMessages := arrival.consumed
-	e.pending = run.EffectID{}
 	if arrival.failure.Valid() {
 		return run.Fail(consumedMessages, arrival.failure)
 	}
@@ -180,7 +170,6 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 			fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason),
 		)
 	}
-	e.state.addSteer(arrival.steer)
 	var rejection string
 	if len(calls) > 0 && !executesToolCalls(response.FinishReason) {
 		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
@@ -338,16 +327,16 @@ type effectArrival struct {
 	position run.EffectPosition
 	result   resultEnvelope
 	failure  run.Failure
-	steer    steerBatch
 	consumed uint32
 }
 
 func (e *execution) collectEffectResult(messages run.Inbox, expected operation) (effectArrival, error) {
 	arrival := effectArrival{consumed: uint32(messages.Len())}
+	var steer steerBatch
 	for _, message := range messages.All {
 		switch value := message.(type) {
 		case run.Signal:
-			recognized, err := arrival.steer.collectSignal(value)
+			recognized, err := steer.collectSignal(value)
 			if err != nil {
 				return effectArrival{}, err
 			}
@@ -355,7 +344,7 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 				return effectArrival{}, ErrInvalidSteer
 			}
 		case run.Completion:
-			if arrival.position.Valid() || value.Effect != e.pending {
+			if value.Effect != e.state.pending {
 				return effectArrival{}, ErrInvalidProtocol
 			}
 			envelope, failure, err := e.definition.decodeSettlement(expected, value.Outcome)
@@ -363,10 +352,12 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 				return effectArrival{}, err
 			}
 			arrival.position, arrival.result, arrival.failure = value.Effect.Position(), envelope, failure
+			e.state.pending = run.EffectID{}
 		default:
 			return effectArrival{}, ErrInvalidProtocol
 		}
 	}
+	e.state.addSteer(steer)
 	return arrival, nil
 }
 

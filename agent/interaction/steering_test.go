@@ -67,6 +67,31 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 	}
 }
 
+func TestRestoredModelConsumesSteeringOnBothSidesOfItsReceipt(t *testing.T) {
+	d := mustValue(newDefinition(Config{Name: "test.steering", Description: "Consume guidance in delivery order."}))
+	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+	advance(t, current, 1)
+	first, last := steer(t, "first"), steer(t, "last")
+	receipt := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("candidate")}).settlement())}
+	turn := testTurn(2)
+	turn.Messages = mustValue(run.NewInbox(first, receipt, last))
+	checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process}, State: mustValue(current.Snapshot()), Inbox: turn.Messages}
+	current = mustValue(d.Restore(t.Context(), checkpoint.RestorePoint()))
+	next := mustValue(current.Step(t.Context(), turn))
+	if next.Consumed() != 3 || next.EffectCount() != 1 {
+		t.Fatalf("consumed %d, emitted %d", next.Consumed(), next.EffectCount())
+	}
+	call := mustValue(decodeEffect(next.Effects()[0].Payload())).ModelCall
+	if call == nil || !slices.Equal(call.AppliedSteerSignalIDs, []run.SignalID{first.ID(), last.ID()}) {
+		t.Fatal("steering did not reach the new request exactly once in delivery order")
+	}
+	retry := testTurn(3)
+	retry.Messages = mustValue(run.NewInbox(receipt))
+	if _, err := current.Step(t.Context(), retry); !errors.Is(err, ErrInvalidProtocol) {
+		t.Fatalf("reused the previous model receipt: %v", err)
+	}
+}
+
 func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	policy := func(request *chat.Request) ([]chat.Message, error) {
 		return append(request.Messages, chat.NewUserMessage(chat.NewTextPart("policy"))), nil

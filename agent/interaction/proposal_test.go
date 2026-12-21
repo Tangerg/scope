@@ -103,7 +103,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				var launched run.Transition
 				for b.Loop() {
 					e := execution{definition: d, state: executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}}
-					if err := e.state.validate(b.Context(), d, run.RestorePoint{}); err != nil {
+					if err := e.state.restore(b.Context(), d, run.RestorePoint{}); err != nil {
 						b.Fatal(err)
 					}
 					var err error
@@ -140,7 +140,7 @@ func BenchmarkAdmissionToLastWindow(b *testing.B) {
 			for b.Loop() {
 				round := &toolCallRound{Response: response}
 				state := executionState{WorkingContext: workingContext{Input: input}, ModelCallCount: 1, ToolRound: round}
-				if err := state.validate(b.Context(), d, run.RestorePoint{}); err != nil {
+				if err := state.restore(b.Context(), d, run.RestorePoint{}); err != nil {
 					b.Fatal(err)
 				}
 				for !round.answered() {

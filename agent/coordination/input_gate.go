@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -42,9 +43,6 @@ func (i *inputGateDefinition) Start(input run.Payload) (run.Execution, error) {
 
 func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
 	value, err := restore.Decode(ctx, point.State, inputGateStateKind, ErrInvalidExecutionState, func(_ context.Context, value *inputGateState) error {
-		for range point.Effects {
-			return ErrInvalidExecutionState
-		}
 		if value.Request.Valid() {
 			request, err := i.descriptor.AdmitInput(value.Request)
 			if err != nil {
@@ -52,7 +50,7 @@ func (i *inputGateDefinition) Restore(ctx context.Context, point run.RestorePoin
 			}
 			value.Request = request
 		}
-		return nil
+		return awaited.None(point, ErrInvalidExecutionState)
 	})
 	if err != nil {
 		return nil, err

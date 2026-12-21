@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -69,10 +70,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if e.Fanout != nil {
 		return e.restoreFanout(ctx, stage, point)
 	}
-	for range point.Effects {
-		return ErrInvalidExecutionState
-	}
-	return nil
+	return awaited.None(point, ErrInvalidExecutionState)
 }
 
 func (s *singleChild) restore(stage Stage, point run.RestorePoint) error {

@@ -3,7 +3,6 @@ package planning
 import (
 	"context"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -31,30 +30,17 @@ func (d *definition) Descriptor() run.Descriptor {
 
 func (d *definition) Start(input run.Payload) (run.Execution, error) {
 	state := executionState{Input: input}
-	return &execution{definition: d, state: state, excluded: make(excludedActions)}, nil
+	return &execution{definition: d, state: state}, nil
 }
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	excluded := make(excludedActions)
 	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
-		return decoded.restore(ctx, d, excluded, point)
+		return decoded.restore(ctx, d, point)
 	})
 	if err != nil {
 		return nil, err
 	}
-	execution := &execution{definition: d, state: decoded, excluded: excluded}
-	switch {
-	case decoded.Sense != nil || decoded.Action != nil && decoded.Action.Child == nil:
-		execution.pending, err = awaited.Single(point, ErrInvalidExecutionState)
-		if err != nil {
-			return nil, err
-		}
-	case decoded.Action == nil:
-		for range point.Effects {
-			return nil, ErrInvalidExecutionState
-		}
-	}
-	return execution, nil
+	return &execution{definition: d, state: decoded}, nil
 }
 
 func (d *definition) binding(name string) (actionDeclaration, bool) {

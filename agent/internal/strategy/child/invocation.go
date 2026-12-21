@@ -200,8 +200,8 @@ func (i *Invocation) RestoreSingle(point run.RestorePoint, key run.ChildKey) err
 		*i = single(id, key)
 		return nil
 	}
-	for range point.Effects {
-		return errInvalidBatch
+	if err := awaited.None(point, errInvalidBatch); err != nil {
+		return err
 	}
 	return i.BindRunning(point.Process(), key)
 }

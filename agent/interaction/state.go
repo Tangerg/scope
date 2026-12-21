@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -38,6 +39,10 @@ type executionState struct {
 	ToolRound       *toolCallRound      `json:"tool_round,omitzero"`
 	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
+
+	// A model call or its preparation can span several steering Steps.
+	// Only the kernel persists the original request.
+	pending run.EffectID
 }
 
 // phase relies on every model request advancing ModelCallCount in the Step
@@ -88,7 +93,7 @@ func (e *executionState) nextModelRequest() (modelRequest, error) {
 	return modelRequest{ModelCallSequence: e.ModelCallCount + 1, Request: e.WorkingContext}, nil
 }
 
-func (e *executionState) validate(ctx context.Context, definition *definition, point run.RestorePoint) error {
+func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -106,7 +111,6 @@ func (e *executionState) validate(ctx context.Context, definition *definition, p
 			return err
 		}
 	}
-	next := e.phase()
 	if e.PendingSteer != nil {
 		if err := e.PendingSteer.validate(); err != nil {
 			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
@@ -115,7 +119,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition, p
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
-	switch next {
+	switch e.phase() {
 	case phaseAwaitingContext:
 		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
 			return ErrInvalidExecutionState
@@ -133,7 +137,11 @@ func (e *executionState) validate(ctx context.Context, definition *definition, p
 		if err != nil {
 			return fmt.Errorf("%w: pending context: %w", ErrInvalidExecutionState, err)
 		}
-		return nil
+		fallthrough
+	case phaseAwaitingModel:
+		id, err := awaited.Single(point, ErrInvalidExecutionState)
+		e.pending = id
+		return err
 	case phaseReadyModel:
 		// The first request applies any admitted steering in the same Step.
 		if e.PendingSteer != nil {
@@ -148,7 +156,7 @@ func (e *executionState) validate(ctx context.Context, definition *definition, p
 		round.Batch.window = window
 		return round.Batch.validate(ctx, definition, point)
 	}
-	return nil
+	return awaited.None(point, ErrInvalidExecutionState)
 }
 
 // addSteer queues steering collected from delivered Signals. Collection

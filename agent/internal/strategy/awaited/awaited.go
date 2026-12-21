@@ -1,5 +1,5 @@
-// Package awaited identifies a Step's sole dispatcher Effect and matches
-// its settlement when the Step accepts only that Completion.
+// Package awaited binds the Effects a Strategy expects at a restore point
+// and matches a Step that accepts a single Completion.
 package awaited
 
 import (
@@ -7,6 +7,15 @@ import (
 
 	"github.com/Tangerg/scope/agent/run"
 )
+
+// None requires a phase with no outstanding operations, including receipts
+// already delivered to the inbox but not yet consumed by a Step.
+func None(point run.RestorePoint, invalidState error) error {
+	for id := range point.Effects {
+		return fmt.Errorf("%w: unexpected outstanding Effect %v", invalidState, id)
+	}
+	return nil
+}
 
 // Single binds a Strategy awaiting one dispatcher operation to its original
 // Step even when intervening Steps accepted steering before the Completion.

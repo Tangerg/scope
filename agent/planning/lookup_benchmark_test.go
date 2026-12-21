@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -46,12 +47,11 @@ func BenchmarkActionHistory(b *testing.B) {
 				Input: planningValue(run.EncodePayload("work")), Attempts: attempts,
 				Sense: &awaitedSense{},
 			}
+			sense := validationTurn(uint64(2*count + 1)).EffectID(0)
+			point := runtest.RestorePoint(planningValue(captured.snapshot()), sense.Process, sense.Position())
 			b.ReportAllocs()
 			for b.Loop() {
-				recovered := execution{definition: definition, state: captured, excluded: make(excludedActions)}
-				if err := captured.restore(b.Context(), definition, recovered.excluded, run.RestorePoint{}); err != nil {
-					b.Fatal(err)
-				}
+				recovered := planningValue(definition.Restore(b.Context(), point)).(*execution)
 				problem := recovered.problem()
 				for range problem.Actions() {
 					b.Fatalf("problem = %+v", problem)

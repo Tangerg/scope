@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -155,10 +156,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		if e.Coordinator != nil || e.ReportedExits != nil || len(e.Tasks) != 0 || len(e.Controls) != 0 {
 			return ErrInvalidExecutionState
 		}
-		for range point.Effects {
-			return ErrInvalidExecutionState
-		}
-		return nil
+		return awaited.None(point, ErrInvalidExecutionState)
 	}
 	if e.TurnNumber == 1 && e.batchStart() != 0 {
 		return ErrInvalidExecutionState

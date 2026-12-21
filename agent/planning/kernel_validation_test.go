@@ -239,6 +239,40 @@ func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
 	}
 }
 
+func TestPlanningRestoresQueuedReceiptsAndKeepsFailedActionsExcluded(t *testing.T) {
+	d := planningValue(validationDefinition(validationConfig(t)))
+	current := planningValue(d.Start(planningValue(run.EncodePayload("work"))))
+	initial := planningValue(current.Snapshot())
+	next := planningValue(current.Step(t.Context(), validationTurn(1)))
+	observation := planningValue(senseSettlement(validationWorld(t), nil))
+	failure := planningValue(NewActionSettlement(planningValue(ActionFailed("refused"))))
+	for index, outcome := range []run.Settlement{observation, failure, observation} {
+		if next.EffectCount() != 1 {
+			t.Fatalf("step %d declared %d effects", index+1, next.EffectCount())
+		}
+		request := validationTurn(uint64(index + 1)).EffectID(0)
+		turn := validationTurn(request.Step+1, run.Completion{Effect: request, Outcome: outcome})
+		checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process}, State: planningValue(current.Snapshot()), Inbox: turn.Messages}
+		point := checkpoint.RestorePoint()
+		current = planningValue(d.Restore(t.Context(), point))
+		if index == 0 {
+			point.State = initial
+			if _, err := d.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
+				t.Fatalf("initial planning state claimed a queued receipt: %v", err)
+			}
+		}
+		next = planningValue(current.Step(t.Context(), turn))
+	}
+	payload, done := next.Output()
+	if !done {
+		t.Fatal("the failed action was offered to the planner again")
+	}
+	result := planningValue(payload.Decode[Output]())
+	if result.Outcome != OutcomeStuck || len(result.Attempts) != 1 || result.Attempts[0].Status != AttemptFailed {
+		t.Fatalf("restored attempt history: %+v", result)
+	}
+}
+
 func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 	for _, test := range []struct {
 		name     string

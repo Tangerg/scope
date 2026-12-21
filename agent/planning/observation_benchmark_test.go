@@ -25,8 +25,7 @@ func BenchmarkPlanningObservation(b *testing.B) {
 			input := planningValue(run.EncodePayload("work"))
 			b.ReportAllocs()
 			for b.Loop() {
-				instance.pending = request
-				instance.state = executionState{Input: input, Sense: &awaitedSense{}}
+				instance.state = executionState{Input: input, Sense: &awaitedSense{effect: request}}
 				next, err := instance.Step(b.Context(), reply)
 				if err != nil || next.Kind() != run.TransitionKindComplete {
 					b.Fatalf("expected completed goal, got %v, %v", next.Kind(), err)
