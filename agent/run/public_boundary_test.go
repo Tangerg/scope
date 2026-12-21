@@ -601,7 +601,7 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 	if (Delta{}).Valid() || len(deltas) != 0 {
 		t.Fatal("the bounded channel queued extra increments")
 	}
-	emitter := deltaEmitter{request: request, channel: deltas, sequence: math.MaxUint64 - 1}
+	emitter := deltaEmitter{effect: request.ID(), epoch: request.Epoch(), channel: deltas, sequence: math.MaxUint64 - 1}
 	emitter.emit(controlValue(EncodePayload("last")))
 	last := <-deltas
 	emitter.emit(controlValue(EncodePayload("cannot wrap")))

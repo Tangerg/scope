@@ -32,7 +32,8 @@ func (d Delta) Valid() bool {
 // so do oversized or invalid payloads, which a Delta never needs to explain.
 type deltaEmitter struct {
 	mu       sync.Mutex
-	request  EffectRequest
+	effect   EffectID
+	epoch    Epoch
 	channel  chan<- Delta
 	sequence uint64
 }
@@ -47,7 +48,7 @@ func (d *deltaEmitter) emit(payload Payload) {
 	if !payload.Valid() || payload.Size() > maxDeltaBytes {
 		return
 	}
-	delta := Delta{effect: d.request.ID(), epoch: d.request.Epoch(), sequence: d.sequence, emittedAt: recordedNow(), payload: payload}
+	delta := Delta{effect: d.effect, epoch: d.epoch, sequence: d.sequence, emittedAt: recordedNow(), payload: payload}
 	select {
 	case d.channel <- delta:
 	default:

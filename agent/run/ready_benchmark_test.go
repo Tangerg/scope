@@ -11,7 +11,7 @@ func BenchmarkReadySiblings(b *testing.B) {
 	for _, sample := range []struct {
 		width   int
 		barrier bool
-	}{{1, false}, {16, false}, {512, false}, {4096, false}, {16, true}, {512, true}} {
+	}{{1, false}, {16, false}, {512, false}, {4096, false}, {16, true}, {512, true}, {4096, true}} {
 		width := sample.width
 		name := "normal/"
 		if sample.barrier {

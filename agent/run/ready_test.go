@@ -39,6 +39,12 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 		t.Fatal("terminal processes did not drain once in queue order")
 	}
 	after := child("after")
+	// The last running callback of a draining process can finish after
+	// the writer has already scanned the whole queue.
+	tree.enqueue(last)
+	if tree.next() != last || tree.next() != nil {
+		t.Fatal("missed a terminal wake behind a deferred prefix")
+	}
 	tree.checkpointAfter = 0
 	if tree.next() != first {
 		t.Fatal("checkpoint displaced the first runnable process")

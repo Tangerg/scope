@@ -15,6 +15,9 @@ import (
 type effectState struct {
 	effect  Effect
 	unknown *Settlement
+	// Only same-epoch replays share a stream. Checkpoints and reaped
+	// children retain the outcome, never the observation channel.
+	stream *deltaEmitter
 }
 
 func (e effectState) checkpoint(pos EffectPosition) PendingCheckpoint {
@@ -340,6 +343,12 @@ func (p *processState) drain(termination Termination) {
 	p.execution = nil
 	p.messages = nil
 	p.nextMessage = 0
+	for pos, pending := range p.pending {
+		if pending.stream != nil {
+			pending.stream = nil
+			p.pending[pos] = pending
+		}
+	}
 	for key, child := range p.children {
 		if child.exited() {
 			p.reapChild(key)

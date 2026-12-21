@@ -31,9 +31,9 @@ type treeRuntime struct {
 	stopOnce        sync.Once
 	readyHead       *processState
 	readyTail       *processState
+	deferredTail    *processState
 	jobs            map[EffectID]*dispatchJob
 	steps           map[*processState]context.CancelFunc
-	emitters        map[EffectID]*deltaEmitter
 	childQueue      []childRequest
 	preparing       *childPreparation
 	stopping        bool
@@ -58,7 +58,6 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 		stopRequested: make(chan struct{}),
 		jobs:          make(map[EffectID]*dispatchJob),
 		steps:         make(map[*processState]context.CancelFunc),
-		emitters:      make(map[EffectID]*deltaEmitter),
 	}
 }
 
@@ -137,10 +136,6 @@ func (t *treeRuntime) wake(record Record) {
 		t.enqueue(p)
 		t.enqueue(t.state.lookup(change.EffectID().Process))
 		return
-	case EffectSettled:
-		if change.Outcome.Status() != SettlementStatusUnknown {
-			delete(t.emitters, change.ID)
-		}
 	case ChildCanceled:
 		t.enqueue(t.state.lookup(change.EffectID().Process))
 		t.stopSubtree(p)
@@ -155,6 +150,8 @@ func (t *treeRuntime) wake(record Record) {
 }
 
 func (t *treeRuntime) stopSubtree(p *processState) {
+	// Any member of the deferred prefix may now be terminal.
+	t.deferredTail = nil
 	for _, member := range p.orderedSubtree() {
 		t.cancelWork(member)
 		t.enqueue(member)
@@ -224,14 +221,22 @@ func (t *treeRuntime) enqueue(p *processState) {
 }
 
 // A due checkpoint blocks new Steps while allowing terminal processes
-// to drain. Preserve FIFO order on both sides of that barrier.
+// to drain. Leave the deferred prefix in FIFO order and resume the scan
+// at its end, even when new work arrives behind it.
 func (t *treeRuntime) next() *processState {
 	p := t.readyHead
 	var prev *processState
 	if t.checkpointDue() {
+		prev = t.deferredTail
+		if prev != nil {
+			p = prev.nextReady
+		}
 		for p != nil && !p.terminal.Valid() {
 			prev, p = p, p.nextReady
 		}
+		t.deferredTail = prev
+	} else if t.deferredTail != nil {
+		t.deferredTail = nil
 	}
 	if p == nil {
 		return nil
@@ -580,7 +585,7 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
 	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
-	emit := t.emitter(request)
+	emit := t.emitter(p, id)
 	go func() {
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
@@ -901,14 +906,21 @@ type stepResult struct {
 
 func (stepResult) jobResult() {}
 
-func (t *treeRuntime) emitter(request EffectRequest) DeltaEmitter {
+func (t *treeRuntime) emitter(p *processState, id EffectID) DeltaEmitter {
 	if t.runtime.deltas == nil {
 		return discardDelta
 	}
-	emitter := t.emitters[request.ID()]
-	if emitter == nil {
-		emitter = &deltaEmitter{request: request, channel: t.runtime.deltas}
-		t.emitters[request.ID()] = emitter
+	pos := id.Position()
+	pending := p.pending[pos]
+	if pending.stream != nil {
+		return pending.stream.emit
+	}
+	emitter := &deltaEmitter{effect: id, epoch: t.state.epoch, channel: t.runtime.deltas}
+	if pending.effect.permitsReplay() {
+		pending.stream = emitter
+		t.mu.Lock()
+		p.pending[pos] = pending
+		t.mu.Unlock()
 	}
 	return emitter.emit
 }
