@@ -91,9 +91,6 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	return nil
 }
 
-// validateAction holds the current Action to the evidence that selected it: the
-// last observation and the attempts before it, which stay unchanged until its
-// confirmation arrives.
 func (e *executionState) validateAction(definition *definition) error {
 	if _, settled := e.settled(definition); settled {
 		return fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
@@ -108,7 +105,6 @@ func (e *executionState) validateAction(definition *definition) error {
 	return nil
 }
 
-// settled reports the Outcome that needs no further planning pass.
 func (e *executionState) settled(definition *definition) (Outcome, bool) {
 	if definition.goal.SatisfiedBy(e.WorldState) {
 		return OutcomeAchieved, true

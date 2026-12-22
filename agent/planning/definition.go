@@ -69,20 +69,15 @@ func newDefinition(config Config, input jsonschema.Schema) (*definition, error) 
 	}, nil
 }
 
-// indexActions admits the configured bindings and maps each Action name to its
-// position among them.
 func indexActions(bindings []ActionBinding, input jsonschema.Schema) (map[string]int, error) {
 	positions := make(map[string]int, len(bindings))
 	for position, binding := range bindings {
-		if !binding.Action.Valid() || !binding.Child.Valid() {
-			return nil, fmt.Errorf("%w: Actions[%d] requires an Action and a Child", ErrInvalidConfig, position)
+		if err := binding.validate(input); err != nil {
+			return nil, fmt.Errorf("%w: Actions[%d]: %w", ErrInvalidConfig, position, err)
 		}
 		name := binding.Action.name
 		if _, duplicate := positions[name]; duplicate {
 			return nil, fmt.Errorf("%w: duplicate Action %q", ErrInvalidConfig, name)
-		}
-		if binding.Input == nil && !input.Equal(binding.Child.Program.Descriptor().InputSchema()) {
-			return nil, fmt.Errorf("%w: Action %q passes the planning input to a child with a different input schema", ErrInvalidConfig, name)
 		}
 		positions[name] = position
 	}
@@ -97,8 +92,6 @@ func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
 	return programs
 }
 
-// configuration is everything declared here that is not a callback, which the
-// Revision identifies instead.
 func (d *definition) configuration() any {
 	type actionConfiguration struct {
 		Name, Description      string
