@@ -103,6 +103,11 @@ func (e Effect) startsChild() bool {
 	return ok
 }
 
+func (e Effect) cancelsChild() bool {
+	_, ok := e.operation.(*childCancellation)
+	return ok
+}
+
 // ChildStart reports the child a framework Effect starts.
 func (e Effect) ChildStart() (ChildSpec, bool) {
 	if start, ok := e.operation.(*ChildSpec); ok {

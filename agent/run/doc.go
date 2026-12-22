@@ -49,6 +49,10 @@
 // can change it; Config.DispatchMiddlewares observe and shape every dispatch but
 // never policy.
 //
+// Results that arrive during an append share the next one, so a [Batch] can
+// carry records of several Processes. The last Step of a Process that has
+// nothing left to drain commits together with its [Exited].
+//
 // [Started] creates only the root. [Spawned] starts a child and settles
 // the named child start Effect in one record. A rejected start produces
 // [EffectSettled] instead. Use [Entry.Start] to follow both kinds of process.

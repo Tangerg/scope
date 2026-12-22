@@ -88,6 +88,22 @@ func (t Transition) Failure() (Failure, bool) { return t.failure, t.failure.Vali
 // only well-formed transitions.
 func (t Transition) Valid() bool { return t.kind != TransitionKindInvalid }
 
+// termination reports how the process ends when t is its last Step.
+func (t Transition) termination() (Termination, bool) {
+	switch t.kind {
+	case TransitionKindComplete:
+		return Termination{output: t.output}, true
+	case TransitionKindFail:
+		return t.failure.termination(), true
+	default:
+		return Termination{}, false
+	}
+}
+
+func (t Transition) cancelsChild() bool {
+	return slices.ContainsFunc(t.effects, Effect.cancelsChild)
+}
+
 func (t Transition) wellFormed() bool { return t.declarationsValid() && t.shapeMatchesKind() }
 
 func (t Transition) declarationsValid() bool {

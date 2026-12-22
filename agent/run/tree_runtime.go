@@ -36,12 +36,13 @@ type treeRuntime struct {
 	steps           map[*processState]context.CancelFunc
 	childQueue      []childRequest
 	preparing       *childPreparation
+	group           commitGroup
 	stopping        bool
 	failure         error
 	checkpointAfter uint64
 	// All readers of one committed head share a single wakeup. The writer
 	// needs no notification state until the first reader subscribes.
-	commit chan struct{}
+	committed chan struct{}
 }
 
 func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *treeRuntime {
@@ -94,7 +95,31 @@ func (t *treeRuntime) interrupted(cause error) error {
 	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: canonicalEffectIDs(ids), cause: cause}
 }
 
+// append keeps admission order: records staged before these commit first.
 func (t *treeRuntime) append(ctx context.Context, records []Record) error {
+	if err := t.flush(); err != nil {
+		return err
+	}
+	return t.commit(ctx, records)
+}
+
+// flush makes the staged group durable, then starts the work its Steps
+// declared. Starting work can append, so the group is taken first.
+func (t *treeRuntime) flush() error {
+	group := t.group
+	t.group = commitGroup{}
+	if err := t.commit(t.ctx, group.records); err != nil {
+		return err
+	}
+	for _, step := range group.steps {
+		if err := t.begin(step); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *treeRuntime) commit(ctx context.Context, records []Record) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -176,21 +201,21 @@ func (t *treeRuntime) nextCommit() <-chan struct{} {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.commit == nil {
+	if t.committed == nil {
 		select {
 		case <-t.done:
 			return nil
 		default:
-			t.commit = make(chan struct{})
+			t.committed = make(chan struct{})
 		}
 	}
-	return t.commit
+	return t.committed
 }
 
 func (t *treeRuntime) wakeReaders() {
-	if t.commit != nil {
-		close(t.commit)
-		t.commit = nil
+	if t.committed != nil {
+		close(t.committed)
+		t.committed = nil
 	}
 }
 
@@ -203,8 +228,8 @@ func (t *treeRuntime) release() {
 	close(t.done)
 }
 
-// Only the writer links processes. A process cannot exit until selected
-// here and cannot be reaped before exit, so the links survive every wake.
+// Only the writer links processes. A process exits when selected here or with
+// its own last Step, never while linked, so the links survive every wake.
 func (t *treeRuntime) enqueue(p *processState) {
 	if p.nextReady != nil || t.readyTail == p || p.exited() || t.steps[p] != nil {
 		return
@@ -409,15 +434,42 @@ func (t *treeRuntime) advance(p *processState) error {
 	return nil
 }
 
+// completed settles result together with the results already waiting behind
+// it, so Processes that finish work at the same time share one append. Later
+// arrivals form the next group, which keeps commands and stop requests served.
 func (t *treeRuntime) completed(result jobResult) {
-	switch value := result.(type) {
-	case dispatchResult:
-		t.dispatched(value)
-	case stepResult:
-		t.stepped(value)
-	case childResult:
-		t.childPrepared(value)
+	for waiting := len(t.results); ; waiting-- {
+		switch value := result.(type) {
+		case dispatchResult:
+			t.dispatched(value)
+		case stepResult:
+			t.stepped(value)
+		case childResult:
+			t.failOn(t.flush())
+			t.childPrepared(value)
+		}
+		if waiting == 0 {
+			break
+		}
+		result = <-t.results
 	}
+	t.failOn(t.flush())
+}
+
+// commitGroup holds what results that arrived together settle. A member never
+// ends another Process, so each is admitted as if it committed alone. A Step
+// that ends live descendants commits after the group; one that cancels a child
+// closes it, because the child's own Step may be the next result.
+type commitGroup struct {
+	records []Record
+	steps   []admittedStep
+}
+
+// admittedStep starts its Effects once its record is durable.
+type admittedStep struct {
+	process  *processState
+	stepped  Stepped
+	operands effectOperands
 }
 
 func (t *treeRuntime) stepped(result stepResult) {
@@ -461,14 +513,29 @@ func (t *treeRuntime) commitStep(result stepResult) error {
 		}
 		return t.reject(p, failure)
 	}
-	if err := t.append(t.ctx, []Record{step}); err != nil {
-		return err
+	termination, ends := step.Transition.termination()
+	switch {
+	case !ends:
+		t.group.records = append(t.group.records, step)
+		t.group.steps = append(t.group.steps, admittedStep{process: p, stepped: step, operands: result.operands})
+		if step.Transition.cancelsChild() {
+			return t.flush()
+		}
+		return nil
+	case t.readyToExit(p):
+		t.group.records = append(t.group.records, step, Exited{Process: p.started.Process, Termination: termination, At: recordedNow()})
+		return nil
+	default:
+		return t.append(t.ctx, []Record{step})
 	}
+}
+
+func (t *treeRuntime) begin(step admittedStep) error {
 	t.mu.Lock()
-	p.supply(result.operands)
+	step.process.supply(step.operands)
 	t.mu.Unlock()
-	for intent := range step.Intents() {
-		if err := t.perform(p, intent); err != nil {
+	for intent := range step.stepped.Intents() {
+		if err := t.perform(step.process, intent); err != nil {
 			return err
 		}
 	}
@@ -620,31 +687,35 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 	job := t.jobs[result.id]
 	delete(t.jobs, result.id)
 	job.cancel()
-	if t.failure != nil {
-		if job.reply != nil {
-			job.reply <- commandResponse{err: t.failure}
-		}
+	settled := EffectSettled{ID: result.id, Outcome: result.outcome, At: recordedNow()}
+	if job.reply != nil {
+		job.reply <- commandResponse{err: t.replayed(settled)}
 		return
 	}
-	if job.reply != nil {
-		process := t.state.lookup(result.id.Process)
-		if err := process.validateResolution(process.pending[result.id.Position()], result.outcome); err != nil {
-			// A terminating process may have been waiting for this job to finish.
-			t.enqueue(process)
-			job.reply <- commandResponse{err: err}
-			return
-		}
+	if t.failure == nil {
+		t.group.records = append(t.group.records, settled)
 	}
-	err := t.append(t.ctx, []Record{EffectSettled{ID: result.id, Outcome: result.outcome, At: recordedNow()}})
-	if err != nil {
+}
+
+// replayed commits the settlement a Host asked for and waits on.
+func (t *treeRuntime) replayed(settled EffectSettled) error {
+	if t.failure != nil {
+		return t.failure
+	}
+	process := t.state.lookup(settled.ID.Process)
+	if err := process.validateResolution(process.pending[settled.ID.Position()], settled.Outcome); err != nil {
+		// A terminating process may have been waiting for this job to finish.
+		t.enqueue(process)
+		return err
+	}
+	if err := t.append(t.ctx, []Record{settled}); err != nil {
 		t.fail(err)
+		return err
 	}
-	if job.reply != nil {
-		if err == nil && result.outcome.Status() == SettlementStatusUnknown {
-			err = ErrEffectOutcomeUnknown
-		}
-		job.reply <- commandResponse{err: err}
+	if settled.Outcome.Status() == SettlementStatusUnknown {
+		return ErrEffectOutcomeUnknown
 	}
+	return nil
 }
 
 // A live Step and recovery both supply the committed declaration. Only

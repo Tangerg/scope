@@ -190,13 +190,13 @@ func (p *processState) admitControl(kind ControlKind) error {
 	return nil
 }
 
-// drained reports whether a terminal p may exit: every child has exited and
-// been reaped, and every Effect it still holds settled Unknown. Only the Host
+// drained reports whether nothing p started can delay its Exit: every child
+// has exited, and every Effect it still holds settled Unknown. Only the Host
 // can learn an Unknown outcome, and no later Step can consume it, so the
 // Unknown stays on the exited process as evidence instead of withholding the
 // Exit its recorded termination already decided.
 func (p *processState) drained() bool {
-	if len(p.children) != 0 {
+	if p.activeChildren != 0 {
 		return false
 	}
 	for _, pending := range p.pending {
@@ -297,12 +297,8 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	p.progress.CommittedSteps = stepped.Step
 	transition := stepped.Transition
 	consumed := p.inbox().prefix(transition.consumed)
-	switch transition.kind {
-	case TransitionKindComplete:
-		p.terminate(Termination{output: transition.output})
-		return consumed
-	case TransitionKindFail:
-		p.terminate(Termination{failure: transition.failure})
+	if termination, ends := transition.termination(); ends {
+		p.terminate(termination)
 		return consumed
 	}
 	p.yielded = stepped.suspends(p.inbox())
@@ -326,7 +322,7 @@ func (p *processState) failExecution(failure Failure) error {
 	if p.terminal.Valid() {
 		return ErrInvalidLog
 	}
-	p.terminate(Termination{failure: failure})
+	p.terminate(failure.termination())
 	return nil
 }
 

@@ -75,14 +75,15 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 func checkReapRecovery(t *testing.T, store run.Store) {
 	gate := newAppendBarrier(store, func(batch run.Batch) bool {
 		for _, entry := range batch.Entries() {
-			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Transition.Kind() == run.TransitionKindComplete {
+			// The second start reuses the key of the child this Step reaps.
+			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Step > 1 && step.Transition.EffectCount() > 0 {
 				return true
 			}
 		}
 		return false
 	}, cutAfterAppend)
 	defer gate.abort()
-	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1})
+	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1, Reuse: true})
 	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "reap"}, Input: conformanceInput(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -101,10 +102,10 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 		}
 		return nil
 	})
-	if err != nil || !child.Valid() || view.Status != run.StatusDraining {
+	if err != nil || !child.Valid() || view.Status.Terminal() {
 		t.Fatalf("parent has not consumed the exit: %v, %v", child, err)
 	}
-	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1})
+	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1, Reuse: true})
 	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
 	if err != nil {
 		t.Fatal(err)
