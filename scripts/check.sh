@@ -76,7 +76,11 @@ run_in_module() {
     vet)   (cd "$mod" && go vet -tags=integration ./...) ;;
     test)  (cd "$mod" && go test -count=1 ./...) ;;
     race)  (cd "$mod" && go test -race -count=1 ./...) ;;
-    tidy)  (cd "$mod" && go mod tidy -diff) ;;
+    # Tidy reads published peers, which lack a package added since the last
+    # release, and a release needs this check to pass first. -e reports such an
+    # import and still fails on any manifest change; build and isolate resolve
+    # the import from the current sources.
+    tidy)  (cd "$mod" && go mod tidy -e -diff) ;;
     lint)  (cd "$mod" && golangci-lint run --allow-parallel-runners --config="$ROOT/.golangci.yml" ./...) ;;
     # Source mode fails only on vulnerable symbols the module can call.
     vuln)  (cd "$mod" && govulncheck ./...) ;;
