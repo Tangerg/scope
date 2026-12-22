@@ -224,7 +224,7 @@ func TestDecodedStreamBudgetCountsEachStageOnce(t *testing.T) {
 				pdfStream(sample.wire, sample.entries),
 				"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 			})
-			limit := int64(sample.decodedBytes + sample.bufferBytes + len(text) + len("\n"+text))
+			limit := int64(sample.decodedBytes + sample.bufferBytes + len("\n"+text))
 			for _, perPage := range []bool{false, true} {
 				reader, err := pdf.NewReader(bytes.NewReader(payload), int64(len(payload)), pdf.ReaderConfig{
 					PerPage:     perPage,

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 const maximumCharacterCodeBytes = 4
@@ -38,29 +37,21 @@ type cmap struct {
 	// Ordered by code length, then by descending low code, so that the ranges
 	// able to hold a code start at the first one that does not begin after it.
 	bfrange []bfrange
+	// mapped is the UTF-16BE text of the last code looked up.
+	mapped []byte
 }
 
-func (c *cmap) Decode(raw string) string {
-	var runes []rune
+func (c *cmap) decode(text *pageText, raw string) {
 	for len(raw) > 0 {
 		c.budget.step(1)
 		code, width := c.nextCode(raw)
 		raw = raw[width:]
-		if code == "" {
-			c.budget.expand(utf8.UTFMax)
-			runes = append(runes, noRune)
+		if code == "" || !c.lookup(code) {
+			text.writeRune(noRune)
 			continue
 		}
-		mapped, found := c.lookup(code)
-		if !found {
-			c.budget.expand(utf8.UTFMax)
-			runes = append(runes, noRune)
-			continue
-		}
-		c.budget.expand(int64(len(mapped)) * utf8.UTFMax)
-		runes = append(runes, []rune(utf16Decode(mapped))...)
+		text.writeUTF16(c.mapped)
 	}
-	return string(runes)
 }
 
 func (c *cmap) nextCode(raw string) (string, int) {
@@ -75,10 +66,12 @@ func (c *cmap) nextCode(raw string) (string, int) {
 	return "", 1
 }
 
-func (c *cmap) lookup(code string) (string, bool) {
+// lookup leaves the text mapped to code in c.mapped when it reports one.
+func (c *cmap) lookup(code string) bool {
 	c.budget.step(1)
 	if mapped, found := c.bfchar[code]; found {
-		return mapped, true
+		c.mapped = append(c.mapped[:0], mapped...)
+		return true
 	}
 	start, _ := slices.BinarySearchFunc(c.bfrange, bfrange{lo: code}, bfrange.compare)
 	for _, mapping := range c.bfrange[start:] {
@@ -92,19 +85,18 @@ func (c *cmap) lookup(code string) (string, bool) {
 		offset := beUint(code) - beUint(mapping.lo)
 		switch mapping.dst.Kind() {
 		case String:
-			mapped := mapping.dst.RawString()
-			if offset != 0 {
-				mapped = addOffset(mapped, offset)
-			}
-			return mapped, true
+			c.mapped = append(c.mapped[:0], mapping.dst.RawString()...)
+			addOffset(c.mapped, offset)
+			return true
 		case Array:
 			mapped := mapping.dst.Index(int(offset))
-			return mapped.RawString(), mapped.Kind() == String
+			c.mapped = append(c.mapped[:0], mapped.RawString()...)
+			return mapped.Kind() == String
 		default:
-			return "", false
+			return false
 		}
 	}
-	return "", false
+	return false
 }
 
 func (c *cmap) orderRanges() {
@@ -206,13 +198,10 @@ func beUint(s string) uint32 {
 	return v
 }
 
-func addOffset(s string, off uint32) string {
-	b := []byte(s)
-	carry := off
+func addOffset(b []byte, carry uint32) {
 	for i := len(b) - 1; i >= 0 && carry > 0; i-- {
 		sum := uint32(b[i]) + carry&0xff
 		b[i] = byte(sum)
 		carry = carry>>8 + sum>>8
 	}
-	return string(b)
 }

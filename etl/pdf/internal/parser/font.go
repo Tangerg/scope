@@ -7,8 +7,6 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"strings"
-	"unicode/utf8"
 )
 
 var ErrUnsupportedFontEncoding = errors.New("pdf: unsupported font encoding")
@@ -55,17 +53,17 @@ const (
 
 type Font struct {
 	V       Value
-	decoder TextDecoder
+	decoder textDecoder
 }
 
-func (f *Font) Decoder() TextDecoder {
+func (f *Font) textDecoder() textDecoder {
 	if f.decoder == nil {
 		f.decoder = f.readDecoder()
 	}
 	return f.decoder
 }
 
-func (f *Font) readDecoder() TextDecoder {
+func (f *Font) readDecoder() textDecoder {
 	toUnicode := f.V.Key(fontToUnicodeKey)
 	if !toUnicode.IsNull() {
 		if toUnicode.Kind() != Stream {
@@ -81,15 +79,15 @@ func (f *Font) readDecoder() TextDecoder {
 	switch encoding.Kind() {
 	case Name:
 		if fontEncoding(encoding.Name()) == encodingUCS2 {
-			return &utf16Decoder{budget: f.V.r.budget}
+			return utf16Decoder{}
 		}
-		return &byteDecoder{table: f.encodingTable(encoding), budget: f.V.r.budget}
+		return &byteDecoder{table: f.encodingTable(encoding)}
 	case Dict:
-		decoder := &byteDecoder{table: f.encodingTable(encoding.Key(fontBaseEncodingKey)), budget: f.V.r.budget}
+		decoder := &byteDecoder{table: f.encodingTable(encoding.Key(fontBaseEncodingKey))}
 		decoder.applyDifferences(encoding.Key(fontDifferencesKey))
 		return decoder
 	case Null:
-		return &byteDecoder{table: f.builtInEncoding(), budget: f.V.r.budget}
+		return &byteDecoder{table: f.builtInEncoding()}
 	default:
 		panic("invalid font Encoding")
 	}
@@ -137,35 +135,24 @@ func (f *Font) unsupportedEncoding(encoding string) error {
 	return fmt.Errorf("%w: font %q (%d %d R), encoding %q", ErrUnsupportedFontEncoding, f.V.Key(fontBaseNameKey).Name(), f.V.ptr.id, f.V.ptr.gen, encoding)
 }
 
-type TextDecoder interface {
-	Decode(raw string) string
+type textDecoder interface {
+	decode(text *pageText, raw string)
 }
 
-type utf16Decoder struct {
-	budget *budget
-}
+type utf16Decoder struct{}
 
-func (u *utf16Decoder) Decode(raw string) string {
-	if len(raw)%2 != 0 {
-		panic("invalid UTF-16BE character code")
-	}
-	u.budget.expand(int64(len(raw)) * utf8.UTFMax)
-	return utf16Decode(raw)
+func (utf16Decoder) decode(text *pageText, raw string) {
+	text.writeUTF16([]byte(raw))
 }
 
 type byteDecoder struct {
-	table  [256]string
-	budget *budget
+	table [256]string
 }
 
-func (b *byteDecoder) Decode(raw string) string {
-	var text strings.Builder
+func (b *byteDecoder) decode(text *pageText, raw string) {
 	for index := range len(raw) {
-		sequence := b.table[raw[index]]
-		b.budget.expand(int64(len(sequence)))
-		text.WriteString(sequence)
+		text.write(b.table[raw[index]])
 	}
-	return text.String()
 }
 
 func (b *byteDecoder) applyDifferences(differences Value) {

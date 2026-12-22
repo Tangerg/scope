@@ -30,6 +30,15 @@ func (s *Stack) Pop() Value {
 	return v
 }
 
+// Take empties the stack and returns its values in push order. They stay valid
+// until the next Push.
+func (s *Stack) Take() []Value {
+	s.budget.step(int64(len(s.stack)))
+	values := s.stack
+	s.stack = s.stack[:0]
+	return values
+}
+
 func newDict() Value {
 	return Value{nil, objptr{}, make(dict)}
 }
@@ -57,18 +66,18 @@ Reading:
 			switch kw {
 			case inlineImageBegin:
 				if stk.Len() != 0 {
-					panic("malformed PDF: inline image BI takes no operands")
+					panic("inline image BI takes no operands")
 				}
 				image := inlineImage{input: b, resources: resources}
 				image.skip()
 				continue
 			case inlineImageData, inlineImageEnd:
-				panic("malformed PDF: inline image operator outside BI/EI")
+				panic("inline image operator outside BI/EI")
 			case "null", "[", "]", "<<", ">>":
 				break
 			case "dict":
 				stk.Pop()
-				stk.Push(Value{nil, objptr{}, make(dict)})
+				stk.Push(newDict())
 				continue
 			case "currentdict":
 				if len(dicts) == 0 {

@@ -329,7 +329,7 @@ func (b *buffer) readKeyword() token {
 		}
 		return x
 	}
-	return keyword(string(tmp))
+	return keyword(s)
 }
 
 func isInteger(s string) bool {
@@ -447,7 +447,6 @@ func (b *buffer) readObject() object {
 					tok4 := b.readToken()
 					if tok4 != keyword("endobj") {
 						b.errorf("missing endobj after indirect object definition")
-						b.unreadToken(tok4)
 					}
 				}
 				b.objptr = old
@@ -487,9 +486,7 @@ func (b *buffer) readDict() object {
 		}
 		n, ok := tok.(name)
 		if !ok {
-
 			b.errorf("unexpected non-name key %T(%v) parsing dictionary", tok, tok)
-			continue
 		}
 		x[n] = b.readObject()
 	}

@@ -37,16 +37,7 @@ type Reader struct {
 }
 
 func NewReader(ctx context.Context, f io.ReaderAt, size int64, limits Limits, userPassword []byte) (r *Reader, err error) {
-	defer func() {
-		if x := recover(); x != nil {
-			r = nil
-			if e, ok := x.(error); ok {
-				err = e
-			} else {
-				err = fmt.Errorf("malformed PDF: %v", x)
-			}
-		}
-	}()
+	defer recoverTo(&err, func() { r = nil })
 
 	grant := newBudget(ctx, limits)
 	f = &budgetReaderAt{source: f, budget: grant}

@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -88,10 +89,6 @@ func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, er
 	if config.MaxPages < 0 {
 		return nil, errors.New("pdf reader: maximum pages must not be negative")
 	}
-	maxPages := config.MaxPages
-	if maxPages == 0 {
-		maxPages = DefaultMaxPages
-	}
 	limits, err := config.ParseBudget.limits()
 	if err != nil {
 		return nil, err
@@ -103,13 +100,11 @@ func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, er
 		sourceName: config.SourceName, sourceBudget: config.SourceBudget,
 		userPassword:  bytes.Clone(config.UserPassword),
 		extraMetadata: config.Metadata.Clone(),
-		maxPages:      maxPages,
+		maxPages:      cmp.Or(config.MaxPages, DefaultMaxPages),
 		parseLimits:   limits,
 	}
-	for _, key := range [...]string{MetadataPagesTotal} {
-		if r.extraMetadata.Has(key) {
-			return nil, fmt.Errorf("pdf reader: metadata key %q is owned by the reader", key)
-		}
+	if r.extraMetadata.Has(MetadataPagesTotal) {
+		return nil, fmt.Errorf("pdf reader: metadata key %q is owned by the reader", MetadataPagesTotal)
 	}
 	return r, nil
 }

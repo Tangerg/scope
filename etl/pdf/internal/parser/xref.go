@@ -26,7 +26,6 @@ const (
 )
 
 const (
-	xrefStreamFree         = 0
 	xrefStreamUncompressed = 1
 	xrefStreamCompressed   = 2
 )
@@ -234,9 +233,8 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 					return nil, errors.New("malformed PDF: invalid compressed xref entry")
 				}
 				table[x].admit(xref{kind: xrefCompressed, ptr: objptr{uint32(x), 0}, stream: objptr{uint32(v2), 0}, offset: int64(v3)})
-			case xrefStreamFree:
-				table[x].admit(xref{kind: xrefNull})
 			default:
+				// A free entry, and by ISO 32000-1 any unknown kind, is null.
 				table[x].admit(xref{kind: xrefNull})
 			}
 		}

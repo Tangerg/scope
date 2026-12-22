@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -13,8 +14,8 @@ const maxNestingDepth = 1000
 var ErrBudget = errors.New("pdf: parser resource budget exhausted")
 
 // Limits applies to one complete parse, including all pages. Decoded bytes count
-// each stream decoding stage, conservative reservations for predictor and font
-// buffers, and final text output.
+// each stream decoding stage, conservative reservations for predictor buffers,
+// and the extracted text.
 type Limits struct {
 	MaxWork         int64
 	MaxDecodedBytes int64
@@ -35,22 +36,32 @@ func newBudget(ctx context.Context, limits Limits) *budget {
 	return &budget{ctx: ctx, limits: limits, work: limits.MaxWork, decoded: limits.MaxDecodedBytes, remainingObjects: limits.MaxObjects}
 }
 
+// cancellationInterval is how much of a resource may be spent between two looks
+// at the context. The lexer spends one unit of work for every byte.
+const cancellationInterval = 1024
+
 func (b *budget) check() {
-	if b.err == nil {
-		b.err = b.ctx.Err()
-	}
-	if b.err != nil {
-		panic(b.err)
+	if err := b.ctx.Err(); err != nil || b.err != nil {
+		b.fail(err)
 	}
 }
 
+// fail keeps the first failure, so a grant that ended stays ended after a page
+// recovers from it.
+func (b *budget) fail(err error) {
+	b.err = cmp.Or(b.err, err)
+	panic(b.err)
+}
+
 func (b *budget) consume(remaining *int64, amount int64) {
-	b.check()
-	if amount < 0 || amount > *remaining {
-		b.err = ErrBudget
-		panic(b.err)
+	if b.err != nil || amount < 0 || amount > *remaining {
+		b.fail(ErrBudget)
 	}
+	before := *remaining / cancellationInterval
 	*remaining -= amount
+	if *remaining/cancellationInterval != before {
+		b.check()
+	}
 }
 
 func (b *budget) step(amount int64)    { b.consume(&b.work, amount) }
@@ -65,8 +76,7 @@ func (b *budget) enter() {
 
 func (b *budget) checkDepth(depth int) {
 	if depth > maxNestingDepth {
-		b.err = ErrBudget
-		panic(b.err)
+		b.fail(ErrBudget)
 	}
 }
 

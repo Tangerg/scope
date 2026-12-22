@@ -5,18 +5,51 @@
 package parser
 
 import (
+	"encoding/binary"
+	"strings"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 const noRune = unicode.ReplacementChar
 
-func utf16Decode(s string) string {
-	var u []uint16
-	for i := 0; i < len(s); i += 2 {
-		u = append(u, uint16(s[i])<<8|uint16(s[i+1]))
+// pageText charges every byte of extracted text once, before keeping it.
+type pageText struct {
+	budget  *budget
+	builder strings.Builder
+}
+
+func (p *pageText) write(text string) {
+	p.budget.expand(int64(len(text)))
+	p.builder.WriteString(text)
+}
+
+func (p *pageText) writeRune(value rune) {
+	p.budget.expand(int64(utf8.RuneLen(value)))
+	p.builder.WriteRune(value)
+}
+
+// writeUTF16 decodes big-endian text, replacing each unpaired surrogate.
+func (p *pageText) writeUTF16(raw []byte) {
+	if len(raw)%2 != 0 {
+		panic("invalid UTF-16BE text")
 	}
-	return string(utf16.Decode(u))
+	for len(raw) > 0 {
+		value := rune(binary.BigEndian.Uint16(raw))
+		raw = raw[2:]
+		if utf16.IsSurrogate(value) {
+			pair := noRune
+			if len(raw) > 0 {
+				pair = utf16.DecodeRune(value, rune(binary.BigEndian.Uint16(raw)))
+			}
+			if pair != noRune {
+				raw = raw[2:]
+			}
+			value = pair
+		}
+		p.writeRune(value)
+	}
 }
 
 var winAnsiEncoding = [256]string{

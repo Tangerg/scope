@@ -2,7 +2,6 @@ package parser
 
 import (
 	"fmt"
-	"strings"
 )
 
 type contentOperator string
@@ -62,7 +61,7 @@ type textInterpreter struct {
 	budget        *budget
 	pageResources Value
 	activeForms   map[objptr]bool
-	text          strings.Builder
+	text          pageText
 }
 
 func (t *textInterpreter) interpret(content Value, state *textState) {
@@ -77,22 +76,22 @@ func (t *textInterpreter) interpret(content Value, state *textState) {
 }
 
 func (t *textInterpreter) apply(state *textState, stack *Stack, operation contentOperator) {
-	args := popArgs(stack)
+	args := stack.Take()
 	switch operation {
 	case operatorBeginText, operatorNextLine:
 		requireOperands(operation, args)
-		t.showText("\n")
+		t.text.write("\n")
 	case operatorSetFont:
 		requireOperands(operation, args, Name, Real)
 		state.selectFont(args[0].Name())
 	case operatorSpacedNextText:
 		requireOperands(operation, args, Real, Real, String)
-		t.showText("\n")
+		t.text.write("\n")
 		t.showEncodedText(state, args[2].RawString())
 	case operatorNextLineText, operatorShowText:
 		requireOperands(operation, args, String)
 		if operation == operatorNextLineText {
-			t.showText("\n")
+			t.text.write("\n")
 		}
 		t.showEncodedText(state, args[0].RawString())
 	case operatorShowTextArray:
@@ -110,16 +109,11 @@ func (t *textInterpreter) apply(state *textState, stack *Stack, operation conten
 	}
 }
 
-func (t *textInterpreter) showText(text string) {
-	t.budget.expand(int64(len(text)))
-	t.text.WriteString(text)
-}
-
 func (t *textInterpreter) showEncodedText(state *textState, raw string) {
 	if state.font == nil {
 		panic("text has no selected font")
 	}
-	t.showText(state.font.Decoder().Decode(raw))
+	state.font.textDecoder().decode(&t.text, raw)
 }
 
 func (t *textInterpreter) showTextArray(state *textState, values Value) {
@@ -160,14 +154,6 @@ func (t *textInterpreter) paintXObject(state *textState, name string) {
 	t.activeForms[object.ptr] = true
 	defer delete(t.activeForms, object.ptr)
 	t.interpret(object, &textState{resources: resources, font: state.font})
-}
-
-func popArgs(stack *Stack) []Value {
-	args := make([]Value, stack.Len())
-	for index := len(args) - 1; index >= 0; index-- {
-		args[index] = stack.Pop()
-	}
-	return args
 }
 
 func requireOperands(operation contentOperator, args []Value, kinds ...ValueKind) {

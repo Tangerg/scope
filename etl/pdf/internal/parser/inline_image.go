@@ -68,13 +68,13 @@ func (i *inlineImage) skip() {
 		}
 		key, ok := token.(name)
 		if !ok {
-			panic("malformed PDF: inline image requires a name before ID")
+			panic("inline image requires a name before ID")
 		}
 		i.header[key] = i.input.readObject()
 	}
 	separator := i.input.readByte()
 	if i.input.eof || !isSpace(separator) {
-		panic("malformed PDF: inline image ID requires whitespace")
+		panic("inline image ID requires whitespace")
 	}
 	source := &inlineImageSource{input: i.input}
 	switch filter := i.firstFilter(); filter {
@@ -99,7 +99,7 @@ func (i *inlineImage) skip() {
 		panic(fmt.Errorf("unsupported PDF: inline image filter %q", filter))
 	}
 	if !isSpace(i.readDataByte(source)) || i.input.readToken() != inlineImageEnd {
-		panic("malformed PDF: inline image data not followed by EI")
+		panic("inline image data not followed by EI")
 	}
 }
 
@@ -126,7 +126,7 @@ func (i *inlineImage) firstFilter() streamFilter {
 	}
 	filterName, ok := filter.(name)
 	if !ok {
-		panic("malformed PDF: inline image Filter must contain names")
+		panic("inline image Filter must contain names")
 	}
 	return streamFilter(filterName)
 }
@@ -135,7 +135,7 @@ func (i *inlineImage) pixelBytes() int64 {
 	width, widthOK := i.parameter("Width", "W").(int64)
 	height, heightOK := i.parameter("Height", "H").(int64)
 	if !widthOK || !heightOK || width <= 0 || height <= 0 {
-		panic("malformed PDF: inline image dimensions must be positive integers")
+		panic("inline image dimensions must be positive integers")
 	}
 	bitsValue := i.parameter("BitsPerComponent", "BPC")
 	bits, bitsOK := bitsValue.(int64)
@@ -143,24 +143,24 @@ func (i *inlineImage) pixelBytes() int64 {
 	mask := i.parameter("ImageMask", "IM")
 	if mask != nil {
 		if _, ok := mask.(bool); !ok {
-			panic("malformed PDF: inline image mask must be boolean")
+			panic("inline image mask must be boolean")
 		}
 	}
 	if mask == true {
 		if bitsValue != nil && (!bitsOK || bits != 1) {
-			panic("malformed PDF: inline image mask requires one bit per component")
+			panic("inline image mask requires one bit per component")
 		}
 		bits, bitsOK = 1, true
 	} else {
 		components = i.colorComponents(Value{i.resources.r, objptr{}, i.parameter("ColorSpace", "CS")})
 	}
 	if !bitsOK {
-		panic("malformed PDF: inline image requires BitsPerComponent")
+		panic("inline image requires BitsPerComponent")
 	}
 	switch bits {
 	case 1, 2, 4, 8, 16:
 	default:
-		panic("malformed PDF: invalid inline image BitsPerComponent")
+		panic("invalid inline image BitsPerComponent")
 	}
 	if width > (math.MaxInt64-7)/components/bits {
 		panic(ErrBudget)
@@ -192,7 +192,7 @@ func (i *inlineImage) colorComponents(color Value) int64 {
 		}
 	}
 	if color.Kind() != Array {
-		panic("malformed PDF: inline image requires a color space")
+		panic("inline image requires a color space")
 	}
 	switch color.Index(0).Name() {
 	case colorIndexed, inlineColorIndexed, colorCalGray, colorSeparation:
@@ -210,7 +210,7 @@ func (i *inlineImage) colorComponents(color Value) int64 {
 			return int64(components.Len())
 		}
 	}
-	panic("malformed PDF: invalid inline image color space")
+	panic("invalid inline image color space")
 }
 
 func (i *inlineImage) readDataByte(source *inlineImageSource) byte {
@@ -244,7 +244,7 @@ func (i *inlineImage) skipASCIIHex(source *inlineImageSource) {
 			return
 		}
 		if unhex(value) < 0 {
-			panic("malformed PDF: invalid ASCIIHex inline image")
+			panic("invalid ASCIIHex inline image")
 		}
 		if pending {
 			i.input.budget.expand(1)
@@ -282,7 +282,7 @@ func (i *inlineImage) skipRunLength(source *inlineImageSource) {
 
 func (i *inlineImage) skipJPEG(source *inlineImageSource) {
 	if i.readDataByte(source) != jpegMarkerPrefix || i.readDataByte(source) != jpegStartOfImage {
-		panic("malformed PDF: inline JPEG missing SOI")
+		panic("inline JPEG missing SOI")
 	}
 	entropy := false
 	for {
@@ -291,7 +291,7 @@ func (i *inlineImage) skipJPEG(source *inlineImageSource) {
 			continue
 		}
 		if value != jpegMarkerPrefix {
-			panic("malformed PDF: inline JPEG missing marker")
+			panic("inline JPEG missing marker")
 		}
 		marker := i.readDataByte(source)
 		for marker == jpegMarkerPrefix {
@@ -308,16 +308,16 @@ func (i *inlineImage) skipJPEG(source *inlineImageSource) {
 		}
 		if marker >= jpegFirstRestart && marker <= jpegLastRestart {
 			if !entropy {
-				panic("malformed PDF: inline JPEG restart outside scan")
+				panic("inline JPEG restart outside scan")
 			}
 			continue
 		}
 		if marker < jpegFirstSegmentMarker || marker == jpegStartOfImage {
-			panic("malformed PDF: invalid inline JPEG marker")
+			panic("invalid inline JPEG marker")
 		}
 		length := int64(i.readDataByte(source))<<8 | int64(i.readDataByte(source))
 		if length < 2 {
-			panic("malformed PDF: invalid inline JPEG segment length")
+			panic("invalid inline JPEG segment length")
 		}
 		i.skipBytes(source, length-2)
 		if marker != jpegDefineNumberOfLines {

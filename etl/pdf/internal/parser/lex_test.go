@@ -2,6 +2,7 @@ package parser
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -130,5 +131,30 @@ func TestStreamObjectsRespectAllLegalLineEndings(t *testing.T) {
 		if !ok || data.ptr != value.ptr || !bytes.HasPrefix([]byte(source)[data.offset:], []byte("abc")) {
 			t.Fatalf("stream offset=%#v", value.obj)
 		}
+	}
+}
+
+func TestLexingObservesCancellationWithinOneInterval(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	grant := newBudget(ctx, Limits{MaxWork: 1 << 20})
+	cancel()
+	spent := 0
+	var err error
+	func() {
+		defer recoverTo(&err, func() {})
+		for ; spent <= cancellationInterval; spent++ {
+			grant.step(1)
+		}
+	}()
+	if !errors.Is(err, context.Canceled) || spent > cancellationInterval {
+		t.Fatalf("canceled parse spent %d units before failing with %v", spent, err)
+	}
+	func() {
+		defer recoverTo(&err, func() {})
+		err = nil
+		grant.step(1)
+	}()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("a grant that ended was spent again: %v", err)
 	}
 }

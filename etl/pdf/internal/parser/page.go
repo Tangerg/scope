@@ -80,9 +80,10 @@ func (p Page) PlainText() (result string, err error) {
 	resources := p.Resources()
 	interpreter := textInterpreter{
 		budget:        p.V.r.budget,
+		text:          pageText{budget: p.V.r.budget},
 		pageResources: resources,
 		activeForms:   make(map[objptr]bool),
 	}
 	interpreter.interpret(content, &textState{resources: resources})
-	return interpreter.text.String(), nil
+	return interpreter.text.builder.String(), nil
 }

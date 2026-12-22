@@ -25,6 +25,12 @@ func testStream(t *testing.T, source []byte, header dict) Value {
 	return Value{r: reader, data: stream{hdr: header}}
 }
 
+func decodeText(font *Font, raw string) string {
+	text := pageText{budget: font.V.r.budget}
+	font.textDecoder().decode(&text, raw)
+	return text.builder.String()
+}
+
 func TestFontEncodingsRespectTheirDeclaredCharacterMaps(t *testing.T) {
 	for _, sample := range []struct {
 		encoding  object
@@ -36,15 +42,17 @@ func TestFontEncodingsRespectTheirDeclaredCharacterMaps(t *testing.T) {
 		{name("MacRomanEncoding"), "\x00\x1f\xca\xf0", "\x00\x1f\u00a0\uf8ff"},
 		{name("StandardEncoding"), "\x00\x1f\x7f\x80\xff", "�����"},
 		{name("UniGB-UCS2-H"), "\x00A\x00B", "AB"},
+		{name("UniGB-UCS2-H"), "\xd8\x3d\xde\x00\x00A", "😀A"},
+		{name("UniGB-UCS2-H"), "\xd8\x3d\x00A\xde\x00\xd8\x3d", "\uFFFDA\uFFFD\uFFFD"},
 		{nil, "\x80A", "�A"},
 		{dict{"Differences": array{int64(65), name("Euro"), name("B"), int64(67), name("A")}}, "ABC", "€BA"},
 	} {
 		font := Font{V: literalValue(t, dict{"Subtype": name("Type1"), "BaseFont": name("Helvetica"), "Encoding": sample.encoding})}
-		decoder := font.Decoder()
-		if got := decoder.Decode(sample.raw); got != sample.want {
+		decoder := font.textDecoder()
+		if got := decodeText(&font, sample.raw); got != sample.want {
 			t.Fatalf("encoding=%v result=%q want=%q", sample.encoding, got, sample.want)
 		}
-		if font.Decoder() != decoder {
+		if font.textDecoder() != decoder {
 			t.Fatal("font did not reuse its frozen decoder")
 		}
 	}
@@ -64,7 +72,7 @@ func TestGlyphSequencesConsumeTheirExpandedByteBudget(t *testing.T) {
 		var err error
 		func() {
 			defer recoverTo(&err, func() { got = "" })
-			got = font.Decoder().Decode(strings.Repeat("A", repetitions))
+			got = decodeText(&font, strings.Repeat("A", repetitions))
 		}()
 		if limit < len(want) {
 			if got != "" || !errors.Is(err, ErrBudget) {
@@ -96,7 +104,7 @@ func TestUnicodeCMapsSupportScalarAndArrayRangesAcrossByteBoundaries(t *testing.
 		program := "/CIDInit /ProcSet findresource begin 12 dict begin /CMapName /Scope def 1 begincodespacerange <0000> <ffff> endcodespacerange " + sample.mapping + " CMapName currentdict /CMap defineresource pop end end"
 		unicode := testStream(t, []byte(program), nil)
 		font := Font{V: Value{r: unicode.r, data: dict{"Encoding": name("Identity-H"), "ToUnicode": unicode.data}}}
-		if got := font.Decoder().Decode(sample.raw); got != sample.want {
+		if got := decodeText(&font, sample.raw); got != sample.want {
 			t.Fatalf("map=%s result=%q want=%q", sample.mapping, got, sample.want)
 		}
 	}

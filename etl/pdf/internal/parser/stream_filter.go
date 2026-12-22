@@ -7,6 +7,7 @@ package parser
 import (
 	"compress/zlib"
 	"encoding/ascii85"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -27,7 +28,7 @@ const (
 
 func (s streamFilter) decode(rd io.Reader, param Value, grant *budget, closers *[]io.Closer) *budgetReader {
 	if !param.IsNull() && param.Kind() != Dict {
-		panic("malformed PDF: DecodeParms must be a dictionary")
+		panic("DecodeParms must be a dictionary")
 	}
 	switch s {
 	case filterFlate:
@@ -48,10 +49,10 @@ func (s streamFilter) decode(rd io.Reader, param Value, grant *budget, closers *
 		}
 	case filterASCII85:
 		if len(param.Keys()) != 0 {
-			panic("unsupported DecodeParms for ASCII85")
+			panic(errors.New("unsupported PDF: DecodeParms for ASCII85"))
 		}
 		return &budgetReader{source: ascii85.NewDecoder(newASCII85PayloadReader(rd)), budget: grant}
 	default:
-		panic("unknown filter " + string(s))
+		panic(fmt.Errorf("unsupported PDF: filter %q", s))
 	}
 }
