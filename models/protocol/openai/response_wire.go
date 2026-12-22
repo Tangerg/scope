@@ -202,17 +202,4 @@ func validateResponsesEvent[T any](event responses.ResponseStreamEventUnion) err
 	return nil
 }
 
-func transcriptionWireText(raw string) (string, error) {
-	var response struct {
-		Text *responseWireString `json:"text"`
-	}
-	if err := jsonv2.Unmarshal([]byte(raw), &response); err != nil {
-		return "", fmt.Errorf("text response: %w", err)
-	}
-	if response.Text == nil {
-		return "", errors.New("text response requires a string text")
-	}
-	return string(*response.Text), nil
-}
-
 var _ json.Unmarshaler = (*responseWireString)(nil)

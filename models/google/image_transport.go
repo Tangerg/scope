@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
+	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
 
@@ -35,7 +36,7 @@ func newImageTransport(ctx context.Context, config ImageModelConfig) (*imageTran
 
 func (i *imageTransport) create(ctx context.Context, req *imageInteractionRequest) (*imageInteractionResponse, error) {
 	request := i.client.R().SetContext(ctx).SetBody(req)
-	out, raw, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath)
+	out, raw, err := restapi.Exchange[imageInteractionResponse](request, http.MethodPost, imageInteractionsPath, image.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("google: image: create interaction: %w", err)
 	}

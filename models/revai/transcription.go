@@ -198,7 +198,7 @@ func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*job
 		case jobStatusInProgress:
 			return resp, false, nil
 		default:
-			return nil, false, fmt.Errorf("revai: job %s reports unrecognized status %q", id, resp.Status)
+			return nil, false, fmt.Errorf("%w: revai: job %s reports unrecognized status %q", transcription.ErrInvalidResponse, id, resp.Status)
 		}
 	})
 }

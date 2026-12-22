@@ -67,17 +67,14 @@ func (i imageInteractionOutput) media() (*media.Media, error) {
 }
 
 func (i *imageInteractionResponse) response() (*image.Response, error) {
-	if i == nil {
-		return nil, errors.New("google: image: nil Interactions response")
-	}
 	if i.Status != imageInteractionCompleted {
-		return nil, fmt.Errorf("google: image: Interactions status %q is not completed", i.Status)
+		return nil, fmt.Errorf("%w: google: Interactions status %q is not completed", image.ErrInvalidResponse, i.Status)
 	}
 	var outputs []*image.Output
 	for stepIndex, rawStep := range i.Steps {
 		var step imageInteractionStep
 		if err := jsonv2.Unmarshal(rawStep, &step); err != nil {
-			return nil, fmt.Errorf("google: image: decode steps[%d]: %w", stepIndex, err)
+			return nil, fmt.Errorf("%w: google: decode steps[%d]: %w", image.ErrInvalidResponse, stepIndex, err)
 		}
 		if step.Error != nil {
 			return nil, fmt.Errorf("google: image: steps[%d] failed with code %d: %s", stepIndex, step.Error.Code, step.Error.Message)
@@ -88,14 +85,14 @@ func (i *imageInteractionResponse) response() (*image.Response, error) {
 		for contentIndex, rawContent := range step.Content {
 			var interactionOutput imageInteractionOutput
 			if err := jsonv2.Unmarshal(rawContent, &interactionOutput); err != nil {
-				return nil, fmt.Errorf("google: image: decode steps[%d].content[%d]: %w", stepIndex, contentIndex, err)
+				return nil, fmt.Errorf("%w: google: decode steps[%d].content[%d]: %w", image.ErrInvalidResponse, stepIndex, contentIndex, err)
 			}
 			if interactionOutput.Type != imageInteractionType {
 				continue
 			}
 			value, err := interactionOutput.media()
 			if err != nil {
-				return nil, fmt.Errorf("google: image: steps[%d].content[%d]: %w", stepIndex, contentIndex, err)
+				return nil, fmt.Errorf("%w: google: steps[%d].content[%d]: %w", image.ErrInvalidResponse, stepIndex, contentIndex, err)
 			}
 			var outputMetadata metadata.Map
 			if setErr := outputMetadata.Set(imageContentMetadataKey, rawContent); setErr != nil {
@@ -109,14 +106,14 @@ func (i *imageInteractionResponse) response() (*image.Response, error) {
 		}
 	}
 	if len(outputs) == 0 {
-		return nil, fmt.Errorf("google: image: Interactions response status %q has no model-output images", i.Status)
+		return nil, fmt.Errorf("%w: google: Interactions response has no model-output images", image.ErrInvalidResponse)
 	}
 
 	meta := &image.ResponseMetadata{}
 	if i.Created != "" {
 		created, err := time.Parse(time.RFC3339, i.Created)
 		if err != nil {
-			return nil, fmt.Errorf("google: image: invalid provider creation time %q: %w", i.Created, err)
+			return nil, fmt.Errorf("%w: google: creation time %q: %w", image.ErrInvalidResponse, i.Created, err)
 		}
 		meta.CreatedAt = created.UTC()
 	}

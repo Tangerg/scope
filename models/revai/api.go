@@ -135,7 +135,7 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jo
 }
 
 func submitJob(request *resty.Request) (*job, error) {
-	out, _, err := restapi.Exchange[job](request, http.MethodPost, jobsPath)
+	out, _, err := restapi.Exchange[job](request, http.MethodPost, jobsPath, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("revai: submit failed: %w", err)
 	}
@@ -147,7 +147,7 @@ func submitJob(request *resty.Request) (*job, error) {
 
 func (a *api) getJob(ctx context.Context, id string) (*job, error) {
 	request := a.http.R().SetContext(ctx)
-	out, _, err := restapi.Exchange[job](request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id))
+	out, _, err := restapi.Exchange[job](request, http.MethodGet, jobsPath+"/"+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("revai: get job failed: %w", err)
 	}

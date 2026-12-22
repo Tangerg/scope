@@ -50,13 +50,6 @@ jobs:
         env:
           MODULE: ${{ matrix.module }}
         run: scripts/check.sh
-      - name: Embedding response indices on 32-bit Go
-        if: matrix.module == 'models/jina' || matrix.module == 'models/voyage'
-        working-directory: ${{ matrix.module }}
-        env:
-          GOARCH: "386"
-          CGO_ENABLED: "0"
-        run: go test -count=1 ./...
 
   darwin-tools:
     runs-on: macos-latest

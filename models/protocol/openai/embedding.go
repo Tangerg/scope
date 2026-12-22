@@ -2,7 +2,6 @@ package openai
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -98,37 +97,36 @@ func mapEmbeddingOptions(provider string, options embedding.Options) (*openai.Em
 	return params, nil
 }
 
+type embeddingResponse struct {
+	Model string `json:"model"`
+	Data  []struct {
+		Index     *int                            `json:"index"`
+		Embedding corevector.Coordinates[float64] `json:"embedding"`
+	} `json:"data"`
+	Usage struct {
+		PromptTokens *int64 `json:"prompt_tokens"`
+	} `json:"usage"`
+}
+
 // buildEmbeddingResponse assembles one output per input text. Sizing the slice
 // from the request rather than the reply is what makes every mismatch a local
 // error: an index the request cannot hold and a repeated index are refused as
 // they arrive, and an input the provider never answered stays nil and fails
 // when the Response is built, naming the text that went unanswered.
-func (e *EmbeddingModel) buildEmbeddingResponse(apiResp *openai.CreateEmbeddingResponse, req *embedding.Request) (*embedding.Response, error) {
-	if apiResp == nil {
-		return nil, fmt.Errorf("%w: openai: embedding response is null", embedding.ErrInvalidResponse)
-	}
+func (e *EmbeddingModel) buildEmbeddingResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	meta := &embedding.ResponseMetadata{
 		Model: apiResp.Model,
 	}
-	input, err := optionalCount(apiResp.Usage.JSON.PromptTokens)
-	if err != nil {
-		return nil, fmt.Errorf("%w: openai: input token usage: %w", embedding.ErrInvalidResponse, err)
-	}
-	if input != nil {
-		meta.Usage = &embedding.Usage{InputTokens: *input}
+	if apiResp.Usage.PromptTokens != nil {
+		meta.Usage = &embedding.Usage{InputTokens: *apiResp.Usage.PromptTokens}
 	}
 
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for position, item := range apiResp.Data {
-		index, indexed := responseIndex(item.JSON.Index)
-		if !indexed || !item.JSON.Embedding.Valid() {
-			return nil, fmt.Errorf("%w: openai: embedding result %d requires index and embedding", embedding.ErrInvalidResponse, position)
+		if item.Index == nil {
+			return nil, fmt.Errorf("%w: openai: embedding result %d requires an index", embedding.ErrInvalidResponse, position)
 		}
-		var coordinates corevector.Coordinates[float64]
-		if err := jsonv2.Unmarshal([]byte(item.JSON.Embedding.Raw()), &coordinates); err != nil {
-			return nil, fmt.Errorf("%w: openai: embedding result %d: %w", embedding.ErrInvalidResponse, position, err)
-		}
-		if err := embedding.PlaceOutput(outputs, int(index), coordinates, metadata.Map{}); err != nil {
+		if err := embedding.PlaceOutput(outputs, *item.Index, item.Embedding, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("openai: embeddings response: %w", err)
 		}
 	}

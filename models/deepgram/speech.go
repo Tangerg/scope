@@ -152,7 +152,7 @@ type speechResponseMetadata struct {
 
 func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
 	if len(audio) == 0 {
-		return nil, errors.New("deepgram: speech response contained no audio")
+		return nil, fmt.Errorf("%w: deepgram: speech response contained no audio", speech.ErrInvalidResponse)
 	}
 	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, metadata.Map{})
 	if err != nil {

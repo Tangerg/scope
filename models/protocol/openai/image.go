@@ -3,15 +3,12 @@ package openai
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/openai/openai-go/v4"
-	"github.com/openai/openai-go/v4/packages/respjson"
 
 	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/invocation"
@@ -129,15 +126,36 @@ func mapImageOptions(provider string, effectiveOptions image.Options) (*openai.I
 	return params, nil
 }
 
-func (i *ImageModel) buildImageResponse(resp *openai.ImagesResponse, requestedFormat openai.ImageGenerateParamsOutputFormat) (*image.Response, error) {
-	if resp == nil || len(resp.Data) == 0 {
+type imageResponse struct {
+	Created      int64                              `json:"created"`
+	OutputFormat *openai.ImagesResponseOutputFormat `json:"output_format"`
+	Data         []generatedImage                   `json:"data"`
+}
+
+type generatedImage struct {
+	URL           string `json:"url"`
+	Data          []byte `json:"b64_json"`
+	RevisedPrompt string `json:"revised_prompt"`
+}
+
+func (g generatedImage) media(mimeType string) (*media.Media, error) {
+	switch {
+	case g.URL != "" && len(g.Data) == 0:
+		return media.NewURI(mimeType, g.URL)
+	case g.URL == "" && len(g.Data) > 0:
+		return media.NewBytes(mimeType, g.Data)
+	default:
+		return nil, errors.New("response must contain exactly one of URL or base64 payload")
+	}
+}
+
+func (i *ImageModel) buildImageResponse(resp *imageResponse, requestedFormat openai.ImageGenerateParamsOutputFormat) (*image.Response, error) {
+	if len(resp.Data) == 0 {
 		return nil, fmt.Errorf("%w: openai: image response has no data", image.ErrInvalidResponse)
 	}
 	format := cmp.Or(openai.ImagesResponseOutputFormat(requestedFormat), openai.ImagesResponseOutputFormatPNG)
-	if raw := resp.JSON.OutputFormat.Raw(); raw != respjson.Omitted && raw != respjson.Null {
-		if err := jsonv2.Unmarshal([]byte(raw), &format); err != nil {
-			return nil, fmt.Errorf("%w: openai: image output_format: %w", image.ErrInvalidResponse, err)
-		}
+	if resp.OutputFormat != nil {
+		format = *resp.OutputFormat
 	}
 	mimeType, err := imageOutputMIMEType(format)
 	if err != nil {
@@ -146,9 +164,9 @@ func (i *ImageModel) buildImageResponse(resp *openai.ImagesResponse, requestedFo
 
 	outputs := make([]*image.Output, 0, len(resp.Data))
 	for index, generated := range resp.Data {
-		value, err := openAIImageMedia(mimeType, generated.URL, generated.B64JSON)
+		value, err := generated.media(mimeType)
 		if err != nil {
-			return nil, fmt.Errorf("openai: image %d: %w", index, err)
+			return nil, fmt.Errorf("%w: openai: image %d: %w", image.ErrInvalidResponse, index, err)
 		}
 		var outputMetadata metadata.Map
 		if generated.RevisedPrompt != "" {
@@ -197,21 +215,6 @@ func imageOutputFormat(mediaType media.Type) (openai.ImagesResponseOutputFormat,
 		return "", fmt.Errorf("openai: image: unsupported output format %q", mediaType)
 	}
 	return format, nil
-}
-
-func openAIImageMedia(mimeType, uri, encoded string) (*media.Media, error) {
-	switch {
-	case uri != "" && encoded == "":
-		return media.NewURI(mimeType, uri)
-	case uri == "" && encoded != "":
-		data, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil {
-			return nil, fmt.Errorf("decode base64 payload: %w", err)
-		}
-		return media.NewBytes(mimeType, data)
-	default:
-		return nil, errors.New("response must contain exactly one of URL or base64 payload")
-	}
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {

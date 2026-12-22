@@ -132,7 +132,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(native)
-	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath, web.ErrInvalidSearchResponse)
 	if err != nil {
 		return nil, fmt.Errorf("tavily: search request: %w", err)
 	}
@@ -156,7 +156,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 		ExtractDepth: depthBasic,
 		Format:       extractFormat,
 	})
-	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, extractPath)
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, extractPath, web.ErrInvalidFetchResponse)
 	if err != nil {
 		return "", fmt.Errorf("tavily: fetch request: %w", err)
 	}

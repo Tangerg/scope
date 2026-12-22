@@ -130,14 +130,14 @@ func (p *protocolResponseMapper) mapParts(message nativeMessage) ([]corechat.Par
 	for index := range message.Images {
 		image, err := media.NewBytes("image/*", message.Images[index])
 		if err != nil {
-			return nil, fmt.Errorf("ollama: message.images[%d]: %w", index, err)
+			return nil, fmt.Errorf("%w: ollama: message.images[%d]: %w", corechat.ErrInvalidResponse, index, err)
 		}
 		parts = append(parts, corechat.NewMediaPart(image))
 	}
 	for i := range message.ToolCalls {
 		toolCall := message.ToolCalls[i]
 		if toolCall.Function.Name == "" {
-			return nil, fmt.Errorf("ollama: message.tool_calls[%d]: empty function name", i)
+			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires a function name", corechat.ErrInvalidResponse, i)
 		}
 		if len(toolCall.Function.Arguments.raw) == 0 {
 			return nil, fmt.Errorf("%w: ollama: message.tool_calls[%d] requires arguments", corechat.ErrInvalidResponse, i)

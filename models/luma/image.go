@@ -216,17 +216,14 @@ func (i *ImageModel) pollUntilDone(ctx context.Context, generationID string) (*l
 		case lumaagents.GenerationStateQueued, lumaagents.GenerationStateProcessing:
 			return generation, false, nil
 		default:
-			return nil, false, fmt.Errorf("luma: generation %q reports unrecognized state %q", generationID, generation.State)
+			return nil, false, fmt.Errorf("%w: luma: generation %q reports unrecognized state %q", image.ErrInvalidResponse, generationID, generation.State)
 		}
 	})
 }
 
 func (i *ImageModel) mapResponse(ctx context.Context, generation *lumaagents.Generation) (*image.Response, error) {
-	if generation == nil {
-		return nil, errors.New("luma: nil generation response")
-	}
 	if len(generation.Output) == 0 {
-		return nil, fmt.Errorf("luma: generation %q completed without output", generation.ID)
+		return nil, fmt.Errorf("%w: luma: generation %q completed without output", image.ErrInvalidResponse, generation.ID)
 	}
 	outputs := make([]*image.Output, 0, len(generation.Output))
 	for outputIndex := range generation.Output {
@@ -251,7 +248,7 @@ func (i *ImageModel) mapResponse(ctx context.Context, generation *lumaagents.Gen
 	}
 	createdAt, err := time.Parse(time.RFC3339Nano, generation.CreatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("luma: generation created_at %q: %w", generation.CreatedAt, err)
+		return nil, fmt.Errorf("%w: luma: generation created_at %q: %w", image.ErrInvalidResponse, generation.CreatedAt, err)
 	}
 	metadata := &image.ResponseMetadata{CreatedAt: createdAt.UTC()}
 	if err := metadata.Extra.Set(ResponseExtensionKey, generation); err != nil {
@@ -281,14 +278,14 @@ func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte,
 		return nil, "", fmt.Errorf("download exceeds %d-byte limit", i.maxOutputBytes)
 	}
 	if len(data) == 0 {
-		return nil, "", errors.New("download is empty")
+		return nil, "", fmt.Errorf("%w: download is empty", image.ErrInvalidResponse)
 	}
 	mimeType := ""
 	contentType := strings.TrimSpace(response.Header.Get(headerContentType))
 	if contentType != "" {
 		mediaType, parseErr := media.ParseType(contentType)
 		if parseErr != nil {
-			return nil, "", fmt.Errorf("download content type: %w", parseErr)
+			return nil, "", fmt.Errorf("%w: download content type: %w", image.ErrInvalidResponse, parseErr)
 		}
 		mimeType = string(mediaType)
 	} else {

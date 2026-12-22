@@ -192,7 +192,7 @@ func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*tra
 		case transcriptionStatusQueued, transcriptionStatusProcessing:
 			return resp, false, nil
 		default:
-			return nil, false, fmt.Errorf("gladia: transcription %s reports unrecognized status %q", id, resp.Status)
+			return nil, false, fmt.Errorf("%w: gladia: transcription %s reports unrecognized status %q", transcription.ErrInvalidResponse, id, resp.Status)
 		}
 	})
 }

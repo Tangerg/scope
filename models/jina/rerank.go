@@ -2,7 +2,6 @@ package jina
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -58,9 +57,6 @@ func newRerankRequest(request *rerank.Request) rerankRequest {
 }
 
 func (r *RerankModel) buildResponse(apiResponse *rerankResponse) (*rerank.Response, error) {
-	if apiResponse == nil {
-		return nil, errors.New("jina: rerank response is nil")
-	}
 	results := make([]*rerank.Result, len(apiResponse.Results))
 	for position, item := range apiResponse.Results {
 		if item.Index == nil || item.RelevanceScore == nil {

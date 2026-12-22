@@ -51,11 +51,8 @@ func (s *StreamingSpeechModel) Stream(ctx context.Context, req *speech.Request) 
 			return
 		}
 		stream := speechStream{binding: s.binding}
-		for chunk, err := range s.binding.api.chatCompletionStream(ctx, modelName, contents, config) {
+		for chunk, err := range s.binding.client.GenerateContentStream(ctx, modelName, contents, config) {
 			if err != nil {
-				if errors.Is(err, ErrInvalidGenerationResponse) {
-					err = fmt.Errorf("%w: %w", speech.ErrInvalidResponse, err)
-				}
 				yield(nil, err)
 				return
 			}

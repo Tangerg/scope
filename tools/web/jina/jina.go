@@ -166,7 +166,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 	}
 	search := newSearchRequest(prepared)
 	httpRequest := c.searchHTTP.R().SetContext(ctx).SetQueryParamsFromValues(search.params())
-	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, search.path())
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, search.path(), web.ErrInvalidSearchResponse)
 	if err != nil {
 		return nil, fmt.Errorf("jina: search request: %w", err)
 	}
@@ -187,7 +187,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	httpRequest := c.fetchHTTP.R().SetContext(ctx).
 		SetHeader(respondWithHeader, respondWith).
 		SetBody(&fetchRequest{URL: prepared.URL})
-	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, fetchPath)
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, fetchPath, web.ErrInvalidFetchResponse)
 	if err != nil {
 		return "", fmt.Errorf("jina: fetch request: %w", err)
 	}

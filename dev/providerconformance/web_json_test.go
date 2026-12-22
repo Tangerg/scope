@@ -2,6 +2,7 @@ package providerconformance_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -76,7 +77,7 @@ func TestSearchProvidersRejectAmbiguousJSON(t *testing.T) {
 				_, _ = w.Write([]byte(`{"success":false,"success":true}`))
 			})
 			response, err := client.Search(t.Context(), &web.SearchRequest{Query: "test"})
-			if response != nil || err == nil {
+			if response != nil || !errors.Is(err, web.ErrInvalidSearchResponse) {
 				t.Fatalf("ambiguous JSON accepted: response = %#v, error = %v", response, err)
 			}
 		})
@@ -98,7 +99,7 @@ func TestProvidersRejectSuccessWithoutJSONBody(t *testing.T) {
 			t.Run(provider.name+"/"+name, func(t *testing.T) {
 				client := newTestProvider(t, provider, handler)
 				searchResponse, err := client.Search(t.Context(), &web.SearchRequest{Query: "test"})
-				if searchResponse != nil || err == nil {
+				if searchResponse != nil || !errors.Is(err, web.ErrInvalidSearchResponse) {
 					t.Fatalf("Search accepted a body without JSON: response = %#v, error = %v", searchResponse, err)
 				}
 				fetcher, ok := client.(web.Fetcher)
@@ -106,7 +107,7 @@ func TestProvidersRejectSuccessWithoutJSONBody(t *testing.T) {
 					return
 				}
 				fetchResponse, err := fetcher.Fetch(t.Context(), &web.FetchRequest{URL: "https://example.com", Format: web.FormatMarkdown})
-				if fetchResponse != "" || err == nil {
+				if fetchResponse != "" || !errors.Is(err, web.ErrInvalidFetchResponse) {
 					t.Fatalf("Fetch accepted a body without JSON: response = %#v, error = %v", fetchResponse, err)
 				}
 			})

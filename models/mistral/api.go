@@ -11,7 +11,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
-	corevector "github.com/Tangerg/scope/core/vector"
+	"github.com/Tangerg/scope/core/moderation"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -34,11 +34,8 @@ type api struct {
 }
 
 func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*embeddingResponse, error) {
-	result, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/embeddings")
+	result, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, "/embeddings", embedding.ErrInvalidResponse)
 	if err != nil {
-		if errors.Is(err, corevector.ErrInvalidCoordinates) {
-			return nil, fmt.Errorf("%w: mistral: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
-		}
 		return nil, fmt.Errorf("mistral: embedding request: %w", err)
 	}
 	return result, nil
@@ -73,7 +70,7 @@ type moderationResponse struct {
 }
 
 func (a *api) moderation(ctx context.Context, req moderationRequest) (*moderationResponse, error) {
-	out, _, err := restapi.Exchange[moderationResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/moderations")
+	out, _, err := restapi.Exchange[moderationResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/moderations", moderation.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("mistral: request failed: %w", err)
 	}

@@ -120,7 +120,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, err)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetQueryParams(native.params())
-	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, searchPath)
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodGet, searchPath, web.ErrInvalidSearchResponse)
 	if err != nil {
 		return nil, fmt.Errorf("brave: search request: %w", err)
 	}

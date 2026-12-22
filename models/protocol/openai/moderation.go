@@ -2,7 +2,6 @@ package openai
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -91,30 +90,28 @@ func mapModerationOptions(provider string, options moderation.Options) (*openai.
 	return params, nil
 }
 
-func (m *ModerationModel) buildModerationResponse(resp *openai.ModerationNewResponse, req *moderation.Request) (*moderation.Response, error) {
-	if resp == nil {
-		return nil, fmt.Errorf("%w: openai: moderation response is null", moderation.ErrInvalidResponse)
-	}
+type moderationResponse struct {
+	ID      string `json:"id"`
+	Model   string `json:"model"`
+	Results []struct {
+		Categories map[string]*bool    `json:"categories"`
+		Scores     map[string]*float64 `json:"category_scores"`
+	} `json:"results"`
+}
+
+func (m *ModerationModel) buildModerationResponse(resp *moderationResponse, req *moderation.Request) (*moderation.Response, error) {
 	outputs := make([]*moderation.Output, 0, len(resp.Results))
 
 	for _, item := range resp.Results {
-		if !item.JSON.Categories.Valid() || !item.JSON.CategoryScores.Valid() {
+		if item.Categories == nil || item.Scores == nil {
 			return nil, fmt.Errorf("%w: openai: moderation requires categories and category_scores", moderation.ErrInvalidResponse)
 		}
-		var flags map[string]*bool
-		if err := jsonv2.Unmarshal([]byte(item.JSON.Categories.Raw()), &flags); err != nil {
-			return nil, fmt.Errorf("%w: openai: decode moderation categories: %w", moderation.ErrInvalidResponse, err)
-		}
-		var scores map[string]*float64
-		if err := jsonv2.Unmarshal([]byte(item.JSON.CategoryScores.Raw()), &scores); err != nil {
-			return nil, fmt.Errorf("%w: openai: decode moderation scores: %w", moderation.ErrInvalidResponse, err)
-		}
-		if len(flags) != len(scores) {
+		if len(item.Categories) != len(item.Scores) {
 			return nil, fmt.Errorf("%w: openai: category flags and scores do not match", moderation.ErrInvalidResponse)
 		}
-		cats := make(moderation.Categories, len(flags))
-		for category, flagged := range flags {
-			score := scores[category]
+		cats := make(moderation.Categories, len(item.Categories))
+		for category, flagged := range item.Categories {
+			score := item.Scores[category]
 			if flagged == nil || score == nil {
 				return nil, fmt.Errorf("%w: openai: category %q requires a flag and score", moderation.ErrInvalidResponse, category)
 			}

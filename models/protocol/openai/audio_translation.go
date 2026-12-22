@@ -8,7 +8,6 @@ import (
 	"github.com/openai/openai-go/v4"
 
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
@@ -123,16 +122,5 @@ func (a *AudioTranslationModel) Call(ctx context.Context, req *transcription.Req
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
 
-	if apiResp == nil {
-		return nil, fmt.Errorf("%w: openai: translation requires text", transcription.ErrInvalidResponse)
-	}
-	text, err := transcriptionWireText(apiResp.RawJSON())
-	if err != nil {
-		return nil, fmt.Errorf("%w: openai: translation: %w", transcription.ErrInvalidResponse, err)
-	}
-	output, err := transcription.NewOutput(text, metadata.Map{})
-	if err != nil {
-		return nil, err
-	}
-	return transcription.NewResponse(output, &transcription.ResponseMetadata{})
+	return apiResp.response()
 }

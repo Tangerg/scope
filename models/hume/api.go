@@ -130,15 +130,12 @@ type ttsStreamEvent struct {
 }
 
 func (t *ttsStreamEvent) decodeAudio() ([]byte, error) {
-	if t.Type != streamEventAudio {
-		return nil, fmt.Errorf("hume: stream event type %q has no audio", t.Type)
-	}
 	if t.Audio == "" {
-		return nil, errors.New("hume: audio stream event has no audio")
+		return nil, fmt.Errorf("%w: hume: audio stream event has no audio", speech.ErrInvalidResponse)
 	}
 	audio, err := base64.StdEncoding.DecodeString(t.Audio)
 	if err != nil {
-		return nil, fmt.Errorf("hume: decode streamed audio: %w", err)
+		return nil, fmt.Errorf("%w: hume: decode streamed audio: %w", speech.ErrInvalidResponse, err)
 	}
 	return audio, nil
 }
@@ -195,11 +192,11 @@ func (t *ttsResponse) decodeAudio() ([]byte, error) {
 		return nil, fmt.Errorf("%w: hume: TTS response requires exactly one generation, got %d", speech.ErrInvalidResponse, len(t.Generations))
 	}
 	if t.Generations[0].Audio == "" {
-		return nil, errors.New("hume: TTS response generation has no audio")
+		return nil, fmt.Errorf("%w: hume: TTS response generation has no audio", speech.ErrInvalidResponse)
 	}
 	audio, err := base64.StdEncoding.DecodeString(t.Generations[0].Audio)
 	if err != nil {
-		return nil, fmt.Errorf("hume: decode TTS response audio: %w", err)
+		return nil, fmt.Errorf("%w: hume: decode TTS response audio: %w", speech.ErrInvalidResponse, err)
 	}
 	return audio, nil
 }
@@ -226,7 +223,7 @@ func (a *api) ttsStream(ctx context.Context, req ttsRequest) (io.ReadCloser, err
 }
 
 func (a *api) tts(ctx context.Context, req ttsRequest) (*ttsResponse, error) {
-	out, _, err := restapi.Exchange[ttsResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts")
+	out, _, err := restapi.Exchange[ttsResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/tts", speech.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("hume: request failed: %w", err)
 	}

@@ -137,7 +137,7 @@ func (c *Client) Search(ctx context.Context, request *web.SearchRequest) ([]*web
 		return nil, toolcontract.FailureFromCause(toolcontract.FailureKindFailed, cause)
 	}
 	httpRequest := c.http.R().SetContext(ctx).SetBody(newSearchRequest(prepared, time.Now()))
-	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath)
+	raw, err := providerio.Exchange[searchResponse](httpRequest, http.MethodPost, searchPath, web.ErrInvalidSearchResponse)
 	if err != nil {
 		return nil, fmt.Errorf("exa: search request: %w", err)
 	}
@@ -159,7 +159,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 		URLs: []string{prepared.URL},
 		Text: fetchTextOptions{IncludeHTMLTags: format == web.FormatHTML},
 	})
-	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, contentsPath)
+	raw, err := providerio.Exchange[fetchResponse](httpRequest, http.MethodPost, contentsPath, web.ErrInvalidFetchResponse)
 	if err != nil {
 		return "", fmt.Errorf("exa: fetch request: %w", err)
 	}

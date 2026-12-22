@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
+	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -173,7 +174,7 @@ func (a *api) listen(ctx context.Context, audio []byte, contentType string, para
 		SetHeader(headerContentType, cmp.Or(contentType, mediaTypeBinary)).
 		SetQueryParamsFromValues(params.query()).
 		SetBody(audio)
-	out, raw, err := restapi.Exchange[listenResponse](request, http.MethodPost, pathListen)
+	out, raw, err := restapi.Exchange[listenResponse](request, http.MethodPost, pathListen, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("deepgram: request failed: %w", err)
 	}

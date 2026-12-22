@@ -36,7 +36,7 @@ var (
 
 // Chat implements the minimal Core Model and optional Streamer capabilities.
 type Chat struct {
-	api      *api
+	client   *GenerationClient
 	defaults corechat.Options
 	provider string
 }
@@ -45,11 +45,11 @@ func NewChat(ctx context.Context, config ChatConfig) (*Chat, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	api, err := newAPI(ctx, config.Client)
+	client, err := NewGenerationClient(ctx, config.Client, corechat.ErrInvalidResponse)
 	if err != nil {
 		return nil, err
 	}
-	return &Chat{api: api, defaults: config.DefaultOptions.Clone(), provider: config.Provider}, nil
+	return &Chat{client: client, defaults: config.DefaultOptions.Clone(), provider: config.Provider}, nil
 }
 
 func (c *Chat) Call(ctx context.Context, req *corechat.Request) (*corechat.Response, error) {
@@ -69,11 +69,8 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 		}
 		mapper := newProtocolResponseMapper(c.provider)
 		var terminal *corechat.ResponseDelta
-		for response, streamErr := range c.api.chatCompletionStream(ctx, modelName, contents, config) {
+		for response, streamErr := range c.client.GenerateContentStream(ctx, modelName, contents, config) {
 			if streamErr != nil {
-				if errors.Is(streamErr, ErrInvalidGenerationResponse) {
-					streamErr = fmt.Errorf("%w: %w", corechat.ErrInvalidResponse, streamErr)
-				}
 				yield(nil, streamErr)
 				return
 			}
@@ -107,7 +104,7 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 }
 
 func (c *Chat) buildProtocolRequest(req *corechat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
-	if c == nil || c.api == nil {
+	if c == nil || c.client == nil {
 		return "", nil, nil, errors.New("google: nil Chat")
 	}
 	if err := req.Validate(); err != nil {

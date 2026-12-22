@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
+	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -152,7 +153,7 @@ func (a *api) generate(ctx context.Context, path string, req generateRequest) ([
 func decodeJSON(body []byte) (*jsonResponse, error) {
 	var resp jsonResponse
 	if err := jsonv2.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("stability: decode json: %w", err)
+		return nil, fmt.Errorf("%w: stability: decode json: %w", image.ErrInvalidResponse, err)
 	}
 	return &resp, nil
 }

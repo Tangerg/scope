@@ -81,11 +81,8 @@ type embeddingResponse struct {
 }
 
 func (a *api) embedding(ctx context.Context, req embeddingRequest) (*embeddingResponse, error) {
-	out, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/embedding/text")
+	out, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/embedding/text", embedding.ErrInvalidResponse)
 	if err != nil {
-		if errors.Is(err, corevector.ErrInvalidCoordinates) {
-			return nil, fmt.Errorf("%w: nomic: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
-		}
 		return nil, fmt.Errorf("nomic: request failed: %w", err)
 	}
 	return out, nil

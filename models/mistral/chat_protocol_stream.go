@@ -92,7 +92,7 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.Respons
 		return nil, err
 	}
 	if len(chunk.Choices) > expectedResponseChoices {
-		return nil, fmt.Errorf("mistral: stream chunk has %d choices; Core supports one output", len(chunk.Choices))
+		return nil, fmt.Errorf("%w: mistral: stream chunk has %d choices; Core supports one output", corechat.ErrInvalidResponse, len(chunk.Choices))
 	}
 	if len(chunk.Choices) == expectedResponseChoices {
 		wireChoice := chunk.Choices[0]
@@ -104,7 +104,7 @@ func (c *chatStreamState) mapChunk(chunk chatCompletionChunk) (*corechat.Respons
 		}
 		parts, err := c.mapContentDeltas(wireChoice.Delta.Content)
 		if err != nil {
-			return nil, fmt.Errorf("mistral: stream output content: %w", err)
+			return nil, fmt.Errorf("%w: mistral: stream output content: %w", corechat.ErrInvalidResponse, err)
 		}
 		if c.terminated() && len(parts) != 0 {
 			return nil, fmt.Errorf("mistral: stream: %w: content after finish_reason", corechat.ErrInvalidResponse)

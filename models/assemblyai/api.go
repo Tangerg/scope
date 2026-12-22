@@ -148,19 +148,19 @@ func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error)
 	}
 
 	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeBinary).SetBody(audio)
-	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload)
+	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: upload failed: %w", err)
 	}
 	if out.UploadURL == "" {
-		return nil, errors.New("assemblyai: upload response omitted upload_url")
+		return nil, fmt.Errorf("%w: assemblyai: upload requires upload_url", transcription.ErrInvalidResponse)
 	}
 	return out, nil
 }
 
 func (a *api) createTranscript(ctx context.Context, req transcriptRequest) (*transcriptResponse, error) {
 	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
-	out, _, err := restapi.Exchange[transcriptResponse](request, http.MethodPost, pathTranscript)
+	out, _, err := restapi.Exchange[transcriptResponse](request, http.MethodPost, pathTranscript, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: create transcript failed: %w", err)
 	}
@@ -175,7 +175,7 @@ func (a *api) get(ctx context.Context, id string) (*transcriptResponse, error) {
 		return nil, errors.New("assemblyai: transcript id must not be empty")
 	}
 	request := a.http.R().SetContext(ctx)
-	out, raw, err := restapi.Exchange[transcriptResponse](request, http.MethodGet, pathTranscriptPrefix+httpguard.PathSegment(id))
+	out, raw, err := restapi.Exchange[transcriptResponse](request, http.MethodGet, pathTranscriptPrefix+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("assemblyai: get transcript failed: %w", err)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
@@ -117,11 +116,10 @@ func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest,
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {
 	outputs := make([]*embedding.Output, len(req.Texts))
 	for position, item := range apiResp.Data {
-		index, err := strconv.Atoi(string(item.Index))
-		if err != nil {
-			return nil, fmt.Errorf("%w: jina: embedding result %d requires an integer index", embedding.ErrInvalidResponse, position)
+		if item.Index == nil {
+			return nil, fmt.Errorf("%w: jina: embedding result %d requires an index", embedding.ErrInvalidResponse, position)
 		}
-		if err := embedding.PlaceOutput(outputs, index, item.Embedding, metadata.Map{}); err != nil {
+		if err := embedding.PlaceOutput(outputs, *item.Index, item.Embedding, metadata.Map{}); err != nil {
 			return nil, fmt.Errorf("jina: embedding response: %w", err)
 		}
 	}

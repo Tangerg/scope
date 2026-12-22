@@ -25,7 +25,7 @@ const (
 // disjoint model families; admitModel gates the defaults and every resolved
 // request, so a request override cannot reach the other family.
 type speechBinding struct {
-	api              *api
+	client           *GenerationClient
 	provider         string
 	defaultOptions   speech.Options
 	maxResponseBytes int64
@@ -40,13 +40,13 @@ func newSpeechBinding(ctx context.Context, config SpeechModelConfig, admitModel 
 		return nil, err
 	}
 
-	api, err := newAPI(ctx, config.Client)
+	client, err := NewGenerationClient(ctx, config.Client, speech.ErrInvalidResponse)
 	if err != nil {
 		return nil, err
 	}
 
 	return &speechBinding{
-		api:              api,
+		client:           client,
 		provider:         config.Provider,
 		defaultOptions:   config.DefaultOptions.Clone(),
 		maxResponseBytes: config.MaxResponseBytes.Bytes(),

@@ -1,10 +1,10 @@
 package protocol
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"net/http"
 
 	"google.golang.org/genai"
@@ -74,76 +74,63 @@ func (c ClientConfig) Validate() error {
 	return nil
 }
 
+// api serves the operations whose request projection stays with the SDK.
+// Generated content goes through [GenerationClient].
 type api struct {
-	generation *GenerationClient
+	config genai.ClientConfig
 }
 
-// newAPI takes a context because construction reaches the network: on the
+func newAPI(ctx context.Context, config ClientConfig) (*api, error) {
+	resolved, err := config.resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &api{config: resolved}, nil
+}
+
+// resolve takes a context because construction reaches the network: on the
 // Vertex AI backend with application default credentials, genai.NewClient
 // resolves them and then asks the resolved credential for its quota project,
 // which is a metadata-server call the context governs. A background context
 // there would leave a caller unable to bound or cancel its own wiring.
-func newAPI(ctx context.Context, config ClientConfig) (*api, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
+func (c ClientConfig) resolve(ctx context.Context) (genai.ClientConfig, error) {
+	if err := c.Validate(); err != nil {
+		return genai.ClientConfig{}, err
 	}
 
 	clientCfg := &genai.ClientConfig{
-		Backend:    config.Backend,
-		HTTPClient: config.HTTPClient,
-	}
-	if config.HTTPClient != nil {
-		sdkClient := *config.HTTPClient
-		clientCfg.HTTPClient = &sdkClient
-	}
-	if config.Backend == 0 {
-		clientCfg.Backend = genai.BackendGeminiAPI
+		Backend:  cmp.Or(c.Backend, genai.BackendGeminiAPI),
+		APIKey:   c.APIKey,
+		Project:  c.Project,
+		Location: c.Location,
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL:    c.BaseURL,
+			APIVersion: c.APIVersion,
+		},
 	}
 	if clientCfg.Backend == genai.BackendGeminiAPI {
-		clientCfg.HTTPOptions.APIVersion = geminiAPIVersion
+		clientCfg.HTTPOptions.APIVersion = cmp.Or(c.APIVersion, geminiAPIVersion)
 	}
-	if config.APIKey != "" {
-		clientCfg.APIKey = config.APIKey
-	}
-	if config.Project != "" {
-		clientCfg.Project = config.Project
-	}
-	if config.Location != "" {
-		clientCfg.Location = config.Location
-	}
-	if config.BaseURL != "" {
-		clientCfg.HTTPOptions.BaseURL = config.BaseURL
-	}
-	if config.APIVersion != "" {
-		clientCfg.HTTPOptions.APIVersion = config.APIVersion
+	if c.HTTPClient != nil {
+		clientCfg.HTTPClient = new(*c.HTTPClient)
 	}
 
 	client, err := genai.NewClient(ctx, clientCfg)
 	if err != nil {
-		return nil, err
+		return genai.ClientConfig{}, err
 	}
-	resolvedConfig := client.ClientConfig()
-	sdkClient := resolvedConfig.HTTPClient
-	boundClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: sdkClient, BaseURL: resolvedConfig.HTTPOptions.BaseURL})
+	resolved := client.ClientConfig()
+	resolved.HTTPClient, err = httpguard.New(ctx, httpguard.Config{HTTPClient: resolved.HTTPClient, BaseURL: resolved.HTTPOptions.BaseURL})
 	if err != nil {
-		return nil, err
+		return genai.ClientConfig{}, err
 	}
-	resolvedConfig.HTTPClient = boundClient
-	return &api{generation: &GenerationClient{config: resolvedConfig}}, nil
-}
-
-func (a *api) chatCompletion(ctx context.Context, modelName string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
-	return a.wrapResult(a.generation.GenerateContent(ctx, modelName, contents, config))
-}
-
-func (a *api) chatCompletionStream(ctx context.Context, modelName string, contents []*genai.Content, config *genai.GenerateContentConfig) iter.Seq2[*genai.GenerateContentResponse, error] {
-	return a.wrapSequence(a.generation.GenerateContentStream(ctx, modelName, contents, config))
+	return resolved, nil
 }
 
 // The SDK discards response headers on failure. Each operation owns its
 // response capture while sharing the already authorized HTTP transport.
 func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport) (*genai.Client, error) {
-	clientConfig := a.generation.config
+	clientConfig := a.config
 	clientConfig.HTTPOptions.Headers = clientConfig.HTTPOptions.Headers.Clone()
 	httpClient := *clientConfig.HTTPClient
 	capture.next = httpClient.Transport
@@ -159,7 +146,7 @@ func (a *api) nativeClient(ctx context.Context, capture *nativeResponseTransport
 }
 
 func (a *api) embedding(ctx context.Context, request *embeddingRequest) (*nativeEmbeddingResponse, error) {
-	if err := request.configure(a.generation.config.Backend); err != nil {
+	if err := request.configure(a.config.Backend); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	capture := &nativeResponseTransport{embedding: &nativeEmbeddingResponse{}, embeddingRequest: request}
@@ -202,18 +189,4 @@ func wrapError(err error) error {
 		return err
 	}
 	return newResponseError(err, apiErr.Code, nil)
-}
-
-func (a *api) wrapResult[T any](value *T, err error) (*T, error) {
-	return value, wrapError(err)
-}
-
-func (a *api) wrapSequence[T any](sequence iter.Seq2[*T, error]) iter.Seq2[*T, error] {
-	return func(yield func(*T, error) bool) {
-		for value, err := range sequence {
-			if !yield(value, wrapError(err)) {
-				return
-			}
-		}
-	}
 }

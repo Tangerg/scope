@@ -1,14 +1,28 @@
-package openai
+package openai_test
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
+	"net/http"
 	"testing"
 
-	openaisdk "github.com/openai/openai-go/v4"
-
+	"github.com/Tangerg/scope/core/modeltest"
 	"github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/models/protocol/openai"
 )
+
+func moderate(t *testing.T, result string) (*moderation.Response, error) {
+	t.Helper()
+	server := modeltest.JSONServer(http.StatusOK, `{"results":[`+result+`]}`)
+	t.Cleanup(server.Close)
+	model, err := openai.NewModerationModel(t.Context(), openai.ModerationModelConfig{
+		Provider: openai.Provider, APIKey: "test", BaseURL: server.URL,
+		DefaultOptions: moderation.Options{Model: "omni-moderation-latest"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return model.Call(t.Context(), &moderation.Request{Texts: []string{"text"}})
+}
 
 func TestModerationRequiresReportedCategoryFacts(t *testing.T) {
 	for _, result := range []string{
@@ -21,12 +35,7 @@ func TestModerationRequiresReportedCategoryFacts(t *testing.T) {
 		`{"categories":{"hate":false},"category_scores":{"violence":0}}`,
 	} {
 		t.Run(result, func(t *testing.T) {
-			var native openaisdk.ModerationNewResponse
-			if err := jsonv2.Unmarshal([]byte(`{"results":[`+result+`]}`), &native); err != nil {
-				t.Fatal(err)
-			}
-			model := &ModerationModel{}
-			if response, err := model.buildModerationResponse(&native, &moderation.Request{Texts: []string{"text"}}); response != nil || !errors.Is(err, moderation.ErrInvalidResponse) {
+			if response, err := moderate(t, result); response != nil || !errors.Is(err, moderation.ErrInvalidResponse) {
 				t.Fatalf("response=%v error=%v", response, err)
 			}
 		})
@@ -34,13 +43,7 @@ func TestModerationRequiresReportedCategoryFacts(t *testing.T) {
 }
 
 func TestModerationPreservesReportedCategorySet(t *testing.T) {
-	var native openaisdk.ModerationNewResponse
-	raw := `{"results":[{"categories":{"hate":false,"future/category":true},"category_scores":{"hate":0,"future/category":0.75}}]}`
-	if err := jsonv2.Unmarshal([]byte(raw), &native); err != nil {
-		t.Fatal(err)
-	}
-	model := &ModerationModel{}
-	response, err := model.buildModerationResponse(&native, &moderation.Request{Texts: []string{"text"}})
+	response, err := moderate(t, `{"categories":{"hate":false,"future/category":true},"category_scores":{"hate":0,"future/category":0.75}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

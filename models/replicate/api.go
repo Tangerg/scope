@@ -53,7 +53,7 @@ func (p predictionRunner) run(ctx context.Context, model modelReference, request
 	if err := ctx.Err(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	submitted, err := p.api.createPrediction(ctx, model, request)
+	submitted, err := p.api.createPrediction(ctx, model, request, p.invalidResponse)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
@@ -78,7 +78,7 @@ func (p predictionRunner) poll(ctx context.Context, submitted *predictionRespons
 		return submitted, err
 	}
 	return p.polling.Poll(ctx, func(ctx context.Context) (*predictionResponse, bool, error) {
-		response, err := p.api.getPrediction(ctx, submitted.ID)
+		response, err := p.api.getPrediction(ctx, submitted.ID, p.invalidResponse)
 		if err != nil {
 			return nil, false, err
 		}
@@ -264,7 +264,7 @@ func (p predictionResponse) predictTimeMilliseconds() (int64, bool) {
 	return int64(p.Metrics.PredictTime * float64(time.Second/time.Millisecond)), true
 }
 
-func (a *api) createPrediction(ctx context.Context, model modelReference, req *predictionRequest) (*predictionResponse, error) {
+func (a *api) createPrediction(ctx context.Context, model modelReference, req *predictionRequest, invalid error) (*predictionResponse, error) {
 	body := predictionRequestBody{
 		Input:               req.Input,
 		Version:             model,
@@ -273,7 +273,7 @@ func (a *api) createPrediction(ctx context.Context, model modelReference, req *p
 	}
 
 	request := a.http.R().SetContext(ctx).SetBody(&body)
-	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodPost, pathPredictions)
+	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodPost, pathPredictions, invalid)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: submit failed: %w", err)
 	}
@@ -306,12 +306,12 @@ func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string
 	return response.Body(), response.Header().Get(headerContentType), nil
 }
 
-func (a *api) getPrediction(ctx context.Context, id string) (*predictionResponse, error) {
+func (a *api) getPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {
 	if id == "" {
 		return nil, errors.New("replicate: prediction id must not be empty")
 	}
 	request := a.http.R().SetContext(ctx)
-	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id))
+	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id), invalid)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: poll failed: %w", err)
 	}

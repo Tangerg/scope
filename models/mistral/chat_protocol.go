@@ -190,7 +190,7 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 			}
 			var chunk chatCompletionChunk
 			if decodeErr := jsonv2.Unmarshal(data, &chunk); decodeErr != nil {
-				err = fmt.Errorf("mistral: decode chat stream chunk: %w", decodeErr)
+				err = fmt.Errorf("%w: mistral: decode chat stream chunk: %w", corechat.ErrInvalidResponse, decodeErr)
 				break
 			}
 			response, mapErr := state.mapChunk(chunk)

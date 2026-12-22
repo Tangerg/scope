@@ -3,7 +3,6 @@ package voyage
 import (
 	"cmp"
 	"context"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/rerank"
 	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -82,7 +82,7 @@ type embeddingResponse struct {
 	Data   []struct {
 		Object    string                          `json:"object"`
 		Embedding corevector.Coordinates[float64] `json:"embedding"`
-		Index     jsontext.Value                  `json:"index"`
+		Index     *int                            `json:"index"`
 	} `json:"data"`
 	Model string `json:"model"`
 	Usage struct {
@@ -112,10 +112,7 @@ type rerankResponse struct {
 }
 
 func (a *api) embedding(ctx context.Context, req embeddingRequest) (*embeddingResponse, error) {
-	out, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, embeddingEndpointPath)
-	if errors.Is(err, corevector.ErrInvalidCoordinates) {
-		return nil, fmt.Errorf("%w: voyage: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
-	}
+	out, _, err := restapi.Exchange[embeddingResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, embeddingEndpointPath, embedding.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("voyage: embedding request: %w", err)
 	}
@@ -123,7 +120,7 @@ func (a *api) embedding(ctx context.Context, req embeddingRequest) (*embeddingRe
 }
 
 func (a *api) rerank(ctx context.Context, req rerankRequest) (*rerankResponse, error) {
-	out, _, err := restapi.Exchange[rerankResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, rerankEndpointPath)
+	out, _, err := restapi.Exchange[rerankResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, rerankEndpointPath, rerank.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("voyage: rerank request: %w", err)
 	}

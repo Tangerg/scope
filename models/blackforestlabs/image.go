@@ -180,7 +180,7 @@ func (i *ImageModel) runGeneration(ctx context.Context, model string, request *g
 		return nil, nil, fmt.Errorf("%w: blackforestlabs: generation response has no task id", image.ErrInvalidResponse)
 	}
 	if async.PollingURL == "" {
-		return nil, nil, errors.New("blackforestlabs: generation response has no polling_url")
+		return nil, nil, fmt.Errorf("%w: blackforestlabs: generation response has no polling_url", image.ErrInvalidResponse)
 	}
 	final, err := i.pollUntilDone(ctx, async)
 	if err != nil {
@@ -190,7 +190,7 @@ func (i *ImageModel) runGeneration(ctx context.Context, model string, request *g
 		return nil, nil, &invocation.Failure{Kind: invocation.FailureFailed, Cause: fmt.Errorf("blackforestlabs: generation failed: %s", final.Status)}
 	}
 	if final.Result.Sample == "" {
-		return nil, nil, errors.New("blackforestlabs: ready output has no sample URL")
+		return nil, nil, fmt.Errorf("%w: blackforestlabs: ready output has no sample URL", image.ErrInvalidResponse)
 	}
 	return async, final, nil
 }
@@ -206,7 +206,11 @@ func (i *ImageModel) downloadGeneratedImage(ctx context.Context, outputURL, outp
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	return media.NewBytes(mimeType, data)
+	value, err := media.NewBytes(mimeType, data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: blackforestlabs: output: %w", image.ErrInvalidResponse, err)
+	}
+	return value, nil
 }
 
 func mapImageResponse(value *media.Media, async *asyncResponse, final *pollResult) (*image.Response, error) {
@@ -260,7 +264,7 @@ func (i *ImageModel) pollUntilDone(ctx context.Context, submitted *asyncResponse
 		case pollStatusTaskNotFound:
 			return nil, false, fmt.Errorf("blackforestlabs: submitted task %q was not found", submitted.ID)
 		default:
-			return nil, false, fmt.Errorf("blackforestlabs: generation reports unrecognized status %q", resp.Status)
+			return nil, false, fmt.Errorf("%w: blackforestlabs: generation reports unrecognized status %q", image.ErrInvalidResponse, resp.Status)
 		}
 	})
 }

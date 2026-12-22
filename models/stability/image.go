@@ -152,7 +152,7 @@ func checkFinishReason(reason string) error {
 			Cause: fmt.Errorf("stability: generation filtered by the content moderation system (finish_reason %s)", reason),
 		}
 	default:
-		return fmt.Errorf("stability: unrecognized finish_reason %q", reason)
+		return fmt.Errorf("%w: stability: unrecognized finish_reason %q", image.ErrInvalidResponse, reason)
 	}
 }
 
@@ -167,7 +167,7 @@ func (i *ImageModel) buildResponse(body []byte, hdr http.Header, outputFormat st
 
 	data, err := base64.StdEncoding.DecodeString(envelope.Image)
 	if err != nil {
-		return nil, fmt.Errorf("stability: decode image: %w", err)
+		return nil, fmt.Errorf("%w: stability: decode image: %w", image.ErrInvalidResponse, err)
 	}
 	mimeType := mediaTypePNG
 	if outputFormat != "" {
@@ -175,7 +175,7 @@ func (i *ImageModel) buildResponse(body []byte, hdr http.Header, outputFormat st
 	}
 	value, err := media.NewBytes(mimeType, data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: stability: image: %w", image.ErrInvalidResponse, err)
 	}
 
 	var outputMetadata metadata.Map
@@ -186,7 +186,7 @@ func (i *ImageModel) buildResponse(body []byte, hdr http.Header, outputFormat st
 	}
 	if envelope.Seed != nil {
 		if *envelope.Seed < 0 || *envelope.Seed > maximumSeed {
-			return nil, fmt.Errorf("stability: invalid response seed %d", *envelope.Seed)
+			return nil, fmt.Errorf("%w: stability: invalid response seed %d", image.ErrInvalidResponse, *envelope.Seed)
 		}
 		if setErr := outputMetadata.Set(metadataSeed, *envelope.Seed); setErr != nil {
 			return nil, setErr

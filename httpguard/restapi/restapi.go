@@ -63,10 +63,12 @@ func New(ctx context.Context, config Config) (*resty.Client, error) {
 // are nil on error. Exchange rejects requests with SetResult before sending
 // them. Resty could otherwise mutate another target before decoding fails.
 //
-// Non-2xx responses return an [httpguard.ResponseError] without the body.
-// [TransportError] marks incomplete requests or reads. JSON decoding errors
-// remain in the chain so an adapter can classify the document it rejected.
-func Exchange[T any](request *resty.Request, method, path string) (*T, json.RawMessage, error) {
+// Each failure keeps its own class. [TransportError] marks an incomplete
+// request or read, [httpguard.ResponseError] a non-2xx status without its
+// body, and invalid a complete success whose body is absent or is not a T.
+// The caller passes the sentinel its contract publishes for that outcome,
+// because only Exchange sees every body it refuses to decode.
+func Exchange[T any](request *resty.Request, method, path string, invalid error) (*T, json.RawMessage, error) {
 	if request.Result != nil {
 		return nil, nil, errors.New("restapi: Exchange requires a request without SetResult")
 	}
@@ -83,11 +85,11 @@ func Exchange[T any](request *resty.Request, method, path string) (*T, json.RawM
 	body := response.Body()
 	value := bytes.Trim(body, " \t\n\r")
 	if len(value) == 0 || bytes.Equal(value, []byte("null")) {
-		return nil, nil, fmt.Errorf("HTTP %d: %w", response.StatusCode(), errEmptyBody)
+		return nil, nil, fmt.Errorf("%w: HTTP %d: %w", invalid, response.StatusCode(), errEmptyBody)
 	}
 	result := new(T)
 	if err := jsonv2.Unmarshal(body, result); err != nil {
-		return nil, nil, fmt.Errorf("restapi: decode HTTP %d response: %w", response.StatusCode(), err)
+		return nil, nil, fmt.Errorf("%w: decode HTTP %d response: %w", invalid, response.StatusCode(), err)
 	}
 	return result, body, nil
 }

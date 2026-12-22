@@ -172,7 +172,7 @@ func mapSpeechOptions(effectiveOptions speech.Options) (*ttsRequest, error) {
 
 func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
 	if len(audio) == 0 {
-		return nil, errors.New("elevenlabs: speech response contained no audio")
+		return nil, fmt.Errorf("%w: elevenlabs: speech response contained no audio", speech.ErrInvalidResponse)
 	}
 	details := speechResponseMetadata{
 		ContentType:   hdr.Get(headerContentType),

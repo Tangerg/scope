@@ -89,15 +89,16 @@ func mapTranscriptionOptions(provider string, options transcription.Options) (*o
 	return params, nil
 }
 
-func (t *TranscriptionModel) buildTranscriptionResponse(resp *openai.AudioTranscriptionNewResponseUnion) (*transcription.Response, error) {
-	if resp == nil {
-		return nil, fmt.Errorf("%w: openai: transcription requires text", transcription.ErrInvalidResponse)
+// Transcription and translation answer with the same envelope.
+type transcriptionResponse struct {
+	Text *string `json:"text"`
+}
+
+func (t *transcriptionResponse) response() (*transcription.Response, error) {
+	if t.Text == nil {
+		return nil, fmt.Errorf("%w: openai: response requires text", transcription.ErrInvalidResponse)
 	}
-	text, err := transcriptionWireText(resp.RawJSON())
-	if err != nil {
-		return nil, fmt.Errorf("%w: openai: transcription: %w", transcription.ErrInvalidResponse, err)
-	}
-	output, err := transcription.NewOutput(text, metadata.Map{})
+	output, err := transcription.NewOutput(*t.Text, metadata.Map{})
 	if err != nil {
 		return nil, err
 	}
@@ -118,5 +119,5 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
 
-	return t.buildTranscriptionResponse(apiResp)
+	return apiResp.response()
 }

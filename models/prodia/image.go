@@ -120,7 +120,7 @@ func newJobRequest(options image.Options) (*jobRequest, error) {
 func newJobResponse(jobType string, body []byte, contentType, accept string) (*image.Response, error) {
 	value, err := media.NewBytes(cmp.Or(contentType, accept, mediaTypeBinary), body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: prodia: job output: %w", image.ErrInvalidResponse, err)
 	}
 	output, err := image.NewOutput(value, metadata.Map{})
 	if err != nil {

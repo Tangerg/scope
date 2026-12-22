@@ -39,7 +39,7 @@ var _ transcription.Model = (*TranscriptionModel)(nil)
 // audio-accepting model returns a transcript when prompted. This adapter uses
 // the stable instruction "Transcribe this audio.".
 type TranscriptionModel struct {
-	api            *api
+	client         *GenerationClient
 	provider       string
 	defaultOptions transcription.Options
 }
@@ -49,13 +49,13 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 		return nil, err
 	}
 
-	api, err := newAPI(ctx, config.Client)
+	client, err := NewGenerationClient(ctx, config.Client, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, err
 	}
 
 	return &TranscriptionModel{
-		api:            api,
+		client:         client,
 		provider:       config.Provider,
 		defaultOptions: config.DefaultOptions.Clone(),
 	}, nil
@@ -168,11 +168,8 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 
-	apiResp, err := t.api.chatCompletion(ctx, modelName, contents, config)
+	apiResp, err := t.client.GenerateContent(ctx, modelName, contents, config)
 	if err != nil {
-		if errors.Is(err, ErrInvalidGenerationResponse) {
-			return nil, fmt.Errorf("%w: %w", transcription.ErrInvalidResponse, err)
-		}
 		return nil, err
 	}
 

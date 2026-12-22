@@ -16,6 +16,7 @@ import (
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -338,7 +339,7 @@ func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, 
 		SetContext(ctx).
 		SetMultipartField("file", "audio", cmp.Or(mimeType, "application/octet-stream"), bytes.NewReader(audio)).
 		SetFormDataFromValues(req.form())
-	out, raw, err := restapi.Exchange[transcriptionResponse](r, http.MethodPost, "/speech-to-text")
+	out, raw, err := restapi.Exchange[transcriptionResponse](r, http.MethodPost, "/speech-to-text", transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("elevenlabs: request failed: %w", err)
 	}

@@ -4,14 +4,19 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 
+	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/embedding"
+	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/core/metadata"
+	"github.com/Tangerg/scope/core/moderation"
+	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 
 	"github.com/openai/openai-go/v4"
@@ -208,48 +213,84 @@ func (a *api) responseNewStream(ctx context.Context, req responses.ResponseNewPa
 	return a.responses.NewStreaming(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyEventStream))
 }
 
+type inputTokenCountResponse struct {
+	InputTokens *int64 `json:"input_tokens"`
+}
+
 func (a *api) responseInputTokensCount(ctx context.Context, req responses.InputTokenCountParams) (int64, error) {
-	response, err := a.wrapResult(a.responses.InputTokens.Count(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+	response, err := a.exchange[inputTokenCountResponse](corechat.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		_, err := a.responses.InputTokens.Count(ctx, req, options...)
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	if response == nil {
-		return 0, errors.New("openai: missing input_tokens count")
+	if response.InputTokens == nil || *response.InputTokens < 0 {
+		return 0, fmt.Errorf("%w: openai: token count requires nonnegative input_tokens", corechat.ErrInvalidResponse)
 	}
-	count, err := strconv.ParseInt(response.JSON.InputTokens.Raw(), 10, 64)
-	if err != nil || count < 0 {
-		return 0, errors.New("openai: invalid input_tokens count")
-	}
-	return count, nil
+	return *response.InputTokens, nil
 }
 
-func (a *api) embedding(ctx context.Context, req openai.EmbeddingNewParams) (*openai.CreateEmbeddingResponse, error) {
-	return a.wrapResult(a.embeddings.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+func (a *api) embedding(ctx context.Context, req openai.EmbeddingNewParams) (*embeddingResponse, error) {
+	return a.exchange[embeddingResponse](embedding.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		_, err := a.embeddings.New(ctx, req, options...)
+		return err
+	})
 }
 
-func (a *api) image(ctx context.Context, req openai.ImageGenerateParams) (*openai.ImagesResponse, error) {
-	return a.wrapResult(a.images.Generate(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+func (a *api) image(ctx context.Context, req openai.ImageGenerateParams) (*imageResponse, error) {
+	return a.exchange[imageResponse](image.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		_, err := a.images.Generate(ctx, req, options...)
+		return err
+	})
 }
 
-func (a *api) moderation(ctx context.Context, req openai.ModerationNewParams) (*openai.ModerationNewResponse, error) {
-	return a.wrapResult(a.moderations.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+func (a *api) moderation(ctx context.Context, req openai.ModerationNewParams) (*moderationResponse, error) {
+	return a.exchange[moderationResponse](moderation.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		_, err := a.moderations.New(ctx, req, options...)
+		return err
+	})
 }
 
 func (a *api) speech(ctx context.Context, req openai.AudioSpeechNewParams) (*http.Response, error) {
-	return a.wrapResult(a.audio.Speech.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyErrors)))
+	response, err := a.audio.Speech.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).ApplyErrors))
+	return response, a.wrapError(err)
 }
 
-func (a *api) transcription(ctx context.Context, req openai.AudioTranscriptionNewParams) (*openai.AudioTranscriptionNewResponseUnion, error) {
-	return a.wrapResult(a.audio.Transcriptions.New(ctx, req, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply)))
+func (a *api) transcription(ctx context.Context, req openai.AudioTranscriptionNewParams) (*transcriptionResponse, error) {
+	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		_, err := a.audio.Transcriptions.New(ctx, req, options...)
+		return err
+	})
 }
 
-func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewParams) (*openai.Translation, error) {
+func (a *api) translation(ctx context.Context, req openai.AudioTranslationNewParams) (*transcriptionResponse, error) {
 	// Compatible endpoints still expose synchronous multipart translation.
 	// Realtime translation has a different transport and request lifecycle.
 	client := openai.Client{Options: a.audio.Options}
-	var response *openai.Translation
-	err := client.Post(ctx, "audio/translations", req, &response, option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply))
-	return a.wrapResult(response, err)
+	return a.exchange[transcriptionResponse](transcription.ErrInvalidResponse, func(options ...option.RequestOption) error {
+		return client.Post(ctx, "audio/translations", req, nil, options...)
+	})
+}
+
+// exchange reads one complete JSON response into the wire type its adapter
+// declares. The SDK only carries the bytes: its decoder coerces scalars, drops
+// field presence, and reports a body it rejects like a failed transport. A
+// complete success that is not a T fails with invalid.
+func (a *api) exchange[T any](invalid error, send func(options ...option.RequestOption) error) (*T, error) {
+	var body []byte
+	err := send(option.WithResponseBodyInto(&body), option.WithMiddleware(httpguard.ResponseBodyLimit(httpguard.DefaultMaxJSONResponseBytes).Apply))
+	if err != nil {
+		return nil, a.wrapError(err)
+	}
+	var response *T
+	if err := jsonv2.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("%w: openai: decode response: %w", invalid, err)
+	}
+	if response == nil {
+		return nil, fmt.Errorf("%w: openai: response is null", invalid)
+	}
+	return response, nil
 }
 
 func (*api) wrapError(err error) error {
@@ -268,8 +309,4 @@ func (*api) wrapError(err error) error {
 		header = apiErr.Response.Header
 	}
 	return fmt.Errorf("%w: %w", httpguard.NewResponseError(apiErr.StatusCode, header), err)
-}
-
-func (a *api) wrapResult[T any](value *T, err error) (*T, error) {
-	return value, a.wrapError(err)
 }

@@ -12,8 +12,8 @@ import (
 	"net/http"
 	"net/url"
 
+	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/embedding"
-	corevector "github.com/Tangerg/scope/core/vector"
 	"github.com/Tangerg/scope/httpguard"
 )
 
@@ -77,7 +77,7 @@ func (a *api) chat(ctx context.Context, req nativeChatRequest, fn func(nativeCha
 		}
 		var frame nativeChatResponse
 		if err := jsonv2.Unmarshal(raw, &frame); err != nil {
-			return fmt.Errorf("ollama: decode native chat stream: %w", err)
+			return fmt.Errorf("%w: ollama: decode native chat stream: %w", corechat.ErrInvalidResponse, err)
 		}
 		if frame.Error != "" {
 			return errors.New(frame.Error)
@@ -93,33 +93,23 @@ func (a *api) chat(ctx context.Context, req nativeChatRequest, fn func(nativeCha
 }
 
 func (a *api) embed(ctx context.Context, req nativeEmbedRequest) (*nativeEmbedResponse, error) {
-	var response nativeEmbedResponse
-	if err := a.call(ctx, "/api/embed", req, &response); err != nil {
-		if errors.Is(err, corevector.ErrInvalidCoordinates) {
-			return nil, fmt.Errorf("%w: ollama: decode embedding coordinates: %w", embedding.ErrInvalidResponse, err)
-		}
-		return nil, err
-	}
-	return &response, nil
-}
-
-func (a *api) call(ctx context.Context, path string, requestValue, responseValue any) error {
-	response, err := a.request(ctx, path, requestValue, "application/json")
+	response, err := a.request(ctx, "/api/embed", req, "application/json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxNativeResponseBytes+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(body) > maxNativeResponseBytes {
-		return fmt.Errorf("ollama: response exceeds %d bytes", maxNativeResponseBytes)
+		return nil, fmt.Errorf("ollama: response exceeds %d bytes", maxNativeResponseBytes)
 	}
-	if len(body) == 0 || responseValue == nil {
-		return nil
+	result := new(nativeEmbedResponse)
+	if err := jsonv2.Unmarshal(body, result); err != nil {
+		return nil, fmt.Errorf("%w: ollama: decode embed response: %w", embedding.ErrInvalidResponse, err)
 	}
-	return jsonv2.Unmarshal(body, responseValue)
+	return result, nil
 }
 
 func (a *api) request(

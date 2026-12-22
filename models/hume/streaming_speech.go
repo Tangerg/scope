@@ -101,7 +101,7 @@ func decodeStreamEvent(raw []byte) (*ttsStreamEvent, error) {
 	}
 	event := new(ttsStreamEvent)
 	if err := jsonv2.Unmarshal(raw, event); err != nil {
-		return nil, fmt.Errorf("hume: decode streamed JSON response: %w", err)
+		return nil, fmt.Errorf("%w: hume: decode streamed JSON response: %w", speech.ErrInvalidResponse, err)
 	}
 	return event, nil
 }

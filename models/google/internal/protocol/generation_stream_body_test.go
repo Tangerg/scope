@@ -9,6 +9,8 @@ import (
 
 	"github.com/Tangerg/sse"
 	"google.golang.org/genai"
+
+	corechat "github.com/Tangerg/scope/core/chat"
 )
 
 func TestGenerationStreamBodyPreservesFramingAcrossReads(t *testing.T) {
@@ -25,7 +27,7 @@ func TestGenerationStreamBodyPreservesFramingAcrossReads(t *testing.T) {
 		t.Run(chunking.name, func(t *testing.T) {
 			for _, suffix := range []string{"", failure} {
 				body := &generationStreamBody{
-					reader: chunking.wrap(strings.NewReader(prefix + suffix)), client: &GenerationClient{}, lineStart: true,
+					reader: chunking.wrap(strings.NewReader(prefix + suffix)), client: &GenerationClient{invalid: corechat.ErrInvalidResponse}, lineStart: true,
 				}
 				data, err := io.ReadAll(body)
 				if string(data) != prefix {
@@ -49,7 +51,7 @@ func TestGenerationStreamBodyPreservesFramingAcrossReads(t *testing.T) {
 func TestGenerationStreamBodyRejectsBareNonErrorAndTruncation(t *testing.T) {
 	for _, raw := range []string{`{}`, `{"candidates":[{"index":0,"finishReason":"STOP"}]}`, `{"error":`, `{"error":1}`} {
 		body := &generationStreamBody{
-			reader: iotest.OneByteReader(strings.NewReader(raw)), client: &GenerationClient{}, lineStart: true,
+			reader: iotest.OneByteReader(strings.NewReader(raw)), client: &GenerationClient{invalid: corechat.ErrInvalidResponse}, lineStart: true,
 		}
 		if data, err := io.ReadAll(body); len(data) != 0 || err == nil {
 			t.Fatalf("bare JSON = %s: data=%q error=%v; want failure without SSE bytes", raw, data, err)
@@ -86,7 +88,7 @@ func TestGenerationStreamBodyReturnsSSEBeforeReadingNativeErrorTail(t *testing.T
 		first: strings.NewReader(event + `{"error":`),
 		tail:  strings.NewReader(`{"code":429,"message":"quota exceeded","status":"RESOURCE_EXHAUSTED"}}`),
 	}
-	body := &generationStreamBody{reader: reader, client: &GenerationClient{}, lineStart: true}
+	body := &generationStreamBody{reader: reader, client: &GenerationClient{invalid: corechat.ErrInvalidResponse}, lineStart: true}
 	buffer := make([]byte, len(event)+len(`{"error":`))
 	count, err := body.Read(buffer)
 	if string(buffer[:count]) != event || err != nil || reader.tailRead {
@@ -105,7 +107,7 @@ func TestGenerationStreamBodyPreservesErrorReportedWithData(t *testing.T) {
 	cause := errors.New("response connection lost")
 	for _, tail := range []string{`{"error":{"code":429,"message":"quota exceeded"}}`, `{"error":`} {
 		reader := &generationTailReader{first: strings.NewReader(event + tail), readErr: cause}
-		body := &generationStreamBody{reader: reader, client: &GenerationClient{}, lineStart: true}
+		body := &generationStreamBody{reader: reader, client: &GenerationClient{invalid: corechat.ErrInvalidResponse}, lineStart: true}
 		data, err := io.ReadAll(body)
 		if string(data) != event || !errors.Is(err, cause) || reader.tailRead {
 			t.Fatalf("read = %q, %v; tail read=%t; want original read failure and no retry", data, err, reader.tailRead)
@@ -118,7 +120,7 @@ func TestGenerationStreamBodyPreservesErrorConsumedBySSEBOMProbe(t *testing.T) {
 	reader := &generationTailReader{
 		first: strings.NewReader("dat"), tail: strings.NewReader(""), allowTail: true, readErr: cause,
 	}
-	body := &generationStreamBody{reader: reader, client: &GenerationClient{}, lineStart: true}
+	body := &generationStreamBody{reader: reader, client: &GenerationClient{invalid: corechat.ErrInvalidResponse}, lineStart: true}
 	var failure error
 	for _, err := range sse.NewReader(body).Messages() {
 		failure = err

@@ -113,7 +113,7 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 	}
 	clientConfig := config.Client.protocol()
 	clientConfig.APIVersion = vertexAPIVersion
-	client, err := protocol.NewGenerationClient(ctx, clientConfig)
+	client, err := protocol.NewGenerationClient(ctx, clientConfig, image.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("vertexai: create Gen AI client: %w", err)
 	}
@@ -214,7 +214,7 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 		return nil, errors.New("vertexai: image: nil GenerateContent response")
 	}
 	if err := protocol.ValidateGenerationCompletion(apiResp); err != nil {
-		return nil, fmt.Errorf("vertexai: image: %w", err)
+		return nil, fmt.Errorf("%w: vertexai: image: %w", image.ErrInvalidResponse, err)
 	}
 	var outputs []*image.Output
 	for candidateIndex, candidate := range apiResp.Candidates {
@@ -236,7 +236,7 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 				continue
 			}
 			if err != nil {
-				return nil, fmt.Errorf("vertexai: image: candidates[%d].parts[%d]: %w", candidateIndex, partIndex, err)
+				return nil, fmt.Errorf("%w: vertexai: image: candidates[%d].parts[%d]: %w", image.ErrInvalidResponse, candidateIndex, partIndex, err)
 			}
 			var outputMetadata metadata.Map
 			if setErr := outputMetadata.Set(imageNativePartMetadataKey, part); setErr != nil {
@@ -250,7 +250,7 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 		}
 	}
 	if len(outputs) == 0 {
-		return nil, errors.New("vertexai: image: GenerateContent response has no final image parts")
+		return nil, fmt.Errorf("%w: vertexai: image: response has no final image parts", image.ErrInvalidResponse)
 	}
 
 	metadata := &image.ResponseMetadata{}
@@ -276,9 +276,6 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	}
 	apiResp, err := i.client.GenerateContent(ctx, modelName, contents, config)
 	if err != nil {
-		if errors.Is(err, protocol.ErrInvalidGenerationResponse) {
-			return nil, fmt.Errorf("%w: %w", image.ErrInvalidResponse, err)
-		}
 		return nil, fmt.Errorf("vertexai: image: GenerateContent: %w", err)
 	}
 	return i.buildResponse(apiResp)

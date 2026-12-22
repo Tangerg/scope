@@ -164,19 +164,19 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string) (*uploa
 	}
 	request := a.http.R().SetContext(ctx).
 		SetMultipartField(multipartAudio, multipartAudio, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio))
-	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload)
+	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("gladia: upload failed: %w", err)
 	}
 	if out.AudioURL == "" {
-		return nil, errors.New("gladia: upload response omitted audio_url")
+		return nil, fmt.Errorf("%w: gladia: upload requires audio_url", transcription.ErrInvalidResponse)
 	}
 	return out, nil
 }
 
 func (a *api) createTranscription(ctx context.Context, req transcriptionRequest) (*transcriptionCreateResponse, error) {
 	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(req)
-	out, _, err := restapi.Exchange[transcriptionCreateResponse](request, http.MethodPost, pathTranscription)
+	out, _, err := restapi.Exchange[transcriptionCreateResponse](request, http.MethodPost, pathTranscription, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("gladia: create failed: %w", err)
 	}
@@ -191,7 +191,7 @@ func (a *api) getTranscription(ctx context.Context, id string) (*transcriptionRe
 		return nil, errors.New("gladia: transcription id must not be empty")
 	}
 	request := a.http.R().SetContext(ctx)
-	out, raw, err := restapi.Exchange[transcriptionResult](request, http.MethodGet, pathTranscriptionPrefix+httpguard.PathSegment(id))
+	out, raw, err := restapi.Exchange[transcriptionResult](request, http.MethodGet, pathTranscriptionPrefix+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("gladia: poll failed: %w", err)
 	}

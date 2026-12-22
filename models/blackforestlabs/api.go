@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 
+	"github.com/Tangerg/scope/core/image"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -170,7 +171,7 @@ type pollResult struct {
 
 // generate posts to /<model> (e.g. "flux-pro-1.1", "flux-kontext-pro").
 func (a *api) generate(ctx context.Context, model string, req generateRequest) (*asyncResponse, error) {
-	out, _, err := restapi.Exchange[asyncResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model))
+	out, _, err := restapi.Exchange[asyncResponse](a.http.R().SetContext(ctx).SetBody(req), http.MethodPost, "/"+httpguard.PathSegment(model), image.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: request failed: %w", err)
 	}
@@ -189,7 +190,7 @@ func (a *api) getResult(ctx context.Context, pollingURL string) (*pollResult, er
 	if err != nil {
 		return nil, err
 	}
-	out, _, err := restapi.Exchange[pollResult](client.R().SetContext(ctx), http.MethodGet, endpoint.String())
+	out, _, err := restapi.Exchange[pollResult](client.R().SetContext(ctx), http.MethodGet, endpoint.String(), image.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("blackforestlabs: poll failed: %w", err)
 	}
@@ -211,7 +212,7 @@ func (a *api) downloadOutput(ctx context.Context, outputURL string) ([]byte, str
 		return nil, "", fmt.Errorf("blackforestlabs: download output: %w", httpguard.NewResponseError(response.StatusCode(), response.Header()))
 	}
 	if len(response.Body()) == 0 {
-		return nil, "", errors.New("blackforestlabs: download output returned an empty body")
+		return nil, "", fmt.Errorf("%w: blackforestlabs: download output returned an empty body", image.ErrInvalidResponse)
 	}
 	return response.Body(), response.Header().Get(headerContentType), nil
 }

@@ -29,19 +29,22 @@ const (
 	headerCookie             = "Cookie"
 )
 
-var ErrInvalidGenerationResponse = errors.New("google: invalid generation response")
-
 // GenerationClient owns GenerateContent's native request and response boundary.
 // The SDK owns authentication and complete request projection. Scope owns
 // strict response decoding and the lifetime of the single real HTTP request.
-type GenerationClient struct{ config genai.ClientConfig }
+type GenerationClient struct {
+	config  genai.ClientConfig
+	invalid error
+}
 
-func NewGenerationClient(ctx context.Context, config ClientConfig) (*GenerationClient, error) {
-	api, err := newAPI(ctx, config)
+// NewGenerationClient binds generated content to one modality: invalid is the
+// sentinel its contract publishes for an answer this client cannot decode.
+func NewGenerationClient(ctx context.Context, config ClientConfig, invalid error) (*GenerationClient, error) {
+	resolved, err := config.resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.generation, nil
+	return &GenerationClient{config: resolved, invalid: invalid}, nil
 }
 
 func (g *GenerationClient) GenerateContent(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
@@ -57,7 +60,7 @@ func (g *GenerationClient) GenerateContent(ctx context.Context, model string, co
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: completionErr}
 	}
 	if len(raw) > maxGenerationEventBytes {
-		return nil, fmt.Errorf("%w: response exceeds byte limit", ErrInvalidGenerationResponse)
+		return nil, fmt.Errorf("%w: google: response exceeds byte limit", g.invalid)
 	}
 	return g.decode(raw, response.Header)
 }
@@ -185,7 +188,7 @@ func (g *GenerationClient) requestHeaders(options *genai.HTTPOptions) (http.Head
 
 func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.GenerateContentResponse, error) {
 	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, fmt.Errorf("%w: frame must be an object", ErrInvalidGenerationResponse)
+		return nil, fmt.Errorf("%w: google: response must be an object", g.invalid)
 	}
 	var wire struct {
 		generationResponse
@@ -208,13 +211,13 @@ func (g *GenerationClient) decode(raw []byte, headers http.Header) (*genai.Gener
 		}))
 	}
 	if err := jsonv2.Unmarshal(raw, &wire, jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(unmarshalers...))); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidGenerationResponse, err)
+		return nil, fmt.Errorf("%w: google: decode response: %w", g.invalid, err)
 	}
 	if wire.Error != nil {
 		return nil, newResponseError(*wire.Error, wire.Error.Code, headers)
 	}
 	if err := validateGenerationObjects(reflect.ValueOf(wire.generationResponse)); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidGenerationResponse, err)
+		return nil, fmt.Errorf("%w: google: decode response: %w", g.invalid, err)
 	}
 	wire.SDKHTTPResponse = &genai.HTTPResponse{Headers: headers.Clone(), Body: string(raw)}
 	response := genai.GenerateContentResponse(wire.generationResponse)

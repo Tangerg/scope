@@ -3,6 +3,7 @@ package luma
 import (
 	"cmp"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -65,30 +66,46 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 func (a *api) createGeneration(ctx context.Context, params lumaagents.GenerationNewParams) (*lumaagents.Generation, error) {
-	generation, err := a.client.Generations.New(ctx, params)
-	return admitGeneration(generation, "", err)
-}
-
-func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
-	if generationID == "" {
-		return nil, errors.New("luma: generation ID is required")
-	}
-	generation, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID))
-	return admitGeneration(generation, generationID, err)
-}
-
-func admitGeneration(generation *lumaagents.Generation, expectedID string, err error) (*lumaagents.Generation, error) {
+	generation, err := a.exchange(func(into lumaoption.RequestOption) error {
+		_, err := a.client.Generations.New(ctx, params, into)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	if generation == nil {
-		return nil, fmt.Errorf("%w: luma: generation response must be an object", image.ErrInvalidResponse)
 	}
 	if generation.ID == "" {
 		return nil, fmt.Errorf("%w: luma: generation response requires id", image.ErrInvalidResponse)
 	}
-	if expectedID != "" && generation.ID != expectedID {
-		return nil, fmt.Errorf("%w: luma: polled generation id %q differs from submitted id %q", image.ErrInvalidResponse, generation.ID, expectedID)
+	return generation, nil
+}
+
+func (a *api) getGeneration(ctx context.Context, generationID string) (*lumaagents.Generation, error) {
+	generation, err := a.exchange(func(into lumaoption.RequestOption) error {
+		_, err := a.client.Generations.Get(ctx, httpguard.PathSegment(generationID), into)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if generation.ID != generationID {
+		return nil, fmt.Errorf("%w: luma: polled generation id %q differs from submitted id %q", image.ErrInvalidResponse, generation.ID, generationID)
+	}
+	return generation, nil
+}
+
+// exchange takes the body from the SDK, whose own decoding reports a success
+// that is not a generation like a failed transport.
+func (a *api) exchange(send func(into lumaoption.RequestOption) error) (*lumaagents.Generation, error) {
+	var body []byte
+	if err := send(lumaoption.WithResponseBodyInto(&body)); err != nil {
+		return nil, err
+	}
+	var generation *lumaagents.Generation
+	if err := jsonv2.Unmarshal(body, &generation); err != nil {
+		return nil, fmt.Errorf("%w: luma: decode generation: %w", image.ErrInvalidResponse, err)
+	}
+	if generation == nil {
+		return nil, fmt.Errorf("%w: luma: generation response must be an object", image.ErrInvalidResponse)
 	}
 	return generation, nil
 }

@@ -15,8 +15,8 @@ import (
 // response-reading failure is exposed only through Cause() error, and only the
 // current request's cancellation remains observable through errors.Is. Status
 // and decoding failures keep their structured chain.
-func Exchange[T any](request *resty.Request, method, path string) (*T, error) {
-	result, _, err := restapi.Exchange[T](request, method, path)
+func Exchange[T any](request *resty.Request, method, path string, invalid error) (*T, error) {
+	result, _, err := restapi.Exchange[T](request, method, path, invalid)
 	if transport, ok := errors.AsType[*restapi.TransportError](err); ok {
 		return nil, errors.Join(request.Context().Err(), &diagnostic{cause: transport.Err})
 	}

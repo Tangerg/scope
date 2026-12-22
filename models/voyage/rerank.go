@@ -99,9 +99,6 @@ func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, 
 }
 
 func (r *RerankModel) buildResponse(apiResponse *rerankResponse) (*rerank.Response, error) {
-	if apiResponse == nil {
-		return nil, errors.New("voyage: rerank response is nil")
-	}
 	results := make([]*rerank.Result, len(apiResponse.Data))
 	for position, item := range apiResponse.Data {
 		if item.Index == nil || item.RelevanceScore == nil {

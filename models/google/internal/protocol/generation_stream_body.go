@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 )
@@ -65,7 +66,7 @@ func (g *generationStreamBody) Read(target []byte) (int, error) {
 func (g *generationStreamBody) decodeError(reader io.Reader) error {
 	raw, err := jsontext.NewDecoder(io.LimitReader(reader, maxGenerationEventBytes+1)).ReadValue()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: google: decode bare response: %w", g.client.invalid, err)
 	}
 	if len(raw) > maxGenerationEventBytes {
 		return errors.New("google: generation error exceeds byte limit")
@@ -73,5 +74,5 @@ func (g *generationStreamBody) decodeError(reader io.Reader) error {
 	if _, err := g.client.decode(raw, g.headers); err != nil {
 		return err
 	}
-	return errors.New("google: generation stream contains a bare JSON response instead of an SSE event")
+	return fmt.Errorf("%w: google: stream contains a bare JSON response instead of an SSE event", g.client.invalid)
 }
