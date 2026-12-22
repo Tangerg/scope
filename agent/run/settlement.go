@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -22,14 +23,11 @@ const (
 	SettlementStatusUnknown   SettlementStatus = "unknown"
 )
 
-func (s SettlementStatus) Valid() bool {
-	switch s {
-	case SettlementStatusSucceeded, SettlementStatusFailed, SettlementStatusUnknown:
-		return true
-	default:
-		return false
-	}
+func (SettlementStatus) JSONSchemaEnum() []string {
+	return []string{string(SettlementStatusSucceeded), string(SettlementStatusFailed), string(SettlementStatusUnknown)}
 }
+
+func (s SettlementStatus) Valid() bool { return slices.Contains(s.JSONSchemaEnum(), string(s)) }
 
 func (s SettlementStatus) String() string { return enum.String(s) }
 

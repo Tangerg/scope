@@ -267,6 +267,56 @@ func (i *Invocation) Accept(message run.Message) (bool, error) {
 	}
 }
 
+// Advance applies a lone child's messages up to the one that finishes it and
+// returns how many it consumed. Later messages belong to whatever follows.
+func (i *Invocation) Advance(messages run.Inbox, invalidProtocol error) (uint32, error) {
+	var consumed uint32
+	for _, message := range messages.All {
+		accepted, err := i.Accept(message)
+		if err != nil {
+			return 0, err
+		}
+		if !accepted {
+			return 0, invalidProtocol
+		}
+		consumed++
+		if i.Done() {
+			break
+		}
+	}
+	return consumed, nil
+}
+
+// Outcome reads a finished invocation: the Output it completed with, or the
+// Failure that denied one. A rejected start and a failed child carry their own.
+// A child ended by a control has none, so its parent classifies that under code.
+func (i Invocation) Outcome(code, subject string) (run.Payload, *run.Failure, error) {
+	switch current := i.current.(type) {
+	case *StartRejection:
+		return run.Payload{}, &current.Failure, nil
+	case *ChildExit:
+		if output, completed := current.Outcome.Output(); completed {
+			return output, nil, nil
+		}
+		if failure, failed := current.Outcome.Failure(); failed {
+			return run.Payload{}, &failure, nil
+		}
+		failure, err := run.NewFailure(run.FailureKindExternal, code, Ended(subject, current.Outcome))
+		return run.Payload{}, &failure, err
+	default:
+		return run.Payload{}, nil, errInvalidObligation
+	}
+}
+
+// Ended states how subject terminated without completing.
+func Ended(subject string, termination run.Termination) string {
+	diagnostic := subject + " ended with " + termination.Status().String() + " (" + termination.Cause().String() + ")"
+	if reason := termination.Reason(); reason != "" {
+		diagnostic += ": " + reason
+	}
+	return diagnostic
+}
+
 func (i *Invocation) acceptExit(exit *run.Exit) bool {
 	process, ok := i.current.(*runningChild)
 	if !ok || exit.Child != process.id {

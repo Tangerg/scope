@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -227,10 +228,6 @@ func (s Stage) fanoutMemberLabel(index uint32) string {
 	return s.kind.fanoutMemberNoun() + " " + member.id
 }
 
-func (s Stage) fanoutFailureCode(suffix string) string {
-	return s.failureCode(s.kind.fanoutMemberNoun() + "_" + suffix)
-}
-
 func (s Stage) failureCode(suffix string) string {
 	return fmt.Sprintf("workflow.%s.%s", string(s.kind), suffix)
 }
@@ -249,25 +246,9 @@ func (s Stage) carriesCallbacks() bool {
 	return s.kind != StageKindCall && s.kind != StageKindMap
 }
 
-func (s Stage) fanoutOutcome(index uint32, outcome run.Termination) (*run.Failure, run.Payload, error) {
-	subject := string(s.kind) + " Stage " + s.id + " " + s.fanoutMemberLabel(index)
-	return childOutcome(outcome, s.fanoutFailureCode, subject)
-}
-
-// childOutcome classifies a finished child that subject names: the Output it
-// completed with, or the Failure that ends the Workflow. Single-child and
-// fan-out bindings both decide with it and differ only in code and subject.
-func childOutcome(outcome run.Termination, code func(suffix string) string, subject string) (*run.Failure, run.Payload, error) {
-	if outcome.Status() != run.StatusCompleted {
-		if failure, failed := outcome.Failure(); failed {
-			return &failure, run.Payload{}, nil
-		}
-		failure, err := run.NewFailure(run.FailureKindExternal, code(failureSuffixNotCompleted), subject+" terminated with status "+outcome.Status().String())
-		return &failure, run.Payload{}, err
-	}
-	// A validated Completed termination always carries Output.
-	output, _ := outcome.Output()
-	return nil, output, nil
+func (s Stage) fanoutOutcome(index uint32, invocation child.Invocation) (run.Payload, *run.Failure, error) {
+	code := s.failureCode(s.kind.fanoutMemberNoun() + "_" + failureSuffixNotCompleted)
+	return invocation.Outcome(code, string(s.kind)+" Stage "+s.id+" "+s.fanoutMemberLabel(index))
 }
 
 func (s Stage) topology() StageTopology {

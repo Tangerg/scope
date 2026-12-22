@@ -79,10 +79,6 @@ func (e *execution) confirmAction(action Action) {
 	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(action.name), Status: status})
 }
 
-func (e *execution) recordFailedAction(name, reason string) {
-	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(reason)})
-}
-
 func (e *execution) problem() Problem {
 	actions := make([]Action, 0, len(e.definition.bindings)-len(e.state.excluded))
 	for _, binding := range e.definition.bindings {
@@ -167,63 +163,43 @@ func (e *execution) startChild(turn run.Turn, consumedMessages uint32, binding a
 }
 
 func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
-	name := e.state.Action.Name
 	_, failure, err := awaited.Settlement[actionCompleted](e.state.Action.effect, turn.Messages, ErrInvalidProtocol)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if failure == nil {
-		return e.requestSense(turn, 1, name)
-	}
 	// A contract rejection proves the Action never ran, so it ends Planning
 	// instead of becoming an attempt against the world.
-	if failure.Kind() == run.FailureKindContract {
+	if failure != nil && failure.Kind() == run.FailureKindContract {
 		return run.Fail(1, *failure)
 	}
-	e.recordFailedAction(name, failure.String())
-	return e.requestSense(turn, 1, "")
+	return e.finishAction(turn, 1, failure)
+}
+
+// finishAction observes the world after an Action. A succeeded one stays
+// unconfirmed until that observation; a failed one is already an attempt.
+func (e *execution) finishAction(turn run.Turn, consumedMessages uint32, failure *run.Failure) (run.Transition, error) {
+	name := e.state.Action.Name
+	if failure == nil {
+		return e.requestSense(turn, consumedMessages, name)
+	}
+	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(failure.String())})
+	return e.requestSense(turn, consumedMessages, "")
 }
 
 func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
-	name, invocation := e.state.Action.Name, e.state.Action.Child
-	var consumed uint32
-	for _, message := range turn.Messages.All {
-		accepted, err := invocation.Accept(message)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if !accepted {
-			return run.Transition{}, ErrInvalidProtocol
-		}
-		consumed++
-		if invocation.Done() {
-			break
-		}
+	invocation := e.state.Action.Child
+	consumed, err := invocation.Advance(turn.Messages, ErrInvalidProtocol)
+	if err != nil {
+		return run.Transition{}, err
 	}
 	if !invocation.Done() {
 		return run.Yield(consumed, nil)
 	}
-	diagnostic, failed := childFailure(*invocation)
-	if !failed {
-		return e.requestSense(turn, consumed, name)
+	_, failure, err := invocation.Outcome(failureCodePlanningChildNotCompleted, "child")
+	if err != nil {
+		return run.Transition{}, err
 	}
-	e.recordFailedAction(name, diagnostic)
-	return e.requestSense(turn, consumed, "")
-}
-
-// childFailure explains a finished child Action that did not complete.
-func childFailure(invocation child.Invocation) (string, bool) {
-	if rejection := invocation.Rejection(); rejection.Valid() {
-		return rejection.String(), true
-	}
-	outcome := invocation.Termination()
-	if failure, failed := outcome.Failure(); failed {
-		return failure.String(), true
-	}
-	if outcome.Status() != run.StatusCompleted {
-		return outcome.Reason(), true
-	}
-	return "", false
+	return e.finishAction(turn, consumed, failure)
 }
 
 func (e *execution) complete(consumedMessages uint32, outcome Outcome) (run.Transition, error) {
@@ -241,6 +217,7 @@ func planningChildKey(action string, attempt uint64) (run.ChildKey, error) {
 const (
 	failureCodePlanningChildInputFailed  = "planning.child.input.failed"
 	failureCodePlanningChildInputInvalid = "planning.child.input.invalid"
+	failureCodePlanningChildNotCompleted = "planning.child.not_completed"
 	failureCodePlanningPlannerContract   = "planning.planner.contract"
 	failureCodePlanningPlannerFailed     = "planning.planner.failed"
 )

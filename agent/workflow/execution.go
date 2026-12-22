@@ -109,28 +109,14 @@ func (e *execution) stageInvocationLabel() string {
 
 func (e *execution) advanceChild(turn run.Turn) (run.Transition, error) {
 	invocation := &e.state.Child.Invocation
-	var consumed uint32
-	for _, message := range turn.Messages.All {
-		accepted, err := invocation.Accept(message)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if !accepted {
-			return run.Transition{}, ErrInvalidProtocol
-		}
-		consumed++
-		if invocation.Done() {
-			break
-		}
+	consumed, err := invocation.Advance(turn.Messages, ErrInvalidProtocol)
+	if err != nil {
+		return run.Transition{}, err
 	}
-	if rejection := invocation.Rejection(); rejection.Valid() {
-		return run.Fail(consumed, rejection)
-	}
-	termination := invocation.Termination()
-	if !termination.Valid() {
+	if !invocation.Done() {
 		return run.Yield(consumed, nil)
 	}
-	failure, output, err := childOutcome(termination, e.stage().failureCode, "Child Process for Stage "+e.stageInvocationLabel())
+	output, failure, err := invocation.Outcome(e.stage().failureCode(failureSuffixNotCompleted), "child Process for Stage "+e.stageInvocationLabel())
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -246,10 +232,7 @@ func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Trans
 	window := e.state.Fanout.Window
 	start := uint32(len(e.state.Fanout.Completed))
 	for index, invocation := range window {
-		if rejection := invocation.Rejection(); rejection.Valid() {
-			return run.Fail(consumed, rejection)
-		}
-		failure, output, err := e.stage().fanoutOutcome(start+uint32(index), invocation.Termination())
+		output, failure, err := e.stage().fanoutOutcome(start+uint32(index), invocation)
 		if err != nil {
 			return run.Transition{}, err
 		}

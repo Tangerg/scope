@@ -3,6 +3,7 @@ package interaction
 import (
 	"fmt"
 
+	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	toolcontract "github.com/Tangerg/scope/core/tool"
@@ -66,11 +67,7 @@ func (d Delegate) validateResultOutput(output toolcontract.Output) error {
 // delegateCallResult is the result a terminated delegated child gives its call.
 func delegateCallResult(termination run.Termination) (toolCallResult, error) {
 	if termination.Status() != run.StatusCompleted {
-		diagnostic := "child ended with " + termination.Status().String() + " (" + termination.Cause().String() + ")"
-		if termination.Reason() != "" {
-			diagnostic += ": " + termination.Reason()
-		}
-		return failedCallResult(delegateDiagnostic(diagnostic)), nil
+		return failedCallResult(delegateDiagnostic(child.Ended("child", termination))), nil
 	}
 	// A validated Completed termination always carries Output.
 	output, _ := termination.Output()

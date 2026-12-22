@@ -6,7 +6,6 @@ import (
 	"math"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 )
 
@@ -44,19 +43,15 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 // decision; a coordinator that ends without one ends the collaboration.
 func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
 	invocation := e.state.Coordinator
-	if rejection := invocation.Rejection(); rejection.Valid() {
-		return run.Fail(consumed, rejection)
-	}
-	termination := invocation.Termination()
-	if !termination.Valid() {
+	if !invocation.Done() {
 		return run.Yield(consumed, nil)
 	}
-	if failure, failed := termination.Failure(); failed {
-		return run.Fail(consumed, failure)
+	output, failure, err := invocation.Outcome(failureCodeCoordinatorNotCompleted, "coordinator")
+	if err != nil {
+		return run.Transition{}, err
 	}
-	output, completed := termination.Output()
-	if !completed {
-		return stepfail.Transition(consumed, run.FailureKindExternal, failureCodeCoordinatorNotCompleted, termination.Reason())
+	if failure != nil {
+		return run.Fail(consumed, *failure)
 	}
 	decision, err := output.Decode[Decision]()
 	if err != nil {

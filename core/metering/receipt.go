@@ -10,6 +10,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -29,6 +30,10 @@ const (
 	Embedding  Source = "embedding"
 )
 
+func (Source) JSONSchemaEnum() []string {
+	return []string{string(Generation), string(Summary), string(Decision), string(Retrieval), string(ToolSearch), string(Embedding)}
+}
+
 const maxIDBytes = 512
 
 // Receipt identifies one underlying call. Reusing the same provider-assigned
@@ -47,9 +52,7 @@ func (r Receipt) Validate() error {
 	if len(r.ID) > maxIDBytes || r.ID == "" || strings.TrimSpace(r.ID) != r.ID || !utf8.ValidString(r.ID) || !utf8.ValidString(r.Model) {
 		return fmt.Errorf("%w: invalid identity", ErrInvalidReceipt)
 	}
-	switch r.Source {
-	case Generation, Summary, Decision, Retrieval, ToolSearch, Embedding:
-	default:
+	if !slices.Contains(r.Source.JSONSchemaEnum(), string(r.Source)) {
 		return fmt.Errorf("%w: invalid source %q", ErrInvalidReceipt, r.Source)
 	}
 	if err := r.Counts.validate(); err != nil {

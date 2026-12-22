@@ -28,9 +28,11 @@ const (
 
 const searchModeSemanticName = "semantic"
 
-func (s SearchMode) Valid() bool {
-	return s == SearchModeSemantic || s == SearchModeHybrid
+func (SearchMode) JSONSchemaEnum() []string {
+	return []string{string(SearchModeSemantic), string(SearchModeHybrid)}
 }
+
+func (s SearchMode) Valid() bool { return slices.Contains(s.JSONSchemaEnum(), string(s)) }
 
 func (s SearchMode) String() string {
 	if s == SearchModeSemantic {

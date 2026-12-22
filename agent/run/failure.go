@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -29,14 +30,11 @@ const (
 	FailureKindPanic FailureKind = "panic"
 )
 
-func (f FailureKind) Valid() bool {
-	switch f {
-	case FailureKindExecution, FailureKindContract, FailureKindExternal, FailureKindPanic:
-		return true
-	default:
-		return false
-	}
+func (FailureKind) JSONSchemaEnum() []string {
+	return []string{string(FailureKindExecution), string(FailureKindContract), string(FailureKindExternal), string(FailureKindPanic)}
 }
+
+func (f FailureKind) Valid() bool { return slices.Contains(f.JSONSchemaEnum(), string(f)) }
 
 func (f FailureKind) String() string { return enum.String(f) }
 
