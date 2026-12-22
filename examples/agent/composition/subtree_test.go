@@ -15,12 +15,12 @@ import (
 
 func unknownComposition(t *testing.T, runtime *agentrun.Runtime, calls *atomic.Int32) (agentrun.Program[compositionInput, compositionOutput], agentrun.Program[interaction.Input, interaction.Output]) {
 	t.Helper()
-	model := compositionValue(interaction.Compile(runtime.Compiler(), interaction.Config{Name: "test.uncertain_model", Description: "Preserve an unacknowledged model result.", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+	model := compositionValue(interaction.Compile(runtime.Build(), interaction.Config{Name: "test.uncertain_model", Description: "Preserve an unacknowledged model result.", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 		calls.Add(1)
 		return nil, errors.New("response lost")
 	}))}))
-	local := compositionValue(newUppercaseProgram(runtime.Compiler()))
-	return compositionValue(newCompositionProgram(runtime.Compiler(), local, model)), model
+	local := compositionValue(newUppercaseProgram(runtime.Build()))
+	return compositionValue(newCompositionProgram(runtime.Build(), local, model)), model
 }
 
 func awaitUnknown(t *testing.T, runtime *agentrun.Runtime, id agentrun.ProcessID) agentrun.PendingEffect {

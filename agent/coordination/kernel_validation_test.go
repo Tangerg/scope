@@ -17,49 +17,49 @@ import (
 )
 
 func TestConstructionRejectsInvalidDeclarations(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	build := conformancetest.Build
 	accept := func(run.ChildKey, run.Termination) (bool, error) { return true, nil }
 	valid := FirstSuccessConfig{Name: "test.competition", Description: "Race.", MaxCandidates: 1, Accept: accept, Revision: "accept"}
 	for name, compile := range map[string]func() error{
 		"deadline name": func() error {
-			_, err := CompileDeadline(compiler, DeadlineConfig{Name: "invalid name", Description: "Wait."})
+			_, err := CompileDeadline(build, DeadlineConfig{Name: "invalid name", Description: "Wait."})
 			return err
 		},
-		"deadline description": func() error { _, err := CompileDeadline(compiler, DeadlineConfig{Name: "test.deadline"}); return err },
+		"deadline description": func() error { _, err := CompileDeadline(build, DeadlineConfig{Name: "test.deadline"}); return err },
 		"gate name": func() error {
-			_, err := CompileInputGate[string, string](compiler, InputGateConfig{Description: "Ask."})
+			_, err := CompileInputGate[string, string](build, InputGateConfig{Description: "Ask."})
 			return err
 		},
 		"gate answer bound": func() error {
-			_, err := CompileInputGate[string, string](compiler, InputGateConfig{Name: "test.gate", Description: "Ask.", MaxAnswerBytes: -1})
+			_, err := CompileInputGate[string, string](build, InputGateConfig{Name: "test.gate", Description: "Ask.", MaxAnswerBytes: -1})
 			return err
 		},
 		"gate schema of its port": func() error {
-			_, err := CompileInputGate[string, int](compiler, InputGateConfig{Name: "test.gate", Description: "Ask.", AnswerSchema: require(jsonschema.For[string]())})
+			_, err := CompileInputGate[string, int](build, InputGateConfig{Name: "test.gate", Description: "Ask.", AnswerSchema: require(jsonschema.For[string]())})
 			return err
 		},
 		"competition name": func() error {
 			config := valid
 			config.Name = "invalid name"
-			_, err := CompileFirstSuccess(compiler, config)
+			_, err := CompileFirstSuccess(build, config)
 			return err
 		},
 		"competition size": func() error {
 			config := valid
 			config.MaxCandidates = 0
-			_, err := CompileFirstSuccess(compiler, config)
+			_, err := CompileFirstSuccess(build, config)
 			return err
 		},
 		"competition predicate": func() error {
 			config := valid
 			config.Accept = nil
-			_, err := CompileFirstSuccess(compiler, config)
+			_, err := CompileFirstSuccess(build, config)
 			return err
 		},
 		"competition revision": func() error {
 			config := valid
 			config.Revision = ""
-			_, err := CompileFirstSuccess(compiler, config)
+			_, err := CompileFirstSuccess(build, config)
 			return err
 		},
 	} {
@@ -70,7 +70,7 @@ func TestConstructionRejectsInvalidDeclarations(t *testing.T) {
 }
 
 func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
-	program := require(CompileInputGate[string, string](conformancetest.Compiler(t), InputGateConfig{Name: "test.gate", Description: "Ask once."}))
+	program := require(CompileInputGate[string, string](conformancetest.Build, InputGateConfig{Name: "test.gate", Description: "Ask once."}))
 	definition := program.Definition()
 	question := require(run.EncodePayload("question"))
 	execution := require(definition.Start(question))
@@ -116,13 +116,13 @@ func TestDeadlineReplaysAnInterruptedWait(t *testing.T) {
 		config := DeadlineConfig{Name: "test.deadline_restart", Description: "Keep the deadline across local writer shutdown."}
 		original := conformancetest.Runtime(t, run.Config{Store: store})
 		deadline := time.Now().Add(time.Hour).UTC()
-		handle := require(original.Start(t.Context(), require(CompileDeadline(original.Compiler(), config)), run.StartRequest[time.Time]{ID: run.StartID{Scope: "test", Key: "deadline"}, Input: deadline}))
+		handle := require(original.Start(t.Context(), require(CompileDeadline(original.Build(), config)), run.StartRequest[time.Time]{ID: run.StartID{Scope: "test", Key: "deadline"}, Input: deadline}))
 		synctest.Wait()
 		if err := original.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		replacement := conformancetest.Runtime(t, run.Config{Store: store})
-		recovered := require(replacement.Recover(t.Context(), require(CompileDeadline(replacement.Compiler(), config)), handle.ID()))
+		recovered := require(replacement.Recover(t.Context(), require(CompileDeadline(replacement.Build(), config)), handle.ID()))
 		process, _ := require(replacement.Inspect(t.Context(), recovered.ID())).Process(handle.ID())
 		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
 			t.Fatalf("local writer shutdown settled the wait: %+v", process.PendingEffects)
@@ -140,7 +140,7 @@ func TestDeadlineEndsWithItsInstantOrItsProcess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
 		runtime := conformancetest.Runtime(t, run.Config{})
-		program := require(CompileDeadline(runtime.Compiler(), DeadlineConfig{Name: "test.deadline", Description: "Wait for one instant."}))
+		program := require(CompileDeadline(runtime.Build(), DeadlineConfig{Name: "test.deadline", Description: "Wait for one instant."}))
 		past := now.Add(-time.Second).UTC()
 		if output := require(runtime.Run(t.Context(), program, past)); !output.Equal(past) {
 			t.Fatalf("a passed deadline returned %v", output)
@@ -165,9 +165,9 @@ func TestDeadlineEndsWithItsInstantOrItsProcess(t *testing.T) {
 }
 
 func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
-	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
-	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Choose a candidate.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+	build := conformancetest.Build
+	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
+	program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.competition", Description: "Choose a candidate.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	definition := program.Definition()
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}
 	b := a
@@ -210,15 +210,15 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 }
 
 func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
-	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
+	build := conformancetest.Build
+	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
 	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("candidate")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}}))
 	cause := errors.New("cannot assess candidate")
 	for _, sample := range []struct {
 		revision string
 		failure  error
 	}{{"reject", nil}, {"fail", cause}} {
-		program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Assess one candidate.", MaxCandidates: 1, Revision: sample.revision, Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, sample.failure }}))
+		program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.competition", Description: "Assess one candidate.", MaxCandidates: 1, Revision: sample.revision, Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, sample.failure }}))
 		execution := require(program.Definition().Start(input))
 		require(execution.Step(t.Context(), turn(1)))
 		process := require(turn(1).Process.Child(require(run.ParseChildKey("candidate"))))
@@ -238,7 +238,7 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 			t.Fatal("unacceptable result became a winner")
 		}
 	}
-	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.rejection", Description: "Retain child start rejection.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) {
+	program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.rejection", Description: "Retain child start rejection.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) {
 		t.Fatal("rejected child start reached predicate")
 		return true, nil
 	}}))
@@ -256,7 +256,7 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 
 func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 	var judged []string
-	program := require(CompileFirstSuccess(conformancetest.Compiler(t), FirstSuccessConfig{
+	program := require(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{
 		Name: "test.selection", Description: "Select one candidate in each window.", MaxCandidates: 4, Revision: "except-first", Accept: func(key run.ChildKey, _ run.Termination) (bool, error) {
 			judged = append(judged, key.String())
 			return key.String() != "a", nil
@@ -298,7 +298,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 }
 
 func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
-	program := require(CompileFirstSuccess(conformancetest.Compiler(t), FirstSuccessConfig{Name: "test.competition", Description: "Bind candidates.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, nil }}))
+	program := require(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{Name: "test.competition", Description: "Bind candidates.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, nil }}))
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))}
 	b := a
 	b.Key = require(run.ParseChildKey("b"))
@@ -320,9 +320,9 @@ func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 }
 
 func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
-	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
-	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Choose a positive result.",
+	build := conformancetest.Build
+	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
+	program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.competition", Description: "Choose a positive result.",
 		MaxCandidates: 3, Revision: "positive", Accept: func(_ run.ChildKey, outcome run.Termination) (bool, error) {
 			payload, _ := outcome.Output()
 			value, err := payload.Decode[int]()

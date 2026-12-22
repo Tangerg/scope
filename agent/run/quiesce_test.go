@@ -30,9 +30,9 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		release := sync.OnceFunc(func() { close(joining.proceed) })
 		defer release()
 		waiting := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-		slow := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: joining, Revision: "child"}))
+		slow := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: joining, Revision: "child"}))
 		children := []Program[Payload, Payload]{waiting.Erase(), slow.Erase()}
-		parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children},
 			Children:   children,
 			Revision:   "parent",

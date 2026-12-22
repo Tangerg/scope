@@ -52,7 +52,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.autonomous_calculator", Description: "Use available tools to complete the requested calculation.",
 		Model: interaction.CallModel(client), Tools: tools, MaxModelCalls: agentrun.NewQuota(calculatorFinalAnswerCall),
 	})

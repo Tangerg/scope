@@ -124,7 +124,7 @@ func TestReadOnlyRuntimeFollowsAPostgresTreeThroughCompletion(t *testing.T) {
 		return runtime
 	}
 	writer, reader := openRuntime(), openRuntime()
-	gate, err := coordination.CompileInputGate[string, string](writer.Compiler(), coordination.InputGateConfig{
+	gate, err := coordination.CompileInputGate[string, string](writer.Build(), coordination.InputGateConfig{
 		Name: "test.postgres_gate", Description: "Wait for a committed answer.",
 	})
 	if err != nil {
@@ -309,7 +309,7 @@ func postgresInitialBatch(t *testing.T) run.Batch {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[string, string](runtime.Compiler(), run.BindingConfig{Definition: &postgresDefinition{descriptor: descriptor}, Revision: "one"})
+	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: &postgresDefinition{descriptor: descriptor}, Revision: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}

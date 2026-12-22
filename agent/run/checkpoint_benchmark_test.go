@@ -59,7 +59,7 @@ func BenchmarkCheckpointDelivery(b *testing.B) {
 // for resolution without dispatching or scheduling any of them.
 func BenchmarkSuspendedEffects(b *testing.B) {
 	for _, count := range []int{1, 128, 2048} {
-		compiler := kernelRuntime(b, Config{})
+		build := kernelRuntime(b, Config{})
 		root := hostStartID().Root()
 		now := time.Unix(1, 0).UTC()
 		effects := make([]Effect, count)
@@ -70,7 +70,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		definition := &boundaryDefinition{descriptor: kernelDescriptor(b, "test.suspended"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
 		var calls atomic.Int64
 		outcome := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
-		program := controlValue(Bind[int, int](compiler.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+		program := controlValue(build.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 			calls.Add(1)
 			return outcome, nil
 		})}))
@@ -85,7 +85,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		capture := controlValue(NewExecutionState("test.boundary", 0))
 		cut := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(capture)}}
 		batch := controlValue(NewBatch(root, 0, 0, append(records, cut)...))
-		if err := compiler.Restorable(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
+		if err := build.Restorable(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
 			b.Fatal(err)
 		}
 		b.Run("inspect/"+strconv.Itoa(count), func(b *testing.B) {

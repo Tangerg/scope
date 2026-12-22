@@ -33,7 +33,7 @@ type AdaptConfig struct {
 // one Transform, one Call, and one Transform, so it adds no execution
 // semantics of its own.
 func Adapt[I, A, B, O any](
-	compiler *run.Compiler,
+	build run.Build,
 	config AdaptConfig,
 	child run.Program[A, B],
 	input TransformFunc[I, A],
@@ -45,7 +45,7 @@ func Adapt[I, A, B, O any](
 	if err := errors.Join(inputErr, childErr, outputErr); err != nil {
 		return run.Program[I, O]{}, err
 	}
-	return Compile[I, O](compiler, Config{
+	return Compile[I, O](build, Config{
 		Name: config.Name, Description: config.Description,
 		Stages:   []Stage{inputStage, childStage, outputStage},
 		Revision: config.Revision, Configuration: config.Configuration,

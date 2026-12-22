@@ -14,7 +14,7 @@ func TestTreeUsageIncludesReapedChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := workflow.Compile[string, string](runtime.Compiler(), workflow.Config{Name: "test.child", Description: "Return the input", Revision: "identity", Stages: []workflow.Stage{stage}})
+	child, err := workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.child", Description: "Return the input", Revision: "identity", Stages: []workflow.Stage{stage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestTreeUsageIncludesReapedChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := workflow.Compile[string, string](runtime.Compiler(), workflow.Config{Name: "test.parent", Description: "Wait for a child", Stages: []workflow.Stage{call}})
+	program, err := workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.parent", Description: "Wait for a child", Stages: []workflow.Stage{call}})
 	if err != nil {
 		t.Fatal(err)
 	}

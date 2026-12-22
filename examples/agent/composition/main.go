@@ -51,15 +51,15 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	}
 	defer func() { err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx))) }()
 
-	localProgram, err := newUppercaseProgram(runtime.Compiler())
+	localProgram, err := newUppercaseProgram(runtime.Build())
 	if err != nil {
 		return err
 	}
-	modelProgram, err := newModelProgram(runtime.Compiler())
+	modelProgram, err := newModelProgram(runtime.Build())
 	if err != nil {
 		return err
 	}
-	compositionProgram, err := newCompositionProgram(runtime.Compiler(), localProgram, modelProgram)
+	compositionProgram, err := newCompositionProgram(runtime.Build(), localProgram, modelProgram)
 	if err != nil {
 		return err
 	}
@@ -104,25 +104,25 @@ type textOutput struct {
 	Text string `json:"text"`
 }
 
-func newUppercaseProgram(compiler *agentrun.Compiler) (agentrun.Program[textInput, textOutput], error) {
+func newUppercaseProgram(build agentrun.Build) (agentrun.Program[textInput, textOutput], error) {
 	stage, err := workflow.Transform("uppercase", func(input textInput) (textOutput, error) {
 		return textOutput{Text: strings.ToUpper(input.Text)}, nil
 	})
 	if err != nil {
 		return agentrun.Program[textInput, textOutput]{}, err
 	}
-	return workflow.Compile[textInput, textOutput](compiler, workflow.Config{
+	return workflow.Compile[textInput, textOutput](build, workflow.Config{
 		Name: uppercaseName, Description: "Return input text in uppercase.",
 		Stages: []workflow.Stage{stage}, Revision: "uppercase-v1",
 	})
 }
 
-func newModelProgram(compiler *agentrun.Compiler) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func newModelProgram(build agentrun.Build) (agentrun.Program[interaction.Input, interaction.Output], error) {
 	client, err := chatclient.New(compositionModel{})
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
-	return interaction.Compile(compiler, interaction.Config{Name: "example.composition_model", Description: "Return one deterministic composition response.", MaxModelCalls: agentrun.NewQuota(compositionMaxModelCalls), Model: interaction.CallModel(client)})
+	return interaction.Compile(build, interaction.Config{Name: "example.composition_model", Description: "Return one deterministic composition response.", MaxModelCalls: agentrun.NewQuota(compositionMaxModelCalls), Model: interaction.CallModel(client)})
 }
 
 type compositionInput struct {
@@ -134,7 +134,7 @@ type compositionOutput struct {
 	Model string `json:"model"`
 }
 
-func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[textInput, textOutput], model agentrun.Program[interaction.Input, interaction.Output]) (agentrun.Program[compositionInput, compositionOutput], error) {
+func newCompositionProgram(build agentrun.Build, local agentrun.Program[textInput, textOutput], model agentrun.Program[interaction.Input, interaction.Output]) (agentrun.Program[compositionInput, compositionOutput], error) {
 	var zero agentrun.Program[compositionInput, compositionOutput]
 	if !local.Valid() || !model.Valid() {
 		return zero, agentrun.ErrInvalidProgram
@@ -143,7 +143,7 @@ func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[t
 		Steps: agentrun.NewQuota(compositionChildBudgetSteps), Effects: agentrun.NewQuota(compositionChildBudgetEffects),
 		Messages: agentrun.NewQuota(compositionChildBudgetMessages),
 	}
-	localBranch, err := workflow.Adapt(compiler, workflow.AdaptConfig{
+	localBranch, err := workflow.Adapt(build, workflow.AdaptConfig{
 		Name: "example.composition.local", Description: "Adapt a pure Program to the composition's input and text output.",
 		Revision: "composition-local-branch-v1", Budget: leafBudget,
 	}, local, func(input compositionInput) (textInput, error) {
@@ -154,7 +154,7 @@ func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[t
 	if err != nil {
 		return zero, err
 	}
-	modelBranch, err := workflow.Adapt(compiler, workflow.AdaptConfig{
+	modelBranch, err := workflow.Adapt(build, workflow.AdaptConfig{
 		Name: "example.composition.model", Description: "Render model input, invoke it, and decode its output.",
 		Revision: "composition-model-branch-v1", Budget: leafBudget,
 	}, model, func(input compositionInput) (interaction.Input, error) {
@@ -182,7 +182,7 @@ func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[t
 	if err != nil {
 		return zero, err
 	}
-	return workflow.Compile[compositionInput, compositionOutput](compiler, workflow.Config{
+	return workflow.Compile[compositionInput, compositionOutput](build, workflow.Config{
 		Name: compositionName, Description: "Compose local and model children under one managed Workflow.",
 		Revision: "composition-v1", Stages: []workflow.Stage{fork},
 	})

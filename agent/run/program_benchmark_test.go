@@ -7,7 +7,6 @@ import (
 
 func BenchmarkBindStaticChildren(b *testing.B) {
 	runtime := kernelRuntime(b, Config{})
-	compiler := runtime.Compiler()
 	settings := struct{ Limit int }{Limit: 8}
 	for _, sample := range []struct {
 		name          string
@@ -39,7 +38,7 @@ func BenchmarkBindStaticChildren(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := Bind[int, int](compiler, config); err != nil {
+				if _, err := runtime.Build().Bind[int, int](config); err != nil {
 					b.Fatal(err)
 				}
 			}

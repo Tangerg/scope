@@ -147,7 +147,7 @@ func TestMapHandsItemsOnWithoutTheirCodecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := Compile[run.Payload, run.Payload](conformancetest.Compiler(t), Config{Name: "test.codec_map", Description: "Map without codecs.", Stages: []Stage{stage}})
+	program, err := Compile[run.Payload, run.Payload](conformancetest.Build, Config{Name: "test.codec_map", Description: "Map without codecs.", Stages: []Stage{stage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func codecProgram[I, O any](t *testing.T) run.Program[run.Payload, run.Payload] 
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{Definition: codecDefinition{descriptor: descriptor}, Revision: "codec-child"})
+	program, err := conformancetest.Build.Bind[run.Payload, run.Payload](run.BindingConfig{Definition: codecDefinition{descriptor: descriptor}, Revision: "codec-child"})
 	if err != nil {
 		t.Fatal(err)
 	}

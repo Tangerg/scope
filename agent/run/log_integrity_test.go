@@ -525,7 +525,7 @@ func integrityRuntime(t *testing.T, store Store) (*Runtime, Program[string, stri
 			t.Error(err)
 		}
 	})
-	program := controlValue(Bind[string, string](runtime.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
+	program := controlValue(runtime.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.log-integrity"), Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
 	return runtime, program
 }
 
@@ -634,7 +634,7 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 		calls++
 		return yield, nil
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
 	at := time.Unix(1, 0).UTC()
 	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
@@ -713,7 +713,7 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	}}}
 	batch := controlValue(NewBatch(log.Root, 1, 19, cp))
 	rt, _ := integrityRuntime(t, NewMemoryStore())
-	other := controlValue(Bind[string, string](rt.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.alternate"), Revision: "two"}))
+	other := controlValue(rt.Build().Bind[string, string](BindingConfig{Definition: newTypedFixtureDefinition[string](t, "test.alternate"), Revision: "two"}))
 	for _, test := range []struct {
 		name   string
 		change func(*ReapedChild)

@@ -139,7 +139,7 @@ func TestReceiptMustMatchOriginalWrite(t *testing.T) {
 				t.Error(closeErr)
 			}
 		}()
-		program, err := newProgram(runtime.Compiler(), &remoteLedger{}, &receiptModel{})
+		program, err := newProgram(runtime.Build(), &remoteLedger{}, &receiptModel{})
 		if err != nil {
 			t.Fatal(err)
 		}

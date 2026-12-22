@@ -105,24 +105,24 @@ func TestWorkflowChildrenRejectInvalidPolicyAndIncompleteUpstreamRecords(t *test
 			t.Error(e)
 		}
 	}()
-	if p, routeProgramErr := routeProgram(rt.Compiler(), "typo"); p.Valid() || routeProgramErr == nil {
+	if p, routeProgramErr := routeProgram(rt.Build(), "typo"); p.Valid() || routeProgramErr == nil {
 		t.Fatal("unknown route accepted")
 	}
-	if p, findingProgramErr := findingProgram(rt.Compiler(), "unknown"); p.Valid() || findingProgramErr == nil {
+	if p, findingProgramErr := findingProgram(rt.Build(), "unknown"); p.Valid() || findingProgramErr == nil {
 		t.Fatal("unknown section accepted")
 	}
-	if p, ballotProgramErr := ballotProgram(rt.Compiler(), "invalid", ballotChoice("maybe")); p.Valid() || ballotProgramErr == nil {
+	if p, ballotProgramErr := ballotProgram(rt.Build(), "invalid", ballotChoice("maybe")); p.Valid() || ballotProgramErr == nil {
 		t.Fatal("unknown vote accepted")
 	}
-	route, err := routeProgram(rt.Compiler(), standardRouteID)
+	route, err := routeProgram(rt.Build(), standardRouteID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	section, err := findingProgram(rt.Compiler(), factsSectionID)
+	section, err := findingProgram(rt.Build(), factsSectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ballotChild, err := ballotProgram(rt.Compiler(), approveFirstBallotID, ballotApprove)
+	ballotChild, err := ballotProgram(rt.Build(), approveFirstBallotID, ballotApprove)
 	if err != nil {
 		t.Fatal(err)
 	}

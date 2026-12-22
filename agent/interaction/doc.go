@@ -1,6 +1,6 @@
 // Package interaction composes chat models, tools, and delegates into managed
 // Programs with [Input] and [Output]. [Compile] freezes the configuration and
-// exact child bindings into the Program identity through the Runtime's Compiler.
+// exact child bindings into the Program's identity.
 //
 // # Calls
 //

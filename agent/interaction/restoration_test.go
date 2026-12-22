@@ -16,7 +16,7 @@ import (
 )
 
 func TestDelegateArtifactsRestoreWithTheOriginalCallOrder(t *testing.T) {
-	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) {
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) {
 		return delegateValue{Value: value.Value * 2}, nil
 	})
 	definition := mustValue(newDefinition(Config{Name: "test.artifacts", Description: "Restore ordered typed evidence.", Delegates: []Delegate{delegate}, CompletionValidator: func(candidate CompletionCandidate) (CompletionDecision, error) {
@@ -133,7 +133,7 @@ func TestRestorePreparationRequiresAnAvailableModelSequence(t *testing.T) {
 }
 
 func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
-	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	tools := concurrentToolSetTest(t, 0, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
 	cfg := Config{
 		Name: "test.restore", Description: "Reject contradictory continuation facts.",
@@ -318,7 +318,7 @@ func TestCallCheckpointHasOneProcessRelativeObligation(t *testing.T) {
 }
 
 func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
-	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	d := mustValue(newDefinition(Config{Name: "test.delegate.owners", Description: "Bind a child to its call.", Delegates: []Delegate{delegate}}))
 	first := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	second := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
@@ -352,7 +352,7 @@ func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 }
 
 func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
-	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	definition := mustValue(newDefinition(Config{Name: "test.restore.children", Description: "Bind restored obligations to their declared calls.", Delegates: []Delegate{delegate}}))
 	firstCall := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	secondCall := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}

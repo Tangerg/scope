@@ -238,7 +238,7 @@ func mustTopologyProgram[I, O any](
 		t.Fatal(err)
 	}
 	definition := mustDefinition(t, name, stage)
-	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{
+	program, err := conformancetest.Build.Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition:    definition,
 		Revision:      name + ":implementation",
 		Configuration: name + ":configuration",

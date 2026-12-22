@@ -30,7 +30,7 @@ func TestExhaustedWorkBudgetsFailBeforeDispatch(t *testing.T) {
 				calls.Add(1)
 				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
 			})
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			result := controlValue(handle.Await(t.Context()))
 			failure, ok := result.Termination().Failure()
@@ -58,7 +58,7 @@ func TestExternalSignalCannotConsumeAReservedCompletionSlot(t *testing.T) {
 			return Settlement{}, ctx.Err()
 		}
 	})
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -176,7 +176,7 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 				}
 				return Complete(1, controlValue(EncodePayload(admitted)))
 			}}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
 			id := hostStartID()
 			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
 			result := controlValue(handle.Await(t.Context()))
@@ -253,7 +253,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					}
 					return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(turn.Messages.Len())))
 				}}
-				program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+				program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: parent, Revision: "one", Children: []Program[Payload, Payload]{leaf.Erase()},
 				}))
 				handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -323,7 +323,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 	runtime := kernelRuntime(t, Config{TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(4 << 10)}})
 	call := func(name string, effect Payload, outcome Settlement) Program[int, int] {
 		request := controlValue(NewDispatcherEffect(effect, replaySameIdentity))
-		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		return controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{request})

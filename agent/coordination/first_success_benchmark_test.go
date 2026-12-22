@@ -44,7 +44,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 
 // race proposes size candidates and the exits that finish them, in order.
 func race(b *testing.B, size int) ([]run.ChildSpec, []run.Message) {
-	ref := require(CompileDeadline(conformancetest.Compiler(b), DeadlineConfig{Name: "test.candidate", Description: "Wait."})).ProgramRef()
+	ref := require(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.candidate", Description: "Wait."})).ProgramRef()
 	argument := require(run.EncodePayload(time.Unix(0, 0).UTC()))
 	candidates, exits := make([]run.ChildSpec, size), make([]run.Message, size)
 	for index := range candidates {

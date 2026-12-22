@@ -90,7 +90,7 @@ func TestToolSchedulingUsesOnlyTheNextExclusiveBoundary(t *testing.T) {
 func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
-	delegate := compiledDelegate(t, runtime.Compiler(), "worker", func(input delegateValue) (delegateValue, error) { return input, nil })
+	delegate := compiledDelegate(t, runtime.Build(), "worker", func(input delegateValue) (delegateValue, error) { return input, nil })
 	echo := scriptTool{name: "echo", invoke: func(_ context.Context, input tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput(requestedCall(input))}, nil
 	}}

@@ -82,7 +82,7 @@ func TestCancelTaskClassifiesTheCommittedOutcomeAfterAdmissionRaces(t *testing.T
 					t.Error(closeErr)
 				}
 			})
-			program := program(t, runtime.Compiler(), &dispatch{})
+			program := program(t, runtime.Build(), &dispatch{})
 			server := server(t, runtime, program)
 			initial := send(t, server, message("cancel-race", "ask"), false)
 			root, err := run.ParseProcessID(initial.Metadata[managed.RootKey].(string))

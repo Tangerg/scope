@@ -23,7 +23,7 @@ func ExampleRegister() {
 		ID string `json:"id"`
 	}
 	stage := must(workflow.Transform("lookup", func(in order) (string, error) { return in.ID, nil }))
-	program := must(workflow.Compile[order, string](rt.Compiler(), workflow.Config{Name: "example.order", Description: "Return an order ID.", Stages: []workflow.Stage{stage}, Revision: "lookup.v1"}))
+	program := must(workflow.Compile[order, string](rt.Build(), workflow.Config{Name: "example.order", Description: "Return an order ID.", Stages: []workflow.Stage{stage}, Revision: "lookup.v1"}))
 	server := sdk.NewServer(&sdk.Implementation{Name: "orders", Version: "1"}, nil)
 	// The transport's authenticated middleware supplies the grant on every
 	// round. Use the same protected secret across replicas of a real service.

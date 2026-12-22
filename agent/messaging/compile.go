@@ -40,11 +40,11 @@ type Config struct {
 
 // Compile returns the Program that delivers its input. Several recipients are
 // several deliveries, each with its own process and visible outcome.
-func Compile(compiler *run.Compiler, config Config) (run.Program[Message, Receipt], error) {
+func Compile(build run.Build, config Config) (run.Program[Message, Receipt], error) {
 	if lo.IsNil(config.Port) {
 		return run.Program[Message, Receipt]{}, ErrNilDeliveryPort
 	}
-	return operation.Compile(compiler, operation.Config[Message, Receipt]{
+	return operation.Compile(build, operation.Config[Message, Receipt]{
 		Name: config.Name, Description: config.Description,
 		// The recipient admits each SignalID once, and one delivery has one SignalID.
 		Safety: operation.Idempotent,

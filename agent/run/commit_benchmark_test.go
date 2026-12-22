@@ -108,7 +108,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 		descriptor: kernelDescriptor(b, "test.delivery"),
 		step:       func(context.Context, Turn) (Transition, error) { return Continue(1) },
 	}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
 	input := controlValue(EncodePayload(1))
 	now := time.Unix(1, 0).UTC()
@@ -167,7 +167,7 @@ func BenchmarkLongRunEffectCommit(b *testing.B) {
 			}
 			return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
 		})
-		program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
+		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
 		b.StartTimer()
 		if result, err := runtime.Run(b.Context(), program, 0); err != nil || result != benchmarkEffectCount {
 			b.Fatalf("long run output=%d error=%v", result, err)
@@ -253,7 +253,7 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
-					child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+					child := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 						Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.sibling"), step: func(_ context.Context, turn Turn) (Transition, error) {
 							consumed := uint32(turn.Messages.Len())
 							if turn.Step > effects {
@@ -292,7 +292,7 @@ func BenchmarkRecoveryCutIsBoundedByTheCheckpointInterval(b *testing.B) {
 				<-marks
 				return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`0`))))
 			})
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "benchmark"}))
 			handle := controlValue(runtime.Start(b.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			if _, err := handle.Await(b.Context()); err != nil {
 				b.Fatal(err)
@@ -364,8 +364,8 @@ func BenchmarkOutputAdmission(b *testing.B) {
 		b.Run(fmt.Sprint(size), func(b *testing.B) {
 			payload := controlValue(EncodePayload(make([]int, size)))
 			definition := &boundaryDefinition{descriptor: descriptor, step: func(context.Context, Turn) (Transition, error) { return Complete(0, payload) }}
-			compiler := kernelRuntime(b, Config{}).Compiler()
-			program := controlValue(Bind[int, []int](compiler, BindingConfig{Definition: definition, Revision: "one"}))
+			build := kernelRuntime(b, Config{}).Build()
+			program := controlValue(build.Bind[int, []int](BindingConfig{Definition: definition, Revision: "one"}))
 			b.ReportAllocs()
 			for b.Loop() {
 				runtime := controlValue(New(b.Context(), Config{Store: NewMemoryStore(), Build: kernelTestBuild}))

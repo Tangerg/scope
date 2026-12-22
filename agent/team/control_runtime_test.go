@@ -15,10 +15,10 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 	for _, operation := range []string{"signal", "cancel"} {
 		t.Run(operation, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})
-			worker := require(coordination.CompileInputGate[string, string](runtime.Compiler(), coordination.InputGateConfig{
+			worker := require(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{
 				Name: "test.worker", Description: "Complete after the test answers.",
 			})).Erase()
-			coordinator := require(coordination.CompileInputGate[Turn, Decision](runtime.Compiler(), coordination.InputGateConfig{
+			coordinator := require(coordination.CompileInputGate[Turn, Decision](runtime.Build(), coordination.InputGateConfig{
 				Name: "test.coordinator", Description: "Select the next team decision.",
 			})).Erase()
 			handle := require(runtime.Start(t.Context(), compileTeam(t, runtime, coordinator, worker), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: operation}, Input: "initial"}))

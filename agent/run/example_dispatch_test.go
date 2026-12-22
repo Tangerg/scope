@@ -27,7 +27,7 @@ func ExampleDispatchMiddleware() {
 			panic(err)
 		}
 	}()
-	program := exampleValue(operation.Compile(runtime.Compiler(), operation.Config[string, string]{
+	program := exampleValue(operation.Compile(runtime.Build(), operation.Config[string, string]{
 		Name: "example.shout", Description: "Upper-case the input through an external call.",
 		Perform: func(_ context.Context, request operation.Request[string]) (string, error) {
 			return strings.ToUpper(request.Input), nil

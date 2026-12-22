@@ -16,7 +16,7 @@ const (
 	receiptModelCallLimit = 2
 )
 
-func newProgram(compiler *agentrun.Compiler, remote *remoteLedger, model *receiptModel) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func newProgram(build agentrun.Build, remote *remoteLedger, model *receiptModel) (agentrun.Program[interaction.Input, interaction.Output], error) {
 	recordNote, err := newRecordNoteTool(remote)
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
@@ -27,7 +27,7 @@ func newProgram(compiler *agentrun.Compiler, remote *remoteLedger, model *receip
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
-	return interaction.Compile(compiler, interaction.Config{
+	return interaction.Compile(build, interaction.Config{
 		Name: "example.reconciliation", Description: "Report a reconciled business receipt.",
 		Model:         interaction.CallModel(model),
 		MaxModelCalls: agentrun.NewQuota(receiptModelCallLimit), Tools: tools,

@@ -58,7 +58,7 @@ func ValidateProgram(program run.Program[Input, Output]) error {
 
 // Compile freezes the real model loop, binds its child programs and checks its
 // Go input/output against the same schemas used at dispatch and recovery.
-func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output], error) {
+func Compile(build run.Build, config Config) (run.Program[Input, Output], error) {
 	var zero run.Program[Input, Output]
 	callbacks := config.Output.format != nil || config.ContextPolicy != nil || config.CompletionValidator != nil || config.ContextPreparer != nil
 	if callbacks != (config.Revision != "") {
@@ -100,7 +100,7 @@ func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output],
 		MaxStreamDeltaBytes: dispatcher.model.streamLimit(),
 		Delegates:           delegates,
 	}
-	return run.Bind[Input, Output](compiler, run.BindingConfig{
+	return build.Bind[Input, Output](run.BindingConfig{
 		Definition:    definition,
 		Children:      children,
 		Dispatcher:    dispatcher,

@@ -47,7 +47,7 @@ func TestOutputEncodingIsIndependentOfEquivalentSchemas(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition{descriptor}, Dispatcher: &dispatch{}, Revision: "output-policy"})
+				program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition{descriptor}, Dispatcher: &dispatch{}, Revision: "output-policy"})
 				if err != nil {
 					t.Fatal(err)
 				}

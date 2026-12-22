@@ -19,7 +19,7 @@ type Config struct {
 	Configuration any
 }
 
-func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O], error) {
+func Compile[I, O any](build run.Build, config Config) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 
 	def, err := newDefinition(config)
@@ -35,7 +35,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 		Graph     Topology `json:"graph"`
 		Callbacks any      `json:"callbacks,omitzero"`
 	}{Graph: def.Topology(), Callbacks: config.Configuration}
-	return run.Bind[I, O](compiler, run.BindingConfig{
+	return build.Bind[I, O](run.BindingConfig{
 		Definition: def, Children: def.boundPrograms(), Revision: config.Revision,
 		Configuration: configuration,
 	})

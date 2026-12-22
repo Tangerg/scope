@@ -57,8 +57,7 @@ func waitFor(t *testing.T, runtime *run.Runtime, id run.ProcessID) run.Wait {
 }
 
 func TestInputGateDeclaresLocalWaitWithoutHandshake(t *testing.T) {
-	runtime := conformancetest.Runtime(t, run.Config{})
-	program := require(CompileInputGate[string, string](runtime.Compiler(), InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}))
+	program := require(CompileInputGate[string, string](conformancetest.Build, InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}))
 	input := require(run.EncodePayload("question"))
 	definition := program.Definition()
 	execution := require(definition.Start(input))
@@ -76,7 +75,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
 	config := InputGateConfig{Name: "test.input", Description: "Ask one question.", MaxAnswerBytes: 16}
-	program := require(CompileInputGate[string, string](runtime.Compiler(), config))
+	program := require(CompileInputGate[string, string](runtime.Build(), config))
 	handle := require(runtime.Start(t.Context(), program, run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: "question"}))
 	wait := waitFor(t, runtime, handle.ID())
 	if err := handle.Answer(t.Context(), wait.Key, 42); !errors.Is(err, run.ErrSignalRejected) {
@@ -86,7 +85,7 @@ func TestInputGateAnswerIsSchemaCheckedAndStableAcrossRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	recoveredRuntime := conformancetest.Runtime(t, run.Config{Store: store})
-	recoveredProgram := require(CompileInputGate[string, string](recoveredRuntime.Compiler(), config))
+	recoveredProgram := require(CompileInputGate[string, string](recoveredRuntime.Build(), config))
 	recovered := require(recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID()))
 	if restored := waitFor(t, recoveredRuntime, recovered.ID()); restored.Key != wait.Key {
 		t.Fatal("recovery changed question identity")
@@ -116,11 +115,11 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 	programs := resolver{}
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, ProgramResolver: programs})
 	stage := require(workflow.Transform("identity", func(input string) (string, error) { return input, nil }))
-	winner := require(workflow.Compile[string, string](runtime.Compiler(), workflow.Config{Name: "test.winner", Description: "Return immediately.", Revision: "identity", Stages: []workflow.Stage{stage}}))
-	loser := require(CompileDeadline(runtime.Compiler(), DeadlineConfig{Name: "test.loser", Description: "Wait for later."}))
+	winner := require(workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.winner", Description: "Return immediately.", Revision: "identity", Stages: []workflow.Stage{stage}}))
+	loser := require(CompileDeadline(runtime.Build(), DeadlineConfig{Name: "test.loser", Description: "Wait for later."}))
 	programs[winner.ProgramRef()] = winner.Erase()
 	programs[loser.ProgramRef()] = loser.Erase()
-	program := require(CompileFirstSuccess(runtime.Compiler(), FirstSuccessConfig{Name: "test.competition", Description: "Choose the first completed candidate.", MaxCandidates: 2, Revision: "completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+	program := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.competition", Description: "Choose the first completed candidate.", MaxCandidates: 2, Revision: "completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	candidates := []run.ChildSpec{{Key: require(run.ParseChildKey("winner")), ProgramRef: winner.ProgramRef(), Input: require(run.EncodePayload("yes"))}, {Key: require(run.ParseChildKey("loser")), ProgramRef: loser.ProgramRef(), Input: require(run.EncodePayload(time.Now().Add(time.Hour)))}}
 	handle := require(runtime.Start(t.Context(), program, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: candidates}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -150,9 +149,8 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 }
 
 func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
-	runtime := conformancetest.Runtime(t, run.Config{})
-	deadline := require(CompileDeadline(runtime.Compiler(), DeadlineConfig{Name: "test.deadline", Description: "Wait."}))
-	definition := require(CompileFirstSuccess(runtime.Compiler(), FirstSuccessConfig{Name: "test.competition", Description: "Choose an acceptable result.", MaxCandidates: 2, Revision: "positive", Accept: func(_ run.ChildKey, result run.Termination) (bool, error) {
+	deadline := require(CompileDeadline(conformancetest.Build, DeadlineConfig{Name: "test.deadline", Description: "Wait."}))
+	definition := require(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{Name: "test.competition", Description: "Choose an acceptable result.", MaxCandidates: 2, Revision: "positive", Accept: func(_ run.ChildKey, result run.Termination) (bool, error) {
 		output, _ := result.Output()
 		value, err := output.Decode[int]()
 		return value > 0, err

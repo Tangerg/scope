@@ -12,8 +12,8 @@ import (
 )
 
 func TestAdaptMapsAChildToAnotherRole(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
-	child, err := Compile[numberInput, numberOutput](compiler, Config{
+	build := conformancetest.Build
+	child, err := Compile[numberInput, numberOutput](build, Config{
 		Name: "test.adapt_child", Description: "Double one number.", Revision: "double-v1",
 		Stages: []Stage{mustTransform(t, "double", func(input numberInput) (numberOutput, error) {
 			return numberOutput{Value: input.Value * 2}, nil
@@ -22,7 +22,7 @@ func TestAdaptMapsAChildToAnotherRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapted, err := Adapt(compiler, AdaptConfig{
+	adapted, err := Adapt(build, AdaptConfig{
 		Name: "test.adapt", Description: "Render a doubled number.", Revision: "render-v1", Budget: mustBudget(t),
 	}, child, func(input textValue) (numberInput, error) {
 		value, parseErr := strconv.Atoi(input.Text)
@@ -54,10 +54,9 @@ func TestAdaptMapsAChildToAnotherRole(t *testing.T) {
 }
 
 func TestAdaptRejectsAMissingMapping(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
 	child := mustProgram(t, mustDefinition(t, "test.identity", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "identity")
 	config := AdaptConfig{Name: "test.adapt", Description: "Adapt one child.", Revision: "adapt-v1", Budget: mustBudget(t)}
-	if _, err := Adapt[int, run.Payload, run.Payload, int](compiler, config, child, nil, nil); !errors.Is(err, ErrInvalidStage) {
+	if _, err := Adapt[int, run.Payload, run.Payload, int](conformancetest.Build, config, child, nil, nil); !errors.Is(err, ErrInvalidStage) {
 		t.Fatalf("missing mappings error = %v", err)
 	}
 }

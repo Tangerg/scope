@@ -243,7 +243,7 @@ func discoveryScenario(ctx context.Context, size int, mode string, task catalogT
 		return result, err
 	}
 	defer runtime.Close(context.WithoutCancel(ctx))
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{Name: "directory", Description: "Find one weather reader.", Model: interaction.CallModel(model), Tools: tools, MaxModelCalls: run.NewQuota(3)})
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "directory", Description: "Find one weather reader.", Model: interaction.CallModel(model), Tools: tools, MaxModelCalls: run.NewQuota(3)})
 	if err != nil {
 		return result, err
 	}

@@ -443,7 +443,7 @@ func recoveryRuntime(t *testing.T, store run.Store, definition *recoveryDefiniti
 			t.Error(closeErr)
 		}
 	})
-	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one", Configuration: definition.mode})
+	program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one", Configuration: definition.mode})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
-func CheckChildCancellation[I, O any](t *testing.T, build func(*run.Compiler) (run.Program[I, O], error), input any) {
+func CheckChildCancellation[I, O any](t *testing.T, build func(run.Build) (run.Program[I, O], error), input any) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -38,7 +38,7 @@ func CheckChildCancellation[I, O any](t *testing.T, build func(*run.Compiler) (r
 			t.Error(closeErr)
 		}
 	})
-	root, err := build(runtime.Compiler())
+	root, err := build(runtime.Build())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func TestDrainingProcessDoesNotAdvertiseUnanswerableWait(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.draining_wait"), step: func(context.Context, Turn) (Transition, error) {
 		return Yield(0, []Effect{effect}, kernelWait())
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -53,7 +53,7 @@ func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.foreground_retention"), step: func(context.Context, Turn) (Transition, error) {
 		return Complete(0, controlValue(EncodePayload(42)))
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	for range 32 {
 		if output, err := runtime.Run(t.Context(), program, 0); err != nil || output != 42 {
 			t.Fatalf("foreground run failed: %d %v", output, err)
@@ -84,7 +84,7 @@ func TestChildCancelRetainsParentOrigin(t *testing.T) {
 		child:      lifecycleEchoProgram(t, runtime, "test.child"),
 		control:    func(id ProcessID) (Effect, error) { return NewChildCancelEffect(id, "parent no longer needs child") },
 	}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -247,7 +247,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 		}
 		return end, nil
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{worker.Erase()}, Revision: "one"}))
 
 	// The writer crashed immediately after committing the parent's completion.
 	root := controlValue(ParseProcessID("finish"))

@@ -20,7 +20,7 @@ func ExampleCompile() {
 		}
 	}()
 	inventory := map[string]int{"keyboard": 3}
-	stock := require(operation.Compile(runtime.Compiler(), operation.Config[string, int]{
+	stock := require(operation.Compile(runtime.Build(), operation.Config[string, int]{
 		Name: "example.stock", Description: "Read the stock of one item.", Safety: operation.ReadOnly,
 		Perform: func(_ context.Context, request operation.Request[string]) (int, error) {
 			count, found := inventory[request.Input]
@@ -34,7 +34,7 @@ func ExampleCompile() {
 	report := require(workflow.Transform("report", func(count int) (string, error) {
 		return fmt.Sprintf("%d in stock", count), nil
 	}))
-	program := require(workflow.Compile[string, string](runtime.Compiler(), workflow.Config{
+	program := require(workflow.Compile[string, string](runtime.Build(), workflow.Config{
 		Name: "example.report", Description: "Report the stock of one item.",
 		Stages: []workflow.Stage{read, report}, Revision: "report-1",
 	}))

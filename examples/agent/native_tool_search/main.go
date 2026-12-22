@@ -92,7 +92,7 @@ func searchReports(ctx context.Context, provider, modelName, key, baseURL string
 		return "", err
 	}
 	defer runtime.Close(context.WithoutCancel(ctx))
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "reports.search", Description: "Find and read the room capacity report.",
 		Model: interaction.CallModel(model), Tools: directory, MaxModelCalls: run.NewQuota(4),
 	})

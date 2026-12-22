@@ -54,7 +54,7 @@ func ExampleContextPreparer() {
 		return reply(fmt.Sprintf("call %d answered from %d messages, the first %q", current.Intent().Sequence, len(request.Messages), request.Messages[0].Text())), nil
 	})
 	memory := make(map[run.EffectID]string)
-	program := exampleValue(interaction.Compile(runtime.Compiler(), interaction.Config{
+	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.compacting", Description: "Answer from a compacted history.",
 		// Revision identifies the trigger's limit, a callback the Step replays.
 		Revision:        "compacting/limit-2",
@@ -102,7 +102,7 @@ func ExampleContextPolicy() {
 	assistant := chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 		return reply(fmt.Sprintf("answered from %d messages, the first %q", len(request.Messages), request.Messages[0].Text())), nil
 	})
-	program := exampleValue(interaction.Compile(runtime.Compiler(), interaction.Config{
+	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.recent", Description: "Answer from the most recent messages.",
 		// Revision identifies keepRecent, a callback the Step replays.
 		Revision:      "recent/2",

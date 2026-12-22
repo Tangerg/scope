@@ -54,7 +54,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 		}
 		return Continue(1)
 	}}
-	program := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := controlValue(rt.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	receive := func() Inbox {
 		t.Helper()

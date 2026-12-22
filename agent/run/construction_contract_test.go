@@ -9,34 +9,33 @@ import (
 )
 
 func TestInvalidBindingsCannotStartDurableWork(t *testing.T) {
-	runtime := kernelRuntime(t, Config{})
 	definition := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.binding")}
 	var nilDefinition *treeFixtureDefinition
 	var nilDispatcher *capabilityTestDispatcher
 	for _, test := range []struct {
-		name     string
-		compiler *Compiler
-		config   BindingConfig
+		name   string
+		build  Build
+		config BindingConfig
 	}{
-		{"missing compiler", nil, BindingConfig{Definition: definition, Revision: "one"}},
-		{"missing definition", runtime.Compiler(), BindingConfig{Revision: "one"}},
-		{"typed nil definition", runtime.Compiler(), BindingConfig{Definition: nilDefinition, Revision: "one"}},
-		{"typed nil dispatcher", runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: nilDispatcher, Revision: "one"}},
-		{"unserializable configuration", runtime.Compiler(), BindingConfig{Definition: definition, Configuration: func() {}, Revision: "one"}},
-		{"invalid revision", runtime.Compiler(), BindingConfig{Definition: definition, Revision: " padded "}},
-		{"invalid descriptor", runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{}, Revision: "one"}},
-		{"invalid child", runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{{}}, Revision: "one"}},
+		{"missing build", "", BindingConfig{Definition: definition, Revision: "one"}},
+		{"missing definition", kernelTestBuild, BindingConfig{Revision: "one"}},
+		{"typed nil definition", kernelTestBuild, BindingConfig{Definition: nilDefinition, Revision: "one"}},
+		{"typed nil dispatcher", kernelTestBuild, BindingConfig{Definition: definition, Dispatcher: nilDispatcher, Revision: "one"}},
+		{"unserializable configuration", kernelTestBuild, BindingConfig{Definition: definition, Configuration: func() {}, Revision: "one"}},
+		{"invalid revision", kernelTestBuild, BindingConfig{Definition: definition, Revision: " padded "}},
+		{"invalid descriptor", kernelTestBuild, BindingConfig{Definition: &treeFixtureDefinition{}, Revision: "one"}},
+		{"invalid child", kernelTestBuild, BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{{}}, Revision: "one"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if program, err := Bind[int, int](test.compiler, test.config); err == nil || program.Valid() {
+			if program, err := test.build.Bind[int, int](test.config); err == nil || program.Valid() {
 				t.Fatalf("invalid declaration accepted: valid=%t error=%v", program.Valid(), err)
 			}
 		})
 	}
-	if _, err := Bind[string, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
+	if _, err := kernelTestBuild.Bind[string, int](BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("mismatched input port: %v", err)
 	}
-	if _, err := Bind[int, string](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
+	if _, err := kernelTestBuild.Bind[int, string](BindingConfig{Definition: definition, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("mismatched output port: %v", err)
 	}
 }
@@ -109,7 +108,7 @@ const (
 func defectiveProgram(t *testing.T, runtime *Runtime, mode definitionDefect) Program[int, int] {
 	t.Helper()
 	definition := &defectiveDefinition{descriptor: kernelDescriptor(t, "test.defective"), mode: mode}
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 }
 
 type defectiveDefinition struct {
@@ -182,8 +181,8 @@ func TestRuntimeConfigurationRejectsUnusableBoundaries(t *testing.T) {
 		t.Fatalf("canceled construction: %v", err)
 	}
 	var missing *Runtime
-	if missing.Compiler() != nil {
-		t.Fatal("nil Runtime granted compilation authority")
+	if missing.Build() != "" {
+		t.Fatal("nil Runtime reported a Build")
 	}
 	if _, err := missing.Start(t.Context(), Program[int, int]{}, StartRequest[int]{}); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatal(err)
@@ -218,7 +217,7 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: foregroundStartID()}); !errors.Is(err, ErrInvalidStart) || handle != nil {
 		t.Fatalf("host start claimed the foreground scope: %v", err)
 	}
-	floating := controlValue(Bind[float64, float64](runtime.Compiler(), BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))
+	floating := controlValue(runtime.Build().Bind[float64, float64](BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))
 	id := hostStartID()
 	if handle, err := runtime.Start(t.Context(), floating, StartRequest[float64]{ID: id, Input: math.NaN()}); err == nil || handle != nil {
 		t.Fatal("unrepresentable input acquired a writer")
@@ -275,7 +274,7 @@ func TestRecoveryCannotReplaceTheAcceptedProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
-	changed := controlValue(Bind[int, int](replacement.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.replacement")}, Revision: "two"}))
+	changed := controlValue(replacement.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.replacement")}, Revision: "two"}))
 	if _, recoveryErr := replacement.Recover(ctx, changed, id.Root()); !errors.Is(recoveryErr, ErrInvalidProgram) {
 		t.Fatalf("recovery changed the program owning historical effects: %v", recoveryErr)
 	}

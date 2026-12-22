@@ -23,7 +23,7 @@ func TestInvalidStepCandidatesCannotPublishProgress(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.invalid_step"), step: test.step}, Revision: "one",
 			}))
 			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
@@ -242,7 +242,7 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 		}
 		return Complete(2, controlValue(EncodePayload(7)))
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -301,7 +301,7 @@ func TestPauseKeepsAnAlreadyDispatchedStepReplayable(t *testing.T) {
 		}
 	}}
 	runtime := kernelRuntime(t, Config{})
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	select {
 	case <-entered:
@@ -330,7 +330,7 @@ func TestRecoveryResumesOnlyUnsettledPositionsInDeclarationOrder(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.recover-order"), step: func(context.Context, Turn) (Transition, error) { return transition, nil }}
 	var calls atomic.Int32
 	unknown := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
-	program := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+	program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		calls.Add(1)
 		return unknown, nil
 	})}))

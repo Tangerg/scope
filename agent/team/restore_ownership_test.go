@@ -13,7 +13,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTasks, config.MaxTurns = run.NewQuota(3), run.NewQuota(3)
 	config.MaxConcurrentTasks, config.MaxControlsPerTurn = 3, 2
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	worker := config.Workers[0].Program.Descriptor().Name()
 	root := testTurn(2).Process
 	stop, again := testTurn(2).EffectID(0).Position(), testTurn(2).EffectID(1).Position()
@@ -114,7 +114,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTasks, config.MaxTurns = run.NewQuota(2), run.NewQuota(4)
 	config.MaxConcurrentTasks = 2
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	worker := config.Workers[0].Program.Descriptor().Name()
 	left, right := request("left", worker, "a"), request("right", worker, "b")
 	root := testTurn(1).Process
@@ -154,7 +154,7 @@ func TestTeamKeepsDeclarationOrderThroughPartialReceipts(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTasks, config.MaxTurns = run.NewQuota(3), run.NewQuota(3)
 	config.MaxConcurrentTasks, config.MaxControlsPerTurn = 3, 2
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	worker := config.Workers[0].Program.Descriptor().Name()
 	old := request("old", worker, "old")
 	root := testTurn(1).Process
@@ -196,7 +196,7 @@ func TestTeamKeepsDeclarationOrderThroughPartialReceipts(t *testing.T) {
 func TestTeamRejectedStartWakesAWaitingCoordinator(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTurns = run.NewQuota(3)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	task := request("task", config.Workers[0].Program.Descriptor().Name(), "work")
 	e := restoredCoordinator(t, definition, nil)
 	require(e.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{task}}, 0))

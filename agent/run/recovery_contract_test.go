@@ -131,7 +131,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		return child.Erase(), nil
 	})})
 	// The grandchild outlives its first Step, so one checkpoint retains it.
-	grandchild := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
+	grandchild := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return Continue(0)
 		}
@@ -139,7 +139,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	}}, Revision: "one"}))
 	child = treeFixtureParent(t, runtime, false, Budget{Steps: NewQuota(2)}, grandchild.Erase())
 	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.ProgramRef()}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -247,7 +247,7 @@ func TestHostContextValuesCannotChangeLiveOrRecoveredSteps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: interval})
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: contextDefinition{descriptor: kernelDescriptor(t, "test.context")}, Revision: "one"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: contextDefinition{descriptor: kernelDescriptor(t, "test.context")}, Revision: "one"}))
 			ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), contextValueKey{}, "first host"), kernelTestTimeout)
 			defer cancel()
 			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -601,7 +601,7 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &resumeDefinition{descriptor: kernelDescriptor(t, "test.resume"), origins: make(chan string, 4)}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			records := []Record{started, Activated{}}
 			if test.progress.CommittedSteps != 0 {

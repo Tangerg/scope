@@ -64,7 +64,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				config := Config{Name: "test.schedule", Description: "Admit and open the next batch."}
 				calls := make([]chat.ToolCall, count)
 				if kind == "delegate" {
-					config.Delegates = []Delegate{compiledDelegate(b, conformancetest.Compiler(b), "worker", func(input delegateValue) (delegateValue, error) { return input, nil })}
+					config.Delegates = []Delegate{compiledDelegate(b, conformancetest.Build, "worker", func(input delegateValue) (delegateValue, error) { return input, nil })}
 					for i := range calls {
 						calls[i] = chat.ToolCall{ID: fmt.Sprint(i), Name: "worker", Arguments: fmt.Sprintf("{\"value\":%d}", i)}
 					}

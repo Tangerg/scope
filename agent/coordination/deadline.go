@@ -17,8 +17,8 @@ type DeadlineConfig struct {
 // CompileDeadline returns the Program that completes with its input once that
 // absolute instant is reached. Waiting leaves nothing behind, so it is a
 // read-only operation: canceling it ends the wait, and recovery waits again.
-func CompileDeadline(compiler *run.Compiler, config DeadlineConfig) (run.Program[time.Time, time.Time], error) {
-	return operation.Compile(compiler, operation.Config[time.Time, time.Time]{
+func CompileDeadline(build run.Build, config DeadlineConfig) (run.Program[time.Time, time.Time], error) {
+	return operation.Compile(build, operation.Config[time.Time, time.Time]{
 		Name: config.Name, Description: config.Description, Perform: waitUntil, Safety: operation.ReadOnly,
 	})
 }

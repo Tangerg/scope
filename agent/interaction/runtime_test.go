@@ -108,7 +108,7 @@ func compileTest(t testing.TB, runtime *run.Runtime, config Config) run.Program[
 	t.Helper()
 	config.Name = "test.interaction"
 	config.Description = "Exercise the interaction protocol."
-	program, err := Compile(runtime.Compiler(), config)
+	program, err := Compile(runtime.Build(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,7 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	childProgram, err := workflow.Compile[request, response](runtime.Compiler(), workflow.Config{Name: "test.worker", Description: "Double a value.", Revision: "double", Stages: []workflow.Stage{stage}})
+	childProgram, err := workflow.Compile[request, response](runtime.Build(), workflow.Config{Name: "test.worker", Description: "Double a value.", Revision: "double", Stages: []workflow.Stage{stage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
 	first := compileTest(t, runtime, Config{Model: CallModel(model), MaxModelCalls: run.NewQuota(2)})
 	second := compileTest(t, runtime, Config{Model: CallModel(model), MaxModelCalls: run.NewQuota(3)})
 	if first.ProgramRef() == second.ProgramRef() {
-		t.Fatal("compiler omitted model policy")
+		t.Fatal("build omitted model policy")
 	}
 	invocation, err := first.Definition().Start(mustValue(run.EncodePayload(testInput())))
 	if err != nil {
@@ -595,7 +595,7 @@ func TestDelegateEvidenceRetentionFollowsTheCompletionValidator(t *testing.T) {
 			store := run.NewMemoryStore()
 			rt := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1})
 			stage := mustValue(workflow.Transform("report", func(delegateValue) (string, error) { return report, nil }))
-			child := mustValue(workflow.Compile[delegateValue, string](rt.Compiler(), workflow.Config{Name: "test.report", Description: "Produce a report.", Revision: "report", Stages: []workflow.Stage{stage}}))
+			child := mustValue(workflow.Compile[delegateValue, string](rt.Build(), workflow.Config{Name: "test.report", Description: "Produce a report.", Revision: "report", Stages: []workflow.Stage{stage}}))
 			delegate := mustValue(NewDelegate(DelegateConfig{Name: "report", Description: "Produce a report.", Child: run.ChildBinding{Program: child.Erase()}}))
 			calls := 0
 			cfg := Config{

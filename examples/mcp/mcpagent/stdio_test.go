@@ -26,7 +26,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		}
 		for _, permit := range []bool{false, true} {
 			runtime := managedRuntime(t, agentrun.NewMemoryStore())
-			program := peerProgram(t, ctx, runtime.Compiler(), peer, permit, briefingQuery)
+			program := peerProgram(t, ctx, runtime.Build(), peer, permit, briefingQuery)
 			brief, err := runBriefing(ctx, runtime, program, prompt, briefingTopic)
 			if err != nil {
 				t.Fatal(err)
@@ -47,7 +47,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		peer := openExpert(t, ctx, binary)
 		store := agentrun.NewMemoryStore()
 		runtime := managedRuntime(t, store)
-		program := peerProgram(t, ctx, runtime.Compiler(), peer, true, expertWaitQuery)
+		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertWaitQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
 		// The peer can read a frame before the client's Write returns. A round
@@ -75,7 +75,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		peer := openExpert(t, ctx, binary)
 		store := agentrun.NewMemoryStore()
 		runtime := managedRuntime(t, store)
-		program := peerProgram(t, ctx, runtime.Compiler(), peer, true, expertDisconnectQuery)
+		program := peerProgram(t, ctx, runtime.Build(), peer, true, expertDisconnectQuery)
 		root := startManagedBriefing(t, ctx, runtime, program)
 		peer.await(t, ctx, expertStarted)
 		awaitUnknown(t, ctx, runtime, root.ID())
@@ -92,7 +92,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		// Authorization runs inside the call's Effect and the session is an
 		// Effect-side collaborator, so revoking the grant over a new session
 		// changes no replayed Step and keeps the exact binding.
-		revoked := peerProgram(t, ctx, replacement.Compiler(), reconnected, false, expertDisconnectQuery)
+		revoked := peerProgram(t, ctx, replacement.Build(), reconnected, false, expertDisconnectQuery)
 		if revoked.ProgramRef() != program.ProgramRef() {
 			t.Fatal("an Effect-side change altered the Program binding")
 		}
@@ -116,7 +116,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		if assertCanceledWithUnknown(t, unresolved).ID() != original.ID() {
 			t.Fatal("cancellation erased uncertainty")
 		}
-		fresh := peerProgram(t, ctx, replacement.Compiler(), reconnected, true, briefingQuery)
+		fresh := peerProgram(t, ctx, replacement.Build(), reconnected, true, briefingQuery)
 		brief, err := runBriefing(ctx, replacement, fresh, "Use the external expert.", briefingTopic)
 		if err != nil || !slices.Equal(brief.Sources, []string{expertSourceURL}) {
 			t.Fatalf("fresh task after reconnect=%+v error=%v", brief, err)
@@ -131,9 +131,9 @@ func TestMCPProcessBoundary(t *testing.T) {
 	})
 }
 
-func peerProgram(t *testing.T, ctx context.Context, compiler *agentrun.Compiler, peer *stdioPeer, permit bool, query string) agentrun.Program[interaction.Input, interaction.Output] {
+func peerProgram(t *testing.T, ctx context.Context, build agentrun.Build, peer *stdioPeer, permit bool, query string) agentrun.Program[interaction.Input, interaction.Output] {
 	t.Helper()
-	program, err := newBriefingProgram(ctx, compiler, briefingConfig{Session: peer.session, AllowSearch: permit, Query: query})
+	program, err := newBriefingProgram(ctx, build, briefingConfig{Session: peer.session, AllowSearch: permit, Query: query})
 	if err != nil {
 		t.Fatal(err)
 	}

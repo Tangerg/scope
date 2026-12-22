@@ -47,7 +47,7 @@ func TestTeamDeclarationRejectsAmbiguousAuthority(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			config := base
 			test.change(&config)
-			if _, err := Compile[string, string](runtime.Compiler(), config); !errors.Is(err, ErrInvalidConfig) {
+			if _, err := Compile[string, string](runtime.Build(), config); !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("accepted invalid authority declaration: %v", err)
 			}
 		})
@@ -56,7 +56,7 @@ func TestTeamDeclarationRejectsAmbiguousAuthority(t *testing.T) {
 
 func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	root := testTurn(1).Process
 	taskKey := require(run.ParseChildKey("task"))
 	taskProcess := require(root.Child(taskKey))
@@ -151,7 +151,7 @@ func restoredCoordinator(t testing.TB, def run.Definition, tasks []taskState) *e
 
 func TestTeamValidatesDecisionAuthorityBeforeEffects(t *testing.T) {
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition().(*definition)
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition().(*definition)
 	workerName := config.Workers[0].Program.Descriptor().Name()
 	taskKey := require(run.ParseChildKey("task"))
 	taskProcess := require(testTurn(1).Process.Child(taskKey))
@@ -192,7 +192,7 @@ func TestTeamValidatesDecisionAuthorityBeforeEffects(t *testing.T) {
 func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTurns = run.NewQuota(3)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition().(*definition)
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition().(*definition)
 	key := require(run.ParseChildKey("task"))
 	process := require(testTurn(1).Process.Child(key))
 	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
@@ -221,7 +221,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	config.MaxTurns = run.NewQuota(3)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition().(*definition)
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition().(*definition)
 	key := require(run.ParseChildKey("task"))
 	process := require(testTurn(1).Process.Child(key))
 	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
@@ -243,13 +243,13 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 
 func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 	runtime, config := validationPrograms(t)
-	if _, err := Compile[chan int, string](runtime.Compiler(), config); err == nil {
+	if _, err := Compile[chan int, string](runtime.Build(), config); err == nil {
 		t.Fatal("nonportable working state was admitted")
 	}
-	if _, err := Compile[string, chan int](runtime.Compiler(), config); err == nil {
+	if _, err := Compile[string, chan int](runtime.Build(), config); err == nil {
 		t.Fatal("nonportable output was admitted")
 	}
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	execution := require(definition.Start(input("working")))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -264,7 +264,7 @@ func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 
 func TestTeamAcceptsOnlyTheCoordinatorOfItsTurn(t *testing.T) {
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	live := require(definition.Start(input("initial")))
 	turn := testTurn(1)
 	require(live.Step(t.Context(), turn))
@@ -280,7 +280,7 @@ func TestTeamAcceptsOnlyTheCoordinatorOfItsTurn(t *testing.T) {
 
 func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	failure := run.NewFailureClassification(run.FailureKindExternal, "test.coordinator.failed").Failure("coordinator refused")
 	failedWire := require(jsonv2.Marshal(struct {
 		Failure run.Failure `json:"failure"`
@@ -331,7 +331,7 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config.MaxTurns = test.limit
-			definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+			definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 			process := testTurn(1).Process
 			state := require(run.NewExecutionState(stateKind, executionState{
 				WorkingState: input("working"), TurnNumber: test.number, ReportedEnds: new(uint64(0)),

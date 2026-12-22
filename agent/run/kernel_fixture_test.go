@@ -10,7 +10,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-const kernelTestBuild = "kernel-contracts"
+const kernelTestBuild Build = "kernel-contracts"
 const kernelTestTimeout = 5 * time.Second
 
 func kernelRuntime(t testing.TB, config Config) *Runtime {
@@ -106,7 +106,7 @@ func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, e
 
 func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, holdChildren bool, budget Budget) Program[int, int] {
 	t.Helper()
-	child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.leaf"), hold: holdChildren}, Revision: "leaf", Configuration: holdChildren}))
+	child := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.leaf"), hold: holdChildren}, Revision: "leaf", Configuration: holdChildren}))
 	children := make([]Program[Payload, Payload], count)
 	for index := range children {
 		children[index] = child.Erase()
@@ -116,7 +116,7 @@ func treeFixtureProgram(t testing.TB, runtime *Runtime, count int, holdRoot, hol
 
 func treeFixtureParent(t testing.TB, runtime *Runtime, hold bool, budget Budget, children ...Program[Payload, Payload]) Program[int, int] {
 	t.Helper()
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+	return controlValue(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: children, budget: budget, hold: hold},
 		Children:   children,
 		Revision:   "parent",

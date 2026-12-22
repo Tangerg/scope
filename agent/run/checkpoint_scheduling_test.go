@@ -28,7 +28,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			effect := controlValue(NewDispatcherEffect(input, replayNever))
 			settlement := controlValue(NewSettlement(SettlementStatusSucceeded, input))
 			transition := controlValue(Yield(0, []Effect{effect}))
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_priority"), step: func(context.Context, Turn) (Transition, error) {
 					return transition, nil
 				}},
@@ -131,7 +131,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 				runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
 				slowEntered, fastEntered, releaseSlow := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				var fastSteps atomic.Uint64
-				slow := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+				slow := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_slow"), step: func(ctx context.Context, _ Turn) (Transition, error) {
 						close(slowEntered)
 						// The gate controls scheduling; it never selects transition data.
@@ -146,7 +146,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 						return Complete(0, controlValue(EncodePayload(1)))
 					}}, Revision: "checkpoint",
 				}))
-				fast := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+				fast := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_fast"), step: func(ctx context.Context, turn Turn) (Transition, error) {
 						fastSteps.Add(1)
 						if turn.Step > 1 {
@@ -165,7 +165,7 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 					}), Revision: "checkpoint",
 				}))
 				children := []Program[Payload, Payload]{slow.Erase(), fast.Erase()}
-				parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+				parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 					Children: children,
 					Definition: &checkpointParentDefinition{
 						fixture:     treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_parent"), children: children},
@@ -239,7 +239,7 @@ func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
 func checkSnapshotFailure(t *testing.T, transition Transition) {
 	t.Helper()
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
-	broken := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+	broken := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), transition: transition, failure: errors.New("state exceeds its limit")}, Revision: "checkpoint",
 	}))
 	sibling := treeFixtureProgram(t, runtime, 0, false, false, Budget{})

@@ -125,7 +125,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 		}
 	})
 	originalProbe := &contextProbe{}
-	program, err := compileContext(runtime.Compiler(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: originalProbe}, Reader: losingReportTool{Tool: reader, confirmed: confirmed}})
+	program, err := compileContext(runtime.Build(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: originalProbe}, Reader: losingReportTool{Tool: reader, confirmed: confirmed}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 		}
 	})
 	probe := &contextProbe{}
-	recoveredProgram, err := compileContext(replacement.Compiler(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: probe}, Reader: reader})
+	recoveredProgram, err := compileContext(replacement.Build(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: contextPolicy{ID: duplicateOutputPolicyID, Reducer: probe}, Reader: reader})
 	if err != nil {
 		t.Fatal(err)
 	}

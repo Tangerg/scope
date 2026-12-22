@@ -149,7 +149,7 @@ func checkCloseDuringStart(t *testing.T, store run.Store) {
 			t.Error(closeErr)
 		}
 	})
-	program, err := run.Bind[string, string](runtime.Compiler(), run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
+	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func checkInitialRecordLimit(t *testing.T, store run.Store) {
 			t.Error(closeErr)
 		}
 	})
-	program, err := run.Bind[string, string](runtime.Compiler(), run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
+	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func checkCheckpointWait(t *testing.T, store run.Store) {
 			t.Error(closeErr)
 		}
 	})
-	program, err := run.Bind[run.Payload, run.Payload](original.Compiler(), run.BindingConfig{Definition: definition, Revision: "one", Configuration: definition.mode})
+	program, err := original.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Revision: "one", Configuration: definition.mode})
 	if err != nil {
 		t.Fatal(err)
 	}

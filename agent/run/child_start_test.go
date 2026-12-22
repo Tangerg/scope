@@ -71,7 +71,7 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			input := controlValue(EncodePayload(0))
 			start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: leaf.ProgramRef(), Input: input}))
 			stop := controlValue(NewChildCancelEffect(controlValue(root.Child(key)), "no longer needed"))
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.controls"), step: func(_ context.Context, turn Turn) (Transition, error) {
 					if turn.Messages.Len() < 2 {
 						return Yield(0, nil)

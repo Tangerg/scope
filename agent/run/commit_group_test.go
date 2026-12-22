@@ -42,7 +42,7 @@ func TestResultsThatArriveDuringAnAppendShareTheNext(t *testing.T) {
 		store := newHeldStore(RecordKindEffectSettled)
 		entered := store.entered
 		runtime := kernelRuntime(t, Config{Store: store})
-		program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.group"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step > 1 {
 					if turn.Messages.Len() < 4 {
@@ -85,7 +85,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 		store := newHeldStore(RecordKindSignalAdmitted)
 		runtime := kernelRuntime(t, Config{Store: store})
 		cancelChild, finishStep := make(chan struct{}), make(chan struct{})
-		child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		child := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceled"), step: func(context.Context, Turn) (Transition, error) {
 				<-finishStep
 				return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(EncodePayload(0)), replayNever))})
@@ -96,7 +96,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 			}), Revision: "group",
 		}))
 		key := controlValue(ParseChildKey("child"))
-		parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Children: []Program[Payload, Payload]{child.Erase()},
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceling"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				consumed := uint32(turn.Messages.Len())
@@ -155,7 +155,7 @@ func TestASettlementThatWaitedCommitsAsItWasAdmitted(t *testing.T) {
 		store := newHeldStore(RecordKindSignalAdmitted)
 		entered := store.entered
 		runtime := kernelRuntime(t, Config{Store: store, TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(uint64(len(admitted)))}})
-		program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.boundary"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(EncodePayload(0)), replayNever))})

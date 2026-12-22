@@ -38,16 +38,7 @@ func resolverTestProgram(t *testing.T, name string) run.Program[run.Payload, run
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := run.New(t.Context(), run.Config{Store: run.NewMemoryStore(), Build: conformanceBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if closeErr := runtime.Close(context.WithoutCancel(t.Context())); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{
+	program, err := conformanceBuild.Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition:    resolverTestDefinition{descriptor: descriptor},
 		Revision:      "one",
 		Configuration: name,

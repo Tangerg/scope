@@ -74,13 +74,13 @@ func (e execution) Step(_ context.Context, turn run.Turn) (run.Transition, error
 	return run.Complete(1, answer.Payload())
 }
 
-func program(compiler *run.Compiler, starts *atomic.Int64) run.Program[request, decision] {
+func program(build run.Build, starts *atomic.Int64) run.Program[request, decision] {
 	input := must(jsonschema.For[request]())
 	answer := must(jsonschema.Parse([]byte(`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}`)))
 	d := definition{descriptor: must(run.NewDescriptor(run.DescriptorConfig{Name: "test.form", Description: "Select a city.", InputSchema: input, OutputSchema: must(jsonschema.For[decision]())})), wait: run.Wait{Key: must(run.ParseWaitKey("city")), Question: must(run.EncodePayload("Which city?")), AnswerSchema: answer}, starts: starts}
-	child := must(run.Bind[request, decision](compiler, run.BindingConfig{Definition: d, Revision: "city"}))
+	child := must(build.Bind[request, decision](run.BindingConfig{Definition: d, Revision: "city"}))
 	stage := must(workflow.Call("ask", run.ChildBinding{Program: child.Erase()}))
-	return must(workflow.Compile[request, decision](compiler, workflow.Config{Name: "test.booking", Description: "Confirm a booking.", Stages: []workflow.Stage{stage}}))
+	return must(workflow.Compile[request, decision](build, workflow.Config{Name: "test.booking", Description: "Confirm a booking.", Stages: []workflow.Stage{stage}}))
 }
 
 type service struct {
@@ -102,7 +102,7 @@ func newService(t *testing.T) *service {
 			t.Error(err)
 		}
 	})
-	s.cfg = managed.Config[request, decision]{Runtime: rt, Program: program(rt.Compiler(), &s.starts), ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
+	s.cfg = managed.Config[request, decision]{Runtime: rt, Program: program(rt.Build(), &s.starts), ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
 		Authorize: func(_ context.Context, r *sdk.CallToolRequest) (managed.Grant, error) {
 			v, ok := s.grants.Load(r.Session)
 			if !ok {
@@ -123,7 +123,7 @@ func TestRegisterRejectsInvalidSDKAnnotationsBeforePublishing(t *testing.T) {
 	d := definition{descriptor: must(run.NewDescriptor(run.DescriptorConfig{Name: "test.invalid", Description: "Invalid transport annotation.", InputSchema: input, OutputSchema: must(jsonschema.For[decision]())})), starts: &s.starts}
 	cfg := managed.Config[run.Payload, decision]{
 		Runtime:   s.runtime,
-		Program:   must(run.Bind[run.Payload, decision](s.runtime.Compiler(), run.BindingConfig{Definition: d, Revision: "invalid-header"})),
+		Program:   must(s.runtime.Build().Bind[run.Payload, decision](run.BindingConfig{Definition: d, Revision: "invalid-header"})),
 		Authorize: s.cfg.Authorize, Project: s.cfg.Project,
 		ResumeKey: s.cfg.ResumeKey, TokenLifetime: s.cfg.TokenLifetime,
 	}
@@ -455,7 +455,7 @@ func TestManagedFormRoundTripPreservesEmptyAndExactNumbers(t *testing.T) {
 					AnswerSchema: must(jsonschema.Parse([]byte(tc.schema))),
 				},
 			}
-			p := must(run.Bind[request, json.RawMessage](rt.Compiler(), run.BindingConfig{Definition: def, Revision: "wire"}))
+			p := must(rt.Build().Bind[request, json.RawMessage](run.BindingConfig{Definition: def, Revision: "wire"}))
 			err := managed.Register(s.server, managed.Config[request, json.RawMessage]{
 				Runtime: rt, Program: p, ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,
 				Authorize: func(context.Context, *sdk.CallToolRequest) (managed.Grant, error) {

@@ -2,12 +2,12 @@
 //
 // # Programs
 //
-// A Runtime owns the Host's Build identity. Its Compiler lets strategy packages
-// freeze declarations into Program references without exposing execution
-// authority; [Bind] constructs custom Definitions. BindingConfig.Children
-// supplies static child programs, and dynamic references go through the
-// configured resolver. Changing Build, Revision, a declaration, or a child
-// reference changes the Program reference.
+// A [Build] identifies the code a Host runs. Strategy packages compile their
+// declarations under a Build, and [Build.Bind] binds a custom Definition; both
+// yield a Program without a Runtime. A Runtime accepts only Programs of its own
+// Build. BindingConfig.Children supplies static child programs, and dynamic
+// references go through the configured resolver. Changing Build, Revision, a
+// declaration, or a child reference changes the Program reference.
 //
 // Within a parent, each static [ProgramRef] must resolve to one binding.
 // Compile a shared child once and reuse its [Program] in each role. Give

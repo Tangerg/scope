@@ -105,7 +105,7 @@ func (d *dispatch) Dispatch(ctx context.Context, _ run.EffectRequest, _ run.Delt
 	return run.NewSettlement(run.SettlementStatusSucceeded, returned)
 }
 
-func program(t *testing.T, compiler *run.Compiler, d *dispatch) run.Program[run.Payload, run.Payload] {
+func program(t *testing.T, build run.Build, d *dispatch) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	s, err := jsonschema.For[string]()
 	if err != nil {
@@ -115,7 +115,7 @@ func program(t *testing.T, compiler *run.Compiler, d *dispatch) run.Program[run.
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := run.Bind[string, string](compiler, run.BindingConfig{Definition: definition{desc}, Dispatcher: d, Revision: "test.remote"})
+	p, err := build.Bind[string, string](run.BindingConfig{Definition: definition{desc}, Dispatcher: d, Revision: "test.remote"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestWireTaskReadsAndWaitRepliesDoNotAcquireAnotherWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := program(t, owner.Compiler(), &dispatch{})
+	p := program(t, owner.Build(), &dispatch{})
 	primary := server(t, owner, p)
 	replica := server(t, reader, p)
 	initial := send(t, primary, message("first", "ask"), false)
@@ -288,7 +288,7 @@ func TestWireCancellationIsAnIntentUntilExternalCallReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &dispatch{entered: make(chan struct{}), release: make(chan struct{})}
-	s := server(t, rt, program(t, rt.Compiler(), d))
+	s := server(t, rt, program(t, rt.Build(), d))
 	started := send(t, s, message("slow-job", "slow"), true)
 	select {
 	case <-d.entered:
@@ -326,7 +326,7 @@ func TestWireStreamingReconnectDoesNotReplayAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &dispatch{entered: make(chan struct{}), release: make(chan struct{})}
-	s := server(t, rt, program(t, rt.Compiler(), d))
+	s := server(t, rt, program(t, rt.Build(), d))
 	open := func(method string, params any) (*http.Response, *bufio.Scanner) {
 		b, e := jsonv2.Marshal(map[string]any{"jsonrpc": "2.0", "id": "stream", "method": method, "params": params})
 		if e != nil {
@@ -437,7 +437,7 @@ func TestRejectedMediaPrecedesDurableAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := server(t, rt, program(t, rt.Compiler(), &dispatch{}))
+	s := server(t, rt, program(t, rt.Build(), &dispatch{}))
 	m := message("mime", "hello")
 	m["parts"] = []any{map[string]any{"url": "https://example.invalid/x", "mediaType": "image/png"}}
 	resp := rpc(t, s, "alice", "SendMessage", map[string]any{"message": m})
@@ -471,7 +471,7 @@ func TestScopeRemoteToolCompletesTheManagedProtocolWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := server(t, rt, program(t, rt.Compiler(), &dispatch{}))
+	s := server(t, rt, program(t, rt.Build(), &dispatch{}))
 	c := *s.Client()
 	c.Transport = signed{c.Transport}
 	set, err := a2a.OpenToolSet(t.Context(), a2a.Endpoint{CardURL: s.URL, HTTPClient: &c})
@@ -547,7 +547,7 @@ func TestUnknownStartIsNotAClientRejection(t *testing.T) {
 			t.Error(closeErr)
 		}
 	})
-	s := server(t, rt, program(t, rt.Compiler(), &dispatch{}))
+	s := server(t, rt, program(t, rt.Build(), &dispatch{}))
 	m := message("stable", "ask")
 	reply := rpc(t, s, "alice", "SendMessage", map[string]any{"message": m, "configuration": map[string]bool{"returnImmediately": true}})
 	var failure struct {
@@ -585,7 +585,7 @@ func TestRequestBodiesAreBoundedBeforeDecoding(t *testing.T) {
 		}
 	})
 	handler, err := managed.NewHTTPHandler(managed.Config{
-		Runtime: rt, Program: program(t, rt.Compiler(), &dispatch{}), Service: "test", MaxRequestBytes: limit,
+		Runtime: rt, Program: program(t, rt.Build(), &dispatch{}), Service: "test", MaxRequestBytes: limit,
 		Card:      &sdk.AgentCard{Name: "test", SupportedInterfaces: []*sdk.AgentInterface{sdk.NewAgentInterface("https://agent.example/rpc", sdk.TransportProtocolJSONRPC)}},
 		Authority: func(context.Context, string) (string, error) { return "public", nil },
 	})

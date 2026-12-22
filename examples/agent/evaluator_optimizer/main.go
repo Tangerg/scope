@@ -180,7 +180,7 @@ func execute(
 	defer func() {
 		err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx)))
 	}()
-	root, err := newEvaluatorOptimizer(runtime.Compiler(), scores, threshold)
+	root, err := newEvaluatorOptimizer(runtime.Build(), scores, threshold)
 	if err != nil {
 		return optimizationReport{}, executionEvidence{}, err
 	}
@@ -222,24 +222,24 @@ func execute(
 
 // newEvaluatorOptimizer runs one iteration per scheduled score: the schedule
 // owns the iteration bound.
-func newEvaluatorOptimizer(compiler *agentrun.Compiler, scores []float64, threshold float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func newEvaluatorOptimizer(build agentrun.Build, scores []float64, threshold float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	frozenScores, err := validateScoreSchedule(scores, threshold)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	optimizer, err := newOptimizerProgram(compiler)
+	optimizer, err := newOptimizerProgram(build)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	evaluator, err := newEvaluatorProgram(compiler, frozenScores)
+	evaluator, err := newEvaluatorProgram(build, frozenScores)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	iteration, err := newIterationProgram(compiler, optimizer, evaluator)
+	iteration, err := newIterationProgram(build, optimizer, evaluator)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	root, err := newOptimizationRoot(compiler, iteration, threshold, uint64(len(frozenScores)))
+	root, err := newOptimizationRoot(build, iteration, threshold, uint64(len(frozenScores)))
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
@@ -262,8 +262,8 @@ func validateScoreSchedule(scores []float64, threshold float64) ([]float64, erro
 	return frozenScores, nil
 }
 
-func newOptimizerProgram(compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	return transformProgram(compiler,
+func newOptimizerProgram(build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	return transformProgram(build,
 		"example.evaluator_optimizer.optimizer",
 		"Produce one revised candidate from the objective and latest evaluator feedback.",
 		struct{}{},
@@ -284,8 +284,8 @@ func newOptimizerProgram(compiler *agentrun.Compiler) (agentrun.Program[agentrun
 
 // newEvaluatorProgram scores candidates; the root Loop owns the acceptance
 // threshold, so feedback never decides acceptance.
-func newEvaluatorProgram(compiler *agentrun.Compiler, scores []float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	return transformProgram(compiler,
+func newEvaluatorProgram(build agentrun.Build, scores []float64) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	return transformProgram(build,
 		"example.evaluator_optimizer.evaluator",
 		"Score one candidate, provide revision feedback, and retain the stable best attempt.",
 		struct {
@@ -316,7 +316,7 @@ func newEvaluatorProgram(compiler *agentrun.Compiler, scores []float64) (agentru
 }
 
 func newIterationProgram(
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	optimizer agentrun.Program[agentrun.Payload, agentrun.Payload],
 	evaluator agentrun.Program[agentrun.Payload, agentrun.Payload],
 ) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
@@ -331,7 +331,7 @@ func newIterationProgram(
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: "example.evaluator_optimizer.iteration", Description: "Run one optimizer child followed by one evaluator child.", Stages: []workflow.Stage{optimize, evaluate},
 	})
 }
@@ -359,7 +359,7 @@ func finalizeOptimization(result workflow.LoopResult[optimizationState]) (optimi
 }
 
 func newOptimizationRoot(
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	iteration agentrun.Program[agentrun.Payload, agentrun.Payload],
 	threshold float64,
 	maxIterations uint64,
@@ -388,7 +388,7 @@ func newOptimizationRoot(
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: "example.evaluator_optimizer", Description: "Refine candidates through bounded optimizer and evaluator child Processes.",
 		Revision: "optimization-v1", Stages: []workflow.Stage{initialize, refine, finalize},
 		Configuration: struct {
@@ -402,7 +402,7 @@ func validScore(score float64) bool {
 }
 
 func transformProgram[I, O any](
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	name, description string,
 	configuration any,
 	transform workflow.TransformFunc[I, O],
@@ -411,7 +411,7 @@ func transformProgram[I, O any](
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage}, Configuration: configuration,
 	})
 }

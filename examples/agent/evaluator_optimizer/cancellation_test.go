@@ -8,8 +8,8 @@ import (
 )
 
 func TestCanceledExampleJoinsEveryOwnedChildBeforeClosing(t *testing.T) {
-	build := func(compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-		return newEvaluatorOptimizer(compiler, []float64{0.5, 0.95}, 0.9)
+	newProgram := func(build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+		return newEvaluatorOptimizer(build, []float64{0.5, 0.95}, 0.9)
 	}
-	exampletest.CheckChildCancellation(t, build, optimizationRequest{Objective: "cancel child work"})
+	exampletest.CheckChildCancellation(t, newProgram, optimizationRequest{Objective: "cancel child work"})
 }

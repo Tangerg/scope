@@ -60,7 +60,7 @@ func TestDispatchReceivesItsOperandWithoutRecordingIt(t *testing.T) {
 				supply:             func(EffectID) any { return operand },
 			}
 			bind := func(runtime *Runtime, dispatcher DispatcherFunc) Program[int, int] {
-				return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: dispatcher}))
+				return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: dispatcher}))
 			}
 			received := make(chan any, 2)
 
@@ -118,7 +118,7 @@ func TestATerminatedProcessKeepsNoOperand(t *testing.T) {
 	}
 	succeeded := controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))
 	release := [...]chan struct{}{completes: make(chan struct{}), draining: make(chan struct{})}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(
 		func(ctx context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error) {
 			if request.ID().Index == unknown {
 				return unknownDispatch(ctx, request, emit)
@@ -157,7 +157,7 @@ func TestAFailingOperandSourceRejectsItsStep(t *testing.T) {
 		boundaryDefinition: lifecycleCallDefinition(t, replayNever),
 		supply:             func(EffectID) any { panic("conversation lost") },
 	}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Dispatcher: DispatcherFunc(
 		func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 			t.Error("dispatched an effect without its operand")
 			return Settlement{}, errors.New("unexpected dispatch")

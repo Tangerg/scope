@@ -83,7 +83,6 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 }
 
 func TestCompileRejectsAnInvalidPreparationTrigger(t *testing.T) {
-	runtime := conformancetest.Runtime(t, run.Config{})
 	model := CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("unused"), nil }))
 	for name, trigger := range map[string]func() func(uint64, *chat.Request) bool{
 		"nil trigger":    func() func(uint64, *chat.Request) bool { return nil },
@@ -91,7 +90,7 @@ func TestCompileRejectsAnInvalidPreparationTrigger(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			preparer := triggeredPreparer{trigger: trigger, contextPreparerFunc: unusedPreparer}
-			_, err := Compile(runtime.Compiler(), Config{Name: "test.trigger", Description: "Reject an unusable trigger.", Revision: "trigger", Model: model, ContextPreparer: preparer})
+			_, err := Compile(conformancetest.Build, Config{Name: "test.trigger", Description: "Reject an unusable trigger.", Revision: "trigger", Model: model, ContextPreparer: preparer})
 			if !errors.Is(err, ErrInvalidConfig) {
 				t.Fatalf("Compile admitted %s: %v", name, err)
 			}

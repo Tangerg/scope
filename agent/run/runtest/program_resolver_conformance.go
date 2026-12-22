@@ -1,7 +1,6 @@
 package runtest
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -27,7 +26,7 @@ type ProgramResolverConformanceConfig struct {
 }
 
 // RunProgramResolverConformance verifies the behavior a ProgramResolver
-// promises but no compiler checks: exact reference matching, rejection of a
+// promises but no build checks: exact reference matching, rejection of a
 // reference that only shares a name, rejection of unknown references, and
 // lookups that stay independent of their order, repetition, and concurrency.
 //
@@ -183,17 +182,12 @@ func (p ProgramResolverConformanceConfig) Validate() error {
 // contract and implementation but different frozen configuration.
 func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.ProgramRef, error) {
 	reference := program.ProgramRef()
-	ctx := context.Background()
-	runtime, err := run.New(ctx, run.Config{Store: run.NewMemoryStore(), Build: reference.Build()})
-	if err != nil {
-		return run.ProgramRef{}, err
-	}
-	probe, bindErr := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{
+	probe, err := reference.Build().Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition:    program.Definition(),
 		Revision:      "runtest.resolver.collision",
 		Configuration: reference.String(),
 	})
-	if err := errors.Join(bindErr, runtime.Close(ctx)); err != nil {
+	if err != nil {
 		return run.ProgramRef{}, fmt.Errorf("runtest: derive a name collision for %s: %w", reference.Name(), err)
 	}
 	collision := probe.ProgramRef()

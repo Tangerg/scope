@@ -13,10 +13,9 @@ import (
 )
 
 func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
 	schema := require(jsonschema.For[string]())
 	for _, maximum := range []int{-1, 0, 1, run.MaxPayloadBytes, run.MaxPayloadBytes + 1} {
-		program, err := CompileInputGate[string, string](compiler, InputGateConfig{
+		program, err := CompileInputGate[string, string](conformancetest.Build, InputGateConfig{
 			Name: "test.input_limit", Description: "Admit only deliverable answers.",
 			MaxAnswerBytes: maximum,
 		})
@@ -32,7 +31,7 @@ func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
 
 func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	program := require(CompileInputGate[string, string](runtime.Compiler(), InputGateConfig{
+	program := require(CompileInputGate[string, string](runtime.Build(), InputGateConfig{
 		Name: "test.input_maximum", Description: "Return the admitted answer without another envelope.",
 		MaxAnswerBytes: inputGateTestAnswerBytes,
 	}))

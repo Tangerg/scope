@@ -127,7 +127,7 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := coordination.CompileInputGate[string, run.Payload](runtime.Compiler(), coordination.InputGateConfig{Name: "test.control", Description: "Wait for explicit input", AnswerSchema: schema})
+	program, err := coordination.CompileInputGate[string, run.Payload](runtime.Build(), coordination.InputGateConfig{Name: "test.control", Description: "Wait for explicit input", AnswerSchema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failing, err := workflow.Compile[string, string](runtime.Compiler(), workflow.Config{Name: "test.failure", Description: "Fail deterministically", Revision: "failure", Stages: []workflow.Stage{stage}})
+	failing, err := workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.failure", Description: "Fail deterministically", Revision: "failure", Stages: []workflow.Stage{stage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *testing.T) {
 	collect := func(callID string) trajectory.Trajectory {
 		runtime := newRuntime(t, run.NewMemoryStore())
-		leaf, err := interaction.Compile(runtime.Compiler(), interaction.Config{Name: "test.leaf", Description: "Answer one delegated question", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
+		leaf, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "test.leaf", Description: "Answer one delegated question", Model: interaction.CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			response := completedResponse("leaf answer", &chat.Usage{InputTokens: 2})
 			response.Metadata.ID = callID
 			return response, nil
@@ -223,7 +223,7 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		composite, err := workflow.Compile[struct{}, string](runtime.Compiler(), workflow.Config{Name: "test.delegate", Description: "Adapt a delegated conversation", Revision: "adapt", Stages: []workflow.Stage{prepare, call, finish}})
+		composite, err := workflow.Compile[struct{}, string](runtime.Build(), workflow.Config{Name: "test.delegate", Description: "Adapt a delegated conversation", Revision: "adapt", Stages: []workflow.Stage{prepare, call, finish}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,7 +239,7 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 			}
 			return completedResponse("parent answer", &chat.Usage{}), nil
 		})
-		program, err := interaction.Compile(runtime.Compiler(), interaction.Config{Name: "test.parent", Description: "Delegate then answer", Model: interaction.CallModel(model), Delegates: []interaction.Delegate{delegate}})
+		program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "test.parent", Description: "Delegate then answer", Model: interaction.CallModel(model), Delegates: []interaction.Delegate{delegate}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,7 +280,7 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 		model := fixtureInteractionClient{city: request.Messages[0].Text()}
 		return model.Call(ctx, request)
 	})
-	leaf, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	leaf, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "test.weather", Description: "Check one city.", Model: interaction.CallModel(worker), Tools: tools,
 	})
 	if err != nil {
@@ -309,7 +309,7 @@ func TestCallOrderMatchesToolAssertionsAcrossDelegateIdentities(t *testing.T) {
 			message := chat.NewAssistantMessage(parts...)
 			return &chat.Response{Message: &message, FinishReason: chat.FinishReasonToolCalls}, nil
 		})
-		program, compileErr := interaction.Compile(runtime.Compiler(), interaction.Config{
+		program, compileErr := interaction.Compile(runtime.Build(), interaction.Config{
 			Name: "test.parent", Description: "Delegate in city order.", Model: interaction.CallModel(parent), Delegates: []interaction.Delegate{delegate},
 		})
 		if compileErr != nil {

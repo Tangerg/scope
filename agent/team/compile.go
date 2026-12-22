@@ -29,7 +29,7 @@ type Config struct {
 	MaxControlsPerTurn uint32
 }
 
-func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O], error) {
+func Compile[I, O any](build run.Build, config Config) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 
 	in, err := jsonschema.For[I]()
@@ -54,7 +54,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 		Turns, Tasks         run.Quota
 		Concurrent, Controls uint32
 	}{def.coordinator, def.workers, def.maxTurns, def.maxTasks, def.maxConcurrentTasks, def.maxControlsPerTurn}
-	return run.Bind[I, O](compiler, run.BindingConfig{
+	return build.Bind[I, O](run.BindingConfig{
 		Definition:    def,
 		Children:      children,
 		Configuration: configuration,

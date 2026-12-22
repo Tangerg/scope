@@ -48,7 +48,7 @@ func TestDispatchMiddlewareDecoratesChildDispatchesOutermostFirst(t *testing.T) 
 	runtime := kernelRuntime(t, Config{DispatchMiddlewares: []DispatchMiddleware{journal.middleware("outer"), nil, journal.middleware("inner")}})
 	child := lifecycleCallProgram(t, runtime, replayNever, succeedingDispatcher(journal))
 	children := []Program[Payload, Payload]{child.Erase()}
-	parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+	parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 		Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.dispatch_parent"), children: children},
 		Children:   children,
 		Revision:   "parent",
@@ -240,7 +240,7 @@ func TestStepEncodesEachEffectOnce(t *testing.T) {
 		}
 		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: succeedingDispatcher(&dispatchJournal{}), Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()

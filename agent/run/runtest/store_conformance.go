@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	storeFixtureKind = "runtest.store"
-	conformanceBuild = "runtest.log"
+	storeFixtureKind           = "runtest.store"
+	conformanceBuild run.Build = "runtest.log"
 )
 
 // RunStoreConformance uses a fresh store for each case so another case cannot
@@ -272,17 +272,7 @@ func storeBatch(t *testing.T, root run.ProcessID, epoch run.Epoch, after run.LSN
 
 func storeInitialBatch(t *testing.T) run.Batch {
 	t.Helper()
-	runtime, err := run.New(t.Context(), run.Config{Store: run.NewMemoryStore(), Build: conformanceBuild})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if closeErr := runtime.Close(context.WithoutCancel(t.Context())); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	definition := newStoreDefinition(t)
-	program, err := run.Bind[string, string](runtime.Compiler(), run.BindingConfig{Definition: definition, Revision: "one"})
+	program, err := conformanceBuild.Bind[string, string](run.BindingConfig{Definition: newStoreDefinition(t), Revision: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}

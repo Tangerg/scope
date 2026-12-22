@@ -193,7 +193,7 @@ func runTrajectoryInput(t *testing.T, value fixtureInput) trajectory.Trajectory 
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: fixtureDefinition{descriptor: descriptor}, Dispatcher: rejectingDispatcher{}, Revision: "fixture"})
+	program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: fixtureDefinition{descriptor: descriptor}, Dispatcher: rejectingDispatcher{}, Revision: "fixture"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func startInteraction(t *testing.T, model chat.Model, tools []tool.Tool, store r
 			t.Fatal(err)
 		}
 	}
-	program, err := interaction.Compile(runtime.Compiler(), config)
+	program, err := interaction.Compile(runtime.Build(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ func Example_decisionRouting() {
 	ctx := context.Background()
 	runtime := contractValue(run.New(ctx, run.Config{Build: "ticket-routing", Store: run.NewMemoryStore()}))
 	defer runtime.Close(ctx)
-	compiler := runtime.Compiler()
+	build := runtime.Build()
 	model := decision.ModelFunc(func(_ context.Context, request decision.Request) (*decision.Response, error) {
 		answer := decision.Answer{Name: "billing"}
 		switch string(request.Input()) {
@@ -34,7 +34,7 @@ func Example_decisionRouting() {
 		return decision.NewResponse([]decision.Answer{answer}, nil)
 	})
 	// A billable model keeps the default Safety, so recovery never asks it twice.
-	assess := contractValue(operation.Compile(compiler, operation.Config[string, assessment]{
+	assess := contractValue(operation.Compile(build, operation.Config[string, assessment]{
 		Name: "ticket.assess", Description: "Assess whether a ticket concerns billing.",
 		Perform: func(ctx context.Context, ticket operation.Request[string]) (assessment, error) {
 			input, err := jsonv2.Marshal(ticket.Input)
@@ -61,7 +61,7 @@ func Example_decisionRouting() {
 	var branches []workflow.Branch
 	for _, queue := range []string{"billing", "support", "review"} {
 		stage := contractValue(workflow.Transform("assign", func(assessment) (string, error) { return queue, nil }))
-		branch := contractValue(workflow.Compile[assessment, string](compiler, workflow.Config{
+		branch := contractValue(workflow.Compile[assessment, string](build, workflow.Config{
 			Name: "ticket." + queue, Description: "Select the queue.", Revision: "assign-v1", Configuration: queue, Stages: []workflow.Stage{stage},
 		}))
 		branches = append(branches, workflow.Branch{ID: queue, Child: run.ChildBinding{Program: branch.Erase()}})
@@ -78,7 +78,7 @@ func Example_decisionRouting() {
 			}
 		},
 	}))
-	program := contractValue(workflow.Compile[string, string](compiler, workflow.Config{
+	program := contractValue(workflow.Compile[string, string](build, workflow.Config{
 		Name: "ticket.route", Description: "Route from the committed assessment.", Revision: "queues-v1", Stages: []workflow.Stage{call, route},
 	}))
 	for _, ticket := range []string{"duplicate charge", "change my address", "please help"} {

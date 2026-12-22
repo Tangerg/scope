@@ -91,7 +91,7 @@ func run(ctx context.Context) (err error) {
 			err = errors.Join(err, fmt.Errorf("close agent runtime: %w", closeErr))
 		}
 	}()
-	program, err := newBriefingProgram(ctx, runtime.Compiler(), briefingConfig{Session: clientSession, AllowSearch: true, Query: briefingQuery})
+	program, err := newBriefingProgram(ctx, runtime.Build(), briefingConfig{Session: clientSession, AllowSearch: true, Query: briefingQuery})
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ type briefingConfig struct {
 	Query       string
 }
 
-func newBriefingProgram(ctx context.Context, compiler *agentrun.Compiler, config briefingConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func newBriefingProgram(ctx context.Context, build agentrun.Build, config briefingConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
 	available := scopemcp.DiscoverTools(ctx,
 		[]scopemcp.ToolSource{{Name: researchToolSource, Session: config.Session}},
 		scopemcp.ToolDiscoveryConfig{RequestMeta: func(context.Context, tool.Invocation) sdkmcp.Meta {
@@ -171,7 +171,7 @@ func newBriefingProgram(ctx context.Context, compiler *agentrun.Compiler, config
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
-	return interaction.Compile(compiler, interaction.Config{
+	return interaction.Compile(build, interaction.Config{
 		Name: "example.mcp_briefing", Description: "Ask the model for a topic brief using a remote MCP search tool.",
 		Model:         interaction.CallModel(chatClient),
 		MaxModelCalls: agentrun.NewQuota(briefingModelCallLimit), Tools: toolSet,

@@ -38,7 +38,7 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "metered", Description: "Verify receipt evidence after failure.", Revision: "fixture-preparer",
 		ContextPreparer: meteredPreparer{},
 		Model: interaction.CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {

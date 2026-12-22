@@ -181,7 +181,7 @@ type contextProgramConfig struct {
 	Reader tool.Tool
 }
 
-func compileContext(compiler *agentrun.Compiler, config contextProgramConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
+func compileContext(build agentrun.Build, config contextProgramConfig) (agentrun.Program[interaction.Input, interaction.Output], error) {
 	task, policy := config.Task, config.Policy
 	if policy.ID == "" {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, errors.New("context policy ID is required")
@@ -199,7 +199,7 @@ func compileContext(compiler *agentrun.Compiler, config contextProgramConfig) (a
 	if policy.Reducer != nil {
 		interactionConfig.ContextPreparer, interactionConfig.Revision = policy.Reducer, policy.ID
 	}
-	return interaction.Compile(compiler, interactionConfig)
+	return interaction.Compile(build, interactionConfig)
 }
 
 func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recorded trajectory.Trajectory, runErr error) {
@@ -212,7 +212,7 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 		return recorded, err
 	}
 	defer func() { runErr = errors.Join(runErr, closeRuntime(ctx, runtime)) }()
-	program, err := compileContext(runtime.Compiler(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: policy, Reader: reader})
+	program, err := compileContext(runtime.Build(), contextProgramConfig{Task: task, Model: contextModel{rounds: len(task.Documents)}, Policy: policy, Reader: reader})
 	if err != nil {
 		return recorded, err
 	}

@@ -101,7 +101,7 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 		return result, err
 	}
 	defer func() { runErr = errors.Join(runErr, closeRuntime(ctx, runtime)) }()
-	program, err := newProgram(runtime.Compiler(), remote, model)
+	program, err := newProgram(runtime.Build(), remote, model)
 	if err != nil {
 		return result, err
 	}
@@ -129,7 +129,7 @@ func runScenario(ctx context.Context, remote *remoteLedger) (result scenarioResu
 		return result, err
 	}
 	defer func() { runErr = errors.Join(runErr, closeRuntime(ctx, replacement)) }()
-	restoredProgram, err := newProgram(replacement.Compiler(), remote, model)
+	restoredProgram, err := newProgram(replacement.Build(), remote, model)
 	if err != nil {
 		return result, err
 	}

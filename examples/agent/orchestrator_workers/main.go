@@ -43,7 +43,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 	defer func() {
 		err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx)))
 	}()
-	root, err := newOrchestratorWorkers(runtime.Compiler())
+	root, err := newOrchestratorWorkers(runtime.Build())
 	if err != nil {
 		return err
 	}
@@ -114,8 +114,8 @@ type orchestrationReport struct {
 	Results []workerResult `json:"results"`
 }
 
-func newOrchestratorWorkers(compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	children, err := newOrchestratorChildren(compiler)
+func newOrchestratorWorkers(build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	children, err := newOrchestratorChildren(build)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
@@ -123,7 +123,7 @@ func newOrchestratorWorkers(compiler *agentrun.Compiler) (agentrun.Program[agent
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: "example.orchestrator_workers", Description: "Decompose, execute, and synthesize with managed child Processes.", Stages: stages, Revision: "orchestrator-v1",
 	})
 }
@@ -134,8 +134,8 @@ type orchestratorChildren struct {
 	synthesizer agentrun.Program[agentrun.Payload, agentrun.Payload]
 }
 
-func newOrchestratorChildren(compiler *agentrun.Compiler) (orchestratorChildren, error) {
-	decomposer, err := interactionProgram(compiler,
+func newOrchestratorChildren(build agentrun.Build) (orchestratorChildren, error) {
+	decomposer, err := interactionProgram(build,
 		"example.orchestrator_workers.decomposer",
 		"Decompose one objective into a bounded ordered task list.",
 		decompositionModel{},
@@ -143,7 +143,7 @@ func newOrchestratorChildren(compiler *agentrun.Compiler) (orchestratorChildren,
 	if err != nil {
 		return orchestratorChildren{}, err
 	}
-	worker, err := transformProgram(compiler,
+	worker, err := transformProgram(build,
 		"example.orchestrator_workers.worker",
 		"Execute one decomposed task and return a typed finding.",
 		workerTask.execute,
@@ -151,7 +151,7 @@ func newOrchestratorChildren(compiler *agentrun.Compiler) (orchestratorChildren,
 	if err != nil {
 		return orchestratorChildren{}, err
 	}
-	synthesizer, err := interactionProgram(compiler,
+	synthesizer, err := interactionProgram(build,
 		"example.orchestrator_workers.synthesizer",
 		"Synthesize ordered typed worker results into a final report.",
 		synthesisModel{},
@@ -218,12 +218,12 @@ func parseWorkPlan(output interaction.Output) ([]workerTask, error) {
 	return plan.Tasks, nil
 }
 
-func interactionProgram(compiler *agentrun.Compiler, name, description string, model chat.Model) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func interactionProgram(build agentrun.Build, name, description string, model chat.Model) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	client, err := chatclient.New(model)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	program, err := interaction.Compile(compiler, interaction.Config{Name: name, Description: description, MaxModelCalls: agentrun.NewQuota(interactionModelCallLimit), Model: interaction.CallModel(client)})
+	program, err := interaction.Compile(build, interaction.Config{Name: name, Description: description, MaxModelCalls: agentrun.NewQuota(interactionModelCallLimit), Model: interaction.CallModel(client)})
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
@@ -231,7 +231,7 @@ func interactionProgram(compiler *agentrun.Compiler, name, description string, m
 }
 
 func transformProgram[I, O any](
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	name, description string,
 	transform workflow.TransformFunc[I, O],
 ) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
@@ -239,7 +239,7 @@ func transformProgram[I, O any](
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage},
 	})
 }

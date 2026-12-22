@@ -8,17 +8,17 @@ import (
 )
 
 func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	build := conformancetest.Build
 	stage := mustTransform(t, "identity", func(value int) (int, error) { return value, nil })
 	settings := map[string]int{"threshold": 2}
 	config := Config{Name: "test.settings", Description: "Bind declared callback settings.", Revision: "policy-v1", Configuration: settings, Stages: []Stage{stage}}
-	first, err := Compile[int, int](compiler, config)
+	first, err := Compile[int, int](build, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	firstRef := first.ProgramRef()
 	settings["threshold"] = 3
-	second, err := Compile[int, int](compiler, config)
+	second, err := Compile[int, int](build, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 		t.Fatal("callback settings did not freeze into the exact program identity")
 	}
 	settings["threshold"] = 2
-	same, err := Compile[int, int](compiler, config)
+	same, err := Compile[int, int](build, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 		t.Fatal("identical declarative settings produced another program")
 	}
 	config.Revision = "policy-v2"
-	revised, err := Compile[int, int](compiler, config)
+	revised, err := Compile[int, int](build, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,22 +42,22 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 		t.Fatal("opaque callback revision did not change identity")
 	}
 	config.Configuration = make(chan int)
-	if _, err := Compile[int, int](compiler, config); err == nil {
+	if _, err := Compile[int, int](build, config); err == nil {
 		t.Fatal("unserializable callback settings were not rejected")
 	}
 }
 
 func TestDeclarativeGraphRejectsUnownedCallbackConfiguration(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	build := conformancetest.Build
 	child := mustProgram(t, mustDefinition(t, "test.identity", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "identity")
 	call, err := Call("child", agentrun.ChildBinding{Program: child})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, compileErr := Compile[int, int](compiler, Config{Name: "test.call", Description: "Use one declarative child.", Stages: []Stage{call}, Configuration: struct{}{}}); compileErr == nil {
+	if _, compileErr := Compile[int, int](build, Config{Name: "test.call", Description: "Use one declarative child.", Stages: []Stage{call}, Configuration: struct{}{}}); compileErr == nil {
 		t.Fatal("graph with no callback admitted callback configuration")
 	}
-	program, err := Compile[int, int](compiler, Config{Name: "test.call", Description: "Use one declarative child.", Stages: []Stage{call}})
+	program, err := Compile[int, int](build, Config{Name: "test.call", Description: "Use one declarative child.", Stages: []Stage{call}})
 	if err != nil || !program.Valid() {
 		t.Fatal(err)
 	}

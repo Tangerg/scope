@@ -273,7 +273,7 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	different := mustValue(Compile(runtime.Compiler(), Config{Name: program.Descriptor().Name(), Description: program.Descriptor().Description(), MaxModelCalls: run.NewQuota(1), Model: CallModel(model)}))
+	different := mustValue(Compile(runtime.Build(), Config{Name: program.Descriptor().Name(), Description: program.Descriptor().Description(), MaxModelCalls: run.NewQuota(1), Model: CallModel(model)}))
 	foreign := mustValue(ProjectHistory(log, different.ProgramRef()))
 	if len(foreign.SettledResults()) != 0 {
 		t.Fatal("program name overrode exact binding identity")
@@ -287,7 +287,7 @@ func TestLogProjectionsFilterExactProgramAndRejectInvalidEvidence(t *testing.T) 
 	stage := mustValue(workflow.Transform("finish", func(Input) (Output, error) {
 		return Output{ModelCalls: 1, ModelResponse: finalResponse("done")}, nil
 	}))
-	otherStrategy := mustValue(workflow.Compile[Input, Output](runtime.Compiler(), workflow.Config{Name: "test.workflow", Description: "Another strategy with identical Go shapes.", Revision: "finish", Stages: []workflow.Stage{stage}}))
+	otherStrategy := mustValue(workflow.Compile[Input, Output](runtime.Build(), workflow.Config{Name: "test.workflow", Description: "Another strategy with identical Go shapes.", Revision: "finish", Stages: []workflow.Stage{stage}}))
 	for _, invalid := range []run.Program[Input, Output]{{}, otherStrategy} {
 		if err := ValidateProgram(invalid); !errors.Is(err, run.ErrInvalidProgram) {
 			t.Fatalf("a non-interaction program was accepted: %v", err)
@@ -339,7 +339,7 @@ func TestDelegateProjectionDistinguishesAdmissionRejectionAndChildFailure(t *tes
 				}
 				return nil
 			})})
-			delegate := compiledDelegate(t, runtime.Compiler(), "worker", func(delegateValue) (delegateValue, error) {
+			delegate := compiledDelegate(t, runtime.Build(), "worker", func(delegateValue) (delegateValue, error) {
 				return delegateValue{}, errors.New("delegate execution failed")
 			})
 			calls := 0

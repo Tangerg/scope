@@ -102,7 +102,7 @@ func externalCallProgram(t *testing.T, runtime *run.Runtime, replay run.ReplayPo
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[int, int](runtime.Compiler(), run.BindingConfig{Definition: externalCallDefinition{descriptor: descriptor, effect: effect}, Dispatcher: dispatcher, Revision: "one"})
+	program, err := runtime.Build().Bind[int, int](run.BindingConfig{Definition: externalCallDefinition{descriptor: descriptor, effect: effect}, Dispatcher: dispatcher, Revision: "one"})
 	if err != nil {
 		t.Fatal(err)
 	}

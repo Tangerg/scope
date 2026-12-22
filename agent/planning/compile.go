@@ -33,7 +33,7 @@ type Config struct {
 	Revision string
 }
 
-func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Output], error) {
+func Compile[I any](build run.Build, config Config) (run.Program[I, Output], error) {
 	input, err := jsonschema.For[I]()
 	if err != nil {
 		return run.Program[I, Output]{}, err
@@ -42,7 +42,7 @@ func Compile[I any](compiler *run.Compiler, config Config) (run.Program[I, Outpu
 	if err != nil {
 		return run.Program[I, Output]{}, err
 	}
-	return run.Bind[I, Output](compiler, binding)
+	return build.Bind[I, Output](binding)
 }
 
 func (c Config) binding(input jsonschema.Schema) (run.BindingConfig, error) {

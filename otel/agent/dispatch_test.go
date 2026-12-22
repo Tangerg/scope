@@ -29,7 +29,7 @@ func TestDispatchMiddlewareSpansABuiltInStrategysEffects(t *testing.T) {
 		message := chat.NewAssistantMessage(chat.NewTextPart("done"))
 		return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 	})
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "test.instrumented", Description: "Answer once.", Model: interaction.CallModel(model),
 	})
 	if err != nil {

@@ -43,11 +43,10 @@ func TestChildAdmissionReservesTheOneMessageThatAnswersIt(t *testing.T) {
 }
 
 func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) {
-	runtime := kernelRuntime(t, Config{})
 	definition := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.identity")}
 	configuration := map[string]int{"limit": 3}
 	bind := func(revision string, value any) Program[int, int] {
-		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
+		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
 	}
 	unconfigured := bind("one", nil).ProgramRef()
 	if unconfigured != bind("one", json.RawMessage("null")).ProgramRef() || unconfigured == bind("one", []int(nil)).ProgramRef() {
@@ -61,12 +60,11 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	if original.ProgramRef() == bind("two", map[string]int{"limit": 3}).ProgramRef() || original.ProgramRef() == bind("one", configuration).ProgramRef() {
 		t.Fatal("changed declaration reused a ProgramRef")
 	}
-	other := kernelRuntime(t, Config{Build: "another-build"})
-	changed := controlValue(Bind[int, int](other.Compiler(), BindingConfig{Definition: definition, Revision: "one", Configuration: map[string]int{"limit": 3}}))
+	changed := controlValue(Build("another-build").Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: map[string]int{"limit": 3}}))
 	if changed.ProgramRef() == original.ProgramRef() {
 		t.Fatal("Build did not participate in the reference")
 	}
-	if _, err := Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{changed.Erase()}, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
+	if _, err := kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{changed.Erase()}, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
 		t.Fatalf("cross-build child accepted: %v", err)
 	}
 }
@@ -76,7 +74,7 @@ func TestCallbackClassificationCannotPanicAfterTheBoundary(t *testing.T) {
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.hostile_error"), step: func(context.Context, Turn) (Transition, error) {
 		return Transition{}, hostileError{}
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -126,7 +124,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 		}
 		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`1`))))
 	})
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -183,7 +181,7 @@ func TestInvalidRedispatchKeepsTheUnknownOutcome(t *testing.T) {
 				}
 			})
 			base := lifecycleCallProgram(t, runtime, replaySameIdentity, dispatcher)
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: echoResolutionDefinition{base.Definition()}, Dispatcher: dispatcher, Revision: "echo",
 			}))
 			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -257,7 +255,7 @@ func TestContinueDoesNotWaitForUnrelatedPendingWork(t *testing.T) {
 			return Settlement{}, ctx.Err()
 		}
 	})
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	if result, err := runtime.Run(ctx, program, 0); err != nil || result != 1 {
@@ -277,7 +275,7 @@ func TestYieldDoesNotSpinOnUnconsumedMessages(t *testing.T) {
 		}
 		return Yield(0, nil, kernelWait())
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -321,7 +319,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 			return Complete(1, signal.Payload())
 		}
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()

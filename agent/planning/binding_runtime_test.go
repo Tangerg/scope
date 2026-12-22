@@ -21,9 +21,9 @@ func TestActionInputDerivesFromTheObservationThatSelectedIt(t *testing.T) {
 		Ready bool   `json:"ready"`
 	}
 	var prepared, finished []any
-	config := baseConfig(goal, world.sensor(runtime.Compiler()),
+	config := baseConfig(goal, world.sensor(runtime.Build()),
 		planning.ActionBinding{Action: finish,
-			Child: performing(runtime.Compiler(), "test.finish", func(request operation.Request[work]) error {
+			Child: performing(runtime.Build(), "test.finish", func(request operation.Request[work]) error {
 				finished = append(finished, request.Input)
 				world.apply(done)
 				return nil
@@ -36,13 +36,13 @@ func TestActionInputDerivesFromTheObservationThatSelectedIt(t *testing.T) {
 				return run.EncodePayload(work{Task: task, Ready: observed.Satisfies(ready)})
 			},
 		},
-		planning.ActionBinding{Action: prepare, Child: performing(runtime.Compiler(), "test.prepare", func(request operation.Request[string]) error {
+		planning.ActionBinding{Action: prepare, Child: performing(runtime.Build(), "test.prepare", func(request operation.Request[string]) error {
 			prepared = append(prepared, request.Input)
 			world.apply(ready)
 			return nil
 		})},
 	)
-	program := require(planning.Compile[string](runtime.Compiler(), config))
+	program := require(planning.Compile[string](runtime.Build(), config))
 	config.Actions[0], config.Actions[1] = config.Actions[1], config.Actions[0]
 	output := require(runtime.Run(t.Context(), program, "work"))
 	if output.Outcome != planning.OutcomeAchieved || len(output.Attempts) != 2 || string(output.Attempts[0].ActionName) != prepare.Name() || string(output.Attempts[1].ActionName) != finish.Name() {

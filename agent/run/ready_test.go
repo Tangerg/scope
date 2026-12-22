@@ -82,7 +82,7 @@ func TestCancellationWaitsForTheOnlyRunningStepAndDiscardsItsLateResult(t *testi
 			<-release
 			return Complete(0, controlValue(EncodePayload(42)))
 		}}
-		program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+		program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 		handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 		<-entered
 		if err := handle.Pause(ctx, "hold"); err != nil {

@@ -11,10 +11,9 @@ import (
 // these comparisons, so each must distinguish every fact the wire form records
 // and must never accept an invalid value as evidence.
 func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
-	runtime := kernelRuntime(t, Config{})
 	definition := newTypedFixtureDefinition[int](t, "test.leaf")
 	bind := func(revision string) ProgramRef {
-		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: revision})).ProgramRef()
+		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision})).ProgramRef()
 	}
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))

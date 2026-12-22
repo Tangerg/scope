@@ -17,7 +17,7 @@ const defaultStoreTimeout = 30 * time.Second
 
 type Config struct {
 	Store           Store
-	Build           string
+	Build           Build
 	ProgramResolver ProgramResolver
 	ProcessAdmitter ProcessAdmitter
 	Deltas          chan<- Delta
@@ -41,7 +41,7 @@ type Config struct {
 
 type Runtime struct {
 	store               Store
-	compiler            *Compiler
+	build               Build
 	resolver            ProgramResolver
 	admitter            ProcessAdmitter
 	deltas              chan<- Delta
@@ -61,7 +61,7 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if lo.IsNil(config.Store) || !ValidDescription(config.Build) || config.ProgramResolver != nil && lo.IsNil(config.ProgramResolver) || config.ProcessAdmitter != nil && lo.IsNil(config.ProcessAdmitter) || config.StoreTimeout < 0 {
+	if lo.IsNil(config.Store) || !config.Build.Valid() || config.ProgramResolver != nil && lo.IsNil(config.ProgramResolver) || config.ProcessAdmitter != nil && lo.IsNil(config.ProcessAdmitter) || config.StoreTimeout < 0 {
 		return nil, ErrInvalidConfig
 	}
 	limits, err := config.TreeLimits.resolve()
@@ -70,7 +70,7 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	}
 	return &Runtime{
 		store:               config.Store,
-		compiler:            &Compiler{build: config.Build},
+		build:               config.Build,
 		resolver:            config.ProgramResolver,
 		admitter:            config.ProcessAdmitter,
 		deltas:              config.Deltas,
@@ -85,11 +85,12 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 	}, nil
 }
 
-func (r *Runtime) Compiler() *Compiler {
+// Build returns the Build this Runtime runs, which binds the Programs it accepts.
+func (r *Runtime) Build() Build {
 	if r == nil {
-		return nil
+		return ""
 	}
-	return r.compiler
+	return r.build
 }
 
 func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], request StartRequest[I]) (*Handle[O], error) {
@@ -561,7 +562,7 @@ func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
 	if !program.Valid() {
 		return ErrInvalidProgram
 	}
-	if program.ProgramRef().Build() != r.compiler.build {
+	if program.ProgramRef().Build() != r.build {
 		return fmt.Errorf("%w: program build differs from runtime build", ErrInvalidProgram)
 	}
 	return nil

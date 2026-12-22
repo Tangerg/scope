@@ -13,9 +13,8 @@ import (
 )
 
 func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
 	increment := mustTransform(t, "increment", func(value int) (int, error) { return value + 1, nil })
-	leaf, err := Compile[int, int](compiler, Config{Name: "test.increment", Description: "Increment once.", Revision: "increment", Stages: []Stage{increment}})
+	leaf, err := Compile[int, int](conformancetest.Build, Config{Name: "test.increment", Description: "Increment once.", Revision: "increment", Stages: []Stage{increment}})
 	if err != nil {
 		t.Fatal(err)
 	}

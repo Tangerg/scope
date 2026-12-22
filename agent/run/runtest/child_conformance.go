@@ -219,7 +219,7 @@ func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run
 		mode = recoveryWait
 	}
 	leaf := newRecoveryDefinition(t, mode)
-	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: leaf, Revision: "one", Configuration: leaf.mode})
+	program, err := runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: leaf, Revision: "one", Configuration: leaf.mode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run
 		lowest := level == 0
 		definition := newChildDefinition(t, program)
 		definition.duplicate, definition.reuse = lowest && scenario.Duplicate, lowest && scenario.Reuse
-		program, err = run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: scenario})
+		program, err = runtime.Build().Bind[run.Payload, run.Payload](run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: scenario})
 		if err != nil {
 			t.Fatal(err)
 		}

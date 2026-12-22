@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-func ExampleBind() {
+func ExampleBuild_Bind() {
 	ctx := context.Background()
 	runtime := exampleValue(run.New(ctx, run.Config{Build: "example", Store: run.NewMemoryStore()}))
 	defer func() {
@@ -21,7 +21,7 @@ func ExampleBind() {
 	descriptor := exampleValue(run.NewDescriptor(run.DescriptorConfig{
 		Name: "example.echo", Description: "Return the admitted input.", InputSchema: schema, OutputSchema: schema,
 	}))
-	program := exampleValue(run.Bind[string, string](runtime.Compiler(), run.BindingConfig{
+	program := exampleValue(runtime.Build().Bind[string, string](run.BindingConfig{
 		Definition: echoDefinition{descriptor: descriptor},
 	}))
 	output := exampleValue(runtime.Run(ctx, program, "hello"))

@@ -730,8 +730,8 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 	unknown := DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		return NewSettlement(SettlementStatusUnknown, controlValue(ParsePayload([]byte(`null`))))
 	})
-	child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Dispatcher: unknown, Revision: "leaf"})).Erase()
-	parent := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: []Program[Payload, Payload]{child}}, Children: []Program[Payload, Payload]{child}, Revision: "parent"}))
+	child := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Dispatcher: unknown, Revision: "leaf"})).Erase()
+	parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent"), children: []Program[Payload, Payload]{child}}, Children: []Program[Payload, Payload]{child}, Revision: "parent"}))
 	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
 	var leafHandle *Handle[Payload]

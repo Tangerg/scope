@@ -29,7 +29,7 @@ type InputGateConfig struct {
 // CompileInputGate returns the Program that publishes its input as one local
 // Wait and completes with the admitted answer. A new question needs a new gate
 // process.
-func CompileInputGate[Q, A any](compiler *run.Compiler, config InputGateConfig) (run.Program[Q, A], error) {
+func CompileInputGate[Q, A any](build run.Build, config InputGateConfig) (run.Program[Q, A], error) {
 	var zero run.Program[Q, A]
 	question, err := portSchema[Q](config.RequestSchema)
 	if err != nil {
@@ -51,7 +51,7 @@ func CompileInputGate[Q, A any](compiler *run.Compiler, config InputGateConfig) 
 	if err != nil {
 		return zero, err
 	}
-	return run.Bind[Q, A](compiler, run.BindingConfig{
+	return build.Bind[Q, A](run.BindingConfig{
 		Definition:    &inputGateDefinition{descriptor: descriptor, wait: wait},
 		Configuration: struct{ MaxAnswerBytes int }{config.MaxAnswerBytes},
 	})

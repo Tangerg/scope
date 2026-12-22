@@ -141,7 +141,7 @@ func execute(
 	defer func() {
 		err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx)))
 	}()
-	root, err := newWorkflowPatterns(runtime.Compiler())
+	root, err := newWorkflowPatterns(runtime.Build())
 	if err != nil {
 		return patternReport{}, executionEvidence{}, err
 	}
@@ -178,8 +178,8 @@ func execute(
 	return report, evidence, nil
 }
 
-func newWorkflowPatterns(compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	children, err := newPatternChildren(compiler)
+func newWorkflowPatterns(build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	children, err := newPatternChildren(build)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
@@ -191,7 +191,7 @@ func newWorkflowPatterns(compiler *agentrun.Compiler) (agentrun.Program[agentrun
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	root, err := newPatternRoot(compiler, stages)
+	root, err := newPatternRoot(build, stages)
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
@@ -211,10 +211,10 @@ type patternChildren struct {
 	approveSecond agentrun.Program[agentrun.Payload, agentrun.Payload]
 }
 
-func newPatternChildren(compiler *agentrun.Compiler) (patternChildren, error) {
+func newPatternChildren(build agentrun.Build) (patternChildren, error) {
 	var children patternChildren
 	var err error
-	children.normalizer, err = transformProgram(compiler,
+	children.normalizer, err = transformProgram(build,
 		"example.workflow_patterns.normalize",
 		"Normalize one request for the following prompt-chain stage.",
 		struct{}{},
@@ -223,7 +223,7 @@ func newPatternChildren(compiler *agentrun.Compiler) (patternChildren, error) {
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.summarizer, err = transformProgram(compiler,
+	children.summarizer, err = transformProgram(build,
 		"example.workflow_patterns.summarize",
 		"Summarize the normalized result from the previous prompt-chain stage.",
 		struct{}{},
@@ -232,35 +232,35 @@ func newPatternChildren(compiler *agentrun.Compiler) (patternChildren, error) {
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.urgent, err = routeProgram(compiler, urgentRouteID)
+	children.urgent, err = routeProgram(build, urgentRouteID)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.standard, err = routeProgram(compiler, standardRouteID)
+	children.standard, err = routeProgram(build, standardRouteID)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.facts, err = findingProgram(compiler, factsSectionID)
+	children.facts, err = findingProgram(build, factsSectionID)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.risks, err = findingProgram(compiler, risksSectionID)
+	children.risks, err = findingProgram(build, risksSectionID)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.approveFirst, err = ballotProgram(compiler, approveFirstBallotID, ballotApprove)
+	children.approveFirst, err = ballotProgram(build, approveFirstBallotID, ballotApprove)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.rejectFirst, err = ballotProgram(compiler, rejectFirstBallotID, ballotReject)
+	children.rejectFirst, err = ballotProgram(build, rejectFirstBallotID, ballotReject)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.rejectSecond, err = ballotProgram(compiler, rejectSecondBallotID, ballotReject)
+	children.rejectSecond, err = ballotProgram(build, rejectSecondBallotID, ballotReject)
 	if err != nil {
 		return patternChildren{}, err
 	}
-	children.approveSecond, err = ballotProgram(compiler, approveSecondBallotID, ballotApprove)
+	children.approveSecond, err = ballotProgram(build, approveSecondBallotID, ballotApprove)
 	if err != nil {
 		return patternChildren{}, err
 	}
@@ -348,17 +348,17 @@ func (c chainState) route() (string, error) {
 	return standardRouteID, nil
 }
 
-func newPatternRoot(compiler *agentrun.Compiler, stages []workflow.Stage) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+func newPatternRoot(build agentrun.Build, stages []workflow.Stage) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: "example.workflow_patterns", Description: "Chain, route, section, and vote through exact managed child Processes.", Revision: "patterns-v1", Stages: stages,
 	})
 }
 
-func routeProgram(compiler *agentrun.Compiler, route string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func routeProgram(build agentrun.Build, route string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	if route != urgentRouteID && route != standardRouteID {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("route must be urgent or standard")
 	}
-	return transformProgram(compiler,
+	return transformProgram(build,
 		"example.workflow_patterns.route_"+route,
 		"Apply the selected "+route+" route.",
 		struct {
@@ -373,11 +373,11 @@ func routeProgram(compiler *agentrun.Compiler, route string) (agentrun.Program[a
 	)
 }
 
-func findingProgram(compiler *agentrun.Compiler, section string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func findingProgram(build agentrun.Build, section string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	if section != factsSectionID && section != risksSectionID {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("section must be facts or risks")
 	}
-	return transformProgram(compiler,
+	return transformProgram(build,
 		"example.workflow_patterns.section_"+section,
 		"Produce the "+section+" parallel section.",
 		struct {
@@ -392,11 +392,11 @@ func findingProgram(compiler *agentrun.Compiler, section string) (agentrun.Progr
 	)
 }
 
-func ballotProgram(compiler *agentrun.Compiler, name string, choice ballotChoice) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+func ballotProgram(build agentrun.Build, name string, choice ballotChoice) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
 	if !choice.valid() {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, errors.New("ballot choice must be approve or reject")
 	}
-	return transformProgram(compiler,
+	return transformProgram(build,
 		"example.workflow_patterns.vote_"+name,
 		"Return one deterministic "+string(choice)+" ballot.",
 		ballot{Choice: choice},
@@ -442,7 +442,7 @@ func (f findingBundle) tally(ballots []ballot) (patternReport, error) {
 }
 
 func transformProgram[I, O any](
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	name, description string,
 	configuration any,
 	transform workflow.TransformFunc[I, O],
@@ -451,7 +451,7 @@ func transformProgram[I, O any](
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage}, Configuration: configuration,
 	})
 }

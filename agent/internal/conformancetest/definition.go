@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
-const Build = "strategy-conformance"
+const Build run.Build = "strategy-conformance"
 
 func Runtime(t testing.TB, config run.Config) *run.Runtime {
 	t.Helper()
@@ -35,15 +35,13 @@ func Runtime(t testing.TB, config run.Config) *run.Runtime {
 	return runtime
 }
 
-func Compiler(t testing.TB) *run.Compiler { t.Helper(); return Runtime(t, run.Config{}).Compiler() }
-
 func Run(t *testing.T, binding run.BindingConfig, config run.Config, input run.Payload) run.Result[run.Payload] {
 	t.Helper()
 	runtime := Runtime(t, config)
 	original := binding.Definition
 	recorder := &recordingDefinition{definition: original}
 	binding.Definition = recorder
-	program, err := run.Bind[run.Payload, run.Payload](runtime.Compiler(), binding)
+	program, err := runtime.Build().Bind[run.Payload, run.Payload](binding)
 	if err != nil {
 		t.Fatal(err)
 	}

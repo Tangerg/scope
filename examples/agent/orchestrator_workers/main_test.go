@@ -56,9 +56,9 @@ func TestRun(t *testing.T) {
 func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
 	store := agentrun.NewMemoryStore()
 	runtime := newTestRuntime(t, agentrun.Config{Store: store})
-	planningWorker, taskState := newPlanningWorker(t, runtime.Compiler())
+	planningWorker, taskState := newPlanningWorker(t, runtime.Build())
 	model := &planningDelegateModel{}
-	root := newPlanningDelegateRoot(t, runtime.Compiler(), planningWorker, model)
+	root := newPlanningDelegateRoot(t, runtime.Build(), planningWorker, model)
 	result := runPlanningDelegate(t, runtime, root)
 	assertPlanningDelegateResult(t, result, model, taskState)
 	assertPlanningDelegateTree(t, store, result.ProcessID(), planningWorker.ProgramRef())
@@ -66,7 +66,7 @@ func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
 
 func newPlanningDelegateRoot(
 	t *testing.T,
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	planningWorker agentrun.Program[agentrun.Payload, agentrun.Payload],
 	model *planningDelegateModel,
 ) agentrun.Program[agentrun.Payload, agentrun.Payload] {
@@ -84,7 +84,7 @@ func newPlanningDelegateRoot(
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := interaction.Compile(compiler, interaction.Config{
+	program, err := interaction.Compile(build, interaction.Config{
 		Name: "example.orchestrator_workers.planning_delegate", Description: "Delegate model-selected tasks to exact Planning workers.",
 		Revision: "planning-delegate-v1", Model: interaction.CallModel(client), MaxModelCalls: agentrun.NewQuota(2), Delegates: []interaction.Delegate{delegate}, CompletionValidator: validatePlanningCompletion,
 	})
@@ -204,7 +204,7 @@ func (p *planningTaskState) review(_ context.Context, request operation.Request[
 	return struct{}{}, nil
 }
 
-func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Program[agentrun.Payload, agentrun.Payload], *planningTaskState) {
+func newPlanningWorker(t *testing.T, build agentrun.Build) (agentrun.Program[agentrun.Payload, agentrun.Payload], *planningTaskState) {
 	t.Helper()
 	incomplete, err := planning.NewCondition("review.complete", planning.TruthFalse)
 	if err != nil {
@@ -222,14 +222,14 @@ func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Prog
 		t.Fatal(err)
 	}
 	state := &planningTaskState{incomplete: incomplete, complete: complete, completed: make(map[string]bool)}
-	sensor, err := operation.Compile(compiler, operation.Config[workerTask, planning.WorldState]{
+	sensor, err := operation.Compile(build, operation.Config[workerTask, planning.WorldState]{
 		Name: "example.orchestrator_workers.review_status", Description: "Observe whether a review task is complete.",
 		Perform: state.sense, Safety: operation.ReadOnly,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	review, err := operation.Compile(compiler, operation.Config[workerTask, struct{}]{
+	review, err := operation.Compile(build, operation.Config[workerTask, struct{}]{
 		Name: "example.orchestrator_workers.review", Description: "Review one task.", Perform: state.review,
 	})
 	if err != nil {
@@ -242,7 +242,7 @@ func newPlanningWorker(t *testing.T, compiler *agentrun.Compiler) (agentrun.Prog
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := planning.Compile[workerTask](compiler, planning.Config{
+	program, err := planning.Compile[workerTask](build, planning.Config{
 		Name: "example.orchestrator_workers.planning_worker", Description: "Use GOAP to complete one model-selected review task.",
 		Revision: "planning-review-v1", Goal: goal, Planner: goap.New(goap.Config{}),
 		Actions:           []planning.ActionBinding{{Action: action, Child: agentrun.ChildBinding{Program: review.Erase(), Budget: operation.Budget()}}},
@@ -371,7 +371,7 @@ func TestOrchestrationRefusesAnUnusablePlanAndPartialWorkerEvidence(t *testing.T
 }
 
 func TestMissingStageBindingsNeverPublishPartialOrchestration(t *testing.T) {
-	c, err := newOrchestratorChildren(newTestRuntime(t, agentrun.Config{}).Compiler())
+	c, err := newOrchestratorChildren(testBuild)
 	if err != nil {
 		t.Fatal(err)
 	}

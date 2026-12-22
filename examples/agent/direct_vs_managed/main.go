@@ -47,7 +47,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx))) }()
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.managed_echo", Description: "Return one deterministic echo.",
 		Model: interaction.CallModel(echoModel{prefix: "managed"}), MaxModelCalls: agentrun.NewQuota(1),
 	})

@@ -20,14 +20,14 @@ func TestManagedDeepFormCanResumeOverSDK(t *testing.T) {
 	s := &service{store: run.NewMemoryStore(), server: sdk.NewServer(&sdk.Implementation{Name: "audit", Version: "1"}, nil)}
 	s.runtime = must(run.New(ctx, run.Config{Build: "audit-token-capacity", Store: s.store, TreeLimits: run.TreeLimits{MaxDepth: 96}}))
 	t.Cleanup(func() { _ = s.runtime.Close(context.Background()) })
-	p := program(s.runtime.Compiler(), &s.starts)
+	p := program(s.runtime.Build(), &s.starts)
 	for depth := range 80 {
 		stage := must(workflow.Call("child", run.ChildBinding{Program: p.Erase()}))
 		name := fmt.Sprintf("audit.level.%d", depth)
 		if depth == 79 {
 			name = "test.booking"
 		}
-		p = must(workflow.Compile[request, decision](s.runtime.Compiler(), workflow.Config{Name: name, Description: "Forward to nested child", Stages: []workflow.Stage{stage}}))
+		p = must(workflow.Compile[request, decision](s.runtime.Build(), workflow.Config{Name: name, Description: "Forward to nested child", Stages: []workflow.Stage{stage}}))
 	}
 	s.cfg = managed.Config[request, decision]{
 		Runtime: s.runtime, Program: p, ResumeKey: [32]byte{42}, TokenLifetime: time.Minute,

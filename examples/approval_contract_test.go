@@ -30,7 +30,7 @@ func Example_approval() {
 	}))
 	approved := contractValue(approval.New(approval.Config{Tool: executable, Prompt: "Confirm this order quote."}))
 	tools := contractValue(interaction.NewToolSet(interaction.ToolSetConfig{Entries: []interaction.ToolEntry{{Tool: approved}}}))
-	program := contractInteraction(runtime.Compiler(), interaction.Config{Name: "example.approval", Description: "Request approval before processing the order.", Tools: tools},
+	program := contractInteraction(runtime.Build(), interaction.Config{Name: "example.approval", Description: "Request approval before processing the order.", Tools: tools},
 		chat.ModelFunc(func(_ context.Context, request *chat.Request) (*chat.Response, error) {
 			if len(request.Messages) == 1 {
 				return contractToolCall("quote", `{"order":"A-24"}`), nil

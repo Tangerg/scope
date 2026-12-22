@@ -113,7 +113,7 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 
 func TestTypedOutputRequiresBoundedVersionedDecoder(t *testing.T) {
 	cfg := Config{Name: "test.typed", Description: "Return an integer.", MaxModelCalls: run.NewQuota(2), Output: TypedOutput(chatclient.JSON[int]())}
-	if _, err := Compile(conformancetest.Compiler(t), cfg); !errors.Is(err, run.ErrInvalidProgram) {
+	if _, err := Compile(conformancetest.Build, cfg); !errors.Is(err, run.ErrInvalidProgram) {
 		t.Errorf("unversioned decoder: %v", err)
 	}
 	cfg.Revision = "v1"

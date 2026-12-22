@@ -22,7 +22,7 @@ func require[T any](value T, err error) T {
 }
 
 func compile[I, O any](runtime *run.Runtime, safety operation.Safety, perform operation.Func[I, O]) run.Program[I, O] {
-	return require(operation.Compile(runtime.Compiler(), operation.Config[I, O]{
+	return require(operation.Compile(runtime.Build(), operation.Config[I, O]{
 		Name: "test.call", Description: "Make one external call.", Perform: perform, Safety: safety,
 	}))
 }
@@ -264,7 +264,7 @@ func TestCallRequiresItsDeclaredCapabilities(t *testing.T) {
 	for _, granted := range []run.CapabilitySet{{}, capabilities} {
 		runtime := conformancetest.Runtime(t, run.Config{Capabilities: granted})
 		calls := 0
-		program := require(operation.Compile(runtime.Compiler(), operation.Config[int, int]{
+		program := require(operation.Compile(runtime.Build(), operation.Config[int, int]{
 			Name: "test.write", Description: "Write once.", RequiredCapabilities: capabilities,
 			Perform: func(_ context.Context, request operation.Request[int]) (int, error) {
 				calls++
@@ -288,11 +288,11 @@ func TestDeclarationIdentifiesThePolicyAndRejectsIncompleteConfigs(t *testing.T)
 		"no call":        {Name: "test.call", Description: "Call."},
 		"unknown safety": {Name: "test.call", Description: "Call.", Perform: echo, Safety: operation.ReadOnly + 1},
 	} {
-		if program, err := operation.Compile(runtime.Compiler(), config); !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
+		if program, err := operation.Compile(runtime.Build(), config); !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := operation.Compile(runtime.Compiler(), operation.Config[int, int]{Name: "invalid name", Description: "Call.", Perform: echo}); err == nil {
+	if _, err := operation.Compile(runtime.Build(), operation.Config[int, int]{Name: "invalid name", Description: "Call.", Perform: echo}); err == nil {
 		t.Error("an invalid name was compiled")
 	}
 }

@@ -29,8 +29,7 @@ func TestRuntimeEnforcesDispatcherEffectCapabilities(t *testing.T) {
 	required, _ := ParseCapability("resource.read")
 	definition := newCapabilityTestDefinition(t, required)
 	dispatcher := &capabilityTestDispatcher{}
-	compilerRuntime := controlValue(New(t.Context(), Config{Store: NewMemoryStore(), Build: "test"}))
-	program, err := Bind[Payload, Payload](compilerRuntime.Compiler(), BindingConfig{
+	program, err := kernelTestBuild.Bind[Payload, Payload](BindingConfig{
 		Definition: definition, Dispatcher: dispatcher,
 		Revision: "capability-test",
 	})
@@ -39,7 +38,7 @@ func TestRuntimeEnforcesDispatcherEffectCapabilities(t *testing.T) {
 	}
 	input, _ := EncodePayload(struct{}{})
 
-	deniedRuntime, err := New(t.Context(), Config{Build: "test", Store: NewMemoryStore()})
+	deniedRuntime, err := New(t.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +57,7 @@ func TestRuntimeEnforcesDispatcherEffectCapabilities(t *testing.T) {
 	}
 
 	capabilities, _ := NewCapabilitySet(required)
-	allowedRuntime, err := New(t.Context(), Config{Build: "test", Store: NewMemoryStore(), Capabilities: capabilities})
+	allowedRuntime, err := New(t.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), Capabilities: capabilities})
 	if err != nil {
 		t.Fatal(err)
 	}

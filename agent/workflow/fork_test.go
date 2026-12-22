@@ -33,7 +33,6 @@ type forkOutput struct {
 }
 
 func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
 	left := newManagedBranchProgram(t, "review", newBranchTracker("review"))
 	right := newManagedBranchProgram(t, "review", newBranchTracker("review"))
 	if left.ProgramRef() != right.ProgramRef() {
@@ -49,7 +48,7 @@ func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		program, err := Compile[forkInput, branchOutput](compiler, Config{
+		program, err := Compile[forkInput, branchOutput](conformancetest.Build, Config{
 			Name: "test.reviews", Description: "Run two reviews.", Stages: []Stage{stage}, Revision: "first",
 		})
 		if !errors.Is(err, run.ErrInvalidProgram) || program.Valid() {
@@ -334,7 +333,7 @@ func newManagedBranchProgram(t *testing.T, branch string, tracker *branchTracker
 		t.Fatal(err)
 	}
 	definition := &managedBranchDefinition{descriptor: descriptor, branch: branch}
-	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{
+	program, err := conformancetest.Build.Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition: definition, Dispatcher: managedBranchDispatcher{tracker: tracker},
 		Revision:      "managed-branch-implementation",
 		Configuration: "managed-branch-" + branch,

@@ -38,7 +38,7 @@ func rejectedModelResponse(t *testing.T, response *chat.Response) (run.Result[in
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name:        "test.model_rejection",
 		Description: "Reject an unusable model response.",
 		Tools:       tools,

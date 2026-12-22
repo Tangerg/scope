@@ -154,7 +154,7 @@ func TestConsecutiveMapsReadTheirOwnStageInput(t *testing.T) {
 		}
 		stages = append(stages, stage)
 	}
-	program, err := Compile[[]int, []int](runtime.Compiler(), Config{Name: "test.consecutive_maps", Description: "Apply two bounded maps.", Stages: stages})
+	program, err := Compile[[]int, []int](runtime.Build(), Config{Name: "test.consecutive_maps", Description: "Apply two bounded maps.", Stages: stages})
 	if err != nil {
 		t.Fatal(err)
 	}

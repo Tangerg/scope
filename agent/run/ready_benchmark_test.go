@@ -71,8 +71,8 @@ func BenchmarkReadySiblings(b *testing.B) {
 func BenchmarkReadyTree(b *testing.B) {
 	for _, width := range []int{1, 16, 128} {
 		b.Run(strconv.Itoa(width), func(b *testing.B) {
-			compiler := kernelRuntime(b, Config{})
-			program := treeFixtureProgram(b, compiler, width, false, false, Budget{})
+			build := kernelRuntime(b, Config{})
+			program := treeFixtureProgram(b, build, width, false, false, Budget{})
 			b.ReportAllocs()
 			for b.Loop() {
 				rt := controlValue(New(b.Context(), Config{

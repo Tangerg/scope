@@ -32,7 +32,7 @@ func run(ctx context.Context, output io.Writer) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, runtime.Close(context.WithoutCancel(ctx))) }()
-	root, err := newManagedWorkflow(runtime.Compiler())
+	root, err := newManagedWorkflow(runtime.Build())
 	if err != nil {
 		return err
 	}
@@ -101,8 +101,8 @@ type reviewReport struct {
 	Reviews []review `json:"reviews"`
 }
 
-func newManagedWorkflow(compiler *agentrun.Compiler) (agentrun.Program[request, reviewReport], error) {
-	normalizer, err := transformProgram(compiler,
+func newManagedWorkflow(build agentrun.Build) (agentrun.Program[request, reviewReport], error) {
+	normalizer, err := transformProgram(build,
 		"example.workflow.normalizer",
 		"Normalize one review request.",
 		func(input request) (normalizedRequest, error) {
@@ -123,7 +123,7 @@ func newManagedWorkflow(compiler *agentrun.Compiler) (agentrun.Program[request, 
 	}
 	branches := make([]workflow.Branch, 0, len(reviewers))
 	for _, reviewer := range reviewers {
-		program, reviewerErr := reviewerProgram(compiler, reviewer)
+		program, reviewerErr := reviewerProgram(build, reviewer)
 		if reviewerErr != nil {
 			return agentrun.Program[request, reviewReport]{}, reviewerErr
 		}
@@ -142,14 +142,14 @@ func newManagedWorkflow(compiler *agentrun.Compiler) (agentrun.Program[request, 
 	if err != nil {
 		return agentrun.Program[request, reviewReport]{}, err
 	}
-	return workflow.Compile[request, reviewReport](compiler, workflow.Config{Revision: "review-v1",
+	return workflow.Compile[request, reviewReport](build, workflow.Config{Revision: "review-v1",
 		Name: "example.workflow.review", Description: "Normalize and review one request with managed child Processes.",
 		Stages: []workflow.Stage{normalize, reviewStage},
 	})
 }
 
-func reviewerProgram(compiler *agentrun.Compiler, reviewer string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
-	return transformProgram(compiler,
+func reviewerProgram(build agentrun.Build, reviewer string) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
+	return transformProgram(build,
 		"example.workflow.reviewer_"+reviewer,
 		"Return one deterministic "+reviewer+" review.",
 		func(_ normalizedRequest) (verdict, error) {
@@ -159,7 +159,7 @@ func reviewerProgram(compiler *agentrun.Compiler, reviewer string) (agentrun.Pro
 }
 
 func transformProgram[I, O any](
-	compiler *agentrun.Compiler,
+	build agentrun.Build,
 	name, description string,
 	transform workflow.TransformFunc[I, O],
 ) (agentrun.Program[agentrun.Payload, agentrun.Payload], error) {
@@ -167,7 +167,7 @@ func transformProgram[I, O any](
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	return workflow.Compile[agentrun.Payload, agentrun.Payload](compiler, workflow.Config{
+	return workflow.Compile[agentrun.Payload, agentrun.Payload](build, workflow.Config{
 		Name: name, Description: description, Revision: name, Stages: []workflow.Stage{stage},
 	})
 }

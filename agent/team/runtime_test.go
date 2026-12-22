@@ -31,7 +31,7 @@ func request(key, worker string, value any) TaskRequest {
 func transformed[I, O any](t testing.TB, runtime *run.Runtime, name string, transform workflow.TransformFunc[I, O]) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	stage := require(workflow.Transform("transform", transform))
-	return require(workflow.Compile[I, O](runtime.Compiler(), workflow.Config{Name: name, Description: "Execute the configured transformation.", Revision: "test", Stages: []workflow.Stage{stage}})).Erase()
+	return require(workflow.Compile[I, O](runtime.Build(), workflow.Config{Name: name, Description: "Execute the configured transformation.", Revision: "test", Stages: []workflow.Stage{stage}})).Erase()
 }
 
 func compileTeam(t *testing.T, runtime *run.Runtime, coordinator run.Program[run.Payload, run.Payload], workers ...run.Program[run.Payload, run.Payload]) run.Program[string, string] {
@@ -40,7 +40,7 @@ func compileTeam(t *testing.T, runtime *run.Runtime, coordinator run.Program[run
 	for _, worker := range workers {
 		config.Workers = append(config.Workers, run.ChildBinding{Program: worker})
 	}
-	program, err := Compile[string, string](runtime.Compiler(), config)
+	program, err := Compile[string, string](runtime.Build(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	deadline := time.Now().Add(time.Hour)
-	worker := require(coordination.CompileDeadline(runtime.Compiler(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
+	worker := require(coordination.CompileDeadline(runtime.Build(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
 	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
 		switch turn.Number {
 		case 1:

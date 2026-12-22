@@ -24,7 +24,7 @@ func lifecycleEchoProgram(t testing.TB, runtime *Runtime, name string) Program[i
 		}
 		return Complete(1, signal.Payload())
 	}}
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 }
 
 func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinition {
@@ -40,7 +40,7 @@ func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinit
 
 func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, dispatcher Dispatcher) Program[int, int] {
 	t.Helper()
-	return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
+	return controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: lifecycleCallDefinition(t, policy), Dispatcher: dispatcher, Revision: "one"}))
 }
 
 func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {
@@ -142,7 +142,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				}
 				return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
 			}}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			ctx, cancel := context.WithCancel(t.Context())
 			if deadline {
 				cancel()
@@ -434,7 +434,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	runtime := kernelRuntime(t, Config{Store: store})
 	child := lifecycleEchoProgram(t, runtime, "test.child_receipt")
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent_receipt"), children: []Program[Payload, Payload]{child.Erase()}, hold: true}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Children: parent.children, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: parent.children, Revision: "one"}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
@@ -701,7 +701,7 @@ func TestRejectedSignalDoesNotClaimAcceptanceWhileTheWriterDrains(t *testing.T) 
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.admission_failure"), step: func(context.Context, Turn) (Transition, error) {
 		return Yield(0, []Effect{effect}, kernelWait())
 	}}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
@@ -787,7 +787,7 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &childControlDefinition{descriptor: kernelDescriptor(t, "test.child_control"), child: lifecycleEchoProgram(t, runtime, "test.controlled_child"), control: test.control}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: test.name}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{definition.child.Erase()}, Revision: test.name}))
 			handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
@@ -881,7 +881,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 					}
 					return Complete(1, controlValue(EncodePayload(1)))
 				}}
-				program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: test.name + target}))
+				program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: test.name + target}))
 				if output, err := runtime.Run(ctx, program, 0); err != nil || output != 1 {
 					t.Fatalf("unauthorized operation=%d %v", output, err)
 				}
@@ -920,10 +920,10 @@ func TestStartAndRecoverUseTheContractAndChildrenFrozenAtBind(t *testing.T) {
 	leaf := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.frozen_leaf"), step: func(context.Context, Turn) (Transition, error) {
 		return Complete(0, controlValue(EncodePayload(7)))
 	}}
-	child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: leaf, Revision: "one"}))
+	child := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
 	parent := &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.frozen_parent"), children: []Program[Payload, Payload]{child.Erase()}}
 	static := []Program[Payload, Payload]{child.Erase()}
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: parent, Children: static, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: parent, Children: static, Revision: "one"}))
 	static[0] = lifecycleEchoProgram(t, runtime, "test.replacement").Erase()
 	parent.descriptor, leaf.descriptor = Descriptor{}, Descriptor{}
 
@@ -1100,7 +1100,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 			return Complete(1, controlValue(EncodePayload(1)))
 		}
 	}}
-	sender := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: requester, Revision: "one"}))
+	sender := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: requester, Revision: "one"}))
 	parent := treeFixtureParent(t, runtime, false, Budget{}, worker.Erase(), sender.Erase())
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()

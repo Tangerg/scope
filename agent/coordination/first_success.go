@@ -26,7 +26,7 @@ type FirstSuccessConfig struct {
 
 // CompileFirstSuccess returns the Program that races candidate children and
 // keeps the first completed one Accept admits, canceling the rest.
-func CompileFirstSuccess(compiler *run.Compiler, config FirstSuccessConfig) (run.Program[[]run.ChildSpec, FirstSuccessResult], error) {
+func CompileFirstSuccess(build run.Build, config FirstSuccessConfig) (run.Program[[]run.ChildSpec, FirstSuccessResult], error) {
 	var zero run.Program[[]run.ChildSpec, FirstSuccessResult]
 	if config.MaxCandidates == 0 || config.Accept == nil || config.Revision == "" {
 		return zero, ErrInvalidConfig
@@ -43,7 +43,7 @@ func CompileFirstSuccess(compiler *run.Compiler, config FirstSuccessConfig) (run
 	if err != nil {
 		return zero, err
 	}
-	return run.Bind[[]run.ChildSpec, FirstSuccessResult](compiler, run.BindingConfig{
+	return build.Bind[[]run.ChildSpec, FirstSuccessResult](run.BindingConfig{
 		Definition:    &firstSuccessDefinition{descriptor: descriptor, maxCandidates: config.MaxCandidates, accept: config.Accept},
 		Revision:      config.Revision,
 		Configuration: struct{ MaxCandidates uint32 }{config.MaxCandidates},

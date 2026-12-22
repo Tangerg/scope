@@ -64,7 +64,7 @@ func (u unconstrainedWaitExecution) Step(_ context.Context, turn run.Turn) (run.
 	return run.Complete(1, signal.Payload())
 }
 
-func unconstrainedWaitProgram(t *testing.T, compiler *run.Compiler, includeQuestion bool) run.Program[string, run.Payload] {
+func unconstrainedWaitProgram(t *testing.T, build run.Build, includeQuestion bool) run.Program[string, run.Payload] {
 	t.Helper()
 	input, err := jsonschema.For[string]()
 	if err != nil {
@@ -78,7 +78,7 @@ func unconstrainedWaitProgram(t *testing.T, compiler *run.Compiler, includeQuest
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[string, run.Payload](compiler, run.BindingConfig{Definition: unconstrainedWaitDefinition{descriptor: descriptor, includeQuestion: includeQuestion}, Revision: "test"})
+	program, err := build.Bind[string, run.Payload](run.BindingConfig{Definition: unconstrainedWaitDefinition{descriptor: descriptor, includeQuestion: includeQuestion}, Revision: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestUnconstrainedWaitRoundTripsThroughA2A(t *testing.T) {
 						t.Error(closeErr)
 					}
 				})
-				program := unconstrainedWaitProgram(t, runtime.Compiler(), includeQuestion)
+				program := unconstrainedWaitProgram(t, runtime.Build(), includeQuestion)
 				server := httptest.NewUnstartedServer(nil)
 				handler, err := managed.NewHTTPHandler(managed.Config{
 					Runtime: runtime, Program: program.Erase(), Service: "wait-test",
@@ -178,7 +178,7 @@ func TestNativeUnconstrainedWaitSurvivesRecovery(t *testing.T) {
 			t.Error(closeErr)
 		}
 	})
-	program := unconstrainedWaitProgram(t, first.Compiler(), true)
+	program := unconstrainedWaitProgram(t, first.Build(), true)
 	handle, err := first.Start(ctx, program, run.StartRequest[string]{ID: run.StartID{Scope: "wait-test", Key: "native"}, Input: "ask"})
 	if err != nil {
 		t.Fatal(err)

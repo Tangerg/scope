@@ -22,7 +22,7 @@ func require[T any](value T, err error) T {
 }
 
 func senderProgram(runtime *run.Runtime, port DeliveryPort) run.Program[Message, Receipt] {
-	return require(Compile(runtime.Compiler(), Config{Name: "test.sender", Description: "Deliver one message.", Port: port}))
+	return require(Compile(runtime.Build(), Config{Name: "test.sender", Description: "Deliver one message.", Port: port}))
 }
 
 type recipientPort struct {
@@ -79,7 +79,7 @@ func (r *recipientPort) recorded() []run.Signal {
 func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	gate := require(coordination.CompileInputGate[string, string](runtime.Compiler(), coordination.InputGateConfig{Name: "test.recipient", Description: "Receive one answer."}))
+	gate := require(coordination.CompileInputGate[string, string](runtime.Build(), coordination.InputGateConfig{Name: "test.recipient", Description: "Receive one answer."}))
 	recipient := require(runtime.Start(t.Context(), gate, run.StartRequest[string]{ID: run.StartID{Scope: "recipient", Key: t.Name()}, Input: "question"}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -160,7 +160,7 @@ func (*uncalledPort) Deliver(context.Context, run.ProcessID, run.ProcessID, run.
 func TestDeliveryAuthorityIsRequired(t *testing.T) {
 	var typedNil *uncalledPort
 	for _, port := range []DeliveryPort{nil, typedNil} {
-		program, err := Compile(conformancetest.Compiler(t), Config{Name: "test.sender", Description: "Deliver one message.", Port: port})
+		program, err := Compile(conformancetest.Build, Config{Name: "test.sender", Description: "Deliver one message.", Port: port})
 		if program.Valid() || !errors.Is(err, ErrNilDeliveryPort) {
 			t.Fatalf("missing delivery authority produced %v", err)
 		}
@@ -218,7 +218,7 @@ func TestAnyStrategySendsAMessageByStartingAChild(t *testing.T) {
 	port := capturePort{deliveries: make(chan capturedDelivery, 1)}
 	sender := senderProgram(runtime, port)
 	peer := require(run.ParseProcessID("peer"))
-	notify := require(workflow.Adapt(runtime.Compiler(), workflow.AdaptConfig{
+	notify := require(workflow.Adapt(runtime.Build(), workflow.AdaptConfig{
 		Name: "test.notify", Description: "Announce one result.", Revision: "announce",
 	}, sender,
 		func(result string) (Message, error) {

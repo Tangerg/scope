@@ -42,7 +42,7 @@ func ExampleTypedOutput() {
 	input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("Return the answer."))}}
 	runtime := exampleValue(run.New(ctx, run.Config{Build: "typed-example", Store: run.NewMemoryStore()}))
 	defer runtime.Close(ctx)
-	program := exampleValue(interaction.Compile(runtime.Compiler(), config))
+	program := exampleValue(interaction.Compile(runtime.Build(), config))
 	output := exampleValue(runtime.Run(ctx, program, input))
 	answer := exampleValue(format.Decode(output.ModelResponse))
 	fmt.Println(answer.Answer, calls)

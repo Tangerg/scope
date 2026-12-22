@@ -17,25 +17,6 @@ import (
 
 const testBuild = "example-test"
 
-// newTestRuntime returns a memory-backed Runtime that closes when the test ends.
-func newTestRuntime(t *testing.T, config agentrun.Config) *agentrun.Runtime {
-	t.Helper()
-	if config.Store == nil {
-		config.Store = agentrun.NewMemoryStore()
-	}
-	config.Build = testBuild
-	runtime, err := agentrun.New(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
-			t.Error(err)
-		}
-	})
-	return runtime
-}
-
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
 	if err := run(context.Background(), &output); err != nil {
@@ -136,7 +117,7 @@ func TestConfigurationIsExplicitAndFinite(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := newEvaluatorOptimizer(newTestRuntime(t, agentrun.Config{}).Compiler(), test.scores, test.threshold); err == nil {
+			if _, err := newEvaluatorOptimizer(testBuild, test.scores, test.threshold); err == nil {
 				t.Fatal("invalid evaluator-optimizer configuration was accepted")
 			}
 		})
@@ -201,7 +182,7 @@ func TestFinalReportRefusesIncompleteOrContradictoryHistory(t *testing.T) {
 }
 
 func TestEvaluatorRejectsAnUnscheduledRevisionWithoutReportingAcceptance(t *testing.T) {
-	child, err := newEvaluatorProgram(newTestRuntime(t, agentrun.Config{}).Compiler(), []float64{0.9})
+	child, err := newEvaluatorProgram(testBuild, []float64{0.9})
 	if err != nil {
 		t.Fatal(err)
 	}

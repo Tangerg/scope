@@ -100,7 +100,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 						}
 						return Complete(1, controlValue(EncodePayload(42)))
 					}}
-					program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one"}))
+					program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 					root := controlValue(ParseProcessID("signal-recovery-contract"))
 					started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 					signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("accepted")), Payload: controlValue(EncodePayload("continue"))}))

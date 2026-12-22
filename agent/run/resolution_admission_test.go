@@ -22,7 +22,7 @@ func (r *resolutionProbe) ValidateResolution(Effect, any, Settlement, Settlement
 func TestRestorableRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.T) {
 	rt := kernelRuntime(t, Config{})
 	probe := &resolutionProbe{boundaryDefinition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.probe")}}
-	program := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: probe, Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
+	program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: probe, Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
 	root := hostStartID().Root()
 	at := recordedNow()
 	value := controlValue(EncodePayload(42))
@@ -70,7 +70,7 @@ func TestValidationRunsOnceBeforeResolutionCommitAndOnceOnRecovery(t *testing.T)
 				}
 				return definite, nil
 			})
-			program := controlValue(Bind[int, int](rt.Compiler(), BindingConfig{Definition: def, Revision: "one", Dispatcher: dispatch}))
+			program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: def, Revision: "one", Dispatcher: dispatch}))
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			handle := controlValue(rt.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))

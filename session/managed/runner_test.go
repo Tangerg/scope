@@ -183,7 +183,7 @@ func TestRecoverChecksTheAdmittedProgramAndStartScope(t *testing.T) {
 	})
 	compile := func(name string) run.Program[interaction.Input, interaction.Output] {
 		t.Helper()
-		program, compileErr := interaction.Compile(runtime.Compiler(), interaction.Config{
+		program, compileErr := interaction.Compile(runtime.Build(), interaction.Config{
 			Name: name, Description: "Answer one turn.", Model: interaction.CallModel(model),
 		})
 		if compileErr != nil {
@@ -256,7 +256,7 @@ func newRunner(ctx context.Context, store session.TurnStore, logs run.Store, mod
 	if err != nil {
 		return nil, nil, err
 	}
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)})
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{Name: "conversation", Description: "Answer one conversation turn.", Model: interaction.CallModel(model)})
 	if err != nil {
 		_ = runtime.Close(ctx)
 		return nil, nil, err

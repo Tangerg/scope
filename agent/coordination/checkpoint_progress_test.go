@@ -19,9 +19,9 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		programs := resolver{}
 		config := run.Config{Store: store, ProgramResolver: programs, CheckpointInterval: 1}
 		runtime := conformancetest.Runtime(t, config)
-		gate := require(CompileInputGate[string, string](runtime.Compiler(), InputGateConfig{Name: "test.handoff_gate", Description: "Wait for an answer."}))
+		gate := require(CompileInputGate[string, string](runtime.Build(), InputGateConfig{Name: "test.handoff_gate", Description: "Wait for an answer."}))
 		programs[gate.ProgramRef()] = gate.Erase()
-		contest := require(CompileFirstSuccess(runtime.Compiler(), FirstSuccessConfig{Name: "test.handoff_race", Description: "Choose a candidate.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
+		contest := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.handoff_race", Description: "Choose a candidate.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 		key := require(run.ParseChildKey("only"))
 		question := strings.Repeat("handoff-question", 512)
 		spec := run.ChildSpec{Key: key, ProgramRef: gate.ProgramRef(), Input: require(run.EncodePayload(question))}
@@ -71,9 +71,8 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 }
 
 func TestInputGatePublishesAnExplicitNullQuestion(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
 	schema := require(jsonschema.Parse([]byte(`{"type":["string","null"]}`)))
-	gate := require(CompileInputGate[run.Payload, run.Payload](compiler, InputGateConfig{Name: "test.null_question", Description: "Ask a nullable question.", RequestSchema: schema, AnswerSchema: schema}))
+	gate := require(CompileInputGate[run.Payload, run.Payload](conformancetest.Build, InputGateConfig{Name: "test.null_question", Description: "Ask a nullable question.", RequestSchema: schema, AnswerSchema: schema}))
 	question := require(run.EncodePayload((*string)(nil)))
 	execution := require(gate.Definition().Start(question))
 	waits := require(execution.Step(t.Context(), turn(1))).Waits()

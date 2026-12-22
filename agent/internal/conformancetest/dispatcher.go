@@ -17,7 +17,7 @@ func CheckDispatcherRejection(t *testing.T, dispatcher run.Dispatcher, effect ru
 	t.Helper()
 	recorder := &rejectionDispatcher{next: dispatcher, outcome: make(chan dispatchOutcome, 1)}
 	runtime := Runtime(t, run.Config{})
-	program := newRejectionProgram(t, runtime.Compiler(), recorder, effect)
+	program := newRejectionProgram(t, runtime.Build(), recorder, effect)
 	ctx, cancel := context.WithTimeout(t.Context(), rejectionTimeout)
 	defer cancel()
 	defer func() {
@@ -61,7 +61,7 @@ const (
 	rejectionTimeout   = 5 * time.Second
 )
 
-func newRejectionProgram(t *testing.T, compiler *run.Compiler, dispatcher run.Dispatcher, effect run.Effect) run.Program[run.Payload, run.Payload] {
+func newRejectionProgram(t *testing.T, build run.Build, dispatcher run.Dispatcher, effect run.Effect) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	schema, err := jsonschema.For[struct{}]()
 	if err != nil {
@@ -73,7 +73,7 @@ func newRejectionProgram(t *testing.T, compiler *run.Compiler, dispatcher run.Di
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[run.Payload, run.Payload](compiler, run.BindingConfig{
+	program, err := build.Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition: rejectionDefinition{descriptor: descriptor, effect: effect}, Dispatcher: dispatcher,
 		Revision: "dispatcher-rejection", Configuration: effect,
 	})

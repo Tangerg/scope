@@ -11,30 +11,28 @@ import (
 
 var ErrInvalidProgramRef = errors.New("run: invalid program reference")
 
-type Compiler struct{ build string }
-
 // ProgramRef identifies a frozen declaration across executions and recovery.
 // Its digest is derived from the same declaration written to the log.
 type ProgramRef struct {
-	declaration programIdentityWire
+	declaration programDeclaration
 	digest      Digest
 }
 
-func newProgramRef(wire programIdentityWire) (ProgramRef, error) {
-	if !QualifiedName(wire.Name).Valid() || !ValidDescription(wire.Build) ||
-		wire.Revision != "" && !ValidDescription(wire.Revision) ||
-		!wire.Contract.Valid() || !wire.Configuration.Valid() || !wire.Children.Valid() {
+func newProgramRef(declaration programDeclaration) (ProgramRef, error) {
+	if !QualifiedName(declaration.Name).Valid() || !declaration.Build.Valid() ||
+		declaration.Revision != "" && !ValidDescription(declaration.Revision) ||
+		!declaration.Contract.Valid() || !declaration.Configuration.Valid() || !declaration.Children.Valid() {
 		return ProgramRef{}, ErrInvalidProgramRef
 	}
-	digest, err := digestJSON(wire)
+	digest, err := digestJSON(declaration)
 	if err != nil {
 		return ProgramRef{}, err
 	}
-	return ProgramRef{declaration: wire, digest: digest}, nil
+	return ProgramRef{declaration: declaration, digest: digest}, nil
 }
 
 func (p ProgramRef) Name() string   { return p.declaration.Name }
-func (p ProgramRef) Build() string  { return p.declaration.Build }
+func (p ProgramRef) Build() Build   { return p.declaration.Build }
 func (p ProgramRef) Digest() Digest { return p.digest }
 func (p ProgramRef) Valid() bool    { return p.digest.Valid() }
 
@@ -65,22 +63,22 @@ func (p *ProgramRef) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (p *ProgramRef) UnmarshalJSON(data []byte) error {
-	wire, err := jsonwire.Decode[programIdentityWire](data)
+	declaration, err := jsonwire.Decode[programDeclaration](data)
 	if err != nil {
 		return err
 	}
-	value, err := newProgramRef(wire)
+	value, err := newProgramRef(declaration)
 	if err == nil {
 		*p = value
 	}
 	return err
 }
 
-func (ProgramRef) JSONSchemaModel() any { return programIdentityWire{} }
+func (ProgramRef) JSONSchemaModel() any { return programDeclaration{} }
 
-type programIdentityWire struct {
+type programDeclaration struct {
 	Name          string `json:"name"`
-	Build         string `json:"build"`
+	Build         Build  `json:"build"`
 	Contract      Digest `json:"contract"`
 	Configuration Digest `json:"configuration"`
 	Revision      string `json:"revision" jsonwire:"required"`

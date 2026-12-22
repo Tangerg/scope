@@ -14,7 +14,7 @@ import (
 func openTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 	t.Helper()
 	runtime, config := validationPrograms(t)
-	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
+	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	worker := config.Workers[0].Program.Descriptor().Name()
 	state := executionState{
 		WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)),

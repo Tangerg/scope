@@ -29,7 +29,7 @@ func TestCheckpointRecoveryCutCannotBecomeEvaluationEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := interaction.Compile(runtime.Compiler(), interaction.Config{
+	program, err := interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "test.checkpoint", Description: "Record a model-tool-model interaction.",
 		Model: interaction.CallModel(model), Tools: toolSet, MaxModelCalls: run.NewQuota(2),
 	})

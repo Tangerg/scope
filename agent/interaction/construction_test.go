@@ -20,13 +20,13 @@ type delegateValue struct {
 	Value int `json:"value"`
 }
 
-func compiledDelegate(t testing.TB, compiler *run.Compiler, name string, transform workflow.TransformFunc[delegateValue, delegateValue]) Delegate {
+func compiledDelegate(t testing.TB, build run.Build, name string, transform workflow.TransformFunc[delegateValue, delegateValue]) Delegate {
 	t.Helper()
 	stage, err := workflow.Transform("apply", transform)
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := workflow.Compile[delegateValue, delegateValue](compiler, workflow.Config{Name: "test." + name, Description: "Run a typed delegate operation.", Revision: "delegate-operation", Stages: []workflow.Stage{stage}})
+	program, err := workflow.Compile[delegateValue, delegateValue](build, workflow.Config{Name: "test." + name, Description: "Run a typed delegate operation.", Revision: "delegate-operation", Stages: []workflow.Stage{stage}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +38,10 @@ func compiledDelegate(t testing.TB, compiler *run.Compiler, name string, transfo
 }
 
 func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	build := conformancetest.Build
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("unused"), nil })
 	streamer := chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] { return nil })
-	delegate := compiledDelegate(t, compiler, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	delegate := compiledDelegate(t, build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	for _, row := range []struct {
 		name   string
 		change func(*Config)
@@ -73,14 +73,14 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			config := Config{Name: "test.valid", Description: "Validate compilation boundaries.", Model: CallModel(model)}
 			row.change(&config)
-			program, err := Compile(compiler, config)
+			program, err := Compile(build, config)
 			if err == nil || program.Valid() {
 				t.Fatalf("invalid configuration admitted: %+v", program)
 			}
 		})
 	}
-	if program, err := Compile(nil, Config{Name: "test.valid", Description: "Require compiler identity.", Model: CallModel(model)}); err == nil || program.Valid() {
-		t.Fatal("compilation succeeded without build authority")
+	if program, err := Compile("", Config{Name: "test.valid", Description: "Require build identity.", Model: CallModel(model)}); err == nil || program.Valid() {
+		t.Fatal("compilation succeeded without a Build")
 	}
 }
 
@@ -179,8 +179,7 @@ func TestToolSetReadsDeclarationsThroughDecorators(t *testing.T) {
 }
 
 func TestDelegateConstructionAndOutputAdmissionUseTheBoundContract(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
-	delegate := compiledDelegate(t, compiler, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
+	delegate := compiledDelegate(t, conformancetest.Build, "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
 	for _, config := range []DelegateConfig{
 		{}, {Name: "worker", Description: "Missing child."},
 		{Name: "Invalid Name", Description: "Invalid model name.", Child: delegate.child},

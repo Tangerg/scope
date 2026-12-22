@@ -100,7 +100,7 @@ func Example() {
 		message := chat.NewAssistantMessage(chat.NewTextPart(text))
 		return chat.NewResponse(&message, chat.FinishReasonStop, nil)
 	})
-	program := exampleValue(interaction.Compile(runtime.Compiler(), interaction.Config{
+	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.toolsearch", Description: "Find and run the weather reader.",
 		Model: interaction.CallModel(model), Tools: tools, MaxModelCalls: run.NewQuota(3),
 	}))

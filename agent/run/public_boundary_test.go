@@ -31,26 +31,26 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 	if reference.String() != reference.Name()+"+"+reference.Digest().String() || (ProgramRef{}).String() != "<invalid-program-ref>" {
 		t.Fatal("program reference display lost its validity or digest")
 	}
-	var declaration programIdentityWire
+	var declaration programDeclaration
 	if err := jsonv2.Unmarshal(encoded, &declaration); err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
 		name   string
-		change func(*programIdentityWire)
+		change func(*programDeclaration)
 	}{
-		{"name", func(w *programIdentityWire) { w.Name = "test.changed" }},
-		{"build", func(w *programIdentityWire) { w.Build = "changed-build" }},
-		{"contract", func(w *programIdentityWire) { w.Contract = ComputeDigest([]byte("changed-contract")) }},
-		{"configuration", func(w *programIdentityWire) { w.Configuration = ComputeDigest([]byte("changed-configuration")) }},
-		{"revision", func(w *programIdentityWire) { w.Revision = "changed-revision" }},
-		{"dispatch", func(w *programIdentityWire) { w.Dispatch = !w.Dispatch }},
-		{"children", func(w *programIdentityWire) { w.Children = ComputeDigest([]byte("changed-children")) }},
+		{"name", func(d *programDeclaration) { d.Name = "test.changed" }},
+		{"build", func(d *programDeclaration) { d.Build = "changed-build" }},
+		{"contract", func(d *programDeclaration) { d.Contract = ComputeDigest([]byte("changed-contract")) }},
+		{"configuration", func(d *programDeclaration) { d.Configuration = ComputeDigest([]byte("changed-configuration")) }},
+		{"revision", func(d *programDeclaration) { d.Revision = "changed-revision" }},
+		{"dispatch", func(d *programDeclaration) { d.Dispatch = !d.Dispatch }},
+		{"children", func(d *programDeclaration) { d.Children = ComputeDigest([]byte("changed-children")) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			wire := declaration
-			test.change(&wire)
-			changed := controlValue(jsonv2.Marshal(wire))
+			candidateDeclaration := declaration
+			test.change(&candidateDeclaration)
+			changed := controlValue(jsonv2.Marshal(candidateDeclaration))
 			candidate := reference
 			if err := jsonv2.Unmarshal(changed, &candidate); err != nil {
 				t.Fatal(err)
@@ -65,7 +65,7 @@ func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 		strings.Replace(string(encoded), `"revision":"parent",`, "", 1),
 		strings.Replace(string(encoded), `,"dispatch":false`, "", 1),
 		strings.Replace(string(encoded), `"dispatch":false`, `"dispatch":null`, 1),
-		strings.Replace(string(encoded), `"build":"`+kernelTestBuild+`"`, `"build":""`, 1),
+		strings.Replace(string(encoded), `"build":"`+string(kernelTestBuild)+`"`, `"build":""`, 1),
 		strings.Replace(string(encoded), `"name":"`+reference.Name()+`"`, `"name":"Invalid"`, 1),
 		strings.TrimSuffix(string(encoded), "}") + `,"digest":"` + reference.Digest().String() + `"}`,
 	} {
@@ -577,7 +577,7 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 		emit(controlValue(EncodePayload("dropped by full channel")))
 		return NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload(json.RawMessage(`7`))))
 	})
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
+	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Dispatcher: dispatcher, Revision: "one"}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))

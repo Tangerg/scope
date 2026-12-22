@@ -64,29 +64,27 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 }
 
 func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
-	compiler := newTestRuntime(t, agentrun.Config{}).Compiler()
-	foreign := newTestRuntime(t, agentrun.Config{Build: "other-deployment"}).Compiler()
-	local, model := compositionValue(newUppercaseProgram(compiler)), compositionValue(newModelProgram(compiler))
-	if program, err := newCompositionProgram(compiler, compositionValue(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	const foreign agentrun.Build = "other-deployment"
+	local, model := compositionValue(newUppercaseProgram(testBuild)), compositionValue(newModelProgram(testBuild))
+	if program, err := newCompositionProgram(testBuild, compositionValue(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign local branch: program=%v error=%v", program.ProgramRef(), err)
 	}
-	if program, err := newCompositionProgram(compiler, local, compositionValue(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
+	if program, err := newCompositionProgram(testBuild, local, compositionValue(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
 		t.Fatalf("foreign model branch: program=%v error=%v", program.ProgramRef(), err)
 	}
 }
 
 func TestCompositionRejectsAnInvalidBranch(t *testing.T) {
-	compiler := newTestRuntime(t, agentrun.Config{}).Compiler()
-	if _, err := newCompositionProgram(compiler, agentrun.Program[textInput, textOutput]{}, compositionValue(newModelProgram(compiler))); !errors.Is(err, agentrun.ErrInvalidProgram) {
+	if _, err := newCompositionProgram(testBuild, agentrun.Program[textInput, textOutput]{}, compositionValue(newModelProgram(testBuild))); !errors.Is(err, agentrun.ErrInvalidProgram) {
 		t.Fatal(err)
 	}
 }
 
 func TestCompositionRejectsUnaddressedInputAtAdmission(t *testing.T) {
 	runtime := newTestRuntime(t, agentrun.Config{})
-	local := compositionValue(newUppercaseProgram(runtime.Compiler()))
-	model := compositionValue(newModelProgram(runtime.Compiler()))
-	program := compositionValue(newCompositionProgram(runtime.Compiler(), local, model))
+	local := compositionValue(newUppercaseProgram(runtime.Build()))
+	model := compositionValue(newModelProgram(runtime.Build()))
+	program := compositionValue(newCompositionProgram(runtime.Build(), local, model))
 	handle := compositionValue(runtime.Start(t.Context(), program, agentrun.StartRequest[compositionInput]{ID: agentrun.StartID{Scope: "test", Key: t.Name()}, Input: compositionInput{Prompt: "work"}}))
 	signal := compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unsolicited")), Payload: compositionValue(agentrun.EncodePayload("message"))}))
 	if _, err := handle.DeliverSignals(t.Context(), signal); err == nil {

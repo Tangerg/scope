@@ -35,7 +35,7 @@ func validationDefinition(config Config) (*definition, error) {
 // childOf binds a Program these tests never run: they deliver its messages.
 func childOf[I, O any](t testing.TB) run.ChildBinding {
 	t.Helper()
-	program := planningValue(operation.Compile(conformancetest.Compiler(t), operation.Config[I, O]{
+	program := planningValue(operation.Compile(conformancetest.Build, operation.Config[I, O]{
 		Name: "test.planning.child", Description: "Stand in for one child.",
 		Perform: func(context.Context, operation.Request[I]) (O, error) { panic("the child ran") },
 	}))
@@ -402,15 +402,15 @@ func TestPlanningDefinitionRejectsIncompleteOrMismatchedDeclarations(t *testing.
 	if _, err := validationDefinition(config); !errors.Is(err, run.ErrInvalidProgram) {
 		t.Fatalf("opaque callbacks without a revision: %v", err)
 	}
-	if _, err := Compile[chan int](conformancetest.Compiler(t), validationConfig(t)); err == nil {
+	if _, err := Compile[chan int](conformancetest.Build, validationConfig(t)); err == nil {
 		t.Fatal("compilation accepted an input with no portable schema")
 	}
 }
 
 func TestPlanningIdentityCoversEveryChildGrant(t *testing.T) {
-	compiler := conformancetest.Compiler(t)
+	build := conformancetest.Build
 	config := validationConfig(t)
-	before := planningValue(Compile[string](compiler, config)).ProgramRef()
+	before := planningValue(Compile[string](build, config)).ProgramRef()
 	grant := run.Budget{Steps: run.NewQuota(7)}
 	for name, change := range map[string]func(*Config){
 		"sensor budget": func(c *Config) { c.Sensor.Budget = grant },
@@ -418,7 +418,7 @@ func TestPlanningIdentityCoversEveryChildGrant(t *testing.T) {
 	} {
 		changed := validationConfig(t)
 		change(&changed)
-		if planningValue(Compile[string](compiler, changed)).ProgramRef() == before {
+		if planningValue(Compile[string](build, changed)).ProgramRef() == before {
 			t.Errorf("%s was omitted from the program identity", name)
 		}
 	}

@@ -127,7 +127,7 @@ func startObservedExecution(t *testing.T, h observerHarness, next run.Dispatcher
 	if err != nil {
 		t.Fatal(err)
 	}
-	program, err := run.Bind[string, string](runtime.Compiler(), run.BindingConfig{Definition: testDefinition{descriptor}, Dispatcher: next, Revision: "test"})
+	program, err := runtime.Build().Bind[string, string](run.BindingConfig{Definition: testDefinition{descriptor}, Dispatcher: next, Revision: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}

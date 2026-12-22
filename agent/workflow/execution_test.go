@@ -130,7 +130,7 @@ func TestCallPropagatesChildFailure(t *testing.T) {
 
 func mustProgram(t testing.TB, definition *definition, identity string) run.Program[run.Payload, run.Payload] {
 	t.Helper()
-	program, err := run.Bind[run.Payload, run.Payload](conformancetest.Compiler(t), run.BindingConfig{
+	program, err := conformancetest.Build.Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition:    definition,
 		Children:      definition.boundPrograms(),
 		Revision:      identity + "-implementation",

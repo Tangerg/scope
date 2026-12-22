@@ -26,7 +26,7 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 				}
 				return Complete(2, turn.Messages.At(0).(Signal).Payload())
 			}}
-			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "test"}))
+			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "test"}))
 			handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 			waitForKernelStep(t, ctx, handle, 1)
 			if err := handle.Pause(ctx, "collect both signals"); err != nil {
@@ -89,7 +89,7 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 func BenchmarkSignalForwarding(b *testing.B) {
 	schema := controlValue(jsonschema.For[[]int]())
 	d := controlValue(NewDescriptor(DescriptorConfig{Name: "test.forward", Description: "Forward to an identical output contract.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
-	program := controlValue(Bind[[]int, []int](kernelRuntime(b, Config{}).Compiler(), BindingConfig{Definition: &boundaryDefinition{descriptor: d}, Revision: "test"}))
+	program := controlValue(kernelRuntime(b, Config{}).Build().Bind[[]int, []int](BindingConfig{Definition: &boundaryDefinition{descriptor: d}, Revision: "test"}))
 	process := newProcessState(Started{Process: hostStartID().Root(), Program: program.ProgramRef()})
 	process.program = program.Erase()
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("array")), Payload: controlValue(EncodePayload(make([]int, 1024)))}))

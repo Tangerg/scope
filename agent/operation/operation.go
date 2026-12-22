@@ -64,7 +64,7 @@ type Config[I, O any] struct {
 	RequiredCapabilities run.CapabilitySet
 }
 
-func Compile[I, O any](compiler *run.Compiler, config Config[I, O]) (run.Program[I, O], error) {
+func Compile[I, O any](build run.Build, config Config[I, O]) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 	policy := run.EffectPolicy{Replay: config.Safety.replay(), RequiredCapabilities: config.RequiredCapabilities}
 	if config.Perform == nil || !policy.Valid() {
@@ -84,7 +84,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config[I, O]) (run.Program
 	if err != nil {
 		return zero, err
 	}
-	return run.Bind[I, O](compiler, run.BindingConfig{
+	return build.Bind[I, O](run.BindingConfig{
 		Definition:    &definition{descriptor: descriptor, policy: policy},
 		Dispatcher:    &dispatcher[I, O]{descriptor: descriptor, perform: config.Perform, readOnly: config.Safety == ReadOnly},
 		Configuration: policy,
