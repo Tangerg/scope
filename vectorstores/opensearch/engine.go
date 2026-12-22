@@ -15,7 +15,6 @@ import (
 const (
 	knnSetting                   = "index.knn"
 	derivedSourceSetting         = "index.derived_source.enabled"
-	knnDerivedSourceSetting      = "index.knn.derived_source.enabled"
 	searchDefaultPipelineSetting = "index.search.default_pipeline"
 	settingEnabled               = "true"
 	settingDisabled              = "false"
@@ -55,7 +54,7 @@ type engine struct{}
 func (engine) Name() string { return Provider }
 
 func (engine) SettingNames() []string {
-	return []string{knnSetting, derivedSourceSetting, knnDerivedSourceSetting, searchDefaultPipelineSetting}
+	return []string{knnSetting, derivedSourceSetting, searchDefaultPipelineSetting}
 }
 
 func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (elastic.Schema, error) {
@@ -81,10 +80,8 @@ func (engine) Admit(embedding jsontext.Value, settings elastic.IndexSettings) (e
 	if settings.Value(knnSetting) != settingEnabled {
 		return nil, fmt.Errorf("%w: native KNN must be enabled", elastic.ErrIncompatibleIndex)
 	}
-	for _, name := range []string{derivedSourceSetting, knnDerivedSourceSetting} {
-		if settings.Value(name) != settingDisabled {
-			return nil, fmt.Errorf("%w: derived source must be disabled", elastic.ErrIncompatibleIndex)
-		}
+	if settings.Value(derivedSourceSetting) != settingDisabled {
+		return nil, fmt.Errorf("%w: derived source must be disabled", elastic.ErrIncompatibleIndex)
 	}
 	if value := settings.Value(searchDefaultPipelineSetting); value != elastic.PipelineNone {
 		return nil, fmt.Errorf("%w: search pipeline %q can change results", elastic.ErrIncompatibleIndex, value)
@@ -203,22 +200,17 @@ func (n nativeSchema) CheckFilteredSearch() error {
 	return nil
 }
 
-func (nativeSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
-	syntax := searchSyntax{Source: true}
-	if neighbors != nil {
-		knn := &nearestNeighborQuery{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
-		syntax.Query = &knnQuery{KNN: map[string]*nearestNeighborQuery{elastic.EmbeddingField: knn}}
-	}
-	return jsonv2.Marshal(syntax)
+func (nativeSchema) NearestClause(neighbors elastic.Neighbors) (jsontext.Value, error) {
+	knn := nearestNeighborQuery{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
+	return jsonv2.Marshal(nearestClause{Query: knnQuery{KNN: map[string]nearestNeighborQuery{elastic.EmbeddingField: knn}}})
 }
 
-type searchSyntax struct {
-	Source bool      `json:"_source"`
-	Query  *knnQuery `json:"query,omitzero"`
+type nearestClause struct {
+	Query knnQuery `json:"query"`
 }
 
 type knnQuery struct {
-	KNN map[string]*nearestNeighborQuery `json:"knn"`
+	KNN map[string]nearestNeighborQuery `json:"knn"`
 }
 
 type nearestNeighborQuery struct {

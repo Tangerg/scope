@@ -2,11 +2,9 @@ package elastic
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 
@@ -18,67 +16,59 @@ const (
 	DefaultMaxResponseBytes int64 = 16 << 20
 	mediaTypeJSON                 = "application/json"
 	mediaTypeNDJSON               = "application/x-ndjson"
-	bulkPath                      = "/_bulk"
 )
 
 var ErrResponseLimit = errors.New("elastic: native response exceeds MaxResponseBytes")
 
-type ClientConfig struct {
-	Perform          func(*http.Request) (*http.Response, error)
-	MaxResponseBytes int64
-}
-
-func (c ClientConfig) Validate() error {
-	if c.Perform == nil {
-		return errors.New("elastic: native transport is required")
-	}
-	if c.MaxResponseBytes < 0 || c.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("elastic: MaxResponseBytes must allow a bounded response")
-	}
-	return nil
-}
-
-// Client owns bounded response consumption and closure. Perform borrows the
+// client owns bounded response consumption and closure. perform borrows the
 // host's native streaming transport without changing its retry or auth policy.
-type Client struct {
+type client struct {
 	perform          func(*http.Request) (*http.Response, error)
 	maxResponseBytes int64
 }
 
-func NewClient(config ClientConfig) (*Client, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	return &Client{perform: config.Perform, maxResponseBytes: cmp.Or(config.MaxResponseBytes, DefaultMaxResponseBytes)}, nil
+// call is one native request. Its path is already escaped, so an encoded
+// segment keeps its encoding.
+type call struct {
+	method      string
+	path        string
+	query       url.Values
+	contentType string
+	body        []byte
 }
 
-// Read retains received bytes with their errors, because acknowledgments and
+// read retains received bytes with their errors, because acknowledgments and
 // scroll cleanup cursors can remain meaningful after a read or Close failure.
-// Path is already escaped, so an encoded segment keeps its encoding.
-// A zero limit uses the client bound; a positive limit may only narrow it.
-func (c *Client) Read(ctx context.Context, method, path string, query url.Values, body []byte, limit int64) (raw []byte, err error) {
+func (c *client) read(ctx context.Context, call call) ([]byte, error) {
+	return c.readUpTo(ctx, call, c.maxResponseBytes)
+}
+
+// readPage reads one page of a scan. It receives no more than one byte past the
+// remaining grant and charges what arrived, so that byte exhausts the meter.
+func (c *client) readPage(meter *vectorstore.ScanMeter, call call) ([]byte, error) {
+	granted := meter.RemainingBytes()
+	if granted <= 0 {
+		return nil, vectorstore.ErrScanBudget
+	}
+	raw, err := c.readUpTo(meter.Context(), call, min(granted, c.maxResponseBytes))
+	return raw, errors.Join(err, meter.ChargePage(0, int64(len(raw))))
+}
+
+func (c *client) readUpTo(ctx context.Context, call call, limit int64) (raw []byte, err error) {
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	if limit < 0 {
-		return nil, errors.New("elastic: response limit must not be negative")
-	}
-	limit = min(cmp.Or(limit, c.maxResponseBytes), c.maxResponseBytes)
-	endpoint, err := url.Parse(path)
+	endpoint, err := url.Parse(call.path)
 	if err != nil {
 		return nil, err
 	}
-	endpoint.RawQuery = query.Encode()
-	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
+	endpoint.RawQuery = call.query.Encode()
+	request, err := http.NewRequestWithContext(ctx, call.method, endpoint.String(), bytes.NewReader(call.body))
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", mediaTypeJSON)
-	contentType := mediaTypeJSON
-	if path == bulkPath {
-		contentType = mediaTypeNDJSON
-	}
-	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("Content-Type", call.contentType)
 	response, callErr := c.perform(request)
 	if response == nil {
 		return nil, callErr
@@ -90,12 +80,8 @@ func (c *Client) Read(ctx context.Context, method, path string, query url.Values
 	if response.StatusCode == 0 && callErr != nil {
 		return nil, err
 	}
-	if int64(len(raw)) > limit {
-		if limit < c.maxResponseBytes {
-			err = errors.Join(err, vectorstore.ErrScanBudget)
-		} else {
-			err = errors.Join(err, ErrResponseLimit)
-		}
+	if int64(len(raw)) > c.maxResponseBytes {
+		err = errors.Join(err, ErrResponseLimit)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		err = errors.Join(err, httpguard.NewResponseError(response.StatusCode, response.Header))

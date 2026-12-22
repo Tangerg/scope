@@ -87,7 +87,9 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 }
 
 func nativeNeighbors(body []byte) ([]string, bool, error) {
-	var search searchSyntax
+	var search struct {
+		KNN *nearestNeighborQuery `json:"knn"`
+	}
 	if err := jsonv2.Unmarshal(body, &search); err != nil || search.KNN == nil {
 		return nil, false, err
 	}
@@ -109,14 +111,7 @@ func (n *nativeIndex) setEmbedding(change func(*fixtureField)) {
 
 func (n *nativeIndex) store() *elastic.Store {
 	n.t.Helper()
-	return n.storeThrough(n.client)
-}
-
-// storeThrough admits the index through a client that may observe or alter
-// the native exchange.
-func (n *nativeIndex) storeThrough(client APIClient) *elastic.Store {
-	n.t.Helper()
-	store, err := NewStore(n.t.Context(), StoreConfig{Client: client, IndexName: elastictest.IndexName, Space: fixtureSpace})
+	store, err := NewStore(n.t.Context(), StoreConfig{Client: n.client, IndexName: elastictest.IndexName, Space: fixtureSpace})
 	if err != nil {
 		n.t.Fatal(err)
 	}

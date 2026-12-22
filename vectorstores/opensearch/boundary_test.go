@@ -14,6 +14,7 @@ import (
 
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
+	"github.com/Tangerg/scope/vectorstores/protocol/elastic"
 )
 
 func TestNMSLibFilteredSearchRejectsBeforeModelOrNativeIO(t *testing.T) {
@@ -66,8 +67,8 @@ func TestNativeStreamingTransportEnforcesBoundBeforeBuffering(t *testing.T) {
 			t.Error(closeErr)
 		}
 	})
-	protocol := fixtureProtocol(t, client, 16)
-	if raw, requestErr := protocol.Read(t.Context(), http.MethodGet, "/documents/_mapping", nil, nil, 0); requestErr == nil || len(raw) != 17 || body.read != 17 || !body.closed {
-		t.Fatalf("native transport buffered past boundary: read=%d closed=%v raw=%s error=%v", body.read, body.closed, raw, requestErr)
+	store, err := NewStore(t.Context(), StoreConfig{Client: client, IndexName: "documents", Space: fixtureSpace, MaxResponseBytes: 16})
+	if store != nil || !errors.Is(err, elastic.ErrResponseLimit) || body.read != 17 || !body.closed {
+		t.Fatalf("native transport buffered past boundary: read=%d closed=%v error=%v", body.read, body.closed, err)
 	}
 }

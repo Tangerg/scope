@@ -2,7 +2,11 @@ package elastic
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
+
+	"github.com/Tangerg/scope/core/document"
+	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 const (
@@ -60,26 +64,42 @@ type Hit struct {
 	Source      json.RawMessage              `json:"_source"`
 }
 
-func (h Hit) Validate() error {
+func (h Hit) validate() error {
 	if h.Index == "" || h.Routing != "" || len(h.Fields[routingField]) != 0 {
 		return errors.New("elastic: native hit has no concrete index or uses custom routing")
-	}
-	if err := DocumentID(h.ID).Validate(); err != nil {
-		return err
-	}
-	if _, err := h.Version(); err != nil {
-		return err
 	}
 	if len(h.Source) == 0 {
 		return errors.New("elastic: native hit is missing stored _source")
 	}
-	return nil
+	return vectorstore.ValidateDocumentID(h.ID)
 }
 
-func (h Hit) Version() (Version, error) {
-	if h.SeqNo == nil || h.PrimaryTerm == nil {
-		return Version{}, errors.New("elastic: native hit is missing concurrency tokens")
+// document decodes a ranked record; its search result admits it.
+func (h Hit) document() (*document.Document, error) {
+	if err := h.validate(); err != nil {
+		return nil, err
 	}
-	version := Version{SeqNo: *h.SeqNo, PrimaryTerm: *h.PrimaryTerm}
-	return version, version.Validate()
+	var record struct {
+		Content      string `json:"content"`
+		MetadataJSON string `json:"metadata_json"`
+	}
+	if err := jsonv2.Unmarshal(h.Source, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return nil, err
+	}
+	doc := &document.Document{ID: h.ID, Text: record.Content}
+	return doc, doc.UnmarshalStoredMetadata([]byte(record.MetadataJSON))
+}
+
+// version is the write a record was read at; a conditional delete holds the
+// record to it.
+type version struct {
+	seqNo       int64
+	primaryTerm int64
+}
+
+func (h Hit) version() (version, error) {
+	if h.SeqNo == nil || h.PrimaryTerm == nil || *h.SeqNo < 0 || *h.PrimaryTerm <= 0 {
+		return version{}, errors.New("elastic: native hit is missing valid concurrency tokens")
+	}
+	return version{seqNo: *h.SeqNo, primaryTerm: *h.PrimaryTerm}, nil
 }

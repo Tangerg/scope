@@ -1,15 +1,14 @@
 package elastic
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
-	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -19,44 +18,39 @@ func scrollPage(cursor string, total int, hits ...string) string {
 }
 
 func scrollHit(id, tenant string) string {
-	return fmt.Sprintf(`{"_index":"documents","_id":%q,"_seq_no":3,"_primary_term":1,"_source":{"tenant":%q}}`, id, tenant)
+	return fmt.Sprintf(`{"_index":"documents","_id":%q,"_seq_no":3,"_primary_term":1,"_source":{"metadata_json":%q}}`, id, `{"tenant":"`+tenant+`"}`)
 }
 
-func configuredScroll(t *testing.T, transport *scriptedTransport, configure func(*ScrollConfig)) *Scroll {
+func selectFixture(t *testing.T, store *Store, budget vectorstore.ScanBudget, predicate filter.Predicate) (map[string]version, error) {
 	t.Helper()
-	config := ScrollConfig{Client: protocolClient(t, transport, 0), Index: "documents", Request: []byte(`{"query":{"match_all":{}}}`), Budget: fixtureBudget(), Decode: decodeFixtureHit}
-	if configure != nil {
-		configure(&config)
-	}
-	scroll, err := NewScroll(config)
+	meter, err := budget.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return scroll
+	defer meter.Close()
+	return store.selectMatches(meter, predicate)
 }
+
+func everyRecord() filter.Predicate { return filter.IsNull("absent") }
 
 func TestScrollExhaustsMembershipBeforeReturningAndClearsLatestCursor(t *testing.T) {
 	transport := &scriptedTransport{t: t, replies: []wireReply{
 		{status: 200, body: scrollPage("first", 2, scrollHit("one", "alpha"))},
-		{status: 200, body: scrollPage("second", 2, scrollHit("two", "beta"))},
-		{status: 200, body: scrollPage("last", 2)},
+		{status: 200, body: scrollPage("last", 2, scrollHit("two", "beta"))},
 		{status: 200, body: `{"succeeded":true,"num_freed":1}`},
 	}}
-	scroll := configuredScroll(t, transport, nil)
-	selected, err := scroll.Select(t.Context(), filter.EQ("tenant", "alpha"))
-	if err != nil || len(selected) != 1 || selected["one"] != (Version{SeqNo: 3, PrimaryTerm: 1}) {
+	selected, err := selectFixture(t, protocolStore(transport, 0), fixtureBudget(), filter.EQ("tenant", "alpha"))
+	if err != nil || len(selected) != 1 || selected["one"] != (version{seqNo: 3, primaryTerm: 1}) {
 		t.Fatalf("selection=%v error=%v", selected, err)
 	}
-	for id, version := range selected {
-		if err := version.Validate(); err != nil {
-			t.Fatalf("invalid version for %q: %v", id, err)
-		}
+	if want := `{"size":1000,"track_total_hits":true,"stored_fields":["_routing"],"_source":["metadata_json"],"seq_no_primary_term":true,"sort":["_doc"]}`; transport.requests[0].body != want {
+		t.Fatalf("scan asked for %s, want only what a predicate reads: %s", transport.requests[0].body, want)
 	}
 	var paths []string
 	for _, request := range transport.requests {
 		paths = append(paths, request.path)
 	}
-	if !slices.Equal(paths, []string{"/documents/_search", "/_search/scroll", "/_search/scroll", "/_search/scroll"}) {
+	if !slices.Equal(paths, []string{"/documents/_search", "/_search/scroll", "/_search/scroll"}) {
 		t.Fatalf("paths=%v", paths)
 	}
 	cleanup := transport.requests[len(transport.requests)-1]
@@ -83,7 +77,11 @@ func TestScrollRejectsUntrustworthyPagesAndStillCleansUp(t *testing.T) {
 		{name: "inexact total", pages: []string{strings.Replace(first, `"relation":"eq"`, `"relation":"gte"`, 1)}},
 		{name: "foreign index", pages: []string{strings.Replace(first, `"_index":"documents"`, `"_index":"other"`, 1)}},
 		{name: "record budget", pages: []string{scrollPage("first", 11)}, budget: true},
-		{name: "damaged source", pages: []string{strings.Replace(first, `"_source":{"tenant":"alpha"}`, `"_source":[]`, 1)}},
+		{name: "unprojected source", pages: []string{strings.Replace(first, `"_source":{`, `"_source":{"content":"text",`, 1)}},
+		{name: "missing version", pages: []string{strings.Replace(first, `"_seq_no":3,`, ``, 1)}},
+		{name: "missing metadata", pages: []string{strings.Replace(first, `"metadata_json"`, `"content"`, 1)}},
+		{name: "more records than declared", pages: []string{scrollPage("first", 1, scrollHit("one", "alpha"), scrollHit("two", "alpha"))}},
+		{name: "fewer records than declared", pages: []string{scrollPage("first", 2, scrollHit("one", "alpha")), scrollPage("second", 2)}},
 		{name: "truncated after cursor", pages: []string{`{"_scroll_id":"observed","hits":`}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
@@ -92,7 +90,7 @@ func TestScrollRejectsUntrustworthyPagesAndStillCleansUp(t *testing.T) {
 				transport.replies = append(transport.replies, wireReply{status: 200, body: page})
 			}
 			transport.replies = append(transport.replies, wireReply{status: 200, body: `{"succeeded":true,"num_freed":1}`})
-			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), filter.Predicate{})
+			selected, err := selectFixture(t, protocolStore(transport, 0), fixtureBudget(), everyRecord())
 			if err == nil || selected != nil {
 				t.Fatalf("selection=%v error=%v", selected, err)
 			}
@@ -122,14 +120,13 @@ func TestScrollResponseBudgetPreservesCleanupCause(t *testing.T) {
 				}
 				replies = append(replies, wireReply{status: 200, body: oversized}, wireReply{status: 503, body: `{}`, closeErr: cause})
 				transport := &scriptedTransport{t: t, replies: replies}
-				scroll := configuredScroll(t, transport, func(config *ScrollConfig) {
-					if nativeLimit {
-						config.Client = protocolClient(t, transport, limit)
-					} else {
-						config.Budget.MaxBytes = limit
-					}
-				})
-				selected, err := scroll.Select(t.Context(), filter.Predicate{})
+				store, budget := protocolStore(transport, 0), fixtureBudget()
+				if nativeLimit {
+					store = protocolStore(transport, limit)
+				} else {
+					budget.MaxBytes = limit
+				}
+				selected, err := selectFixture(t, store, budget, everyRecord())
 				if selected != nil || !errors.Is(err, cause) {
 					t.Fatalf("selection=%v error=%v", selected, err)
 				}
@@ -152,7 +149,7 @@ func TestScrollCleanupMustAcknowledgeRelease(t *testing.T) {
 	for _, receipt := range []string{`{`, `{}`, `{"succeeded":false,"num_freed":1}`, `{"succeeded":true,"num_freed":-1}`} {
 		t.Run(receipt, func(t *testing.T) {
 			transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: scrollPage("first", 0)}, {status: 200, body: receipt}}}
-			selected, err := configuredScroll(t, transport, nil).Select(t.Context(), filter.Predicate{})
+			selected, err := selectFixture(t, protocolStore(transport, 0), fixtureBudget(), everyRecord())
 			if selected != nil || err == nil {
 				t.Fatalf("selection=%v error=%v", selected, err)
 			}
@@ -160,58 +157,26 @@ func TestScrollCleanupMustAcknowledgeRelease(t *testing.T) {
 	}
 }
 
-func TestScrollAdmissionAndDecoderBoundary(t *testing.T) {
-	transport := &scriptedTransport{t: t}
-	config := ScrollConfig{Client: protocolClient(t, transport, 0), Index: "documents", Request: []byte(`{}`), Budget: fixtureBudget(), Decode: decodeFixtureHit}
-	for _, change := range []func(*ScrollConfig){
-		func(c *ScrollConfig) { c.Client = nil },
-		func(c *ScrollConfig) { c.Decode = nil },
-		func(c *ScrollConfig) { c.Index = "*" },
-		func(c *ScrollConfig) { c.Budget.MaxBytes = 0 },
-		func(c *ScrollConfig) { c.Request = []byte(`{`) },
-	} {
-		invalid := config
-		change(&invalid)
-		if scroll, err := NewScroll(invalid); scroll != nil || err == nil {
-			t.Fatalf("invalid config=%+v error=%v", invalid, err)
-		}
-	}
-	for _, scroll := range []*Scroll{nil, {}} {
-		if selected, err := scroll.Select(t.Context(), filter.Predicate{}); selected != nil || err == nil {
-			t.Fatalf("invalid scroll=%v error=%v", selected, err)
-		}
-	}
-	scroll, err := NewScroll(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if selected, err := scroll.Select(ctx, filter.Predicate{}); selected != nil || !errors.Is(err, context.Canceled) || len(transport.requests) != 0 {
-		t.Fatalf("cancellation reached transport: %v %v", selected, err)
-	}
-	for _, doc := range []*document.Document{nil, {ID: "other", Text: "text"}, {ID: "one"}} {
-		transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: scrollPage("first", 1, scrollHit("one", "alpha"))}, {status: 200, body: `{"succeeded":true,"num_freed":1}`}}}
-		scroll := configuredScroll(t, transport, func(config *ScrollConfig) { config.Decode = func(Hit) (*document.Document, error) { return doc, nil } })
-		if selected, err := scroll.Select(t.Context(), filter.Predicate{}); selected != nil || err == nil {
-			t.Fatalf("invalid decoded document=%v error=%v", selected, err)
-		}
+func TestScanPageFitsTheResultWindow(t *testing.T) {
+	transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: scrollPage("first", 0)}, {status: 200, body: `{"succeeded":true,"num_freed":1}`}}}
+	store := protocolStore(transport, 0)
+	store.index.resultWindow = 7
+	if _, err := selectFixture(t, store, fixtureBudget(), everyRecord()); err != nil || !strings.HasPrefix(transport.requests[0].body, `{"size":7,`) {
+		t.Fatalf("error = %v, request %s", err, transport.requests[0].body)
 	}
 }
 
-func TestScrollTreatsZeroPredicateAsAbsentAndRejectsInvalidPredicatesBeforeIO(t *testing.T) {
-	var predicate filter.Predicate
-	transport := &scriptedTransport{t: t, replies: []wireReply{
-		{status: 200, body: scrollPage("first", 0)},
-		{status: 200, body: `{"succeeded":true,"num_freed":1}`},
-	}}
-	selected, err := configuredScroll(t, transport, nil).Select(t.Context(), predicate)
-	if err != nil || len(selected) != 0 {
-		t.Fatalf("zero predicate: %v %v", selected, err)
-	}
-	transport = &scriptedTransport{t: t}
-	selected, err = configuredScroll(t, transport, nil).Select(t.Context(), filter.EQ("invalid name", 1))
-	if err == nil || selected != nil || len(transport.requests) != 0 {
-		t.Fatalf("invalid predicate reached transport: %v %v", selected, err)
-	}
+// One grant covers a whole operation, so its elapsed time is the budget's
+// failure rather than an unexplained deadline.
+func TestElapsedGrantIsTheScanBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := protocolStore(&scriptedTransport{t: t}, 0)
+		store.client.perform = func(request *http.Request) (*http.Response, error) {
+			<-request.Context().Done()
+			return nil, request.Context().Err()
+		}
+		if err := store.DeleteMatching(t.Context(), everyRecord(), fixtureBudget()); !errors.Is(err, vectorstore.ErrScanBudget) {
+			t.Fatalf("error = %v, want ErrScanBudget", err)
+		}
+	})
 }

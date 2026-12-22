@@ -2,7 +2,6 @@ package elastic
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/vectorstore"
+	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
 
 func TestBulkReceiptSurvivesReadAndCloseFailures(t *testing.T) {
@@ -34,15 +34,7 @@ func TestBulkReceiptSurvivesReadAndCloseFailures(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			transport := &scriptedTransport{t: t, replies: []wireReply{sample.reply}}
-			plan := bulkPlan(t, Index, 0)
-			for _, id := range []string{"one", "two"} {
-				if err := plan.Index(id, struct {
-					Text string `json:"text"`
-				}{Text: id}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			err := plan.Publish(t.Context(), protocolClient(t, transport, 0))
+			err := publishRecords(t, protocolStore(transport, 0), "one", "two")
 			writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
 			if !ok {
 				t.Fatalf("missing write evidence: %v", err)
@@ -66,15 +58,9 @@ func TestBulkReceiptSurvivesReadAndCloseFailures(t *testing.T) {
 func TestBulkPublicationPartitionsAndPreservesSegmentEvidence(t *testing.T) {
 	const receipt = `{"errors":false,"items":[{"index":{"_index":"documents","_id":"one","status":201}}]}`
 	transport := &scriptedTransport{t: t, replies: []wireReply{{status: 200, body: receipt}, {status: 200, body: `{`}}}
-	plan := bulkPlan(t, Index, 100)
-	for _, id := range []string{"one", "two", "three"} {
-		if err := plan.Index(id, struct {
-			Text string `json:"text"`
-		}{Text: id}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := plan.Publish(t.Context(), protocolClient(t, transport, 0))
+	store := protocolStore(transport, 0)
+	store.config.MaxBulkBytes = 110
+	err := publishRecords(t, store, "one", "two", "three")
 	writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
 	if !ok {
 		t.Fatalf("missing receipt: %v", err)
@@ -83,7 +69,7 @@ func TestBulkPublicationPartitionsAndPreservesSegmentEvidence(t *testing.T) {
 	if !slices.Equal(outcome.Acknowledged, []string{"one"}) || !slices.Equal(outcome.Unconfirmed, []string{"two"}) || !slices.Equal(outcome.Unattempted, []string{"three"}) {
 		t.Fatalf("segment evidence=%+v", outcome)
 	}
-	if len(transport.requests) != 2 || transport.requests[0].body != "{\"index\":{\"_index\":\"documents\",\"_id\":\"one\"}}\n{\"text\":\"one\"}\n" {
+	if len(transport.requests) != 2 || transport.requests[0].body != `{"index":{"_index":"documents","_id":"one"}}`+"\n"+`{"content":"one","embedding":[1],"metadata_json":"null"}`+"\n" {
 		t.Fatalf("publications=%+v", transport.requests)
 	}
 	if transport.requests[0].header.Get("Content-Type") != "application/x-ndjson" {
@@ -93,71 +79,39 @@ func TestBulkPublicationPartitionsAndPreservesSegmentEvidence(t *testing.T) {
 
 func TestDeletePlanOwnsVersionAndAbsenceSemantics(t *testing.T) {
 	const missing = `{"errors":false,"items":[{"delete":{"_index":"documents","_id":"one","status":404}}]}`
-	for _, conditional := range []bool{false, true} {
-		t.Run(fmt.Sprint(conditional), func(t *testing.T) {
-			transport := &scriptedTransport{t: t, replies: []wireReply{{status: http.StatusOK, body: missing}}}
-			plan := bulkPlan(t, Delete, 0)
-			var version *Version
-			if conditional {
-				version = &Version{SeqNo: 3, PrimaryTerm: 1}
-			}
-			if err := plan.Delete("one", version); err != nil {
-				t.Fatal(err)
-			}
-			err := plan.Publish(t.Context(), protocolClient(t, transport, 0))
-			if (err != nil) != conditional {
-				t.Fatalf("conditional=%v error=%v", conditional, err)
-			}
-			if conditional && !strings.Contains(transport.requests[0].body, `"if_seq_no":3,"if_primary_term":1`) {
-				t.Fatal("conditional version was lost")
-			}
-		})
-	}
+	t.Run("unconditional", func(t *testing.T) {
+		transport := &scriptedTransport{t: t, replies: []wireReply{{status: http.StatusOK, body: missing}}}
+		if err := protocolStore(transport, 0).DeleteIDs(t.Context(), []string{"one"}); err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"delete":{"_index":"documents","_id":"one"}}` + "\n"; transport.requests[0].body != want {
+			t.Fatalf("body = %s", transport.requests[0].body)
+		}
+	})
+	t.Run("conditional", func(t *testing.T) {
+		transport := &scriptedTransport{t: t, replies: []wireReply{
+			{status: http.StatusOK, body: scrollPage("cursor", 1, scrollHit("one", "alpha"))},
+			{status: http.StatusOK, body: `{"succeeded":true,"num_freed":1}`},
+			{status: http.StatusOK, body: missing},
+		}}
+		if err := protocolStore(transport, 0).DeleteMatching(t.Context(), filter.EQ("tenant", "alpha"), fixtureBudget()); err == nil {
+			t.Fatal("a vanished snapshot member was reported as deleted")
+		}
+		if body := transport.requests[2].body; !strings.Contains(body, `"if_seq_no":3,"if_primary_term":1`) {
+			t.Fatalf("conditional version was lost: %s", body)
+		}
+	})
 }
 
 func TestBulkPlanRejectsInvalidAdmissionWithoutPublication(t *testing.T) {
-	for _, config := range []BulkConfig{
-		{Index: "documents", Operation: Index, MaxBytes: -1},
-		{Index: "documents", Operation: "update"},
-		{Index: "documents,*", Operation: Index},
-	} {
-		if plan, err := NewBulkPlan(config); plan != nil || err == nil {
-			t.Fatalf("invalid plan=%v error=%v", plan, err)
-		}
+	transport := &scriptedTransport{t: t}
+	store := protocolStore(transport, 0)
+	store.config.MaxBulkBytes = 110
+	if err := publishRecords(t, store, "one", strings.Repeat("x", 80)); err == nil || !strings.Contains(err.Error(), "MaxBulkBytes is 110") {
+		t.Fatalf("oversized action admitted: %v", err)
 	}
-	plan := bulkPlan(t, Index, 70)
-	if err := plan.Index("one", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := plan.Index("one", true); !errors.Is(err, vectorstore.ErrDuplicateDocumentID) {
-		t.Fatalf("duplicate identity admitted: %v", err)
-	}
-	if err := plan.Index("two", strings.Repeat("x", 100)); err == nil {
-		t.Fatal("oversized action admitted")
-	}
-	if err := plan.Index("", true); !errors.Is(err, vectorstore.ErrMissingDocumentID) {
-		t.Fatal(err)
-	}
-	if err := plan.Index("bad", make(chan int)); err == nil {
-		t.Fatal("unencodable source admitted")
-	}
-	if err := plan.Delete("one", nil); err == nil {
-		t.Fatal("mixed operation admitted")
-	}
-	deletion := bulkPlan(t, Delete, 0)
-	if err := deletion.Index("one", true); err == nil {
-		t.Fatal("mixed operation admitted")
-	}
-	for _, version := range []Version{{SeqNo: -1, PrimaryTerm: 1}, {SeqNo: 0, PrimaryTerm: 0}} {
-		if err := deletion.Delete("one", &version); err == nil {
-			t.Fatal("invalid version admitted")
-		}
-	}
-	if err := (*BulkPlan)(nil).Publish(t.Context(), nil); err == nil {
-		t.Fatal("nil plan accepted")
-	}
-	if err := new(BulkPlan).Publish(t.Context(), nil); err == nil {
-		t.Fatal("uninitialized plan accepted")
+	if err := publishRecords(t, store, strings.Repeat("x", 513)); !errors.Is(err, vectorstore.ErrInvalidDocument) {
+		t.Fatalf("oversized identity admitted: %v", err)
 	}
 }
 
@@ -165,15 +119,20 @@ func TestBulkResponseLimitKeepsCompleteItemPrefix(t *testing.T) {
 	const prefix = `{"errors":false,"items":[{"index":{"_index":"documents","_id":"one","status":201}},`
 	const suffix = `{"index":{"_index":"documents","_id":"two","status":201}}]}`
 	transport := &scriptedTransport{t: t, replies: []wireReply{{status: http.StatusOK, body: prefix + suffix}}}
-	plan := bulkPlan(t, Index, 0)
-	for _, id := range []string{"one", "two"} {
-		if err := plan.Index(id, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := plan.Publish(t.Context(), protocolClient(t, transport, int64(len(prefix))))
+	err := publishRecords(t, protocolStore(transport, int64(len(prefix))), "one", "two")
 	writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
 	if !ok || !errors.Is(err, ErrResponseLimit) || !slices.Equal(writeErr.Outcome().Acknowledged, []string{"one"}) || !slices.Equal(writeErr.Outcome().Unconfirmed, []string{"two"}) {
 		t.Fatalf("bounded receipt: %v", err)
 	}
+}
+
+func publishRecords(t *testing.T, store *Store, ids ...string) error {
+	t.Helper()
+	plan := store.plan(operationIndex)
+	for _, id := range ids {
+		if err := plan.add(id, nil, &StoredDocument{Content: id, Embedding: []float32{1}, MetadataJSON: "null"}); err != nil {
+			return err
+		}
+	}
+	return plan.publish(t.Context(), store.client)
 }

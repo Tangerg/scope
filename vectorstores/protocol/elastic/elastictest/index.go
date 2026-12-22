@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"io"
 	"maps"
@@ -98,9 +99,8 @@ type Index struct {
 	SearchBodies, BulkBodies [][]byte
 	// BulkFailureAt fails the bulk request with this one-based ordinal.
 	BulkFailureAt int
-	// Reply answers every nearest-neighbor search and ScanReply every scan
-	// start in place of the rows.
-	Reply, ScanReply any
+	// Reply answers every nearest-neighbor search in place of the rows.
+	Reply any
 	// BeforeSearch runs once before the next nearest-neighbor search, and
 	// BeforeDelete once before the next delete, which then conflicts.
 	BeforeSearch, BeforeDelete func()
@@ -300,7 +300,8 @@ func (i *Index) search(r *http.Request) (any, bool, int) {
 	}
 	i.SearchBodies = append(i.SearchBodies, body)
 	var request struct {
-		Size int `json:"size"`
+		Size   int      `json:"size"`
+		Source []string `json:"_source"`
 	}
 	if decodeErr := jsonv2.Unmarshal(body, &request); decodeErr != nil {
 		i.t.Error(decodeErr)
@@ -312,7 +313,7 @@ func (i *Index) search(r *http.Request) (any, bool, int) {
 		return nil, true, http.StatusInternalServerError
 	}
 	if !nearest {
-		return i.scan(), true, http.StatusOK
+		return i.scan(request.Source), true, http.StatusOK
 	}
 	if i.BeforeSearch != nil {
 		i.BeforeSearch()
@@ -335,18 +336,34 @@ func (i *Index) search(r *http.Request) (any, bool, int) {
 		return strings.Compare(left.ID, right.ID)
 	})
 	hits = hits[:min(len(hits), request.Size)]
+	i.project(hits, request.Source)
 	return i.Page(hits, len(hits), ""), true, http.StatusOK
 }
 
-// scan starts a scroll over a sorted snapshot of the rows.
-func (i *Index) scan() any {
-	if i.ScanReply != nil {
-		return i.ScanReply
+// project keeps the _source members a search asks for. Without a projection a
+// record would carry its vector back, which no Store read needs.
+func (i *Index) project(hits []elastic.Hit, fields []string) {
+	for index := range hits {
+		var source map[string]jsontext.Value
+		if err := jsonv2.Unmarshal(hits[index].Source, &source); err != nil {
+			i.t.Error(err)
+		}
+		maps.DeleteFunc(source, func(name string, _ jsontext.Value) bool { return !slices.Contains(fields, name) })
+		raw, err := jsonv2.Marshal(source)
+		if err != nil {
+			i.t.Error(err)
+		}
+		hits[index].Source = raw
 	}
+}
+
+// scan starts a scroll over a sorted snapshot of the rows.
+func (i *Index) scan(fields []string) any {
 	i.snapshot = nil
 	for _, id := range slices.Sorted(maps.Keys(i.Rows)) {
 		i.snapshot = append(i.snapshot, i.Hit(id))
 	}
+	i.project(i.snapshot, fields)
 	end := min(i.PageSize, len(i.snapshot))
 	i.position = end
 	return i.Page(i.snapshot[:end], len(i.snapshot), "cursor")

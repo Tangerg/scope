@@ -113,23 +113,12 @@ func (n nativeSchema) Score(raw float64) (vectorstore.Score, error) {
 
 func (nativeSchema) CheckFilteredSearch() error { return nil }
 
-func (nativeSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
-	syntax := searchSyntax{}
-	if neighbors != nil {
-		syntax.KNN = &nearestNeighborQuery{Field: elastic.EmbeddingField, QueryVector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
-	}
-	return jsonv2.Marshal(syntax)
+func (nativeSchema) NearestClause(neighbors elastic.Neighbors) (jsontext.Value, error) {
+	return jsonv2.Marshal(nearestClause{KNN: nearestNeighborQuery{Field: elastic.EmbeddingField, QueryVector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}})
 }
 
-type searchSyntax struct {
-	Source sourceProjection      `json:"_source"`
-	KNN    *nearestNeighborQuery `json:"knn,omitzero"`
-}
-
-// A boolean _source request can omit vectors even from a complete stored source.
-// The zero projection explicitly includes the vector required by record decoding.
-type sourceProjection struct {
-	ExcludeVectors bool `json:"exclude_vectors"`
+type nearestClause struct {
+	KNN nearestNeighborQuery `json:"knn"`
 }
 
 type nearestNeighborQuery struct {

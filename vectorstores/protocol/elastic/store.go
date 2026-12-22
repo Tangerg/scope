@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,6 +22,11 @@ import (
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 	"github.com/Tangerg/scope/httpguard"
+)
+
+const (
+	DefaultIndexName    = "scope-vector-index"
+	DefaultMaxBulkBytes = 5_000_000
 )
 
 const (
@@ -56,28 +62,38 @@ func (s StoreConfig) Validate() error {
 	if lo.IsNil(s.Engine) {
 		return errors.New("elastic: Engine is required")
 	}
+	if s.Perform == nil {
+		return errors.New("elastic: Perform is required")
+	}
 	if err := s.Space.Validate(); err != nil {
 		return err
 	}
-	if err := s.client().Validate(); err != nil {
+	s.applyDefaults()
+	if err := s.index().validate(); err != nil {
 		return err
 	}
-	return s.bulk(Index).Validate()
+	if s.MaxBulkBytes < 0 {
+		return errors.New("elastic: MaxBulkBytes must not be negative")
+	}
+	if s.MaxResponseBytes < 0 || s.MaxResponseBytes == math.MaxInt64 {
+		return errors.New("elastic: MaxResponseBytes must allow a bounded response")
+	}
+	return nil
 }
 
-func (s StoreConfig) client() ClientConfig {
-	return ClientConfig{Perform: s.Perform, MaxResponseBytes: s.MaxResponseBytes}
+func (s *StoreConfig) applyDefaults() {
+	s.IndexName = cmp.Or(s.IndexName, DefaultIndexName)
+	s.MaxBulkBytes = cmp.Or(s.MaxBulkBytes, DefaultMaxBulkBytes)
+	s.MaxResponseBytes = cmp.Or(s.MaxResponseBytes, DefaultMaxResponseBytes)
 }
 
-func (s StoreConfig) bulk(operation Operation) BulkConfig {
-	return BulkConfig{Index: cmp.Or(s.IndexName, DefaultIndexName), Operation: operation, MaxBytes: s.MaxBulkBytes}
-}
+func (s StoreConfig) index() indexName { return indexName(s.IndexName) }
 
 // Store implements the Core vector-store capabilities over one Host-provisioned
 // index. Construction binds the mapping and settings for the lifetime of the
 // Store. Reprovisioning the index requires a new Store.
 type Store struct {
-	client *Client
+	client *client
 	config StoreConfig
 	index  admittedIndex
 }
@@ -96,25 +112,31 @@ func (a admittedIndex) narrow(values vector.Coordinates[float64]) (vector.Coordi
 	return narrowed, narrowed.Validate()
 }
 
+// queryVector admits a vector to search the index with.
+func (a admittedIndex) queryVector(values vector.Coordinates[float64]) ([]float32, error) {
+	narrowed, err := a.narrow(values)
+	if err != nil {
+		return nil, err
+	}
+	return narrowed, a.schema.ValidateQueryVector(narrowed)
+}
+
 func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	client, err := NewClient(config.client())
+	config.applyDefaults()
+	store := &Store{client: &client{perform: config.Perform, maxResponseBytes: config.MaxResponseBytes}, config: config}
+	index, err := store.admit(ctx)
 	if err != nil {
 		return nil, err
 	}
-	config.IndexName = cmp.Or(config.IndexName, DefaultIndexName)
-	store := &Store{client: client, config: config}
-	store.index, err = store.admit(ctx)
-	if err != nil {
-		return nil, err
-	}
+	store.index = index
 	return store, nil
 }
 
 func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
-	raw, err := s.client.Read(ctx, http.MethodGet, indexName(s.config.IndexName).path(mappingEndpoint), nil, nil, 0)
+	raw, err := s.client.read(ctx, call{method: http.MethodGet, path: s.config.index().path(mappingEndpoint), contentType: mediaTypeJSON})
 	if err != nil {
 		if failure, ok := errors.AsType[*httpguard.ResponseError](err); ok && failure.HTTPStatus() == http.StatusNotFound {
 			return admittedIndex{}, fmt.Errorf("%w: %w", ErrIndexMissing, err)
@@ -132,7 +154,7 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 		return admittedIndex{}, fmt.Errorf("%w: requires one concrete index without aliases", ErrIncompatibleIndex)
 	}
 	query := url.Values{"flat_settings": {"true"}, "include_defaults": {"true"}, "name": {settingNames(s.config.Engine.SettingNames())}}
-	raw, err = s.client.Read(ctx, http.MethodGet, indexName(s.config.IndexName).path(settingsEndpoint), query, nil, 0)
+	raw, err = s.client.read(ctx, call{method: http.MethodGet, path: s.config.index().path(settingsEndpoint), query: query, contentType: mediaTypeJSON})
 	if err != nil {
 		return admittedIndex{}, err
 	}
@@ -169,7 +191,7 @@ func (s *Store) admit(ctx context.Context) (admittedIndex, error) {
 
 func (s *Store) Space() vectorstore.SpaceID { return s.config.Space }
 
-func (s *Store) CheckDocument(doc *document.Document) error { return DocumentID(doc.ID).Validate() }
+func (s *Store) CheckDocument(doc *document.Document) error { return requireNativeID(doc.ID) }
 
 func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := batch.ValidateFor(s.config.Space); err != nil {
@@ -178,15 +200,8 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	plan, err := NewBulkPlan(s.config.bulk(Index))
-	if err != nil {
-		return err
-	}
+	plan := s.plan(operationIndex)
 	for _, r := range batch.Records {
-		doc := r.Document
-		if err := s.CheckDocument(doc); err != nil {
-			return err
-		}
 		coords, err := s.index.narrow(r.Values)
 		if err != nil {
 			return err
@@ -194,15 +209,20 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		if err = s.index.schema.ValidateIndexedVector(coords); err != nil {
 			return err
 		}
-		facts, err := doc.MarshalStoredMetadata()
+		facts, err := r.Document.MarshalStoredMetadata()
 		if err != nil {
 			return err
 		}
-		if err := plan.Index(doc.ID, StoredDocument{Content: doc.Text, MetadataJSON: string(facts), Embedding: coords}); err != nil {
+		record := &StoredDocument{Content: r.Document.Text, MetadataJSON: string(facts), Embedding: coords}
+		if err := plan.add(r.Document.ID, nil, record); err != nil {
 			return err
 		}
 	}
-	return plan.Publish(ctx, s.client)
+	return plan.publish(ctx, s.client)
+}
+
+func (s *Store) plan(operation operation) *bulkPlan {
+	return &bulkPlan{index: s.config.index(), maxBytes: s.config.MaxBulkBytes, operation: operation}
 }
 
 func (s *Store) CheckOptions(options vectorstore.SearchOptions) error {
@@ -229,7 +249,15 @@ func (s *Store) Query(ctx context.Context, q *vectorstore.Query) (*vectorstore.S
 	if err := s.CheckOptions(q.Options); err != nil {
 		return nil, err
 	}
-	return s.rank(ctx, q, nil)
+	vector, err := s.index.queryVector(q.Values)
+	if err != nil {
+		return nil, err
+	}
+	hits, err := s.search(ctx, Neighbors{Vector: vector, K: q.Options.ResultLimit()})
+	if err != nil {
+		return nil, err
+	}
+	return respond(hits, q.Options)
 }
 
 // QueryByScan interprets the filter over a budgeted scroll of the whole index,
@@ -244,86 +272,89 @@ func (s *Store) QueryByScan(ctx context.Context, q *vectorstore.Query, budget ve
 	if err := s.admitOptions(q.Options); err != nil {
 		return nil, err
 	}
-	if err := budget.Validate(); err != nil {
+	if err := s.index.schema.CheckFilteredSearch(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
-	return s.rank(ctx, q, &budget)
+	vector, err := s.index.queryVector(q.Values)
+	if err != nil {
+		return nil, err
+	}
+	meter, err := budget.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer meter.Close()
+	matches, err := s.selectMatches(meter, q.Options.Filter)
+	if err != nil {
+		return nil, err
+	}
+	var ranked []rankedHit
+	for ids := range slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize) {
+		hits, searchErr := s.search(meter.Context(), Neighbors{Vector: vector, K: q.Options.ResultLimit(), Filter: newIDFilter(ids)})
+		if searchErr != nil {
+			return nil, searchErr
+		}
+		ranked = append(ranked, hits...)
+	}
+	return respond(ranked, q.Options)
 }
 
-type rankedResult struct {
+type rankedHit struct {
 	result vectorstore.SearchResult
 	// native orders results across candidate groups before Core normalization
 	// can saturate distinct native scores.
 	native float64
 }
 
-func (s *Store) rank(ctx context.Context, request *vectorstore.Query, budget *vectorstore.ScanBudget) (*vectorstore.SearchResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if !request.Options.Filter.IsZero() {
-		if err := s.index.schema.CheckFilteredSearch(); err != nil {
-			return nil, err
-		}
-	}
-	query, err := s.index.narrow(request.Values)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.index.schema.ValidateQueryVector(query); err != nil {
-		return nil, err
-	}
-	groups := []*IDFilter{nil}
-	if !request.Options.Filter.IsZero() {
-		matches, selectErr := s.selectMatches(ctx, request.Options.Filter, *budget)
-		if selectErr != nil {
-			return nil, selectErr
-		}
-		if len(matches) == 0 {
-			return &vectorstore.SearchResponse{}, nil
-		}
-		groups = nil
-		for ids := range slices.Chunk(slices.Sorted(maps.Keys(matches)), filterBatchSize) {
-			groups = append(groups, newIDFilter(ids))
-		}
-	}
-	var ranked []rankedResult
-	for _, group := range groups {
-		results, searchErr := s.search(ctx, &Neighbors{Vector: query, K: request.Options.ResultLimit(), Filter: group})
-		if searchErr != nil {
-			return nil, searchErr
-		}
-		ranked = append(ranked, results...)
-	}
-	slices.SortFunc(ranked, func(left, right rankedResult) int {
-		if order := cmp.Compare(right.native, left.native); order != 0 {
-			return order
-		}
-		return strings.Compare(left.result.Document.ID, right.result.Document.ID)
+func respond(ranked []rankedHit, options vectorstore.SearchOptions) (*vectorstore.SearchResponse, error) {
+	slices.SortFunc(ranked, func(left, right rankedHit) int {
+		return cmp.Or(cmp.Compare(right.native, left.native), strings.Compare(left.result.Document.ID, right.result.Document.ID))
 	})
-	ranked = ranked[:min(len(ranked), request.Options.ResultLimit())]
-	var results []vectorstore.SearchResult
-	for _, hit := range ranked {
-		if hit.result.Score >= request.Options.MinScore {
-			results = append(results, hit.result)
+	response := new(vectorstore.SearchResponse)
+	for _, hit := range ranked[:min(len(ranked), options.ResultLimit())] {
+		if hit.result.Score >= options.MinScore {
+			response.Results = append(response.Results, hit.result)
 		}
 	}
-	response := &vectorstore.SearchResponse{Results: results}
-	if err := response.ValidateFor(request.Options); err != nil {
+	if err := response.ValidateFor(options); err != nil {
 		return nil, err
 	}
 	return response, nil
 }
 
-// search ranks one candidate group.
-func (s *Store) search(ctx context.Context, neighbors *Neighbors) ([]rankedResult, error) {
-	body, err := s.searchBody(neighbors.K, neighbors)
+// searchMembers are the members of every search body: what its response checks
+// rely on, and the record fields it returns. No read returns the vector, which
+// no result carries and which would dominate every response.
+type searchMembers struct {
+	Size           int      `json:"size"`
+	TrackTotalHits bool     `json:"track_total_hits"`
+	StoredFields   []string `json:"stored_fields"`
+	Source         []string `json:"_source"`
+}
+
+func newSearchMembers(size int, fields ...string) searchMembers {
+	return searchMembers{Size: size, TrackTotalHits: true, StoredFields: []string{routingField}, Source: fields}
+}
+
+func (s *Store) search(ctx context.Context, neighbors Neighbors) ([]rankedHit, error) {
+	clause, err := s.index.schema.NearestClause(neighbors)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := s.client.Read(ctx, http.MethodPost, indexName(s.config.IndexName).path(searchEndpoint), url.Values{"allow_partial_search_results": {"false"}}, body, 0)
+	body, err := jsonv2.Marshal(struct {
+		searchMembers
+		Nearest jsontext.Value `json:",embed"`
+	}{searchMembers: newSearchMembers(neighbors.K, ContentField, MetadataField), Nearest: clause})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := s.client.read(ctx, call{
+		method:      http.MethodPost,
+		path:        s.config.index().path(searchEndpoint),
+		query:       url.Values{"allow_partial_search_results": {"false"}},
+		contentType: mediaTypeJSON,
+		body:        body,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +366,9 @@ func (s *Store) search(ctx context.Context, neighbors *Neighbors) ([]rankedResul
 		return nil, err
 	}
 	hits := *page.Hits.Hits
-	results := make([]rankedResult, 0, len(hits))
+	ranked := make([]rankedHit, 0, len(hits))
 	for _, hit := range hits {
-		doc, err := decodeRecord(hit, s.index.schema)
+		doc, err := hit.document()
 		if err != nil {
 			return nil, err
 		}
@@ -352,98 +383,51 @@ func (s *Store) search(ctx context.Context, neighbors *Neighbors) ([]rankedResul
 		if err != nil {
 			return nil, err
 		}
-		results = append(results, rankedResult{result: result, native: *hit.Score})
+		ranked = append(ranked, rankedHit{result: result, native: *hit.Score})
 	}
-	return results, nil
+	return ranked, nil
 }
 
 func (s *Store) failure(message string) error {
 	return fmt.Errorf("%s: %s", s.config.Engine.Name(), message)
 }
 
-// searchBody joins Store's request members, which its response checks rely on,
-// with the engine's projection and nearest-neighbor syntax.
-func (s *Store) searchBody(size int, neighbors *Neighbors) ([]byte, error) {
-	syntax, err := s.index.schema.SearchSyntax(neighbors)
-	if err != nil {
-		return nil, err
-	}
-	request := struct {
-		Size             int            `json:"size"`
-		TrackTotalHits   bool           `json:"track_total_hits"`
-		SeqNoPrimaryTerm bool           `json:"seq_no_primary_term"`
-		StoredFields     []string       `json:"stored_fields"`
-		Sort             []string       `json:"sort,omitzero"`
-		Syntax           jsontext.Value `json:",embed"`
-	}{Size: size, TrackTotalHits: true, SeqNoPrimaryTerm: true, StoredFields: []string{routingField}, Syntax: syntax}
-	if neighbors == nil {
-		request.Sort = []string{"_doc"}
-	}
-	return jsonv2.Marshal(request)
-}
-
-func (s *Store) selectMatches(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) (map[string]Version, error) {
-	body, err := s.searchBody(min(filterBatchSize, budget.MaxRecords), nil)
-	if err != nil {
-		return nil, err
-	}
-	decode := func(hit Hit) (*document.Document, error) { return decodeRecord(hit, s.index.schema) }
-	scroll, err := NewScroll(ScrollConfig{Client: s.client, Index: s.config.IndexName, Request: body, Budget: budget, Decode: decode})
-	if err != nil {
-		return nil, err
-	}
-	return scroll.Select(ctx, predicate)
-}
-
 func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	unique, err := vectorstore.DistinctIDs(ids)
-	if err != nil {
+	if err != nil || len(unique) == 0 {
 		return err
 	}
+	plan := s.plan(operationDelete)
+	plan.absenceCompletes = true
 	for _, id := range unique {
-		if err = DocumentID(id).Validate(); err != nil {
+		if err := plan.add(id, nil, nil); err != nil {
 			return err
 		}
 	}
-	if len(unique) == 0 {
-		return nil
-	}
-	plan, err := NewBulkPlan(s.config.bulk(Delete))
-	if err != nil {
-		return err
-	}
-	for _, id := range unique {
-		if err := plan.Delete(id, nil); err != nil {
-			return err
-		}
-	}
-	return plan.Publish(ctx, s.client)
+	return plan.publish(ctx, s.client)
 }
 
 // DeleteMatching completes selection first and deletes each selected record
 // only at the version it was selected at; a conflict is an error.
 func (s *Store) DeleteMatching(ctx context.Context, predicate filter.Predicate, budget vectorstore.ScanBudget) error {
-	if err := budget.Validate(); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget.Timeout)
-	defer cancel()
 	if err := predicate.Validate(); err != nil {
 		return err
 	}
-	matches, err := s.selectMatches(ctx, predicate, budget)
+	meter, err := budget.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	plan, err := NewBulkPlan(s.config.bulk(Delete))
+	defer meter.Close()
+	matches, err := s.selectMatches(meter, predicate)
 	if err != nil {
 		return err
 	}
+	plan := s.plan(operationDelete)
 	for _, id := range slices.Sorted(maps.Keys(matches)) {
-		version := matches[id]
-		if err := plan.Delete(id, &version); err != nil {
+		held := matches[id]
+		if err := plan.add(id, &held, nil); err != nil {
 			return err
 		}
 	}
-	return plan.Publish(ctx, s.client)
+	return plan.publish(meter.Context(), s.client)
 }

@@ -12,13 +12,15 @@
 // record's native _id, at most 512 UTF-8 bytes, is its only identity.
 //
 // Every mutation is admitted completely before the first NDJSON group is sent;
-// MaxBulkBytes bounds each group, including action framing. Query sends only
-// native nearest-neighbor searches and supports no metadata filter. QueryByScan
-// selects candidates through a budgeted Scroll and ranks them by native score
-// before Core normalization, so saturated scores keep their order; selection and
-// ranking are separate reads. DeleteMatching deletes each record only at the
-// sequence number and primary term it was selected at, so a concurrent change is
-// a conflict rather than a blind deletion. DeleteIDs deletes unconditionally.
-// A scroll's point-in-time snapshot does not repeat documents, and every cursor
-// it opened is released, even after an error.
+// MaxBulkBytes bounds each group, including action framing. No read returns a
+// stored vector. Query sends only native nearest-neighbor searches and supports
+// no metadata filter. QueryByScan reads the metadata of every record in one
+// budgeted scroll and ranks the matches by native score before Core
+// normalization, so saturated scores keep their order; selection and ranking are
+// separate reads. A scan charges the bytes of its pages, and its deadline covers
+// the ranking or deletion that follows. DeleteMatching deletes each record only
+// at the sequence number and primary term it was selected at, so a concurrent
+// change is a conflict rather than a blind deletion. DeleteIDs deletes
+// unconditionally. A scroll's point-in-time snapshot does not repeat documents,
+// and every cursor it opened is released, even after an error.
 package elastic

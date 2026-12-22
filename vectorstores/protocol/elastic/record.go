@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Tangerg/scope/core/document"
 	corevector "github.com/Tangerg/scope/core/vector"
-	"github.com/Tangerg/scope/core/vectorstore"
 )
 
 // Record fields of the strict three-field mapping. A record's _source holds
@@ -39,31 +37,6 @@ type StoredDocument struct {
 	Content      string                          `json:"content"`
 	Embedding    corevector.Coordinates[float32] `json:"embedding"`
 	MetadataJSON string                          `json:"metadata_json"`
-}
-
-func decodeRecord(hit Hit, schema Schema) (*document.Document, error) {
-	if err := hit.Validate(); err != nil {
-		return nil, err
-	}
-	var record StoredDocument
-	if err := jsonv2.Unmarshal(hit.Source, &record, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, err
-	}
-	if err := vectorstore.RequireWidth(record.Embedding, schema.Dimensions()); err != nil {
-		return nil, err
-	}
-	if err := schema.ValidateIndexedVector(record.Embedding); err != nil {
-		return nil, err
-	}
-	doc := new(document.Document)
-	if err := doc.UnmarshalStoredMetadata([]byte(record.MetadataJSON)); err != nil {
-		return nil, err
-	}
-	doc.ID, doc.Text = hit.ID, record.Content
-	if err := vectorstore.ValidateDocument(doc); err != nil {
-		return nil, err
-	}
-	return doc, nil
 }
 
 // indexMapping is the engine-neutral part of an index mapping: the namespace

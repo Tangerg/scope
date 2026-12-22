@@ -5,9 +5,10 @@
 //
 // The index declares content, a FLOAT32 knn_vector embedding with explicit
 // dimensions and method engine, and metadata_json as [elastic.Store] requires,
-// with native KNN enabled and both index.derived_source.enabled and
-// index.knn.derived_source.enabled false. Default ingest or search pipelines and
-// trained model_id fields are incompatible. Lucene and Faiss support l2,
+// with native KNN enabled and index.derived_source.enabled false;
+// index.knn.derived_source.enabled is free, because no read returns the vector.
+// Default ingest or search pipelines and trained model_id fields are
+// incompatible. Lucene and Faiss support l2,
 // cosinesimil, and innerproduct; existing NMSLib mappings also support l1 and
 // linf but cannot filter KNN, so filtered NMSLib queries return
 // errors.ErrUnsupported. An omitted space follows OpenSearch's l2 default.

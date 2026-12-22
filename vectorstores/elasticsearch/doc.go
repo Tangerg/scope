@@ -5,10 +5,8 @@
 //
 // The index declares content, an indexed FLOAT32 dense_vector embedding with
 // explicit dimensions, and metadata_json as [elastic.Store] requires; ingest
-// pipelines and per-document routing are incompatible. Reads request vectors
-// explicitly, so Elasticsearch 9.2 and later excluding them from _source by
-// default does not matter. cosine, l2_norm, dot_product, and max_inner_product
-// similarities are supported, with their native magnitude and unit-vector
-// constraints checked before publication. Native KNN keeps its own candidate
-// defaults.
+// pipelines and per-document routing are incompatible. cosine, l2_norm,
+// dot_product, and max_inner_product similarities are supported, with their
+// native magnitude and unit-vector constraints checked before publication.
+// Native KNN keeps its own candidate defaults.
 package elasticsearch

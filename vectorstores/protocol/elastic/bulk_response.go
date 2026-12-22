@@ -16,17 +16,17 @@ type bulkResponse struct {
 	Items  []bulkItem `json:"items"`
 }
 
-func (b bulkResponse) validate(operation Operation, index string, ids []string, absenceCompletes map[string]bool) error {
+func (b bulkResponse) validate(plan *bulkPlan, ids []string) error {
 	if b.Errors == nil || len(b.Items) != len(ids) {
 		return errors.New("elastic: native bulk did not acknowledge every document")
 	}
 	for i, item := range b.Items {
-		result := item.result(operation, index, ids[i])
+		result := item.result(plan.operation, plan.index, ids[i])
 		if result == nil {
 			return errors.New("elastic: native bulk acknowledgment differs from the requested operation or identity")
 		}
-		if !result.accepted(absenceCompletes[ids[i]]) {
-			return fmt.Errorf("elastic: native bulk %s failed for %q: status=%d, error=%s", operation, ids[i], *result.Status, result.Error)
+		if !result.accepted(plan.absenceCompletes) {
+			return fmt.Errorf("elastic: native bulk %s failed for %q: status=%d, error=%s", plan.operation, ids[i], *result.Status, result.Error)
 		}
 	}
 	if *b.Errors {
@@ -37,7 +37,7 @@ func (b bulkResponse) validate(operation Operation, index string, ids []string, 
 
 // Item evidence is usable only inside a coherent envelope. Contradictory
 // summaries invalidate attribution instead of arbitrating two sources of truth.
-func (b bulkResponse) writeFailure(index string, ids []string, cause error) error {
+func (b bulkResponse) writeFailure(index indexName, ids []string, cause error) error {
 	var w vectorstore.WriteOutcome
 	if b.Errors == nil || len(b.Items) > len(ids) {
 		w.Unconfirmed = ids
@@ -49,7 +49,7 @@ func (b bulkResponse) writeFailure(index string, ids []string, cause error) erro
 			w.Unconfirmed = append(w.Unconfirmed, id)
 			continue
 		}
-		r := b.Items[i].result(Index, index, id)
+		r := b.Items[i].result(operationIndex, index, id)
 		if r == nil {
 			w.Unconfirmed = append(w.Unconfirmed, id)
 			continue
@@ -72,7 +72,7 @@ func (b bulkResponse) writeFailure(index string, ids []string, cause error) erro
 }
 
 type bulkItemResult struct {
-	Index  string          `json:"_index"`
+	Index  indexName       `json:"_index"`
 	ID     string          `json:"_id"`
 	Status *int            `json:"status"`
 	Error  json.RawMessage `json:"error,omitzero"`
@@ -103,15 +103,15 @@ func (b *bulkItem) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func (b bulkItem) result(operation Operation, index, id string) *bulkItemResult {
+func (b bulkItem) result(operation operation, index indexName, id string) *bulkItemResult {
 	if len(b.Unknown) != 0 || (b.Index == nil) == (b.Delete == nil) {
 		return nil
 	}
 	var result *bulkItemResult
 	switch operation {
-	case Index:
+	case operationIndex:
 		result = b.Index
-	case Delete:
+	case operationDelete:
 		result = b.Delete
 	}
 	if result == nil || result.ID != id || result.Index != index || result.Status == nil {

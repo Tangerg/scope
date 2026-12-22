@@ -27,7 +27,7 @@ type Schema interface {
 	// Dimensions is the width of every vector the index holds.
 	Dimensions() int
 	// ValidateIndexedVector checks what the engine refuses in a finite vector of
-	// this width that the index stores or returns.
+	// this width that the index stores.
 	ValidateIndexedVector(vector []float32) error
 	// ValidateQueryVector checks the same for a vector the index searches with.
 	ValidateQueryVector(vector []float32) error
@@ -36,10 +36,8 @@ type Schema interface {
 	// CheckFilteredSearch reports why the index cannot restrict nearest
 	// neighbors to a candidate set, before any native request.
 	CheckFilteredSearch() error
-	// SearchSyntax encodes the engine's members of a search body: a _source
-	// projection that returns complete stored records and, when neighbors is
-	// set, the nearest-neighbor clause.
-	SearchSyntax(neighbors *Neighbors) (jsontext.Value, error)
+	// NearestClause encodes the members of a search body that rank neighbors.
+	NearestClause(neighbors Neighbors) (jsontext.Value, error)
 }
 
 // Neighbors asks for the K records nearest to Vector, restricted to Filter when

@@ -85,7 +85,7 @@ func liveStore(t *testing.T, config liveConfig) (*elastic.Store, *opensearchsdk.
 	if config.compression != "" {
 		compression = fmt.Sprintf(`,"compression_level":%q`, config.compression)
 	}
-	body := fmt.Sprintf(`{"settings":{"index.knn":true,"index.knn.derived_source.enabled":false,"index.derived_source.enabled":false},"mappings":{"_meta":{"scope_vector_space":"paired-v1"},"dynamic":"strict","properties":{"content":{"type":"text"},"metadata_json":{"type":"keyword","index":false,"doc_values":false},"embedding":{"type":"knn_vector","dimension":2,"method":{"name":"hnsw","engine":%q,"space_type":%q%s}%s}}}}`, config.engine, config.metric, encoder, compression)
+	body := fmt.Sprintf(`{"settings":{"index.knn":true,"index.derived_source.enabled":false},"mappings":{"_meta":{"scope_vector_space":"paired-v1"},"dynamic":"strict","properties":{"content":{"type":"text"},"metadata_json":{"type":"keyword","index":false,"doc_values":false},"embedding":{"type":"knn_vector","dimension":2,"method":{"name":"hnsw","engine":%q,"space_type":%q%s}%s}}}}`, config.engine, config.metric, encoder, compression)
 	if err = nativeCall(t.Context(), client, http.MethodPut, "/"+name, []byte(body)); err != nil {
 		t.Fatal(err)
 	}

@@ -76,9 +76,8 @@ func (behaviorSchema) Score(raw float64) (vectorstore.Score, error) {
 
 func (behaviorSchema) CheckFilteredSearch() error { return nil }
 
-type behaviorSyntax struct {
-	Source bool         `json:"_source"`
-	KNN    *behaviorKNN `json:"behavior_knn,omitzero"`
+type behaviorClause struct {
+	KNN *behaviorKNN `json:"behavior_knn"`
 }
 
 // behaviorKNN omits an unrestricted candidate set, as real engines omit their
@@ -89,16 +88,12 @@ type behaviorKNN struct {
 	Filter *elastic.IDFilter `json:"filter,omitzero"`
 }
 
-func (behaviorSchema) SearchSyntax(neighbors *elastic.Neighbors) (jsontext.Value, error) {
-	syntax := behaviorSyntax{Source: true}
-	if neighbors != nil {
-		syntax.KNN = &behaviorKNN{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}
-	}
-	return jsonv2.Marshal(syntax)
+func (behaviorSchema) NearestClause(neighbors elastic.Neighbors) (jsontext.Value, error) {
+	return jsonv2.Marshal(behaviorClause{KNN: &behaviorKNN{Vector: neighbors.Vector, K: neighbors.K, Filter: neighbors.Filter}})
 }
 
 func behaviorNeighbors(body []byte) ([]string, bool, error) {
-	var search behaviorSyntax
+	var search behaviorClause
 	if err := jsonv2.Unmarshal(body, &search); err != nil || search.KNN == nil {
 		return nil, false, err
 	}
@@ -322,7 +317,7 @@ func TestStoreRanksFilteredCandidatesByRawScoreAcrossBoundedGroups(t *testing.T)
 }
 
 func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
-	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "missing vector", "null coordinate", "vector width", "missing tokens", "routing", "wrong index", "repeated ID", "missing score", "bad score", "negative score", "late corrupt hit"} {
+	for _, fault := range []string{"timeout", "terminated early", "missing shards", "failed shard", "missing total", "missing hits", "missing source", "missing metadata", "shadow metadata", "stored vector", "routing", "wrong index", "repeated ID", "missing score", "bad score", "negative score", "late corrupt hit"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newBehaviorIndex(t)
 			store := mustBehaviorStore(t, index)
@@ -334,6 +329,9 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 			source := map[string]json.RawMessage{}
 			if err := jsonv2.Unmarshal(hit.Source, &source); err != nil {
 				t.Fatal(err)
+			}
+			if fault != "stored vector" {
+				delete(source, elastic.EmbeddingField)
 			}
 			switch fault {
 			case "timeout":
@@ -354,14 +352,6 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 				delete(source, elastic.MetadataField)
 			case "shadow metadata":
 				source["metadata"] = json.RawMessage(`{}`)
-			case "missing vector":
-				delete(source, elastic.EmbeddingField)
-			case "null coordinate":
-				source[elastic.EmbeddingField] = json.RawMessage(`[1,null]`)
-			case "vector width":
-				source[elastic.EmbeddingField] = json.RawMessage(`[1,0,0]`)
-			case "missing tokens":
-				hit.SeqNo = nil
 			case "routing":
 				hit.Fields = map[string][]json.RawMessage{"_routing": {json.RawMessage(`"tenant"`)}}
 			case "wrong index":
@@ -373,7 +363,7 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 			case "negative score":
 				hit.Score = new(float64(-0.5))
 			}
-			if strings.Contains(fault, "metadata") || strings.Contains(fault, "vector") || fault == "null coordinate" {
+			if fault != "missing source" {
 				var err error
 				if hit.Source, err = jsonv2.Marshal(source); err != nil {
 					t.Fatal(err)
@@ -396,39 +386,6 @@ func TestStoreSearchRejectsDamageWithoutPartialResponse(t *testing.T) {
 			options := vectorstore.SearchOptions{TopK: 2}
 			if response, err := behaviorQuery(t.Context(), store, nearest(options)); err == nil || response != nil {
 				t.Fatalf("damaged output succeeded: %#v, %v", response, err)
-			}
-		})
-	}
-}
-
-func TestStoreScanRejectsDamagedSourceAndCursor(t *testing.T) {
-	for _, fault := range []string{"missing metadata", "missing content", "shadow source", "missing shards"} {
-		t.Run(fault, func(t *testing.T) {
-			index := newBehaviorIndex(t)
-			record := elastic.StoredDocument{Content: "text", Embedding: []float32{1, 0}, MetadataJSON: "null"}
-			switch fault {
-			case "missing metadata":
-				record.MetadataJSON = ""
-			case "missing content":
-				record.Content = ""
-			}
-			index.Rows["one"] = record
-			hit := index.Hit("one")
-			if fault == "shadow source" {
-				hit.Source = json.RawMessage(`{"content":"text","embedding":[1,0],"metadata_json":"null","metadata":{}}`)
-			}
-			page := index.Page([]elastic.Hit{hit}, 1, "cursor")
-			switch fault {
-			case "missing shards":
-				page.Shards = nil
-			}
-			index.ScanReply = page
-			store, err := behaviorStore(t, index, 0)
-			if err != nil {
-				t.Fatalf("construction enumerated source records: %v", err)
-			}
-			if response, err := behaviorQuery(t.Context(), store, nearest(vectorstore.SearchOptions{Filter: filter.IsNull("absent")})); err == nil || response != nil {
-				t.Fatalf("damaged scan accepted: %#v, %v", response, err)
 			}
 		})
 	}
@@ -662,7 +619,7 @@ func TestStoreJoinsItsSearchMembersWithEngineSyntax(t *testing.T) {
 		t.Fatal(err)
 	}
 	for member, want := range map[string]string{
-		"size": fmt.Sprint(vectorstore.SearchOptions{}.ResultLimit()), "track_total_hits": `true`, "seq_no_primary_term": `true`, "stored_fields": `["_routing"]`, "_source": `true`,
+		"size": fmt.Sprint(vectorstore.SearchOptions{}.ResultLimit()), "track_total_hits": `true`, "stored_fields": `["_routing"]`, "_source": `["content","metadata_json"]`,
 	} {
 		if string(body[member]) != want {
 			t.Fatalf("%s = %s, want %s in %s", member, body[member], want, index.SearchBodies[0])

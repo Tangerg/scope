@@ -68,7 +68,7 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 	index := elastictest.NewIndex(t, fixtureSpace, elastictest.Engine{
 		Embedding: fixtureField{Type: "knn_vector", Dimensions: 2, Method: &nativeMethod{Name: "hnsw", Engine: engineLucene, SpaceType: string(simCosine)}},
 		Defaults: map[string]string{
-			knnSetting: settingEnabled, derivedSourceSetting: "false", knnDerivedSourceSetting: "false",
+			knnSetting: settingEnabled, derivedSourceSetting: "false",
 			searchDefaultPipelineSetting: elastic.PipelineNone,
 		},
 		Neighbors: nativeNeighbors,
@@ -89,12 +89,14 @@ func newNativeIndex(t *testing.T) *nativeIndex {
 }
 
 func nativeNeighbors(body []byte) ([]string, bool, error) {
-	var search searchSyntax
+	var search struct {
+		Query *knnQuery `json:"query"`
+	}
 	if err := jsonv2.Unmarshal(body, &search); err != nil || search.Query == nil {
 		return nil, false, err
 	}
-	knn := search.Query.KNN[elastic.EmbeddingField]
-	if knn == nil {
+	knn, found := search.Query.KNN[elastic.EmbeddingField]
+	if !found {
 		return nil, false, errors.New("opensearch fixture: kNN clause does not name the embedding field")
 	}
 	if knn.Filter == nil {
@@ -203,7 +205,7 @@ func TestEngineAdmitsEverySpaceTypeAndRefusesForeignPolicy(t *testing.T) {
 			}
 		})
 	}
-	for _, fault := range []string{"byte vectors", "no dimension", "native kNN disabled", "derived source", "vector source derived", "search pipeline", "missing engine", "trained model", "unsupported engine space"} {
+	for _, fault := range []string{"byte vectors", "no dimension", "native kNN disabled", "derived source", "search pipeline", "missing engine", "trained model", "unsupported engine space"} {
 		t.Run(fault, func(t *testing.T) {
 			index := newNativeIndex(t)
 			switch fault {
@@ -215,8 +217,6 @@ func TestEngineAdmitsEverySpaceTypeAndRefusesForeignPolicy(t *testing.T) {
 				index.Settings.Settings[knnSetting] = "false"
 			case "derived source":
 				index.Settings.Settings[derivedSourceSetting] = "true"
-			case "vector source derived":
-				index.Settings.Settings[knnDerivedSourceSetting] = "true"
 			case "search pipeline":
 				index.Settings.Settings[searchDefaultPipelineSetting] = "rewrite"
 			case "missing engine":
@@ -264,13 +264,4 @@ func TestNativeInnerProductScoreAndRawRanking(t *testing.T) {
 	if len(response.Results) != 1 || response.Results[0].Document.ID != "0512" || !slices.Equal(index.Groups, []int{512, 1}) {
 		t.Fatalf("raw native rank changed: %#v, groups=%v", response, index.Groups)
 	}
-}
-
-func fixtureProtocol(t *testing.T, client APIClient, limit int64) *elastic.Client {
-	t.Helper()
-	protocol, err := elastic.NewClient(elastic.ClientConfig{Perform: client.Stream, MaxResponseBytes: limit})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return protocol
 }

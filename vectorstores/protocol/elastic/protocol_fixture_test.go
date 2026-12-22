@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 )
 
@@ -68,32 +67,18 @@ func (s *scriptedTransport) perform(request *http.Request) (*http.Response, erro
 	return &http.Response{StatusCode: reply.status, Body: responseBody}, reply.callErr
 }
 
-func protocolClient(t *testing.T, transport *scriptedTransport, limit int64) *Client {
-	t.Helper()
-	client, err := NewClient(ClientConfig{Perform: transport.perform, MaxResponseBytes: limit})
-	if err != nil {
-		t.Fatal(err)
+// protocolStore is a Store past admission, so each test scripts only the
+// exchanges it is about.
+func protocolStore(transport *scriptedTransport, maxResponseBytes int64) *Store {
+	config := StoreConfig{IndexName: "documents", MaxResponseBytes: maxResponseBytes}
+	config.applyDefaults()
+	return &Store{
+		client: &client{perform: transport.perform, maxResponseBytes: config.MaxResponseBytes},
+		config: config,
+		index:  admittedIndex{resultWindow: nativeMaximumK},
 	}
-	return client
-}
-
-func bulkPlan(t *testing.T, operation Operation, budget int) *BulkPlan {
-	t.Helper()
-	plan, err := NewBulkPlan(BulkConfig{Index: "documents", Operation: operation, MaxBytes: budget})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return plan
 }
 
 func fixtureBudget() vectorstore.ScanBudget {
 	return vectorstore.ScanBudget{MaxRecords: 10, MaxBytes: 65536, Timeout: time.Second}
-}
-
-func decodeFixtureHit(hit Hit) (*document.Document, error) {
-	doc := &document.Document{ID: hit.ID, Text: "text"}
-	if err := doc.UnmarshalStoredMetadata(hit.Source); err != nil {
-		return nil, err
-	}
-	return doc, nil
 }
