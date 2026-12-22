@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 
@@ -53,8 +52,8 @@ func (s StoreConfig) Validate() error {
 	if s.Dimensions < 1 {
 		return errors.New("vespa: positive Dimensions required")
 	}
-	if s.MaxResponseBytes < 0 || s.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("vespa: MaxResponseBytes must fit a positive bounded reader")
+	if s.MaxResponseBytes < 0 {
+		return errors.New("vespa: MaxResponseBytes must not be negative")
 	}
 	if err := (schemaFields{content: s.ContentField, embedding: s.EmbeddingField}).validate(); err != nil {
 		return err

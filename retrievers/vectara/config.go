@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 
@@ -76,8 +75,8 @@ func (c Config) validateConnection() error {
 	if c.Limit < 0 || c.Limit > maximumResults {
 		return fmt.Errorf("vectara: Limit must be in [0,%d]", maximumResults)
 	}
-	if c.MaxResponseBytes < 0 || c.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("vectara: invalid MaxResponseBytes")
+	if c.MaxResponseBytes < 0 {
+		return errors.New("vectara: MaxResponseBytes must not be negative")
 	}
 	return nil
 }

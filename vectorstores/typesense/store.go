@@ -65,8 +65,8 @@ func (s StoreConfig) Validate() error {
 	if s.HybridAlpha != nil && (math.IsNaN(float64(*s.HybridAlpha)) || math.IsInf(float64(*s.HybridAlpha), 0) || *s.HybridAlpha < 0 || *s.HybridAlpha > 1) {
 		return errors.New("typesense: HybridAlpha must be finite and in [0,1]")
 	}
-	if s.MaxResponseBytes < 0 || s.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("typesense: MaxResponseBytes must allow a positive bounded read")
+	if s.MaxResponseBytes < 0 {
+		return errors.New("typesense: MaxResponseBytes must not be negative")
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func NewStore(ctx context.Context, config StoreConfig) (*Store, error) {
 
 func (s *Store) readSchema(ctx context.Context) (collectionSchema, error) {
 	native, callErr := s.client.GetCollection(ctx, s.collectionName)
-	raw, err := s.readResponse(native, callErr)
+	raw, err := s.readResponse(native, callErr, nil)
 	if err != nil {
 		return collectionSchema{}, err
 	}
@@ -126,26 +126,23 @@ func (s *Store) checkBinding(ctx context.Context) error {
 	return nil
 }
 
-func (s *Store) readResponse(response *http.Response, callErr error) ([]byte, error) {
-	return readNativeResponse(response, callErr, s.maxResponseBytes)
-}
-
-var errResponseLimit = errors.New("typesense: native response exceeds MaxResponseBytes")
-
-func readNativeResponse(response *http.Response, callErr error, limit int64) (raw []byte, err error) {
+// readResponse returns what arrived beside its error, because an interrupted
+// import still acknowledges records. A nil meter reads outside any scan.
+func (s *Store) readResponse(response *http.Response, callErr error, meter *vectorstore.ScanMeter) (raw []byte, err error) {
 	if response == nil {
 		return nil, callErr
 	}
 	defer func() {
 		err = errors.Join(err, response.Body.Close())
 	}()
-	raw, err = io.ReadAll(io.LimitReader(response.Body, limit+1))
+	page := io.Reader(http.MaxBytesReader(nil, response.Body, s.maxResponseBytes))
+	if meter != nil {
+		page = meter.Reader(page)
+	}
+	raw, err = io.ReadAll(page)
 	err = errors.Join(callErr, err)
 	if response.StatusCode == 0 && callErr != nil {
 		return nil, err
-	}
-	if int64(len(raw)) > limit {
-		err = errors.Join(err, errResponseLimit)
 	}
 	if response.StatusCode != http.StatusOK {
 		return nil, errors.Join(err, &nativesense.HTTPError{Status: response.StatusCode, Body: raw})
@@ -191,21 +188,14 @@ func (s *Store) Upsert(ctx context.Context, batch *vectorstore.Batch) error {
 		return err
 	}
 	response, sendErr := s.client.ImportDocumentsWithBody(ctx, s.collectionName, &api.ImportDocumentsParams{Action: new(api.Upsert), ReturnId: new(true)}, importMediaType, &payload)
-	raw, err := s.readResponse(response, sendErr)
+	raw, err := s.readResponse(response, sendErr, nil)
 	return validateImport(raw, ids, err)
 }
 
 func (s *Store) matchingKeys(ctx context.Context, predicate filter.Predicate, meter *vectorstore.ScanMeter) ([]string, error) {
 	native, callErr := s.client.ExportDocuments(ctx, s.collectionName, &api.ExportDocumentsParams{IncludeFields: new(membershipFields)})
-	granted := meter.RemainingBytes()
-	raw, err := readNativeResponse(native, callErr, min(granted, s.maxResponseBytes))
-	if errors.Is(err, errResponseLimit) && granted <= s.maxResponseBytes {
-		return nil, errors.Join(vectorstore.ErrScanBudget, err)
-	}
+	raw, err := s.readResponse(native, callErr, meter)
 	if err != nil {
-		return nil, err
-	}
-	if err := meter.ChargePage(0, int64(len(raw))); err != nil {
 		return nil, err
 	}
 	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
@@ -320,7 +310,7 @@ func (s *Store) rank(ctx context.Context, request *vectorstore.Query, meter *vec
 			return nil, encodeErr
 		}
 		native, callErr := s.client.MultiSearchWithBody(ctx, nil, mediaTypeJSON, bytes.NewReader(body))
-		raw, readErr := s.readResponse(native, callErr)
+		raw, readErr := s.readResponse(native, callErr, nil)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -368,7 +358,7 @@ func (s *Store) DeleteIDs(ctx context.Context, ids []string) error {
 	}
 	for group := range slices.Chunk(keys, maxKeysPerDelete) {
 		native, callErr := s.client.DeleteDocuments(ctx, s.collectionName, &api.DeleteDocumentsParams{FilterBy: new(keyFilter(group))})
-		raw, readErr := s.readResponse(native, callErr)
+		raw, readErr := s.readResponse(native, callErr, nil)
 		if readErr != nil {
 			return readErr
 		}

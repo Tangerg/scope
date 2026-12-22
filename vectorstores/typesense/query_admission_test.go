@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/core/vectorstore"
 	"github.com/Tangerg/scope/core/vectorstore/filter"
 )
@@ -52,5 +53,19 @@ func TestScanWithoutPredicateIsNotANativeQuery(t *testing.T) {
 	}
 	if got := fixture.responses.Load() - before; got != 0 {
 		t.Fatalf("responses=%d", got)
+	}
+}
+
+func TestExportPastTheGrantStopsBeforeRanking(t *testing.T) {
+	fixture := newProtocolFixture(t)
+	store := fixture.store()
+	if err := store.Upsert(t.Context(), fixtureBatch([]*document.Document{{ID: "one", Text: "text"}})); err != nil {
+		t.Fatal(err)
+	}
+	budget := fixtureBudget()
+	budget.MaxBytes = 8
+	response, err := store.QueryByScan(t.Context(), fixtureQuery("query", vectorstore.SearchOptions{Filter: filter.IsNull("unused")}), budget)
+	if response != nil || !errors.Is(err, vectorstore.ErrScanBudget) {
+		t.Fatalf("export past the grant = %v, %v", response, err)
 	}
 }

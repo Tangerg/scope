@@ -264,12 +264,9 @@ func (i *ImageModel) downloadOutput(ctx context.Context, rawURL string) ([]byte,
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil, "", fmt.Errorf("download: %w", httpguard.NewResponseError(response.StatusCode, response.Header))
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, i.maxOutputBytes+1))
+	data, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, i.maxOutputBytes))
 	if err != nil {
 		return nil, "", fmt.Errorf("read download: %w", err)
-	}
-	if int64(len(data)) > i.maxOutputBytes {
-		return nil, "", fmt.Errorf("download exceeds %d-byte limit", i.maxOutputBytes)
 	}
 	if len(data) == 0 {
 		return nil, "", fmt.Errorf("%w: download is empty", image.ErrInvalidResponse)

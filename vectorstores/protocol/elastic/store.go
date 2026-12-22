@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -73,8 +72,8 @@ func (s StoreConfig) Validate() error {
 	if s.MaxBulkBytes < 0 {
 		return errors.New("elastic: MaxBulkBytes must not be negative")
 	}
-	if s.MaxResponseBytes < 0 || s.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("elastic: MaxResponseBytes must allow a bounded response")
+	if s.MaxResponseBytes < 0 {
+		return errors.New("elastic: MaxResponseBytes must not be negative")
 	}
 	return nil
 }

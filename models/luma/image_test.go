@@ -1,10 +1,10 @@
 package luma_test
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,7 +82,8 @@ func TestImageModel_Call_Mock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = limited.Call(t.Context(), req); err == nil || !strings.Contains(err.Error(), "2-byte limit") {
+	_, err = limited.Call(t.Context(), req)
+	if limit, ok := errors.AsType[*http.MaxBytesError](err); !ok || limit.Limit != 2 {
 		t.Fatalf("limited Call error = %v", err)
 	}
 }

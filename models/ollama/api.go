@@ -98,12 +98,9 @@ func (a *api) embed(ctx context.Context, req nativeEmbedRequest) (*nativeEmbedRe
 		return nil, err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxNativeResponseBytes+1))
+	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, maxNativeResponseBytes))
 	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxNativeResponseBytes {
-		return nil, fmt.Errorf("ollama: response exceeds %d bytes", maxNativeResponseBytes)
+		return nil, fmt.Errorf("ollama: read embed response: %w", err)
 	}
 	result := new(nativeEmbedResponse)
 	if err := jsonv2.Unmarshal(body, result); err != nil {
@@ -138,10 +135,7 @@ func (a *api) request(
 		return response, nil
 	}
 	defer response.Body.Close()
-	errorBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxNativeErrorBytes+1))
-	if len(errorBody) > maxNativeErrorBytes {
-		errorBody = errorBody[:maxNativeErrorBytes]
-	}
+	errorBody, readErr := io.ReadAll(io.LimitReader(response.Body, maxNativeErrorBytes))
 	return nil, errors.Join(statusError(response, errorBody), readErr)
 }
 

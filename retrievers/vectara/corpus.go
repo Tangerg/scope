@@ -208,12 +208,9 @@ func (c *Corpus) sendJSON(ctx context.Context, method, path string, body any, ex
 		return nil, err
 	}
 	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, c.maxResponseBytes+1))
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, c.maxResponseBytes))
 	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > c.maxResponseBytes {
-		return nil, fmt.Errorf("vectara: response exceeds %d-byte limit", c.maxResponseBytes)
+		return nil, fmt.Errorf("vectara: read response: %w", err)
 	}
 	if response.StatusCode == http.StatusConflict && method == http.MethodPost && strings.HasPrefix(path, c.documentsPath()+"?") {
 		return nil, ErrDocumentExists

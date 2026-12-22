@@ -3,6 +3,8 @@ package vectorstore_test
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,5 +56,24 @@ func TestScanMeterReportsAnElapsedGrantAsTheBudget(t *testing.T) {
 	}
 	if cause := context.Cause(meter.Context()); !errors.Is(cause, vectorstore.ErrScanBudget) {
 		t.Fatalf("meter cause = %v, want ErrScanBudget", cause)
+	}
+}
+
+func TestScanMeterReaderChargesArrivingBytes(t *testing.T) {
+	meter, err := (vectorstore.ScanBudget{MaxRecords: 1, MaxBytes: 10, Timeout: time.Minute}).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer meter.Close()
+	if page, readErr := io.ReadAll(meter.Reader(strings.NewReader("123456"))); readErr != nil || string(page) != "123456" {
+		t.Fatalf("page within the grant = %q, %v", page, readErr)
+	}
+	// The received prefix survives beside the refusal.
+	page, err := io.ReadAll(meter.Reader(strings.NewReader("12345")))
+	if !errors.Is(err, vectorstore.ErrScanBudget) || string(page) != "12345" {
+		t.Fatalf("page past the grant = %q, %v", page, err)
+	}
+	if err := meter.Charge(4); err != nil {
+		t.Fatalf("a refused page consumed the remaining grant: %v", err)
 	}
 }

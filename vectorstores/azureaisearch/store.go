@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -73,8 +72,8 @@ func (s StoreConfig) Validate() error {
 	if err := s.Space.Validate(); err != nil {
 		return err
 	}
-	if s.MaxResponseBytes < 0 || s.MaxResponseBytes == math.MaxInt64 {
-		return errors.New("azureaisearch: MaxResponseBytes must be nonnegative and below MaxInt64")
+	if s.MaxResponseBytes < 0 {
+		return errors.New("azureaisearch: MaxResponseBytes must not be negative")
 	}
 	seen := make(map[string]struct{}, 4)
 	for _, field := range []string{s.IDField, s.ContentField, s.Space.StorageKey(), s.MetadataField} {
@@ -412,13 +411,9 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 		return nil, err
 	}
 	defer response.Body.Close()
-	limit := s.maxResponseBytes
-	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	raw, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, s.maxResponseBytes))
 	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > limit {
-		return nil, fmt.Errorf("azureaisearch: response exceeds %d-byte limit", limit)
+		return nil, fmt.Errorf("azureaisearch: read response: %w", err)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("azureaisearch: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))

@@ -160,12 +160,9 @@ func (c *Client) readJSON(ctx context.Context, u *url.URL, target any) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("weaviate: GET %s: %w", u.Path, httpguard.NewResponseError(resp.StatusCode, resp.Header))
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSchemaBytes+1))
+	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, maxSchemaBytes))
 	if err != nil {
-		return err
-	}
-	if len(body) > maxSchemaBytes {
-		return errors.New("weaviate: response exceeds limit")
+		return fmt.Errorf("weaviate: read %s: %w", u.Path, err)
 	}
 	return jsonv2.Unmarshal(body, target)
 }

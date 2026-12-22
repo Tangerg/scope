@@ -18,8 +18,6 @@ const (
 	mediaTypeNDJSON               = "application/x-ndjson"
 )
 
-var ErrResponseLimit = errors.New("elastic: native response exceeds MaxResponseBytes")
-
 // client owns bounded response consumption and closure. perform borrows the
 // host's native streaming transport without changing its retry or auth policy.
 type client struct {
@@ -40,21 +38,17 @@ type call struct {
 // read retains received bytes with their errors, because acknowledgments and
 // scroll cleanup cursors can remain meaningful after a read or Close failure.
 func (c *client) read(ctx context.Context, call call) ([]byte, error) {
-	return c.readUpTo(ctx, call, c.maxResponseBytes)
+	return c.exchange(ctx, call, nil)
 }
 
-// readPage reads one page of a scan. It receives no more than one byte past the
-// remaining grant and charges what arrived, so that byte exhausts the meter.
+// readPage reads one page of a scan and charges its bytes to the meter. A host
+// transport may report an elapsed grant as a bare deadline, so its cause is added.
 func (c *client) readPage(meter *vectorstore.ScanMeter, call call) ([]byte, error) {
-	granted := meter.RemainingBytes()
-	if granted <= 0 {
-		return nil, vectorstore.ErrScanBudget
-	}
-	raw, err := c.readUpTo(meter.Context(), call, min(granted, c.maxResponseBytes))
-	return raw, errors.Join(err, meter.ChargePage(0, int64(len(raw))))
+	raw, err := c.exchange(meter.Context(), call, meter)
+	return raw, errors.Join(err, context.Cause(meter.Context()))
 }
 
-func (c *client) readUpTo(ctx context.Context, call call, limit int64) (raw []byte, err error) {
+func (c *client) exchange(ctx context.Context, call call, meter *vectorstore.ScanMeter) (raw []byte, err error) {
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -74,14 +68,15 @@ func (c *client) readUpTo(ctx context.Context, call call, limit int64) (raw []by
 		return nil, callErr
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
-	raw, err = io.ReadAll(io.LimitReader(response.Body, limit+1))
+	page := io.Reader(http.MaxBytesReader(nil, response.Body, c.maxResponseBytes))
+	if meter != nil {
+		page = meter.Reader(page)
+	}
+	raw, err = io.ReadAll(page)
 	err = errors.Join(callErr, err)
 	// A failed exchange without a status has no HTTP envelope to classify.
 	if response.StatusCode == 0 && callErr != nil {
 		return nil, err
-	}
-	if int64(len(raw)) > c.maxResponseBytes {
-		err = errors.Join(err, ErrResponseLimit)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		err = errors.Join(err, httpguard.NewResponseError(response.StatusCode, response.Header))

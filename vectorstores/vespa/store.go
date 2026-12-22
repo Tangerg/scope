@@ -310,13 +310,6 @@ func (s *Store) sendJSON(ctx context.Context, method, path string, body any) ([]
 }
 
 func (s *Store) wire(ctx context.Context, method, path string, body any, meter *vectorstore.ScanMeter) ([]byte, int, error) {
-	maximum := cmp.Or(s.maxResponseBytes, DefaultMaxResponseBytes)
-	if meter != nil {
-		maximum = min(maximum, meter.RemainingBytes())
-		if maximum == 0 {
-			return nil, 0, vectorstore.ErrScanBudget
-		}
-	}
 	var reader io.Reader
 	if body != nil {
 		encoded, err := jsonv2.Marshal(body)
@@ -336,17 +329,13 @@ func (s *Store) wire(ctx context.Context, method, path string, body any, meter *
 		return nil, 0, err
 	}
 	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maximum+1))
-	if err != nil {
-		return nil, 0, err
-	}
+	page := io.Reader(http.MaxBytesReader(nil, response.Body, s.maxResponseBytes))
 	if meter != nil {
-		if err := meter.ChargePage(0, int64(len(raw))); err != nil {
-			return nil, 0, err
-		}
+		page = meter.Reader(page)
 	}
-	if int64(len(raw)) > maximum {
-		return nil, 0, fmt.Errorf("vespa: response exceeds %d-byte limit", maximum)
+	raw, err := io.ReadAll(page)
+	if err != nil {
+		return nil, 0, fmt.Errorf("vespa: read response: %w", err)
 	}
 	if response.StatusCode != http.StatusOK && (method != http.MethodDelete || response.StatusCode != http.StatusPreconditionFailed) {
 		return nil, 0, fmt.Errorf("vespa: %s: %w", method, httpguard.NewResponseError(response.StatusCode, response.Header))

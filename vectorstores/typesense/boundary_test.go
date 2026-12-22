@@ -256,7 +256,7 @@ func TestResponseBoundaryOwnsBudgetClosureAndErrors(t *testing.T) {
 			case "http":
 				response.StatusCode = 503
 			}
-			raw, err := (&Store{maxResponseBytes: 4}).readResponse(response, callErr)
+			raw, err := (&Store{maxResponseBytes: 4}).readResponse(response, callErr, nil)
 			if body.closed != 1 {
 				t.Fatal("body ownership violated")
 			}
@@ -274,7 +274,7 @@ func TestResponseBoundaryOwnsBudgetClosureAndErrors(t *testing.T) {
 					t.Fatalf("close erased received evidence: %q", raw)
 				}
 			} else if fault == "oversize" {
-				if string(raw) != "too b" {
+				if string(raw) != "too " {
 					t.Fatalf("bounded prefix erased: %q", raw)
 				}
 			} else if fault == "call" {

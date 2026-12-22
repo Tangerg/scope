@@ -1,9 +1,9 @@
 package vespa
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -15,7 +15,7 @@ func TestSendJSONRejectsOversizedResponse(t *testing.T) {
 
 	store := &Store{endpoint: server.URL, httpClient: server.Client(), maxResponseBytes: 4}
 	_, _, err := store.sendJSON(t.Context(), http.MethodGet, "/", nil)
-	if err == nil || !strings.Contains(err.Error(), "4-byte limit") {
+	if limit, ok := errors.AsType[*http.MaxBytesError](err); !ok || limit.Limit != 4 {
 		t.Fatalf("sendJSON error = %v", err)
 	}
 }

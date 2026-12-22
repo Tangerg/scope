@@ -44,7 +44,7 @@ func TestImportPreservesReceivedEvidenceWithTransportFailure(t *testing.T) {
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			body := &receiptBody{Reader: strings.NewReader(sample.body), readErr: sample.readErr, closeErr: sample.closeErr}
-			raw, readErr := readNativeResponse(&http.Response{StatusCode: sample.status, Body: body}, nil, DefaultMaxResponseBytes)
+			raw, readErr := (&Store{maxResponseBytes: DefaultMaxResponseBytes}).readResponse(&http.Response{StatusCode: sample.status, Body: body}, nil, nil)
 			err := validateImport(raw, []string{"one", "two"}, readErr)
 			writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
 			if !ok {
@@ -66,10 +66,11 @@ func TestImportPreservesReceivedEvidenceWithTransportFailure(t *testing.T) {
 func TestImportResponseLimitKeepsCompleteReceiptPrefix(t *testing.T) {
 	const accepted = "{\"id\":\"b25l\",\"success\":true}\n"
 	body := io.NopCloser(strings.NewReader(accepted + "{\"id\":\"dHdv\",\"success\":true}\n"))
-	raw, readErr := readNativeResponse(&http.Response{StatusCode: http.StatusOK, Body: body}, nil, int64(len(accepted)))
+	raw, readErr := (&Store{maxResponseBytes: int64(len(accepted))}).readResponse(&http.Response{StatusCode: http.StatusOK, Body: body}, nil, nil)
 	err := validateImport(raw, []string{"one", "two"}, readErr)
 	writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
-	if !ok || !errors.Is(err, errResponseLimit) || !slices.Equal(writeErr.Outcome().Acknowledged, []string{"one"}) || !slices.Equal(writeErr.Outcome().Unconfirmed, []string{"two"}) {
+	_, limited := errors.AsType[*http.MaxBytesError](err)
+	if !ok || !limited || !slices.Equal(writeErr.Outcome().Acknowledged, []string{"one"}) || !slices.Equal(writeErr.Outcome().Unconfirmed, []string{"two"}) {
 		t.Fatalf("bounded receipt: %v", err)
 	}
 }

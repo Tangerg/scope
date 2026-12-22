@@ -121,7 +121,8 @@ func TestBulkResponseLimitKeepsCompleteItemPrefix(t *testing.T) {
 	transport := &scriptedTransport{t: t, replies: []wireReply{{status: http.StatusOK, body: prefix + suffix}}}
 	err := publishRecords(t, protocolStore(transport, int64(len(prefix))), "one", "two")
 	writeErr, ok := errors.AsType[*vectorstore.WriteError](err)
-	if !ok || !errors.Is(err, ErrResponseLimit) || !slices.Equal(writeErr.Outcome().Acknowledged, []string{"one"}) || !slices.Equal(writeErr.Outcome().Unconfirmed, []string{"two"}) {
+	_, limited := errors.AsType[*http.MaxBytesError](err)
+	if !ok || !limited || !slices.Equal(writeErr.Outcome().Acknowledged, []string{"one"}) || !slices.Equal(writeErr.Outcome().Unconfirmed, []string{"two"}) {
 		t.Fatalf("bounded receipt: %v", err)
 	}
 }

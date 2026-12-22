@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sync"
 	"time"
@@ -84,8 +85,7 @@ func (s *ScanMeter) Charge(n int64) error {
 	return s.ChargePage(1, n)
 }
 
-// ChargePage debits native rows and bytes together. Streaming protocols can
-// first debit bounded wire bytes, then the decoded page's record count.
+// ChargePage debits native rows and bytes together.
 func (s *ScanMeter) ChargePage(records int, n int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,6 +100,24 @@ func (s *ScanMeter) ChargePage(records int, n int64) error {
 	return nil
 }
 
-// RemainingBytes is an observation, not a reservation. A sequential reader can
-// cap its next response with it; ChargePage still performs the atomic debit.
-func (s *ScanMeter) RemainingBytes() int64 { s.mu.Lock(); defer s.mu.Unlock(); return s.bytes }
+// Reader charges a native page's bytes as they arrive, for protocols that count
+// wire bytes. Reading fails once they exceed the grant, so an oversized page is
+// not buffered first; its records are charged after it is decoded.
+func (s *ScanMeter) Reader(page io.Reader) io.Reader {
+	return &meteredReader{meter: s, page: page}
+}
+
+type meteredReader struct {
+	meter *ScanMeter
+	page  io.Reader
+}
+
+// Read returns the received bytes beside a refused charge, because a partial
+// page can still name a server cursor its caller must release.
+func (m *meteredReader) Read(p []byte) (int, error) {
+	n, err := m.page.Read(p)
+	if chargeErr := m.meter.ChargePage(0, int64(n)); chargeErr != nil {
+		return n, chargeErr
+	}
+	return n, err
+}

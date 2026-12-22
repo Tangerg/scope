@@ -32,7 +32,8 @@ func TestNativeBodyOwnershipAndBounds(t *testing.T) {
 	}
 	body = &failingBody{Reader: strings.NewReader(strings.Repeat("x", 17))}
 	reader = &client{perform: bodyClient{body: body}.Perform, maxResponseBytes: 16}
-	if raw, err := reader.read(t.Context(), mapping); !errors.Is(err, ErrResponseLimit) || len(raw) != 17 || !body.closed {
+	raw, err := reader.read(t.Context(), mapping)
+	if limit, ok := errors.AsType[*http.MaxBytesError](err); !ok || limit.Limit != 16 || len(raw) != 16 || !body.closed {
 		t.Fatalf("response bound failed: %s, %v", raw, err)
 	}
 }

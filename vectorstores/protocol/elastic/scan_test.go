@@ -130,11 +130,8 @@ func TestScrollResponseBudgetPreservesCleanupCause(t *testing.T) {
 				if selected != nil || !errors.Is(err, cause) {
 					t.Fatalf("selection=%v error=%v", selected, err)
 				}
-				want := vectorstore.ErrScanBudget
-				if nativeLimit {
-					want = ErrResponseLimit
-				}
-				if !errors.Is(err, want) {
+				_, limited := errors.AsType[*http.MaxBytesError](err)
+				if limited != nativeLimit || errors.Is(err, vectorstore.ErrScanBudget) == nativeLimit {
 					t.Fatal(err)
 				}
 				if cleanup := transport.requests[len(transport.requests)-1]; cleanup.body != `{"scroll_id":["latest"]}` {

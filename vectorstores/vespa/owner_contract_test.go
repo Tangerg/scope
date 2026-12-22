@@ -333,11 +333,9 @@ func TestConfigRejectsInvalidEndpointAndResponseBound(t *testing.T) {
 		}
 	}
 	config := StoreConfig{BaseURL: "http://localhost:1", SchemaName: "scope", RankingProfile: "rank", Space: fixtureSpace, Dimensions: 2}
-	for _, limit := range []int64{-1, math.MaxInt64} {
-		config.MaxResponseBytes = limit
-		if err := config.Validate(); err == nil {
-			t.Fatalf("unbounded response limit %d accepted", limit)
-		}
+	config.MaxResponseBytes = -1
+	if err := config.Validate(); err == nil {
+		t.Fatal("negative response limit accepted")
 	}
 }
 
