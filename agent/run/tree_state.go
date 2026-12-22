@@ -227,6 +227,17 @@ func (t *treeState) checkpointExitsValid(process *processState) bool {
 	return exits == uint64(len(process.children))-process.activeChildren
 }
 
+// snapshotError names the process whose Execution could not be captured, so
+// that its failure stays its own.
+type snapshotError struct {
+	process *processState
+	cause   error
+}
+
+func (s *snapshotError) Error() string { return s.cause.Error() }
+
+func (s *snapshotError) Unwrap() error { return s.cause }
+
 func (t *treeState) checkpoint() (Checkpoint, error) {
 	var value Checkpoint
 	members := t.rootProcess.orderedSubtree()
@@ -234,7 +245,7 @@ func (t *treeState) checkpoint() (Checkpoint, error) {
 	for _, p := range members {
 		process, err := p.checkpoint()
 		if err != nil {
-			return Checkpoint{}, err
+			return Checkpoint{}, &snapshotError{process: p, cause: err}
 		}
 		value.Processes = append(value.Processes, process)
 	}

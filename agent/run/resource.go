@@ -159,6 +159,9 @@ func resourceQuantitiesFit(limit uint64, quantities ...uint64) bool {
 // Root Started owns the resolved policy. Child records never repeat these
 // limits. Message capacity reserves Completions and child Exits before dispatch,
 // so admitted work can finish even while external Signals arrive.
+// A Step over MaxRecordBytes fails its process, and an outcome over it settles
+// Unknown. A checkpoint covers the whole tree, so one over its limit stops the
+// writer.
 type TreeLimits struct {
 	MaxRecordBytes     Quota  `json:"max_record_bytes" jsonwire:"required"`
 	MaxCheckpointBytes Quota  `json:"max_checkpoint_bytes" jsonwire:"required"`

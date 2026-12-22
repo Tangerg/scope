@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -317,4 +318,60 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 			})
 		})
 	}
+}
+
+func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
+	oversized := controlValue(EncodePayload(strings.Repeat("x", 8<<10)))
+	succeeded := func(payload Payload) Settlement {
+		return controlValue(NewSettlement(SettlementStatusSucceeded, payload))
+	}
+	runtime := kernelRuntime(t, Config{TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(4 << 10)}})
+	call := func(name string, effect Payload, outcome Settlement) Program[int, int] {
+		request := controlValue(NewDispatcherEffect(effect, replaySameIdentity))
+		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, name), step: func(_ context.Context, turn Turn) (Transition, error) {
+				if turn.Step == 1 {
+					return Yield(0, []Effect{request})
+				}
+				return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
+			}},
+			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return outcome, nil }),
+			Revision:   "one",
+		}))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
+	defer cancel()
+
+	t.Run("step", func(t *testing.T) {
+		child := call("test.oversized_step", oversized, succeeded(nullPayload))
+		parent := treeFixtureParent(t, runtime, false, Budget{}, child.Erase())
+		handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
+		if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 1 {
+			t.Fatalf("the parent saw %d exits", exits)
+		}
+		id := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
+		for _, entry := range controlValue(runtime.History(ctx, handle.ID())).Entries {
+			if exited, ok := entry.Record.(Exited); ok && exited.Process == id {
+				if failure, _ := exited.Termination.Failure(); failure.Classification() != failureRuntimeResourceLimitExceeded {
+					t.Fatalf("child ended with %+v", exited.Termination)
+				}
+			}
+		}
+	})
+	t.Run("settlement", func(t *testing.T) {
+		handle := controlValue(runtime.Start(ctx, call("test.oversized_settlement", nullPayload, succeeded(oversized)), StartRequest[int]{ID: hostStartID()}))
+		effect := lifecycleUnknown(t, ctx, handle)
+		if err := handle.ReplayUnknownEffect(ctx, effect); !errors.Is(err, ErrEffectOutcomeUnknown) {
+			t.Fatalf("replayed the same oversized outcome: %v", err)
+		}
+		if err := handle.ResolveUnknownEffect(ctx, effect, succeeded(oversized)); !errors.Is(err, ErrResourceLimitExceeded) {
+			t.Fatalf("resolved with an oversized outcome: %v", err)
+		}
+		if err := handle.ResolveUnknownEffect(ctx, effect, succeeded(nullPayload)); err != nil {
+			t.Fatal(err)
+		}
+		if output := controlValue(controlValue(handle.Await(ctx)).Output()); output != 7 {
+			t.Fatalf("output = %d", output)
+		}
+	})
 }

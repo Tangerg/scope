@@ -195,26 +195,42 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 	}
 }
 
-func TestCheckpointSnapshotFailureStopsBeforeAnotherStep(t *testing.T) {
+func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
-	cause := errors.New("checkpoint snapshot failed")
-	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
-		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), failure: cause}, Revision: "checkpoint",
+	broken := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), failure: errors.New("state exceeds its limit")}, Revision: "checkpoint",
 	}))
+	sibling := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
+	program := treeFixtureParent(t, runtime, false, Budget{}, broken.Erase(), sibling.Erase())
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
-	if _, err := handle.Await(ctx); !errors.Is(err, cause) {
-		t.Fatalf("failed checkpoint did not stop its writer: %v", err)
+	if exits := controlValue(controlValue(handle.Await(ctx)).Output()); exits != 2 {
+		t.Fatalf("the parent saw %d exits", exits)
 	}
 	history := controlValue(runtime.History(ctx, handle.ID()))
-	if history.Head() != 3 || controlValue(history.Usage()) != (Usage{CommittedSteps: 1}) {
-		t.Fatalf("failed checkpoint changed acknowledged progress: %+v", history)
-	}
+	steps, checkpoints := 0, 0
 	for _, entry := range history.Entries {
-		if _, ok := entry.Record.(Checkpoint); ok {
-			t.Fatal("failed snapshot was published as a recovery boundary")
+		switch record := entry.Record.(type) {
+		case Checkpoint:
+			checkpoints++
+		case Stepped:
+			if record.Process == controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0")))) {
+				steps++
+			}
+		case Exited:
+			key, child := record.Process.Key()
+			failure, failed := record.Termination.Failure()
+			if broken := child && key.String() == "child-0"; failed != broken || failed && failure.Classification() != failureRuntimeProcessSnapshotFailed {
+				t.Errorf("%s ended with %+v", record.Process, record.Termination)
+			}
 		}
+	}
+	if steps != 1 || checkpoints == 0 {
+		t.Fatalf("the broken process took %d steps and the tree %d checkpoints", steps, checkpoints)
+	}
+	if err := runtime.Restorable(ctx, program, history); err != nil {
+		t.Fatal(err)
 	}
 }
 

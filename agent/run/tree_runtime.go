@@ -450,7 +450,11 @@ func (t *treeRuntime) stepped(result stepResult) {
 func (t *treeRuntime) commitStep(result stepResult) error {
 	p := result.process
 	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: result.transition, At: recordedNow()}
-	if err := p.admitStep(&step, t.state.limits); err != nil {
+	err := p.admitStep(&step, t.state.limits)
+	if err == nil {
+		err = t.state.limits.admitRecord(step)
+	}
+	if err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
 			failure = newRuntimeFailure(transitionClassification(err), err)
@@ -531,6 +535,10 @@ func (t *treeRuntime) checkpointDue() bool {
 
 func (t *treeRuntime) checkpoint() error {
 	checkpoint, err := t.state.checkpoint()
+	if failed, ok := errors.AsType[*snapshotError](err); ok {
+		// The checkpoint stays due and follows once this process has ended.
+		return t.reject(failed.process, newRuntimeFailure(failureRuntimeProcessSnapshotFailed, failed.cause))
+	}
 	if err != nil {
 		return err
 	}
@@ -588,7 +596,7 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
 	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
-	emit := t.emitter(p, id)
+	emit, limits := t.emitter(p, id), t.state.limits
 	go func() {
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
@@ -598,6 +606,11 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchFailed, err))
 		case !outcome.Valid():
 			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement))
+		default:
+			// The work happened even though the log cannot hold its outcome.
+			if limitErr := limits.admitRecord(EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}); limitErr != nil {
+				outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, limitErr))
+			}
 		}
 		t.results <- dispatchResult{id: id, outcome: outcome}
 	}()

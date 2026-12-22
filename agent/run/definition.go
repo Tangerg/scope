@@ -65,9 +65,9 @@ type OperandSource interface {
 	Operand(effect EffectID) any
 }
 
-// Execution is single-use past a failed Step: once Step returns an error, or
-// returns a Transition the Runtime rejects, the Runtime ends the Process and
-// never calls Step or Snapshot on that Execution again. Step may therefore
+// Execution is single-use past a failure: once Step or Snapshot returns an
+// error, or Step returns a Transition the Runtime rejects, the Runtime ends the
+// Process and never calls either on that Execution again. Step may therefore
 // mutate its state before it fails; it needs no rollback. A Complete or Fail
 // Transition is likewise the Execution's last: its state is never stepped,
 // snapshotted or restored again, so an Execution records no finished phase.
