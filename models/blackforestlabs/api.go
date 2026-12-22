@@ -96,9 +96,17 @@ func (a *api) credentialedClient(ctx context.Context, endpoint string) (*resty.C
 // flux-kontext-pro, ...) has its own endpoint path; all fields are
 // admitted by the adapter and then validated by the selected model endpoint.
 type generateRequest struct {
+	Prompt       string `json:"prompt"`
+	Width        *int64 `json:"width,omitzero"`
+	Height       *int64 `json:"height,omitzero"`
+	Seed         *int64 `json:"seed,omitzero"`
+	OutputFormat string `json:"output_format,omitempty"`
+	generateOptions
+}
+
+type generateOptions struct {
 	Steps            *int     `json:"steps,omitzero"`
 	Guidance         *float64 `json:"guidance,omitzero"`
-	Prompt           string   `json:"prompt"`
 	ImagePrompt      string   `json:"image_prompt,omitempty"`
 	InputImage       string   `json:"input_image,omitempty"`
 	InputImage2      string   `json:"input_image_2,omitempty"`
@@ -108,14 +116,10 @@ type generateRequest struct {
 	InputImage6      string   `json:"input_image_6,omitempty"`
 	InputImage7      string   `json:"input_image_7,omitempty"`
 	InputImage8      string   `json:"input_image_8,omitempty"`
-	Width            int      `json:"width,omitzero"`
-	Height           int      `json:"height,omitzero"`
 	AspectRatio      string   `json:"aspect_ratio,omitempty"`
 	PromptUpsampling *bool    `json:"prompt_upsampling,omitzero"`
 	DisablePUP       bool     `json:"disable_pup,omitzero"`
-	Seed             *int64   `json:"seed,omitzero"`
 	SafetyTolerance  *int     `json:"safety_tolerance,omitzero"`
-	OutputFormat     string   `json:"output_format,omitempty"`
 	Raw              bool     `json:"raw,omitzero"`
 	WebhookURL       string   `json:"webhook_url,omitempty"`
 	WebhookSecret    string   `json:"webhook_secret,omitempty"`

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
@@ -80,7 +81,11 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err := req.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	params, err := t.buildParams(req)
+	options, err := t.defaultOptions.Resolve(req.Options)
+	if err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	query, err := mapTranscriptionOptions(options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -88,49 +93,62 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiResp, err := t.api.listen(ctx, audio, req.Audio.MIME, params)
+	apiResp, err := t.api.listen(ctx, audio, req.Audio.MIME, query)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return newTranscriptionResponse(apiResp, params.Model)
+	return newTranscriptionResponse(apiResp, options.Model)
 }
 
-// buildParams resolves a validated request's options and admits the native extension: Core owns
-// model and language, and a field with a dedicated parameter may not also
-// arrive through Extra.
-func (t *TranscriptionModel) buildParams(req *transcription.Request) (*listenParams, error) {
-	options, err := t.defaultOptions.Resolve(req.Options)
-	if err != nil {
-		return nil, err
-	}
-	return mapTranscriptionOptions(options)
+// transcriptionOptions are the listen parameters Core has no option for.
+type transcriptionOptions struct {
+	Tier           string     `json:"tier,omitempty"`
+	Version        string     `json:"version,omitempty"`
+	Punctuate      *bool      `json:"punctuate,omitzero"`
+	SmartFormat    *bool      `json:"smart_format,omitzero"`
+	Diarize        *bool      `json:"diarize,omitzero"`
+	Numerals       *bool      `json:"numerals,omitzero"`
+	Paragraphs     *bool      `json:"paragraphs,omitzero"`
+	Utterances     *bool      `json:"utterances,omitzero"`
+	Topics         *bool      `json:"topics,omitzero"`
+	Sentiment      *bool      `json:"sentiment,omitzero"`
+	Intents        *bool      `json:"intents,omitzero"`
+	DetectEntities *bool      `json:"detect_entities,omitzero"`
+	DetectLanguage *bool      `json:"detect_language,omitzero"`
+	Summarize      string     `json:"summarize,omitempty"`
+	Redact         []string   `json:"redact,omitzero"`
+	Keyterms       []string   `json:"keyterm,omitzero"`
+	Extra          url.Values `json:"extra,omitzero"`
 }
 
-func mapTranscriptionOptions(options transcription.Options) (*listenParams, error) {
-	nativeFields, _, err := options.Extensions.Decode[map[string]any](TranscriptionRequestExtensionKey)
+func mapTranscriptionOptions(options transcription.Options) (url.Values, error) {
+	native, _, err := options.Extensions.Decode[transcriptionOptions](TranscriptionRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{fieldModel, fieldLanguage} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("deepgram: extension %q field %q: %w", TranscriptionRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	params, _, err := options.Extensions.Decode[listenParams](TranscriptionRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	for _, field := range []string{fieldModel, fieldLanguage, fieldTier, fieldVersion, fieldPunctuate, fieldSmartFormat, fieldDiarize, fieldNumerals, fieldParagraphs, fieldUtterances, fieldTopics, fieldSentiment, fieldIntents, fieldDetectEntities, fieldDetectLanguage, fieldSummarize, fieldRedact, fieldKeyterm} {
-		if _, exists := params.Extra[field]; exists {
-			return nil, fmt.Errorf("deepgram: extension %q extra field %q has a dedicated request field", TranscriptionRequestExtensionKey, field)
-		}
-	}
-	params.Model = options.Model
-	params.Language = options.Language
-	if params.Summarize == summaryVersion1 {
+	if native.Summarize == summaryVersion1 {
 		return nil, errors.New("deepgram: summarize=v1 is deprecated; use true or v2")
 	}
-	return &params, nil
+	return encodeQuery([]queryParameter{
+		stringParameter(fieldModel, options.Model),
+		stringParameter(fieldLanguage, options.Language),
+		stringParameter(fieldTier, native.Tier),
+		stringParameter(fieldVersion, native.Version),
+		stringParameter(fieldSummarize, native.Summarize),
+		boolParameter(fieldPunctuate, native.Punctuate),
+		boolParameter(fieldSmartFormat, native.SmartFormat),
+		boolParameter(fieldDiarize, native.Diarize),
+		boolParameter(fieldNumerals, native.Numerals),
+		boolParameter(fieldParagraphs, native.Paragraphs),
+		boolParameter(fieldUtterances, native.Utterances),
+		boolParameter(fieldTopics, native.Topics),
+		boolParameter(fieldSentiment, native.Sentiment),
+		boolParameter(fieldIntents, native.Intents),
+		boolParameter(fieldDetectEntities, native.DetectEntities),
+		boolParameter(fieldDetectLanguage, native.DetectLanguage),
+		{name: fieldRedact, values: native.Redact},
+		{name: fieldKeyterm, values: native.Keyterms},
+	}, native.Extra)
 }
 
 // newTranscriptionResponse projects the first alternative of the first

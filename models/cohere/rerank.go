@@ -2,8 +2,6 @@ package cohere
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -26,23 +24,6 @@ func (r RerankRequestOptions) Validate() error {
 	return nil
 }
 
-func (r *RerankRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions RerankRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("cohere: rerank options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("cohere: rerank options must be an object")
-	}
-	value := RerankRequestOptions(*decoded)
-	if err := value.Validate(); err != nil {
-		return err
-	}
-	*r = value
-	return nil
-}
-
 type RerankModelConfig struct {
 	APIKey         string
 	DefaultOptions rerank.Options
@@ -61,10 +42,16 @@ func (r RerankModelConfig) Validate() error {
 	if err := r.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	if _, _, err := r.DefaultOptions.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey); err != nil {
-		return fmt.Errorf("cohere: extension %q: %w", RerankRequestExtensionKey, err)
+	_, err := decodeRerankOptions(r.DefaultOptions)
+	return err
+}
+
+func decodeRerankOptions(options rerank.Options) (RerankRequestOptions, error) {
+	native, _, err := options.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
+	if err != nil {
+		return RerankRequestOptions{}, err
 	}
-	return nil
+	return native, native.Validate()
 }
 
 var _ rerank.Model = (*RerankModel)(nil)
@@ -87,16 +74,15 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 
 func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {
 	effective := request.Options
-	extension, _, err := effective.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
+	options, err := decodeRerankOptions(effective)
 	if err != nil {
-		return nil, fmt.Errorf("cohere: decode rerank extension: %w", err)
+		return nil, err
 	}
 	apiRequest := &rerankRequest{
-		Model:           effective.Model,
-		Query:           request.Query,
-		Documents:       request.Documents,
-		MaxTokensPerDoc: extension.MaxTokensPerDoc,
-		Priority:        extension.Priority,
+		Model:                effective.Model,
+		Query:                request.Query,
+		Documents:            request.Documents,
+		RerankRequestOptions: options,
 	}
 	if effective.TopK != nil && *effective.TopK > 0 {
 		apiRequest.TopN = new(effective.ResultLimit(len(request.Documents)))

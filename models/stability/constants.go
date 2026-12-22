@@ -11,14 +11,6 @@ const (
 
 	// DefaultBaseURL is Stability AI's current Stable Image REST endpoint.
 	DefaultBaseURL = "https://api.stability.ai/v2beta"
-
-	// ResponseModeImage requests raw image bytes in the response body.
-	ResponseModeImage = "image/*"
-
-	// ResponseModeJSON requests a JSON envelope holding base64 bytes plus
-	// the finish reason and the seed actually used (only reachable in
-	// JSON mode).
-	ResponseModeJSON = "application/json"
 )
 
 // Stability reports the outcome of a generation in finish_reason. The request

@@ -10,8 +10,6 @@ const (
 	pathUpload                     = "/upload"
 	pathTranscript                 = "/transcript"
 	pathTranscriptPrefix           = "/transcript/"
-	fieldAudioURL                  = "audio_url"
-	fieldLanguageCode              = "language_code"
 	metadataConfidence             = "assemblyai/confidence"
 	metadataLanguageCode           = "assemblyai/language_code"
 	metadataUtterances             = "assemblyai/utterances"

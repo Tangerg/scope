@@ -2,8 +2,6 @@ package revai
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -78,26 +76,30 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err := req.Validate(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	jobOpts, err := t.buildJobOptions(req)
+	options, err := t.defaultOptions.Resolve(req.Options)
+	if err != nil {
+		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
+	}
+	request, err := mapJobOptions(options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	var submitted *job
 	if req.Audio.Source.Kind == media.SourceURI {
-		if jobOpts.SourceConfig == nil {
-			jobOpts.SourceConfig = &sourceConfig{}
+		request.SourceConfig = &sourceConfig{URL: req.Audio.Source.URI}
+		if native := request.jobOptions.SourceConfig; native != nil {
+			request.SourceConfig.sourceOptions = *native
 		}
-		jobOpts.SourceConfig.URL = req.Audio.Source.URI
-		submitted, err = t.api.submitURL(ctx, *jobOpts)
+		submitted, err = t.api.submitURL(ctx, *request)
 	} else {
-		if jobOpts.SourceConfig != nil {
+		if request.jobOptions.SourceConfig != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("revai: source_config requires URI audio")}
 		}
 		audio, audioErr := req.Audio.Bytes()
 		if audioErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: audioErr}
 		}
-		submitted, err = t.api.upload(ctx, audio, req.Audio.MIME, *jobOpts)
+		submitted, err = t.api.upload(ctx, audio, req.Audio.MIME, *request)
 	}
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
@@ -113,51 +115,18 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return newResponse(final, text, jobOpts.Transcriber)
+	return newResponse(final, text, request.Transcriber)
 }
 
-// buildJobOptions resolves a validated request's options and admits the native extension without
-// Core-owned fields. source_config may carry only authorization headers,
-// because Audio.Source owns the media URL.
-func (t *TranscriptionModel) buildJobOptions(req *transcription.Request) (*jobOptions, error) {
-	options, err := t.defaultOptions.Resolve(req.Options)
+func mapJobOptions(options transcription.Options) (*jobRequest, error) {
+	if options.Model != ModelMachine && options.Model != ModelHuman {
+		return nil, fmt.Errorf("revai: transcription model must be %q or %q, got %q", ModelMachine, ModelHuman, options.Model)
+	}
+	native, _, err := options.Extensions.Decode[jobOptions](RequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	return mapJobOptions(options)
-}
-
-func mapJobOptions(options transcription.Options) (*jobOptions, error) {
-	nativeFields, _, err := options.Extensions.Decode[map[string]json.RawMessage](RequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	for _, field := range []string{fieldMediaURL, fieldLanguage, fieldTranscriber} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("revai: extension %q field %q: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if raw, exists := nativeFields[fieldSourceConfig]; exists {
-		var sourceFields map[string]json.RawMessage
-		if err = jsonv2.Unmarshal(raw, &sourceFields); err != nil {
-			return nil, fmt.Errorf("revai: source_config: %w", err)
-		}
-		for field := range sourceFields {
-			if field != fieldAuthHeaders {
-				return nil, fmt.Errorf("revai: source_config field %q is not a native authorization option; Audio.Source owns the URL", field)
-			}
-		}
-	}
-	jobOpts, _, err := options.Extensions.Decode[jobOptions](RequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	jobOpts.Language = options.Language
-	jobOpts.Transcriber = options.Model
-	if jobOpts.Transcriber != ModelMachine && jobOpts.Transcriber != ModelHuman {
-		return nil, fmt.Errorf("revai: transcription model must be %q or %q, got %q", ModelMachine, ModelHuman, jobOpts.Transcriber)
-	}
-	return &jobOpts, nil
+	return &jobRequest{Language: options.Language, Transcriber: options.Model, jobOptions: native}, nil
 }
 
 func newResponse(final *job, text, transcriber string) (*transcription.Response, error) {

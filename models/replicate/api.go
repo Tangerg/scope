@@ -4,16 +4,17 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/go-resty/resty/v2"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/httpguard/restapi"
 )
@@ -46,14 +47,11 @@ type predictionRunner struct {
 	invalidResponse error
 }
 
-func (p predictionRunner) run(ctx context.Context, model modelReference, request *predictionRequest) (*predictionResponse, error) {
-	if err := request.validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
+func (p predictionRunner) run(ctx context.Context, request *predictionRequest) (*predictionResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	submitted, err := p.api.createPrediction(ctx, model, request, p.invalidResponse)
+	submitted, err := p.api.createPrediction(ctx, request, p.invalidResponse)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
@@ -130,56 +128,37 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return adapter, nil
 }
 
-// The binding owns the model reference; extensions cannot select another version.
 type predictionRequest struct {
-	Input               map[string]json.RawMessage `json:"input"`
-	Webhook             string                     `json:"webhook,omitempty"`
-	WebhookEventsFilter []string                   `json:"webhook_events_filter,omitzero"`
+	Version modelReference `json:"version"`
+	predictionOptions
 }
 
-func (p *predictionRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions predictionRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("replicate: prediction options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("replicate: prediction options must be an object")
-	}
-	*p = predictionRequest(*decoded)
-	return nil
+// predictionOptions omits the version because the binding owns the model
+// reference; an extension cannot select another one.
+type predictionOptions struct {
+	Input               metadata.Map `json:"input"`
+	Webhook             string       `json:"webhook,omitempty"`
+	WebhookEventsFilter []string     `json:"webhook_events_filter,omitzero"`
 }
 
-// predictionInput is one Core-owned value bound to its native input key.
-type predictionInput struct {
-	key   string
-	value any
+// newPredictionRequest binds Core's values to the input keys one schema names.
+// A schema leaves a key empty when its model has no such input.
+func newPredictionRequest(extensions metadata.Extensions, key, model string, inputs ...metadata.CoreField) (*predictionRequest, error) {
+	native, _, err := extensions.Decode[predictionOptions](key)
+	if err != nil {
+		return nil, err
+	}
+	if err := native.validate(); err != nil {
+		return nil, err
+	}
+	inputs = slices.DeleteFunc(inputs, func(input metadata.CoreField) bool { return input.Name == "" })
+	if err := native.Input.SetCoreFields(inputs...); err != nil {
+		return nil, fmt.Errorf("replicate: extension %q input: %w", key, err)
+	}
+	return &predictionRequest{Version: modelReference(model), predictionOptions: native}, nil
 }
 
-// setInputs encodes each Core-owned value as its own JSON token in the native
-// input map. Keeping each value as raw JSON makes the open input subtree a
-// lossless representation, so a large integer never rounds through float64.
-func (p *predictionRequest) setInputs(inputs []predictionInput) error {
-	if p.Input == nil {
-		p.Input = map[string]json.RawMessage{}
-	}
-	for _, input := range inputs {
-		raw, err := jsonv2.Marshal(input.value)
-		if err != nil {
-			return fmt.Errorf("replicate: encode input %q: %w", input.key, err)
-		}
-		p.Input[input.key] = raw
-	}
-	return nil
-}
-
-func (p *predictionRequest) validate() error {
-	if p == nil || p.Input == nil {
-		return errors.New("replicate: prediction input is required")
-	}
-	if _, err := jsonv2.Marshal(p.Input); err != nil {
-		return fmt.Errorf("replicate: prediction input is not valid JSON: %w", err)
-	}
+func (p predictionOptions) validate() error {
 	if p.Webhook != "" {
 		parsed, err := url.Parse(p.Webhook)
 		if err != nil || parsed.Scheme != schemeHTTPS || parsed.Host == "" {
@@ -202,13 +181,6 @@ func (p *predictionRequest) validate() error {
 		seenEvents[event] = struct{}{}
 	}
 	return nil
-}
-
-type predictionRequestBody struct {
-	Input               map[string]json.RawMessage `json:"input"`
-	Version             modelReference             `json:"version"`
-	Webhook             string                     `json:"webhook,omitempty"`
-	WebhookEventsFilter []string                   `json:"webhook_events_filter,omitzero"`
 }
 
 // predictionStatus enumerates the six statuses Replicate's prediction
@@ -264,16 +236,8 @@ func (p predictionResponse) predictTimeMilliseconds() (int64, bool) {
 	return int64(p.Metrics.PredictTime * float64(time.Second/time.Millisecond)), true
 }
 
-func (a *api) createPrediction(ctx context.Context, model modelReference, req *predictionRequest, invalid error) (*predictionResponse, error) {
-	body := predictionRequestBody{
-		Input:               req.Input,
-		Version:             model,
-		Webhook:             req.Webhook,
-		WebhookEventsFilter: req.WebhookEventsFilter,
-	}
-
-	request := a.http.R().SetContext(ctx).SetBody(&body)
-	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodPost, pathPredictions, invalid)
+func (a *api) createPrediction(ctx context.Context, request *predictionRequest, invalid error) (*predictionResponse, error) {
+	out, _, err := restapi.Exchange[predictionResponse](a.http.R().SetContext(ctx).SetBody(request), http.MethodPost, pathPredictions, invalid)
 	if err != nil {
 		return nil, fmt.Errorf("replicate: submit failed: %w", err)
 	}

@@ -14,15 +14,6 @@ import (
 )
 
 const (
-	speechFieldText          = "text"
-	speechFieldModelID       = "model_id"
-	speechFieldVoiceID       = "voice_id"
-	speechFieldOutputFormat  = "output_format"
-	speechFieldVoiceSettings = "voice_settings"
-	voiceSettingsFieldSpeed  = "speed"
-)
-
-const (
 	characterCostHeader                 = "character-cost"
 	headerContentType                   = "Content-Type"
 	requestIDHeader                     = "request-id"
@@ -106,68 +97,50 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 	}, nil
 }
 
-func (s *SpeechModel) buildAPIRequest(req *speech.Request) (voiceID, outputFormat string, body *ttsRequest, err error) {
-	effectiveOptions, err := s.defaultOptions.Resolve(req.Options)
+func (s *SpeechModel) buildAPIRequest(req *speech.Request) (*ttsRequest, error) {
+	options, err := s.defaultOptions.Resolve(req.Options)
 	if err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
 	// Every call needs a voice, but a request may supply it, so only the
 	// effective request has to carry one.
-	if effectiveOptions.Voice == "" {
-		return "", "", nil, errors.New("elevenlabs: Voice (voice id) is required - set Options.Voice")
+	if options.Voice == "" {
+		return nil, errors.New("elevenlabs: Voice (voice id) is required - set Options.Voice")
 	}
-	body, err = mapSpeechOptions(effectiveOptions)
+	apiReq, err := mapSpeechOptions(options)
 	if err != nil {
-		return "", "", nil, err
+		return nil, err
 	}
-	body.Body.Text = req.Text
-	return effectiveOptions.Voice, effectiveOptions.OutputFormat, body, nil
+	apiReq.Body.Text = req.Text
+	return apiReq, nil
 }
 
-func mapSpeechOptions(effectiveOptions speech.Options) (*ttsRequest, error) {
-
-	nativeFields, _, err := effectiveOptions.Extensions.Decode[map[string]any](SpeechRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	for _, field := range []string{speechFieldText, speechFieldModelID, speechFieldVoiceID, speechFieldOutputFormat} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("elevenlabs: extension %q field %q: %w", SpeechRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if settings, ok := nativeFields[speechFieldVoiceSettings].(map[string]any); ok {
-		if _, exists := settings[voiceSettingsFieldSpeed]; exists {
-			return nil, fmt.Errorf("elevenlabs: extension %q field voice_settings.speed: %w", SpeechRequestExtensionKey, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	bodyValue, _, err := effectiveOptions.Extensions.Decode[ttsRequest](SpeechRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	body := &bodyValue
-	body.Body.ModelID = effectiveOptions.Model
-
+func mapSpeechOptions(options speech.Options) (*ttsRequest, error) {
 	// The service clamps out-of-range speeds, so local rejection prevents a
 	// successful response from concealing a changed request.
-	if effectiveOptions.Speed != 0 {
-		if effectiveOptions.Speed < minimumSpeechSpeed || effectiveOptions.Speed > maximumSpeechSpeed {
-			return nil, fmt.Errorf("elevenlabs: speech speed must be between %g and %g, got %g", minimumSpeechSpeed, maximumSpeechSpeed, effectiveOptions.Speed)
-		}
-		if body.Body.VoiceSettings == nil {
-			body.Body.VoiceSettings = &voiceSettings{}
-		}
-		v := effectiveOptions.Speed
-		body.Body.VoiceSettings.Speed = &v
+	if options.Speed != 0 && (options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed) {
+		return nil, fmt.Errorf("elevenlabs: speech speed must be between %g and %g, got %g", minimumSpeechSpeed, maximumSpeechSpeed, options.Speed)
 	}
-	if body.OptimizeStreamingLatency != nil && (*body.OptimizeStreamingLatency < minimumStreamingLatencyOptimization || *body.OptimizeStreamingLatency > maximumStreamingLatencyOptimization) {
-		return nil, fmt.Errorf("elevenlabs: optimize_streaming_latency must be between %d and %d, got %d", minimumStreamingLatencyOptimization, maximumStreamingLatencyOptimization, *body.OptimizeStreamingLatency)
+	if options.OutputFormat != "" && !speechOutputFormat(options.OutputFormat).valid() {
+		return nil, fmt.Errorf("elevenlabs: unsupported output format %q", options.OutputFormat)
 	}
-	if effectiveOptions.OutputFormat != "" && !speechOutputFormat(effectiveOptions.OutputFormat).valid() {
-		return nil, fmt.Errorf("elevenlabs: unsupported output format %q", effectiveOptions.OutputFormat)
+	native, _, err := options.Extensions.Decode[speechOptions](SpeechRequestExtensionKey)
+	if err != nil {
+		return nil, err
 	}
-
-	return body, nil
+	if outsideRange(native.OptimizeStreamingLatency, minimumStreamingLatencyOptimization, maximumStreamingLatencyOptimization) {
+		return nil, fmt.Errorf("elevenlabs: optimize_streaming_latency must be between %d and %d, got %d", minimumStreamingLatencyOptimization, maximumStreamingLatencyOptimization, *native.OptimizeStreamingLatency)
+	}
+	return &ttsRequest{
+		Voice:        options.Voice,
+		OutputFormat: options.OutputFormat,
+		Query:        native.ttsQueryOptions,
+		Body: ttsBody{
+			ModelID:        options.Model,
+			VoiceSettings:  voiceSettings{Speed: options.Speed, voiceOptions: native.VoiceSettings},
+			ttsBodyOptions: native.ttsBodyOptions,
+		},
+	}, nil
 }
 
 func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
@@ -217,13 +190,13 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		voiceID, outputFormat, body, err := s.buildAPIRequest(req)
+		apiReq, err := s.buildAPIRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
 
-		reader, headers, err := s.api.textToSpeechStream(ctx, voiceID, outputFormat, body)
+		reader, headers, err := s.api.textToSpeechStream(ctx, apiReq)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return

@@ -2,8 +2,6 @@ package voyage
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -15,19 +13,6 @@ import (
 // reranking result semantics.
 type RerankRequestOptions struct {
 	Truncation *bool `json:"truncation,omitzero"`
-}
-
-func (r *RerankRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions RerankRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("voyage: rerank options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("voyage: rerank options must be an object")
-	}
-	*r = RerankRequestOptions(*decoded)
-	return nil
 }
 
 type RerankModelConfig struct {
@@ -49,7 +34,7 @@ func (r RerankModelConfig) Validate() error {
 		return err
 	}
 	if _, _, err := r.DefaultOptions.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey); err != nil {
-		return fmt.Errorf("voyage: decode rerank extension: %w", err)
+		return err
 	}
 	return nil
 }
@@ -82,7 +67,7 @@ func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, 
 	effective := request.Options
 	extension, _, err := effective.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
 	if err != nil {
-		return nil, fmt.Errorf("voyage: decode rerank extension: %w", err)
+		return nil, err
 	}
 	if len(request.Documents) > MaxDocumentsPerRerankRequest {
 		return nil, fmt.Errorf("voyage: rerank accepts at most %d documents, got %d",
@@ -90,7 +75,7 @@ func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, 
 	}
 	apiRequest := &rerankRequest{
 		Model: effective.Model, Query: request.Query, Documents: request.Documents,
-		Truncation: extension.Truncation,
+		RerankRequestOptions: extension,
 	}
 	if effective.TopK != nil && *effective.TopK > 0 {
 		apiRequest.TopK = new(effective.ResultLimit(len(request.Documents)))

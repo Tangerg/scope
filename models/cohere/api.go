@@ -53,14 +53,11 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type embeddingRequest struct {
-	Model           string               `json:"model"`
-	Texts           []string             `json:"texts"`
-	InputType       EmbeddingInputType   `json:"input_type"`
-	EmbeddingTypes  []string             `json:"embedding_types"`
-	MaxTokens       *int                 `json:"max_tokens,omitzero"`
-	OutputDimension *int64               `json:"output_dimension,omitzero"`
-	Truncate        *EmbeddingTruncation `json:"truncate,omitzero"`
-	Priority        *int                 `json:"priority,omitzero"`
+	Model           string   `json:"model"`
+	Texts           []string `json:"texts"`
+	EmbeddingTypes  []string `json:"embedding_types"`
+	OutputDimension *int64   `json:"output_dimension,omitzero"`
+	EmbeddingRequestOptions
 }
 
 type embeddingResponse struct {
@@ -71,12 +68,11 @@ type embeddingResponse struct {
 }
 
 type rerankRequest struct {
-	Model           string   `json:"model"`
-	Query           string   `json:"query"`
-	Documents       []string `json:"documents"`
-	TopN            *int     `json:"top_n,omitzero"`
-	MaxTokensPerDoc *int     `json:"max_tokens_per_doc,omitzero"`
-	Priority        *int     `json:"priority,omitzero"`
+	Model     string   `json:"model"`
+	Query     string   `json:"query"`
+	Documents []string `json:"documents"`
+	TopN      *int     `json:"top_n,omitzero"`
+	RerankRequestOptions
 }
 
 type rerankResponse struct {

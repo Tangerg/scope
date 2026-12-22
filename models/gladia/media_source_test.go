@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/media"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/models/gladia"
 )
@@ -135,7 +134,7 @@ func TestTranscriptionRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				t.Fatal(err)
 			}
 			model, err := gladia.NewTranscriptionModel(t.Context(), gladia.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: opts})
-			if model != nil || !errors.Is(err, metadata.ErrCoreOwnedField) || calls != 0 {
+			if model != nil || !errors.Is(err, jsonv2.ErrUnknownName) || calls != 0 {
 				t.Fatalf("model=%v calls=%d error=%v", model, calls, err)
 			}
 		})

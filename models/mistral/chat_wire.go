@@ -112,10 +112,6 @@ type jsonSchemaDefinition struct {
 	Strict      bool            `json:"strict"`
 }
 
-// JSON v2 cannot inline a field with custom codecs, so the wire projection
-// carries the extension's fields without its public validation methods.
-type chatRequestOptions ChatRequestOptions
-
 type chatCompletionRequest struct {
 	ReasoningEffort   corechat.ReasoningEffort `json:"reasoning_effort,omitempty"`
 	Model             string                   `json:"model"`
@@ -132,7 +128,7 @@ type chatCompletionRequest struct {
 	ToolChoice        *toolChoice              `json:"tool_choice,omitzero"`
 	ParallelToolCalls *bool                    `json:"parallel_tool_calls,omitzero"`
 	ResponseFormat    *responseFormat          `json:"response_format,omitzero"`
-	chatRequestOptions
+	ChatRequestOptions
 }
 
 type chatMessage struct {

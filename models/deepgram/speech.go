@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 
 	"github.com/Tangerg/scope/core/invocation"
@@ -77,71 +79,77 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 	}, nil
 }
 
-func (s *SpeechModel) buildAPIRequest(req *speech.Request) (string, *speakParams, error) {
-	effectiveOptions, err := s.defaultOptions.Resolve(req.Options)
-	if err != nil {
-		return "", nil, err
-	}
-	params, err := mapSpeechOptions(effectiveOptions)
-	if err != nil {
-		return "", nil, err
-	}
-	return req.Text, params, nil
+// speechOptions are the speak parameters Core has no option for.
+type speechOptions struct {
+	SampleRate *int       `json:"sample_rate,omitzero"`
+	BitRate    *int       `json:"bit_rate,omitzero"`
+	Extra      url.Values `json:"extra,omitzero"`
 }
 
-func mapSpeechOptions(effectiveOptions speech.Options) (*speakParams, error) {
-	if effectiveOptions.Voice != "" {
+func (s speechOptions) validateFor(encoding string) error {
+	if s.SampleRate != nil {
+		if *s.SampleRate <= 0 {
+			return errors.New("deepgram: speech: sample_rate must be positive when supplied")
+		}
+		switch encoding {
+		case formatMP3, formatOPUS, formatAAC:
+			return fmt.Errorf("deepgram: speech: sample_rate is not configurable for %q", encoding)
+		}
+	}
+	if s.BitRate != nil {
+		if *s.BitRate <= 0 {
+			return errors.New("deepgram: speech: bit_rate must be positive when supplied")
+		}
+		switch encoding {
+		case formatLINEAR16, formatMULAW, formatALAW, formatFLAC:
+			return fmt.Errorf("deepgram: speech: bit_rate is not configurable for %q", encoding)
+		}
+	}
+	return nil
+}
+
+func mapSpeechOptions(options speech.Options) (url.Values, error) {
+	if options.Voice != "" {
 		return nil, errors.New("deepgram: speech: unsupported option: voice")
 	}
-
-	nativeFields, _, decodeErr := effectiveOptions.Extensions.Decode[map[string]any](SpeechRequestExtensionKey)
-	if decodeErr != nil {
-		return nil, decodeErr
-	}
-	for _, field := range []string{fieldModel, fieldEncoding, fieldContainer, fieldSpeed, fieldText} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("deepgram: extension %q field %q: %w", SpeechRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	paramsValue, _, err := effectiveOptions.Extensions.Decode[speakParams](SpeechRequestExtensionKey)
-
-	params := &paramsValue
-	if err != nil {
-		return nil, err
-	}
-	for _, field := range []string{fieldModel, fieldEncoding, fieldContainer, fieldSampleRate, fieldBitRate, fieldSpeed, fieldText} {
-		if _, exists := params.Extra[field]; exists {
-			return nil, fmt.Errorf("deepgram: extension %q extra field %q has a dedicated request field", SpeechRequestExtensionKey, field)
-		}
-	}
-	params.Model = effectiveOptions.Model
-	if effectiveOptions.OutputFormat != "" {
-		switch effectiveOptions.OutputFormat {
-		case formatWAV:
-			params.Encoding = formatLINEAR16
-			params.Container = formatWAV
-		case formatMP3, formatFLAC, formatAAC, formatOPUS, formatMULAW, formatALAW, formatLINEAR16:
-			params.Encoding = effectiveOptions.OutputFormat
-		default:
-			return nil, fmt.Errorf("deepgram: speech: unsupported output format %q", effectiveOptions.OutputFormat)
-		}
+	var encoding, container string
+	switch options.OutputFormat {
+	case "":
+	case formatWAV:
+		encoding, container = formatLINEAR16, formatWAV
+	case formatMP3, formatFLAC, formatAAC, formatOPUS, formatMULAW, formatALAW, formatLINEAR16:
+		encoding = options.OutputFormat
+	default:
+		return nil, fmt.Errorf("deepgram: speech: unsupported output format %q", options.OutputFormat)
 	}
 	// Deepgram documents the speed range as 0.7 to 1.5 for the Aura-2 voices
 	// this endpoint serves, and narrows the recommendation to 0.9 to 1.5 for
 	// Spanish. The wider documented bound is the one enforced; a per-language
 	// recommendation is guidance for the caller, not a limit of the API.
-	if effectiveOptions.Speed != 0 {
-		if effectiveOptions.Speed < minimumSpeechSpeed || effectiveOptions.Speed > maximumSpeechSpeed {
+	var speed string
+	if options.Speed != 0 {
+		if options.Speed < minimumSpeechSpeed || options.Speed > maximumSpeechSpeed {
 			return nil, errors.New("deepgram: speech: speed must be between 0.7 and 1.5")
 		}
-		params.Speed = effectiveOptions.Speed
+		speed = strconv.FormatFloat(options.Speed, 'f', -1, 64)
 	}
-	if err := params.validateMediaControls(); err != nil {
+	native, _, err := options.Extensions.Decode[speechOptions](SpeechRequestExtensionKey)
+	if err != nil {
 		return nil, err
 	}
-
-	return params, nil
+	if err := native.validateFor(encoding); err != nil {
+		return nil, err
+	}
+	return encodeQuery([]queryParameter{
+		stringParameter(fieldModel, options.Model),
+		stringParameter(fieldEncoding, encoding),
+		stringParameter(fieldContainer, container),
+		intParameter(fieldSampleRate, native.SampleRate),
+		intParameter(fieldBitRate, native.BitRate),
+		stringParameter(fieldSpeed, speed),
+		// The body carries the text; a query parameter would compete with it.
+		{name: fieldText},
+	}, native.Extra)
 }
 
 type speechResponseMetadata struct {
@@ -184,12 +192,17 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		text, params, err := s.buildAPIRequest(req)
+		options, err := s.defaultOptions.Resolve(req.Options)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		body, hdr, err := s.api.speakStream(ctx, text, params)
+		query, err := mapSpeechOptions(options)
+		if err != nil {
+			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
+			return
+		}
+		body, hdr, err := s.api.speakStream(ctx, req.Text, query)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return

@@ -2,7 +2,6 @@ package mistral
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,19 +20,6 @@ const (
 
 type EmbeddingRequestOptions struct {
 	Metadata metadata.Map `json:"metadata,omitzero"`
-}
-
-func (e *EmbeddingRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions EmbeddingRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("mistral: embedding options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("mistral: embedding options must be an object")
-	}
-	*e = EmbeddingRequestOptions(*decoded)
-	return nil
 }
 
 type EmbeddingModelConfig struct {
@@ -56,10 +42,8 @@ func (e EmbeddingModelConfig) Validate() error {
 	if err := e.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	if _, _, err := e.DefaultOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey); err != nil {
-		return fmt.Errorf("mistral: extension %q: %w", EmbeddingRequestExtensionKey, err)
-	}
-	return nil
+	_, _, err := e.DefaultOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
+	return err
 }
 
 var _ embedding.Model = (*EmbeddingModel)(nil)
@@ -101,7 +85,7 @@ func (e *EmbeddingModel) Call(ctx context.Context, request *embedding.Request) (
 	}
 	response, err := e.api.embedding(ctx, &embeddingRequest{
 		Model: options.Model, Input: request.Texts, OutputDimension: options.Dimensions,
-		EncodingFormat: embeddingFloatEncoding, OutputDType: embeddingFloatEncoding, Metadata: native.Metadata,
+		EncodingFormat: embeddingFloatEncoding, OutputDType: embeddingFloatEncoding, EmbeddingRequestOptions: native,
 	})
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
@@ -110,12 +94,12 @@ func (e *EmbeddingModel) Call(ctx context.Context, request *embedding.Request) (
 }
 
 type embeddingRequest struct {
-	Model           string       `json:"model"`
-	Input           []string     `json:"input"`
-	OutputDimension *int64       `json:"output_dimension,omitzero"`
-	EncodingFormat  string       `json:"encoding_format"`
-	OutputDType     string       `json:"output_dtype"`
-	Metadata        metadata.Map `json:"metadata,omitzero"`
+	Model           string   `json:"model"`
+	Input           []string `json:"input"`
+	OutputDimension *int64   `json:"output_dimension,omitzero"`
+	EncodingFormat  string   `json:"encoding_format"`
+	OutputDType     string   `json:"output_dtype"`
+	EmbeddingRequestOptions
 }
 
 type embeddingResponse struct {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -31,7 +30,6 @@ const (
 	streamChunkExtensionKey = Provider + "/chunk"
 	mistralStreamDone       = "[DONE]"
 	mistralStreamMaxBytes   = 16 << 20
-	responseFormatField     = "response_format"
 	maximumTemperature      = 1.5
 )
 
@@ -45,46 +43,6 @@ type ChatRequestOptions struct {
 	// an identifier beyond float64 precision survives the round trip to the wire.
 	Metadata   metadata.Map      `json:"metadata,omitempty"`
 	Guardrails []json.RawMessage `json:"guardrails,omitempty"`
-}
-
-func (c ChatRequestOptions) Validate() error {
-	for index := range c.Guardrails {
-		if !jsontext.Value(c.Guardrails[index]).IsValid() {
-			return fmt.Errorf("guardrails[%d] contains invalid JSON", index)
-		}
-	}
-	return nil
-}
-
-func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	var reserved struct {
-		ResponseFormat    json.RawMessage `json:"response_format"`
-		ToolChoice        json.RawMessage `json:"tool_choice"`
-		ParallelToolCalls json.RawMessage `json:"parallel_tool_calls"`
-	}
-	if err := jsonv2.Unmarshal(data, &reserved); err != nil {
-		return fmt.Errorf("decode Mistral request options: %w", err)
-	}
-	if len(reserved.ResponseFormat) != 0 {
-		return fmt.Errorf("field %q belongs to chat options output format: %w", responseFormatField, metadata.ErrCoreOwnedField)
-	}
-	if len(reserved.ToolChoice) != 0 {
-		return fmt.Errorf("field \"tool_choice\" belongs to the Core ToolChoice: %w", metadata.ErrCoreOwnedField)
-	}
-	if len(reserved.ParallelToolCalls) != 0 {
-		return fmt.Errorf("field \"parallel_tool_calls\" belongs to the Core ToolChoice: %w", metadata.ErrCoreOwnedField)
-	}
-	type wireOptions ChatRequestOptions
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("decode Mistral request options: %w", err)
-	}
-	candidate := ChatRequestOptions(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*c = candidate
-	return nil
 }
 
 type ChatConfig struct {
@@ -109,27 +67,38 @@ func (c ChatConfig) Validate() error {
 	if err := c.DefaultOptions.Validate(); err != nil {
 		return fmt.Errorf("mistral: DefaultOptions: %w", err)
 	}
-	return validateOptions(c.DefaultOptions)
+	_, err := mapChatOptions(c.DefaultOptions)
+	return err
 }
 
-func validateOptions(options corechat.Options) error {
+func mapChatOptions(options corechat.Options) (*chatCompletionRequest, error) {
 	if options.Temperature != nil && (*options.Temperature < 0 || *options.Temperature > maximumTemperature) {
-		return fmt.Errorf("mistral: options.temperature must be between 0 and %g, got %v", maximumTemperature, *options.Temperature)
+		return nil, fmt.Errorf("mistral: options.temperature must be between 0 and %g, got %v", maximumTemperature, *options.Temperature)
 	}
 	if options.ReasoningEffort != "" && !slices.Contains(reasoningEfforts, options.ReasoningEffort) {
-		return fmt.Errorf("mistral: options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
+		return nil, fmt.Errorf("mistral: options.reasoning_effort has unsupported value %q", options.ReasoningEffort)
 	}
-	if _, err := newResponseFormat(options.OutputFormat); err != nil {
-		return err
-	}
-	extension, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
+	responseFormat, err := newResponseFormat(options.OutputFormat)
 	if err != nil {
-		return fmt.Errorf("mistral: extension %q: %w", RequestExtensionKey, err)
+		return nil, err
 	}
-	if err := extension.Validate(); err != nil {
-		return fmt.Errorf("mistral: extension %q: %w", RequestExtensionKey, err)
+	native, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return &chatCompletionRequest{
+		Model:              options.Model,
+		ReasoningEffort:    options.ReasoningEffort,
+		Temperature:        options.Temperature,
+		TopP:               options.TopP,
+		TopK:               options.TopK,
+		MaxTokens:          options.MaxOutputTokens,
+		Stop:               options.Stop,
+		PresencePenalty:    options.PresencePenalty,
+		FrequencyPenalty:   options.FrequencyPenalty,
+		ResponseFormat:     responseFormat,
+		ChatRequestOptions: native,
+	}, nil
 }
 
 var (
@@ -240,45 +209,19 @@ func (c *Chat) buildRequest(request *corechat.Request, stream bool) (*chatComple
 	if err != nil {
 		return nil, fmt.Errorf("mistral: options: %w", err)
 	}
-	if err = validateOptions(options); err != nil {
-		return nil, err
-	}
-	extension, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
-	if err != nil {
-		return nil, fmt.Errorf("mistral: extension %q: %w", RequestExtensionKey, err)
-	}
-	messages, err := mapChatRequestMessages(request.Messages)
+	wire, err := mapChatOptions(options)
 	if err != nil {
 		return nil, err
 	}
-	tools, err := mapChatTools(request.Tools)
-	if err != nil {
+	wire.Stream = stream
+	if wire.Messages, err = mapChatRequestMessages(request.Messages); err != nil {
 		return nil, err
 	}
-	responseFormat, err := newResponseFormat(options.OutputFormat)
-	if err != nil {
+	if wire.Tools, err = mapChatTools(request.Tools); err != nil {
 		return nil, err
 	}
-	toolChoice, parallelToolCalls, err := mapMistralToolChoice(request.ToolChoice)
-	if err != nil {
+	if wire.ToolChoice, wire.ParallelToolCalls, err = mapMistralToolChoice(request.ToolChoice); err != nil {
 		return nil, err
 	}
-	return &chatCompletionRequest{
-		Model:              options.Model,
-		ReasoningEffort:    options.ReasoningEffort,
-		Messages:           messages,
-		Temperature:        options.Temperature,
-		TopP:               options.TopP,
-		TopK:               options.TopK,
-		MaxTokens:          options.MaxOutputTokens,
-		Stream:             stream,
-		Stop:               slices.Clone(options.Stop),
-		PresencePenalty:    options.PresencePenalty,
-		FrequencyPenalty:   options.FrequencyPenalty,
-		Tools:              tools,
-		ToolChoice:         toolChoice,
-		ParallelToolCalls:  parallelToolCalls,
-		ResponseFormat:     responseFormat,
-		chatRequestOptions: chatRequestOptions(extension),
-	}, nil
+	return wire, nil
 }

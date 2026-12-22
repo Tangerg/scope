@@ -33,7 +33,7 @@ func (c ChatCompletionsConfig) Validate() error {
 	if err := c.protocol().Validate(); err != nil {
 		return fmt.Errorf("minimax: %w", err)
 	}
-	if _, _, err := c.DefaultOptions.Extensions.Decode[ChatRequestOptions](RequestExtensionKey); err != nil {
+	if _, err := decodeRequestOptions(c.DefaultOptions); err != nil {
 		return fmt.Errorf("minimax: DefaultOptions: %w", err)
 	}
 	return nil

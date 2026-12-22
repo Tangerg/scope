@@ -97,8 +97,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	return newResponse(final, apiReq.Model)
 }
 
-// buildRequest resolves a validated request's options and admits the native extension without
-// Core-owned fields; the audio URL is set once the audio is reachable.
+// buildRequest leaves the audio URL to be set once the audio is reachable.
 func (t *TranscriptionModel) buildRequest(req *transcription.Request) (*transcriptionRequest, error) {
 	options, err := t.defaultOptions.Resolve(req.Options)
 	if err != nil {
@@ -108,35 +107,19 @@ func (t *TranscriptionModel) buildRequest(req *transcription.Request) (*transcri
 }
 
 func mapTranscriptionOptions(options transcription.Options) (*transcriptionRequest, error) {
-	nativeFields, _, err := options.Extensions.Decode[map[string]any](RequestExtensionKey)
+	native, _, err := options.Extensions.Decode[transcriptionOptions](RequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{fieldAudioURL, fieldModel} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("gladia: extension %q field %q: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if language, ok := nativeFields[fieldLanguageConfig].(map[string]any); ok {
-		if _, exists := language[fieldLanguages]; exists {
-			return nil, fmt.Errorf("gladia: extension %q language_config.languages: %w", RequestExtensionKey, metadata.ErrCoreOwnedField)
-		}
-	}
-	apiReq, _, err := options.Extensions.Decode[transcriptionRequest](RequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	apiReq.Model = options.Model
+	language := languageConfig{languageOptions: native.LanguageConfig}
 	if options.Language != "" {
-		if apiReq.LanguageConfig == nil {
-			apiReq.LanguageConfig = &languageConfig{}
-		}
-		apiReq.LanguageConfig.Languages = []string{options.Language}
+		language.Languages = []string{options.Language}
 	}
+	apiReq := &transcriptionRequest{Model: options.Model, LanguageConfig: language, transcriptionOptions: native}
 	if err = apiReq.validate(); err != nil {
 		return nil, err
 	}
-	return &apiReq, nil
+	return apiReq, nil
 }
 
 // newResponse projects a finished job: the full transcript is the output, and

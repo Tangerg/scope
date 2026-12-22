@@ -1,7 +1,6 @@
 package xiaomi
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -69,20 +68,6 @@ func (c ChatRequestOptions) validateRequest(source *corechat.Request) error {
 	return nil
 }
 
-func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions ChatRequestOptions
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	candidate := ChatRequestOptions(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*c = candidate
-	return nil
-}
-
 func decodeRequestOptions(source *corechat.Request, nativeKey string) (ChatRequestOptions, error) {
 	options, err := decodeExtensions(source.Options.Extensions, nativeKey)
 	if err != nil {
@@ -99,13 +84,16 @@ func decodeRequestOptions(source *corechat.Request, nativeKey string) (ChatReque
 func decodeExtensions(extensions metadata.Extensions, nativeKey string) (ChatRequestOptions, error) {
 	fields, _, err := extensions.Decode[map[string]any](nativeKey)
 	if err != nil {
-		return ChatRequestOptions{}, fmt.Errorf("xiaomi: extension %q: %w", nativeKey, err)
+		return ChatRequestOptions{}, err
 	}
 	if _, exists := fields[thinkingField]; exists {
 		return ChatRequestOptions{}, fmt.Errorf("xiaomi: extension %q field thinking is owned by %q", nativeKey, RequestExtensionKey)
 	}
 	options, _, err := extensions.Decode[ChatRequestOptions](RequestExtensionKey)
 	if err != nil {
+		return ChatRequestOptions{}, err
+	}
+	if err := options.Validate(); err != nil {
 		return ChatRequestOptions{}, fmt.Errorf("xiaomi: extension %q: %w", RequestExtensionKey, err)
 	}
 	return options, nil

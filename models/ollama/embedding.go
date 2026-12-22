@@ -2,20 +2,12 @@ package ollama
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/Tangerg/scope/core/embedding"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metadata"
-)
-
-const (
-	embeddingFieldInput      = "input"
-	embeddingFieldDimensions = "dimensions"
 )
 
 type EmbeddingModelConfig struct {
@@ -71,36 +63,11 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*nativeEmbedRe
 }
 
 func mapEmbeddingOptions(options embedding.Options) (*nativeEmbedRequest, error) {
-	raw, found, err := options.Extensions.Decode[json.RawMessage](EmbeddingRequestExtensionKey)
+	native, _, err := options.Extensions.Decode[embedOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	apiReq := &nativeEmbedRequest{Model: options.Model}
-	if found {
-		var fields map[string]json.RawMessage
-		if err := jsonv2.Unmarshal(raw, &fields); err != nil {
-			return nil, fmt.Errorf("ollama: embedding extension: %w", err)
-		}
-		if fields == nil {
-			return nil, errors.New("ollama: embedding extension must be an object")
-		}
-		for _, name := range []string{nativeFieldModel, embeddingFieldInput, embeddingFieldDimensions} {
-			if _, exists := fields[name]; exists {
-				return nil, fmt.Errorf("ollama: embedding extension field %q: %w", name, metadata.ErrCoreOwnedField)
-			}
-		}
-		if err := jsonv2.Unmarshal(raw, apiReq, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return nil, fmt.Errorf("ollama: embedding extension: %w", err)
-		}
-	}
-	if options.Dimensions != nil {
-		dimensions := int(*options.Dimensions)
-		if int64(dimensions) != *options.Dimensions {
-			return nil, fmt.Errorf("ollama: embedding: dimensions: %d exceeds int", *options.Dimensions)
-		}
-		apiReq.Dimensions = dimensions
-	}
-	return apiReq, nil
+	return &nativeEmbedRequest{Model: options.Model, Dimensions: options.Dimensions, embedOptions: native}, nil
 }
 
 // buildResponse assembles one output per input text. This provider answers in

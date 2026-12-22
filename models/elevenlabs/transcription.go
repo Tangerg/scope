@@ -2,22 +2,18 @@ package elevenlabs
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/transcription"
 )
 
 const (
-	transcriptionFieldModelID      = "model_id"
-	transcriptionFieldLanguageCode = "language_code"
-	metadataLanguageCode           = "elevenlabs/language_code"
-	metadataLanguageProbability    = "elevenlabs/language_probability"
-	metadataWords                  = "elevenlabs/words"
-	metadataEntities               = "elevenlabs/entities"
+	metadataLanguageCode        = "elevenlabs/language_code"
+	metadataLanguageProbability = "elevenlabs/language_probability"
+	metadataWords               = "elevenlabs/words"
+	metadataEntities            = "elevenlabs/entities"
 )
 
 type TranscriptionModelConfig struct {
@@ -42,7 +38,7 @@ func (t TranscriptionModelConfig) Validate() error {
 	if err := t.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	_, err := nativeTranscriptionRequest(t.DefaultOptions)
+	_, err := mapTranscriptionOptions(t.DefaultOptions)
 	return err
 }
 
@@ -73,27 +69,16 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 	}, nil
 }
 
-// nativeTranscriptionRequest reads the native options extension. Core owns the
-// model and language, so the extension may not name either, even as null.
-func nativeTranscriptionRequest(options transcription.Options) (*transcriptionRequest, error) {
-	members, _, err := options.Extensions.Decode[map[string]jsontext.Value](TranscriptionRequestExtensionKey)
+func mapTranscriptionOptions(options transcription.Options) (*transcriptionRequest, error) {
+	native, _, err := options.Extensions.Decode[transcriptionOptions](TranscriptionRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{transcriptionFieldModelID, transcriptionFieldLanguageCode} {
-		if _, named := members[field]; named {
-			return nil, fmt.Errorf("elevenlabs: extension %q field %q: %w", TranscriptionRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	native, _, err := options.Extensions.Decode[transcriptionRequest](TranscriptionRequestExtensionKey)
-	if err != nil {
+	apiReq := &transcriptionRequest{ModelID: options.Model, LanguageCode: options.Language, transcriptionOptions: native}
+	if err := apiReq.validate(); err != nil {
 		return nil, err
 	}
-	native.ModelID, native.LanguageCode = options.Model, options.Language
-	if err := native.validate(); err != nil {
-		return nil, err
-	}
-	return &native, nil
+	return apiReq, nil
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
@@ -104,7 +89,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiReq, err := nativeTranscriptionRequest(effectiveOptions)
+	apiReq, err := mapTranscriptionOptions(effectiveOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}

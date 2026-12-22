@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -57,9 +56,16 @@ type uploadResponse struct {
 }
 
 type transcriptionRequest struct {
-	AudioURL               string                     `json:"audio_url"`
-	Model                  string                     `json:"model,omitempty"`
-	LanguageConfig         *languageConfig            `json:"language_config,omitzero"`
+	AudioURL string `json:"audio_url"`
+	Model    string `json:"model,omitempty"`
+	// LanguageConfig replaces the embedded member of the same name, joining the
+	// Core language with the native half of that object.
+	LanguageConfig languageConfig `json:"language_config,omitempty"`
+	transcriptionOptions
+}
+
+type transcriptionOptions struct {
+	LanguageConfig         languageOptions            `json:"language_config,omitempty"`
 	CustomVocabulary       json.RawMessage            `json:"custom_vocabulary,omitzero"`
 	CustomVocabularyConfig map[string]json.RawMessage `json:"custom_vocabulary_config,omitzero"`
 	Callback               *bool                      `json:"callback,omitzero"`
@@ -85,25 +91,12 @@ type transcriptionRequest struct {
 	CustomMetadata         map[string]json.RawMessage `json:"custom_metadata,omitzero"`
 }
 
-func (t *transcriptionRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions transcriptionRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("gladia: transcription options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("gladia: transcription options must be an object")
-	}
-	*t = transcriptionRequest(*decoded)
-	return nil
-}
-
 func (t *transcriptionRequest) validate() error {
 	if t.Model != ModelSolaria3 && t.Model != ModelSolaria1 {
 		return fmt.Errorf("gladia: transcription model must be %q or %q, got %q", ModelSolaria3, ModelSolaria1, t.Model)
 	}
 	if t.Model == ModelSolaria3 {
-		if t.LanguageConfig == nil || len(t.LanguageConfig.Languages) != 1 {
+		if len(t.LanguageConfig.Languages) != 1 {
 			return errors.New("gladia: solaria-3 requires exactly one language_config.languages entry")
 		}
 		if t.LanguageConfig.CodeSwitching != nil && *t.LanguageConfig.CodeSwitching {
@@ -114,8 +107,12 @@ func (t *transcriptionRequest) validate() error {
 }
 
 type languageConfig struct {
-	Languages     []string `json:"languages,omitzero"`
-	CodeSwitching *bool    `json:"code_switching,omitzero"`
+	Languages []string `json:"languages,omitzero"`
+	languageOptions
+}
+
+type languageOptions struct {
+	CodeSwitching *bool `json:"code_switching,omitzero"`
 }
 
 type transcriptionCreateResponse struct {

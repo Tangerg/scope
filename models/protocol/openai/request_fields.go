@@ -46,11 +46,15 @@ func validateChatExtraField(name string) error {
 }
 
 func decodeRequestFields(values metadata.Extensions, key string, reserved ...string) (RequestFields, error) {
-	encoded, _, err := values.Decode[metadata.Map](key)
+	native, _, err := values.Decode[metadata.Map](key)
 	if err != nil {
-		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
+		return nil, err
 	}
-	fields, err := encoded.Values()
+	return requestFieldsOf(native, key, reserved...)
+}
+
+func requestFieldsOf(native metadata.Map, key string, reserved ...string) (RequestFields, error) {
+	fields, err := native.Values()
 	if err != nil {
 		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
 	}

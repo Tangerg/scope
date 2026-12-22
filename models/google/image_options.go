@@ -1,7 +1,6 @@
 package google
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -24,19 +23,6 @@ type ImageGenerationOptions struct {
 	InputImages           []*media.Media            `json:"input_images,omitempty"`
 	GoogleSearch          *ImageGoogleSearchOptions `json:"google_search,omitzero"`
 	SafetySettings        []ImageSafetySetting      `json:"safety_settings,omitempty"`
-}
-
-func (i *ImageGenerationOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions ImageGenerationOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	if decoded == nil {
-		return errors.New("google: image options must be an object")
-	}
-	*i = ImageGenerationOptions(*decoded)
-	return nil
 }
 
 func (i *ImageGenerationOptions) validate(modelName string) error {

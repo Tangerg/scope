@@ -2,8 +2,6 @@ package blackforestlabs
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"mime"
@@ -16,12 +14,6 @@ import (
 )
 
 const (
-	requestFieldPrompt       = "prompt"
-	requestFieldWidth        = "width"
-	requestFieldHeight       = "height"
-	requestFieldSeed         = "seed"
-	requestFieldOutputFormat = "output_format"
-
 	outputURLMetadataKey      = Provider + "/output_url"
 	seedMetadataKey           = Provider + "/seed"
 	durationMetadataKey       = Provider + "/duration"
@@ -120,55 +112,21 @@ func (i *ImageModel) buildRequest(req *image.Request) (string, *generateRequest,
 	return effectiveOptions.Model, apiReq, nil
 }
 
-func mapImageOptions(effectiveOptions image.Options) (*generateRequest, error) {
-	if effectiveOptions.NegativePrompt != "" {
+func mapImageOptions(options image.Options) (*generateRequest, error) {
+	if options.NegativePrompt != "" {
 		return nil, errors.New("blackforestlabs: image: unsupported option: negative_prompt")
 	}
-
-	raw, found, decodeErr := effectiveOptions.Extensions.Decode[json.RawMessage](ImageRequestExtensionKey)
-	if decodeErr != nil {
-		return nil, decodeErr
+	native, _, err := options.Extensions.Decode[generateOptions](ImageRequestExtensionKey)
+	if err != nil {
+		return nil, err
 	}
-	var nativeFields map[string]json.RawMessage
-	if found {
-		if err := jsonv2.Unmarshal(raw, &nativeFields); err != nil {
-			return nil, err
-		}
-	}
-	for _, field := range []string{requestFieldPrompt, requestFieldWidth, requestFieldHeight, requestFieldSeed, requestFieldOutputFormat} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("blackforestlabs: extension %q field %q: %w", ImageRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	apiReq := &generateRequest{}
-	if found {
-		if nativeFields == nil {
-			return nil, errors.New("blackforestlabs: image request extension must be an object")
-		}
-		if err := jsonv2.Unmarshal(raw, apiReq, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return nil, err
-		}
-	}
-	if effectiveOptions.Width != nil {
-		apiReq.Width = int(*effectiveOptions.Width)
-		if int64(apiReq.Width) != *effectiveOptions.Width {
-			return nil, fmt.Errorf("blackforestlabs: image: width %d exceeds int", *effectiveOptions.Width)
-		}
-	}
-	if effectiveOptions.Height != nil {
-		apiReq.Height = int(*effectiveOptions.Height)
-		if int64(apiReq.Height) != *effectiveOptions.Height {
-			return nil, fmt.Errorf("blackforestlabs: image: height %d exceeds int", *effectiveOptions.Height)
-		}
-	}
-	if effectiveOptions.Seed != nil {
-		apiReq.Seed = effectiveOptions.Seed
-	}
-	if effectiveOptions.OutputFormat != "" {
-		apiReq.OutputFormat = effectiveOptions.OutputFormat.Subtype()
-	}
-	return apiReq, nil
+	return &generateRequest{
+		Width:           options.Width,
+		Height:          options.Height,
+		Seed:            options.Seed,
+		OutputFormat:    options.OutputFormat.Subtype(),
+		generateOptions: native,
+	}, nil
 }
 
 func (i *ImageModel) runGeneration(ctx context.Context, model string, request *generateRequest) (*asyncResponse, *pollResult, error) {

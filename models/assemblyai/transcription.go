@@ -130,30 +130,17 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	return t.buildResponse(final)
 }
 
-func mapTranscriptOptions(effectiveOptions transcription.Options) (*transcriptRequest, error) {
-	nativeFields, _, err := effectiveOptions.Extensions.Decode[map[string]any](RequestExtensionKey)
+func mapTranscriptOptions(options transcription.Options) (*transcriptRequest, error) {
+	native, _, err := options.Extensions.Decode[transcriptOptions](RequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{fieldAudioURL, fieldLanguageCode} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("assemblyai: extension %q field %q: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	apiReqValue, _, err := effectiveOptions.Extensions.Decode[transcriptRequest](RequestExtensionKey)
-	if err != nil {
+	native.SpeechModels = prioritizedSpeechModels(options.Model, native.SpeechModels)
+	apiReq := &transcriptRequest{LanguageCode: options.Language, transcriptOptions: native}
+	if err := apiReq.validate(); err != nil {
 		return nil, err
 	}
-	language, err := newLanguageSelection(effectiveOptions.Language, apiReqValue.LanguageCodes, apiReqValue.LanguageDetection)
-	if err != nil {
-		return nil, err
-	}
-	language.apply(&apiReqValue)
-	apiReqValue.SpeechModels = prioritizedSpeechModels(effectiveOptions.Model, apiReqValue.SpeechModels)
-	if err = apiReqValue.validate(); err != nil {
-		return nil, err
-	}
-	return &apiReqValue, nil
+	return apiReq, nil
 }
 
 func (t *TranscriptionModel) pollUntilDone(ctx context.Context, id string) (*transcriptResponse, error) {

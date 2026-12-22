@@ -54,7 +54,7 @@ func (s SpeechModelConfig) Validate() error {
 	if err := s.Polling.Validate(); err != nil {
 		return fmt.Errorf("replicate: Polling: %w", err)
 	}
-	_, err := s.InputSchema.admitOptions(s.DefaultOptions)
+	_, err := s.InputSchema.newRequest(s.DefaultOptions, "")
 	return err
 }
 
@@ -92,20 +92,15 @@ func (s SpeechInputSchema) Validate() error {
 	return nil
 }
 
-func (s SpeechInputSchema) admitOptions(options speech.Options) (*predictionRequest, error) {
+func (s SpeechInputSchema) newRequest(options speech.Options, text string) (*predictionRequest, error) {
 	if err := s.validateOptions(options); err != nil {
 		return nil, err
 	}
-	apiReq, _, err := options.Extensions.Decode[predictionRequest](SpeechRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range []string{s.TextKey, s.VoiceKey, s.SpeedKey} {
-		if _, exists := apiReq.Input[key]; key != "" && exists {
-			return nil, fmt.Errorf("replicate: extension input %q: %w", key, metadata.ErrCoreOwnedField)
-		}
-	}
-	return &apiReq, nil
+	return newPredictionRequest(options.Extensions, SpeechRequestExtensionKey, options.Model,
+		metadata.CoreField{Name: s.TextKey, Value: text},
+		metadata.CoreField{Name: s.VoiceKey, Value: options.Voice},
+		metadata.CoreField{Name: s.SpeedKey, Value: options.Speed},
+	)
 }
 
 func (s SpeechInputSchema) validateOptions(options speech.Options) error {
@@ -174,7 +169,7 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	final, err := s.predictions.run(ctx, modelReference(effectiveOptions.Model), apiRequest)
+	final, err := s.predictions.run(ctx, apiRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -193,22 +188,12 @@ func (s *SpeechModel) prepareRequest(req *speech.Request) (speech.Options, *pred
 	if effectiveOptions.Model != s.defaultOptions.Model {
 		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model override %q does not match bound schema for %q", effectiveOptions.Model, s.defaultOptions.Model)
 	}
-	apiReq, err := s.inputSchema.admitOptions(effectiveOptions)
-	if err != nil {
-		return speech.Options{}, nil, err
-	}
-	inputs := []predictionInput{{s.inputSchema.TextKey, req.Text}}
-	if effectiveOptions.Voice != "" {
-		inputs = append(inputs, predictionInput{s.inputSchema.VoiceKey, effectiveOptions.Voice})
-	}
-	if effectiveOptions.Speed > 0 {
-		inputs = append(inputs, predictionInput{s.inputSchema.SpeedKey, effectiveOptions.Speed})
-	}
-	if err := apiReq.setInputs(inputs); err != nil {
-		return speech.Options{}, nil, err
-	}
 	if s.inputSchema.VoiceRequired && effectiveOptions.Voice == "" {
 		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model %q requires Options.Voice", s.defaultOptions.Model)
+	}
+	apiReq, err := s.inputSchema.newRequest(effectiveOptions, req.Text)
+	if err != nil {
+		return speech.Options{}, nil, err
 	}
 	return effectiveOptions, apiReq, nil
 }

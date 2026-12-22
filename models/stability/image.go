@@ -88,56 +88,34 @@ func (i *ImageModel) buildAPIRequest(req *image.Request) (string, *generateReque
 	return endpoint, apiReq, nil
 }
 
-func mapImageOptions(effectiveOptions image.Options) (string, *generateRequest, error) {
+func mapImageOptions(options image.Options) (string, *generateRequest, error) {
 	switch {
-	case effectiveOptions.Height != nil && effectiveOptions.Width != nil:
+	case options.Height != nil && options.Width != nil:
 		return "", nil, errors.New("stability: image: unsupported options: height, width")
-	case effectiveOptions.Height != nil:
+	case options.Height != nil:
 		return "", nil, errors.New("stability: image: unsupported option: height")
-	case effectiveOptions.Width != nil:
+	case options.Width != nil:
 		return "", nil, errors.New("stability: image: unsupported option: width")
 	}
 
-	nativeFields, _, decodeErr := effectiveOptions.Extensions.Decode[map[string]any](RequestExtensionKey)
-	if decodeErr != nil {
-		return "", nil, decodeErr
-	}
-	for _, field := range []string{fieldPrompt, fieldNegativePrompt, fieldSeed, fieldOutputFormat, fieldModel} {
-		if _, exists := nativeFields[field]; exists {
-			return "", nil, fmt.Errorf("stability: extension %q field %q: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if _, exists := nativeFields[fieldMode]; exists {
-		return "", nil, errors.New("stability: extension mode is managed by the image adapter")
-	}
-
-	apiReqValue, _, err := effectiveOptions.Extensions.Decode[generateRequest](RequestExtensionKey)
-
-	apiReq := &apiReqValue
+	endpoint, wireModel, err := resolveModel(options.Model)
 	if err != nil {
 		return "", nil, err
 	}
-	endpoint, wireModel, err := resolveModel(effectiveOptions.Model)
+	native, _, err := options.Extensions.Decode[generateOptions](RequestExtensionKey)
 	if err != nil {
 		return "", nil, err
 	}
-	apiReq.Model = wireModel
-	if effectiveOptions.NegativePrompt != "" {
-		apiReq.NegativePrompt = effectiveOptions.NegativePrompt
+	apiReq := &generateRequest{
+		NegativePrompt:  options.NegativePrompt,
+		Model:           wireModel,
+		OutputFormat:    options.OutputFormat.Subtype(),
+		Seed:            options.Seed,
+		generateOptions: native,
 	}
-	if effectiveOptions.Seed != nil {
-		apiReq.Seed = effectiveOptions.Seed
-	}
-	if effectiveOptions.OutputFormat != "" {
-		apiReq.OutputFormat = effectiveOptions.OutputFormat.Subtype()
-	}
-
-	// Binary responses omit the verdict needed to reject filtered generations.
-	apiReq.Mode = ResponseModeJSON
 	if err := apiReq.validate(endpoint); err != nil {
 		return "", nil, err
 	}
-
 	return endpoint, apiReq, nil
 }
 

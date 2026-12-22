@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -95,30 +94,39 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
+// ttsRequest is one text-to-speech call; Voice and OutputFormat travel in the
+// URL with the query options.
 type ttsRequest struct {
-	Body                     ttsBody `json:",embed"`
-	EnableLogging            *bool   `json:"enable_logging,omitzero"`
-	OptimizeStreamingLatency *int    `json:"optimize_streaming_latency,omitzero"`
+	Voice        string
+	OutputFormat string
+	Query        ttsQueryOptions
+	Body         ttsBody
 }
 
-func (t *ttsRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions ttsRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("elevenlabs: request options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("elevenlabs: request options must be an object")
-	}
-	*t = ttsRequest(*decoded)
-	return nil
+// speechOptions is the native extension. It spans the body and the query
+// because the caller has no reason to know which one carries an option.
+type speechOptions struct {
+	ttsBodyOptions
+	ttsQueryOptions
+}
+
+type ttsQueryOptions struct {
+	EnableLogging            *bool `json:"enable_logging,omitzero"`
+	OptimizeStreamingLatency *int  `json:"optimize_streaming_latency,omitzero"`
 }
 
 type ttsBody struct {
-	Text                            string                           `json:"text"`
-	ModelID                         string                           `json:"model_id,omitempty"`
+	Text    string `json:"text"`
+	ModelID string `json:"model_id,omitempty"`
+	// VoiceSettings replaces the embedded member of the same name, joining the
+	// Core speed with the native half of that object.
+	VoiceSettings voiceSettings `json:"voice_settings,omitempty"`
+	ttsBodyOptions
+}
+
+type ttsBodyOptions struct {
 	LanguageCode                    string                           `json:"language_code,omitempty"`
-	VoiceSettings                   *voiceSettings                   `json:"voice_settings,omitzero"`
+	VoiceSettings                   voiceOptions                     `json:"voice_settings,omitempty"`
 	Seed                            *int64                           `json:"seed,omitzero"`
 	PreviousText                    string                           `json:"previous_text,omitempty"`
 	NextText                        string                           `json:"next_text,omitempty"`
@@ -135,19 +143,24 @@ type pronunciationDictionaryLocator struct {
 }
 
 type voiceSettings struct {
+	Speed float64 `json:"speed,omitzero"`
+	voiceOptions
+}
+
+type voiceOptions struct {
 	Stability       *float64 `json:"stability,omitzero"`
 	SimilarityBoost *float64 `json:"similarity_boost,omitzero"`
 	Style           *float64 `json:"style,omitzero"`
 	UseSpeakerBoost *bool    `json:"use_speaker_boost,omitzero"`
-	Speed           *float64 `json:"speed,omitzero"`
 }
 
 // textToSpeechStream opts out of resty's response parsing so callers can
 // stream audio chunks directly off the wire. The returned ReadCloser
 // MUST be closed by the caller.
-func (a *api) textToSpeechStream(ctx context.Context, voiceID, outputFormat string, body *ttsRequest) (io.ReadCloser, http.Header, error) {
-	req := a.buildAudioRequest(ctx, outputFormat, body).SetDoNotParseResponse(true)
-	resp, err := req.Post("/text-to-speech/" + httpguard.PathSegment(voiceID) + "/stream")
+func (a *api) textToSpeechStream(ctx context.Context, request *ttsRequest) (io.ReadCloser, http.Header, error) {
+	resp, err := a.buildAudioRequest(ctx, request).
+		SetDoNotParseResponse(true).
+		Post("/text-to-speech/" + httpguard.PathSegment(request.Voice) + "/stream")
 	if err != nil {
 		return nil, nil, fmt.Errorf("elevenlabs: request failed: %w", err)
 	}
@@ -160,27 +173,31 @@ func (a *api) textToSpeechStream(ctx context.Context, voiceID, outputFormat stri
 	return resp.RawBody(), resp.Header(), nil
 }
 
-func (a *api) buildAudioRequest(ctx context.Context, outputFormat string, body *ttsRequest) *resty.Request {
+func (a *api) buildAudioRequest(ctx context.Context, request *ttsRequest) *resty.Request {
 	req := a.http.R().
 		SetContext(ctx).
 		SetHeader("Content-Type", "application/json").
-		SetBody(&body.Body)
-	if outputFormat != "" {
-		req = req.SetQueryParam(speechFieldOutputFormat, outputFormat)
+		SetBody(&request.Body)
+	if request.OutputFormat != "" {
+		req.SetQueryParam("output_format", request.OutputFormat)
 	}
-	if body.EnableLogging != nil {
-		req.SetQueryParam("enable_logging", strconv.FormatBool(*body.EnableLogging))
+	if request.Query.EnableLogging != nil {
+		req.SetQueryParam("enable_logging", strconv.FormatBool(*request.Query.EnableLogging))
 	}
-	if body.OptimizeStreamingLatency != nil {
-		req.SetQueryParam("optimize_streaming_latency", strconv.Itoa(*body.OptimizeStreamingLatency))
+	if request.Query.OptimizeStreamingLatency != nil {
+		req.SetQueryParam("optimize_streaming_latency", strconv.Itoa(*request.Query.OptimizeStreamingLatency))
 	}
 	return req
 }
 
-// Asynchronous and multi-result options cannot honor Core's transcription contract.
 type transcriptionRequest struct {
-	ModelID               string                  `json:"model_id,omitempty"`
-	LanguageCode          string                  `json:"language_code,omitempty"`
+	ModelID      string
+	LanguageCode string
+	transcriptionOptions
+}
+
+// Asynchronous and multi-result options cannot honor Core's transcription contract.
+type transcriptionOptions struct {
 	Diarize               *bool                   `json:"diarize,omitzero"`
 	NumSpeakers           *int                    `json:"num_speakers,omitzero"`
 	TagAudioEvents        *bool                   `json:"tag_audio_events,omitzero"`
@@ -195,26 +212,13 @@ type transcriptionRequest struct {
 	Keyterms              []string                `json:"keyterms,omitzero"`
 }
 
-func (t *transcriptionRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions transcriptionRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("elevenlabs: request options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("elevenlabs: request options must be an object")
-	}
-	*t = transcriptionRequest(*decoded)
-	return nil
-}
-
 func (t *transcriptionRequest) form() url.Values {
 	form := make(url.Values)
 	if t.ModelID != "" {
-		form.Set(transcriptionFieldModelID, t.ModelID)
+		form.Set("model_id", t.ModelID)
 	}
 	if t.LanguageCode != "" {
-		form.Set(transcriptionFieldLanguageCode, t.LanguageCode)
+		form.Set("language_code", t.LanguageCode)
 	}
 	if t.Diarize != nil {
 		form.Set("diarize", strconv.FormatBool(*t.Diarize))

@@ -2,7 +2,6 @@ package perplexity
 
 import (
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -37,16 +36,6 @@ type RequestOptions struct {
 	Tools    []json.RawMessage `json:"tools,omitzero"`
 }
 
-func (r *RequestOptions) UnmarshalJSON(data []byte) error {
-	type wire RequestOptions
-	var value wire
-	if err := jsonv2.Unmarshal(data, &value, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	*r = RequestOptions(value)
-	return nil
-}
-
 func (r RequestOptions) Validate() error {
 	if r.Effort != "" {
 		name, version, versioned := strings.Cut(r.Effort, agentEffortVersionSeparator)
@@ -65,12 +54,17 @@ func (r RequestOptions) Validate() error {
 	return (openai.CompatibleResponsesRequest{BuiltInTools: r.Tools}).Validate()
 }
 
-func prepareRequest(source *corechat.Request, target *openai.CompatibleResponsesRequest) error {
-	options, _, err := source.Options.Extensions.Decode[RequestOptions](RequestExtensionKey)
+func decodeRequestOptions(options corechat.Options) (RequestOptions, error) {
+	native, _, err := options.Extensions.Decode[RequestOptions](RequestExtensionKey)
 	if err != nil {
-		return fmt.Errorf("perplexity: Agent API extension: %w", err)
+		return RequestOptions{}, err
 	}
-	if err := options.Validate(); err != nil {
+	return native, native.Validate()
+}
+
+func prepareRequest(source *corechat.Request, target *openai.CompatibleResponsesRequest) error {
+	options, err := decodeRequestOptions(source.Options)
+	if err != nil {
 		return err
 	}
 	// Encrypted reasoning replay is an OpenAI-specific include value, not an

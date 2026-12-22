@@ -1,6 +1,7 @@
 package stability_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +43,7 @@ func TestImageRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				}
 				model, err := stability.NewImageModel(t.Context(), stability.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
 				if defaults {
-					if !errors.Is(err, metadata.ErrCoreOwnedField) {
+					if !errors.Is(err, jsonv2.ErrUnknownName) {
 						t.Fatalf("construction error = %v", err)
 					}
 					return
@@ -51,7 +52,7 @@ func TestImageRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = model.Call(t.Context(), request)
-				if err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) || requests != 0 {
+				if err == nil || !errors.Is(err, jsonv2.ErrUnknownName) || requests != 0 {
 					t.Fatalf("native field accepted: requests=%d err=%v", requests, err)
 				}
 			})

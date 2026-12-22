@@ -2,8 +2,6 @@ package protocol
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math"
 
@@ -83,19 +81,9 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 }
 
 func mapEmbeddingOptions(provider string, effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	extensionKey := protocolKey(provider, EmbeddingRequestExtensionSuffix)
-	raw, found, err := effectiveOptions.Extensions.Decode[json.RawMessage](extensionKey)
+	nativeOptions, _, err := effectiveOptions.Extensions.Decode[embeddingRequestOptions](protocolKey(provider, EmbeddingRequestExtensionSuffix))
 	if err != nil {
-		return nil, fmt.Errorf("google: extension %q: %w", extensionKey, err)
-	}
-	nativeOptions := &embeddingRequestOptions{}
-	if found {
-		if err := jsonv2.Unmarshal(raw, &nativeOptions, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return nil, fmt.Errorf("google: extension %q: %w", extensionKey, err)
-		}
-		if nativeOptions == nil {
-			return nil, fmt.Errorf("google: extension %q must be an object", extensionKey)
-		}
+		return nil, err
 	}
 	config := &genai.EmbedContentConfig{
 		TaskType:             nativeOptions.TaskType,

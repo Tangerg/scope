@@ -22,23 +22,6 @@ const (
 
 	protocolGeneratedToolPrefix = "ollama/generated/"
 	maximumTopLogprobs          = 20
-
-	nativeFieldModel             = "model"
-	nativeFieldMessages          = "messages"
-	nativeFieldStream            = "stream"
-	nativeFieldTools             = "tools"
-	nativeFieldFormat            = "format"
-	nativeFieldOptions           = "options"
-	nativeFieldToolChoice        = "tool_choice"
-	nativeFieldParallelToolCalls = "parallel_tool_calls"
-
-	nativeOptionFrequencyPenalty = "frequency_penalty"
-	nativeOptionNumPredict       = "num_predict"
-	nativeOptionPresencePenalty  = "presence_penalty"
-	nativeOptionStop             = "stop"
-	nativeOptionTemperature      = "temperature"
-	nativeOptionTopK             = "top_k"
-	nativeOptionTopP             = "top_p"
 )
 
 func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nativeChatRequest, error) {
@@ -53,8 +36,6 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nati
 	if req.ToolChoice != nil {
 		return nil, errors.New("ollama: tool choice is not supported by the native chat API")
 	}
-	apiReq.Model = options.Model
-	apiReq.Stream = new(true)
 	apiReq.Messages, err = mapProtocolMessages(req.Messages)
 	if err != nil {
 		return nil, err
@@ -70,82 +51,29 @@ func mapProtocolOptions(options corechat.Options) (*nativeChatRequest, error) {
 	if options.ReasoningEffort != "" {
 		return nil, errors.New("ollama: options.reasoning_effort is unsupported by native chat; set think through the ollama/request extension")
 	}
-	apiReq, err := decodeProtocolRequestExtension(options.Extensions)
+	format, err := mapProtocolOutputFormat(options.OutputFormat)
 	if err != nil {
 		return nil, err
 	}
-	apiReq.Format, err = mapProtocolOutputFormat(options.OutputFormat)
+	native, _, err := options.Extensions.Decode[chatOptions](RequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	if apiReq.Options == nil {
-		apiReq.Options = make(map[string]json.RawMessage)
-	}
-	if err := applyCoreOptions(apiReq.Options, options); err != nil {
-		return nil, err
-	}
-	if apiReq.TopLogprobs < 0 || apiReq.TopLogprobs > maximumTopLogprobs {
+	if native.TopLogprobs < 0 || native.TopLogprobs > maximumTopLogprobs {
 		return nil, fmt.Errorf("ollama: top_logprobs must be between 0 and %d", maximumTopLogprobs)
 	}
-	return apiReq, nil
-}
-
-// applyCoreOptions merges Core-owned options into the open map that carries
-// the caller's native extension values. Encoding each to its own JSON token
-// keeps the map lossless, so an extension integer never rounds through float64.
-func applyCoreOptions(native map[string]json.RawMessage, options corechat.Options) error {
-	values, err := coreOptionValues(options)
-	if err != nil {
-		return err
+	if err := native.Options.SetCoreFields(
+		metadata.CoreField{Name: "frequency_penalty", Value: options.FrequencyPenalty},
+		metadata.CoreField{Name: "num_predict", Value: options.MaxOutputTokens},
+		metadata.CoreField{Name: "presence_penalty", Value: options.PresencePenalty},
+		metadata.CoreField{Name: "stop", Value: options.Stop},
+		metadata.CoreField{Name: "temperature", Value: options.Temperature},
+		metadata.CoreField{Name: "top_k", Value: options.TopK},
+		metadata.CoreField{Name: "top_p", Value: options.TopP},
+	); err != nil {
+		return nil, fmt.Errorf("ollama: extension %q options: %w", RequestExtensionKey, err)
 	}
-	for _, option := range values {
-		encoded, err := jsonv2.Marshal(option.value)
-		if err != nil {
-			return fmt.Errorf("ollama: encode options.%s: %w", option.key, err)
-		}
-		native[option.key] = encoded
-	}
-	return nil
-}
-
-type nativeOption struct {
-	key   string
-	value any
-}
-
-// coreOptionValues lists the native value of every set Core option.
-func coreOptionValues(options corechat.Options) ([]nativeOption, error) {
-	var values []nativeOption
-	if options.FrequencyPenalty != nil {
-		values = append(values, nativeOption{nativeOptionFrequencyPenalty, float32(*options.FrequencyPenalty)})
-	}
-	if options.MaxOutputTokens != nil {
-		value, err := protocolInt(nativeOptionNumPredict, *options.MaxOutputTokens)
-		if err != nil {
-			return nil, err
-		}
-		values = append(values, nativeOption{nativeOptionNumPredict, value})
-	}
-	if options.PresencePenalty != nil {
-		values = append(values, nativeOption{nativeOptionPresencePenalty, float32(*options.PresencePenalty)})
-	}
-	if len(options.Stop) > 0 {
-		values = append(values, nativeOption{nativeOptionStop, options.Stop})
-	}
-	if options.Temperature != nil {
-		values = append(values, nativeOption{nativeOptionTemperature, float32(*options.Temperature)})
-	}
-	if options.TopK != nil {
-		value, err := protocolInt(nativeOptionTopK, *options.TopK)
-		if err != nil {
-			return nil, err
-		}
-		values = append(values, nativeOption{nativeOptionTopK, value})
-	}
-	if options.TopP != nil {
-		values = append(values, nativeOption{nativeOptionTopP, float32(*options.TopP)})
-	}
-	return values, nil
+	return &nativeChatRequest{Model: options.Model, Stream: true, Format: format, chatOptions: native}, nil
 }
 
 func mapProtocolOutputFormat(format *corechat.OutputFormat) (json.RawMessage, error) {
@@ -160,58 +88,6 @@ func mapProtocolOutputFormat(format *corechat.OutputFormat) (json.RawMessage, er
 	default:
 		return nil, fmt.Errorf("ollama: unsupported output format %q", format.Type)
 	}
-}
-
-func decodeProtocolRequestExtension(extensions metadata.Extensions) (*nativeChatRequest, error) {
-	apiReq := new(nativeChatRequest)
-	raw, found, err := extensions.Decode[json.RawMessage](RequestExtensionKey)
-	if err != nil {
-		return nil, fmt.Errorf("ollama: extension %q: %w", RequestExtensionKey, err)
-	}
-	if !found {
-		return apiReq, nil
-	}
-	var fields map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
-		return nil, fmt.Errorf("ollama: extension %q: %w", RequestExtensionKey, err)
-	}
-	if fields == nil {
-		return nil, fmt.Errorf("ollama: extension %q must be an object", RequestExtensionKey)
-	}
-	for field := range fields {
-		switch field {
-		case nativeFieldModel, nativeFieldMessages, nativeFieldStream, nativeFieldTools:
-			return nil, fmt.Errorf("ollama: extension %q field %q belongs to the Core request: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		case nativeFieldFormat:
-			return nil, fmt.Errorf("ollama: extension %q field %q belongs to options.output_format: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		case nativeFieldToolChoice, nativeFieldParallelToolCalls:
-			return nil, fmt.Errorf("ollama: extension %q field %q belongs to options.tool_choice: %w", RequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if rawOptions, exists := fields[nativeFieldOptions]; exists {
-		var optionFields map[string]json.RawMessage
-		if err := jsonv2.Unmarshal(rawOptions, &optionFields); err != nil {
-			return nil, fmt.Errorf("ollama: extension %q field %q: %w", RequestExtensionKey, nativeFieldOptions, err)
-		}
-		for field := range optionFields {
-			switch field {
-			case nativeOptionFrequencyPenalty, nativeOptionNumPredict, nativeOptionPresencePenalty, nativeOptionStop, nativeOptionTemperature, nativeOptionTopK, nativeOptionTopP:
-				return nil, fmt.Errorf("ollama: extension %q field %q.%s: %w", RequestExtensionKey, nativeFieldOptions, field, metadata.ErrCoreOwnedField)
-			}
-		}
-	}
-	if err := jsonv2.Unmarshal(raw, apiReq, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return nil, fmt.Errorf("ollama: extension %q: %w", RequestExtensionKey, err)
-	}
-	return apiReq, nil
-}
-
-func protocolInt(name string, value int64) (int, error) {
-	maxInt := int64(int(^uint(0) >> 1))
-	if value > maxInt {
-		return 0, fmt.Errorf("ollama: options.%s exceeds int", name)
-	}
-	return int(value), nil
 }
 
 func mapProtocolMessages(messages []corechat.Message) ([]nativeMessage, error) {

@@ -56,7 +56,7 @@ func projectResponsesInputTokenCount(params *responses.ResponseNewParams) respon
 func rejectCoreOwnedResponsesExtension(extensions metadata.Extensions, extensionKey string) error {
 	fields, found, err := extensions.Decode[map[string]json.RawMessage](extensionKey)
 	if err != nil {
-		return fmt.Errorf("openai responses: extension %q: %w", extensionKey, err)
+		return err
 	}
 	if !found {
 		return nil

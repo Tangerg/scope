@@ -2,7 +2,6 @@ package vertexai
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -66,23 +65,6 @@ type ImageGenerationOptions struct {
 	PersonGeneration         ImagePersonGeneration `json:"person_generation,omitempty"`
 	ProminentPeople          genai.ProminentPeople `json:"prominent_people,omitempty"`
 	OutputCompressionQuality *int32                `json:"output_compression_quality,omitzero"`
-}
-
-func (i *ImageGenerationOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions ImageGenerationOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	if decoded == nil {
-		return errors.New("vertexai: image options must be an object")
-	}
-	value := ImageGenerationOptions(*decoded)
-	if err := value.validate(); err != nil {
-		return err
-	}
-	*i = value
-	return nil
 }
 
 func (i ImageGenerationOptions) validate() error {
@@ -175,6 +157,9 @@ func admitImageOptions(options image.Options) (*ImageGenerationOptions, error) {
 	}
 	providerOpts, _, err := options.Extensions.Decode[ImageGenerationOptions](ImageRequestExtensionKey)
 	if err != nil {
+		return nil, err
+	}
+	if err := providerOpts.validate(); err != nil {
 		return nil, err
 	}
 	for index, value := range providerOpts.InputImages {

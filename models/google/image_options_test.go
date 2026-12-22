@@ -18,11 +18,14 @@ import (
 	"github.com/Tangerg/scope/models/google"
 )
 
-func TestImageExtensionOwnsStrictDecoding(t *testing.T) {
+func TestImageRejectsUnsupportedNativeOptions(t *testing.T) {
 	for _, encoded := range []string{`null`, `{"seed":7}`, `{"google_search":{"unknown":true}}`, `{"safety_settings":[{"unknown":true}]}`} {
-		var options google.ImageGenerationOptions
-		if err := jsonv2.Unmarshal([]byte(encoded), &options); err == nil {
-			t.Fatalf("the public extension accepted unsupported data: %s", encoded)
+		defaults := image.Options{Model: google.ModelGemini3ProImage}
+		if err := defaults.Extensions.Set(google.ImageRequestExtensionKey, json.RawMessage(encoded)); err != nil {
+			t.Fatal(err)
+		}
+		if model, err := google.NewImageModel(t.Context(), google.ImageModelConfig{APIKey: "test-key", DefaultOptions: defaults}); err == nil || model != nil {
+			t.Fatalf("image options accepted unsupported data: %s", encoded)
 		}
 	}
 }

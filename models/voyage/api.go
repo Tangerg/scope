@@ -3,7 +3,6 @@ package voyage
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -55,26 +54,16 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type embeddingRequest struct {
-	Input           []string            `json:"input"`
-	Model           string              `json:"model"`
-	InputType       *embeddingInputType `json:"input_type,omitzero"`
-	Truncation      *bool               `json:"truncation,omitzero"`
-	OutputDimension *int64              `json:"output_dimension,omitzero"`
-	OutputDtype     string              `json:"output_dtype,omitempty"`
-	EncodingFormat  string              `json:"encoding_format,omitempty"`
+	Input           []string `json:"input"`
+	Model           string   `json:"model"`
+	OutputDimension *int64   `json:"output_dimension,omitzero"`
+	OutputDtype     string   `json:"output_dtype"`
+	embeddingOptions
 }
 
-func (e *embeddingRequest) UnmarshalJSON(data []byte) error {
-	type wireRequest embeddingRequest
-	var decoded *wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("voyage: embedding options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("voyage: embedding options must be an object")
-	}
-	*e = embeddingRequest(*decoded)
-	return nil
+type embeddingOptions struct {
+	InputType  *embeddingInputType `json:"input_type,omitzero"`
+	Truncation *bool               `json:"truncation,omitzero"`
 }
 
 type embeddingResponse struct {
@@ -96,7 +85,7 @@ type rerankRequest struct {
 	Model           string   `json:"model"`
 	TopK            *int     `json:"top_k,omitzero"`
 	ReturnDocuments bool     `json:"return_documents"`
-	Truncation      *bool    `json:"truncation,omitzero"`
+	RerankRequestOptions
 }
 
 type rerankResponse struct {

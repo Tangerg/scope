@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -53,9 +52,13 @@ type uploadResponse struct {
 }
 
 type transcriptRequest struct {
-	AudioURL                    string                     `json:"audio_url"`
+	AudioURL     string `json:"audio_url"`
+	LanguageCode string `json:"language_code,omitempty"`
+	transcriptOptions
+}
+
+type transcriptOptions struct {
 	SpeechModels                []string                   `json:"speech_models"`
-	LanguageCode                string                     `json:"language_code,omitempty"`
 	LanguageCodes               []string                   `json:"language_codes,omitzero"`
 	LanguageDetection           *bool                      `json:"language_detection,omitzero"`
 	LanguageConfidenceThreshold *float64                   `json:"language_confidence_threshold,omitzero"`
@@ -85,20 +88,11 @@ type transcriptRequest struct {
 	SpeechUnderstanding         map[string]json.RawMessage `json:"speech_understanding,omitzero"`
 }
 
-func (t *transcriptRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions transcriptRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("assemblyai: transcription options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("assemblyai: transcription options must be an object")
-	}
-	*t = transcriptRequest(*decoded)
-	return nil
-}
-
 func (t *transcriptRequest) validate() error {
+	automatic := t.LanguageDetection != nil && *t.LanguageDetection
+	if t.LanguageCode != "" && (t.LanguageCodes != nil || automatic) || t.LanguageCodes != nil && automatic {
+		return errors.New("assemblyai: language_code, language_codes, and enabled language_detection are mutually exclusive")
+	}
 	for index, model := range t.SpeechModels {
 		if model != ModelUniversal3Point5Pro && model != ModelUniversal2 {
 			return fmt.Errorf("assemblyai: speech_models[%d] must be %q or %q, got %q", index, ModelUniversal3Point5Pro, ModelUniversal2, model)

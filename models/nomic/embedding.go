@@ -10,12 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-const (
-	embeddingFieldModel          = "model"
-	embeddingFieldTexts          = "texts"
-	embeddingFieldDimensionality = "dimensionality"
-)
-
 type EmbeddingModelConfig struct {
 	APIKey         string
 	DefaultOptions embedding.Options
@@ -75,40 +69,25 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 }
 
 func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	nativeFields, _, err := effectiveOptions.Extensions.Decode[map[string]any](EmbeddingRequestExtensionKey)
+	options, _, err := effectiveOptions.Extensions.Decode[embeddingOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{embeddingFieldModel, embeddingFieldTexts, embeddingFieldDimensionality} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("nomic: extension %q field %q: %w", EmbeddingRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	apiReqValue, _, err := effectiveOptions.Extensions.Decode[embeddingRequest](EmbeddingRequestExtensionKey)
-
-	apiReq := &apiReqValue
-	if err != nil {
-		return nil, err
-	}
-
-	apiReq.Model = effectiveOptions.Model
-	if apiReq.TaskType != nil {
-		if err := apiReq.TaskType.validate(); err != nil {
+	if options.TaskType != nil {
+		if err := options.TaskType.validate(); err != nil {
 			return nil, err
 		}
 	}
-	if apiReq.LongTextMode != nil {
-		if err := apiReq.LongTextMode.validate(); err != nil {
+	if options.LongTextMode != nil {
+		if err := options.LongTextMode.validate(); err != nil {
 			return nil, err
 		}
 	}
-
-	if effectiveOptions.Dimensions != nil {
-		apiReq.Dimensionality = effectiveOptions.Dimensions
-	}
-
-	return apiReq, nil
+	return &embeddingRequest{
+		Model:            effectiveOptions.Model,
+		Dimensionality:   effectiveOptions.Dimensions,
+		embeddingOptions: options,
+	}, nil
 }
 
 // buildResponse assembles one output per input text. This provider answers in

@@ -3,7 +3,6 @@ package jina
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -56,27 +55,18 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type embeddingRequest struct {
-	Model         string         `json:"model"`
-	Input         []string       `json:"input"`
-	Task          *embeddingTask `json:"task,omitzero"`
-	LateChunking  *bool          `json:"late_chunking,omitzero"`
-	Dimensions    *int64         `json:"dimensions,omitzero"`
-	Truncate      *bool          `json:"truncate,omitzero"`
-	EmbeddingType string         `json:"embedding_type,omitempty"`
-	Normalized    *bool          `json:"normalized,omitzero"`
+	Model         string   `json:"model"`
+	Input         []string `json:"input"`
+	Dimensions    *int64   `json:"dimensions,omitzero"`
+	EmbeddingType string   `json:"embedding_type"`
+	embeddingOptions
 }
 
-func (e *embeddingRequest) UnmarshalJSON(data []byte) error {
-	type wireRequest embeddingRequest
-	var decoded *wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("jina: embedding options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("jina: embedding options must be an object")
-	}
-	*e = embeddingRequest(*decoded)
-	return nil
+type embeddingOptions struct {
+	Task         *embeddingTask `json:"task,omitzero"`
+	LateChunking *bool          `json:"late_chunking,omitzero"`
+	Truncate     *bool          `json:"truncate,omitzero"`
+	Normalized   *bool          `json:"normalized,omitzero"`
 }
 
 type embeddingResponse struct {

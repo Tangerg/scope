@@ -1,28 +1,20 @@
 package deepseek
 
 import (
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/protocol/openai"
 )
 
 const (
-	thinkingField          = "thinking"
-	reasoningEffortField   = "reasoning_effort"
-	responseFormatField    = "response_format"
-	toolChoiceField        = "tool_choice"
-	parallelToolCallsField = "parallel_tool_calls"
-	logProbsField          = "logprobs"
-	topLogProbsField       = "top_logprobs"
-	streamOptionsField     = "stream_options"
-	includeUsageField      = "include_usage"
-	userIDField            = "user_id"
+	logProbsField      = "logprobs"
+	topLogProbsField   = "top_logprobs"
+	streamOptionsField = "stream_options"
+	includeUsageField  = "include_usage"
+	userIDField        = "user_id"
 )
 
 const (
@@ -54,37 +46,10 @@ type RequestOptions struct {
 	UserID       string `json:"user_id,omitempty"`
 }
 
-func (r *RequestOptions) UnmarshalJSON(data []byte) error {
-	var fields map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	for _, field := range []string{thinkingField, reasoningEffortField} {
-		if _, exists := fields[field]; exists {
-			return fmt.Errorf("field %q belongs to options.reasoning_effort: %w", field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if _, exists := fields[responseFormatField]; exists {
-		return fmt.Errorf("field \"response_format\" belongs to options.output_format: %w", metadata.ErrCoreOwnedField)
-	}
-	for _, field := range []string{toolChoiceField, parallelToolCallsField} {
-		if _, exists := fields[field]; exists {
-			return fmt.Errorf("field %q belongs to options.tool_choice: %w", field, metadata.ErrCoreOwnedField)
-		}
-	}
-	type wireOptions RequestOptions
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	*r = RequestOptions(decoded)
-	return nil
-}
-
 func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest) error {
 	options, _, err := request.Options.Extensions.Decode[RequestOptions](RequestExtensionKey)
 	if err != nil {
-		return fmt.Errorf("extension %q: %w", RequestExtensionKey, err)
+		return err
 	}
 	if err := options.ValidateFor(request, target.Stream()); err != nil {
 		return err

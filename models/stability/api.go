@@ -50,33 +50,20 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
-// generateRequest models the union of fields each v2beta image endpoint
-// accepts. Mode selects the response wrapping: [ResponseModeImage] returns
-// raw bytes; [ResponseModeJSON] returns a base64 envelope with FinishReason
-// + Seed echoed back (required when callers care about those).
 type generateRequest struct {
-	Prompt         string      `json:"prompt,omitempty"`
-	NegativePrompt string      `json:"negative_prompt,omitempty"`
-	AspectRatio    string      `json:"aspect_ratio,omitempty"`
-	Model          string      `json:"model,omitempty"`
-	OutputFormat   string      `json:"output_format,omitempty"`
-	Seed           *int64      `json:"seed,omitzero"`
-	StylePreset    stylePreset `json:"style_preset,omitempty"`
-	CFGScale       *float64    `json:"cfg_scale,omitzero"`
-	Mode           string      `json:"-"`
+	Prompt         string
+	NegativePrompt string
+	Model          string
+	OutputFormat   string
+	Seed           *int64
+	generateOptions
 }
 
-func (g *generateRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions generateRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("stability: image options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("stability: image options must be an object")
-	}
-	*g = generateRequest(*decoded)
-	return nil
+// generateOptions is the union of native fields the v2beta image endpoints accept.
+type generateOptions struct {
+	AspectRatio string      `json:"aspect_ratio,omitempty"`
+	StylePreset stylePreset `json:"style_preset,omitempty"`
+	CFGScale    *float64    `json:"cfg_scale,omitzero"`
 }
 
 func (g *generateRequest) formFields() map[string]string {
@@ -134,13 +121,12 @@ type jsonResponse struct {
 }
 
 func (a *api) generate(ctx context.Context, path string, req generateRequest) ([]byte, http.Header, error) {
-
-	r := a.http.R().
+	// Binary responses omit the verdict needed to reject filtered generations.
+	resp, err := a.http.R().
 		SetContext(ctx).
 		SetMultipartFormData(req.formFields()).
-		SetHeader(headerAccept, cmp.Or(req.Mode, ResponseModeImage))
-
-	resp, err := r.Post(path)
+		SetHeader(headerAccept, mediaTypeJSON).
+		Post(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("stability: request failed: %w", err)
 	}

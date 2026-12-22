@@ -35,7 +35,7 @@ func (i ImageModelConfig) Validate() error {
 	if err := i.DefaultOptions.Validate(); err != nil {
 		return err
 	}
-	_, err := newJobRequest(i.DefaultOptions)
+	_, err := newJobRequest(i.DefaultOptions, "")
 	return err
 }
 
@@ -70,10 +70,7 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiReq, err := newJobRequest(effectiveOptions)
-	if err == nil {
-		err = apiReq.setConfig(fieldPrompt, req.Prompt)
-	}
+	apiReq, err := newJobRequest(effectiveOptions, req.Prompt)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -85,36 +82,29 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	return newJobResponse(apiReq.Type, body, hdr.Get(headerContentType), accept)
 }
 
-func newJobRequest(options image.Options) (*jobRequest, error) {
+func newJobRequest(options image.Options, prompt string) (*jobRequest, error) {
 	switch options.OutputFormat {
 	case "", mediaTypeJPEG, mediaTypePNG, mediaTypeWebP:
 	default:
 		return nil, errors.New("prodia: image: output_format must be image/jpeg, image/png, or image/webp")
 	}
-	nativeFields, _, err := options.Extensions.Decode[map[string]any](ImageRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	if _, exists := nativeFields[fieldType]; exists {
-		return nil, fmt.Errorf("prodia: extension %q field %q: %w", ImageRequestExtensionKey, fieldType, metadata.ErrCoreOwnedField)
-	}
-	request, _, err := options.Extensions.Decode[jobRequest](ImageRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	request.Type = options.Model
-	if !strings.Contains(request.Type, textToImageJobSegment) {
+	if !strings.Contains(options.Model, textToImageJobSegment) {
 		return nil, errors.New("prodia: image model requires a text-to-image job type containing .txt2img")
 	}
-	for _, field := range []string{fieldPrompt, fieldNegativePrompt, fieldWidth, fieldHeight, fieldSeed} {
-		if _, exists := request.Config[field]; exists {
-			return nil, fmt.Errorf("prodia: config field %q: %w", field, metadata.ErrCoreOwnedField)
-		}
-	}
-	if err := request.setCoreOptions(options); err != nil {
+	native, _, err := options.Extensions.Decode[jobOptions](ImageRequestExtensionKey)
+	if err != nil {
 		return nil, err
 	}
-	return &request, nil
+	if err := native.Config.SetCoreFields(
+		metadata.CoreField{Name: fieldPrompt, Value: prompt},
+		metadata.CoreField{Name: fieldNegativePrompt, Value: options.NegativePrompt},
+		metadata.CoreField{Name: fieldWidth, Value: options.Width},
+		metadata.CoreField{Name: fieldHeight, Value: options.Height},
+		metadata.CoreField{Name: fieldSeed, Value: options.Seed},
+	); err != nil {
+		return nil, fmt.Errorf("prodia: extension %q config: %w", ImageRequestExtensionKey, err)
+	}
+	return &jobRequest{Type: options.Model, jobOptions: native}, nil
 }
 
 func newJobResponse(jobType string, body []byte, contentType, accept string) (*image.Response, error) {

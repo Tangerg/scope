@@ -4,14 +4,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/go-resty/resty/v2"
 
@@ -63,88 +61,6 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
-// Extra is available for newly released official query parameters that have
-// not yet acquired a typed field.
-type listenParams struct {
-	Model          string                  `json:"model,omitempty"`
-	Language       string                  `json:"language,omitempty"`
-	Tier           string                  `json:"tier,omitempty"`
-	Version        string                  `json:"version,omitempty"`
-	Punctuate      *bool                   `json:"punctuate,omitzero"`
-	SmartFormat    *bool                   `json:"smart_format,omitzero"`
-	Diarize        *bool                   `json:"diarize,omitzero"`
-	Numerals       *bool                   `json:"numerals,omitzero"`
-	Paragraphs     *bool                   `json:"paragraphs,omitzero"`
-	Utterances     *bool                   `json:"utterances,omitzero"`
-	Topics         *bool                   `json:"topics,omitzero"`
-	Sentiment      *bool                   `json:"sentiment,omitzero"`
-	Intents        *bool                   `json:"intents,omitzero"`
-	DetectEntities *bool                   `json:"detect_entities,omitzero"`
-	DetectLanguage *bool                   `json:"detect_language,omitzero"`
-	Summarize      string                  `json:"summarize,omitempty"`
-	Redact         []string                `json:"redact,omitzero"`
-	Keyterms       []string                `json:"keyterm,omitzero"`
-	Extra          synchronousQueryOptions `json:"extra,omitzero"`
-}
-
-func (l *listenParams) UnmarshalJSON(data []byte) error {
-	type wireOptions listenParams
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("deepgram: request options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("deepgram: request options must be an object")
-	}
-	*l = listenParams(*decoded)
-	return nil
-}
-
-func (l *listenParams) query() url.Values {
-	q := url.Values{}
-	if l == nil {
-		return q
-	}
-	for k, vs := range l.Extra {
-		for _, v := range vs {
-			q.Add(k, v)
-		}
-	}
-	setStr := func(k, v string) {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
-	setBool := func(k string, v *bool) {
-		if v != nil {
-			q.Set(k, strconv.FormatBool(*v))
-		}
-	}
-	setStr(fieldModel, l.Model)
-	setStr(fieldLanguage, l.Language)
-	setStr(fieldTier, l.Tier)
-	setStr(fieldVersion, l.Version)
-	setStr(fieldSummarize, l.Summarize)
-	setBool(fieldPunctuate, l.Punctuate)
-	setBool(fieldSmartFormat, l.SmartFormat)
-	setBool(fieldDiarize, l.Diarize)
-	setBool(fieldNumerals, l.Numerals)
-	setBool(fieldParagraphs, l.Paragraphs)
-	setBool(fieldUtterances, l.Utterances)
-	setBool(fieldTopics, l.Topics)
-	setBool(fieldSentiment, l.Sentiment)
-	setBool(fieldIntents, l.Intents)
-	setBool(fieldDetectEntities, l.DetectEntities)
-	setBool(fieldDetectLanguage, l.DetectLanguage)
-	for _, r := range l.Redact {
-		q.Add(fieldRedact, r)
-	}
-	for _, keyterm := range l.Keyterms {
-		q.Add(fieldKeyterm, keyterm)
-	}
-	return q
-}
-
 type listenResponse struct {
 	Metadata struct {
 		RequestID string   `json:"request_id"`
@@ -164,7 +80,7 @@ type listenResponse struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-func (a *api) listen(ctx context.Context, audio []byte, contentType string, params *listenParams) (*listenResponse, error) {
+func (a *api) listen(ctx context.Context, audio []byte, contentType string, query url.Values) (*listenResponse, error) {
 	if len(audio) == 0 {
 		return nil, errors.New("deepgram: transcription audio must not be empty")
 	}
@@ -172,7 +88,7 @@ func (a *api) listen(ctx context.Context, audio []byte, contentType string, para
 	request := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerContentType, cmp.Or(contentType, mediaTypeBinary)).
-		SetQueryParamsFromValues(params.query()).
+		SetQueryParamsFromValues(query).
 		SetBody(audio)
 	out, raw, err := restapi.Exchange[listenResponse](request, http.MethodPost, pathListen, transcription.ErrInvalidResponse)
 	if err != nil {
@@ -182,87 +98,11 @@ func (a *api) listen(ctx context.Context, audio []byte, contentType string, para
 	return out, nil
 }
 
-type speakParams struct {
-	Model      string                  `json:"model,omitempty"`
-	Encoding   string                  `json:"encoding,omitempty"`
-	Container  string                  `json:"container,omitempty"`
-	SampleRate *int                    `json:"sample_rate,omitzero"`
-	BitRate    *int                    `json:"bit_rate,omitzero"`
-	Speed      float64                 `json:"speed,omitzero"`
-	Extra      synchronousQueryOptions `json:"extra,omitzero"`
-}
-
-func (s *speakParams) UnmarshalJSON(data []byte) error {
-	type wireOptions speakParams
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("deepgram: request options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("deepgram: request options must be an object")
-	}
-	*s = speakParams(*decoded)
-	return nil
-}
-
-func (s *speakParams) query() url.Values {
-	q := url.Values{}
-	if s == nil {
-		return q
-	}
-	for k, vs := range s.Extra {
-		for _, v := range vs {
-			q.Add(k, v)
-		}
-	}
-	if s.Model != "" {
-		q.Set(fieldModel, s.Model)
-	}
-	if s.Encoding != "" {
-		q.Set(fieldEncoding, s.Encoding)
-	}
-	if s.Container != "" {
-		q.Set(fieldContainer, s.Container)
-	}
-	if s.SampleRate != nil {
-		q.Set(fieldSampleRate, strconv.Itoa(*s.SampleRate))
-	}
-	if s.BitRate != nil {
-		q.Set(fieldBitRate, strconv.Itoa(*s.BitRate))
-	}
-	if s.Speed > 0 {
-		q.Set(fieldSpeed, strconv.FormatFloat(s.Speed, 'f', -1, 64))
-	}
-	return q
-}
-
-func (s *speakParams) validateMediaControls() error {
-	if s.SampleRate != nil {
-		if *s.SampleRate <= 0 {
-			return errors.New("deepgram: speech: sample_rate must be positive when supplied")
-		}
-		switch s.Encoding {
-		case formatMP3, formatOPUS, formatAAC:
-			return fmt.Errorf("deepgram: speech: sample_rate is not configurable for %q", s.Encoding)
-		}
-	}
-	if s.BitRate != nil {
-		if *s.BitRate <= 0 {
-			return errors.New("deepgram: speech: bit_rate must be positive when supplied")
-		}
-		switch s.Encoding {
-		case formatLINEAR16, formatMULAW, formatALAW, formatFLAC:
-			return fmt.Errorf("deepgram: speech: bit_rate is not configurable for %q", s.Encoding)
-		}
-	}
-	return nil
-}
-
 type speakRequest struct {
 	Text string `json:"text"`
 }
 
-func (a *api) speakStream(ctx context.Context, text string, params *speakParams) (io.ReadCloser, http.Header, error) {
+func (a *api) speakStream(ctx context.Context, text string, query url.Values) (io.ReadCloser, http.Header, error) {
 	if text == "" {
 		return nil, nil, errors.New("deepgram: speech text must not be empty")
 	}
@@ -271,7 +111,7 @@ func (a *api) speakStream(ctx context.Context, text string, params *speakParams)
 		SetContext(ctx).
 		SetHeader(headerContentType, mediaTypeJSON).
 		SetHeader(headerAccept, mediaTypeAudio).
-		SetQueryParamsFromValues(params.query()).
+		SetQueryParamsFromValues(query).
 		SetBody(speakRequest{Text: text}).
 		SetDoNotParseResponse(true).
 		Post(pathSpeak)

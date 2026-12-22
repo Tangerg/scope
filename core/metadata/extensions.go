@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,10 +11,18 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// ErrCoreOwnedField marks an extension that sets a field Core already owns,
-// such as the model or the input. Every provider rejects that override before
-// I/O with this one error, so callers match it rather than provider wording.
+// ErrCoreOwnedField marks an open native object that sets a field Core already
+// owns, such as the model or the input. An open object forwards members its
+// provider binding does not declare, so the binding refuses these explicitly;
+// a closed extension type simply has no such member.
 var ErrCoreOwnedField = errors.New("metadata: extension field is owned by Core")
+
+// CoreField is a member of an open native object that Core supplies. A zero
+// Value is an option the caller left unset; a pointer to zero is a set one.
+type CoreField struct {
+	Name  string
+	Value any
+}
 
 // Extensions holds namespaced settings. With no keys there is no override,
 // so null and an empty object both decode to the zero value.
@@ -31,12 +40,26 @@ func (e *Extensions) Set(key string, value any) error {
 	return e.values.Set(key, value)
 }
 
+// Decode admits the extension under key. T declares what a provider accepts:
+// a member T does not declare is an error rather than a setting that silently
+// does nothing, and so is null. An open T such as a map accepts any member.
 func (e Extensions) Decode[T any](key string) (T, bool, error) {
+	var zero T
 	if err := validateExtensionKey(key); err != nil {
-		var zero T
 		return zero, false, err
 	}
-	return e.values.Decode[T](key)
+	raw := jsontext.Value(e.values.Raw(key))
+	if raw == nil {
+		return zero, false, nil
+	}
+	if raw.Kind() == jsontext.KindNull {
+		return zero, true, fmt.Errorf("metadata: extension %q must not be null", key)
+	}
+	var value T
+	if err := jsonv2.Unmarshal(raw, &value, projectionNumbers, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return zero, true, fmt.Errorf("metadata: extension %q: %w", key, err)
+	}
+	return value, true, nil
 }
 
 // Merge copies source over e. Set and UnmarshalJSONFrom are the only writers of an

@@ -1,8 +1,6 @@
 package moonshot
 
 import (
-	"bytes"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -126,7 +124,7 @@ func (c ChatRequestOptions) validateModel(options corechat.Options) error {
 func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
 	options, _, err := source.Options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
 	if err != nil {
-		return fmt.Errorf("moonshot: extension %q: %w", RequestExtensionKey, err)
+		return err
 	}
 	if err := options.ValidateFor(source); err != nil {
 		return fmt.Errorf("moonshot: extension %q: %w", RequestExtensionKey, err)
@@ -164,18 +162,4 @@ func finalAssistantTextPrefix(messages []corechat.Message) bool {
 		}
 	}
 	return true
-}
-
-func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	raw := bytes.TrimSpace(data)
-	if len(raw) == 0 || raw[0] != '{' {
-		return errors.New("moonshot: request options must be an object")
-	}
-	type wireOptions ChatRequestOptions
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	*c = ChatRequestOptions(decoded)
-	return nil
 }

@@ -17,12 +17,7 @@ import (
 // surfaces as a provider error.
 const MaxTextsPerEmbedRequest = 1000
 
-const (
-	embeddingFieldModel           = "model"
-	embeddingFieldInput           = "input"
-	embeddingFieldOutputDimension = "output_dimension"
-	embeddingDtypeFloat           = "float"
-)
+const embeddingDtypeFloat = "float"
 
 type EmbeddingModelConfig struct {
 	APIKey         string
@@ -101,43 +96,21 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 }
 
 func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	nativeFields, _, err := effectiveOptions.Extensions.Decode[map[string]any](EmbeddingRequestExtensionKey)
+	options, _, err := effectiveOptions.Extensions.Decode[embeddingOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{embeddingFieldModel, embeddingFieldInput, embeddingFieldOutputDimension} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("voyage: extension %q field %q: %w", EmbeddingRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	apiReqValue, _, err := effectiveOptions.Extensions.Decode[embeddingRequest](EmbeddingRequestExtensionKey)
-
-	apiReq := &apiReqValue
-	if err != nil {
-		return nil, err
-	}
-
-	apiReq.Model = effectiveOptions.Model
-	if apiReq.InputType != nil {
-		if err := apiReq.InputType.validate(); err != nil {
+	if options.InputType != nil {
+		if err := options.InputType.validate(); err != nil {
 			return nil, err
 		}
 	}
-	if effectiveOptions.Dimensions != nil {
-		apiReq.OutputDimension = effectiveOptions.Dimensions
-	}
-	if apiReq.OutputDtype == "" {
-		apiReq.OutputDtype = embeddingDtypeFloat
-	}
-	if apiReq.OutputDtype != embeddingDtypeFloat {
-		return nil, fmt.Errorf("voyage: extension %q output_dtype %q cannot be represented by Core float embeddings", EmbeddingRequestExtensionKey, apiReq.OutputDtype)
-	}
-	if apiReq.EncodingFormat != "" {
-		return nil, fmt.Errorf("voyage: extension %q encoding_format is unsupported by Core float embeddings", EmbeddingRequestExtensionKey)
-	}
-
-	return apiReq, nil
+	return &embeddingRequest{
+		Model:            effectiveOptions.Model,
+		OutputDimension:  effectiveOptions.Dimensions,
+		OutputDtype:      embeddingDtypeFloat,
+		embeddingOptions: options,
+	}, nil
 }
 
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {

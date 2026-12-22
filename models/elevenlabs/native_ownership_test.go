@@ -1,6 +1,7 @@
 package elevenlabs_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -43,7 +44,7 @@ func TestTranscriptionRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				}
 				model, err := elevenlabs.NewTranscriptionModel(t.Context(), elevenlabs.TranscriptionModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
 				if defaults {
-					if !errors.Is(err, metadata.ErrCoreOwnedField) {
+					if !errors.Is(err, jsonv2.ErrUnknownName) {
 						t.Fatalf("construction error = %v", err)
 					}
 					return
@@ -52,7 +53,7 @@ func TestTranscriptionRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = model.Call(t.Context(), request)
-				if err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) || requests != 0 {
+				if err == nil || !errors.Is(err, jsonv2.ErrUnknownName) || requests != 0 {
 					t.Fatalf("native field accepted: requests=%d error=%v", requests, err)
 				}
 			})
@@ -77,7 +78,7 @@ func TestSpeechRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				t.Fatal(err)
 			}
 			model, err := elevenlabs.NewSpeechModel(t.Context(), elevenlabs.SpeechModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: opts})
-			if model != nil || !errors.Is(err, metadata.ErrCoreOwnedField) || calls != 0 {
+			if model != nil || !errors.Is(err, jsonv2.ErrUnknownName) || calls != 0 {
 				t.Fatalf("calls=%d error=%v", calls, err)
 			}
 		})

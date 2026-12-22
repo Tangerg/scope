@@ -1,7 +1,6 @@
 package minimax
 
 import (
-	"bytes"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -67,6 +66,17 @@ func (c ChatRequestOptions) Validate() error {
 	return nil
 }
 
+func decodeRequestOptions(options corechat.Options) (ChatRequestOptions, error) {
+	native, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
+	if err != nil {
+		return ChatRequestOptions{}, err
+	}
+	if err := native.Validate(); err != nil {
+		return ChatRequestOptions{}, fmt.Errorf("minimax: extension %q: %w", RequestExtensionKey, err)
+	}
+	return native, nil
+}
+
 // MiniMax otherwise embeds thinking in answer content inside <think> tags.
 func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
 	if err := openai.RequestStreamUsage(source, target); err != nil {
@@ -75,31 +85,22 @@ func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleReq
 	if err := validateReasoningEffort(target.Model(), source.Options.ReasoningEffort); err != nil {
 		return err
 	}
-	extension, found, err := source.Options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
+	extension, err := decodeRequestOptions(source.Options)
 	if err != nil {
-		return fmt.Errorf("minimax: extension %q: %w", RequestExtensionKey, err)
-	}
-	if found {
-		if err := extension.Validate(); err != nil {
-			return fmt.Errorf("minimax: extension %q: %w", RequestExtensionKey, err)
-		}
-		if err := extension.validateFor(target.Model()); err != nil {
-			return err
-		}
-	}
-	reasoningSplit := true
-	if found && extension.ReasoningSplit != nil {
-		reasoningSplit = *extension.ReasoningSplit
-	}
-	if err := target.SetExtraField(reasoningSplitField, reasoningSplit); err != nil {
 		return err
 	}
-	if found && extension.Thinking != "" {
+	if err := extension.validateFor(target.Model()); err != nil {
+		return err
+	}
+	if err := target.SetExtraField(reasoningSplitField, extension.ReasoningSplit == nil || *extension.ReasoningSplit); err != nil {
+		return err
+	}
+	if extension.Thinking != "" {
 		if err := target.SetExtraField(thinkingField, thinkingConfig{Type: extension.Thinking}); err != nil {
 			return err
 		}
 	}
-	if found && extension.ServiceTier != "" {
+	if extension.ServiceTier != "" {
 		if err := target.SetExtraField(serviceTierField, extension.ServiceTier); err != nil {
 			return err
 		}
@@ -170,22 +171,4 @@ func (c ChatRequestOptions) validateFor(model string) error {
 	default:
 		return nil
 	}
-}
-
-func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	raw := bytes.TrimSpace(data)
-	if len(raw) == 0 || raw[0] != '{' {
-		return errors.New("minimax: request options must be an object")
-	}
-	type wireOptions ChatRequestOptions
-	var decoded wireOptions
-	if err := jsonv2.Unmarshal(raw, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	candidate := ChatRequestOptions(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*c = candidate
-	return nil
 }

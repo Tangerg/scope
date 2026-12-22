@@ -6,6 +6,7 @@ const (
 	maximumCFGScale      = 10
 	headerAccept         = "Accept"
 	mediaTypePNG         = "image/png"
+	mediaTypeJSON        = "application/json"
 	outputFormatJPEG     = "jpeg"
 	outputFormatPNG      = "png"
 	outputFormatWebP     = "webp"
@@ -21,7 +22,6 @@ const (
 	fieldStylePreset     = "style_preset"
 	fieldCfgScale        = "cfg_scale"
 	fieldSeed            = "seed"
-	fieldMode            = "mode"
 	aspectRatio16By9     = "16:9"
 	aspectRatio1By1      = "1:1"
 	aspectRatio21By9     = "21:9"

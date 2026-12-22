@@ -23,7 +23,7 @@ func (r ResponsesConfig) Validate() error {
 	if err := r.protocol().Validate(); err != nil {
 		return err
 	}
-	if _, _, err := r.DefaultOptions.Extensions.Decode[RequestOptions](RequestExtensionKey); err != nil {
+	if _, err := decodeRequestOptions(r.DefaultOptions); err != nil {
 		return fmt.Errorf("perplexity: DefaultOptions: %w", err)
 	}
 	return nil

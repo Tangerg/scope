@@ -44,22 +44,13 @@ type ChatRequestOptions struct {
 	ServiceTier                       string            `json:"service_tier,omitempty"`
 }
 
-func (c *ChatRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions ChatRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
+func (c ChatRequestOptions) Validate() error {
+	if err := validateAdditionalModelRequestFields(c.AdditionalModelRequestFields); err != nil {
 		return err
 	}
-	if decoded == nil {
-		return errors.New("bedrock: chat request options must be a JSON object")
-	}
-	if err := validateAdditionalModelRequestFields(decoded.AdditionalModelRequestFields); err != nil {
-		return err
-	}
-	if decoded.Guardrail != nil && (decoded.Guardrail.Identifier == "" || decoded.Guardrail.Version == "") {
+	if c.Guardrail != nil && (c.Guardrail.Identifier == "" || c.Guardrail.Version == "") {
 		return errors.New("bedrock: guardrail requires identifier and version")
 	}
-	*c = ChatRequestOptions(*decoded)
 	return nil
 }
 
@@ -82,30 +73,32 @@ func (c ChatConfig) Validate() error {
 	if err := c.DefaultOptions.Validate(); err != nil {
 		return fmt.Errorf("bedrock: DefaultOptions: %w", err)
 	}
-	return validateOptions(c.DefaultOptions)
+	_, err := admitOptions(c.DefaultOptions)
+	return err
 }
 
-func validateOptions(options corechat.Options) error {
+func admitOptions(options corechat.Options) (ChatRequestOptions, error) {
 	if options.FrequencyPenalty != nil || options.PresencePenalty != nil || options.TopK != nil {
-		return errors.New("bedrock: frequency_penalty, presence_penalty, and top_k are not supported by Converse inference configuration")
+		return ChatRequestOptions{}, errors.New("bedrock: frequency_penalty, presence_penalty, and top_k are not supported by Converse inference configuration")
 	}
 	// Converse has no portable reasoning control. Mapping an effort to a
 	// model's token budget would invent a value and guess a model generation.
 	if options.ReasoningEffort != "" {
-		return fmt.Errorf("bedrock: options.reasoning_effort %q is not supported by this Converse binding", options.ReasoningEffort)
+		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.reasoning_effort %q is not supported by this Converse binding", options.ReasoningEffort)
 	}
 	// MaxTokens is an int32 while Core only checks that the int64 is positive;
 	// a bare conversion would wrap it to a negative token limit and send that.
 	if options.MaxOutputTokens != nil && *options.MaxOutputTokens > math.MaxInt32 {
-		return fmt.Errorf("bedrock: options.max_output_tokens %d exceeds the int32 Converse accepts", *options.MaxOutputTokens)
+		return ChatRequestOptions{}, fmt.Errorf("bedrock: options.max_output_tokens %d exceeds the int32 Converse accepts", *options.MaxOutputTokens)
 	}
 	if options.OutputFormat != nil && options.OutputFormat.Type == corechat.OutputFormatJSON {
-		return fmt.Errorf("%w: bedrock Converse does not support %q", corechat.ErrUnsupportedOutputFormat, options.OutputFormat.Type)
+		return ChatRequestOptions{}, fmt.Errorf("%w: bedrock Converse does not support %q", corechat.ErrUnsupportedOutputFormat, options.OutputFormat.Type)
 	}
-	if _, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey); err != nil {
-		return fmt.Errorf("bedrock: extension %q: %w", RequestExtensionKey, err)
+	native, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
+	if err != nil {
+		return ChatRequestOptions{}, err
 	}
-	return nil
+	return native, native.Validate()
 }
 
 var (
@@ -255,14 +248,10 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if err != nil {
 		return nil, fmt.Errorf("bedrock: options: %w", err)
 	}
-	if err = validateOptions(options); err != nil {
+	native, err := admitOptions(options)
+	if err != nil {
 		return nil, err
 	}
-	native, _, err := options.Extensions.Decode[ChatRequestOptions](RequestExtensionKey)
-	if err != nil {
-		return nil, fmt.Errorf("bedrock: extension %q: %w", RequestExtensionKey, err)
-	}
-
 	system, messages, err := mapProtocolMessages(req.Messages)
 	if err != nil {
 		return nil, err

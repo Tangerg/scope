@@ -2,11 +2,12 @@ package ollama
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/metadata"
 )
 
 func TestEmbeddingNativeFieldsCannotOwnCoreInputs(t *testing.T) {
@@ -20,8 +21,8 @@ func TestEmbeddingNativeFieldsCannotOwnCoreInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			model := &EmbeddingModel{defaultOptions: embedding.Options{Model: "embedding-model"}}
-			if _, err := model.buildAPIRequest(request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
-				t.Fatalf("native request %s: error = %v; want Core ownership rejection", raw, err)
+			if _, err := model.buildAPIRequest(request); err == nil || !errors.Is(err, jsonv2.ErrUnknownName) {
+				t.Fatalf("native request %s: error = %v; want an unknown member refused", raw, err)
 			}
 		})
 	}
@@ -37,10 +38,10 @@ func TestEmbeddingKeepsProviderOnlyOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inputs, ok := params.Input.([]string); !ok || len(inputs) != 1 || inputs[0] != "hello" {
+	if !slices.Equal(params.Input, []string{"hello"}) {
 		t.Fatalf("embedding input = %#v", params.Input)
 	}
-	if params.Model != "embedding-model" || params.Dimensions != 8 || params.Truncate == nil || *params.Truncate || params.KeepAlive == nil || string(params.Options["num_ctx"]) != "9007199254740993" {
+	if params.Model != "embedding-model" || params.Dimensions == nil || *params.Dimensions != 8 || params.Truncate == nil || *params.Truncate || params.KeepAlive == nil || string(params.Options.Raw("num_ctx")) != "9007199254740993" {
 		t.Fatalf("embedding wire request = %#v", params)
 	}
 }

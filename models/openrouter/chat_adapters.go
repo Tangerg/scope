@@ -129,7 +129,7 @@ func providerHeaders(appURL, appTitle string) http.Header {
 func prepareOpenAIRequest(source *corechat.Request, _ *openai.CompatibleRequest) error {
 	fields, _, err := source.Options.Extensions.Decode[map[string]json.RawMessage](OpenAIRequestExtensionKey)
 	if err != nil {
-		return fmt.Errorf("openrouter: request extension: %w", err)
+		return err
 	}
 	if raw, found := fields[reasoningField]; found {
 		var reasoning map[string]json.RawMessage

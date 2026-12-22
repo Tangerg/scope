@@ -105,6 +105,49 @@ func TestDecodeMissingAndTypeMismatch(t *testing.T) {
 	}
 }
 
+func mapOf(t *testing.T, fields map[string]any) metadata.Map {
+	t.Helper()
+	encoded, err := jsonv2.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values metadata.Map
+	if err := jsonv2.Unmarshal(encoded, &values); err != nil {
+		t.Fatal(err)
+	}
+	return values
+}
+
+func TestSetCoreFieldsSkipsUnsetOptions(t *testing.T) {
+	native := mapOf(t, map[string]any{"steps": 4})
+	if err := native.SetCoreFields(
+		metadata.CoreField{Name: "prompt", Value: "draw"},
+		metadata.CoreField{Name: "format", Value: ""},
+		metadata.CoreField{Name: "seed", Value: new(int64(0))},
+		metadata.CoreField{Name: "width", Value: (*int64)(nil)},
+		metadata.CoreField{Name: "voice"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if want := mapOf(t, map[string]any{"steps": 4, "prompt": "draw", "seed": 0}); !native.Equal(want) {
+		t.Fatalf("native object = %v; want %v", native, want)
+	}
+}
+
+func TestSetCoreFieldsRefusesACompetingMemberWithoutWriting(t *testing.T) {
+	native := mapOf(t, map[string]any{"seed": nil})
+	err := native.SetCoreFields(
+		metadata.CoreField{Name: "prompt", Value: "draw"},
+		metadata.CoreField{Name: "seed"},
+	)
+	if !errors.Is(err, metadata.ErrCoreOwnedField) || native.Has("prompt") {
+		t.Fatalf("SetCoreFields() = %v, native object %v", err, native)
+	}
+	if err := (*metadata.Map)(nil).SetCoreFields(); !errors.Is(err, metadata.ErrNilMap) {
+		t.Fatalf("nil map: SetCoreFields() = %v", err)
+	}
+}
+
 func TestSetRejectsMalformedRawValuesBeforePublication(t *testing.T) {
 	var fields metadata.Map
 	for _, raw := range []string{"", "{", "invalid", "1e+", "01", "1/2", "0x1", "null true"} {

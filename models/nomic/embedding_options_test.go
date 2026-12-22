@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/models/nomic"
 )
 
@@ -80,12 +79,12 @@ func TestEmbeddingRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				if defaults {
 					target = &options
 				}
-				if err := target.Extensions.Set(nomic.EmbeddingRequestExtensionKey, map[string]any{field: nil, "input_type": "search_document"}); err != nil {
+				if err := target.Extensions.Set(nomic.EmbeddingRequestExtensionKey, map[string]any{field: nil}); err != nil {
 					t.Fatal(err)
 				}
 				model, err := nomic.NewEmbeddingModel(t.Context(), nomic.EmbeddingModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
 				if defaults {
-					if err == nil || !strings.Contains(err.Error(), field) {
+					if err == nil || !errors.Is(err, jsonv2.ErrUnknownName) {
 						t.Fatalf("construction error = %v", err)
 					}
 					return
@@ -94,7 +93,7 @@ func TestEmbeddingRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = model.Call(t.Context(), request)
-				if err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) || calls != 0 {
+				if err == nil || !errors.Is(err, jsonv2.ErrUnknownName) || calls != 0 {
 					t.Fatalf("requests=%d error=%v", calls, err)
 				}
 			})

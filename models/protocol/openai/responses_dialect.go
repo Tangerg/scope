@@ -54,7 +54,7 @@ func (r ResponsesDialect) requestExtension(extensions metadata.Extensions) (resp
 	}
 	native, found, err := extensions.Decode[responses.ResponseNewParams](extensionKey)
 	if err != nil {
-		return responses.ResponseNewParams{}, fmt.Errorf("openai responses: extension %q: %w", extensionKey, err)
+		return responses.ResponseNewParams{}, err
 	}
 	if found && r.DisableRawRequestExtension {
 		return responses.ResponseNewParams{}, fmt.Errorf("%s: raw Responses request extension is not supported", r.Provider)

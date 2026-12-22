@@ -2,7 +2,6 @@ package cohere
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,23 +40,6 @@ func (e EmbeddingRequestOptions) Validate() error {
 	if e.Priority != nil {
 		return validateRequestPriority(*e.Priority)
 	}
-	return nil
-}
-
-func (e *EmbeddingRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions EmbeddingRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("cohere: embedding options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("cohere: embedding options must be an object")
-	}
-	value := EmbeddingRequestOptions(*decoded)
-	if err := value.Validate(); err != nil {
-		return err
-	}
-	*e = value
 	return nil
 }
 
@@ -125,18 +107,20 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 }
 
 func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	options, _, err := effectiveOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
+	options, found, err := effectiveOptions.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
+	if found {
+		if err := options.Validate(); err != nil {
+			return nil, err
+		}
+	}
 	return &embeddingRequest{
-		Model:           effectiveOptions.Model,
-		InputType:       options.InputType,
-		EmbeddingTypes:  []string{embeddingTypeFloat},
-		MaxTokens:       options.MaxTokens,
-		OutputDimension: effectiveOptions.Dimensions,
-		Truncate:        options.Truncate,
-		Priority:        options.Priority,
+		Model:                   effectiveOptions.Model,
+		EmbeddingTypes:          []string{embeddingTypeFloat},
+		OutputDimension:         effectiveOptions.Dimensions,
+		EmbeddingRequestOptions: options,
 	}, nil
 }
 

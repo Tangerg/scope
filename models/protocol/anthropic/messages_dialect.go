@@ -88,7 +88,7 @@ func (d Dialect) nativeFields(extensions metadata.Extensions) (map[string]any, e
 	extensionKey := protocolRequestExtensionKey(d.Provider)
 	encoded, _, err := extensions.Decode[metadata.Map](extensionKey)
 	if err != nil {
-		return nil, fmt.Errorf("anthropic: extension %q: %w", extensionKey, err)
+		return nil, err
 	}
 	fields, err := encoded.Values()
 	if err != nil {

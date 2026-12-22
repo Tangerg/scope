@@ -45,6 +45,8 @@ const (
 	fieldBitRate             = "bit_rate"
 	fieldSpeed               = "speed"
 	fieldText                = "text"
+	fieldCallback            = "callback"
+	fieldCallbackMethod      = "callback_method"
 	formatWAV                = "wav"
 	formatMP3                = "mp3"
 	formatFLAC               = "flac"

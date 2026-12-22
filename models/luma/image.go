@@ -152,9 +152,11 @@ func mapGenerationOptions(effectiveOptions image.Options) (lumaagents.Generation
 	if err := rejectUnsupportedOptions(effectiveOptions); err != nil {
 		return lumaagents.GenerationNewParams{}, err
 	}
-	// Decoding the extension validates it.
 	options, _, err := effectiveOptions.Extensions.Decode[ImageRequestOptions](ImageRequestExtensionKey)
 	if err != nil {
+		return lumaagents.GenerationNewParams{}, err
+	}
+	if err := options.Validate(); err != nil {
 		return lumaagents.GenerationNewParams{}, fmt.Errorf("luma: extension %q: %w", ImageRequestExtensionKey, err)
 	}
 	params := lumaagents.GenerationNewParams{

@@ -2,6 +2,7 @@ package prodia_test
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -54,9 +55,10 @@ func TestImageRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 					writer.WriteHeader(http.StatusBadRequest)
 				}))
 				defer server.Close()
-				native := map[string]any{field: nil}
+				native, refusal := map[string]any{field: nil}, jsonv2.ErrUnknownName
 				if strings.HasPrefix(field, "config.") {
 					native = map[string]any{"config": map[string]any{strings.TrimPrefix(field, "config."): nil}}
+					refusal = metadata.ErrCoreOwnedField
 				}
 				var extensions metadata.Extensions
 				if err := extensions.Set(prodia.ImageRequestExtensionKey, native); err != nil {
@@ -74,7 +76,7 @@ func TestImageRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				}
 				model, err := prodia.NewImageModel(t.Context(), prodia.ImageModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
 				if defaults {
-					if !errors.Is(err, metadata.ErrCoreOwnedField) {
+					if !errors.Is(err, refusal) {
 						t.Fatalf("construction error = %v", err)
 					}
 					return
@@ -83,7 +85,7 @@ func TestImageRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = model.Call(t.Context(), request)
-				if err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) || requests != 0 {
+				if err == nil || !errors.Is(err, refusal) || requests != 0 {
 					t.Fatalf("native field accepted: requests=%d err=%v", requests, err)
 				}
 			})

@@ -10,12 +10,7 @@ import (
 	"github.com/Tangerg/scope/core/metadata"
 )
 
-const (
-	embeddingFieldModel      = "model"
-	embeddingFieldInput      = "input"
-	embeddingFieldDimensions = "dimensions"
-	embeddingTypeFloat       = "float"
-)
+const embeddingTypeFloat = "float"
 
 type EmbeddingModelConfig struct {
 	APIKey         string
@@ -76,41 +71,21 @@ func (e *EmbeddingModel) buildAPIRequest(req *embedding.Request) (*embeddingRequ
 }
 
 func mapEmbeddingOptions(effectiveOptions embedding.Options) (*embeddingRequest, error) {
-	nativeFields, _, err := effectiveOptions.Extensions.Decode[map[string]any](EmbeddingRequestExtensionKey)
+	options, _, err := effectiveOptions.Extensions.Decode[embeddingOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, err
 	}
-	for _, field := range []string{embeddingFieldModel, embeddingFieldInput, embeddingFieldDimensions} {
-		if _, exists := nativeFields[field]; exists {
-			return nil, fmt.Errorf("jina: extension %q field %q: %w", EmbeddingRequestExtensionKey, field, metadata.ErrCoreOwnedField)
-		}
-	}
-
-	apiReqValue, _, err := effectiveOptions.Extensions.Decode[embeddingRequest](EmbeddingRequestExtensionKey)
-
-	apiReq := &apiReqValue
-	if err != nil {
-		return nil, err
-	}
-
-	apiReq.Model = effectiveOptions.Model
-	if apiReq.Task != nil {
-		if err := apiReq.Task.validate(apiReq.Model); err != nil {
+	if options.Task != nil {
+		if err := options.Task.validate(effectiveOptions.Model); err != nil {
 			return nil, err
 		}
 	}
-
-	if effectiveOptions.Dimensions != nil {
-		apiReq.Dimensions = effectiveOptions.Dimensions
-	}
-	if apiReq.EmbeddingType == "" {
-		apiReq.EmbeddingType = embeddingTypeFloat
-	}
-	if apiReq.EmbeddingType != embeddingTypeFloat {
-		return nil, fmt.Errorf("jina: extension %q embedding_type %q cannot be represented by Core float embeddings", EmbeddingRequestExtensionKey, apiReq.EmbeddingType)
-	}
-
-	return apiReq, nil
+	return &embeddingRequest{
+		Model:            effectiveOptions.Model,
+		Dimensions:       effectiveOptions.Dimensions,
+		EmbeddingType:    embeddingTypeFloat,
+		embeddingOptions: options,
+	}, nil
 }
 
 func (e *EmbeddingModel) buildResponse(apiResp *embeddingResponse, req *embedding.Request) (*embedding.Response, error) {

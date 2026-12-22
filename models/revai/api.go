@@ -65,8 +65,17 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
+type jobRequest struct {
+	// SourceConfig replaces the embedded member of the same name, joining the
+	// Core audio URL with the native half of that object.
+	SourceConfig *sourceConfig `json:"source_config,omitzero"`
+	Language     string        `json:"language,omitempty"`
+	Transcriber  string        `json:"transcriber,omitempty"`
+	jobOptions
+}
+
 type jobOptions struct {
-	SourceConfig         *sourceConfig              `json:"source_config,omitzero"`
+	SourceConfig         *sourceOptions             `json:"source_config,omitzero"`
 	Metadata             string                     `json:"metadata,omitempty"`
 	CallbackURL          string                     `json:"callback_url,omitempty"`
 	NotificationConfig   map[string]json.RawMessage `json:"notification_config,omitzero"`
@@ -80,29 +89,18 @@ type jobOptions struct {
 	DiarizationType      string                     `json:"diarization_type,omitempty"`
 	CustomVocabularyID   string                     `json:"custom_vocabulary_id,omitempty"`
 	CustomVocabularies   []json.RawMessage          `json:"custom_vocabularies,omitzero"`
-	Language             string                     `json:"language,omitempty"`
-	Transcriber          string                     `json:"transcriber,omitempty"`
 	VerbatimMode         *bool                      `json:"verbatim,omitzero"`
 	RushMode             bool                       `json:"rush,omitzero"`
 	TestMode             bool                       `json:"test_mode,omitzero"`
 	SegmentsToTranscribe []json.RawMessage          `json:"segments_to_transcribe,omitzero"`
 }
 
-func (j *jobOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions jobOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("revai: transcription options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("revai: transcription options must be an object")
-	}
-	*j = jobOptions(*decoded)
-	return nil
+type sourceConfig struct {
+	URL string `json:"url"`
+	sourceOptions
 }
 
-type sourceConfig struct {
-	URL         string            `json:"url"`
+type sourceOptions struct {
 	AuthHeaders map[string]string `json:"auth_headers,omitzero"`
 }
 
@@ -116,21 +114,21 @@ type job struct {
 	Language        string    `json:"language"`
 }
 
-func (a *api) submitURL(ctx context.Context, opts jobOptions) (*job, error) {
-	return submitJob(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(opts))
+func (a *api) submitURL(ctx context.Context, request jobRequest) (*job, error) {
+	return submitJob(a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeJSON).SetBody(request))
 }
 
-func (a *api) upload(ctx context.Context, audio []byte, mimeType string, opts jobOptions) (*job, error) {
+func (a *api) upload(ctx context.Context, audio []byte, mimeType string, options jobRequest) (*job, error) {
 	if len(audio) == 0 {
 		return nil, errors.New("revai: upload audio must not be empty")
 	}
-	optsJSON, err := jsonv2.Marshal(opts)
+	optionsJSON, err := jsonv2.Marshal(options)
 	if err != nil {
 		return nil, fmt.Errorf("revai: encode job options: %w", err)
 	}
 	request := a.http.R().SetContext(ctx).
 		SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).
-		SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optsJSON))
+		SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optionsJSON))
 	return submitJob(request)
 }
 

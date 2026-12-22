@@ -1,6 +1,7 @@
 package metadata_test
 
 import (
+	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
@@ -28,6 +29,46 @@ func TestExtensionsOwnNamespaceAndValues(t *testing.T) {
 	original, _, err := extensions.Decode[map[string]bool]("provider/options")
 	if err != nil || !original["enabled"] {
 		t.Fatal("Clone aliased the original")
+	}
+}
+
+func TestExtensionsDecodeAdmitsOnlyDeclaredMembers(t *testing.T) {
+	type nested struct {
+		Known string `json:"known"`
+	}
+	type options struct {
+		Nested *nested `json:"nested,omitzero"`
+	}
+	for encoded, unknown := range map[string]bool{
+		`{"nested":{"known":"value"}}`:   false,
+		`{"other":1}`:                    true,
+		`{"nested":{"other":null}}`:      true,
+		`{"nested":{"known":"v"},"x":0}`: true,
+	} {
+		var extensions metadata.Extensions
+		if err := extensions.Set("provider/request", json.RawMessage(encoded)); err != nil {
+			t.Fatal(err)
+		}
+		_, found, err := extensions.Decode[options]("provider/request")
+		if !found || errors.Is(err, jsonv2.ErrUnknownName) != unknown || (err != nil) != unknown {
+			t.Errorf("Decode(%s) = found %t, error %v; want unknown member %t", encoded, found, err, unknown)
+		}
+		if open, found, err := extensions.Decode[map[string]any]("provider/request"); err != nil || !found || len(open) == 0 {
+			t.Errorf("Decode(%s) into an open map = %v, %t, %v", encoded, open, found, err)
+		}
+	}
+}
+
+func TestExtensionsDecodeDistinguishesNullFromAbsent(t *testing.T) {
+	var extensions metadata.Extensions
+	if _, found, err := extensions.Decode[*struct{}]("provider/request"); found || err != nil {
+		t.Fatalf("absent extension = found %t, error %v", found, err)
+	}
+	if err := extensions.Set("provider/request", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := extensions.Decode[*struct{}]("provider/request"); !found || err == nil {
+		t.Fatalf("null extension = found %t, error %v", found, err)
 	}
 }
 

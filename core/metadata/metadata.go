@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"reflect"
 	"unicode/utf8"
 
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -96,6 +97,29 @@ func (m *Map) Set(key string, value any) error {
 	return nil
 }
 
+// SetCoreFields adds the fields Core owns to an open native object. A field the
+// object already carries fails with [ErrCoreOwnedField] even when Core leaves
+// it unset: whoever set it bypassed the Core option that means the same thing.
+func (m *Map) SetCoreFields(fields ...CoreField) error {
+	if m == nil {
+		return ErrNilMap
+	}
+	for _, field := range fields {
+		if m.Has(field.Name) {
+			return fmt.Errorf("%w: %q", ErrCoreOwnedField, field.Name)
+		}
+	}
+	for _, field := range fields {
+		if value := reflect.ValueOf(field.Value); !value.IsValid() || value.IsZero() {
+			continue
+		}
+		if err := m.Set(field.Name, field.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m Map) Delete(key string) { delete(m.fields, key) }
 
 // Merge overwrites matching keys without sharing writable state. An empty
@@ -111,12 +135,12 @@ func (m *Map) Merge(source Map) {
 	maps.Copy(m.fields, source.fields)
 }
 
-// A typed projection may select a subset of the fields in an open object.
 var projectionNumbers = jsonv2.WithUnmarshalers(jsoncodec.NumbersAs[json.Number]())
 
 // Decode gives user-defined unmarshalers a detached input buffer. They may
 // keep or modify those bytes without changing any published metadata.
-// Numbers decoded into any retain their spelling as [json.Number].
+// Numbers decoded into any retain their spelling as [json.Number]. T may
+// declare only the members it needs; [Extensions.Decode] requires all of them.
 func (m Map) Decode[T any](key string) (T, bool, error) {
 	var zero T
 	if err := validateKey(key); err != nil {

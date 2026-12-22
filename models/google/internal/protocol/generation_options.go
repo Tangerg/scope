@@ -22,9 +22,11 @@ const (
 )
 
 func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*genai.GenerateContentConfig, map[string]json.RawMessage, error) {
+	// The SDK type needs its own unmarshalers, so only the raw value comes from
+	// the extension owner and the strict decode happens here.
 	raw, found, err := extensions.Decode[json.RawMessage](key)
 	if err != nil {
-		return nil, nil, fmt.Errorf("google: extension %q: %w", key, err)
+		return nil, nil, err
 	}
 	config := &genai.GenerateContentConfig{}
 	if !found {
@@ -33,9 +35,6 @@ func decodeSingleCandidateConfig(extensions metadata.Extensions, key string) (*g
 	var fields map[string]json.RawMessage
 	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
 		return nil, nil, fmt.Errorf("google: extension %q: %w", key, err)
-	}
-	if fields == nil {
-		return nil, nil, fmt.Errorf("google: extension %q must be an object", key)
 	}
 	if value, exists := fields[generationHTTPOptionsField]; exists {
 		var options map[string]json.RawMessage

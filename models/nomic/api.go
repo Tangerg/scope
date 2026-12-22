@@ -3,7 +3,6 @@ package nomic
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,25 +49,16 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 }
 
 type embeddingRequest struct {
-	Model            string         `json:"model"`
-	Texts            []string       `json:"texts"`
-	TaskType         *embeddingTask `json:"task_type,omitzero"`
-	Dimensionality   *int64         `json:"dimensionality,omitzero"`
-	LongTextMode     *longTextMode  `json:"long_text_mode,omitzero"`
-	MaxTokensPerText *int64         `json:"max_tokens_per_text,omitzero"`
+	Model          string   `json:"model"`
+	Texts          []string `json:"texts"`
+	Dimensionality *int64   `json:"dimensionality,omitzero"`
+	embeddingOptions
 }
 
-func (e *embeddingRequest) UnmarshalJSON(data []byte) error {
-	type wireRequest embeddingRequest
-	var decoded *wireRequest
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("nomic: embedding options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("nomic: embedding options must be an object")
-	}
-	*e = embeddingRequest(*decoded)
-	return nil
+type embeddingOptions struct {
+	TaskType         *embeddingTask `json:"task_type,omitzero"`
+	LongTextMode     *longTextMode  `json:"long_text_mode,omitzero"`
+	MaxTokensPerText *int64         `json:"max_tokens_per_text,omitzero"`
 }
 
 type embeddingResponse struct {

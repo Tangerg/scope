@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -51,47 +50,49 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 	return &api{http: client}, nil
 }
 
-// voice references a named Octave voice. Provider is "HUME_AI" /
-// "CUSTOM_VOICE" depending on where the voice is stored.
-type voice struct {
-	ID       string `json:"id,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Provider string `json:"provider,omitempty"`
-}
-
-// Description can replace Voice for generation without a predefined voice.
-type utterance struct {
-	Text            string   `json:"text"`
-	Description     string   `json:"description,omitempty"`
-	Voice           *voice   `json:"voice,omitzero"`
-	Speed           *float64 `json:"speed,omitzero"`
-	TrailingSilence *float64 `json:"trailing_silence,omitzero"`
-}
-
+// Each request object below embeds the native half an extension may set. A
+// member declared beside the embedding replaces the embedded one of the same
+// name, which is where a Core value joins a native object.
 type ttsRequest struct {
-	Utterances            []utterance                `json:"utterances"`
+	Version    string      `json:"version"`
+	Utterances []utterance `json:"utterances"`
+	speechOptions
+}
+
+type speechOptions struct {
+	Utterances            []utteranceOptions         `json:"utterances,omitzero"`
 	Context               map[string]json.RawMessage `json:"context,omitzero"`
-	Format                map[string]json.RawMessage `json:"format,omitzero"`
+	Format                metadata.Map               `json:"format,omitzero"`
 	IncludeTimestampTypes []string                   `json:"include_timestamp_types,omitempty"`
 	NumGenerations        *int                       `json:"num_generations,omitzero"`
 	SplitUtterances       *bool                      `json:"split_utterances,omitzero"`
 	StripHeaders          *bool                      `json:"strip_headers,omitzero"`
 	Temperature           *float64                   `json:"temperature,omitzero"`
-	Version               string                     `json:"version,omitempty"`
 	InstantMode           *bool                      `json:"instant_mode,omitzero"`
 }
 
-func (t *ttsRequest) UnmarshalJSON(data []byte) error {
-	type wireOptions ttsRequest
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("hume: request options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("hume: request options must be an object")
-	}
-	*t = ttsRequest(*decoded)
-	return nil
+type utterance struct {
+	Text  string  `json:"text"`
+	Speed float64 `json:"speed,omitzero"`
+	Voice *voice  `json:"voice,omitzero"`
+	utteranceOptions
+}
+
+// Description can replace Voice for generation without a predefined voice.
+type utteranceOptions struct {
+	Description     string        `json:"description,omitempty"`
+	TrailingSilence *float64      `json:"trailing_silence,omitzero"`
+	Voice           *voiceOptions `json:"voice,omitzero"`
+}
+
+type voice struct {
+	ID string `json:"id"`
+	voiceOptions
+}
+
+// Provider is "HUME_AI" / "CUSTOM_VOICE" depending on where the voice is stored.
+type voiceOptions struct {
+	Provider string `json:"provider,omitempty"`
 }
 
 // ttsResponse is the JSON envelope. Generations[0].Audio is the

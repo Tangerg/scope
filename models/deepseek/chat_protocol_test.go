@@ -13,7 +13,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 
 	corechat "github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/metadata"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/models/deepseek"
 	"github.com/Tangerg/scope/models/protocol/openai"
@@ -295,7 +294,7 @@ func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 		if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, field); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, metadata.ErrCoreOwnedField) {
+		if _, err := model.Call(t.Context(), request); err == nil || !errors.Is(err, jsonv2.ErrUnknownName) {
 			t.Fatalf("core-owned extension %v error = %v", field, err)
 		}
 	}

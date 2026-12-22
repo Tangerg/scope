@@ -1,11 +1,9 @@
 package openai
 
 import (
-	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -33,20 +31,13 @@ const (
 )
 
 func decodeAudioRequest[T audioRequestParams](extensions metadata.Extensions, key string, coreFields ...string) (*T, error) {
-	raw, found, err := extensions.Decode[json.RawMessage](key)
-	if err != nil {
-		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
-	}
-	params := new(T)
-	if !found {
-		return params, nil
-	}
-	fields, err := decodeRequestFields(extensions, key, append(coreFields, audioFieldStream)...)
+	native, _, err := extensions.Decode[metadata.Map](key)
 	if err != nil {
 		return nil, err
 	}
-	if fields == nil {
-		return nil, fmt.Errorf("openai: extension %q must be an object", key)
+	fields, err := requestFieldsOf(native, key, append(coreFields, audioFieldStream)...)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateMultipartValue(map[string]any(fields)); err != nil {
 		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
@@ -60,20 +51,14 @@ func decodeAudioRequest[T audioRequestParams](extensions metadata.Extensions, ke
 	}
 	// The SDK's multipart ExtraFields writer only accepts strings and stops at
 	// the first other value. Its typed parameters preserve zeroes and arrays.
-	if err := decodeAudioMultipartObject(raw, params); err != nil {
+	params := new(T)
+	if err := decodeAudioMultipartObject(native, params); err != nil {
 		return nil, fmt.Errorf("openai: extension %q: %w", key, err)
 	}
 	return params, nil
 }
 
-func decodeAudioMultipartObject[T audioMultipartObject](raw []byte, target *T) error {
-	var fields map[string]json.RawMessage
-	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
-		return err
-	}
-	if fields == nil {
-		return errors.New("multipart fields must be an object")
-	}
+func decodeAudioMultipartObject[T audioMultipartObject](fields metadata.Map, target *T) error {
 	// The SDK embeds private metadata that JSON v2 cannot decode. Reading its
 	// exported field definitions avoids a second copy of the native schema.
 	value := reflect.ValueOf(target).Elem()
@@ -84,18 +69,17 @@ func decodeAudioMultipartObject[T audioMultipartObject](raw []byte, target *T) e
 		if !field.IsExported() || name == "" || name == "-" {
 			continue
 		}
-		encoded, found := fields[name]
-		if !found {
+		if !fields.Has(name) {
 			continue
 		}
-		if err := jsonv2.Unmarshal(encoded, value.Field(index).Addr().Interface(), jsonv2.RejectUnknownMembers(true),
+		if err := jsonv2.Unmarshal(fields.Raw(name), value.Field(index).Addr().Interface(), jsonv2.RejectUnknownMembers(true),
 			jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(decodeAudioChunkingStrategy))); err != nil {
 			return fmt.Errorf("field %q: %w", name, err)
 		}
-		delete(fields, name)
+		fields.Delete(name)
 	}
-	if len(fields) != 0 {
-		return fmt.Errorf("unsupported multipart fields %q", slices.Sorted(maps.Keys(fields)))
+	if fields.Len() != 0 {
+		return fmt.Errorf("unsupported multipart fields %q", slices.Sorted(fields.Keys()))
 	}
 	return nil
 }
@@ -135,8 +119,12 @@ func decodeAudioChunkingStrategy(raw []byte, strategy *openai.AudioTranscription
 	}
 	// The SDK union decoder accepts unknown object members that its multipart
 	// encoder cannot preserve, so its VAD branch needs the same strict projection.
+	var fields metadata.Map
+	if err := jsonv2.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
 	var vad openai.AudioTranscriptionNewParamsChunkingStrategyVadConfig
-	if err := decodeAudioMultipartObject(raw, &vad); err != nil {
+	if err := decodeAudioMultipartObject(fields, &vad); err != nil {
 		return err
 	}
 	if vad.Type != string(constant.ValueOf[constant.ServerVad]()) {

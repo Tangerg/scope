@@ -2,7 +2,6 @@ package luma
 
 import (
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -84,23 +83,6 @@ func (i ImageRequestOptions) apply(params *lumaagents.GenerationNewParams) {
 	if i.WebSearch != nil {
 		params.WebSearch = lumaagents.F(*i.WebSearch)
 	}
-}
-
-func (i *ImageRequestOptions) UnmarshalJSON(data []byte) error {
-	type wireOptions ImageRequestOptions
-	var decoded *wireOptions
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("luma: decode image options: %w", err)
-	}
-	if decoded == nil {
-		return errors.New("luma: image options must be an object")
-	}
-	candidate := ImageRequestOptions(*decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*i = candidate
-	return nil
 }
 
 // ImageReference identifies one reference through URL, inline base64 Data,

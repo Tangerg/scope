@@ -55,7 +55,7 @@ func (i ImageModelConfig) Validate() error {
 	if err := i.Polling.Validate(); err != nil {
 		return fmt.Errorf("replicate: Polling: %w", err)
 	}
-	_, err := i.InputSchema.admitOptions(i.DefaultOptions)
+	_, err := i.InputSchema.newRequest(i.DefaultOptions, "")
 	return err
 }
 
@@ -182,23 +182,22 @@ func (i ImageInputSchema) Validate() error {
 	return nil
 }
 
-func (i ImageInputSchema) admitOptions(options image.Options) (*predictionRequest, error) {
+func (i ImageInputSchema) newRequest(options image.Options, prompt string) (*predictionRequest, error) {
 	if err := i.validateOptions(options); err != nil {
 		return nil, err
 	}
-	if _, supported := i.OutputFormats[options.OutputFormat]; options.OutputFormat != "" && !supported {
+	outputFormat, supported := i.OutputFormats[options.OutputFormat]
+	if options.OutputFormat != "" && !supported {
 		return nil, fmt.Errorf("replicate: image: model %q does not support output format %q", options.Model, options.OutputFormat)
 	}
-	apiReq, _, err := options.Extensions.Decode[predictionRequest](ImageRequestExtensionKey)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range []string{i.PromptKey, i.NegativePromptKey, i.WidthKey, i.HeightKey, i.SeedKey, i.OutputFormatKey} {
-		if _, exists := apiReq.Input[key]; key != "" && exists {
-			return nil, fmt.Errorf("replicate: extension input %q: %w", key, metadata.ErrCoreOwnedField)
-		}
-	}
-	return &apiReq, nil
+	return newPredictionRequest(options.Extensions, ImageRequestExtensionKey, options.Model,
+		metadata.CoreField{Name: i.PromptKey, Value: prompt},
+		metadata.CoreField{Name: i.NegativePromptKey, Value: options.NegativePrompt},
+		metadata.CoreField{Name: i.WidthKey, Value: options.Width},
+		metadata.CoreField{Name: i.HeightKey, Value: options.Height},
+		metadata.CoreField{Name: i.SeedKey, Value: options.Seed},
+		metadata.CoreField{Name: i.OutputFormatKey, Value: outputFormat},
+	)
 }
 
 func (i ImageInputSchema) validateOptions(options image.Options) error {
@@ -279,7 +278,7 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	final, err := i.predictions.run(ctx, modelReference(effectiveOptions.Model), apiRequest)
+	final, err := i.predictions.run(ctx, apiRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -298,27 +297,8 @@ func (i *ImageModel) prepareRequest(req *image.Request) (image.Options, *predict
 	if effectiveOptions.Model != i.defaultOptions.Model {
 		return image.Options{}, nil, fmt.Errorf("replicate: image: model override %q does not match bound schema for %q", effectiveOptions.Model, i.defaultOptions.Model)
 	}
-	apiReq, err := i.inputSchema.admitOptions(effectiveOptions)
+	apiReq, err := i.inputSchema.newRequest(effectiveOptions, req.Prompt)
 	if err != nil {
-		return image.Options{}, nil, err
-	}
-	inputs := []predictionInput{{i.inputSchema.PromptKey, req.Prompt}}
-	if effectiveOptions.NegativePrompt != "" {
-		inputs = append(inputs, predictionInput{i.inputSchema.NegativePromptKey, effectiveOptions.NegativePrompt})
-	}
-	if effectiveOptions.Width != nil {
-		inputs = append(inputs, predictionInput{i.inputSchema.WidthKey, *effectiveOptions.Width})
-	}
-	if effectiveOptions.Height != nil {
-		inputs = append(inputs, predictionInput{i.inputSchema.HeightKey, *effectiveOptions.Height})
-	}
-	if effectiveOptions.Seed != nil {
-		inputs = append(inputs, predictionInput{i.inputSchema.SeedKey, *effectiveOptions.Seed})
-	}
-	if effectiveOptions.OutputFormat != "" {
-		inputs = append(inputs, predictionInput{i.inputSchema.OutputFormatKey, i.inputSchema.OutputFormats[effectiveOptions.OutputFormat]})
-	}
-	if err := apiReq.setInputs(inputs); err != nil {
 		return image.Options{}, nil, err
 	}
 	return effectiveOptions, apiReq, nil

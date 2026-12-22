@@ -1,6 +1,7 @@
 package blackforestlabs_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func TestImageRejectsUnsupportedNativeFieldsBeforeIO(t *testing.T) {
 					}
 					_, err = model.Call(t.Context(), request)
 				}
-				refused := errors.Is(err, metadata.ErrCoreOwnedField)
+				refused := errors.Is(err, jsonv2.ErrUnknownName)
 				if field == "unknown_field" {
 					refused = err != nil && strings.Contains(err.Error(), "unknown")
 				}

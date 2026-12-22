@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corechat "github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/metadata"
 	corevector "github.com/Tangerg/scope/core/vector"
 )
 
@@ -132,19 +133,24 @@ type nativeToolFunction struct {
 }
 
 type nativeChatRequest struct {
-	Model           string                     `json:"model"`
-	Messages        []nativeMessage            `json:"messages"`
-	Stream          *bool                      `json:"stream,omitzero"`
-	Format          json.RawMessage            `json:"format,omitzero"`
-	KeepAlive       *nativeDuration            `json:"keep_alive,omitzero"`
-	Tools           nativeTools                `json:"tools,omitempty"`
-	Options         map[string]json.RawMessage `json:"options"`
-	Think           *nativeThinkValue          `json:"think,omitzero"`
-	Truncate        *bool                      `json:"truncate,omitzero"`
-	Shift           *bool                      `json:"shift,omitzero"`
-	DebugRenderOnly bool                       `json:"_debug_render_only,omitzero"`
-	Logprobs        bool                       `json:"logprobs,omitzero"`
-	TopLogprobs     int                        `json:"top_logprobs,omitzero"`
+	Model    string          `json:"model"`
+	Messages []nativeMessage `json:"messages"`
+	Stream   bool            `json:"stream"`
+	Format   json.RawMessage `json:"format,omitzero"`
+	Tools    nativeTools     `json:"tools,omitempty"`
+	chatOptions
+}
+
+type chatOptions struct {
+	KeepAlive *nativeDuration `json:"keep_alive,omitzero"`
+	// Options stays open: the runtime parameters belong to each model runner.
+	Options         metadata.Map      `json:"options,omitzero"`
+	Think           *nativeThinkValue `json:"think,omitzero"`
+	Truncate        *bool             `json:"truncate,omitzero"`
+	Shift           *bool             `json:"shift,omitzero"`
+	DebugRenderOnly bool              `json:"_debug_render_only,omitzero"`
+	Logprobs        bool              `json:"logprobs,omitzero"`
+	TopLogprobs     int               `json:"top_logprobs,omitzero"`
 }
 
 type nativeMetrics struct {
@@ -231,12 +237,16 @@ func (n nativeChatResponse) metadata(resolvedModel string) (*corechat.ResponseMe
 }
 
 type nativeEmbedRequest struct {
-	Model      string                     `json:"model"`
-	Input      any                        `json:"input"`
-	KeepAlive  *nativeDuration            `json:"keep_alive,omitzero"`
-	Truncate   *bool                      `json:"truncate,omitzero"`
-	Dimensions int                        `json:"dimensions,omitzero"`
-	Options    map[string]json.RawMessage `json:"options"`
+	Model      string   `json:"model"`
+	Input      []string `json:"input"`
+	Dimensions *int64   `json:"dimensions,omitzero"`
+	embedOptions
+}
+
+type embedOptions struct {
+	KeepAlive *nativeDuration `json:"keep_alive,omitzero"`
+	Truncate  *bool           `json:"truncate,omitzero"`
+	Options   metadata.Map    `json:"options,omitzero"`
 }
 
 type nativeEmbedResponse struct {
