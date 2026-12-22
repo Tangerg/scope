@@ -156,8 +156,8 @@ type sourceText struct {
 	hadCRLF bool
 }
 
-// ApplyPatch restores every candidate during preparation, before any file in
-// a multi-file patch commits.
+// restore runs for every candidate during preparation, before any file in a
+// multi-file patch commits.
 func (s sourceText) restore(updated string) ([]byte, error) {
 	if err := textread.Validate([]byte(updated)); err != nil {
 		return nil, ErrBinaryFile

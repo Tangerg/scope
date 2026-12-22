@@ -95,9 +95,11 @@ type CompositeEvaluatorConfig[T any] struct {
 // additionally requires decided children; it does not change score identity.
 type CompositeEvaluator[T any] struct {
 	components     []Component[T]
-	passPolicy     PassPolicy
 	minimumPassed  int
 	maxConcurrency int
+	metric         Metric
+	// rule is the pass policy's Decision without a verdict; nil decides nothing.
+	rule *Decision
 }
 
 // NewCompositeEvaluator copies the component slice; evaluators remain shared.
@@ -122,10 +124,21 @@ func NewCompositeEvaluator[T any](config CompositeEvaluatorConfig[T]) (*Composit
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidEvaluatorConfig, err)
 	}
-	return &CompositeEvaluator[T]{
-		components: components, passPolicy: config.PassPolicy, minimumPassed: minimumPassed,
-		maxConcurrency: concurrency,
-	}, nil
+	metric, err := compositeMetric(components)
+	if err != nil {
+		return nil, err
+	}
+	composite := &CompositeEvaluator[T]{
+		components: components, minimumPassed: minimumPassed, maxConcurrency: concurrency, metric: metric,
+	}
+	if config.PassPolicy.decides() {
+		rule, err := compositeRule(components, config.PassPolicy, minimumPassed)
+		if err != nil {
+			return nil, err
+		}
+		composite.rule = &rule
+	}
+	return composite, nil
 }
 
 func (c *CompositeEvaluator[T]) Evaluate(ctx context.Context, subject T) (Report, error) {
@@ -137,7 +150,7 @@ func (c *CompositeEvaluator[T]) Evaluate(ctx context.Context, subject T) (Report
 		if report.Score == nil {
 			return Report{}, fmt.Errorf("eval: component %d: %w: composite components require a score", index, ErrInvalidReport)
 		}
-		if c.passPolicy.decides() && report.Decision == nil {
+		if c.rule != nil && report.Decision == nil {
 			return Report{}, fmt.Errorf("eval: component %d: %w: pass policy requires a decision", index, ErrInvalidReport)
 		}
 	}
@@ -169,11 +182,7 @@ func (c *CompositeEvaluator[T]) evaluateComponents(ctx context.Context, subject 
 }
 
 func (c *CompositeEvaluator[T]) combine(reports []Report) (Report, error) {
-	metric, err := c.metricFor()
-	if err != nil {
-		return Report{}, err
-	}
-	combined := Report{Metric: metric, Details: reports}
+	combined := Report{Metric: c.metric, Details: reports}
 	verdict := VerdictPass
 	feedback := make([]string, 0, len(reports))
 	passed := 0
@@ -199,11 +208,9 @@ func (c *CompositeEvaluator[T]) combine(reports []Report) (Report, error) {
 	if passed < c.minimumPassed {
 		verdict = VerdictFail
 	}
-	if c.passPolicy.decides() {
-		decision, err := c.decisionFor(verdict)
-		if err != nil {
-			return Report{}, err
-		}
+	if c.rule != nil {
+		decision := c.rule.clone()
+		decision.Verdict = verdict
 		combined.Decision = &decision
 	}
 	weightedScore.Quo(&weightedScore, &totalWeight)
@@ -217,12 +224,12 @@ func (c *CompositeEvaluator[T]) combine(reports []Report) (Report, error) {
 	return combined, nil
 }
 
-// metricFor names only the composite's own calculation, its weights. Each
+// compositeMetric names only the composite's own calculation, its weights. Each
 // component's Metric belongs to its Detail, which observation identity
 // already includes.
-func (c *CompositeEvaluator[T]) metricFor() (Metric, error) {
-	weights := make([]float64, len(c.components))
-	for index, component := range c.components {
+func compositeMetric[T any](components []Component[T]) (Metric, error) {
+	weights := make([]float64, len(components))
+	for index, component := range components {
 		weights[index] = component.Weight
 	}
 	var parameters metadata.Map
@@ -238,14 +245,14 @@ func (c *CompositeEvaluator[T]) metricFor() (Metric, error) {
 	return metric, nil
 }
 
-// decisionFor names only the composite's own pass rule. Each component's rule
+// compositeRule names only the composite's own pass rule. Each component's rule
 // belongs to its Detail, which the Decision identity already includes.
-func (c *CompositeEvaluator[T]) decisionFor(verdict Verdict) (Decision, error) {
+func compositeRule[T any](components []Component[T], policy PassPolicy, minimumPassed int) (Decision, error) {
 	type componentRule struct {
 		Required bool `json:"required,omitzero"`
 	}
-	rules := make([]componentRule, len(c.components))
-	for index, component := range c.components {
+	rules := make([]componentRule, len(components))
+	for index, component := range components {
 		rules[index] = componentRule{Required: component.Required}
 	}
 	var parameters metadata.Map
@@ -253,8 +260,8 @@ func (c *CompositeEvaluator[T]) decisionFor(verdict Verdict) (Decision, error) {
 		Components    []componentRule `json:"components"`
 		PassPolicy    passKind        `json:"pass_policy"`
 		MinimumPassed int             `json:"minimum_passed"`
-	}{Components: rules, PassPolicy: c.passPolicy.kind, MinimumPassed: c.minimumPassed}); err != nil {
+	}{Components: rules, PassPolicy: policy.kind, MinimumPassed: minimumPassed}); err != nil {
 		return Decision{}, fmt.Errorf("eval: composite decision identity: %w", err)
 	}
-	return Decision{Policy: Policy{Name: compositePolicyName}, Parameters: parameters, Verdict: verdict}, nil
+	return Decision{Policy: Policy{Name: compositePolicyName}, Parameters: parameters}, nil
 }

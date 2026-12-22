@@ -173,6 +173,7 @@ func (o *OverlaySource) OpenResource(ctx context.Context, name, resource string)
 
 // resolve only falls through when the skill itself is absent. A missing file
 // never allows a lower-precedence source to supply part of the winning bundle.
+// Each lookup reports a cancellation it observed, which is never absence.
 func (o *OverlaySource) resolve[T any](ctx context.Context, name, operation string, lookup func(ResourceSource) (T, error)) (T, error) {
 	var zero T
 	if err := contextError(ctx, operation); err != nil {
@@ -186,9 +187,6 @@ func (o *OverlaySource) resolve[T any](ctx context.Context, name, operation stri
 		value, err := lookup(src)
 		if err == nil {
 			return value, nil
-		}
-		if ctxErr := contextError(ctx, operation); ctxErr != nil {
-			return zero, errors.Join(err, ctxErr)
 		}
 		if !missingSkill(err) {
 			return zero, err

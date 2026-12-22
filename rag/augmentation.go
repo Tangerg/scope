@@ -68,7 +68,7 @@ func (c Citations) Resolve(marker string) (*document.Document, error) {
 	return doc.Clone(), nil
 }
 
-// MarshalJSON exposes the ordered admitted entries to host clients. Position,
+// MarshalJSONTo exposes the ordered admitted entries to host clients. Position,
 // rather than a second stored field, determines each entry's marker.
 func (c *Citations) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &c.selected)
