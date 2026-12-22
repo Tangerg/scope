@@ -8,8 +8,8 @@ import (
 	"sync"
 )
 
-const treeCommandCapacity = 32
-const dispatchResultCapacity = 32
+const commandCapacity = 32
+const resultCapacity = 32
 
 // Reasons for the controls the runtime originates rather than a Host.
 const (
@@ -17,14 +17,14 @@ const (
 	reasonContextDeadlineExceeded = "execution context deadline exceeded"
 )
 
-type treeRuntime struct {
+type treeWriter struct {
 	runtime         *Runtime
 	state           *treeState
 	host            context.Context
 	ctx             context.Context
 	cancel          context.CancelFunc
 	mu              sync.RWMutex
-	commands        chan treeCommand
+	commands        chan commandRequest
 	results         chan jobResult
 	events          treeEvents
 	done            chan struct{}
@@ -35,7 +35,7 @@ type treeRuntime struct {
 	deferredTail    *processState
 	jobs            map[EffectID]*dispatchJob
 	steps           map[*processState]context.CancelFunc
-	childQueue      []*childRequest
+	childStarts     []*childStart
 	preparing       *childPreparation
 	group           commitGroup
 	stopping        bool
@@ -46,17 +46,17 @@ type treeRuntime struct {
 	committed chan struct{}
 }
 
-func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *treeRuntime {
+func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
 	work, cancel := context.WithCancelCause(ctx)
 	stopRequested := make(chan struct{})
-	return &treeRuntime{
+	return &treeWriter{
 		runtime:       runtime,
 		state:         state,
 		host:          ctx,
 		ctx:           work,
 		cancel:        func() { cancel(ErrWriterStopped) },
-		commands:      make(chan treeCommand, treeCommandCapacity),
-		results:       make(chan jobResult, dispatchResultCapacity),
+		commands:      make(chan commandRequest, commandCapacity),
+		results:       make(chan jobResult, resultCapacity),
 		events:        treeEvents{host: ctx.Done(), stop: stopRequested},
 		done:          make(chan struct{}),
 		stopRequested: stopRequested,
@@ -65,17 +65,17 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 	}
 }
 
-func (t *treeRuntime) handle(p *processState) *Handle[Payload] {
-	return &Handle[Payload]{runtime: t.runtime, tree: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
+func (t *treeWriter) handle(p *processState) *Handle[Payload] {
+	return &Handle[Payload]{runtime: t.runtime, writer: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
 }
 
-func (t *treeRuntime) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
+func (t *treeWriter) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
 
-// failureError answers a request the stopped writer can no longer serve. A
+// stoppedError answers a request the stopped writer can no longer serve. A
 // tree that stopped because its root exited reports the same
 // ErrProcessFinished its live writer gave, so the answer never depends on
 // whether the writer had already returned.
-func (t *treeRuntime) failureError() error {
+func (t *treeWriter) stoppedError() error {
 	t.mu.RLock()
 	cause := t.failure
 	root := t.state.rootProcess
@@ -90,7 +90,7 @@ func (t *treeRuntime) failureError() error {
 	return t.interrupted(cause)
 }
 
-func (t *treeRuntime) interrupted(cause error) error {
+func (t *treeWriter) interrupted(cause error) error {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	var ids []EffectID
@@ -100,11 +100,11 @@ func (t *treeRuntime) interrupted(cause error) error {
 		}
 	}
 	slices.SortFunc(ids, EffectID.Compare)
-	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: ids, cause: cause}
+	return &WriterError{root: t.state.root, epoch: t.state.epoch, head: t.state.head, pending: ids, cause: cause}
 }
 
 // record appends what the owner itself decided.
-func (t *treeRuntime) record(ctx context.Context, records ...Record) error {
+func (t *treeWriter) record(ctx context.Context, records ...Record) error {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func (t *treeRuntime) record(ctx context.Context, records ...Record) error {
 }
 
 // append keeps admission order: records staged before these commit first.
-func (t *treeRuntime) append(ctx context.Context, records []frozenRecord) error {
+func (t *treeWriter) append(ctx context.Context, records []frozenRecord) error {
 	if err := t.flush(); err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (t *treeRuntime) append(ctx context.Context, records []frozenRecord) error 
 
 // flush makes the staged group durable, then starts the work its Steps
 // declared. Starting work can append, so the group is taken first.
-func (t *treeRuntime) flush() error {
+func (t *treeWriter) flush() error {
 	group := t.group
 	t.group = commitGroup{}
 	if err := t.commit(t.ctx, group.records); err != nil {
@@ -138,7 +138,7 @@ func (t *treeRuntime) flush() error {
 
 // commit is the writer's only append. A writer that failed no longer knows
 // what the log holds, so it appends nothing more.
-func (t *treeRuntime) commit(ctx context.Context, records []frozenRecord) error {
+func (t *treeWriter) commit(ctx context.Context, records []frozenRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -163,7 +163,7 @@ func (t *treeRuntime) commit(ctx context.Context, records []frozenRecord) error 
 
 // Schedule from committed changes. Only a termination interrupts work in
 // a live tree. Rejected controls settle the caller's Effect alone.
-func (t *treeRuntime) wake(record Record) {
+func (t *treeWriter) wake(record Record) {
 	id := record.process()
 	switch record.(type) {
 	case Started, Activated, Checkpoint:
@@ -190,7 +190,7 @@ func (t *treeRuntime) wake(record Record) {
 	t.enqueue(p)
 }
 
-func (t *treeRuntime) stopSubtree(p *processState) {
+func (t *treeWriter) stopSubtree(p *processState) {
 	// Any member of the deferred prefix may now be terminal.
 	t.deferredTail = nil
 	for _, member := range p.orderedSubtree() {
@@ -199,7 +199,7 @@ func (t *treeRuntime) stopSubtree(p *processState) {
 	}
 }
 
-func (t *treeRuntime) applyCommitted(batch Batch) {
+func (t *treeWriter) applyCommitted(batch Batch) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range batch.entries {
@@ -208,7 +208,7 @@ func (t *treeRuntime) applyCommitted(batch Batch) {
 	t.wakeReaders()
 }
 
-func (t *treeRuntime) nextCommit() <-chan struct{} {
+func (t *treeWriter) nextCommit() <-chan struct{} {
 	if t == nil {
 		return nil
 	}
@@ -225,7 +225,7 @@ func (t *treeRuntime) nextCommit() <-chan struct{} {
 	return t.committed
 }
 
-func (t *treeRuntime) wakeReaders() {
+func (t *treeWriter) wakeReaders() {
 	if t.committed != nil {
 		close(t.committed)
 		t.committed = nil
@@ -234,7 +234,7 @@ func (t *treeRuntime) wakeReaders() {
 
 // Closing the writer and notifying readers share the subscription lock so
 // no reader can subscribe after the last wakeup.
-func (t *treeRuntime) release() {
+func (t *treeWriter) release() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.wakeReaders()
@@ -243,7 +243,7 @@ func (t *treeRuntime) release() {
 
 // Only the writer links processes. A process exits when selected here or with
 // its own last Step, never while linked, so the links survive every wake.
-func (t *treeRuntime) enqueue(p *processState) {
+func (t *treeWriter) enqueue(p *processState) {
 	if p.nextReady != nil || t.readyTail == p || p.exited() || t.steps[p] != nil {
 		return
 	}
@@ -261,7 +261,7 @@ func (t *treeRuntime) enqueue(p *processState) {
 // A due checkpoint blocks new Steps while allowing terminal processes
 // to drain. Leave the deferred prefix in FIFO order and resume the scan
 // at its end, even when new work arrives behind it.
-func (t *treeRuntime) next() *processState {
+func (t *treeWriter) dequeue() *processState {
 	p := t.readyHead
 	var prev *processState
 	if t.checkpointDue() {
@@ -296,7 +296,7 @@ func (t *treeRuntime) next() *processState {
 // served before new Steps so commands, results and stop requests are never
 // starved by ready work; it returns once no owned work remains and the tree is
 // halted or done.
-func (t *treeRuntime) run() {
+func (t *treeWriter) run() {
 	defer t.release()
 	defer t.cancel()
 	t.failOn(t.activate())
@@ -314,29 +314,29 @@ type treeEvents struct {
 	stop <-chan struct{}
 }
 
-func (t *treeRuntime) accepting() bool { return !t.stopping && t.failure == nil }
+func (t *treeWriter) accepting() bool { return !t.stopping && t.failure == nil }
 
-func (t *treeRuntime) idle() bool {
+func (t *treeWriter) idle() bool {
 	return len(t.jobs) == 0 && len(t.steps) == 0 && t.preparing == nil
 }
 
-func (t *treeRuntime) finished() bool {
+func (t *treeWriter) finished() bool {
 	if !t.idle() {
 		return false
 	}
 	return !t.accepting() || t.state.rootProcess.exited()
 }
 
-func (t *treeRuntime) servePending() bool {
+func (t *treeWriter) servePending() bool {
 	select {
 	case <-t.events.stop:
-		t.stopWork()
+		t.handleStop()
 		return true
 	default:
 	}
 	select {
 	case <-t.events.host:
-		t.failOn(t.hostCanceled())
+		t.failOn(t.recordHostCancellation())
 		return true
 	default:
 	}
@@ -347,31 +347,31 @@ func (t *treeRuntime) servePending() bool {
 	}
 	select {
 	case command := <-t.commands:
-		t.command(command)
+		t.handleCommand(command)
 	case result := <-t.results:
-		t.completed(result)
+		t.handleResults(result)
 	default:
 		return false
 	}
 	return true
 }
 
-func (t *treeRuntime) awaitEvent() {
+func (t *treeWriter) awaitEvent() {
 	select {
 	case command := <-t.commands:
-		t.command(command)
+		t.handleCommand(command)
 	case result := <-t.results:
-		t.completed(result)
+		t.handleResults(result)
 	case <-t.events.stop:
-		t.stopWork()
+		t.handleStop()
 	case <-t.events.host:
-		t.failOn(t.hostCanceled())
+		t.failOn(t.recordHostCancellation())
 	}
 }
 
-// hostCanceled records the Host's cancellation, once, as a control of the root.
+// recordHostCancellation records the Host's cancellation, once, as a control of the root.
 // Closing a local writer cancels its workers, not the durable computation.
-func (t *treeRuntime) hostCanceled() error {
+func (t *treeWriter) recordHostCancellation() error {
 	canceled := t.host.Err()
 	if t.events.host == nil || canceled == nil {
 		return nil
@@ -380,15 +380,15 @@ func (t *treeRuntime) hostCanceled() error {
 	if !t.accepting() || t.state.rootProcess.exited() {
 		return nil
 	}
-	control := ControlRequested{Process: t.state.root, Kind: ControlCancel, Reason: reasonContextCanceled, At: recordedNow()}
+	control := ControlRequested{Process: t.state.root, Kind: ControlKindCancel, Reason: reasonContextCanceled, At: recordedNow()}
 	if errors.Is(canceled, context.DeadlineExceeded) {
-		control.Kind, control.Reason = ControlDeadline, reasonContextDeadlineExceeded
+		control.Kind, control.Reason = ControlKindDeadline, reasonContextDeadlineExceeded
 	}
 	return t.record(t.ctx, control)
 }
 
-func (t *treeRuntime) advanceNext() bool {
-	p := t.next()
+func (t *treeWriter) advanceNext() bool {
+	p := t.dequeue()
 	if p == nil {
 		return false
 	}
@@ -398,20 +398,20 @@ func (t *treeRuntime) advanceNext() bool {
 
 // A Host cancellation that came first ends the computation, so stopping this
 // writer must not leave it unrecorded.
-func (t *treeRuntime) stopWork() {
+func (t *treeWriter) handleStop() {
 	t.events.stop = nil
-	t.failOn(t.hostCanceled())
+	t.failOn(t.recordHostCancellation())
 	t.stopping = true
 	t.cancel()
 }
 
-func (t *treeRuntime) failOn(err error) {
+func (t *treeWriter) failOn(err error) {
 	if err != nil {
 		t.fail(err)
 	}
 }
 
-func (t *treeRuntime) fail(err error) {
+func (t *treeWriter) fail(err error) {
 	t.mu.Lock()
 	if t.failure == nil {
 		t.failure = err
@@ -420,9 +420,9 @@ func (t *treeRuntime) fail(err error) {
 	t.cancel()
 }
 
-func (t *treeRuntime) advance(p *processState) error {
+func (t *treeWriter) advance(p *processState) error {
 	if p.terminal.Valid() {
-		return t.finish(p)
+		return t.exit(p)
 	}
 	// A Host may pause the process after it was queued.
 	if p.paused {
@@ -437,7 +437,7 @@ func (t *treeRuntime) advance(p *processState) error {
 	t.steps[p] = cancel
 	program, execution, limits := p.program, p.execution, t.state.limits
 	go func() {
-		step, operands, failure := proposeStep(restoreContext{Context: ctx}, program, execution, turn, limits)
+		step, operands, failure := proposeStep(pureContext{Context: ctx}, program, execution, turn, limits)
 		t.results <- stepResult{process: p, step: step, operands: operands, failure: failure}
 	}()
 	return nil
@@ -469,19 +469,19 @@ func stepFailure(err error, fallback FailureClassification) Failure {
 	return fallback.causedBy(err)
 }
 
-// completed settles result together with the results already waiting behind
+// handleResults settles result together with the results already waiting behind
 // it, so Processes that finish work at the same time share one append. Later
 // arrivals form the next group, which keeps commands and stop requests served.
-func (t *treeRuntime) completed(result jobResult) {
+func (t *treeWriter) handleResults(result jobResult) {
 	for waiting := len(t.results); ; waiting-- {
 		switch value := result.(type) {
 		case dispatchResult:
-			t.dispatched(value)
+			t.handleDispatch(value)
 		case stepResult:
-			t.stepped(value)
+			t.handleStep(value)
 		case childResult:
 			t.failOn(t.flush())
-			t.childPrepared(value)
+			t.handleChild(value)
 		}
 		if waiting == 0 {
 			break
@@ -507,7 +507,7 @@ type admittedStep struct {
 	operands effectOperands
 }
 
-func (t *treeRuntime) stepped(result stepResult) {
+func (t *treeWriter) handleStep(result stepResult) {
 	p := result.process
 	cancel := t.steps[p]
 	delete(t.steps, p)
@@ -522,7 +522,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 	if result.failure.Valid() {
 		// A Step that failed once its context ended says nothing of its own.
 		if t.ctx.Err() != nil {
-			t.failOn(t.hostCanceled())
+			t.failOn(t.recordHostCancellation())
 			return
 		}
 		t.failOn(t.reject(p, result.failure))
@@ -531,7 +531,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 	t.failOn(t.commitStep(result))
 }
 
-func (t *treeRuntime) commitStep(result stepResult) error {
+func (t *treeWriter) commitStep(result stepResult) error {
 	p, step := result.process, result.step.record.(Stepped)
 	if err := p.admitStep(step, t.state.limits); err != nil {
 		return t.reject(p, stepFailure(err, transitionClassification(err)))
@@ -557,7 +557,7 @@ func (t *treeRuntime) commitStep(result stepResult) error {
 	}
 }
 
-func (t *treeRuntime) begin(step admittedStep) error {
+func (t *treeWriter) begin(step admittedStep) error {
 	t.mu.Lock()
 	step.process.supply(step.operands)
 	t.mu.Unlock()
@@ -584,11 +584,11 @@ func transitionClassification(err error) FailureClassification {
 	}
 }
 
-func (t *treeRuntime) reject(p *processState, failure Failure) error {
+func (t *treeWriter) reject(p *processState, failure Failure) error {
 	return t.record(t.ctx, ExecutionFailed{Process: p.started.Process, Failure: failure, At: recordedNow()})
 }
 
-func (t *treeRuntime) finish(p *processState) error {
+func (t *treeWriter) exit(p *processState) error {
 	if !t.readyToExit(p) {
 		return nil
 	}
@@ -597,7 +597,7 @@ func (t *treeRuntime) finish(p *processState) error {
 
 // A replay can still resolve an Unknown. Only this process's pending
 // identities can block its Exit, regardless of work in the rest of the tree.
-func (t *treeRuntime) readyToExit(p *processState) bool {
+func (t *treeWriter) readyToExit(p *processState) bool {
 	if !p.drained() {
 		return false
 	}
@@ -609,7 +609,7 @@ func (t *treeRuntime) readyToExit(p *processState) bool {
 	return true
 }
 
-func (t *treeRuntime) cancelWork(p *processState) {
+func (t *treeWriter) cancelWork(p *processState) {
 	if t.preparing != nil && t.preparing.parent == p {
 		t.preparing.cancel()
 	}
@@ -623,11 +623,11 @@ func (t *treeRuntime) cancelWork(p *processState) {
 	}
 }
 
-func (t *treeRuntime) checkpointDue() bool {
+func (t *treeWriter) checkpointDue() bool {
 	return t.checkpointAfter >= t.runtime.checkpointInterval
 }
 
-func (t *treeRuntime) checkpoint() error {
+func (t *treeWriter) checkpoint() error {
 	checkpoint, err := t.state.checkpoint()
 	if failed, ok := errors.AsType[*snapshotError](err); ok {
 		// The checkpoint stays due and follows once this process has ended.
@@ -645,7 +645,7 @@ func (t *treeRuntime) checkpoint() error {
 
 // Queue every member before resuming work. A framework effect can wake
 // another member immediately, but must not move it ahead of its siblings.
-func (t *treeRuntime) activate() error {
+func (t *treeWriter) activate() error {
 	members := t.state.rootProcess.orderedSubtree()
 	for _, p := range members {
 		t.enqueue(p)
@@ -671,7 +671,7 @@ func (t *treeRuntime) activate() error {
 
 // resumeEffect cancels a child start its finished parent no longer wants,
 // settles Unknown an Effect that may not repeat, and redispatches the rest.
-func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
+func (t *treeWriter) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
 		return t.rejectChild(intent.ID, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
@@ -683,7 +683,7 @@ func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 	}
 }
 
-func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan commandResponse) {
+func (t *treeWriter) dispatch(p *processState, intent EffectIntent, reply chan commandResponse) {
 	id := intent.ID
 	ctx, cancel := context.WithCancel(t.ctx)
 	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: intent.Effect, operand: p.pending[id.Position()].operand}
@@ -711,13 +711,13 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 	}()
 }
 
-func (t *treeRuntime) dispatched(result dispatchResult) {
+func (t *treeWriter) handleDispatch(result dispatchResult) {
 	job := t.jobs[result.effect]
 	delete(t.jobs, result.effect)
 	job.cancel()
 	switch {
 	case job.reply != nil:
-		job.reply <- commandResponse{err: t.replayed(result)}
+		job.reply <- commandResponse{err: t.commitReplay(result)}
 	case result.err != nil:
 		t.fail(result.err)
 	default:
@@ -725,8 +725,8 @@ func (t *treeRuntime) dispatched(result dispatchResult) {
 	}
 }
 
-// replayed commits the settlement a Host asked for and waits on.
-func (t *treeRuntime) replayed(result dispatchResult) error {
+// commitReplay commits the settlement a Host asked for and waits on.
+func (t *treeWriter) commitReplay(result dispatchResult) error {
 	if result.err != nil {
 		t.fail(result.err)
 		return result.err
@@ -750,7 +750,7 @@ func (t *treeRuntime) replayed(result dispatchResult) error {
 
 // A live Step and recovery both supply the committed declaration. Only
 // external calls can leave a job the Host may later replay.
-func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
+func (t *treeWriter) perform(p *processState, intent EffectIntent) error {
 	switch operation := intent.Effect.operation.(type) {
 	case *dispatcherCall:
 		t.dispatch(p, intent, nil)
@@ -760,7 +760,7 @@ func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 		if err != nil {
 			return err
 		}
-		t.childQueue = append(t.childQueue, &childRequest{parent: p, id: intent.ID, process: child, spec: operation})
+		t.childStarts = append(t.childStarts, &childStart{parent: p, id: intent.ID, process: child, spec: operation})
 		return t.startNextChild()
 	case *childCancellation:
 		return t.control(p, intent, operation.Child, func(*processState) ([]Record, error) {
@@ -781,7 +781,7 @@ func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 
 // control acts on a child this parent started. The parent can name a child
 // before its start settles, so a control declared after that start waits for it.
-func (t *treeRuntime) control(p *processState, intent EffectIntent, id ProcessID, act func(*processState) ([]Record, error)) error {
+func (t *treeWriter) control(p *processState, intent EffectIntent, id ProcessID, act func(*processState) ([]Record, error)) error {
 	child, err := p.child(id)
 	if err != nil {
 		if start := t.unsettledStart(id); start != nil && start.parent == p {
@@ -797,11 +797,11 @@ func (t *treeRuntime) control(p *processState, intent EffectIntent, id ProcessID
 	return t.rejectChild(intent.ID, failureRuntimeChildRequestInvalid.causedBy(err))
 }
 
-func (t *treeRuntime) unsettledStart(child ProcessID) *childRequest {
+func (t *treeWriter) unsettledStart(child ProcessID) *childStart {
 	if t.preparing != nil && t.preparing.process == child {
-		return t.preparing.childRequest
+		return t.preparing.childStart
 	}
-	for _, start := range t.childQueue {
+	for _, start := range t.childStarts {
 		if start.process == child {
 			return start
 		}
@@ -809,9 +809,9 @@ func (t *treeRuntime) unsettledStart(child ProcessID) *childRequest {
 	return nil
 }
 
-// startSettled performs the controls that waited for start, now that its child
+// performControls performs the controls that waited for start, now that its child
 // either exists or never will.
-func (t *treeRuntime) startSettled(start *childRequest) error {
+func (t *treeWriter) performControls(start *childStart) error {
 	for _, control := range start.controls {
 		if err := t.resumeEffect(start.parent, control); err != nil {
 			return err
@@ -822,34 +822,34 @@ func (t *treeRuntime) startSettled(start *childRequest) error {
 
 // Preparing one child at a time avoids a second authority for grants and paths.
 // The actor still handles controls and inbox admissions while callbacks run.
-func (t *treeRuntime) startNextChild() error {
+func (t *treeWriter) startNextChild() error {
 	if t.preparing != nil {
 		return nil
 	}
-	for len(t.childQueue) > 0 {
-		start := t.childQueue[0]
-		t.childQueue[0] = nil
-		t.childQueue = t.childQueue[1:]
+	for len(t.childStarts) > 0 {
+		start := t.childStarts[0]
+		t.childStarts[0] = nil
+		t.childStarts = t.childStarts[1:]
 		if rejection := t.admitStart(start); rejection.Valid() {
 			if err := t.rejectChild(start.id, rejection); err != nil {
 				return err
 			}
-			if err := t.startSettled(start); err != nil {
+			if err := t.performControls(start); err != nil {
 				return err
 			}
 			continue
 		}
 		ctx, cancel := context.WithCancel(t.ctx)
-		t.preparing = &childPreparation{childRequest: start, cancel: cancel}
+		t.preparing = &childPreparation{childStart: start, cancel: cancel}
 		program := start.parent.program
 		go func() { t.results <- t.prepareChild(ctx, start.process, program, start.spec) }()
 		return nil
 	}
-	t.childQueue = nil
+	t.childStarts = nil
 	return nil
 }
 
-func (t *treeRuntime) admitStart(start *childRequest) Failure {
+func (t *treeWriter) admitStart(start *childStart) Failure {
 	if start.parent.terminal.Valid() {
 		return failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished)
 	}
@@ -859,11 +859,11 @@ func (t *treeRuntime) admitStart(start *childRequest) Failure {
 	return Failure{}
 }
 
-func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
+func (t *treeWriter) prepareChild(ctx context.Context, child ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
 	rejected := func(err error, classification FailureClassification) childResult {
 		return childResult{failure: classification.causedBy(err)}
 	}
-	program, err := t.runtime.resolve(parent, spec.ProgramRef)
+	program, err := t.runtime.resolve(parent, spec.Program)
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
@@ -871,8 +871,8 @@ func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent 
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
-	admission := ProcessAdmission{process: child, program: program.ProgramRef(), descriptor: program.descriptor, budget: spec.Budget, capabilities: spec.Capabilities}
-	if admissionErr := requestProcessAdmission(ctx, t.runtime.admitter, admission); admissionErr != nil {
+	admission := ProcessAdmission{process: child, program: program.Ref(), descriptor: program.descriptor, budget: spec.Budget, capabilities: spec.Capabilities}
+	if admissionErr := admitProcess(ctx, t.runtime.admitter, admission); admissionErr != nil {
 		return rejected(admissionErr, failureRuntimeChildAdmissionRejected)
 	}
 	if canceled := ctx.Err(); canceled != nil {
@@ -885,7 +885,7 @@ func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent 
 	return childResult{program: program, execution: execution}
 }
 
-func (t *treeRuntime) childPrepared(result childResult) {
+func (t *treeWriter) handleChild(result childResult) {
 	start := t.preparing
 	start.cancel()
 	if !t.accepting() {
@@ -895,7 +895,7 @@ func (t *treeRuntime) childPrepared(result childResult) {
 	err := t.commitChild(result)
 	t.preparing = nil
 	if err == nil {
-		err = t.startSettled(start.childRequest)
+		err = t.performControls(start.childStart)
 	}
 	if err == nil {
 		err = t.startNextChild()
@@ -903,7 +903,7 @@ func (t *treeRuntime) childPrepared(result childResult) {
 	t.failOn(err)
 }
 
-func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
+func (t *treeWriter) rejectChild(id EffectID, failure Failure) error {
 	outcome, err := NewFailedSettlement(failure, Payload{})
 	if err != nil {
 		return err
@@ -911,17 +911,17 @@ func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
 	return t.record(t.ctx, EffectSettled{ID: id, Outcome: outcome, At: recordedNow()})
 }
 
-func (t *treeRuntime) commitChild(result childResult) error {
+func (t *treeWriter) commitChild(result childResult) error {
 	start := t.preparing
 	// The parent could spend or end while the callbacks ran.
-	rejection := t.admitStart(start.childRequest)
+	rejection := t.admitStart(start.childStart)
 	if !rejection.Valid() {
 		rejection = result.failure
 	}
 	if rejection.Valid() {
 		return t.rejectChild(start.id, rejection)
 	}
-	spawned := Spawned{Process: start.process, Program: start.spec.ProgramRef, Position: start.id.Position(), At: recordedNow()}
+	spawned := Spawned{Process: start.process, Program: start.spec.Program, Position: start.id.Position(), At: recordedNow()}
 	if err := t.record(t.ctx, spawned); err != nil {
 		return err
 	}
@@ -930,7 +930,7 @@ func (t *treeRuntime) commitChild(result childResult) error {
 	return nil
 }
 
-func (t *treeRuntime) command(request treeCommand) {
+func (t *treeWriter) handleCommand(request commandRequest) {
 	p := t.state.lookup(request.process)
 	switch {
 	case !t.accepting():
@@ -940,7 +940,7 @@ func (t *treeRuntime) command(request treeCommand) {
 		request.reply <- commandResponse{err: ErrProcessNotFound}
 		return
 	}
-	switch operation := request.operation.(type) {
+	switch operation := request.command.(type) {
 	case quiesceCommand:
 		t.quiesce(request, operation)
 	case replayCommand:
@@ -956,7 +956,7 @@ func (t *treeRuntime) command(request treeCommand) {
 	}
 }
 
-func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
+func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 	if err := request.ctx.Err(); err != nil {
 		request.reply <- commandResponse{err: err}
 		return
@@ -965,7 +965,7 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 		request.reply <- commandResponse{}
 		return
 	}
-	pause := controlCommand{kind: ControlPause, reason: operation.reason}
+	pause := controlCommand{kind: ControlKindPause, reason: operation.reason}
 	var records []Record
 	for _, p := range t.state.rootProcess.orderedSubtree() {
 		if p.paused || p.terminal.Valid() {
@@ -984,7 +984,7 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 
 // commitRequested appends a Handle's records. Records the log cannot hold are
 // the caller's error; a failed append stops this writer.
-func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) error {
+func (t *treeWriter) commitRequested(ctx context.Context, records []Record) error {
 	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
 		return err
@@ -995,7 +995,7 @@ func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) err
 }
 
 // A Host may investigate a settled Unknown only while no replay owns it.
-func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, error) {
+func (t *treeWriter) unresolved(p *processState, id EffectID) (effectState, error) {
 	pending, err := p.settleable(id.Position())
 	if err != nil {
 		return effectState{}, err
@@ -1008,7 +1008,7 @@ func (t *treeRuntime) unresolved(p *processState, id EffectID) (effectState, err
 
 // replay redispatches an Unknown Effect that its policy allows to repeat; the
 // reply waits for the new settlement.
-func (t *treeRuntime) replay(request treeCommand, p *processState, id EffectID) {
+func (t *treeWriter) replay(request commandRequest, p *processState, id EffectID) {
 	pending, err := t.unresolved(p, id)
 	switch {
 	case err != nil:
@@ -1044,7 +1044,7 @@ type stepResult struct {
 
 func (stepResult) jobResult() {}
 
-func (t *treeRuntime) emitter(p *processState, id EffectID) DeltaEmitter {
+func (t *treeWriter) emitter(p *processState, id EffectID) DeltaEmitter {
 	if t.runtime.deltas == nil {
 		return discardDelta
 	}
@@ -1062,9 +1062,9 @@ func (t *treeRuntime) emitter(p *processState, id EffectID) DeltaEmitter {
 	return emitter.emit
 }
 
-// childRequest is a start that has not settled, with the controls its parent
+// childStart is a start that has not settled, with the controls its parent
 // has since declared for the same child.
-type childRequest struct {
+type childStart struct {
 	parent   *processState
 	id       EffectID
 	process  ProcessID
@@ -1073,7 +1073,7 @@ type childRequest struct {
 }
 
 type childPreparation struct {
-	*childRequest
+	*childStart
 	cancel context.CancelFunc
 }
 

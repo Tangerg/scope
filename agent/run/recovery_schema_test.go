@@ -50,8 +50,8 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			program := treeFixtureParent(t, runtime, false, Budget{}, leaf.Erase())
 			root := controlValue(ParseProcessID("child-output-contract"))
 			key := controlValue(ParseChildKey("child-0"))
-			parent := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
-			child := Started{Process: controlValue(root.Child(key)), Program: leaf.ProgramRef(), Input: parent.Input, At: parent.At}
+			parent := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			child := Started{Process: controlValue(root.Child(key)), Program: leaf.Ref(), Input: parent.Input, At: parent.At}
 			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
@@ -102,7 +102,7 @@ func TestRecoveryAdmitsSignalsThroughTheirOwnContract(t *testing.T) {
 					}}
 					program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 					root := controlValue(ParseProcessID("signal-recovery-contract"))
-					started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+					started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 					signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("accepted")), Payload: controlValue(EncodePayload("continue"))}))
 					waits := []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 					if addressed {
@@ -155,7 +155,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			case StatusFailed:
 				records = append(records, ExecutionFailed{Process: log.Root, Failure: test.termination.failure, At: started.At})
 			case StatusCanceled:
-				records = append(records, ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: test.termination.Reason(), At: started.At})
+				records = append(records, ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: test.termination.Reason(), At: started.At})
 			}
 			records = append(records, Exited{Process: log.Root, Termination: test.termination, At: started.At}, checkpoint)
 			store := NewMemoryStore()

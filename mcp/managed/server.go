@@ -155,7 +155,7 @@ func (b *binding[I, O]) admit(ctx context.Context, req *sdk.CallToolRequest) (ad
 	}
 	authority, err := jsonv2.Marshal(callAuthority{
 		Domain:  authorizationDomain,
-		Program: b.cfg.Program.ProgramRef().Digest().String(),
+		Program: b.cfg.Program.Ref().Digest().String(),
 		Name:    b.cfg.Program.Descriptor().Name(),
 		Native:  req.Session.ID(), Session: grant.Session, Start: grant.StartID,
 		Arguments: sha256.Sum256(payload.JSON()),
@@ -205,7 +205,7 @@ func (b *binding[I, O]) resume(ctx context.Context, call admittedCall[I], params
 		return nil, answerFailure(err)
 	}
 	root, active := b.cfg.Runtime.Process(head.Root)
-	owns := active && root.Writes(head)
+	owns := active && root.Owns(head)
 	if !acknowledged {
 		if !destination.pendingIn(head) {
 			return nil, errContinuation
@@ -227,7 +227,7 @@ func (b *binding[I, O]) answer(ctx context.Context, root *run.Handle[run.Payload
 	if !ok {
 		return errUnavailable
 	}
-	if owner.ID().Root() != root.ID() || root.ProgramRef() != b.cfg.Program.ProgramRef() {
+	if owner.ID().Root() != root.ID() || root.ProgramRef() != b.cfg.Program.Ref() {
 		return errContinuation
 	}
 	if err := owner.Answer(ctx, destination.Wait, answer); err != nil {
@@ -280,7 +280,7 @@ func (b *binding[I, O]) viewOnly(ctx context.Context, id run.StartID, auth []byt
 // it as unavailable.
 func (b *binding[I, O]) outcome(head run.TreeInspection, auth []byte) (*sdk.CallToolResult, error) {
 	root, ok := head.Process(head.Root)
-	if !ok || root.Program != b.cfg.Program.ProgramRef() {
+	if !ok || root.Program != b.cfg.Program.Ref() {
 		return nil, errContinuation
 	}
 	if root.Termination.Valid() {

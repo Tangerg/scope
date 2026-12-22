@@ -21,7 +21,7 @@ func BenchmarkReadySiblings(b *testing.B) {
 			runtime := kernelRuntime(b, Config{})
 			root := controlValue(ParseProcessID("ready"))
 			parent := newProcessState(Started{Process: root})
-			tree := newTreeRuntime(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
+			tree := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
 			b.Cleanup(tree.cancel)
 			children := make([]*processState, width)
 			for i := range children {
@@ -42,11 +42,11 @@ func BenchmarkReadySiblings(b *testing.B) {
 				if sample.barrier {
 					tree.checkpointAfter = runtime.checkpointInterval
 					for i := 1; i < len(children); i += 2 {
-						if tree.next() != children[i] {
+						if tree.dequeue() != children[i] {
 							b.Fatal("wrong terminal child")
 						}
 					}
-					if tree.next() != nil {
+					if tree.dequeue() != nil {
 						b.Fatal("barrier lost")
 					}
 					tree.checkpointAfter = 0
@@ -55,11 +55,11 @@ func BenchmarkReadySiblings(b *testing.B) {
 					if child.terminal.Valid() {
 						continue
 					}
-					if tree.next() != child {
+					if tree.dequeue() != child {
 						b.Fatal("wrong child")
 					}
 				}
-				if tree.next() != nil {
+				if tree.dequeue() != nil {
 					b.Fatal("scheduled twice")
 				}
 			}

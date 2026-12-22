@@ -130,7 +130,7 @@ func runRecoveryConformance(t *testing.T, factory func(*testing.T) run.Store) {
 		}
 	}
 	t.Run("same identity effects replay after their step", func(t *testing.T) { checkReplayAfterStep(t, factory(t)) })
-	t.Run("durable observations survive takeover", func(t *testing.T) { checkObservationRecovery(t, factory(t)) })
+	t.Run("committed entries survive takeover", func(t *testing.T) { checkFollowAcrossRecovery(t, factory(t)) })
 	t.Run("local waits have no handshake", func(t *testing.T) { checkLocalWait(t, factory(t)) })
 	t.Run("nondeterministic replay is rejected", func(t *testing.T) { checkNondeterministicReplay(t, factory(t)) })
 }
@@ -281,16 +281,16 @@ func checkReplayAfterStep(t *testing.T, store run.Store) {
 	}
 }
 
-func checkObservationRecovery(t *testing.T, store run.Store) {
+func checkFollowAcrossRecovery(t *testing.T, store run.Store) {
 	definition := newRecoveryDefinition(t, recoveryWait)
 	original, program := recoveryRuntime(t, store, definition, nil)
-	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "observe"}, Input: conformanceInput(t)})
+	handle, err := original.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "follow"}, Input: conformanceInput(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForRecoveryWait(t, original, handle.ID())
 	before := loadStoreLog(t, store, handle.ID())
-	prefix := collectObserved(t, original, handle.ID(), 0, before.Head())
+	prefix := collectFollowed(t, original, handle.ID(), 0, before.Head())
 	assertStoreEntries(t, prefix, before.Entries)
 	if closeErr := original.Close(t.Context()); closeErr != nil {
 		t.Fatal(closeErr)
@@ -307,7 +307,7 @@ func checkObservationRecovery(t *testing.T, store run.Store) {
 		t.Fatal(err)
 	}
 	after := loadStoreLog(t, store, handle.ID())
-	suffix := collectObserved(t, recoveredRuntime, recovered.ID(), before.Head(), after.Head())
+	suffix := collectFollowed(t, recoveredRuntime, recovered.ID(), before.Head(), after.Head())
 	assertStoreEntries(t, suffix, after.Entries[len(before.Entries):])
 }
 
@@ -368,7 +368,7 @@ func waitForUnknownSettlement(t *testing.T, runtime *run.Runtime, root run.Proce
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
-	for entry, err := range runtime.Observe(ctx, root, 0) {
+	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,12 +380,12 @@ func waitForUnknownSettlement(t *testing.T, runtime *run.Runtime, root run.Proce
 	t.Fatal("unacknowledged effect did not receive a durable unknown outcome")
 }
 
-func collectObserved(t *testing.T, runtime *run.Runtime, root run.ProcessID, after, through run.LSN) []run.Entry {
+func collectFollowed(t *testing.T, runtime *run.Runtime, root run.ProcessID, after, through run.LSN) []run.Entry {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
 	var entries []run.Entry
-	for entry, err := range runtime.Observe(ctx, root, after) {
+	for entry, err := range runtime.Follow(ctx, root, after) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -401,7 +401,7 @@ func waitForRecoveryWait(t *testing.T, runtime *run.Runtime, root run.ProcessID)
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), conformanceTimeout)
 	defer cancel()
-	for entry, err := range runtime.Observe(ctx, root, 0) {
+	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -41,7 +41,7 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 	}
 	key := controlValue(ParseChildKey("worker"))
 	child := controlValue(log.Root.Child(key))
-	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	admitted.Process = child
 	lifetime := integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: root.At},
@@ -162,7 +162,7 @@ func TestRecoveryResumesFromTheNewestCheckpointWithoutHistory(t *testing.T) {
 	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range original.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,14 +251,14 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 	if err := integrityAppend(log, spawned).Validate(); !errors.Is(err, ErrInvalidChildStart) {
 		t.Fatalf("unrequested spawn: %v", err)
 	}
-	effect := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	effect := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	dispatcher := controlValue(NewDispatcherEffect(root.Input, replayNever))
 	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect, dispatcher})), At: root.At})
 	successful := integrityAppend(prepared, spawned)
 	if err := successful.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	other := treeFixtureProgram(t, kernelRuntime(t, Config{}), 1, false, false, Budget{}).ProgramRef()
+	other := treeFixtureProgram(t, kernelRuntime(t, Config{}), 1, false, false, Budget{}).Ref()
 	for _, test := range []struct {
 		name   string
 		change func(*Spawned)
@@ -293,7 +293,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	parent := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("child"))
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
+	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 	childStarted := integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0, childStart)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At})
@@ -330,7 +330,7 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	if err := integrityAppend(requested, canceled).Validate(); err != nil {
 		t.Fatal(err)
 	}
-	host := ControlRequested{Process: child.Process, Kind: ControlCancel, Reason: "unrelated", At: parent.At}
+	host := ControlRequested{Process: child.Process, Kind: ControlKindCancel, Reason: "unrelated", At: parent.At}
 	if err := integrityAppend(requested, host, receipt).Validate(); !errors.Is(err, ErrInvalidChildControl) {
 		t.Fatalf("unrelated cancellation acknowledged: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	key := controlValue(ParseChildKey("child"))
 	child := controlValue(log.Root.Child(key))
 	for _, framework := range []Effect{
-		controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: started.Program, Input: started.Input})),
+		controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: started.Program, Input: started.Input})),
 		controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("answer")), Payload: started.Input})))),
 		controlValue(NewChildCancelEffect(child, "stop")),
 	} {
@@ -533,7 +533,7 @@ func integrityInitialLog(t *testing.T) Log {
 	t.Helper()
 	_, program := integrityRuntime(t, NewMemoryStore())
 	root := controlValue(ParseProcessID("log-integrity"))
-	started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+	started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload("input")), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 	batch := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 	return Log{Root: root, Entries: batch.Entries()}
 }
@@ -637,7 +637,7 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 	root := hostStartID().Root()
 	at := time.Unix(1, 0).UTC()
-	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
+	start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(1)), Limits: DefaultTreeLimits(), At: at}
 	first := Stepped{Process: root, Step: 1, Transition: yield, At: at}
 	later := first
 	later.Step = 2
@@ -656,7 +656,7 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 			if err := log.Validate(); !errors.Is(err, ErrInvalidLog) {
 				t.Errorf("log admitted an impossible step: %v", err)
 			}
-			if err := runtime.Restorable(t.Context(), program, log); !errors.Is(err, ErrInvalidLog) || calls != tc.want {
+			if err := runtime.VerifyRecovery(t.Context(), program, log); !errors.Is(err, ErrInvalidLog) || calls != tc.want {
 				t.Errorf("restored impossible work: calls=%d want=%d error=%v", calls, tc.want, err)
 			}
 		})
@@ -668,7 +668,7 @@ func TestSettlementsAreLocalToTheirProcess(t *testing.T) {
 	start := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("worker"))
 	child := controlValue(log.Root.Child(key))
-	launch := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: start.Program, Input: start.Input}))
+	launch := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: start.Program, Input: start.Input}))
 	dispatch := controlValue(NewDispatcherEffect(start.Input, replaySameIdentity))
 	pos := EffectPosition{Step: 1}
 	outstanding := integrityAppend(log,
@@ -699,16 +699,16 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	child := controlValue(log.Root.Child(first))
 	sibling := controlValue(log.Root.Child(next))
 	nested := controlValue(child.Child(controlValue(ParseChildKey("worker"))))
-	unknown := func(id ProcessID) ReapedEffects {
-		return ReapedEffects{Process: id, Program: start.Program, Effects: []PendingCheckpoint{{
+	unknown := func(id ProcessID) UnknownEffects {
+		return UnknownEffects{Process: id, Program: start.Program, Effects: []EffectCheckpoint{{
 			Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(start.Input, replayNever)), Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)),
 		}}}
 	}
 	cp := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started: start, State: controlValue(NewExecutionState("fixture", start.Input)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 2},
 		ReapedChildren: []ReapedChild{
-			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []ReapedEffects{unknown(child), unknown(nested)}},
-			{Key: next, SpawnLSN: 8, Unknown: []ReapedEffects{unknown(sibling)}},
+			{Key: first, SpawnLSN: 5, Descendants: 1, Unknown: []UnknownEffects{unknown(child), unknown(nested)}},
+			{Key: next, SpawnLSN: 8, Unknown: []UnknownEffects{unknown(sibling)}},
 		},
 	}}}
 	batch := controlValue(NewBatch(log.Root, 1, 19, cp))
@@ -720,7 +720,7 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 	}{
 		{"another program on the same process", func(r *ReapedChild) {
 			r.Unknown[1].Process = child
-			r.Unknown[1].Program = other.ProgramRef()
+			r.Unknown[1].Program = other.Ref()
 			r.Unknown[1].Effects[0].Position.Index = 1
 		}},
 		{"repeated position", func(r *ReapedChild) { r.Unknown[0].Effects = append(r.Unknown[0].Effects, r.Unknown[0].Effects[0]) }},
@@ -740,9 +740,9 @@ func TestReapedEffectsRetainOneProgramAndCanonicalOrder(t *testing.T) {
 		})
 	}
 	// Neither the input nor a previous reader owns the frozen groups.
-	cp.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = PendingCheckpoint{}
+	cp.Processes[0].ReapedChildren[0].Unknown[0].Effects[0] = EffectCheckpoint{}
 	cut := Log{Root: log.Root, Entries: batch.Entries()}
-	got := controlValue(cut.Inspect()).Processes[0].ReapedUnknown
+	got := controlValue(cut.Inspect()).Processes[0].ReapedEffects
 	want := []ProcessID{child, sibling, nested}
 	if len(got) != len(want) {
 		t.Fatalf("reaped %d effects, want %d", len(got), len(want))

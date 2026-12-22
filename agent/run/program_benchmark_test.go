@@ -54,7 +54,7 @@ func BenchmarkResolveStaticChild(b *testing.B) {
 			refs := make([]ProgramRef, count)
 			for i := range children {
 				children[i] = lifecycleEchoProgram(b, runtime, "test.child_"+strconv.Itoa(i)).Erase()
-				refs[i] = children[i].ProgramRef()
+				refs[i] = children[i].Ref()
 			}
 			parent := treeFixtureParent(b, runtime, false, Budget{}, children...).Erase()
 			b.ReportAllocs()

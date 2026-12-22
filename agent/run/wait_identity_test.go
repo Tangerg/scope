@@ -106,7 +106,7 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var captured bool
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

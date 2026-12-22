@@ -84,7 +84,7 @@ func publicConformanceFailures() []conformanceFailure {
 		{"child admission cannot commit", "reaped child paths cannot be reused", "probe cannot commit child admission", brokenStoreSuite(refuseChildAdmission)},
 		{"descendant exit cannot commit", "descendant exits precede their parents", "probe cannot commit child exit", brokenStoreSuite(refuseChildExit)},
 		{"signal append fails", "local waits have no handshake", "probe cannot admit signal", brokenStoreSuite(refuseSignalReceipt)},
-		{"recovery activation fails", "durable observations survive takeover", "probe cannot activate writer", brokenStoreSuite(refuseActivation)},
+		{"recovery activation fails", "committed entries survive takeover", "probe cannot activate writer", brokenStoreSuite(refuseActivation)},
 		{"unknown outcome resolution fails", "crash stepped after append", "probe cannot reconcile outcome", brokenStoreSuite(refuseResolution)},
 		{"round trip reports false acknowledgment", "append and load preserve records", "committed log is missing", brokenStoreSuite(omitEveryAppend)},
 		{"nil Definition", "", "Definition conformance Definition is nil", func(t *testing.T) { RunDefinitionConformance(t, DefinitionConformanceConfig{}) }},
@@ -382,12 +382,12 @@ func invalidResolvedProgramSuite(t *testing.T) {
 
 func nameFallbackSuite(t *testing.T) {
 	program := resolverTestProgram(t, "test.resolver")
-	RunProgramResolverConformance(t, ProgramResolverConformanceConfig{Resolver: nameFallbackResolver{bindings: map[string]run.Program[run.Payload, run.Payload]{program.ProgramRef().Name(): program}}, Resolvable: []run.Program[run.Payload, run.Payload]{program}})
+	RunProgramResolverConformance(t, ProgramResolverConformanceConfig{Resolver: nameFallbackResolver{bindings: map[string]run.Program[run.Payload, run.Payload]{program.Ref().Name(): program}}, Resolvable: []run.Program[run.Payload, run.Payload]{program}})
 }
 
 func unknownReferenceSuite(t *testing.T) {
 	first, second, _ := resolverConformanceFixture(t)
-	RunProgramResolverConformance(t, ProgramResolverConformanceConfig{Resolver: mismatchResolver{program: first}, Resolvable: []run.Program[run.Payload, run.Payload]{first}, Unresolvable: []run.ProgramRef{second.ProgramRef()}})
+	RunProgramResolverConformance(t, ProgramResolverConformanceConfig{Resolver: mismatchResolver{program: first}, Resolvable: []run.Program[run.Payload, run.Payload]{first}, Unresolvable: []run.ProgramRef{second.Ref()}})
 }
 
 func changedResolvedProgramSuite(t *testing.T) {

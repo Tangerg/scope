@@ -129,7 +129,7 @@ func TestATerminatedProcessKeepsNoOperand(t *testing.T) {
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	effect := lifecycleUnknown(t, ctx, handle)
 	close(release[completes])
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

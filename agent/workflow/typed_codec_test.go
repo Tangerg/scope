@@ -116,7 +116,7 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := runtest.Observe(t.Context(), runtime, program, input)
+			result, err := runtest.RunToExit(t.Context(), runtime, program, input)
 			if err != nil {
 				t.Fatal(err)
 			}

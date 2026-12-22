@@ -78,7 +78,7 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		parentID, _ := id.Parent()
 		parent := state.lookup(parentID)
 		key, _ := id.Key()
-		if parent == nil || parent.adopted(key) || parent.terminal.Valid() && !captured.Terminal.Valid() {
+		if parent == nil || parent.hasStarted(key) || parent.terminal.Valid() && !captured.Terminal.Valid() {
 			return nil, ErrInvalidLog
 		}
 		parent.retain(key, captured.process())
@@ -102,11 +102,11 @@ func (c Checkpoint) clone() Checkpoint {
 // and the Unknown Effects its subtree exited with, which no later record can
 // resolve or reach.
 type ReapedChild struct {
-	Key         ChildKey        `json:"key"`
-	SpawnLSN    LSN             `json:"spawn_lsn"`
-	Budget      Budget          `json:"budget" jsonwire:"required"`
-	Descendants uint64          `json:"descendants" jsonwire:"required"`
-	Unknown     []ReapedEffects `json:"unknown,omitempty"`
+	Key         ChildKey         `json:"key"`
+	SpawnLSN    LSN              `json:"spawn_lsn"`
+	Budget      Budget           `json:"budget" jsonwire:"required"`
+	Descendants uint64           `json:"descendants" jsonwire:"required"`
+	Unknown     []UnknownEffects `json:"unknown,omitempty"`
 }
 
 func (r ReapedChild) valid(parent Started, limits TreeLimits) bool {
@@ -148,13 +148,13 @@ func (r ReapedChild) clone() ReapedChild {
 }
 
 // ReapedEffects retains one program per process that exited with unresolved Effects.
-type ReapedEffects struct {
-	Process ProcessID           `json:"process"`
-	Program ProgramRef          `json:"program"`
-	Effects []PendingCheckpoint `json:"effects"`
+type UnknownEffects struct {
+	Process ProcessID          `json:"process"`
+	Program ProgramRef         `json:"program"`
+	Effects []EffectCheckpoint `json:"effects"`
 }
 
-func (r ReapedEffects) valid(ancestor Started) bool {
+func (r UnknownEffects) valid(ancestor Started) bool {
 	if !r.Program.Valid() || r.Program.Build() != ancestor.Program.Build() || len(r.Effects) == 0 {
 		return false
 	}
@@ -181,14 +181,14 @@ type ProcessCheckpoint struct {
 	Inbox    Inbox          `json:"inbox" jsonwire:"required"`
 	// PriorReceipts covers signals that have left the inbox, including
 	// undelivered messages discarded by termination. IDs are disjoint.
-	PriorReceipts  []SignalReceipt     `json:"prior_receipts" jsonwire:"required"`
-	ReapedChildren []ReapedChild       `json:"reaped_children" jsonwire:"required"`
-	Waits          []WaitCheckpoint    `json:"waits" jsonwire:"required"`
-	Pending        []PendingCheckpoint `json:"pending" jsonwire:"required"`
-	Progress       ProcessProgress     `json:"progress" jsonwire:"required"`
-	Paused         bool                `json:"paused" jsonwire:"required"`
-	Yielded        bool                `json:"yielded" jsonwire:"required"`
-	Terminal       Termination         `json:"terminal,omitzero"`
+	PriorReceipts  []SignalReceipt    `json:"prior_receipts" jsonwire:"required"`
+	ReapedChildren []ReapedChild      `json:"reaped_children" jsonwire:"required"`
+	Waits          []WaitCheckpoint   `json:"waits" jsonwire:"required"`
+	Pending        []EffectCheckpoint `json:"pending" jsonwire:"required"`
+	Progress       ProcessProgress    `json:"progress" jsonwire:"required"`
+	Paused         bool               `json:"paused" jsonwire:"required"`
+	Yielded        bool               `json:"yielded" jsonwire:"required"`
+	Terminal       Termination        `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
 	ExitedAt time.Time `json:"exited_at,omitzero"`
@@ -220,7 +220,7 @@ func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
+	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.validReapedChildren(limits) || !p.validPending() || !p.admitDelivery(retained) {
 		return false
 	}
 	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
@@ -229,7 +229,7 @@ func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	return p.ExitedAt.IsZero() || p.Terminal.Valid()
 }
 
-func (p ProcessCheckpoint) waitingValid(queued map[SignalID]struct{}, answers map[WaitKey]bool, activeChildren uint64) bool {
+func (p ProcessCheckpoint) validWaits(queued map[SignalID]struct{}, answers map[WaitKey]bool, activeChildren uint64) bool {
 	if len(p.Waits) != 0 && (p.Terminal.Valid() || p.Progress.CommittedSteps == 0) {
 		return false
 	}
@@ -274,7 +274,7 @@ func (p ProcessCheckpoint) prepared(pos EffectPosition) bool {
 	return pos.Step <= p.Progress.CommittedSteps && uint64(pos.Index) < p.Progress.preparedEffects(len(p.Pending))
 }
 
-func (p ProcessCheckpoint) pendingValid() bool {
+func (p ProcessCheckpoint) validPending() bool {
 	var previous EffectPosition
 	for _, pending := range p.Pending {
 		if !p.prepared(pending.Position) || !pending.validAfter(previous, p.Started.Program, p.Started.Capabilities) {
@@ -310,7 +310,7 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 				answers[key] = true
 			}
 		case Completion:
-			if !p.completionOwed(value) || !claim(effects, value.Effect) {
+			if !p.owes(value) || !claim(effects, value.Effect) {
 				return false
 			}
 		case Exit:
@@ -318,7 +318,7 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 				return false
 			}
 			exits++
-		case Rejection:
+		case StartRejection:
 			if !p.owns(value.Child) || !claim(children, value.Child) {
 				return false
 			}
@@ -326,12 +326,12 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 			return false
 		}
 	}
-	// A Completion and a Rejection each settled an Effect that no child started.
+	// A Completion and a StartRejection each settled an Effect that no child started.
 	unread := uint64(len(effects)) + uint64(len(children)) - exits
-	if exits > retained || !p.resourcesValid(retained, retained-exits, uint64(len(signals)), unread) {
+	if exits > retained || !p.validResources(retained, retained-exits, uint64(len(signals)), unread) {
 		return false
 	}
-	return p.waitingValid(signals, answers, retained-exits)
+	return p.validWaits(signals, answers, retained-exits)
 }
 
 func (p ProcessCheckpoint) owns(child ProcessID) bool {
@@ -360,31 +360,31 @@ func (p ProcessCheckpoint) admitAnswer(signal Signal) (Signal, error) {
 	return signal, err
 }
 
-// completionOwed requires an undelivered completion to settle an Effect this
+// owes requires an undelivered completion to settle an Effect this
 // process prepared and no longer holds as pending.
-func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
+func (p ProcessCheckpoint) owes(completion Completion) bool {
 	pos := completion.Effect.Position()
 	if completion.Effect.Process != p.Started.Process || !p.prepared(pos) {
 		return false
 	}
-	_, pending := slices.BinarySearchFunc(p.Pending, pos, func(pending PendingCheckpoint, other EffectPosition) int { return pending.Position.Compare(other) })
+	_, pending := slices.BinarySearchFunc(p.Pending, pos, func(pending EffectCheckpoint, other EffectPosition) int { return pending.Position.Compare(other) })
 	return !pending
 }
 
-func (p ProcessCheckpoint) resourcesValid(retained, active, queuedSignals, unread uint64) bool {
+func (p ProcessCheckpoint) validResources(retained, active, queuedSignals, unread uint64) bool {
 	reaped := uint64(len(p.ReapedChildren))
 	signals := uint64(len(p.PriorReceipts)) + queuedSignals
 	completed := p.Progress.CompletedEffects
 	// Each started child required a completed start. Even pending effects
 	// and children still running have reserved a future message.
-	if completed < retained+reaped+unread || !resourceQuantitiesFit(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
+	if completed < retained+reaped+unread || !sumFits(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
 		return false
 	}
 	usage := p.Progress.usage(len(p.Pending), signals, active)
 	return (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && p.Started.Budget.covers(usage, allocation{}, 0)
 }
 
-func (p ProcessCheckpoint) reapedChildrenValid(limits TreeLimits) bool {
+func (p ProcessCheckpoint) validReapedChildren(limits TreeLimits) bool {
 	for index, child := range p.ReapedChildren {
 		if !child.valid(p.Started, limits) || index > 0 && p.ReapedChildren[index-1].Key.String() >= child.Key.String() {
 			return false
@@ -422,7 +422,7 @@ func (p ProcessCheckpoint) process() *processState {
 	}
 	process.terminal = p.Terminal
 	if !p.ExitedAt.IsZero() {
-		process.finish(p.ExitedAt)
+		process.exit(p.ExitedAt)
 	}
 	return process
 }
@@ -452,22 +452,22 @@ func (w *WaitCheckpoint) UnmarshalJSON(data []byte) error {
 
 // A pending effect has no outcome before dispatch. A definite outcome
 // removes it, leaving only unknown outcomes in the pending set.
-type PendingCheckpoint struct {
+type EffectCheckpoint struct {
 	Position EffectPosition `json:"position"`
 	Effect   Effect         `json:"effect"`
 	Outcome  Settlement     `json:"outcome,omitzero"`
 }
 
-func (p PendingCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
+func (p EffectCheckpoint) unknown() bool { return p.Outcome.Status() == SettlementStatusUnknown }
 
-func (p PendingCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
+func (p EffectCheckpoint) validAfter(previous EffectPosition, program ProgramRef, grant CapabilitySet) bool {
 	if !p.Position.Valid() || previous.Compare(p.Position) >= 0 || !p.Effect.Valid() || program.admitEffect(p.Effect, grant) != nil {
 		return false
 	}
 	return !p.Outcome.Valid() || p.unknown() && p.Effect.Target() == EffectTargetDispatcher
 }
 
-func (p PendingCheckpoint) inspect(epoch Epoch, process ProcessID, program ProgramRef) PendingEffect {
+func (p EffectCheckpoint) inspect(epoch Epoch, process ProcessID, program ProgramRef) PendingEffect {
 	return PendingEffect{
 		Request: EffectRequest{id: p.Position.ID(process), epoch: epoch, program: program, effect: p.Effect},
 		Outcome: p.Outcome,

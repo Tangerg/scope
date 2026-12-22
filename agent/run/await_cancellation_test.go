@@ -17,15 +17,15 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log := integrityInitialLog(t)
 				state := controlValue(log.fold(nil))
-				tree := newTreeRuntime(t.Context(), nil, state)
+				tree := newTreeWriter(t.Context(), nil, state)
 				defer tree.cancel()
 				process := state.rootProcess
-				handle := &Handle[string]{tree: tree, process: process, id: log.Root, epoch: state.epoch}
+				handle := &Handle[string]{writer: tree, process: process, id: log.Root, epoch: state.epoch}
 				terminal := Termination{output: process.started.Input}
 				var decision Record = Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, terminal.output)), At: recordedNow()}
 				if canceled {
 					terminal = Termination{cause: TerminationCauseHostCancellation, reason: "host canceled"}
-					decision = ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: terminal.reason, At: process.started.At}
+					decision = ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: terminal.reason, At: process.started.At}
 				}
 				finished := integrityAppend(log, decision, Exited{Process: log.Root, Termination: terminal, At: process.started.At})
 				if err := finished.Validate(); err != nil {

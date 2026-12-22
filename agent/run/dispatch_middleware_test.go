@@ -200,7 +200,7 @@ func TestReplayRejectsAStepThatChangesItsEffectPolicy(t *testing.T) {
 	}
 }
 
-func TestRestorableChecksRecoveryWithoutActivatingAWriter(t *testing.T) {
+func TestVerifyRecoveryAcceptsALogWithoutActivatingAWriter(t *testing.T) {
 	store := NewMemoryStore()
 	cause := errors.New("settlement write interrupted")
 	runtime := kernelRuntime(t, Config{Store: &lifecycleFaultStore{store: store, kind: RecordKindEffectSettled, cause: cause}})
@@ -213,19 +213,19 @@ func TestRestorableChecksRecoveryWithoutActivatingAWriter(t *testing.T) {
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	history := controlValue(replacement.History(ctx, handle.ID()))
-	if err := replacement.Restorable(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); err != nil {
-		t.Fatalf("a log Recover accepts was not restorable: %v", err)
+	if err := replacement.VerifyRecovery(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); err != nil {
+		t.Fatalf("VerifyRecovery refused a log Recover accepts: %v", err)
 	}
-	if err := replacement.Restorable(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), history); !errors.Is(err, ErrNondeterministicStep) {
-		t.Fatalf("a Step that changed its committed replay policy was restorable: %v", err)
+	if err := replacement.VerifyRecovery(ctx, lifecycleCallProgram(t, replacement, replaySameIdentity, dispatcher), history); !errors.Is(err, ErrNondeterministicStep) {
+		t.Fatalf("VerifyRecovery accepted a Step that changed its committed replay policy: %v", err)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if err := replacement.Restorable(canceled, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidLog) {
+	if err := replacement.VerifyRecovery(canceled, lifecycleCallProgram(t, replacement, replayNever, dispatcher), history); !errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("canceled check = %v, want cancellation", err)
 	}
 	if after := controlValue(replacement.History(ctx, handle.ID())); after.Head() != history.Head() || after.Epoch() != history.Epoch() {
-		t.Fatalf("Restorable wrote the log: head %d->%d epoch %d->%d", history.Head(), after.Head(), history.Epoch(), after.Epoch())
+		t.Fatalf("VerifyRecovery wrote the log: head %d->%d epoch %d->%d", history.Head(), after.Head(), history.Epoch(), after.Epoch())
 	}
 }
 

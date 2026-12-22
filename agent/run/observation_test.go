@@ -23,7 +23,7 @@ func TestObservationFollowsTakeoverWhileOldWriterIsIdle(t *testing.T) {
 		observed := make(chan error, 1)
 		go func() {
 			cursor, exited := head, false
-			for entry, err := range original.Observe(ctx, handle.ID(), head) {
+			for entry, err := range original.Follow(ctx, handle.ID(), head) {
 				if err != nil {
 					observed <- err
 					return
@@ -88,7 +88,7 @@ func TestTerminalRecoveryObservationsStopAtCommittedHead(t *testing.T) {
 			}
 			for _, after := range []LSN{0, exited, head} {
 				cursor := after
-				for entry, err := range replacement.Observe(ctx, recovered.ID(), after) {
+				for entry, err := range replacement.Follow(ctx, recovered.ID(), after) {
 					if err != nil || entry.LSN != cursor+1 {
 						t.Fatalf("observation after %d: entry=%+v error=%v", after, entry, err)
 					}
@@ -135,7 +135,7 @@ func TestTerminalObservationFencesRecoveryAtFirstPull(t *testing.T) {
 					recoveredHead = controlValue(replacement.Inspect(ctx, recovered.ID())).Head
 				}
 			}
-			observations := original.Observe(ctx, handle.ID(), 0)
+			observations := original.Follow(ctx, handle.ID(), 0)
 			if test.beforePull {
 				recoverOnce()
 				head = recoveredHead
@@ -199,7 +199,7 @@ func TestActiveObservationDeliversTheWholeTerminalSnapshot(t *testing.T) {
 		return memory.Read(readContext, root, after)
 	}
 	var cursor LSN
-	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range original.Follow(ctx, handle.ID(), 0) {
 		if err != nil || entry.LSN != cursor+1 {
 			t.Fatalf("active observation entry=%+v error=%v", entry, err)
 		}
@@ -235,7 +235,7 @@ func TestTerminalObservationRejectsHistoryShorterThanItsConfirmedHead(t *testing
 			}
 		}
 		failures := 0
-		for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+		for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 			if entry.Record != nil || !errors.Is(err, ErrInvalidLog) {
 				t.Fatalf("truncated history published entry=%+v error=%v", entry, err)
 			}
@@ -257,7 +257,7 @@ func TestObservationCancellationStopsBufferedDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	entries, failures := 0, 0
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			if !errors.Is(err, context.Canceled) || entry.Record != nil {
 				t.Fatalf("cancellation returned entry=%+v error=%v", entry, err)
@@ -311,7 +311,7 @@ func TestObservationCancellationAtAnEmptyTailDoesNotStopTheWriter(t *testing.T) 
 					}
 				}
 				failures := 0
-				for entry, err := range reader.Observe(ctx, owned.ID(), head) {
+				for entry, err := range reader.Follow(ctx, owned.ID(), head) {
 					if entry.Record != nil || entry.LSN != 0 || !errors.Is(err, context.Canceled) {
 						t.Fatalf("empty-tail cancellation returned entry=%+v error=%v", entry, err)
 					}
@@ -353,7 +353,7 @@ func TestObservationPropagatesHistoryFailureAfterConfirmingHead(t *testing.T) {
 		return func(yield func(Entry, error) bool) { yield(Entry{}, cause) }
 	}
 	failures := 0
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if entry.Record != nil || entry.LSN != 0 || !errors.Is(err, cause) {
 			t.Fatalf("history failure returned entry=%+v error=%v", entry, err)
 		}
@@ -364,7 +364,7 @@ func TestObservationPropagatesHistoryFailureAfterConfirmingHead(t *testing.T) {
 	}
 	store.read = nil
 	var cursor LSN
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -429,7 +429,7 @@ func TestLogWalkProjectsConsumedAnswersFromStartAndCheckpoint(t *testing.T) {
 	program := lifecycleEchoProgram(t, runtime, "test.walk_answers")
 	handle := controlValue(runtime.Start(ctx, program, StartRequest[int]{ID: hostStartID()}))
 	var cut LSN
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -548,7 +548,7 @@ func TestWatchProjectsEachCommittedSnapshotOnceAcrossWriters(t *testing.T) {
 
 func TestWatchRejectsAnInvalidTailWithoutPublishingItsPrefix(t *testing.T) {
 	base := publicBoundaryLog(t, false)
-	pause := ControlRequested{Process: base.Root, Kind: ControlPause, Reason: "pause between snapshots", At: recordedNow()}
+	pause := ControlRequested{Process: base.Root, Kind: ControlKindPause, Reason: "pause between snapshots", At: recordedNow()}
 	extended := integrityAppend(base, pause, Activated{})
 	if err := extended.Validate(); err != nil {
 		t.Fatalf("invalid history before changing the epoch: %v", err)
@@ -666,7 +666,7 @@ func TestFoldAdvancesAGrowingLogToTheSameInspection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, lifecycleEchoProgram(t, runtime, "test.fold"), StartRequest[int]{ID: hostStartID()}))
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -760,8 +760,8 @@ func TestReapedChildLeavesItsUnknownEffectsOnItsParent(t *testing.T) {
 			t.Fatal("the exited child was not reaped")
 		}
 		root, _ := view.Process(handle.ID())
-		if len(root.ReapedUnknown) != 1 || root.ReapedUnknown[0].Request.ID().Process != childID || root.ReapedUnknown[0].Request.ProgramRef() != child.ProgramRef() || root.ReapedUnknown[0].Outcome.Status() != SettlementStatusUnknown {
-			t.Fatalf("log from %d lost the reaped child's Unknown Effect: %+v", log.Entries[0].LSN, root.ReapedUnknown)
+		if len(root.ReapedEffects) != 1 || root.ReapedEffects[0].Request.ID().Process != childID || root.ReapedEffects[0].Request.ProgramRef() != child.Ref() || root.ReapedEffects[0].Outcome.Status() != SettlementStatusUnknown {
+			t.Fatalf("log from %d lost the reaped child's Unknown Effect: %+v", log.Entries[0].LSN, root.ReapedEffects)
 		}
 	}
 }

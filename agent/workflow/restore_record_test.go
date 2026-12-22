@@ -78,7 +78,7 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	program := mustProgram(t, mustDefinition(t, "test.handoff", call), "call")
-	result, err := runtest.Observe(t.Context(), runtime, program, mustPayload(t, input))
+	result, err := runtest.RunToExit(t.Context(), runtime, program, mustPayload(t, input))
 	if err != nil || decodeCompleted[int](t, result) != len(input) {
 		t.Fatal("child did not receive its full input", err)
 	}

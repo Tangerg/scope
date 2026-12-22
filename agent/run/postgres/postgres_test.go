@@ -384,7 +384,7 @@ func TestRetryRequiresIdenticalStoredRecordBytes(t *testing.T) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("altered wire: %v %v", tag, err)
 	}
-	if err := store.Append(t.Context(), batch); !errors.Is(err, run.ErrCommitConflict) {
+	if err := store.Append(t.Context(), batch); !errors.Is(err, run.ErrPositionConflict) {
 		t.Fatalf("different record bytes acknowledged as identical: %v", err)
 	}
 }

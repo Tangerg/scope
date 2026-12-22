@@ -172,7 +172,7 @@ func (t *treeState) cancelChild(canceled ChildCanceled) {
 	parent := t.lookup(canceled.EffectID().Process)
 	cancel := parent.pending[canceled.Position].effect.operation.(*childCancellation)
 	t.lookup(canceled.Process).terminate(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
-	parent.settle(canceled.Settlement())
+	parent.settle(canceled.EffectSettled())
 }
 
 func (t *treeState) admitSpawn(spawned Spawned) error {
@@ -182,7 +182,7 @@ func (t *treeState) admitSpawn(spawned Spawned) error {
 	}
 	spec, ok := parent.pending[spawned.Position].effect.ChildStart()
 	key, _ := spawned.Process.Key()
-	if !ok || parent.terminal.Valid() || spec.Key != key || spec.ProgramRef != spawned.Program {
+	if !ok || parent.terminal.Valid() || spec.Key != key || spec.Program != spawned.Program {
 		return ErrInvalidChildStart
 	}
 	return t.admitChild(parent, spec)
@@ -202,15 +202,15 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) {
 
 func (t *treeState) exit(exited Exited) {
 	p := t.lookup(exited.Process)
-	p.finish(exited.At)
+	p.exit(exited.At)
 	if parent, child := exited.Process.Parent(); child {
-		t.lookup(parent).childExited(p)
+		t.lookup(parent).acceptExit(p)
 	}
 }
 
 // Each child start contributes one process and one grant. Only a reaped
 // subtree needs to carry history that its retained members cannot supply.
-func (t *treeState) restoreAccounting(cut LSN) error {
+func (t *treeState) restoreAccounting(head LSN) error {
 	claimedStarts := make(map[LSN]struct{})
 	t.startedProcesses = 1
 	for process := range t.rootProcess.subtree {
@@ -221,10 +221,10 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 		}
 		charge := func(start LSN, descendants uint64, budget Budget) bool {
 			// The root Start, activation, and spawning Step precede every child Start.
-			if start < 4 || start <= process.spawnLSN || start >= cut || !claim(claimedStarts, start) {
+			if start < 4 || start <= process.spawnLSN || start >= head || !claim(claimedStarts, start) {
 				return false
 			}
-			if descendants >= uint64(cut-start) || descendants > 0 && depth+1 == t.limits.MaxDepth || !resourceQuantitiesFit(uint64(cut)-1, t.startedProcesses, 1, descendants) {
+			if descendants >= uint64(head-start) || descendants > 0 && depth+1 == t.limits.MaxDepth || !sumFits(uint64(head)-1, t.startedProcesses, 1, descendants) {
 				return false
 			}
 			t.startedProcesses += 1 + descendants
@@ -245,7 +245,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, 0) != nil || !process.distinctStarts(nil, 0) {
 			return ErrInvalidLog
 		}
-		if process.exited() && !process.drained() || !t.checkpointExitsValid(process) {
+		if process.exited() && !process.drained() || !t.validExits(process) {
 			return ErrInvalidLog
 		}
 	}
@@ -255,7 +255,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 	return nil
 }
 
-func (t *treeState) checkpointExitsValid(process *processState) bool {
+func (t *treeState) validExits(process *processState) bool {
 	var exits uint64
 	for _, message := range process.inbox().All {
 		if exit, ok := message.(Exit); ok {
@@ -326,7 +326,7 @@ func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) error 
 	return nil
 }
 
-func (t *treeState) advanceSnapshot(entries []Entry, visit func(Entry, Inbox) error) error {
+func (t *treeState) advance(entries []Entry, visit func(Entry, Inbox) error) error {
 	epoch := t.epoch
 	for _, entry := range entries {
 		if err := entry.admitAfter(epoch, t.limits); err != nil {
@@ -349,7 +349,7 @@ func (t *treeState) inspect() TreeInspection {
 
 // admitChild decides a child start for the writer and for its history.
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) error {
-	if err := parent.permitsChild(spec.ProgramRef, spec.Capabilities); err != nil {
+	if err := parent.permitsChild(spec.Program, spec.Capabilities); err != nil {
 		return err
 	}
 	if t.startedProcesses == math.MaxUint64 {

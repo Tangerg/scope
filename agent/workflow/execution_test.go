@@ -39,7 +39,7 @@ func TestTransformAndCallRunAsManagedChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runtest.Observe(context.Background(), runtime, parent, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, parent, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestNoStepOnlyMovesToTheNextStage(t *testing.T) {
 		increment("a"), increment("b"), call("first"), increment("c"), call("second"), increment("d"),
 	), "chain")
 	runtime := conformancetest.Runtime(t, run.Config{})
-	result, err := runtest.Observe(t.Context(), runtime, program, mustPayload(t, 0))
+	result, err := runtest.RunToExit(t.Context(), runtime, program, mustPayload(t, 0))
 	if err != nil || decodeCompleted[int](t, result) != 6 {
 		t.Fatal(result.Termination(), err)
 	}
@@ -111,7 +111,7 @@ func TestCallPropagatesChildFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	input, _ := run.EncodePayload(numberInput{Value: 2})
-	result, err := runtest.Observe(context.Background(), runtime, parent, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, parent, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 	}
 	first := mustProgram(t, mustDefinition(t, "test.first_child", mustTransform(t, "identity", identity)), "first-child")
 	second := mustProgram(t, mustDefinition(t, "test.second_child", mustTransform(t, "identity", identity)), "second-child")
-	if root(first).ProgramRef() == root(second).ProgramRef() {
+	if root(first).Ref() == root(second).Ref() {
 		t.Fatal("Workflows bound to different children share one Program identity")
 	}
 }

@@ -16,13 +16,13 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstRef := first.ProgramRef()
+	firstRef := first.Ref()
 	settings["threshold"] = 3
 	second, err := Compile[int, int](build, config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if firstRef == second.ProgramRef() || first.ProgramRef() != firstRef {
+	if firstRef == second.Ref() || first.Ref() != firstRef {
 		t.Fatal("callback settings did not freeze into the exact program identity")
 	}
 	settings["threshold"] = 2
@@ -30,7 +30,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same.ProgramRef() != firstRef {
+	if same.Ref() != firstRef {
 		t.Fatal("identical declarative settings produced another program")
 	}
 	config.Revision = "policy-v2"
@@ -38,7 +38,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revised.ProgramRef() == firstRef {
+	if revised.Ref() == firstRef {
 		t.Fatal("opaque callback revision did not change identity")
 	}
 	config.Configuration = make(chan int)
@@ -62,7 +62,7 @@ func TestDeclarativeGraphRejectsUnownedCallbackConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	topology, err := TopologyOf(program)
-	if err != nil || len(topology.Stages) != 1 || topology.Stages[0].Bindings[0].ProgramRef != child.ProgramRef() {
+	if err != nil || len(topology.Stages) != 1 || topology.Stages[0].Bindings[0].Program != child.Ref() {
 		t.Fatalf("public topology lost the compiled child binding: %+v %v", topology, err)
 	}
 }

@@ -46,7 +46,7 @@ type ObserverConfig struct {
 // control: telemetry cannot advance a Process, acknowledge an Effect, or acquire
 // a writer epoch.
 type LogSource interface {
-	Observe(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error]
+	Follow(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error]
 }
 
 type Observer struct {
@@ -92,7 +92,7 @@ func (o *Observer) Consume(ctx context.Context, source LogSource, root run.Proce
 		close(projection.done)
 		o.mu.Unlock()
 	}()
-	for entry, err := range source.Observe(ctx, root, after) {
+	for entry, err := range source.Follow(ctx, root, after) {
 		if err != nil {
 			return after, err
 		}

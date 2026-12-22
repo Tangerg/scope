@@ -207,7 +207,7 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 		t.Fatal("missing final answer")
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if err := runtime.Restorable(t.Context(), program, log); err != nil {
+	if err := runtime.VerifyRecovery(t.Context(), program, log); err != nil {
 		t.Fatal(err)
 	}
 	intents := loggedIntents(log)
@@ -215,7 +215,7 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 		t.Fatalf("got %d effects", len(intents))
 	}
 	call := mustValue(DecodeDispatchIntent(intents[1].Effect)).(ModelCallIntent)
-	sent, _ := mustValue(ProjectHistory(log, program.ProgramRef())).ModelRequest(intents[1].ID)
+	sent, _ := mustValue(ProjectHistory(log, program.Ref())).ModelRequest(intents[1].ID)
 	if call.PreparedBy != intents[0].ID.Position() || len(sent.Messages) != 1 || sent.Messages[0].Text() != temporary {
 		t.Fatal("the log did not identify the applied request")
 	}
@@ -257,7 +257,7 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 		t.Fatal("missing final answer")
 	}
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if err := runtime.Restorable(t.Context(), program, log); err != nil {
+	if err := runtime.VerifyRecovery(t.Context(), program, log); err != nil {
 		t.Fatal(err)
 	}
 	intents := loggedIntents(log)
@@ -268,12 +268,12 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 		if settled, ok := entry.Record.(run.EffectSettled); ok && settled.ID == intents[0].ID {
 			prefix := log
 			prefix.Entries = prefix.Entries[:index+1]
-			if results := mustValue(ProjectHistory(prefix, program.ProgramRef())).SettledResults(); len(results) != 0 {
+			if results := mustValue(ProjectHistory(prefix, program.Ref())).SettledResults(); len(results) != 0 {
 				t.Fatal("preparation alone produced a tool round")
 			}
 		}
 	}
-	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].Entries()[0].Reference != intents[2].ID {
 		t.Fatal("missing tool attribution after applying the one-time request")
 	}

@@ -12,7 +12,7 @@ func TestAStepCannotNameAClaimedChild(t *testing.T) {
 	root := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("child"))
 	child := controlValue(log.Root.Child(key))
-	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	stepped := func(step uint64, delivered uint32, transition Transition) Stepped {
 		return Stepped{Process: log.Root, Step: step, Delivered: delivered, Transition: transition, At: root.At}
 	}
@@ -38,7 +38,7 @@ func TestAStepCannotNameAClaimedChild(t *testing.T) {
 		}
 	}
 	state := controlValue(rejected.fold(nil))
-	if inbox := state.rootProcess.inbox(); inbox.Len() != 1 || inbox.At(0) != (Rejection{Child: child, Failure: failure}) {
+	if inbox := state.rootProcess.inbox(); inbox.Len() != 1 || inbox.At(0) != (StartRejection{Child: child, Failure: failure}) {
 		t.Fatalf("a rejected start did not name its child: %+v", inbox)
 	}
 	if err := integrityAppend(rejected, consume, stepped(3, 0, again)).Validate(); err != nil {
@@ -69,7 +69,7 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			leaf := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 			key, root := controlValue(ParseChildKey("child")), controlValue(ParseProcessID("controls"))
 			input := controlValue(EncodePayload(0))
-			start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: leaf.ProgramRef(), Input: input}))
+			start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: leaf.Ref(), Input: input}))
 			stop := controlValue(NewChildCancelEffect(controlValue(root.Child(key)), "no longer needed"))
 			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 				Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.controls"), step: func(_ context.Context, turn Turn) (Transition, error) {
@@ -82,12 +82,12 @@ func TestRecoveryAppliesAControlOnlyAfterItsChildStarts(t *testing.T) {
 			}))
 			at := recordedNow()
 			batch := controlValue(NewBatch(root, 0, 0,
-				Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
+				Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
 				Stepped{Process: root, Step: 1, Transition: controlValue(Yield(0, []Effect{start, stop})), At: at},
 				Checkpoint{Processes: []ProcessCheckpoint{{
-					Started: Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: at},
+					Started: Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at},
 					State:   controlValue(NewExecutionState("test.boundary", 0)), Progress: ProcessProgress{CommittedSteps: 1}, Yielded: true,
-					Pending: []PendingCheckpoint{{Position: EffectPosition{Step: 1}, Effect: start}, {Position: EffectPosition{Step: 1, Index: 1}, Effect: stop}},
+					Pending: []EffectCheckpoint{{Position: EffectPosition{Step: 1}, Effect: start}, {Position: EffectPosition{Step: 1, Index: 1}, Effect: stop}},
 				}}},
 			))
 			if err := store.Append(ctx, batch); err != nil {

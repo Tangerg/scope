@@ -46,7 +46,7 @@ func CheckChildCancellation[I, O any](t *testing.T, build func(run.Build) (run.P
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runtest.Observe(ctx, runtime, root.Erase(), payload)
+	result, err := runtest.RunToExit(ctx, runtime, root.Erase(), payload)
 	if err != nil {
 		t.Fatal(err)
 	}

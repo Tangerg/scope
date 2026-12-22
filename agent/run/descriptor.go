@@ -9,9 +9,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// rejectEverySchema is the JSON Schema no value satisfies; a Definition that
+// falseSchema is the JSON Schema no value satisfies; a Definition that
 // declares no Signal schema accepts no unaddressed input.
-var rejectEverySchema = jsonschema.MustParse([]byte("false"))
+var falseSchema = jsonschema.MustParse([]byte("false"))
 
 const MaxDescriptionBytes = 4096
 
@@ -70,7 +70,7 @@ type Descriptor struct {
 // descriptor must carry the exact signal policy its digest was computed from.
 func NewDescriptor(config DescriptorConfig) (Descriptor, error) {
 	if !config.SignalSchema.Valid() {
-		config.SignalSchema = rejectEverySchema
+		config.SignalSchema = falseSchema
 	}
 	return config.freeze()
 }
@@ -112,11 +112,11 @@ func (d Descriptor) admit(value Payload, schema jsonschema.Schema) (Payload, err
 }
 
 // AdmitSignal checks unaddressed input. Addressed answers use [Wait.AdmitAnswer].
-func (d Descriptor) AdmitSignal(input Payload) (Payload, error) {
+func (d Descriptor) AdmitSignal(payload Payload) (Payload, error) {
 	if !d.Valid() {
 		return Payload{}, ErrInvalidDescriptor
 	}
-	checked, err := input.CheckedAgainst(d.contract.SignalSchema)
+	checked, err := payload.CheckedAgainst(d.contract.SignalSchema)
 	if err != nil {
 		return Payload{}, fmt.Errorf("%w: unaddressed input: %w", ErrSignalRejected, err)
 	}

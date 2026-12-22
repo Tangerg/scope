@@ -114,11 +114,11 @@ func checkStoreConflict(t *testing.T, store run.Store, batch run.Batch) error {
 		}
 	}
 	conflict := storeSignalBatch(t, batch.Root(), 1, 2, "one", "different")
-	if err := store.Append(t.Context(), conflict); !errors.Is(err, run.ErrCommitConflict) {
+	if err := store.Append(t.Context(), conflict); !errors.Is(err, run.ErrPositionConflict) {
 		return errors.Join(errors.New("occupied position did not return a commit conflict"), err)
 	}
 	gap := storeSignalBatch(t, batch.Root(), 1, 4, "two", "gap")
-	if err := store.Append(t.Context(), gap); !errors.Is(err, run.ErrCommitConflict) {
+	if err := store.Append(t.Context(), gap); !errors.Is(err, run.ErrPositionConflict) {
 		return errors.Join(errors.New("log gap did not return a commit conflict"), err)
 	}
 	log, err := readStoreLog(t.Context(), store, batch.Root())
@@ -184,7 +184,7 @@ func checkStoreConcurrentAppend(t *testing.T, store run.Store, batch run.Batch) 
 				return errors.New("both conflicting appends were acknowledged")
 			}
 			winner = index
-		} else if !errors.Is(err, run.ErrCommitConflict) {
+		} else if !errors.Is(err, run.ErrPositionConflict) {
 			return fmt.Errorf("losing writer did not return a commit conflict: %w", err)
 		}
 	}
@@ -282,7 +282,7 @@ func storeInitialBatch(t *testing.T) run.Batch {
 		t.Fatal(err)
 	}
 	return storeBatch(t, root, 0, 0,
-		run.Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
+		run.Started{Process: root, Program: program.Ref(), Input: input, Limits: run.DefaultTreeLimits(), At: time.Unix(0, 0).UTC()},
 		run.Activated{})
 }
 

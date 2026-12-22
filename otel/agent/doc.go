@@ -5,7 +5,7 @@
 // run.Store, measuring Append, Load, and Read, and Middleware.Dispatch spans each
 // physical dispatch of every Program, including repeats under the same EffectID,
 // and propagates the span to downstream calls. Observer projects the committed
-// log into logical spans and metrics: Observer.Consume reads Runtime.Observe and
+// log into logical spans and metrics: Observer.Consume reads Runtime.Follow and
 // returns the last projected LSN, whose persistence the Host owns, so a resumed
 // reader continues without re-exporting or fabricating earlier spans.
 //

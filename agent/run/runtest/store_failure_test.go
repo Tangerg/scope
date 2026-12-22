@@ -76,7 +76,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 				if _, found, err := store.Load(ctx, batch.Root()); err != nil {
 					return err
 				} else if found && batch.After() == 0 {
-					return run.ErrCommitConflict
+					return run.ErrPositionConflict
 				}
 				return store.Append(ctx, batch)
 			}
@@ -88,7 +88,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 					return err
 				}
 				if found && batch.Epoch() > 0 && batch.After() < log.Head() {
-					return run.ErrCommitConflict
+					return run.ErrPositionConflict
 				}
 				return store.Append(ctx, batch)
 			}
@@ -130,7 +130,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				err := store.Append(ctx, batch)
 				log, found, loadErr := store.Load(ctx, batch.Root())
-				if errors.Is(err, run.ErrCommitConflict) && loadErr == nil && found && batch.After() > log.Head() {
+				if errors.Is(err, run.ErrPositionConflict) && loadErr == nil && found && batch.After() > log.Head() {
 					misplaced, buildErr := run.NewBatch(batch.Root(), batch.Epoch(), log.Head(), batchRecords(batch)...)
 					if buildErr != nil {
 						return buildErr
@@ -171,7 +171,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		{"concurrent loser misclassified", checkStoreConcurrentAppend, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				err := store.Append(ctx, batch)
-				if errors.Is(err, run.ErrCommitConflict) {
+				if errors.Is(err, run.ErrPositionConflict) {
 					return cause
 				}
 				return err
@@ -180,7 +180,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 		{"all concurrent writes refused", checkStoreConcurrentAppend, func(probe *storeProbe, store run.Store) {
 			probe.append = func(ctx context.Context, batch run.Batch) error {
 				if batch.Epoch() > 0 {
-					return run.ErrCommitConflict
+					return run.ErrPositionConflict
 				}
 				return store.Append(ctx, batch)
 			}
@@ -272,7 +272,7 @@ func TestStoreConformanceRejectsBrokenDurabilityGuarantees(t *testing.T) {
 func acknowledgeConflict(probe *storeProbe, store run.Store) {
 	probe.append = func(ctx context.Context, batch run.Batch) error {
 		err := store.Append(ctx, batch)
-		if errors.Is(err, run.ErrCommitConflict) {
+		if errors.Is(err, run.ErrPositionConflict) {
 			return nil
 		}
 		return err

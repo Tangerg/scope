@@ -16,7 +16,7 @@ import (
 func TestCompiledReferenceUsesOneDerivedIdentity(t *testing.T) {
 	runtime := kernelRuntime(t, Config{})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-	reference := program.ProgramRef()
+	reference := program.Ref()
 	encoded := controlValue(jsonv2.Marshal(reference))
 	if err := controlValue(jsonschema.For[ProgramRef]()).Validate(encoded); err != nil {
 		t.Fatal(err)
@@ -81,14 +81,14 @@ func TestStaticChildDigestCoversTheOrderedSetOfWireReferences(t *testing.T) {
 	a := lifecycleEchoProgram(t, runtime, "test.a")
 	b := lifecycleEchoProgram(t, runtime, "test.b")
 	parent := treeFixtureParent(t, runtime, false, Budget{}, b.Erase(), a.Erase(), b.Erase())
-	ordered := []ProgramRef{a.ProgramRef(), b.ProgramRef()}
+	ordered := []ProgramRef{a.Ref(), b.Ref()}
 	if ordered[0].Digest().String() > ordered[1].Digest().String() {
 		ordered[0], ordered[1] = ordered[1], ordered[0]
 	}
 	for _, test := range []struct {
 		program  ProgramRef
 		children []ProgramRef
-	}{{a.ProgramRef(), []ProgramRef{}}, {parent.ProgramRef(), ordered}} {
+	}{{a.Ref(), []ProgramRef{}}, {parent.Ref(), ordered}} {
 		var wire struct {
 			Children Digest `json:"children"`
 		}
@@ -290,7 +290,7 @@ func TestControlTerminationKeepsOneTerminalOwner(t *testing.T) {
 		cause  TerminationCause
 		status Status
 	}{
-		{TerminationCauseRuntimeKill, StatusKilled},
+		{TerminationCauseKill, StatusKilled},
 		{TerminationCauseParentDeadline, StatusTimedOut},
 		{TerminationCauseHostDeadline, StatusTimedOut},
 		{TerminationCauseParentCancellation, StatusCanceled},
@@ -333,7 +333,7 @@ func TestControlTerminationKeepsOneTerminalOwner(t *testing.T) {
 		`{"output":null,"unresolved_effect_ids":[]}`,
 	} {
 		value := complete
-		if err := jsonv2.Unmarshal([]byte(raw), &value); !errors.Is(err, errInvalidTermination) || !value.equal(complete) {
+		if err := jsonv2.Unmarshal([]byte(raw), &value); !errors.Is(err, ErrInvalidTermination) || !value.equal(complete) {
 			t.Fatalf("competing terminal owner accepted: %s, %v", raw, err)
 		}
 	}
@@ -673,12 +673,12 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 		{"missing tree", func(context.Context, ProcessID) (Log, bool, error) { return Log{}, false, nil }, empty, 0, ErrTreeNotFound, ErrTreeNotFound},
 		{"foreign tree", nil, serve(misplaced), 0, ErrInvalidLog, nil},
 		{"corrupt history", func(context.Context, ProcessID) (Log, bool, error) { return corrupt, true, nil }, serve(corrupt), 0, ErrInvalidLog, ErrInvalidLog},
-		{"future cursor", nil, nil, log.Head() + 1, ErrCommitConflict, nil},
+		{"future cursor", nil, nil, log.Head() + 1, ErrPositionConflict, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store.load, store.read = test.load, test.read
 			reported := 0
-			for entry, observeErr := range runtime.Observe(ctx, handle.ID(), test.after) {
+			for entry, observeErr := range runtime.Follow(ctx, handle.ID(), test.after) {
 				reported++
 				if entry.LSN != 0 || entry.Epoch != 0 || entry.Record != nil || !errors.Is(observeErr, test.observeErr) {
 					t.Fatalf("invalid source published a committed observation: %+v, %v", entry, observeErr)
@@ -695,14 +695,14 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	store.read = nil
 	store.load = nil
 	var cursor LSN
-	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, observeErr := range runtime.Follow(ctx, handle.ID(), 0) {
 		if observeErr != nil {
 			t.Fatal(observeErr)
 		}
 		cursor = entry.LSN
 		break
 	}
-	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), cursor) {
+	for entry, observeErr := range runtime.Follow(ctx, handle.ID(), cursor) {
 		if observeErr != nil || entry.LSN != cursor+1 {
 			t.Fatalf("resumed cursor repeated or omitted evidence: lsn=%d cursor=%d, %v", entry.LSN, cursor, observeErr)
 		}
@@ -711,13 +711,13 @@ func TestDurableObserversRejectInvalidStoreEvidence(t *testing.T) {
 	if cursor != log.Head() {
 		t.Fatal("observation ended before the committed terminal head")
 	}
-	for _, observeErr := range runtime.Observe(ctx, handle.ID(), cursor) {
+	for _, observeErr := range runtime.Follow(ctx, handle.ID(), cursor) {
 		t.Fatalf("terminal cursor produced another event: %v", observeErr)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
 	reported := 0
-	for entry, observeErr := range runtime.Observe(canceled, handle.ID(), 0) {
+	for entry, observeErr := range runtime.Follow(canceled, handle.ID(), 0) {
 		reported++
 		if entry.Record != nil || !errors.Is(observeErr, context.Canceled) {
 			t.Fatalf("canceled observation published evidence: %+v, %v", entry, observeErr)
@@ -746,7 +746,7 @@ func TestColdHandlesProjectOnlyCommittedTerminalResults(t *testing.T) {
 	}
 	reader := kernelRuntime(t, Config{Store: store})
 	cold := controlValue(reader.Start(ctx, treeFixtureProgram(t, reader, 0, false, false, Budget{}), request))
-	if cold.tree != nil || cold.Epoch() != active.Epoch() || cold.ProgramRef() != active.ProgramRef() {
+	if cold.writer != nil || cold.Epoch() != active.Epoch() || cold.ProgramRef() != active.ProgramRef() {
 		t.Fatal("duplicate start acquired execution authority or changed its binding")
 	}
 	log, found, err := store.Load(ctx, cold.ID())

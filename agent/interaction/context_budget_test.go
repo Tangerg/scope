@@ -96,7 +96,7 @@ func TestBudgetAcceptanceKeepsTheCheckedConversationOutsideTheResponseLimit(t *t
 		t.Fatal("missing final answer")
 	}
 	history := mustValue(runtime.History(t.Context(), handle.ID()))
-	if err := runtime.Restorable(t.Context(), program, history); err != nil {
+	if err := runtime.VerifyRecovery(t.Context(), program, history); err != nil {
 		t.Fatal(err)
 	}
 }

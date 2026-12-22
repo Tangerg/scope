@@ -103,7 +103,7 @@ func TestReconciliationPreservesExecutionAndBusinessFacts(t *testing.T) {
 				for _, entry := range result.Head.Entries {
 					switch record := entry.Record.(type) {
 					case agentrun.ControlRequested:
-						if record.Kind == agentrun.ControlCancel {
+						if record.Kind == agentrun.ControlKindCancel {
 							canceledAt = entry.LSN
 						}
 					case agentrun.EffectSettled:

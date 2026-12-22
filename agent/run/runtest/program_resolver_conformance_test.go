@@ -114,7 +114,7 @@ func resolverConformanceFixture(t *testing.T) (first, second run.Program[run.Pay
 	first = resolverTestProgram(t, "agenttest.resolver.first")
 	second = resolverTestProgram(t, "agenttest.resolver.second")
 	return first, second, exactResolver{bindings: map[run.ProgramRef]run.Program[run.Payload, run.Payload]{
-		first.ProgramRef(): first, second.ProgramRef(): second,
+		first.Ref(): first, second.Ref(): second,
 	}}
 }
 
@@ -124,7 +124,7 @@ func TestRunProgramResolverConformanceAcceptsAnExactResolver(t *testing.T) {
 	RunProgramResolverConformance(t, ProgramResolverConformanceConfig{
 		Resolver:     exact,
 		Resolvable:   []run.Program[run.Payload, run.Payload]{first, second},
-		Unresolvable: []run.ProgramRef{unknown.ProgramRef()},
+		Unresolvable: []run.ProgramRef{unknown.Ref()},
 	})
 }
 
@@ -141,7 +141,7 @@ func TestProgramResolverConformanceDetectsContractViolations(t *testing.T) {
 			verifyNameCollisionRejected,
 			ProgramResolverConformanceConfig{
 				Resolver: nameFallbackResolver{bindings: map[string]run.Program[run.Payload, run.Payload]{
-					first.ProgramRef().Name(): first,
+					first.Ref().Name(): first,
 				}},
 				Resolvable: []run.Program[run.Payload, run.Payload]{first},
 			},
@@ -161,7 +161,7 @@ func TestProgramResolverConformanceDetectsContractViolations(t *testing.T) {
 			verifyRepeatedResolution,
 			ProgramResolverConformanceConfig{
 				Resolver: &statefulResolver{bindings: map[run.ProgramRef]run.Program[run.Payload, run.Payload]{
-					first.ProgramRef(): first, second.ProgramRef(): second,
+					first.Ref(): first, second.Ref(): second,
 				}},
 				Resolvable: []run.Program[run.Payload, run.Payload]{first, second},
 			},
@@ -173,7 +173,7 @@ func TestProgramResolverConformanceDetectsContractViolations(t *testing.T) {
 			ProgramResolverConformanceConfig{
 				Resolver:     mismatchResolver{program: first},
 				Resolvable:   []run.Program[run.Payload, run.Payload]{first},
-				Unresolvable: []run.ProgramRef{second.ProgramRef()},
+				Unresolvable: []run.ProgramRef{second.Ref()},
 			},
 			"answered unknown reference",
 		},
@@ -236,7 +236,7 @@ func TestProgramResolverConformanceRejectsAnUnusableConfig(t *testing.T) {
 			"contradictory unresolvable",
 			ProgramResolverConformanceConfig{
 				Resolver: exact, Resolvable: []run.Program[run.Payload, run.Payload]{first, second},
-				Unresolvable: []run.ProgramRef{second.ProgramRef()},
+				Unresolvable: []run.ProgramRef{second.Ref()},
 			},
 			"also listed as resolvable",
 		},

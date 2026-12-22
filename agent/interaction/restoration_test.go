@@ -71,13 +71,13 @@ func TestCheckpointOwnsAwaitedModelAcrossSettlement(t *testing.T) {
 			t.Fatal(err)
 		}
 		process := &cut.Entries[0].Record.(run.Checkpoint).Processes[0]
-		if err := rt.Restorable(t.Context(), program, cut); err != nil {
+		if err := rt.VerifyRecovery(t.Context(), program, cut); err != nil {
 			t.Fatal(err)
 		}
 		original := process.State
 		raw := bytes.Replace(original.Payload().JSON(), []byte("{"), []byte(`{"pending_effect":"`+handle.ID().String()+`/99/0",`), 1)
 		process.State = mustValue(run.NewExecutionState(original.Kind(), mustValue(run.ParsePayload(raw))))
-		if err := rt.Restorable(t.Context(), program, cut); !errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, jsonv2.ErrUnknownName) {
+		if err := rt.VerifyRecovery(t.Context(), program, cut); !errors.Is(err, ErrInvalidExecutionState) || !errors.Is(err, jsonv2.ErrUnknownName) {
 			t.Fatalf("accepted a second effect owner: %v", err)
 		}
 		process.State = original
@@ -88,11 +88,11 @@ func TestCheckpointOwnsAwaitedModelAcrossSettlement(t *testing.T) {
 		if err := cut.Validate(); err != nil {
 			t.Fatalf("invalid kernel fixture: %v", err)
 		}
-		if err := rt.Restorable(t.Context(), program, cut); !errors.Is(err, ErrInvalidExecutionState) {
+		if err := rt.VerifyRecovery(t.Context(), program, cut); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("model restored with no pending operation or completion: %v", err)
 		}
 		process.Inbox = mustValue(run.NewInbox(run.Completion{Effect: id, Outcome: mustValue((resultEnvelope{ModelResult: finalResponse("done")}).settlement())}))
-		if err := rt.Restorable(t.Context(), program, cut); err != nil {
+		if err := rt.VerifyRecovery(t.Context(), program, cut); err != nil {
 			t.Fatalf("queued completion lost its binding: %v", err)
 		}
 		exec := mustValue(program.Definition().Restore(t.Context(), process.RestorePoint()))
@@ -327,8 +327,8 @@ func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 	named := func(parent run.ProcessID, call chat.ToolCall) run.ProcessID {
 		return mustValue(parent.Child(mustValue(DelegateChildKey(1, call))))
 	}
-	rejection := func(id run.ProcessID) run.Rejection {
-		return run.Rejection{Child: id, Failure: run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")}
+	rejection := func(id run.ProcessID) run.StartRejection {
+		return run.StartRejection{Child: id, Failure: run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")}
 	}
 	answered := rejection(named(started.Process, first))
 	for name, message := range map[string]run.Message{

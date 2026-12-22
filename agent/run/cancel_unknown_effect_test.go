@@ -73,7 +73,7 @@ type lostCancelAcknowledgement struct {
 func (l *lostCancelAcknowledgement) Append(ctx context.Context, batch run.Batch) error {
 	for _, entry := range batch.Entries() {
 		control, ok := entry.Record.(run.ControlRequested)
-		if !ok || control.Kind != run.ControlCancel || !l.lost.CompareAndSwap(false, true) {
+		if !ok || control.Kind != run.ControlKindCancel || !l.lost.CompareAndSwap(false, true) {
 			continue
 		}
 		if err := l.Store.Append(ctx, batch); err != nil {
@@ -228,7 +228,7 @@ func TestExitedProcessAnswersEveryCommandWithProcessFinished(t *testing.T) {
 		t.Fatal(err)
 	}
 	var effect run.EffectID
-	for entry, observeErr := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, observeErr := range runtime.Follow(ctx, handle.ID(), 0) {
 		if observeErr != nil {
 			t.Fatal(observeErr)
 		}

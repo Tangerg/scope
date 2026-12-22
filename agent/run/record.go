@@ -76,8 +76,8 @@ func (s Started) validDeclaration() bool {
 // IntentDigest is derived from the accepted declaration. Persisting a separately
 // writable digest would let a stale cache accept a conflicting idempotent Start.
 func (s Started) IntentDigest() (Digest, error) {
-	if !s.valid() {
-		return Digest{}, ErrInvalidStart
+	if err := validateRecord(s); err != nil {
+		return Digest{}, err
 	}
 	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
 }
@@ -130,7 +130,7 @@ func (c ChildCanceled) EffectID() EffectID {
 }
 
 // Settlement projects the success delivered to the parent's inbox.
-func (c ChildCanceled) Settlement() EffectSettled {
+func (c ChildCanceled) EffectSettled() EffectSettled {
 	return EffectSettled{ID: c.EffectID(), Outcome: appliedSettlement(), At: c.At}
 }
 
@@ -254,16 +254,16 @@ func (e ExecutionFailed) valid() bool {
 type ControlKind string
 
 const (
-	ControlPause    ControlKind = "pause"
-	ControlResume   ControlKind = "resume"
-	ControlCancel   ControlKind = "cancel"
-	ControlKill     ControlKind = "kill"
-	ControlDeadline ControlKind = "deadline"
+	ControlKindPause    ControlKind = "pause"
+	ControlKindResume   ControlKind = "resume"
+	ControlKindCancel   ControlKind = "cancel"
+	ControlKindKill     ControlKind = "kill"
+	ControlKindDeadline ControlKind = "deadline"
 )
 
 func (c ControlKind) Valid() bool {
 	switch c {
-	case ControlPause, ControlResume, ControlCancel, ControlKill, ControlDeadline:
+	case ControlKindPause, ControlKindResume, ControlKindCancel, ControlKindKill, ControlKindDeadline:
 		return true
 	default:
 		return false
@@ -274,10 +274,10 @@ func (c ControlKind) Valid() bool {
 // boundary and record validation applies it again: Resume carries no reason,
 // and every other control carries a termination reason.
 func (c ControlKind) admits(reason, correlationID string) bool {
-	if correlationID != "" && (c != ControlCancel || !validIdentity(correlationID)) {
+	if correlationID != "" && (c != ControlKindCancel || !validIdentity(correlationID)) {
 		return false
 	}
-	if c == ControlResume {
+	if c == ControlKindResume {
 		return reason == ""
 	}
 	return c.Valid() && ValidTerminationReason(reason)
@@ -303,9 +303,9 @@ func (c ControlRequested) valid() bool {
 func (c ControlRequested) termination() Termination {
 	cause := TerminationCauseHostCancellation
 	switch c.Kind {
-	case ControlKill:
-		cause = TerminationCauseRuntimeKill
-	case ControlDeadline:
+	case ControlKindKill:
+		cause = TerminationCauseKill
+	case ControlKindDeadline:
 		cause = TerminationCauseHostDeadline
 	}
 	return Termination{cause: cause, reason: c.Reason, correlationID: c.CorrelationID}

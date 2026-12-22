@@ -14,7 +14,7 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 	initial.Entries[0].Record = parent
 	key := controlValue(ParseChildKey("worker"))
 	start := controlValue(NewChildStartEffect(ChildSpec{
-		Key: key, ProgramRef: parent.Program, Input: parent.Input, Budget: Budget{Messages: NewQuota(0)},
+		Key: key, Program: parent.Program, Input: parent.Input, Budget: Budget{Messages: NewQuota(0)},
 	}))
 	call := controlValue(NewDispatcherEffect(parent.Input, replaySameIdentity))
 	unknown := EffectSettled{ID: EffectID{Process: initial.Root, Step: 1, Index: 1},
@@ -55,7 +55,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	parent := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("child"))
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
+	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 	external := controlValue(NewDispatcherEffect(parent.Input, replayNever))
 	externalID := EffectID{Process: log.Root, Step: 1, Index: 1}
 	signal := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: parent.Input})), At: parent.At}
@@ -110,7 +110,7 @@ func TestCancellationBeforeFirstStepRetainsDiscardedSignal(t *testing.T) {
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("early")), Payload: start.Input}))
 	log = integrityAppend(log,
 		SignalAdmitted{Process: log.Root, Signal: signal, At: start.At},
-		ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: "stop", At: start.At})
+		ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: "stop", At: start.At})
 	assertUsageAtEveryCheckpoint(t, log)
 	state := controlValue(log.fold(nil))
 	checkpoint := controlValue(state.checkpoint())
@@ -139,7 +139,7 @@ func assertUsageAtEveryCheckpoint(t *testing.T, log Log) {
 				t.Fatalf("record %d, process %v: live %+v, history %+v", entry.LSN, id, got, charges[id])
 			}
 			var snapshot ExecutionState
-			if p.ownsState() {
+			if p.hasState() {
 				snapshot = controlValue(NewExecutionState("fixture", p.started.Input))
 			}
 			checkpoint.Processes = append(checkpoint.Processes, p.materialize(snapshot))

@@ -40,7 +40,7 @@ func TestMapUsesManagedChildrenAndPreservesItemOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	input, _ := run.EncodePayload([]forkInput{{Value: 3}, {Value: 1}, {Value: 2}})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestMapOfNothingIsAnEmptyArray(t *testing.T) {
 	program := mustProgram(t, mustDefinition(t, "test.empty_map", stage), "empty-map")
 	runtime, _ := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
 	input, _ := run.EncodePayload([]forkInput{})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestMapRejectsInputAboveMaxItemsBeforeStartingChildren(t *testing.T) {
 	program := mustProgram(t, mustDefinition(t, "test.limited_map", stage), "limited-map")
 	runtime, _ := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
 	input, _ := run.EncodePayload([]forkInput{{Value: 1}, {Value: 2}, {Value: 3}})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}

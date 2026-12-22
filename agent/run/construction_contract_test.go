@@ -42,7 +42,7 @@ func TestInvalidBindingsCannotStartDurableWork(t *testing.T) {
 
 func TestZeroProgramHasNoBinding(t *testing.T) {
 	var program Program[int, int]
-	if program.Valid() || program.ProgramRef().Valid() || program.Descriptor().Valid() || program.Definition() != nil || program.Erase().Valid() {
+	if program.Valid() || program.Ref().Valid() || program.Descriptor().Valid() || program.Definition() != nil || program.Erase().Valid() {
 		t.Fatal("an unbound program exposed a binding")
 	}
 }
@@ -83,7 +83,7 @@ func TestRestoreDefectsNeverAcquireAWriter(t *testing.T) {
 			store := &integrityStore{}
 			runtime := kernelRuntime(t, Config{Store: store})
 			program := defectiveProgram(t, runtime, mode)
-			started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			process := ProcessCheckpoint{Started: started, State: controlValue(NewExecutionState("test.defective", 0)), Progress: ProcessProgress{CommittedSteps: 1}}
 			store.log = Log{Root: started.Process, Entries: []Entry{{LSN: 4, Epoch: 1, Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}
 			if handle, err := runtime.Recover(t.Context(), program, started.Process); err == nil || errors.Is(err, ErrInvalidLog) || handle != nil || store.appends != 0 {
@@ -211,10 +211,10 @@ func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{}); !errors.Is(err, ErrInvalidStart) || handle != nil {
+	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{}); !errors.Is(err, ErrInvalidStartID) || handle != nil {
 		t.Fatalf("absent start identity acquired a writer: %v", err)
 	}
-	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: foregroundStartID()}); !errors.Is(err, ErrInvalidStart) || handle != nil {
+	if handle, err := runtime.Start(t.Context(), program, StartRequest[int]{ID: foregroundStartID()}); !errors.Is(err, ErrInvalidStartID) || handle != nil {
 		t.Fatalf("host start claimed the foreground scope: %v", err)
 	}
 	floating := controlValue(runtime.Build().Bind[float64, float64](BindingConfig{Definition: newTypedFixtureDefinition[float64](t, "test.float"), Revision: "one"}))

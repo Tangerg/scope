@@ -305,7 +305,7 @@ func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 			execution := require(definition.Start(input("initial")))
 			started := require(execution.Step(t.Context(), testTurn(1)))
 			coordinator := require(testTurn(1).Process.Child(childStart(t, started.Effects()[0]).Key))
-			var ended run.Message = run.Rejection{Child: coordinator, Failure: failure}
+			var ended run.Message = run.StartRejection{Child: coordinator, Failure: failure}
 			if test.termination != nil {
 				ended = run.Exit{Child: coordinator, Termination: *test.termination}
 			}

@@ -349,7 +349,7 @@ func ends(transition run.Transition) bool {
 // All outstanding positions belong to process, including queued completions.
 func RestorePoint(input run.Payload, state run.ExecutionState, process run.ProcessID, effects ...run.EffectPosition) run.RestorePoint {
 	checkpoint := run.ProcessCheckpoint{State: state, Started: run.Started{Process: process, Input: input}}
-	checkpoint.Pending = make([]run.PendingCheckpoint, len(effects))
+	checkpoint.Pending = make([]run.EffectCheckpoint, len(effects))
 	for index, position := range effects {
 		checkpoint.Pending[index].Position = position
 	}

@@ -13,12 +13,12 @@ import (
 func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	definition := newTypedFixtureDefinition[int](t, "test.leaf")
 	bind := func(revision string) ProgramRef {
-		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision})).ProgramRef()
+		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision})).Ref()
 	}
 	root := controlValue(ParseProcessID("root"))
 	child := controlValue(root.Child(controlValue(ParseChildKey("child"))))
 	sibling := controlValue(root.Child(controlValue(ParseChildKey("sibling"))))
-	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: bind("one"), Input: controlValue(EncodePayload(0))}
+	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), Program: bind("one"), Input: controlValue(EncodePayload(0))}
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: controlValue(EncodePayload(1))}))
 	call := controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`{"b":[1.0,-0.0],"a":"x"}`))), replayNever))
 	childStart := controlValue(NewChildStartEffect(spec))
@@ -61,10 +61,10 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	for name, changed := range map[string]Effect{
 		"literal 1 and 1.0":   controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`1`))), replayNever)),
 		"null payload":        controlValue(NewDispatcherEffect(controlValue(ParsePayload([]byte(`null`))), replayNever)),
-		"child start key":     controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("other")), ProgramRef: spec.ProgramRef, Input: spec.Input})),
-		"child start program": controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: bind("two"), Input: spec.Input})),
-		"child start input":   controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: spec.ProgramRef, Input: controlValue(EncodePayload(1))})),
-		"child start budget":  controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, ProgramRef: spec.ProgramRef, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
+		"child start key":     controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("other")), Program: spec.Program, Input: spec.Input})),
+		"child start program": controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: bind("two"), Input: spec.Input})),
+		"child start input":   controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: controlValue(EncodePayload(1))})),
+		"child start budget":  controlValue(NewChildStartEffect(ChildSpec{Key: spec.Key, Program: spec.Program, Input: spec.Input, Budget: Budget{Steps: NewQuota(3)}})),
 		"child start grants":  controlValue(NewChildStartEffect(otherCapabilities)),
 		"signal child":        controlValue(NewChildSignalEffect(sibling, signal)),
 		"signal id":           controlValue(NewChildSignalEffect(child, controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("other")), Payload: signal.Payload()})))),

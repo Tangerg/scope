@@ -23,7 +23,7 @@ type HistoryProjection struct {
 // ProjectHistory reads the complete history of one tree and projects the
 // processes that run the given Interaction Programs. A dispatch records only
 // what the log does not hold yet, so this needs the history from its Start.
-// It reads committed facts and never judges them: [run.Runtime.Restorable]
+// It reads committed facts and never judges them: [run.Runtime.VerifyRecovery]
 // proves that a Program wrote a log.
 func ProjectHistory(log run.Log, interactions ...run.ProgramRef) (*HistoryProjection, error) {
 	if !log.Complete() {

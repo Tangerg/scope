@@ -40,7 +40,7 @@ func (p PendingToolInput) ResponseSignal(id run.SignalID, response run.Payload) 
 func PendingToolInputs[I, O any](program run.Program[I, O], inspection run.TreeInspection) []PendingToolInput {
 	var pending []PendingToolInput
 	for _, process := range inspection.Processes {
-		if process.Program != program.ProgramRef() {
+		if process.Program != program.Ref() {
 			continue
 		}
 		for _, wait := range process.Waits {

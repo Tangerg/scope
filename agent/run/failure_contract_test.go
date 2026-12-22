@@ -52,7 +52,7 @@ func TestFailureOwnsTerminationClassificationAndDiagnostic(t *testing.T) {
 				if marshalErr != nil {
 					t.Fatal(marshalErr)
 				}
-				if restoreErr := jsonv2.Unmarshal(wireData, &restored); !errors.Is(restoreErr, errInvalidTermination) {
+				if restoreErr := jsonv2.Unmarshal(wireData, &restored); !errors.Is(restoreErr, ErrInvalidTermination) {
 					t.Fatalf("accepted duplicate terminal facts %s: %v", wireData, restoreErr)
 				}
 			}
@@ -68,14 +68,14 @@ func TestTerminationRestorationEnforcesReasonBounds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, wire := range []terminationWire{
 				{Cause: TerminationCauseHostCancellation, Reason: reason},
-				{Cause: TerminationCauseRuntimeKill, Reason: reason},
+				{Cause: TerminationCauseKill, Reason: reason},
 			} {
 				data, err := jsonv2.Marshal(wire)
 				if err != nil {
 					t.Fatal(err)
 				}
 				var restored Termination
-				if err := jsonv2.Unmarshal(data, &restored); !errors.Is(err, errInvalidTermination) {
+				if err := jsonv2.Unmarshal(data, &restored); !errors.Is(err, ErrInvalidTermination) {
 					t.Errorf("restore %s = %v, want invalid termination", wire.Cause, err)
 				}
 			}

@@ -67,10 +67,10 @@ func TestCompositionRejectsForeignBuildsInEitherBranch(t *testing.T) {
 	const foreign agentrun.Build = "other-deployment"
 	local, model := compositionValue(newUppercaseProgram(testBuild)), compositionValue(newModelProgram(testBuild))
 	if program, err := newCompositionProgram(testBuild, compositionValue(newUppercaseProgram(foreign)), model); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
-		t.Fatalf("foreign local branch: program=%v error=%v", program.ProgramRef(), err)
+		t.Fatalf("foreign local branch: program=%v error=%v", program.Ref(), err)
 	}
 	if program, err := newCompositionProgram(testBuild, local, compositionValue(newModelProgram(foreign))); !errors.Is(err, agentrun.ErrInvalidProgram) || program.Valid() {
-		t.Fatalf("foreign model branch: program=%v error=%v", program.ProgramRef(), err)
+		t.Fatalf("foreign model branch: program=%v error=%v", program.Ref(), err)
 	}
 }
 

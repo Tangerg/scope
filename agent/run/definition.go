@@ -23,7 +23,7 @@ type RestorePoint struct {
 	Input   Payload
 	State   ExecutionState
 	process ProcessID
-	pending []PendingCheckpoint
+	pending []EffectCheckpoint
 	inbox   Inbox
 }
 

@@ -181,7 +181,7 @@ func answer(message run.Message) (run.ProcessID, Invocation) {
 	switch value := message.(type) {
 	case run.Exit:
 		return value.Child, Exited(value.Termination)
-	case run.Rejection:
+	case run.StartRejection:
 		return value.Child, Rejected(value.Failure)
 	default:
 		return run.ProcessID{}, Invocation{}

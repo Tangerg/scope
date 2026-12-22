@@ -192,7 +192,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recoveredProgram.ProgramRef() != program.ProgramRef() {
+	if recoveredProgram.Ref() != program.Ref() {
 		t.Fatal("instrumentation changed the program binding")
 	}
 	restored, err := replacement.Recover(ctx, recoveredProgram, root.ID())

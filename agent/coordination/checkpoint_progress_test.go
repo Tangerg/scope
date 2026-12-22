@@ -20,11 +20,11 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 		config := run.Config{Store: store, ProgramResolver: programs, CheckpointInterval: 1}
 		runtime := conformancetest.Runtime(t, config)
 		gate := require(CompileInputGate[string, string](runtime.Build(), InputGateConfig{Name: "test.handoff_gate", Description: "Wait for an answer."}))
-		programs[gate.ProgramRef()] = gate.Erase()
+		programs[gate.Ref()] = gate.Erase()
 		contest := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.handoff_race", Description: "Choose a candidate.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 		key := require(run.ParseChildKey("only"))
 		question := strings.Repeat("handoff-question", 512)
-		spec := run.ChildSpec{Key: key, ProgramRef: gate.ProgramRef(), Input: require(run.EncodePayload(question))}
+		spec := run.ChildSpec{Key: key, Program: gate.Ref(), Input: require(run.EncodePayload(question))}
 		handle := require(runtime.Start(t.Context(), contest, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: "handoff"}, Input: []run.ChildSpec{spec}}))
 		synctest.Wait()
 		cut, found, err := store.Load(t.Context(), handle.ID())

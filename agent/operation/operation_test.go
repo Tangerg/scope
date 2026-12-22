@@ -281,7 +281,7 @@ func TestCallRequiresItsDeclaredCapabilities(t *testing.T) {
 func TestDeclarationIdentifiesThePolicyAndRejectsIncompleteConfigs(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	echo := func(_ context.Context, request operation.Request[int]) (int, error) { return request.Input, nil }
-	if compile(runtime, operation.AtMostOnce, echo).ProgramRef() == compile(runtime, operation.Idempotent, echo).ProgramRef() {
+	if compile(runtime, operation.AtMostOnce, echo).Ref() == compile(runtime, operation.Idempotent, echo).Ref() {
 		t.Fatal("the replay policy is absent from the program identity")
 	}
 	for name, config := range map[string]operation.Config[int, int]{

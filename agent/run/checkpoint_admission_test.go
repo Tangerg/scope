@@ -123,43 +123,43 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		}},
 		{"pending start of a rejected child", func(p *ProcessCheckpoint) {
 			p.Progress = ProcessProgress{CommittedSteps: 2, CompletedEffects: 1}
-			p.Pending = []PendingCheckpoint{checkpointStart(p, 0)}
+			p.Pending = []EffectCheckpoint{checkpointStart(p, 0)}
 			p.Inbox = controlValue(NewInbox(checkpointRejection(controlValue(p.Started.Process.Child(controlValue(ParseChildKey("child")))))))
 		}},
 		{"pending start of a reaped child", func(p *ProcessCheckpoint) {
 			p.Progress = ProcessProgress{CommittedSteps: 2, CompletedEffects: 1}
-			p.Pending = []PendingCheckpoint{checkpointStart(p, 0)}
+			p.Pending = []EffectCheckpoint{checkpointStart(p, 0)}
 			p.ReapedChildren = []ReapedChild{{Key: controlValue(ParseChildKey("child")), SpawnLSN: 5}}
 		}},
 		{"two pending starts of one child", func(p *ProcessCheckpoint) {
 			p.Progress.CommittedSteps = 1
-			p.Pending = []PendingCheckpoint{checkpointStart(p, 0), checkpointStart(p, 1)}
+			p.Pending = []EffectCheckpoint{checkpointStart(p, 0), checkpointStart(p, 1)}
 		}},
-		{"pending without a declaration", func(p *ProcessCheckpoint) { p.Pending = []PendingCheckpoint{{}} }},
+		{"pending without a declaration", func(p *ProcessCheckpoint) { p.Pending = []EffectCheckpoint{{}} }},
 		{"future effect step", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			pending.Position.Step++
-			p.Pending = []PendingCheckpoint{pending}
+			p.Pending = []EffectCheckpoint{pending}
 		}},
 		{"duplicate pending effect", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
-			p.Pending = []PendingCheckpoint{pending, pending}
+			p.Pending = []EffectCheckpoint{pending, pending}
 		}},
 		{"successful settlement pending", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			pending.Outcome = controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))
-			p.Pending = []PendingCheckpoint{pending}
+			p.Pending = []EffectCheckpoint{pending}
 		}},
 		{"ungranted effect capability", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			policy := EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("test.external"))))}
 			pending.Effect = controlValue(NewDispatcherEffect(pending.Effect.Payload(), policy))
-			p.Pending = []PendingCheckpoint{pending}
+			p.Pending = []EffectCheckpoint{pending}
 		}},
 		{"pending completion", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
 			p.Progress.CompletedEffects = 1
-			p.Pending = []PendingCheckpoint{pending}
+			p.Pending = []EffectCheckpoint{pending}
 			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Position.ID(p.Started.Process), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`null`)))))}))
 		}},
 		{"completion without a settled effect", func(p *ProcessCheckpoint) {
@@ -167,7 +167,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Inbox = controlValue(NewInbox(Completion{Effect: pending.Position.ID(p.Started.Process), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, nullPayload))}))
 		}},
 		{"pending before the first step", func(p *ProcessCheckpoint) {
-			p.Pending = []PendingCheckpoint{checkpointPending(p)}
+			p.Pending = []EffectCheckpoint{checkpointPending(p)}
 			p.Progress.CommittedSteps = 0
 		}},
 		{"overflow after a signal", func(p *ProcessCheckpoint) {
@@ -176,7 +176,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			p.Inbox = controlValue(NewInbox(signal))
 		}},
 		{"overflow after a reservation", func(p *ProcessCheckpoint) {
-			p.Pending = []PendingCheckpoint{checkpointPending(p)}
+			p.Pending = []EffectCheckpoint{checkpointPending(p)}
 			p.Progress.CompletedEffects = math.MaxUint64
 		}},
 		{"used step exceeds grant", func(p *ProcessCheckpoint) {
@@ -316,7 +316,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 		}},
 		{"exited child still owns an effect", func(c *Checkpoint) {
 			pending := checkpointPending(&c.Processes[1])
-			c.Processes[1].Pending = []PendingCheckpoint{pending}
+			c.Processes[1].Pending = []EffectCheckpoint{pending}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -327,18 +327,18 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 	}
 }
 
-func checkpointPending(p *ProcessCheckpoint) PendingCheckpoint {
+func checkpointPending(p *ProcessCheckpoint) EffectCheckpoint {
 	p.Progress.CommittedSteps = 1
-	return PendingCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}
+	return EffectCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}
 }
 
-func checkpointStart(p *ProcessCheckpoint, index uint32) PendingCheckpoint {
-	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: p.Started.Program, Input: p.Started.Input}
-	return PendingCheckpoint{Position: EffectPosition{Step: 1, Index: index}, Effect: controlValue(NewChildStartEffect(spec))}
+func checkpointStart(p *ProcessCheckpoint, index uint32) EffectCheckpoint {
+	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), Program: p.Started.Program, Input: p.Started.Input}
+	return EffectCheckpoint{Position: EffectPosition{Step: 1, Index: index}, Effect: controlValue(NewChildStartEffect(spec))}
 }
 
-func checkpointRejection(child ProcessID) Rejection {
-	return Rejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")}
+func checkpointRejection(child ProcessID) StartRejection {
+	return StartRejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")}
 }
 
 func assertCheckpointRejected(t *testing.T, root ProcessID, checkpoint Checkpoint) {
@@ -441,7 +441,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	parent := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("child"))
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
-	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Program, Input: child.Input}))
 
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0, spawn)), At: parent.At},
@@ -468,7 +468,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 		{"finished before exit", integrityAppend(log, complete, exit)},
 		{"finished after exit", integrityAppend(after, complete)},
 		{"execution rejected", integrityAppend(after, ExecutionFailed{Process: log.Root, Failure: failure, At: parent.At})},
-		{"host canceled", integrityAppend(after, ControlRequested{Process: log.Root, Kind: ControlCancel, Reason: "stop", At: parent.At})},
+		{"host canceled", integrityAppend(after, ControlRequested{Process: log.Root, Kind: ControlKindCancel, Reason: "stop", At: parent.At})},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := controlValue(test.history.fold(nil))
@@ -496,7 +496,7 @@ func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
 	root := log.Entries[0].Record.(Started)
 	key := controlValue(ParseChildKey("worker"))
 	child := controlValue(log.Root.Child(key))
-	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
+	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
 	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step failed")
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{start})), At: root.At},
@@ -540,7 +540,7 @@ func TestCheckpointKeepsTheYieldDeliveryBoundaryAcrossPause(t *testing.T) {
 			log := integrityAppend(initial,
 				SignalAdmitted{Process: initial.Root, Signal: signal, At: start.At},
 				Stepped{Process: initial.Root, Step: 1, Delivered: sample.delivered, Transition: offer, At: start.At},
-				ControlRequested{Process: initial.Root, Kind: ControlPause, Reason: "snapshot", At: start.At})
+				ControlRequested{Process: initial.Root, Kind: ControlKindPause, Reason: "snapshot", At: start.At})
 			process := controlValue(log.fold(nil)).rootProcess
 			cut := Checkpoint{Processes: []ProcessCheckpoint{process.materialize(controlValue(NewExecutionState("fixture", 0)))}}
 			kind, data, err := EncodeRecord(cut)
@@ -548,7 +548,7 @@ func TestCheckpointKeepsTheYieldDeliveryBoundaryAcrossPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			restored := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: controlValue(DecodeRecord(kind, data))}}}
-			resume := ControlRequested{Process: log.Root, Kind: ControlResume, At: start.At}
+			resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: start.At}
 			for _, base := range []Log{log, restored} {
 				resumed := controlValue(integrityAppend(base, resume).fold(nil)).rootProcess
 				if resumed.status() != sample.want || resumed.inbox().Len() != 1 || len(resumed.pendingWaits()) != 1 {

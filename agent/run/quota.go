@@ -24,7 +24,7 @@ func (q Quota) Maximum() (uint64, bool) { return q.maximum, q.limited }
 // Allows reports whether all quantities fit together, without unsigned overflow.
 // Unlimited quotas impose no bound; callers still own counter and identity overflow.
 func (q Quota) Allows(quantities ...uint64) bool {
-	return !q.limited || resourceQuantitiesFit(q.maximum, quantities...)
+	return !q.limited || sumFits(q.maximum, quantities...)
 }
 
 func (q Quota) allocate(granted uint64, child Quota) (uint64, bool) {

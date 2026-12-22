@@ -16,7 +16,7 @@ func TestCheckpointWireRejectsCompetingAccounting(t *testing.T) {
 	parent := log.Entries[0].Record.(Started)
 	child := ReapedChild{Key: controlValue(ParseChildKey("past")), SpawnLSN: 5}
 	state := controlValue(NewExecutionState("fixture", parent.Input))
-	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []PendingCheckpoint{{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}}}}}
+	cut := Checkpoint{Processes: []ProcessCheckpoint{{Started: parent, State: state, Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, ReapedChildren: []ReapedChild{child}, Pending: []EffectCheckpoint{{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}}}}}
 	kind, encoded, err := EncodeRecord(cut)
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 		}},
 		{"absent record", func(log *Log) { log.Entries[1].Record = nil }},
 		{"activation jump", func(log *Log) {
-			pause := ControlRequested{Process: log.Root, Kind: ControlPause, Reason: "pause for recovery", At: recordedNow()}
+			pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "pause for recovery", At: recordedNow()}
 			*log = integrityAppend(*log, pause, Activated{})
 			log.Entries[3].Epoch++
 		}},
@@ -297,13 +297,13 @@ func TestRetryComparesTheEntireStoredRange(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			entries := batch.EncodedEntries()
 			test.edit(entries)
-			if epoch, retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrCommitConflict) || retry || epoch != 1 {
+			if epoch, retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrPositionConflict) || retry || epoch != 1 {
 				t.Fatalf("mismatched range: epoch=%d retry=%t error=%v", epoch, retry, err)
 			}
 		})
 	}
 	for _, head := range []LSN{1, batch.Head()} {
-		if _, retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrCommitConflict) || retry {
+		if _, retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrPositionConflict) || retry {
 			t.Fatalf("partial write at %d acknowledged: retry=%t error=%v", head, retry, err)
 		}
 	}
@@ -321,7 +321,7 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 		EffectSettled{ID: id, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, started.Input)), At: started.At},
 		Exited{Process: missing, Termination: Termination{output: started.Input}, At: started.At},
 		ExecutionFailed{Process: missing, Failure: failure, At: started.At},
-		ControlRequested{Process: missing, Kind: ControlPause, Reason: "pause", At: started.At},
+		ControlRequested{Process: missing, Kind: ControlKindPause, Reason: "pause", At: started.At},
 	} {
 		if _, _, err := EncodeRecord(record); err != nil {
 			t.Fatalf("record must have a valid envelope: %T %v", record, err)
@@ -341,8 +341,8 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	escalated := controlValue(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("files.write"))))}))
 	complete := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()}
 	failure := ExecutionFailed{Process: log.Root, Failure: NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected"), At: started.At}
-	pause := ControlRequested{Process: log.Root, Kind: ControlPause, Reason: "hold", At: started.At}
-	resume := ControlRequested{Process: log.Root, Kind: ControlResume, At: started.At}
+	pause := ControlRequested{Process: log.Root, Kind: ControlKindPause, Reason: "hold", At: started.At}
+	resume := ControlRequested{Process: log.Root, Kind: ControlKindResume, At: started.At}
 	for _, test := range []struct {
 		name    string
 		records []Record

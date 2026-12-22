@@ -60,7 +60,7 @@ func RunProgramResolverConformance(t *testing.T, config ProgramResolverConforman
 
 func verifyExactResolution(config ProgramResolverConformanceConfig) error {
 	for _, program := range config.Resolvable {
-		reference := program.ProgramRef()
+		reference := program.Ref()
 		resolved, err := callResolve(config.Resolver, reference)
 		if err != nil {
 			return fmt.Errorf("runtest: resolver rejected its own binding %s: %w", reference.Name(), err)
@@ -82,7 +82,7 @@ func verifyNameCollisionRejected(config ProgramResolverConformanceConfig) error 
 		if resolveErr == nil {
 			return fmt.Errorf(
 				"runtest: resolver answered %s by name; it returned %s for different frozen configuration",
-				collision.Name(), resolved.ProgramRef(),
+				collision.Name(), resolved.Ref(),
 			)
 		}
 	}
@@ -95,7 +95,7 @@ func verifyUnknownReferencesRejected(config ProgramResolverConformanceConfig) er
 		if err == nil {
 			return fmt.Errorf(
 				"runtest: resolver answered unknown reference %s with %s",
-				reference.Name(), resolved.ProgramRef(),
+				reference.Name(), resolved.Ref(),
 			)
 		}
 	}
@@ -105,7 +105,7 @@ func verifyUnknownReferencesRejected(config ProgramResolverConformanceConfig) er
 func verifyRepeatedResolution(config ProgramResolverConformanceConfig) error {
 	for round := range 2 {
 		for _, program := range config.Resolvable {
-			reference := program.ProgramRef()
+			reference := program.Ref()
 			resolved, err := callResolve(config.Resolver, reference)
 			if err != nil {
 				return fmt.Errorf("runtest: round %d rejected %s: %w", round, reference.Name(), err)
@@ -126,7 +126,7 @@ func verifyConcurrentResolution(config ProgramResolverConformanceConfig) error {
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				reference := program.ProgramRef()
+				reference := program.Ref()
 				resolved, err := callResolve(config.Resolver, reference)
 				if err != nil {
 					failures <- fmt.Errorf("runtest: concurrent lookup rejected %s: %w", reference.Name(), err)
@@ -159,7 +159,7 @@ func (p ProgramResolverConformanceConfig) Validate() error {
 		if !program.Valid() {
 			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] is invalid", index)
 		}
-		reference := program.ProgramRef()
+		reference := program.Ref()
 		if _, duplicate := seen[reference]; duplicate {
 			return fmt.Errorf("runtest: ProgramResolver conformance Resolvable[%d] repeats %s", index, reference)
 		}
@@ -181,7 +181,7 @@ func (p ProgramResolverConformanceConfig) Validate() error {
 // Only an exact-reference resolver rejects a binding with the same name,
 // contract and implementation but different frozen configuration.
 func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.ProgramRef, error) {
-	reference := program.ProgramRef()
+	reference := program.Ref()
 	probe, err := reference.Build().Bind[run.Payload, run.Payload](run.BindingConfig{
 		Definition:    program.Definition(),
 		Revision:      "runtest.resolver.collision",
@@ -190,7 +190,7 @@ func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.
 	if err != nil {
 		return run.ProgramRef{}, fmt.Errorf("runtest: derive a name collision for %s: %w", reference.Name(), err)
 	}
-	collision := probe.ProgramRef()
+	collision := probe.Ref()
 	if collision == reference {
 		return run.ProgramRef{}, fmt.Errorf("runtest: name collision probe for %s reproduced the original reference", reference.Name())
 	}
@@ -198,13 +198,13 @@ func nameCollisionReference(program run.Program[run.Payload, run.Payload]) (run.
 }
 
 func requireSameBinding(want, got run.Program[run.Payload, run.Payload]) error {
-	reference := want.ProgramRef()
+	reference := want.Ref()
 	if !got.Valid() {
 		return fmt.Errorf("runtest: resolver returned an invalid Program for %s", reference.Name())
 	}
-	if got.ProgramRef() != reference {
+	if got.Ref() != reference {
 		return fmt.Errorf(
-			"runtest: resolver answered %s with %s", reference, got.ProgramRef(),
+			"runtest: resolver answered %s with %s", reference, got.Ref(),
 		)
 	}
 	return nil

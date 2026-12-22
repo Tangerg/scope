@@ -12,7 +12,7 @@ import (
 func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
-	first := ChildSpec{Key: controlValue(ParseChildKey("first")), ProgramRef: root.Program, Input: root.Input, Budget: Budget{Steps: NewQuota(1)}}
+	first := ChildSpec{Key: controlValue(ParseChildKey("first")), Program: root.Program, Input: root.Input, Budget: Budget{Steps: NewQuota(1)}}
 	second := first
 	second.Key = controlValue(ParseChildKey("second"))
 	second.Input = controlValue(EncodePayload("different"))
@@ -29,7 +29,7 @@ func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 		}
 		state := controlValue(decoded.fold(nil))
 		started := state.lookup(child).started
-		got := ChildSpec{Key: want.Key, ProgramRef: started.Program, Input: started.Input, Budget: started.Budget, Capabilities: started.Capabilities}
+		got := ChildSpec{Key: want.Key, Program: started.Program, Input: started.Input, Budget: started.Budget, Capabilities: started.Capabilities}
 		if !got.Equal(want) {
 			t.Fatalf("intent %d got %+v, want %+v", index, got, want)
 		}
@@ -47,14 +47,14 @@ func BenchmarkChildAdmission(b *testing.B) {
 	at := time.Unix(1, 0).UTC()
 	limits := DefaultTreeLimits()
 	limits.MaxActiveChildren = 1024
-	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: limits, At: at}
+	start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: limits, At: at}
 	for _, count := range []int{1, 16, 512} {
 		effects := make([]Effect, count)
 		var records []Record
 		for i := range count {
 			key := controlValue(ParseChildKey(fmt.Sprintf("child-%d", i)))
 			input := controlValue(EncodePayload(i))
-			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: start.Program, Input: input}))
+			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: start.Program, Input: input}))
 			child := controlValue(root.Child(key))
 			records = append(records, Spawned{Process: child, Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at})
 		}
@@ -94,7 +94,7 @@ func TestActiveChildLimitReleasesAtExitBeforeConsumption(t *testing.T) {
 	var children []Spawned
 	for i, name := range []string{"first", "second"} {
 		key := controlValue(ParseChildKey(name))
-		effects = append(effects, controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input})))
+		effects = append(effects, controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input})))
 		children = append(children, Spawned{Process: controlValue(root.Process.Child(key)), Program: root.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: root.At})
 	}
 	log := integrityAppend(initial, Stepped{Process: root.Process, Step: 1, Transition: controlValue(Yield(0, effects)), At: root.At}, children[0])
@@ -123,7 +123,7 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			if _, err := h.Await(ctx); !errors.Is(err, interrupted) {
 				t.Fatalf("missing store failure: %v", err)
 			}
-			if p := h.tree.state.rootProcess; p.allocated != (allocation{}) || p.startedChildren() != 0 {
+			if p := h.writer.state.rootProcess; p.allocated != (allocation{}) || p.startedChildren() != 0 {
 				t.Fatal("writer spent a grant before receiving acknowledgement")
 			}
 			cfg.Store = store
@@ -134,7 +134,7 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 			}
 			log := controlValue(recovered.History(ctx, h.ID()))
 			replay := controlValue(recovered.restore(ctx, program.Erase(), log))
-			for _, p := range []*processState{handle.tree.state.rootProcess, replay.rootProcess} {
+			for _, p := range []*processState{handle.writer.state.rootProcess, replay.rootProcess} {
 				if p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
 					t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())
 				}

@@ -86,7 +86,7 @@ func BenchmarkMemoryStoreReadOneEntry(b *testing.B) {
 		b.Run(fmt.Sprint(laterEntries), func(b *testing.B) {
 			program := controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.history"), step: func(context.Context, Turn) (Transition, error) { return Continue(0) }}, Revision: "benchmark"}))
 			root := hostStartID().Root()
-			started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			store := NewMemoryStore()
 			if err := store.Append(b.Context(), controlValue(NewBatch(root, 0, 0, started, Activated{}))); err != nil {
 				b.Fatal(err)
@@ -125,7 +125,7 @@ func BenchmarkMemoryStoreAppendPayload(b *testing.B) {
 				Revision:   "benchmark",
 			}))
 			root := hostStartID().Root()
-			started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 			payload := controlValue(EncodePayload(strings.Repeat("a", payloadBytes-2)))
 			signal := SignalAdmitted{

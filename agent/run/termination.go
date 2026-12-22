@@ -11,14 +11,14 @@ import (
 
 const maxTerminationReasonBytes = 4096
 
-var errInvalidTermination = errors.New("run: invalid termination")
+var ErrInvalidTermination = errors.New("run: invalid termination")
 
 type TerminationCause string
 
 const (
 	TerminationCauseInvalid            TerminationCause = ""
 	TerminationCauseCompletion         TerminationCause = "completion"
-	TerminationCauseRuntimeKill        TerminationCause = "runtime_kill"
+	TerminationCauseKill               TerminationCause = "kill"
 	TerminationCauseParentDeadline     TerminationCause = "parent_deadline"
 	TerminationCauseHostDeadline       TerminationCause = "host_deadline"
 	TerminationCauseParentCancellation TerminationCause = "parent_cancellation"
@@ -37,7 +37,7 @@ func (t TerminationCause) status() Status {
 	switch t {
 	case TerminationCauseCompletion:
 		return StatusCompleted
-	case TerminationCauseRuntimeKill:
+	case TerminationCauseKill:
 		return StatusKilled
 	case TerminationCauseParentDeadline, TerminationCauseHostDeadline:
 		return StatusTimedOut
@@ -122,7 +122,7 @@ func (t Termination) wellFormed() bool {
 
 func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
-		return errInvalidTermination
+		return ErrInvalidTermination
 	}
 	return jsoncodec.Encode(encoder, &terminationWire{
 		CorrelationID: t.correlationID,
@@ -136,13 +136,13 @@ func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 func (t *Termination) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	wire, err := jsoncodec.Decode[terminationWire](decoder)
 	if err != nil {
-		return fmt.Errorf("%w: decode: %w", errInvalidTermination, err)
+		return fmt.Errorf("%w: decode: %w", ErrInvalidTermination, err)
 	}
 	value := Termination{
 		correlationID: wire.CorrelationID, cause: wire.Cause, reason: wire.Reason, failure: wire.Failure, output: wire.Output,
 	}
 	if !value.wellFormed() {
-		return errInvalidTermination
+		return ErrInvalidTermination
 	}
 	*t = value
 	return nil
@@ -191,7 +191,7 @@ const (
 
 func (t TerminationCause) priority() terminationPriority {
 	switch t {
-	case TerminationCauseRuntimeKill:
+	case TerminationCauseKill:
 		return terminationPriorityKill
 	case TerminationCauseHostDeadline, TerminationCauseParentDeadline:
 		return terminationPriorityDeadline

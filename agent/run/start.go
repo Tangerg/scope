@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-var ErrInvalidStart = errors.New("run: invalid start identity")
+var ErrInvalidStartID = errors.New("run: invalid start identity")
 
 type StartID struct {
 	Scope string `json:"scope"`

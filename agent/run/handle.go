@@ -10,7 +10,7 @@ import (
 
 type Handle[O any] struct {
 	runtime *Runtime
-	tree    *treeRuntime
+	writer  *treeWriter
 	process *processState
 	id      ProcessID
 	program ProgramRef
@@ -21,16 +21,16 @@ func (h *Handle[O]) ID() ProcessID          { return h.id }
 func (h *Handle[O]) ProgramRef() ProgramRef { return h.program }
 func (h *Handle[O]) Epoch() Epoch           { return h.epoch }
 
-// Writes reports whether this Handle's local writer committed head and can
-// still act on it: the same tree, at head's writer Epoch, with the writer
-// running. Only such a Handle can admit input or controls for that head;
-// another Runtime that recovered the tree, or a writer Close stopped, cannot.
-func (h *Handle[O]) Writes(head TreeInspection) bool {
-	if h.tree == nil || head.Root != h.id.Root() || head.Epoch != h.epoch {
+// Owns reports whether this Handle's local writer owns the tree at head: the
+// same tree, at head's writer Epoch, with the writer still running. Only an
+// owner can admit input or controls for that head; a Handle whose tree another
+// Runtime recovered, or whose writer Close stopped, cannot.
+func (h *Handle[O]) Owns(head TreeInspection) bool {
+	if h.writer == nil || head.Root != h.id.Root() || head.Epoch != h.epoch {
 		return false
 	}
 	select {
-	case <-h.tree.done:
+	case <-h.writer.done:
 		return false
 	default:
 		return true
@@ -53,12 +53,12 @@ func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, 
 	}
 	if h.admissionClosed() {
 		err := h.committedSignals(ctx, delivery)
-		if err != nil && h.tree != nil {
-			h.tree.mu.RLock()
-			failed := h.tree.failure != nil
-			h.tree.mu.RUnlock()
+		if err != nil && h.writer != nil {
+			h.writer.mu.RLock()
+			failed := h.writer.failure != nil
+			h.writer.mu.RUnlock()
 			if failed {
-				err = errors.Join(err, h.tree.failureError())
+				err = errors.Join(err, h.writer.stoppedError())
 			}
 		}
 		return false, err
@@ -74,18 +74,18 @@ func (h *Handle[O]) deliver(ctx context.Context, delivery signalCommand) (bool, 
 }
 
 func (h *Handle[O]) admissionClosed() bool {
-	if h.tree == nil {
+	if h.writer == nil {
 		return true
 	}
-	h.tree.mu.RLock()
-	process := h.tree.state.lookup(h.id)
+	h.writer.mu.RLock()
+	process := h.writer.state.lookup(h.id)
 	finished := process == nil || process.exited()
-	h.tree.mu.RUnlock()
+	h.writer.mu.RUnlock()
 	if finished {
 		return true
 	}
 	select {
-	case <-h.tree.done:
+	case <-h.writer.done:
 		return true
 	default:
 		return false
@@ -138,7 +138,7 @@ func answerSignal(wait WaitKey, payload Payload) (Signal, error) {
 }
 
 func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
-	return h.control(ctx, h.id, controlCommand{kind: ControlPause, reason: reason})
+	return h.control(ctx, h.id, controlCommand{kind: ControlKindPause, reason: reason})
 }
 
 // TryQuiesce pauses every live member in one commit and returns history up
@@ -146,7 +146,7 @@ func (h *Handle[O]) Pause(ctx context.Context, reason string) error {
 // head moved or a step, child start or external dispatch can still advance it.
 // Unknown effects remain unknown and need no synthetic settlement.
 func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, reason string) (Log, bool, error) {
-	if !h.id.IsRoot() || observed.Root != h.id || observed.Epoch != h.epoch || !ControlPause.admits(reason, "") {
+	if !h.id.IsRoot() || observed.Root != h.id || observed.Epoch != h.epoch || !ControlKindPause.admits(reason, "") {
 		return Log{}, false, ErrInvalidProcessControl
 	}
 	reply, err := h.request(ctx, h.id, quiesceCommand{head: observed.Head, reason: reason})
@@ -158,7 +158,7 @@ func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, rea
 }
 
 func (h *Handle[O]) Resume(ctx context.Context) error {
-	return h.control(ctx, h.id, controlCommand{kind: ControlResume})
+	return h.control(ctx, h.id, controlCommand{kind: ControlKindResume})
 }
 
 // Cancellation identifies a process in the handle's subtree. The optional
@@ -171,11 +171,11 @@ type Cancellation struct {
 
 // Cancel resolves the target on the tree command queue after earlier commits.
 func (h *Handle[O]) Cancel(ctx context.Context, request Cancellation) error {
-	return h.control(ctx, request.Target, controlCommand{kind: ControlCancel, reason: request.Reason, correlationID: request.CorrelationID})
+	return h.control(ctx, request.Target, controlCommand{kind: ControlKindCancel, reason: request.Reason, correlationID: request.CorrelationID})
 }
 
 func (h *Handle[O]) Kill(ctx context.Context, reason string) error {
-	return h.control(ctx, h.id, controlCommand{kind: ControlKill, reason: reason})
+	return h.control(ctx, h.id, controlCommand{kind: ControlKindKill, reason: reason})
 }
 
 func (h *Handle[O]) control(ctx context.Context, target ProcessID, command controlCommand) error {
@@ -221,7 +221,7 @@ func (h *Handle[O]) Await(ctx context.Context) (Result[O], error) {
 	}
 	var result Result[O]
 	var err error
-	if h.tree != nil {
+	if h.writer != nil {
 		result, err = h.awaitLocal(ctx)
 	} else {
 		result, err = h.awaitCommitted(ctx)
@@ -238,15 +238,15 @@ func (h *Handle[O]) Await(ctx context.Context) (Result[O], error) {
 func (h *Handle[O]) awaitLocal(ctx context.Context) (Result[O], error) {
 	select {
 	case <-h.process.done:
-	case <-h.tree.done:
+	case <-h.writer.done:
 	case <-ctx.Done():
 		return Result[O]{}, ctx.Err()
 	}
-	h.tree.mu.RLock()
+	h.writer.mu.RLock()
 	result := Result[O](h.process.result())
-	h.tree.mu.RUnlock()
+	h.writer.mu.RUnlock()
 	if !result.Valid() {
-		return Result[O]{}, h.tree.failureError()
+		return Result[O]{}, h.writer.stoppedError()
 	}
 	return result, nil
 }
@@ -269,26 +269,26 @@ func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation co
 	if err := ctx.Err(); err != nil {
 		return commandResponse{}, err
 	}
-	if h.tree == nil {
+	if h.writer == nil {
 		return commandResponse{}, ErrProcessNotActive
 	}
-	request := treeCommand{process: process, operation: operation, reply: make(chan commandResponse, 1), ctx: ctx}
+	request := commandRequest{process: process, command: operation, reply: make(chan commandResponse, 1), ctx: ctx}
 	select {
-	case h.tree.commands <- request:
-	case <-h.tree.done:
-		return commandResponse{}, h.tree.failureError()
+	case h.writer.commands <- request:
+	case <-h.writer.done:
+		return commandResponse{}, h.writer.stoppedError()
 	case <-ctx.Done():
 		return commandResponse{}, ctx.Err()
 	}
 	select {
 	case response := <-request.reply:
 		return response, response.err
-	case <-h.tree.done:
+	case <-h.writer.done:
 		select {
 		case response := <-request.reply:
 			return response, response.err
 		default:
-			return commandResponse{}, h.tree.failureError()
+			return commandResponse{}, h.writer.stoppedError()
 		}
 	case <-ctx.Done():
 		return commandResponse{}, ctx.Err()
@@ -311,7 +311,7 @@ func (r Result[O]) Output() (O, error) {
 	if output, ok := r.termination.Output(); ok {
 		return output.Decode[O]()
 	}
-	return zero, &TerminationError{ID: r.process, Termination: r.termination}
+	return zero, &TerminationError{Process: r.process, Termination: r.termination}
 }
 
 func (r Result[O]) ProcessID() ProcessID     { return r.process }
@@ -325,12 +325,12 @@ func (r Result[O]) Valid() bool {
 }
 
 type TerminationError struct {
-	ID          ProcessID
+	Process     ProcessID
 	Termination Termination
 }
 
 func (t *TerminationError) Error() string {
-	return fmt.Sprintf("run %s: %s", t.ID, t.Termination.Status())
+	return fmt.Sprintf("run %s: %s", t.Process, t.Termination.Status())
 }
 
 // command is one Handle request applied by the tree owner. A recordingCommand
@@ -340,7 +340,7 @@ type command interface{ command() }
 
 type recordingCommand interface {
 	command
-	records(t *treeRuntime, p *processState) ([]Record, error)
+	records(t *treeWriter, p *processState) ([]Record, error)
 }
 
 // The same receipt decision applies at the writer and after its last commit.
@@ -349,7 +349,7 @@ type signalCommand func(signalReceipts) ([]Signal, error)
 
 func (signalCommand) command() {}
 
-func (s signalCommand) records(t *treeRuntime, p *processState) ([]Record, error) {
+func (s signalCommand) records(t *treeWriter, p *processState) ([]Record, error) {
 	fresh, err := s(p.receipts)
 	if err != nil || len(fresh) == 0 {
 		return nil, err
@@ -377,7 +377,7 @@ type controlCommand struct {
 
 func (controlCommand) command() {}
 
-func (c controlCommand) records(_ *treeRuntime, p *processState) ([]Record, error) {
+func (c controlCommand) records(_ *treeWriter, p *processState) ([]Record, error) {
 	if err := p.admitControl(c.kind); err != nil {
 		return nil, err
 	}
@@ -398,7 +398,7 @@ type resolveCommand struct {
 
 func (resolveCommand) command() {}
 
-func (r resolveCommand) records(t *treeRuntime, p *processState) ([]Record, error) {
+func (r resolveCommand) records(t *treeWriter, p *processState) ([]Record, error) {
 	id := r.position.ID(p.started.Process)
 	pending, err := t.unresolved(p, id)
 	if err != nil {
@@ -414,11 +414,11 @@ type replayCommand struct{ position EffectPosition }
 
 func (replayCommand) command() {}
 
-type treeCommand struct {
-	process   ProcessID
-	operation command
-	reply     chan commandResponse
-	ctx       context.Context
+type commandRequest struct {
+	process ProcessID
+	command command
+	reply   chan commandResponse
+	ctx     context.Context
 }
 
 type commandResponse struct {

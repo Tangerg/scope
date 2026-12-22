@@ -61,7 +61,7 @@ func TestInteractionCanDelegateExactPlanningWorkers(t *testing.T) {
 	root := newPlanningDelegateRoot(t, runtime.Build(), planningWorker, model)
 	result := runPlanningDelegate(t, runtime, root)
 	assertPlanningDelegateResult(t, result, model, taskState)
-	assertPlanningDelegateTree(t, store, result.ProcessID(), planningWorker.ProgramRef())
+	assertPlanningDelegateTree(t, store, result.ProcessID(), planningWorker.Ref())
 }
 
 func newPlanningDelegateRoot(

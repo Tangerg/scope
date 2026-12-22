@@ -48,20 +48,20 @@ func TestBindingIdentityOwnsBuildRevisionConfigurationAndChildren(t *testing.T) 
 	bind := func(revision string, value any) Program[int, int] {
 		return controlValue(kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Revision: revision, Configuration: value}))
 	}
-	unconfigured := bind("one", nil).ProgramRef()
-	if unconfigured != bind("one", json.RawMessage("null")).ProgramRef() || unconfigured == bind("one", []int(nil)).ProgramRef() {
+	unconfigured := bind("one", nil).Ref()
+	if unconfigured != bind("one", json.RawMessage("null")).Ref() || unconfigured == bind("one", []int(nil)).Ref() {
 		t.Fatal("configuration identity must distinguish JSON null from an empty array")
 	}
 	original := bind("one", configuration)
 	configuration["limit"] = 7
-	if original.ProgramRef() != bind("one", map[string]int{"limit": 3}).ProgramRef() {
+	if original.Ref() != bind("one", map[string]int{"limit": 3}).Ref() {
 		t.Fatal("caller mutation changed frozen configuration identity")
 	}
-	if original.ProgramRef() == bind("two", map[string]int{"limit": 3}).ProgramRef() || original.ProgramRef() == bind("one", configuration).ProgramRef() {
+	if original.Ref() == bind("two", map[string]int{"limit": 3}).Ref() || original.Ref() == bind("one", configuration).Ref() {
 		t.Fatal("changed declaration reused a ProgramRef")
 	}
 	changed := controlValue(Build("another-build").Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: map[string]int{"limit": 3}}))
-	if changed.ProgramRef() == original.ProgramRef() {
+	if changed.Ref() == original.Ref() {
 		t.Fatal("Build did not participate in the reference")
 	}
 	if _, err := kernelTestBuild.Bind[int, int](BindingConfig{Definition: definition, Children: []Program[Payload, Payload]{changed.Erase()}, Revision: "one"}); !errors.Is(err, ErrInvalidProgram) {
@@ -129,7 +129,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	var id EffectID
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +348,7 @@ func TestWaitAnswerDuringStepDoesNotReopenOrRejectTheWait(t *testing.T) {
 
 func waitForKernelStep(t *testing.T, ctx context.Context, handle *Handle[int], step uint64) {
 	t.Helper()
-	for entry, err := range handle.runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range handle.runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

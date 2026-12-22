@@ -5,9 +5,9 @@ import (
 	"unicode/utf8"
 )
 
-// emptyDiagnostic stands in for a cause with no printable text, because a
+// defaultDiagnostic stands in for a cause with no printable text, because a
 // recorded Failure always carries a diagnostic.
-const emptyDiagnostic = "operation failed"
+const defaultDiagnostic = "operation failed"
 
 const MaxDiagnosticBytes = 4096
 
@@ -32,7 +32,7 @@ func NormalizeDiagnostic(message string) string {
 		message = strings.TrimSpace(message)
 	}
 	if message == "" {
-		return emptyDiagnostic
+		return defaultDiagnostic
 	}
 	return message
 }

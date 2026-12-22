@@ -67,7 +67,7 @@ func (e *executionState) accept(message run.Message) bool {
 		return true
 	case run.Exit:
 		answered = value.Child
-	case run.Rejection:
+	case run.StartRejection:
 		answered = value.Child
 	}
 	key, _ := answered.Key()

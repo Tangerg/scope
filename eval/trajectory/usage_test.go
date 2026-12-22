@@ -65,7 +65,7 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := trajectory.New(trajectory.Config{Log: log, Coverage: &trajectory.Coverage{Interactions: []run.ProgramRef{program.ProgramRef()}}})
+	record, err := trajectory.New(trajectory.Config{Log: log, Coverage: &trajectory.Coverage{Interactions: []run.ProgramRef{program.Ref()}}})
 	if err != nil {
 		t.Fatal(err)
 	}

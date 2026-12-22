@@ -136,7 +136,7 @@ func TestControlAndFailureEvidenceSurvivesBehaviorProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var wait run.WaitKey
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

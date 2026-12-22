@@ -203,7 +203,7 @@ func TestUnknownResolutionAndRecoveryRetainOneLogicalCallAndWholeHistory(t *test
 		t.Fatalf("history starts=%d settlements=%d epoch=%d", starts, settlements, full.Epoch())
 	}
 	cursor := oldLog.Head()
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), cursor) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), cursor) {
 		if err != nil {
 			t.Fatal(err)
 		}

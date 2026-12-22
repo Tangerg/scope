@@ -215,7 +215,7 @@ func TestCommittedLogProjectsDurableLifecycleAndRedactsPayloads(t *testing.T) {
 
 type recordedSource []run.Entry
 
-func (r recordedSource) Observe(_ context.Context, _ run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
+func (r recordedSource) Follow(_ context.Context, _ run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) {
 		for _, entry := range r {
 			if entry.LSN > after && !yield(entry, nil) {
@@ -267,7 +267,7 @@ func TestObservationRejectsNoncontiguousPositions(t *testing.T) {
 
 type blockedSource chan struct{}
 
-func (b blockedSource) Observe(ctx context.Context, _ run.ProcessID, _ run.LSN) iter.Seq2[run.Entry, error] {
+func (b blockedSource) Follow(ctx context.Context, _ run.ProcessID, _ run.LSN) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) { close(b); <-ctx.Done(); yield(run.Entry{}, ctx.Err()) }
 }
 
@@ -309,7 +309,7 @@ func (r *rejectedStore) Read(context.Context, run.ProcessID, run.LSN) iter.Seq2[
 }
 
 func TestStoreDecorationPreservesErrorsAndDoesNotLeakDiagnostics(t *testing.T) {
-	for _, cause := range []error{run.ErrEpochConflict, run.ErrCommitConflict, errors.New("secret-database-diagnostic")} {
+	for _, cause := range []error{run.ErrEpochConflict, run.ErrPositionConflict, errors.New("secret-database-diagnostic")} {
 		t.Run(cause.Error(), func(t *testing.T) {
 			h := newObserverHarness(t)
 			next := &rejectedStore{cause: cause}
@@ -382,7 +382,7 @@ func TestMiddlewareDecoratesNothingWithoutAValueAndFailsUnconstructed(t *testing
 
 func observedBatch(t testing.TB, root run.ProcessID) run.Batch {
 	t.Helper()
-	batch, err := run.NewBatch(root, 1, 2, run.ControlRequested{Process: root, Kind: run.ControlPause, Reason: "pause", At: time.Unix(1, 0)})
+	batch, err := run.NewBatch(root, 1, 2, run.ControlRequested{Process: root, Kind: run.ControlKindPause, Reason: "pause", At: time.Unix(1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}

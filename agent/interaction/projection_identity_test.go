@@ -92,7 +92,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	if len(intents) != 2 {
 		t.Fatal("fixture did not issue two distinct direct tool effects")
 	}
-	round := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()[0]
+	round := mustValue(ProjectHistory(log, program.Ref())).SettledResults()[0]
 	for index, intent := range intents {
 		if ref, ok := round.Reference(uint32(index)); !ok || ref != intent.ID {
 			t.Fatal("call did not own its declared effect", index, ref)
@@ -161,7 +161,7 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 	if !intent.ID.Valid() {
 		t.Fatal("fixture did not emit a continuation")
 	}
-	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("the admitted answer did not complete the call")
 	}
@@ -236,7 +236,7 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 		change func(*run.ChildSpec)
 	}{
 		{"child key", func(spec *run.ChildSpec) { spec.Key = mustValue(run.ParseChildKey("undeclared")) }},
-		{"program", func(spec *run.ChildSpec) { spec.ProgramRef = foreign.child.Program.ProgramRef() }},
+		{"program", func(spec *run.ChildSpec) { spec.Program = foreign.child.Program.Ref() }},
 		{"input", func(spec *run.ChildSpec) { spec.Input = mustValue(run.EncodePayload(delegateValue{Value: 4})) }},
 		{"budget", func(spec *run.ChildSpec) { spec.Budget.Steps = run.NewQuota(1) }},
 		{"capabilities", func(spec *run.ChildSpec) {
@@ -273,7 +273,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	if rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
+	if rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults(); len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatal("valid delegated output was not projected")
 	}
 	corrupt := mustValue(log.Clone())
@@ -418,7 +418,7 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 				step, ok := entry.Record.(run.Stepped)
 				if ok && step.Process == toolCall.ID.Process && step.Step == toolCall.ID.Step {
 					prefix := run.Log{Root: log.Root, Entries: log.Entries[:index]}
-					rounds := mustValue(ProjectHistory(prefix, program.ProgramRef())).SettledResults()
+					rounds := mustValue(ProjectHistory(prefix, program.Ref())).SettledResults()
 					if len(rounds) != 0 {
 						t.Fatalf("a proposal without an external call corrupted the history: %v", rounds)
 					}

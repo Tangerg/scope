@@ -39,7 +39,7 @@ func TestInvocationAwaitsExactlyOneAnswerFromItsChild(t *testing.T) {
 		want   Invocation
 	}{
 		{"exit", run.Exit{Child: worker, Termination: finished}, Exited(finished)},
-		{"rejection", run.Rejection{Child: worker, Failure: refusal}, Rejected(refusal)},
+		{"rejection", run.StartRejection{Child: worker, Failure: refusal}, Rejected(refusal)},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			invocation := Open(worker)
@@ -48,7 +48,7 @@ func TestInvocationAwaitsExactlyOneAnswerFromItsChild(t *testing.T) {
 				run.Signal{},
 				run.Completion{Effect: run.EffectID{Process: parent, Step: 1}},
 				run.Exit{Child: value(run.ParseProcessID("root/sibling")), Termination: finished},
-				run.Rejection{Child: value(run.ParseProcessID("other/worker")), Failure: refusal},
+				run.StartRejection{Child: value(run.ParseProcessID("other/worker")), Failure: refusal},
 			} {
 				if invocation.Accept(unrelated) || invocation != checkpoint {
 					t.Fatalf("%T answered another child", unrelated)

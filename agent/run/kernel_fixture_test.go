@@ -86,7 +86,7 @@ func (t *treeFixtureExecution) Step(_ context.Context, turn Turn) (Transition, e
 		t.state.ChildStarted = true
 		effects := make([]Effect, len(t.definition.children))
 		for index, child := range t.definition.children {
-			effects[index] = controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("child-" + strconv.Itoa(index))), ProgramRef: child.ProgramRef(), Input: controlValue(EncodePayload(0)), Budget: t.definition.budget}))
+			effects[index] = controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("child-" + strconv.Itoa(index))), Program: child.Ref(), Input: controlValue(EncodePayload(0)), Budget: t.definition.budget}))
 		}
 		return Yield(consumed, effects)
 	}

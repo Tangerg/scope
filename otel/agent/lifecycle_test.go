@@ -21,7 +21,7 @@ func TestUnknownResolutionEndsOneLogicalEffectSpan(t *testing.T) {
 	cause := errors.New("secret dispatch acknowledgment lost")
 	runtime, handle, _ := startObservedExecution(t, h, testDispatcher{err: cause})
 	var unknown run.EffectSettled
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +77,7 @@ func TestExitEndsTheSpanOfAnEffectThatStayedUnknown(t *testing.T) {
 	h := newObserverHarness(t)
 	runtime, handle, _ := startObservedExecution(t, h, testDispatcher{err: errors.New("secret dispatch acknowledgment lost")})
 	var unknown run.EffectSettled
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 	}
 	var owner run.ProcessID
 	var wait run.WaitKey
-	for entry, err := range runtime.Observe(t.Context(), handle.ID(), 0) {
+	for entry, err := range runtime.Follow(t.Context(), handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

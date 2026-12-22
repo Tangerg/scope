@@ -194,15 +194,15 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
+	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
 	state := newTreeState(started)
-	tree := newTreeRuntime(t.Context(), runtime, state)
+	tree := newTreeWriter(t.Context(), runtime, state)
 	defer tree.cancel()
 	if err := tree.record(t.Context(), started, Activated{}); err != nil {
 		t.Fatal(err)
 	}
 	tree.stop()
-	if err := tree.hostCanceled(); err != nil {
+	if err := tree.recordHostCancellation(); err != nil {
 		t.Fatal(err)
 	}
 	log, _, err := store.Load(t.Context(), started.Process)
@@ -247,8 +247,8 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	_, err := handle.Await(ctx)
-	runtimeError, stopped := errors.AsType[*RuntimeError](err)
-	if !stopped || !errors.Is(err, cause) || len(runtimeError.PendingEffectIDs()) != 2 || calls.Load() != 2 {
+	writerErr, stopped := errors.AsType[*WriterError](err)
+	if !stopped || !errors.Is(err, cause) || len(writerErr.PendingEffectIDs()) != 2 || calls.Load() != 2 {
 		t.Fatalf("writer failure lost pending dispatch ownership: calls=%d error=%v", calls.Load(), err)
 	}
 	log, _, err := store.Load(ctx, handle.ID())
@@ -264,7 +264,7 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 	replacement := kernelRuntime(t, Config{Store: store})
 	recovered := controlValue(replacement.Recover(ctx, program, handle.ID()))
 	unknown := 0
-	for entry, err := range replacement.Observe(ctx, recovered.ID(), log.Head()) {
+	for entry, err := range replacement.Follow(ctx, recovered.ID(), log.Head()) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,7 +275,7 @@ func TestWriterFailureJoinsOtherDispatchesWithoutInventingTheirOutcomes(t *testi
 			}
 		}
 	}
-	for _, id := range runtimeError.PendingEffectIDs() {
+	for _, id := range writerErr.PendingEffectIDs() {
 		if err := recovered.ResolveUnknownEffect(ctx, id, controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(ParsePayload([]byte(`1`)))))); err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +317,7 @@ func TestPauseKeepsAnAlreadyDispatchedStepReplayable(t *testing.T) {
 		t.Fatalf("pause invalidated the running step: value=%d error=%v", value, err)
 	}
 	log := controlValue(runtime.History(ctx, handle.ID()))
-	if err := runtime.Restorable(ctx, program, log); err != nil {
+	if err := runtime.VerifyRecovery(ctx, program, log); err != nil {
 		t.Fatal("could not replay a step that finished after the pause", err)
 	}
 }
@@ -336,7 +336,7 @@ func TestRecoveryResumesOnlyUnsettledPositionsInDeclarationOrder(t *testing.T) {
 	})}))
 	root := hostStartID().Root()
 	at := recordedNow()
-	start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
+	start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
 	step := Stepped{Process: root, Step: 1, Transition: transition, At: at}
 	records := []Record{start, Activated{}, step}
 	for _, index := range []uint32{3, 1} {

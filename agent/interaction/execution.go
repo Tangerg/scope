@@ -371,7 +371,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			if failure.Valid() {
 				return run.Fail(uint32(offset+1), failure)
 			}
-		case run.Exit, run.Rejection:
+		case run.Exit, run.StartRejection:
 			if round.Delegates.Accept(message) < 0 {
 				return run.Transition{}, ErrInvalidProtocol
 			}

@@ -164,7 +164,7 @@ func (p Program[I, O]) Erase() Program[Payload, Payload] {
 	return Program[Payload, Payload]{binding: p.binding}
 }
 
-func (p Program[I, O]) ProgramRef() ProgramRef {
+func (p Program[I, O]) Ref() ProgramRef {
 	if !p.Valid() {
 		return ProgramRef{}
 	}

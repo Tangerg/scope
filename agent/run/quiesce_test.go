@@ -70,7 +70,7 @@ func TestQuiesceIncludesAJoiningChildAndAllDurableWaits(t *testing.T) {
 		}
 		var pauses int
 		for _, entry := range cut.Entries {
-			if c, ok := entry.Record.(ControlRequested); ok && c.Kind == ControlPause {
+			if c, ok := entry.Record.(ControlRequested); ok && c.Kind == ControlKindPause {
 				if c.Reason != "handoff" {
 					t.Fatalf("canceled capture changed the tree: %+v", c)
 				}

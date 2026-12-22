@@ -190,7 +190,7 @@ func assertTopologyBinding(
 	t.Helper()
 	descriptor := want.program.Descriptor()
 	if binding.ID != want.id ||
-		binding.ProgramRef != want.program.ProgramRef() ||
+		binding.Program != want.program.Ref() ||
 		!bytes.Equal(binding.InputSchema.JSON(), descriptor.InputSchema().JSON()) ||
 		!bytes.Equal(binding.OutputSchema.JSON(), descriptor.OutputSchema().JSON()) ||
 		binding.Budget != budget ||

@@ -331,7 +331,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 	}
 	var sequences []uint64
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	history := mustValue(ProjectHistory(log, program.ProgramRef()))
+	history := mustValue(ProjectHistory(log, program.Ref()))
 	for _, intent := range loggedIntents(log) {
 		declared, err := DecodeDispatchIntent(intent.Effect)
 		call, model := declared.(ModelCallIntent)

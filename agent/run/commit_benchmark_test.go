@@ -72,7 +72,7 @@ func signalCommitFixture(b *testing.B, processes int, pendingMessages uint64) (P
 	waiting := 0
 	ctx, cancel := context.WithTimeout(b.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 	root := hostStartID().Root()
 	input := controlValue(EncodePayload(1))
 	now := time.Unix(1, 0).UTC()
-	start := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: now}
+	start := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: now}
 	initial := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{})).Entries()}
 	for _, count := range []int{1, 64, 4096} {
 		records := make([]Record, 0, 2*count)

@@ -184,12 +184,12 @@ func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
 				switch record := entry.Record.(type) {
 				case run.Stepped:
 					for intent := range record.Intents() {
-						if spec, start := intent.Effect.ChildStart(); start && spec.ProgramRef == worker.ProgramRef() {
+						if spec, start := intent.Effect.ChildStart(); start && spec.Program == worker.Ref() {
 							t.Fatal("invalid batch committed a worker start intent")
 						}
 					}
 				case run.Spawned:
-					if record.Program == worker.ProgramRef() {
+					if record.Program == worker.Ref() {
 						t.Fatal("invalid batch started a worker")
 					}
 				}

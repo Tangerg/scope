@@ -63,9 +63,9 @@ func (u *Usage) UnmarshalJSON(data []byte) error {
 }
 
 func (u Usage) add(other Usage) (Usage, error) {
-	if !resourceQuantitiesFit(math.MaxUint64, u.CommittedSteps, other.CommittedSteps) ||
-		!resourceQuantitiesFit(math.MaxUint64, u.PreparedEffects, other.PreparedEffects) ||
-		!resourceQuantitiesFit(math.MaxUint64, u.AcceptedMessages, other.AcceptedMessages) {
+	if !sumFits(math.MaxUint64, u.CommittedSteps, other.CommittedSteps) ||
+		!sumFits(math.MaxUint64, u.PreparedEffects, other.PreparedEffects) ||
+		!sumFits(math.MaxUint64, u.AcceptedMessages, other.AcceptedMessages) {
 		return Usage{}, ErrCounterExhausted
 	}
 	return Usage{
@@ -144,7 +144,7 @@ type allocation struct {
 	Messages uint64
 }
 
-func resourceQuantitiesFit(limit uint64, quantities ...uint64) bool {
+func sumFits(limit uint64, quantities ...uint64) bool {
 	remaining := limit
 	for _, quantity := range quantities {
 		if quantity > remaining {

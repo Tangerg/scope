@@ -46,7 +46,7 @@ type Input struct {
 func (r *Runner) Start(ctx context.Context, input Input) (*Handle, error) {
 	start := r.startID(input.Key)
 	intent, err := session.NewTurnIntent(session.TurnConfig{
-		RunRef: start.Root().String(), Binding: r.config.Program.ProgramRef().String(),
+		RunRef: start.Root().String(), Binding: r.config.Program.Ref().String(),
 		System: input.System, User: input.User, Options: input.Options,
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func (r *Runner) Recover(ctx context.Context, key session.TurnKey) (*Handle, err
 		return nil, err
 	}
 	root := r.startID(key).Root()
-	if turn.Intent.RunRef() != root.String() || turn.Intent.Binding() != r.config.Program.ProgramRef().String() {
+	if turn.Intent.RunRef() != root.String() || turn.Intent.Binding() != r.config.Program.Ref().String() {
 		return nil, session.ErrTurnConflict
 	}
 	handle, err := r.config.Runtime.Recover(ctx, r.config.Program, root)
@@ -114,7 +114,7 @@ func (h *Handle) Await(ctx context.Context) (run.Result[interaction.Output], err
 		if err != nil {
 			return result, err
 		}
-		projection, err := interaction.ProjectHistory(log, h.runner.config.Program.ProgramRef())
+		projection, err := interaction.ProjectHistory(log, h.runner.config.Program.Ref())
 		if err != nil {
 			return result, err
 		}

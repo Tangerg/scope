@@ -43,7 +43,7 @@ func (d *dynamicChildExecution) Snapshot() (ExecutionState, error) {
 
 func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	if turn.Step == 1 {
-		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), ProgramRef: d.definition.child, Input: controlValue(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
+		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("temporary")), Program: d.definition.child, Input: controlValue(EncodePayload(0)), Budget: Budget{Steps: NewQuota(8)}}))
 		return Yield(0, []Effect{childStart})
 	}
 	for _, message := range turn.Messages.All {
@@ -76,7 +76,7 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	var pending []EffectID
 	// Settlements may commit while a parent Step still holds up the checkpoint.
 	var checkpointed bool
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {
 	var journal dispatchJournal
 	rebuilt := bind(replacement, succeedingDispatcher(&journal))
 	history := controlValue(replacement.History(ctx, handle.ID()))
-	if err := replacement.Restorable(ctx, rebuilt, history); err != nil {
+	if err := replacement.VerifyRecovery(ctx, rebuilt, history); err != nil {
 		t.Fatalf("replay with fresh bindings: %v", err)
 	}
 	recovered := controlValue(replacement.Recover(ctx, rebuilt, handle.ID()))
@@ -125,7 +125,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	store := NewMemoryStore()
 	var child Program[int, int]
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1, Budget: Budget{Steps: NewQuota(20)}, TreeLimits: TreeLimits{MaxTreeProcesses: NewQuota(3)}, ProgramResolver: recoveryResolver(func(reference ProgramRef) (Program[Payload, Payload], error) {
-		if reference != child.ProgramRef() {
+		if reference != child.Ref() {
 			return Program[Payload, Payload]{}, ErrInvalidProgram
 		}
 		return child.Erase(), nil
@@ -138,7 +138,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		return Complete(0, controlValue(EncodePayload(0)))
 	}}, Revision: "one"}))
 	child = treeFixtureParent(t, runtime, false, Budget{Steps: NewQuota(2)}, grandchild.Erase())
-	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.ProgramRef()}
+	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.Ref()}
 	program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -146,7 +146,7 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 	var cut LSN
 	starts := make(map[ProcessID]LSN)
 	var observedChildren int
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -528,7 +528,7 @@ func TestOpaqueCheckpointRejectionCannotAdvanceTheEpoch(t *testing.T) {
 	handle := controlValue(original.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
-	for entry, err := range original.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range original.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -602,7 +602,7 @@ func TestRecoveryStartsAProcessThatNeverSteppedAndRestoresOneThatDid(t *testing.
 			runtime := kernelRuntime(t, Config{Store: store})
 			definition := &resumeDefinition{descriptor: kernelDescriptor(t, "test.resume"), origins: make(chan string, 4)}
 			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
-			started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
+			started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(42)), Limits: DefaultTreeLimits(), At: recordedNow()}
 			records := []Record{started, Activated{}}
 			if test.progress.CommittedSteps != 0 {
 				records = append(records, Stepped{Process: started.Process, Step: 1, Transition: controlValue(Continue(0)), At: started.At})

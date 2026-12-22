@@ -125,12 +125,12 @@ func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (next Epo
 		return next, false, nil
 	}
 	if b.Head() > head || len(existing) != len(b.entries) {
-		return current, false, ErrCommitConflict
+		return current, false, ErrPositionConflict
 	}
 	for i, entry := range b.entries {
 		stored := existing[i]
 		if entry.LSN != stored.LSN || entry.Epoch != stored.Epoch || entry.Record.recordKind() != stored.Kind || !bytes.Equal(entry.body, stored.Body) {
-			return current, false, ErrCommitConflict
+			return current, false, ErrPositionConflict
 		}
 	}
 	return current, true, nil

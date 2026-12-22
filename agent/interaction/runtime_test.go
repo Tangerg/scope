@@ -261,7 +261,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 	if !slices.Equal(calls, []tool.IdempotencyKey{idempotencyKey(intents[1]), idempotencyKey(intents[2])}) {
 		t.Fatalf("idempotency keys %v are not the committed tool intents %v", calls, intents)
 	}
-	rounds := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults()
+	rounds := mustValue(ProjectHistory(log, program.Ref())).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() {
 		t.Fatalf("rounds=%+v", rounds)
 	}
@@ -484,7 +484,7 @@ func TestDelegatesComposeThroughChildStartExitAndArtifactAdmission(t *testing.T)
 	handle := startInteraction(t, runtime, program)
 	awaitOutput(t, handle)
 	log := mustValue(runtime.History(t.Context(), handle.ID()))
-	projection := mustValue(ProjectHistory(log, program.ProgramRef()))
+	projection := mustValue(ProjectHistory(log, program.Ref()))
 	attributed := projection.DelegateAttributions()
 	if len(attributed) != 1 || attributed[0].ProcessID().Depth() != 1 {
 		t.Fatalf("attribution=%+v", attributed)
@@ -553,7 +553,7 @@ func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
 	model := chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("done"), nil })
 	first := compileTest(t, runtime, Config{Model: CallModel(model), MaxModelCalls: run.NewQuota(2)})
 	second := compileTest(t, runtime, Config{Model: CallModel(model), MaxModelCalls: run.NewQuota(3)})
-	if first.ProgramRef() == second.ProgramRef() {
+	if first.Ref() == second.Ref() {
 		t.Fatal("build omitted model policy")
 	}
 	invocation, err := first.Definition().Start(mustValue(run.EncodePayload(testInput())))

@@ -93,7 +93,7 @@ func ends(awaiting run.Execution, termination run.Termination) run.Message {
 }
 
 func rejects(awaiting run.Execution, failure run.Failure) run.Message {
-	return run.Rejection{Child: awaiting.(*execution).state.Child.Process(), Failure: failure}
+	return run.StartRejection{Child: awaiting.(*execution).state.Child.Process(), Failure: failure}
 }
 
 func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
@@ -353,12 +353,12 @@ func TestPlanningChildRejectionIsObservedBeforeReplanning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec, ok := start.Effects()[0].ChildStart(); !ok || spec.ProgramRef != config.Actions[0].Child.Program.ProgramRef() {
+	if spec, ok := start.Effects()[0].ChildStart(); !ok || spec.Program != config.Actions[0].Child.Program.Ref() {
 		t.Fatal("planning did not start the action's child")
 	}
 	failure := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("admission refused")
 	observe := planningValue(execution.Step(t.Context(), validationTurn(3, rejects(execution, failure))))
-	if spec, ok := observe.Effects()[0].ChildStart(); !ok || spec.ProgramRef != config.Sensor.Program.ProgramRef() {
+	if spec, ok := observe.Effects()[0].ChildStart(); !ok || spec.Program != config.Sensor.Program.Ref() {
 		t.Fatal("child rejection replanned against an old world observation")
 	}
 	complete := planningValue(execution.Step(t.Context(), validationTurn(4, ends(execution, completedWith(validationWorld(t))))))
@@ -410,7 +410,7 @@ func TestPlanningDefinitionRejectsIncompleteOrMismatchedDeclarations(t *testing.
 func TestPlanningIdentityCoversEveryChildGrant(t *testing.T) {
 	build := conformancetest.Build
 	config := validationConfig(t)
-	before := planningValue(Compile[string](build, config)).ProgramRef()
+	before := planningValue(Compile[string](build, config)).Ref()
 	grant := run.Budget{Steps: run.NewQuota(7)}
 	for name, change := range map[string]func(*Config){
 		"sensor budget": func(c *Config) { c.Sensor.Budget = grant },
@@ -418,7 +418,7 @@ func TestPlanningIdentityCoversEveryChildGrant(t *testing.T) {
 	} {
 		changed := validationConfig(t)
 		change(&changed)
-		if planningValue(Compile[string](build, changed)).ProgramRef() == before {
+		if planningValue(Compile[string](build, changed)).Ref() == before {
 			t.Errorf("%s was omitted from the program identity", name)
 		}
 	}

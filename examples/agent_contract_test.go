@@ -35,7 +35,7 @@ type contractResolver struct {
 
 func (c *contractResolver) Resolve(reference run.ProgramRef) (run.Program[run.Payload, run.Payload], error) {
 	for _, program := range c.programs {
-		if program.ProgramRef() == reference {
+		if program.Ref() == reference {
 			return program, nil
 		}
 	}
@@ -57,7 +57,7 @@ func contractToolCall(name, arguments string) *chat.Response {
 
 func awaitContractRecord(t *testing.T, ctx context.Context, runtime *run.Runtime, root run.ProcessID, matches func(run.Record) bool) run.Entry {
 	t.Helper()
-	for entry, err := range runtime.Observe(ctx, root, 0) {
+	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,8 +89,8 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			race := contractValue(coordination.CompileFirstSuccess(build, coordination.FirstSuccessConfig{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 			childBudget := run.Budget{Steps: run.NewQuota(16), Effects: run.NewQuota(8), Messages: run.NewQuota(16)}
 			candidates := []run.ChildSpec{
-				{Key: contractValue(run.ParseChildKey("winner")), ProgramRef: gate.ProgramRef(), Input: contractValue(run.EncodePayload("finish")), Budget: childBudget},
-				{Key: contractValue(run.ParseChildKey("loser")), ProgramRef: loser.ProgramRef(), Input: contractValue(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}})), Budget: childBudget},
+				{Key: contractValue(run.ParseChildKey("winner")), Program: gate.Ref(), Input: contractValue(run.EncodePayload("finish")), Budget: childBudget},
+				{Key: contractValue(run.ParseChildKey("loser")), Program: loser.Ref(), Input: contractValue(run.EncodePayload(interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}})), Budget: childBudget},
 			}
 			prepare := contractValue(workflow.Transform("candidates", func(struct{}) ([]run.ChildSpec, error) { return candidates, nil }))
 			call := contractValue(workflow.Call("race", run.ChildBinding{Program: race.Erase(), Budget: run.Budget{Steps: run.NewQuota(64), Effects: run.NewQuota(48), Messages: run.NewQuota(64)}}))
@@ -136,7 +136,7 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			})
 			view := contractValue(runtime.Inspect(ctx, handle.ID()))
 			for _, process := range view.Processes {
-				if process.Program == gate.ProgramRef() {
+				if process.Program == gate.Ref() {
 					owner, ok := runtime.Process(process.ID)
 					if !ok || len(process.Waits) != 1 {
 						t.Fatal("input gate owner missing")
@@ -164,10 +164,10 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			for _, entry := range log.Entries {
 				switch record := entry.Record.(type) {
 				case run.Spawned:
-					if record.Program == race.ProgramRef() {
+					if record.Program == race.Ref() {
 						raceID = record.Process
 					}
-					if record.Program == delegate.ProgramRef() {
+					if record.Program == delegate.Ref() {
 						delegateID = record.Process
 					}
 				case run.EffectSettled:

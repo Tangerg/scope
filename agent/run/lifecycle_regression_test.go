@@ -60,8 +60,8 @@ func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 		}
 	}
 	runtime.mu.RLock()
-	var trees []*treeRuntime
-	for _, tree := range runtime.roots {
+	var trees []*treeWriter
+	for _, tree := range runtime.writers {
 		trees = append(trees, tree)
 	}
 	runtime.mu.RUnlock()
@@ -69,7 +69,7 @@ func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 		<-tree.done
 	}
 	runtime.mu.RLock()
-	retained := len(runtime.roots)
+	retained := len(runtime.writers)
 	runtime.mu.RUnlock()
 	if retained != 0 {
 		t.Fatalf("%d completed Runtime.Run calls retained %d anonymous local trees; Run exposes no release identity", 32, retained)
@@ -139,8 +139,8 @@ func TestForegroundRunJoinsDispatchAndRetainsRecoveryIdentity(t *testing.T) {
 	cancel()
 	select {
 	case err := <-returned:
-		var interrupted *RuntimeError
-		if !errors.Is(err, context.Canceled) || !errors.As(err, &interrupted) || interrupted.ProcessID() != id.Process || len(interrupted.PendingEffectIDs()) != 1 || interrupted.PendingEffectIDs()[0] != id || !joined.Load() {
+		var interrupted *WriterError
+		if !errors.Is(err, context.Canceled) || !errors.As(err, &interrupted) || interrupted.Root() != id.Process || len(interrupted.PendingEffectIDs()) != 1 || interrupted.PendingEffectIDs()[0] != id || !joined.Load() {
 			t.Fatalf("Run returned before joining or lost unresolved work: joined=%v error=%v", joined.Load(), err)
 		}
 	case <-observation.Done():
@@ -171,14 +171,14 @@ func TestForegroundRunRetainsIdentityWhenTheInitialCommitAcknowledgmentIsLost(t 
 	runtime := kernelRuntime(t, Config{Store: fault})
 	program := lifecycleEchoProgram(t, runtime, "test.foreground_initial_commit")
 	_, err := runtime.Run(t.Context(), program, 0)
-	var interrupted *RuntimeError
-	if !errors.Is(err, cause) || !errors.As(err, &interrupted) || !interrupted.ProcessID().Valid() || interrupted.After() != 0 {
+	var interrupted *WriterError
+	if !errors.Is(err, cause) || !errors.As(err, &interrupted) || !interrupted.Root().Valid() || interrupted.Head() != 0 {
 		t.Fatalf("initial failure lost the unacknowledged tree identity: %v", err)
 	}
-	if _, present := runtime.Process(interrupted.ProcessID()); present {
+	if _, present := runtime.Process(interrupted.Root()); present {
 		t.Fatal("failed launch acquired a local writer")
 	}
-	recovered := controlValue(runtime.Recover(t.Context(), program, interrupted.ProcessID()))
+	recovered := controlValue(runtime.Recover(t.Context(), program, interrupted.Root()))
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, recovered, 1)
@@ -201,10 +201,10 @@ func TestCancellationCauseUsesTheRequesterAndDescendantRelation(t *testing.T) {
 		kind             ControlKind
 		want, descendant TerminationCause
 	}{
-		{"host child", child, ControlCancel, TerminationCauseHostCancellation, TerminationCauseParentCancellation},
-		{"host root deadline", root, ControlDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
-		{"host child deadline", child, ControlDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
-		{"kill", root, ControlKill, TerminationCauseRuntimeKill, TerminationCauseRuntimeKill},
+		{"host child", child, ControlKindCancel, TerminationCauseHostCancellation, TerminationCauseParentCancellation},
+		{"host root deadline", root, ControlKindDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"host child deadline", child, ControlKindDeadline, TerminationCauseHostDeadline, TerminationCauseParentDeadline},
+		{"kill", root, ControlKindKill, TerminationCauseKill, TerminationCauseKill},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := newTreeState(Started{Process: root})
@@ -238,7 +238,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	}))
 	key := controlValue(ParseChildKey("worker"))
 	input := controlValue(EncodePayload(0))
-	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: worker.ProgramRef(), Input: input}))
+	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: worker.Ref(), Input: input}))
 	begin := controlValue(Continue(0, spawn))
 	end := controlValue(Complete(0, input))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.finish"), step: func(_ context.Context, turn Turn) (Transition, error) {
@@ -255,9 +255,9 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	call := controlValue(NewDispatcherEffect(input, replaySameIdentity))
 	at := recordedNow()
 	batch := controlValue(NewBatch(root, 0, 0,
-		Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
+		Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: at}, Activated{},
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
-		Spawned{Process: child, Program: worker.ProgramRef(), Position: EffectPosition{Step: 1}, At: at},
+		Spawned{Process: child, Program: worker.Ref(), Position: EffectPosition{Step: 1}, At: at},
 		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: at},
 		Stepped{Process: root, Step: 2, Transition: end, At: at},
 	))
@@ -275,7 +275,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	}
 	final := controlValue(runtime.Inspect(ctx, handle.ID()))
 	parent, ok := final.Process(root)
-	if !ok || len(parent.ReapedUnknown) != 1 || parent.ReapedUnknown[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
-		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedUnknown)
+	if !ok || len(parent.ReapedEffects) != 1 || parent.ReapedEffects[0].Request.ID() != (EffectID{Process: child, Step: 1}) {
+		t.Fatalf("lost the interrupted child effect: %+v", parent.ReapedEffects)
 	}
 }

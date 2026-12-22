@@ -32,10 +32,10 @@ func (c ChildBinding) Valid() bool { return c.Program.Valid() }
 // a parent declares the binding itself in its BindingConfig.Configuration.
 func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, &struct {
-		ProgramRef   ProgramRef    `json:"program_ref"`
+		Program      ProgramRef    `json:"program"`
 		Budget       Budget        `json:"budget"`
 		Capabilities CapabilitySet `json:"capabilities"`
-	}{c.Program.ProgramRef(), c.Budget, c.Capabilities})
+	}{c.Program.Ref(), c.Budget, c.Capabilities})
 }
 
 func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
@@ -47,30 +47,30 @@ func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
 		return ChildSpec{}, err
 	}
 	return ChildSpec{
-		Key: key, ProgramRef: c.Program.ProgramRef(), Input: input,
+		Key: key, Program: c.Program.Ref(), Input: input,
 		Budget: c.Budget, Capabilities: c.Capabilities,
 	}, nil
 }
 
 type ChildSpec struct {
 	Key          ChildKey      `json:"key"`
-	ProgramRef   ProgramRef    `json:"program_ref"`
+	Program      ProgramRef    `json:"program"`
 	Input        Payload       `json:"input"`
 	Budget       Budget        `json:"budget" jsonwire:"required"`
 	Capabilities CapabilitySet `json:"capabilities" jsonwire:"required"`
 }
 
-func (c ChildSpec) Valid() bool { return c.Key.Valid() && c.ProgramRef.Valid() && c.Input.Valid() }
+func (c ChildSpec) Valid() bool { return c.Key.Valid() && c.Program.Valid() && c.Input.Valid() }
 
 // started declares the child process that c starts.
 func (c ChildSpec) started(process ProcessID, at time.Time) Started {
-	return Started{Process: process, Program: c.ProgramRef, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
+	return Started{Process: process, Program: c.Program, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
 }
 
 // Equal reports whether both specs start the same child: one key, Program,
 // input and resource grant.
 func (c ChildSpec) Equal(other ChildSpec) bool {
-	return c.Key == other.Key && c.ProgramRef == other.ProgramRef && c.Budget == other.Budget &&
+	return c.Key == other.Key && c.Program == other.Program && c.Budget == other.Budget &&
 		c.Capabilities.Equal(other.Capabilities) && c.Input.Equal(other.Input)
 }
 

@@ -93,7 +93,7 @@ func TestMCPProcessBoundary(t *testing.T) {
 		// Effect-side collaborator, so revoking the grant over a new session
 		// changes no replayed Step and keeps the exact binding.
 		revoked := peerProgram(t, ctx, replacement.Build(), reconnected, false, expertDisconnectQuery)
-		if revoked.ProgramRef() != program.ProgramRef() {
+		if revoked.Ref() != program.Ref() {
 			t.Fatal("an Effect-side change altered the Program binding")
 		}
 		restored, err := replacement.Recover(ctx, revoked, before.Root)
@@ -171,7 +171,7 @@ func startManagedBriefing(t *testing.T, ctx context.Context, runtime *agentrun.R
 
 func awaitUnknown(t *testing.T, ctx context.Context, runtime *agentrun.Runtime, root agentrun.ProcessID) {
 	t.Helper()
-	for entry, err := range runtime.Observe(ctx, root, 0) {
+	for entry, err := range runtime.Follow(ctx, root, 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

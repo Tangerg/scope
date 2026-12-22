@@ -59,7 +59,7 @@ func TestPhysicalBoundariesCompleteEveryOutcome(t *testing.T) {
 		{name: "success", outcome: "acknowledged"},
 		{name: "canceled", cause: context.Canceled, classification: "context.canceled", outcome: "unresolved"},
 		{name: "deadline", cause: context.DeadlineExceeded, classification: "context.deadline_exceeded", outcome: "unresolved"},
-		{name: "commit conflict", cause: run.ErrCommitConflict, classification: "agent.log.conflict", outcome: "conflict"},
+		{name: "commit conflict", cause: run.ErrPositionConflict, classification: "agent.log.conflict", outcome: "conflict"},
 		{name: "epoch conflict", cause: run.ErrEpochConflict, classification: "agent.log.conflict", outcome: "conflict"},
 		{name: "failure", cause: errors.New(privateContent), classification: "*errors.errorString", outcome: "unresolved"},
 		{name: "panic", panicValue: privateContent, classification: "panic", outcome: "unresolved"},

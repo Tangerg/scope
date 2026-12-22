@@ -40,7 +40,7 @@ func (o *outcomeStore) Append(ctx context.Context, batch run.Batch) error {
 	return nil
 }
 
-func TestObserveReturnsCommittedResultsAndStartFailures(t *testing.T) {
+func TestRunToExitReturnsCommittedResultsAndStartFailures(t *testing.T) {
 	for _, unavailable := range []bool{false, true} {
 		name := "completed"
 		if unavailable {
@@ -54,7 +54,7 @@ func TestObserveReturnsCommittedResultsAndStartFailures(t *testing.T) {
 				probe.append = func(context.Context, run.Batch) error { return cause }
 			}
 			runtime, program := recoveryRuntime(t, probe, newRecoveryDefinition(t, recoveryComplete), nil)
-			result, err := Observe(t.Context(), runtime, program, conformanceInput(t))
+			result, err := RunToExit(t.Context(), runtime, program, conformanceInput(t))
 			if unavailable {
 				if result.Valid() || !errors.Is(err, cause) {
 					t.Fatalf("uncommitted start manufactured a result or hid its cause: %+v %v", result, err)
@@ -72,7 +72,7 @@ func TestObserveReturnsCommittedResultsAndStartFailures(t *testing.T) {
 	}
 }
 
-func TestObserveCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
+func TestRunToExitCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 	storeFailure := errors.New("cancellation storage unavailable")
 	for _, test := range []struct {
 		name       string
@@ -100,8 +100,8 @@ func TestObserveCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 			}
 			finished := make(chan observation, 1)
 			go func() {
-				result, observeErr := Observe(ctx, runtime, program, conformanceInput(t))
-				finished <- observation{result, observeErr}
+				result, runErr := RunToExit(ctx, runtime, program, conformanceInput(t))
+				finished <- observation{result, runErr}
 			}()
 			guard, stop := context.WithTimeout(t.Context(), conformanceTimeout)
 			defer stop()
@@ -125,7 +125,7 @@ func TestObserveCancellationPreservesUnknownAndStorageFailures(t *testing.T) {
 					t.Fatalf("cancellation obscured pending work or its store failure: %+v %v", observed.result, observed.err)
 				}
 			case <-response.Done():
-				t.Fatal("Observe ignored cancellation while waiting for an outcome that cannot become terminal")
+				t.Fatal("RunToExit ignored cancellation while waiting for an outcome that cannot become terminal")
 			}
 			if test.mode == recoveryEffect {
 				requireUnknownBeforeExit(t, loadStoreLog(t, store, root))

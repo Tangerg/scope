@@ -63,5 +63,5 @@ func appendConflict(err error) bool {
 	if sealed, ok := errors.AsType[*callbackError](err); ok {
 		return sealed.appendConflict
 	}
-	return errors.Is(err, ErrCommitConflict) || errors.Is(err, ErrEpochConflict)
+	return errors.Is(err, ErrPositionConflict) || errors.Is(err, ErrEpochConflict)
 }

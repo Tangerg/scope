@@ -37,7 +37,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 				}), Revision: "checkpoint",
 			}))
 			root := hostStartID().Root()
-			started := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+			started := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 			initial := controlValue(NewBatch(root, 0, 0, started, Activated{}))
 			committed := controlValue(NewBatch(root, 1, 2, Stepped{Process: root, Step: 1, Transition: transition, At: started.At}))
 			for _, batch := range []Batch{initial, committed} {
@@ -52,14 +52,14 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			state := controlValue(runtime.restore(t.Context(), program.Erase(), log))
 			host, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			tree := newTreeRuntime(host, runtime, state)
+			tree := newTreeWriter(host, runtime, state)
 			defer tree.stop()
 			tree.checkpointAfter = 1
 			_, stopDispatch := context.WithCancel(tree.ctx)
 			defer stopDispatch()
 			pending := EffectID{Process: root, Step: 1}
 			tree.jobs[pending] = &dispatchJob{cancel: stopDispatch}
-			tree.commands <- treeCommand{ctx: t.Context(), process: root, operation: controlCommand{kind: ControlPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
+			tree.commands <- commandRequest{ctx: t.Context(), process: root, command: controlCommand{kind: ControlKindPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
 			tree.results <- dispatchResult{effect: pending, settled: controlValue(state.limits.freeze(EffectSettled{ID: pending, Outcome: settlement, At: started.At}))}
 			if test.cancelHost {
 				cancel()
@@ -95,9 +95,9 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
+	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
 	host, cancel := context.WithCancel(t.Context())
-	tree := newTreeRuntime(host, runtime, newTreeState(started))
+	tree := newTreeWriter(host, runtime, newTreeState(started))
 	defer tree.cancel()
 	if err := tree.record(t.Context(), started, Activated{}); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	tree.steps[root] = func() {}
 	cancel()
 	// The canceled Step reports before the owner has looked at its Host.
-	tree.completed(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
+	tree.handleResults(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
 	tree.servePending()
 	if tree.failure != nil {
 		t.Fatal(tree.failure)
@@ -271,7 +271,7 @@ func checkSnapshotFailure(t *testing.T, transition Transition) {
 	if steps != 1 || checkpoints == 0 {
 		t.Fatalf("the broken process took %d steps and the tree %d checkpoints", steps, checkpoints)
 	}
-	if err := runtime.Restorable(ctx, program, history); err != nil {
+	if err := runtime.VerifyRecovery(ctx, program, history); err != nil {
 		t.Fatal(err)
 	}
 }

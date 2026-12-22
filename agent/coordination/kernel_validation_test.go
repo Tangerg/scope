@@ -169,7 +169,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
 	program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.competition", Description: "Choose a candidate.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	definition := program.Definition()
-	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}
+	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), Program: candidate.Ref(), Input: require(run.EncodePayload(time.Now()))}
 	b := a
 	b.Key = require(run.ParseChildKey("b"))
 	for _, candidates := range [][]run.ChildSpec{nil, {a, a}, {a, b, a}} {
@@ -212,7 +212,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing.T) {
 	build := conformancetest.Build
 	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
-	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("candidate")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}}))
+	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("candidate")), Program: candidate.Ref(), Input: require(run.EncodePayload(time.Now()))}}))
 	cause := errors.New("cannot assess candidate")
 	for _, sample := range []struct {
 		revision string
@@ -245,7 +245,7 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 	execution := require(program.Definition().Start(input))
 	require(execution.Step(t.Context(), turn(1)))
 	failure := run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("child start rejected")
-	refused := run.Rejection{Child: require(turn(1).Process.Child(require(run.ParseChildKey("candidate")))), Failure: failure}
+	refused := run.StartRejection{Child: require(turn(1).Process.Child(require(run.ParseChildKey("candidate")))), Failure: failure}
 	transition := require(execution.Step(t.Context(), turn(2, refused)))
 	output, ok := transition.Output()
 	result := require(output.Decode[FirstSuccessResult]())
@@ -266,7 +266,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 	var children []run.ProcessID
 	for _, name := range []string{"a", "b", "c", "d"} {
 		key := require(run.ParseChildKey(name))
-		specs = append(specs, run.ChildSpec{Key: key, ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))})
+		specs = append(specs, run.ChildSpec{Key: key, Program: program.Ref(), Input: require(run.EncodePayload([]run.ChildSpec{}))})
 		children = append(children, require(turn(1).Process.Child(key)))
 	}
 	definition := program.Definition()
@@ -299,7 +299,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 
 func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 	program := require(CompileFirstSuccess(conformancetest.Build, FirstSuccessConfig{Name: "test.competition", Description: "Bind candidates.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, nil }}))
-	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))}
+	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), Program: program.Ref(), Input: require(run.EncodePayload([]run.ChildSpec{}))}
 	b := a
 	b.Key = require(run.ParseChildKey("b"))
 	input := require(run.EncodePayload([]run.ChildSpec{a, b}))
@@ -310,7 +310,7 @@ func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 		"another parent":      run.Exit{Child: require(run.ParseProcessID("another/b")), Termination: ended("done")},
 		"an unknown child":    run.Exit{Child: require(run.ParseProcessID("coordination-test/foreign")), Termination: ended("done")},
 		"an unasked receipt":  run.Completion{Effect: turn(2).EffectID(0), Outcome: settled(struct{}{})},
-		"a rejected finisher": run.Rejection{Child: processA, Failure: run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("refused")},
+		"a rejected finisher": run.StartRejection{Child: processA, Failure: run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("refused")},
 	} {
 		execution := require(program.Definition().Restore(t.Context(), runtest.RestorePoint(input, state, turn(1).Process)))
 		if _, err := execution.Step(t.Context(), turn(3, message)); !errors.Is(err, ErrInvalidProtocol) {
@@ -335,7 +335,7 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	var processes []run.ProcessID
 	for _, name := range []string{"a", "b", "c"} {
 		key := require(run.ParseChildKey(name))
-		candidates = append(candidates, run.ChildSpec{Key: key, ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))})
+		candidates = append(candidates, run.ChildSpec{Key: key, Program: candidate.Ref(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))})
 		processes = append(processes, require(parent.Child(key)))
 	}
 	input := require(run.EncodePayload(candidates))

@@ -90,13 +90,13 @@ func (t Transition) cancelsChild() bool {
 
 // admit is the one rule every constructed or decoded Transition passes.
 func (t Transition) admit() (Transition, error) {
-	if !t.declarationsValid() || !t.shapeMatchesKind() {
+	if !t.validDeclarations() || !t.validShape() {
 		return Transition{}, ErrInvalidTransition
 	}
 	return t, nil
 }
 
-func (t Transition) declarationsValid() bool {
+func (t Transition) validDeclarations() bool {
 	for _, effect := range t.effects {
 		if !effect.Valid() {
 			return false
@@ -111,7 +111,7 @@ func (t Transition) declarationsValid() bool {
 }
 
 // shapeMatchesKind requires each kind to carry exactly the members it owns.
-func (t Transition) shapeMatchesKind() bool {
+func (t Transition) validShape() bool {
 	switch t.kind {
 	case TransitionKindContinue:
 		return len(t.waits) == 0 && !t.output.Valid() && !t.failure.Valid()

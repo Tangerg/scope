@@ -45,7 +45,7 @@ func lifecycleCallProgram(t testing.TB, runtime *Runtime, policy EffectPolicy, d
 
 func lifecycleUnknown(t *testing.T, ctx context.Context, handle *Handle[int]) EffectID {
 	t.Helper()
-	for entry, err := range handle.runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range handle.runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,15 +162,15 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 			case <-observation.Done():
 				t.Fatal(observation.Err())
 			}
-			observer := &Handle[int]{runtime: runtime, id: root, program: program.ProgramRef(), epoch: 1}
+			observer := &Handle[int]{runtime: runtime, id: root, program: program.Ref(), epoch: 1}
 			waitForKernelStep(t, observation, observer, 1)
 			if !deadline {
 				cancel()
 			}
 			select {
 			case err := <-returned:
-				var interrupted *RuntimeError
-				if !errors.Is(err, wantErr) || !errors.As(err, &interrupted) || interrupted.ProcessID() != root || interrupted.Epoch() != 1 || interrupted.After() == 0 {
+				var interrupted *WriterError
+				if !errors.Is(err, wantErr) || !errors.As(err, &interrupted) || interrupted.Root() != root || interrupted.Epoch() != 1 || interrupted.Head() == 0 {
 					t.Fatalf("foreground context outcome lost its recovery identity: %v", err)
 				}
 			case <-observation.Done():
@@ -222,10 +222,10 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	waitForKernelStep(t, ctx, handle, 1)
-	if err := runtime.ReleaseTree(ctx, handle.ID()); !errors.Is(err, ErrActiveProcesses) {
+	if err := runtime.ReleaseTree(ctx, handle.ID()); !errors.Is(err, ErrTreeActive) {
 		t.Fatalf("released an active tree: %v", err)
 	}
-	if _, err := runtime.Recover(ctx, program, handle.ID()); !errors.Is(err, ErrActiveProcesses) {
+	if _, err := runtime.Recover(ctx, program, handle.ID()); !errors.Is(err, ErrTreeActive) {
 		t.Fatalf("recovered over an active local writer: %v", err)
 	}
 	if err := runtime.Close(ctx); err != nil {
@@ -260,7 +260,7 @@ func TestReleaseTreeDropsOnlyStoppedLocalOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := controlValue(replacement.Start(ctx, replacementProgram, request))
-	if observer.tree != nil || observer.Epoch() != recovered.Epoch() {
+	if observer.writer != nil || observer.Epoch() != recovered.Epoch() {
 		t.Fatal("retry recreated local ownership after release")
 	}
 	if output, err := controlValue(observer.Await(ctx)).Output(); err != nil || output != 42 {
@@ -361,7 +361,7 @@ func TestConcurrentDuplicateStartSharesOneAdmissionAndEpoch(t *testing.T) {
 			if first == nil {
 				first = result.handle
 			}
-			if result.handle.ID() != first.ID() || result.handle.Epoch() != first.Epoch() || result.handle.tree != first.tree {
+			if result.handle.ID() != first.ID() || result.handle.Epoch() != first.Epoch() || result.handle.writer != first.writer {
 				t.Fatal("duplicate start acquired another execution authority")
 			}
 		case <-ctx.Done():
@@ -404,7 +404,7 @@ func TestTerminalSignalRetriesUseTheCommittedReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	controlValue(handle.Await(ctx))
-	<-handle.tree.done
+	<-handle.writer.done
 	signal := controlValue(answerSignal(kernelWait().Key, controlValue(EncodePayload(42))))
 	if accepted, err := handle.DeliverSignals(ctx, signal); err != nil || accepted {
 		t.Fatalf("acknowledged signal could not be retried after Exit: accepted=%t error=%v", accepted, err)
@@ -440,7 +440,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 	defer cancel()
 	childID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
 	var childStarted, childAnswered, childExited LSN
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -459,7 +459,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		committed := handle.tree.nextCommit()
+		committed := handle.writer.nextCommit()
 		if _, retained := runtime.Process(childID); !retained {
 			break
 		}
@@ -588,7 +588,7 @@ func (l *lifecycleFaultStore) Append(ctx context.Context, batch Batch) error {
 	return l.cause
 }
 
-func TestRuntimeErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) {
+func TestWriterErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T) {
 	for _, commitFirst := range []bool{false, true} {
 		name := "before commit"
 		if commitFirst {
@@ -609,28 +609,28 @@ func TestRuntimeErrorPreservesStoreCauseAndAcknowledgedCoordinates(t *testing.T)
 			ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 			defer cancel()
 			_, err := handle.Await(ctx)
-			var runtimeErr *RuntimeError
-			if !errors.Is(err, cause) || !errors.As(err, &runtimeErr) {
+			var writerErr *WriterError
+			if !errors.Is(err, cause) || !errors.As(err, &writerErr) {
 				t.Fatalf("runtime lost underlying storage failure: %v", err)
 			}
-			pending := runtimeErr.PendingEffectIDs()
-			if runtimeErr.ProcessID() != handle.ID() || runtimeErr.Epoch() != handle.Epoch() || len(pending) != 1 || pending[0].Process != handle.ID() || !strings.Contains(runtimeErr.Error(), handle.ID().String()) {
-				t.Fatalf("runtime failure has misleading coordinates: %+v", runtimeErr)
+			pending := writerErr.PendingEffectIDs()
+			if writerErr.Root() != handle.ID() || writerErr.Epoch() != handle.Epoch() || len(pending) != 1 || pending[0].Process != handle.ID() || !strings.Contains(writerErr.Error(), handle.ID().String()) {
+				t.Fatalf("runtime failure has misleading coordinates: %+v", writerErr)
 			}
 			pending[0] = EffectID{}
-			if !runtimeErr.PendingEffectIDs()[0].Valid() {
+			if !writerErr.PendingEffectIDs()[0].Valid() {
 				t.Fatal("caller mutation changed unresolved diagnostic identities")
 			}
 			log, _, loadErr := store.Load(ctx, handle.ID())
 			if loadErr != nil {
 				t.Fatal(loadErr)
 			}
-			wantHead := runtimeErr.After()
+			wantHead := writerErr.Head()
 			if commitFirst {
 				wantHead++
 			}
 			if log.Head() != wantHead {
-				t.Fatalf("acknowledged head=%d durable head=%d", runtimeErr.After(), log.Head())
+				t.Fatalf("acknowledged head=%d durable head=%d", writerErr.Head(), log.Head())
 			}
 			replacement := kernelRuntime(t, Config{Store: store})
 			recovered := controlValue(replacement.Recover(ctx, lifecycleCallProgram(t, replacement, replayNever, dispatcher), handle.ID()))
@@ -663,16 +663,16 @@ func TestFailedSignalAdmissionPreservesItsStoreCauseOnRetry(t *testing.T) {
 		t.Fatalf("failed acknowledgment lost its storage cause: %v", err)
 	}
 	select {
-	case <-handle.tree.done:
+	case <-handle.writer.done:
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	var runtimeErr *RuntimeError
-	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &runtimeErr) {
+	var writerErr *WriterError
+	if err := handle.Answer(ctx, kernelWait().Key, 42); !errors.Is(err, cause) || !errors.Is(err, ErrProcessNotActive) || !errors.As(err, &writerErr) {
 		t.Fatalf("stopped writer retry hid its admission failure: %v", err)
 	}
-	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before || runtimeErr.After() != before {
-		t.Fatalf("failed admission advanced durable history: before=%d after=%d diagnostic=%d", before, after, runtimeErr.After())
+	if after := controlValue(runtime.Inspect(ctx, handle.ID())).Head; after != before || writerErr.Head() != before {
+		t.Fatalf("failed admission advanced durable history: before=%d after=%d diagnostic=%d", before, after, writerErr.Head())
 	}
 	replacement := kernelRuntime(t, Config{Store: store})
 	recovered := controlValue(replacement.Recover(ctx, lifecycleEchoProgram(t, replacement, "test.failed_signal"), handle.ID()))
@@ -758,7 +758,7 @@ func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, 
 	if !c.started {
 		c.started = true
 		key := controlValue(ParseChildKey("controlled"))
-		start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: controlValue(EncodePayload(0))}))
+		start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: c.definition.child.Ref(), Input: controlValue(EncodePayload(0))}))
 		control, err := c.definition.control(controlValue(turn.Process.Child(key)))
 		if err != nil {
 			return Transition{}, err
@@ -841,7 +841,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
 	defer cancel()
 	child := controlValue(owned.ID().Child(controlValue(ParseChildKey("child-0"))))
-	for entry, err := range runtime.Observe(ctx, owned.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, owned.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1106,7 +1106,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 	defer cancel()
 	handle := controlValue(runtime.Start(ctx, parent, StartRequest[int]{ID: hostStartID()}))
 	senderID := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-1"))))
-	for entry, err := range runtime.Observe(ctx, handle.ID(), 0) {
+	for entry, err := range runtime.Follow(ctx, handle.ID(), 0) {
 		if err != nil {
 			t.Fatal(err)
 		}

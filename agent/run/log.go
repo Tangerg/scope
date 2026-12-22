@@ -9,7 +9,7 @@ import (
 
 var (
 	ErrInvalidLog           = errors.New("run: invalid log")
-	ErrCommitConflict       = errors.New("run: log position conflict")
+	ErrPositionConflict     = errors.New("run: log position conflict")
 	ErrEpochConflict        = errors.New("run: writer epoch conflict")
 	ErrNondeterministicStep = errors.New("run: replayed step differs from committed transition")
 )
@@ -157,7 +157,7 @@ func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) erro
 	}
 	entries, err := f.runtime.readEntries(ctx, f.state.root, f.state.head, 0)
 	if err == nil {
-		err = f.state.advanceSnapshot(entries, visit)
+		err = f.state.advance(entries, visit)
 	}
 	if err != nil {
 		*f = Fold{}
@@ -190,7 +190,7 @@ func (l Log) Inspect() (TreeInspection, error) {
 }
 
 // Usage requires the complete prefix because checkpoints omit reaped
-// processes. A recovery cut cannot certify the tree's historical total.
+// processes. A recovery segment cannot certify the tree's historical total.
 func (l Log) Usage() (Usage, error) {
 	if err := l.Validate(); err != nil {
 		return Usage{}, err

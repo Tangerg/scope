@@ -74,7 +74,7 @@ func TestResultsThatArriveDuringAnAppendShareTheNext(t *testing.T) {
 		if last := store.batches[len(store.batches)-1]; !slices.Equal(last, []RecordKind{RecordKindStepped, RecordKindExited}) {
 			t.Fatalf("a Process with nothing left to drain exited apart from its last Step: %v", last)
 		}
-		if err := runtime.Restorable(t.Context(), program, controlValue(runtime.History(t.Context(), handle.ID()))); err != nil {
+		if err := runtime.VerifyRecovery(t.Context(), program, controlValue(runtime.History(t.Context(), handle.ID()))); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -107,7 +107,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 				}
 				switch turn.Step {
 				case 1:
-					return Continue(0, controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.ProgramRef(), Input: controlValue(EncodePayload(0))})))
+					return Continue(0, controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: child.Ref(), Input: controlValue(EncodePayload(0))})))
 				case 2:
 					<-cancelChild
 					return Yield(consumed, []Effect{controlValue(NewChildCancelEffect(controlValue(turn.Process.Child(key)), "no longer needed"))})

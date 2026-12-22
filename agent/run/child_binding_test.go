@@ -22,7 +22,7 @@ func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
 		return build.Bind[int, int](BindingConfig{Definition: parent, Children: children, Revision: "parent"})
 	}
 
-	if first.ProgramRef() != independent.ProgramRef() {
+	if first.Ref() != independent.Ref() {
 		t.Fatal("binding the same declaration twice changed its reference")
 	}
 	if program, err := bind(first.Erase(), revised.Erase(), independent.Erase()); !errors.Is(err, ErrInvalidProgram) || program.Valid() {
@@ -31,7 +31,7 @@ func TestStaticChildrenRequireOneBindingPerReference(t *testing.T) {
 	copied := first
 	original := controlValue(bind(first.Erase(), revised.Erase()))
 	repeated := controlValue(bind(revised.Erase(), copied.Erase(), first.Erase().Erase()))
-	if original.ProgramRef() != repeated.ProgramRef() {
+	if original.Ref() != repeated.Ref() {
 		t.Fatal("reordering or repeating a binding changed the parent reference")
 	}
 }
@@ -44,7 +44,7 @@ func TestStaticChildDispatchIsLocalToEachParent(t *testing.T) {
 	}
 	var a, b dispatchJournal
 	first, second := parent(&a), parent(&b)
-	if first.ProgramRef() != second.ProgramRef() {
+	if first.Ref() != second.Ref() {
 		t.Fatal("a dispatcher changed the parent reference")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), kernelTestTimeout)
@@ -86,8 +86,8 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 	})})
 	leaf := newTypedFixtureDefinition[int](t, "test.leaf")
 	child = controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
-	requested := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "two"})).ProgramRef()
-	spec := ChildSpec{Key: controlValue(ParseChildKey("leaf")), ProgramRef: requested, Input: controlValue(EncodePayload(1))}
+	requested := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "two"})).Ref()
+	spec := ChildSpec{Key: controlValue(ParseChildKey("leaf")), Program: requested, Input: controlValue(EncodePayload(1))}
 	runRejectedChild(t, runtime, child.Erase(), spec)
 	if leaf.starts != 0 || resolutions != 1 {
 		t.Fatalf("mismatched child: starts=%d resolutions=%d", leaf.starts, resolutions)
@@ -104,7 +104,7 @@ func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
 	valid := controlValue((ChildBinding{Program: numbers.Erase()}).Spec(key, controlValue(EncodePayload(1))))
 	t.Run("different target", func(t *testing.T) {
 		spec := valid
-		spec.ProgramRef = words.ProgramRef()
+		spec.Program = words.Ref()
 		runRejectedChild(t, rt, words.Erase(), spec)
 	})
 	t.Run("different value", func(t *testing.T) {
@@ -124,7 +124,7 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 		if turn.Step == 1 {
 			return Yield(0, []Effect{start})
 		}
-		rejection, ok := turn.Messages.At(0).(Rejection)
+		rejection, ok := turn.Messages.At(0).(StartRejection)
 		child, err := turn.Process.Child(spec.Key)
 		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureRuntimeChildRequestInvalid.Code() {
 			return Transition{}, errors.New("expected a rejected child start")
@@ -151,7 +151,7 @@ func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 	spec := controlValue(binding.Spec(key, input))
 	binding.Budget.Steps = NewQuota(9)
 	binding.Capabilities = CapabilitySet{}
-	if !spec.Valid() || spec.Key != key || spec.ProgramRef != program.ProgramRef() || spec.Budget.Steps != NewQuota(3) || !spec.Capabilities.Allows(capabilities) || !spec.Input.Equal(input) {
+	if !spec.Valid() || spec.Key != key || spec.Program != program.Ref() || spec.Budget.Steps != NewQuota(3) || !spec.Capabilities.Allows(capabilities) || !spec.Input.Equal(input) {
 		t.Fatal("child specification retained mutable binding authority")
 	}
 	for _, test := range []struct {
@@ -185,7 +185,7 @@ func TestDeclaredChildBindingIdentifiesTheProgramAndItsGrant(t *testing.T) {
 			Definition:    &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")},
 			Children:      []Program[Payload, Payload]{child, other},
 			Configuration: binding,
-		})).ProgramRef()
+		})).Ref()
 	}
 	granted := ChildBinding{Program: child, Budget: Budget{Steps: NewQuota(3)}, Capabilities: read}
 	original := parent(granted)

@@ -155,7 +155,7 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 			var child Program[int, int]
 			runtime := kernelRuntime(t, Config{Store: store, Budget: test.parentBudget, Capabilities: test.parentGrants, TreeLimits: test.limits,
 				ProgramResolver: recoveryResolver(func(reference ProgramRef) (Program[Payload, Payload], error) {
-					if reference != child.ProgramRef() {
+					if reference != child.Ref() {
 						return Program[Payload, Payload]{}, ErrInvalidProgram
 					}
 					return child.Erase(), nil
@@ -165,7 +165,7 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 				}),
 			})
 			child = treeFixtureProgram(t, runtime, 0, false, false, Budget{})
-			spec := ChildSpec{Key: controlValue(ParseChildKey("grant")), ProgramRef: child.ProgramRef(), Input: controlValue(EncodePayload(0)), Budget: test.childBudget, Capabilities: test.childGrants}
+			spec := ChildSpec{Key: controlValue(ParseChildKey("grant")), Program: child.Ref(), Input: controlValue(EncodePayload(0)), Budget: test.childBudget, Capabilities: test.childGrants}
 			definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grant"), step: func(_ context.Context, turn Turn) (Transition, error) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{controlValue(NewChildStartEffect(spec))})
@@ -186,12 +186,12 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 			}
 			root := <-admissions
 			start, isRoot := root.StartID()
-			if !isRoot || start != id || root.ProgramRef() != program.ProgramRef() || root.Descriptor().Digest() != program.Descriptor().Digest() || root.Budget() != test.parentBudget || !root.Capabilities().Allows(test.parentGrants) {
+			if !isRoot || start != id || root.ProgramRef() != program.Ref() || root.Descriptor().Digest() != program.Descriptor().Digest() || root.Budget() != test.parentBudget || !root.Capabilities().Allows(test.parentGrants) {
 				t.Fatal("host admission did not receive the root's exact declaration")
 			}
 			if test.admitted {
 				admitted := <-admissions
-				if _, isRoot := admitted.StartID(); isRoot || admitted.ProgramRef() != child.ProgramRef() || admitted.Budget() != spec.Budget || !admitted.Capabilities().Allows(spec.Capabilities) {
+				if _, isRoot := admitted.StartID(); isRoot || admitted.ProgramRef() != child.Ref() || admitted.Budget() != spec.Budget || !admitted.Capabilities().Allows(spec.Capabilities) {
 					t.Fatal("child acquired another grant or root identity")
 				}
 			} else if len(admissions) != 0 {
@@ -241,7 +241,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				leaf := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 				start := func(key ChildKey, messages uint64) Effect {
 					return controlValue(NewChildStartEffect(ChildSpec{
-						Key: key, ProgramRef: leaf.ProgramRef(), Input: controlValue(EncodePayload(0)),
+						Key: key, Program: leaf.Ref(), Input: controlValue(EncodePayload(0)),
 						Budget: Budget{Messages: NewQuota(messages)},
 					}))
 				}
@@ -283,7 +283,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				}
 				result := controlValue(handle.Await(ctx))
 				log := controlValue(runtime.History(ctx, handle.ID()))
-				if err := runtime.Restorable(ctx, program, log); err != nil {
+				if err := runtime.VerifyRecovery(ctx, program, log); err != nil {
 					t.Fatal(err)
 				}
 				var rejected []uint32

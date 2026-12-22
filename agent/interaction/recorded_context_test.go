@@ -155,11 +155,11 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 				awaitOutput(t, recovered)
 
 				log := mustValue(second.History(t.Context(), handle.ID()))
-				received.check(t, program.ProgramRef(), log)
-				if err := second.Restorable(t.Context(), program, log); err != nil {
+				received.check(t, program.Ref(), log)
+				if err := second.VerifyRecovery(t.Context(), program, log); err != nil {
 					t.Fatal(err)
 				}
-				if settled := mustValue(ProjectHistory(log, program.ProgramRef())).SettledResults(); len(settled) != rounds-1 {
+				if settled := mustValue(ProjectHistory(log, program.Ref())).SettledResults(); len(settled) != rounds-1 {
 					t.Fatalf("projected %d tool rounds", len(settled))
 				}
 			})
@@ -183,13 +183,13 @@ func TestTheLogHoldsEachMessageOnce(t *testing.T) {
 			t.Errorf("%s was recorded %d times", once, got)
 		}
 	}
-	history := mustValue(ProjectHistory(log, program.ProgramRef()))
+	history := mustValue(ProjectHistory(log, program.Ref()))
 	if len(history.requests) != rounds+1 {
 		t.Fatalf("rebuilt %d requests", len(history.requests))
 	}
 	partial := log
 	partial.Entries = partial.Entries[1:]
-	if _, err := ProjectHistory(partial, program.ProgramRef()); !errors.Is(err, ErrInvalidProtocol) {
+	if _, err := ProjectHistory(partial, program.Ref()); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatalf("projected a history without its start: %v", err)
 	}
 	if undeclared := mustValue(ProjectHistory(log)); len(undeclared.requests) != 0 || len(undeclared.SettledResults()) != 0 {
@@ -222,7 +222,7 @@ func BenchmarkRecordedConversation(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := ProjectHistory(log, program.ProgramRef()); err != nil {
+				if _, err := ProjectHistory(log, program.Ref()); err != nil {
 					b.Fatal(err)
 				}
 			}

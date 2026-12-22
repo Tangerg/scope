@@ -9,7 +9,7 @@ import (
 // ID is present only for a Branch of a Switch or Fork.
 type BindingTopology struct {
 	ID           string            `json:"id,omitempty"`
-	ProgramRef   run.ProgramRef    `json:"program_ref"`
+	Program      run.ProgramRef    `json:"program"`
 	InputSchema  jsonschema.Schema `json:"input_schema"`
 	OutputSchema jsonschema.Schema `json:"output_schema"`
 	// Budget is the non-renewable allocation for each child start.

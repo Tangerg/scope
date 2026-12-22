@@ -14,7 +14,7 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 		payload := controlValue(EncodePayload(strings.Repeat("x", size)))
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: payload}))
 		var receipts signalReceipts
-		receipts.index(signal.receipt, 1)
+		receipts.add(signal.receipt, 1)
 		batch := signalBatch{signal}
 		b.Run(fmt.Sprintf("retry/%d", size), func(b *testing.B) {
 			b.ReportAllocs()
@@ -24,7 +24,7 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 				}
 			}
 		})
-		started := Started{Process: hostStartID().Root(), Program: program.ProgramRef(), Input: payload, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+		started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 		b.Run(fmt.Sprintf("start/%d", size), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -115,7 +115,7 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 		{"object", controlValue(EncodePayload(struct{ Text string }{large}))},
 	} {
 		payload := sample.payload
-		start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
+		start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: at}
 		signal := controlValue(NewSignal(SignalConfig{ID: id, Payload: payload}))
 		log := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{}, SignalAdmitted{Process: root, Signal: signal, At: at})).Entries()}
 		body := controlValue(jsonv2.Marshal(log))
@@ -132,7 +132,7 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 				if err := received.admit(signal); err != nil {
 					b.Fatal(err)
 				}
-				received.index(signal.receipt, 1)
+				received.add(signal.receipt, 1)
 			}
 		})
 		b.Run("validate/"+sample.name, func(b *testing.B) {
@@ -169,7 +169,7 @@ func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 	wait := kernelWait()
 	wait.Question = controlValue(EncodePayload(strings.Repeat("q", 4096)))
 	for _, n := range []int{0, 128} {
-		records := []Record{Started{Process: root, Program: program.ProgramRef(), Input: payload, Limits: DefaultTreeLimits(), At: at}, Activated{}}
+		records := []Record{Started{Process: root, Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: at}, Activated{}}
 		var delivered uint32
 		for i := 0; i <= n; i++ {
 			wait.Key = controlValue(ParseWaitKey(fmt.Sprintf("wait-%d", i)))

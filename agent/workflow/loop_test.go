@@ -53,7 +53,7 @@ func TestLoopRunsAtLeastOnceAndReportsSatisfiedOrExhausted(t *testing.T) {
 				t.Fatal(err)
 			}
 			input, _ := run.EncodePayload(loopValue{Value: test.initial})
-			result, err := runtest.Observe(context.Background(), runtime, program, input)
+			result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestLoopPropagatesBodyFailure(t *testing.T) {
 	program := mustProgram(t, mustDefinition(t, "test.failing_loop", stage), "failing-loop")
 	runtime, _ := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
 	input, _ := run.EncodePayload(loopValue{})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}

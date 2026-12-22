@@ -67,7 +67,7 @@ func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
 	}
 	switch fact := entry.Record.(type) {
 	case run.ChildCanceled:
-		l.settleEffect(ctx, entry, fact.Settlement())
+		l.settleEffect(ctx, entry, fact.EffectSettled())
 	case run.Spawned:
 		l.endEffect(ctx, entry, fact.EffectID(), run.SettlementStatusSucceeded, fact.At)
 	case run.Stepped:

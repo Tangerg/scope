@@ -304,7 +304,7 @@ func (c *childExecution) start(twice bool) (run.Transition, error) {
 	if err != nil {
 		return run.Transition{}, err
 	}
-	effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: c.input})
+	effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, Program: c.definition.child.Ref(), Input: c.input})
 	if err != nil {
 		return run.Transition{}, err
 	}

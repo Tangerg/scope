@@ -74,7 +74,7 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 	}
 	program := compileTest(t, rt, cfg)
 	cfg.Output = TypedOutput(mustValue(chatclient.JSONSchema[reply](chatclient.JSONSchemaConfig{Name: "other"})))
-	if program.ProgramRef() == compileTest(t, rt, cfg).ProgramRef() {
+	if program.Ref() == compileTest(t, rt, cfg).Ref() {
 		t.Fatal("different output formats share a program identity")
 	}
 	h := startInteraction(t, rt, program)
@@ -83,7 +83,7 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 		t.Fatalf("output: %+v", out)
 	}
 	history := mustValue(rt.History(t.Context(), h.ID()))
-	if err := rt.Restorable(t.Context(), program, history); err != nil {
+	if err := rt.VerifyRecovery(t.Context(), program, history); err != nil {
 		t.Fatal(err)
 	}
 }

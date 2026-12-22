@@ -14,7 +14,7 @@ func BenchmarkRuntimeHistory(b *testing.B) {
 			program := treeFixtureProgram(b, runtime, 0, true, false, Budget{})
 			root := hostStartID().Root()
 			when := time.Unix(1, 0).UTC()
-			started := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: when}
+			started := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: DefaultTreeLimits(), At: when}
 			records := []Record{started, Activated{}}
 			state := controlValue(NewExecutionState("fixture", started.Input))
 			for step := uint64(1); step <= uint64(steps); step++ {

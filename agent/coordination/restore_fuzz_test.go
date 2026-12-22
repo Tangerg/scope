@@ -14,8 +14,8 @@ func FuzzFirstSuccessRestoreRoundTrip(f *testing.F) {
 	candidate := require(CompileDeadline(build, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
 	program := require(CompileFirstSuccess(build, FirstSuccessConfig{Name: "test.competition", Description: "Choose a candidate.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	specs := []run.ChildSpec{
-		{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
-		{Key: require(run.ParseChildKey("b")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
+		{Key: require(run.ParseChildKey("a")), Program: candidate.Ref(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
+		{Key: require(run.ParseChildKey("b")), Program: candidate.Ref(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))},
 	}
 	input := require(run.EncodePayload(specs))
 	execution := require(program.Definition().Start(input))

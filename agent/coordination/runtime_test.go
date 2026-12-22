@@ -117,10 +117,10 @@ func TestFirstSuccessCancelsAndDrainsLosingSubtrees(t *testing.T) {
 	stage := require(workflow.Transform("identity", func(input string) (string, error) { return input, nil }))
 	winner := require(workflow.Compile[string, string](runtime.Build(), workflow.Config{Name: "test.winner", Description: "Return immediately.", Revision: "identity", Stages: []workflow.Stage{stage}}))
 	loser := require(CompileDeadline(runtime.Build(), DeadlineConfig{Name: "test.loser", Description: "Wait for later."}))
-	programs[winner.ProgramRef()] = winner.Erase()
-	programs[loser.ProgramRef()] = loser.Erase()
+	programs[winner.Ref()] = winner.Erase()
+	programs[loser.Ref()] = loser.Erase()
 	program := require(CompileFirstSuccess(runtime.Build(), FirstSuccessConfig{Name: "test.competition", Description: "Choose the first completed candidate.", MaxCandidates: 2, Revision: "completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
-	candidates := []run.ChildSpec{{Key: require(run.ParseChildKey("winner")), ProgramRef: winner.ProgramRef(), Input: require(run.EncodePayload("yes"))}, {Key: require(run.ParseChildKey("loser")), ProgramRef: loser.ProgramRef(), Input: require(run.EncodePayload(time.Now().Add(time.Hour)))}}
+	candidates := []run.ChildSpec{{Key: require(run.ParseChildKey("winner")), Program: winner.Ref(), Input: require(run.EncodePayload("yes"))}, {Key: require(run.ParseChildKey("loser")), Program: loser.Ref(), Input: require(run.EncodePayload(time.Now().Add(time.Hour)))}}
 	handle := require(runtime.Start(t.Context(), program, run.StartRequest[[]run.ChildSpec]{ID: run.StartID{Scope: "test", Key: t.Name()}, Input: candidates}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -155,7 +155,7 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 		value, err := output.Decode[int]()
 		return value > 0, err
 	}})).Definition()
-	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("a")), ProgramRef: deadline.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}, {Key: require(run.ParseChildKey("b")), ProgramRef: deadline.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}}))
+	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("a")), Program: deadline.Ref(), Input: require(run.EncodePayload(time.Now()))}, {Key: require(run.ParseChildKey("b")), Program: deadline.Ref(), Input: require(run.EncodePayload(time.Now()))}}))
 	execution := require(definition.Start(input))
 	first := require(execution.Step(t.Context(), turn(1)))
 	if first.EffectCount() != 2 {

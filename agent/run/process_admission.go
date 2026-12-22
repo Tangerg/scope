@@ -38,7 +38,7 @@ func (p ProcessAdmitterFunc) Admit(ctx context.Context, admission ProcessAdmissi
 	return p(ctx, admission)
 }
 
-func requestProcessAdmission(ctx context.Context, admitter ProcessAdmitter, admission ProcessAdmission) error {
+func admitProcess(ctx context.Context, admitter ProcessAdmitter, admission ProcessAdmission) error {
 	if admitter == nil {
 		return nil
 	}

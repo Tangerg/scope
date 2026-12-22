@@ -14,7 +14,7 @@ func BenchmarkCheckpointDelivery(b *testing.B) {
 	root := hostStartID().Root()
 	input := controlValue(EncodePayload(1))
 	state := controlValue(NewExecutionState("sum", input))
-	start := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
+	start := Started{Process: root, Program: program.Ref(), Input: input, Limits: DefaultTreeLimits(), At: time.Unix(1, 0).UTC()}
 	for _, sample := range []struct{ total, queued int }{{0, 0}, {1, 1}, {128, 128}, {2048, 1}, {2048, 2048}} {
 		p := ProcessCheckpoint{Started: start, State: state, Progress: ProcessProgress{CommittedSteps: 1}}
 		var inbox []Message
@@ -74,7 +74,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 			calls.Add(1)
 			return outcome, nil
 		})}))
-		start := Started{Process: root, Program: program.ProgramRef(), Input: controlValue(EncodePayload(0)), At: now, Limits: DefaultTreeLimits()}
+		start := Started{Process: root, Program: program.Ref(), Input: controlValue(EncodePayload(0)), At: now, Limits: DefaultTreeLimits()}
 		step := Stepped{Process: root, Step: 1, Transition: transition, At: now}
 		records := []Record{start, Activated{}, step}
 		for intent := range step.Intents() {
@@ -85,7 +85,7 @@ func BenchmarkSuspendedEffects(b *testing.B) {
 		capture := controlValue(NewExecutionState("test.boundary", 0))
 		cut := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(capture)}}
 		batch := controlValue(NewBatch(root, 0, 0, append(records, cut)...))
-		if err := build.Restorable(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
+		if err := build.VerifyRecovery(b.Context(), program, Log{Root: root, Entries: batch.Entries()}); err != nil {
 			b.Fatal(err)
 		}
 		b.Run("inspect/"+strconv.Itoa(count), func(b *testing.B) {

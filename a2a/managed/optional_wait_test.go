@@ -184,7 +184,7 @@ func TestNativeUnconstrainedWaitSurvivesRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkpointed := false
-	for entry, observeErr := range first.Observe(ctx, handle.ID(), 0) {
+	for entry, observeErr := range first.Follow(ctx, handle.ID(), 0) {
 		if observeErr != nil {
 			t.Fatal(observeErr)
 		}

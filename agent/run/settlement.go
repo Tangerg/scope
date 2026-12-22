@@ -40,9 +40,9 @@ func (s SettlementStatus) String() string { return enum.String(s) }
 // explaining why no evidence was obtained. Only definite results become
 // Completion messages.
 type Settlement struct {
-	status     SettlementStatus
-	payload    Payload
-	diagnostic Failure
+	status  SettlementStatus
+	payload Payload
+	failure Failure
 }
 
 func NewSettlement(status SettlementStatus, payload Payload) (Settlement, error) {
@@ -59,7 +59,7 @@ func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
 	if !failure.Valid() {
 		return Settlement{}, ErrInvalidFailure
 	}
-	return Settlement{status: SettlementStatusFailed, payload: details, diagnostic: failure}, nil
+	return Settlement{status: SettlementStatusFailed, payload: details, failure: failure}, nil
 }
 
 func (s Settlement) Status() SettlementStatus { return s.status }
@@ -73,7 +73,7 @@ func (s Settlement) Failure() (Failure, bool) {
 	if s.status != SettlementStatusFailed {
 		return Failure{}, false
 	}
-	return s.diagnostic, true
+	return s.failure, true
 }
 
 // Interruption explains why the result could not be established. It
@@ -82,21 +82,21 @@ func (s Settlement) Interruption() (Failure, bool) {
 	if s.status != SettlementStatusUnknown {
 		return Failure{}, false
 	}
-	return s.diagnostic, s.diagnostic.Valid()
+	return s.failure, s.failure.Valid()
 }
 
 // Valid distinguishes the zero value from an admitted settlement.
 func (s Settlement) Valid() bool { return s.status != SettlementStatusInvalid }
 
 func interruptedSettlement(failure Failure) Settlement {
-	return Settlement{status: SettlementStatusUnknown, diagnostic: failure}
+	return Settlement{status: SettlementStatusUnknown, failure: failure}
 }
 
 func (s *Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !s.Valid() {
 		return ErrInvalidSettlement
 	}
-	return jsoncodec.Encode(encoder, &settlementWire{Status: s.status, Payload: s.payload, Failure: s.diagnostic})
+	return jsoncodec.Encode(encoder, &settlementWire{Status: s.status, Payload: s.payload, Failure: s.failure})
 }
 
 func (s *Settlement) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -109,7 +109,7 @@ func (s *Settlement) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	case !wire.Failure.Valid():
 		value, err = NewSettlement(wire.Status, wire.Payload)
 	case wire.Status == SettlementStatusFailed, wire.Status == SettlementStatusUnknown && !wire.Payload.Valid():
-		value = Settlement{status: wire.Status, payload: wire.Payload, diagnostic: wire.Failure}
+		value = Settlement{status: wire.Status, payload: wire.Payload, failure: wire.Failure}
 	default:
 		return ErrInvalidSettlement
 	}

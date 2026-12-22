@@ -22,9 +22,9 @@ func (m *MemoryStore) Append(ctx context.Context, batch Batch) error {
 		return err
 	}
 	m.mu.Lock()
-	if stream := m.logs[batch.root]; stream != nil {
+	if log := m.logs[batch.root]; log != nil {
 		m.mu.Unlock()
-		return stream.append(ctx, batch)
+		return log.append(ctx, batch)
 	}
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -36,31 +36,31 @@ func (m *MemoryStore) Append(ctx context.Context, batch Batch) error {
 	if m.logs == nil {
 		m.logs = make(map[ProcessID]*memoryLog)
 	}
-	stream := &memoryLog{}
-	stream.extend(batch)
-	m.logs[batch.root] = stream
+	log := &memoryLog{}
+	log.extend(batch)
+	m.logs[batch.root] = log
 	return nil
 }
 
 func (m *MemoryStore) Load(ctx context.Context, root ProcessID) (Log, bool, error) {
-	stream, err := m.existing(ctx, root)
-	if err != nil || stream == nil {
+	log, err := m.lookup(ctx, root)
+	if err != nil || log == nil {
 		return Log{}, false, err
 	}
-	return Log{Root: root, Entries: cloneEntries(stream.cut())}, true, nil
+	return Log{Root: root, Entries: cloneEntries(log.recoverySegment())}, true, nil
 }
 
 func (m *MemoryStore) Read(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 	return func(yield func(Entry, error) bool) {
-		stream, err := m.existing(ctx, root)
+		log, err := m.lookup(ctx, root)
 		if err != nil {
 			yield(Entry{}, err)
 			return
 		}
-		if stream == nil {
+		if log == nil {
 			return
 		}
-		for _, entry := range stream.after(after) {
+		for _, entry := range log.after(after) {
 			if err := ctx.Err(); err != nil {
 				yield(Entry{}, err)
 				return
@@ -72,7 +72,7 @@ func (m *MemoryStore) Read(ctx context.Context, root ProcessID, after LSN) iter.
 	}
 }
 
-func (m *MemoryStore) existing(ctx context.Context, root ProcessID) (*memoryLog, error) {
+func (m *MemoryStore) lookup(ctx context.Context, root ProcessID) (*memoryLog, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func (m *memoryLog) extend(batch Batch) {
 	}
 }
 
-func (m *memoryLog) cut() []Entry {
+func (m *memoryLog) recoverySegment() []Entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.entries[m.checkpoint:len(m.entries):len(m.entries)]

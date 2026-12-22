@@ -18,7 +18,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 		ended func(run.ProcessID) run.Message
 	}{
 		{"signal", func(task run.ProcessID) run.Message { return run.Exit{Child: task, Termination: completed("finished")} }},
-		{"cancel", func(task run.ProcessID) run.Message { return run.Rejection{Child: task, Failure: refusal} }},
+		{"cancel", func(task run.ProcessID) run.Message { return run.StartRejection{Child: task, Failure: refusal} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})

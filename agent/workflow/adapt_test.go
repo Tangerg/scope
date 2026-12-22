@@ -67,7 +67,7 @@ func observeAdapted(t *testing.T, runtime *run.Runtime, program run.Program[text
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runtest.Observe(t.Context(), runtime, program.Erase(), erased)
+	result, err := runtest.RunToExit(t.Context(), runtime, program.Erase(), erased)
 	if err != nil {
 		t.Fatal(err)
 	}

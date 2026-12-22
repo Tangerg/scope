@@ -84,14 +84,14 @@ func (o *observedStore) record(ctx context.Context, measurement instrument.Measu
 	outcome := logAcknowledgedOutcome
 	if err != nil {
 		outcome = logUnresolvedOutcome
-		if errors.Is(err, run.ErrCommitConflict) || errors.Is(err, run.ErrEpochConflict) {
+		if errors.Is(err, run.ErrPositionConflict) || errors.Is(err, run.ErrEpochConflict) {
 			outcome = logConflictOutcome
 		}
 	}
 	attributes := []attribute.KeyValue{logOperationAttribute.String(operation), logOutcomeAttribute.String(outcome)}
 	measurement.SetAttributes(attributes...)
 	errorType := errortelemetry.Classify(err,
-		errortelemetry.Class{Err: run.ErrCommitConflict, Type: logConflictClassification},
+		errortelemetry.Class{Err: run.ErrPositionConflict, Type: logConflictClassification},
 		errortelemetry.Class{Err: run.ErrEpochConflict, Type: logConflictClassification},
 	)
 	measurement.End(ctx, o.middleware.durabilityDuration, errorType, attributes...)

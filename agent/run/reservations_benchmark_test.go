@@ -17,7 +17,7 @@ func BenchmarkMessageReservations(b *testing.B) {
 	for _, count := range []int{1, 16, 512, 2048} {
 		limits := DefaultTreeLimits()
 		limits.MaxActiveChildren = uint32(count)
-		start := Started{Process: root, Program: program.ProgramRef(), Input: input, Limits: limits, At: at}
+		start := Started{Process: root, Program: program.Ref(), Input: input, Limits: limits, At: at}
 		measure := func(name string, effects []Effect, records []Record) {
 			step := Stepped{Process: root, Step: 1, Transition: controlValue(Yield(0, effects)), At: at}
 			batch := controlValue(NewBatch(root, 0, 0, append([]Record{start, Activated{}, step}, records...)...))
@@ -36,7 +36,7 @@ func BenchmarkMessageReservations(b *testing.B) {
 		start.Budget.Messages = NewQuota(3 * uint64(count))
 		for i := range count {
 			key := controlValue(ParseChildKey(fmt.Sprintf("worker-%d", i)))
-			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: start.Program, Input: input, Budget: Budget{Messages: NewQuota(1)}}))
+			effects[i] = controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: start.Program, Input: input, Budget: Budget{Messages: NewQuota(1)}}))
 			records[i] = Spawned{Process: controlValue(root.Child(key)), Program: start.Program, Position: EffectPosition{Step: 1, Index: uint32(i)}, At: at}
 		}
 		measure("grants", effects, records)

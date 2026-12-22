@@ -73,5 +73,5 @@
 // call, the settled tool rounds, transcripts and attributions. Project once per
 // log and share the [HistoryProjection] across its readers. A checkpoint does
 // not retain these exchanges. The projection trusts the log; use
-// run.Runtime.Restorable to prove that a program wrote it.
+// run.Runtime.VerifyRecovery to prove that a program wrote it.
 package interaction

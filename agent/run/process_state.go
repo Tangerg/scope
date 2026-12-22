@@ -30,8 +30,8 @@ func (e effectState) unknown() Settlement {
 	return e.dispatch.unknown
 }
 
-func (e effectState) checkpoint(pos EffectPosition) PendingCheckpoint {
-	return PendingCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknown()}
+func (e effectState) checkpoint(pos EffectPosition) EffectCheckpoint {
+	return EffectCheckpoint{Position: pos, Effect: e.effect, Outcome: e.unknown()}
 }
 
 // A withdrawn key stays bound to the first contract until its answer
@@ -99,10 +99,10 @@ func (p *processState) status() Status {
 
 func (p *processState) control(control ControlRequested) {
 	switch control.Kind {
-	case ControlPause:
+	case ControlKindPause:
 		p.paused = true
 		p.compactInbox()
-	case ControlResume:
+	case ControlKindResume:
 		p.paused = false
 	default:
 		p.terminate(control.termination())
@@ -116,9 +116,9 @@ func (p *processState) admitControl(kind ControlKind) error {
 	}
 	var accepted bool
 	switch kind {
-	case ControlPause:
+	case ControlKindPause:
 		accepted = !p.terminal.Valid() && !p.paused
-	case ControlResume:
+	case ControlKindResume:
 		accepted = !p.terminal.Valid() && p.paused
 	default:
 		accepted = kind.Valid()
@@ -200,7 +200,7 @@ func (p *processState) admitRecordedSignal(signal Signal, limits TreeLimits) err
 }
 
 func (p *processState) accept(signal Signal) {
-	p.receipts.index(signal.receipt, 1)
+	p.receipts.add(signal.receipt, 1)
 	p.deliver(signal)
 }
 
@@ -245,7 +245,7 @@ func (p *processState) consume(messages Inbox) {
 // inputs, so continuing would diverge from what the log already promised.
 func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
 	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
-	transition, operands, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
+	transition, operands, err := stepExecution(pureContext{Context: ctx}, p.execution, turn)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
 		return nil, ctxErr
 	}
@@ -353,9 +353,9 @@ func (p *processState) confirmSignal(effect Effect, outcome Settlement) error {
 
 // A Step and a restored checkpoint introduce each pending identity once.
 // Repeated Unknown outcomes update that identity without reserving it again.
-func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settlement, batchSize int) {
+func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settlement, sizeHint int) {
 	if p.pending == nil {
-		p.pending = make(map[EffectPosition]effectState, batchSize)
+		p.pending = make(map[EffectPosition]effectState, sizeHint)
 	}
 	state := effectState{effect: effect}
 	if unknown.Valid() {
@@ -444,7 +444,7 @@ func (p *processState) settle(settled EffectSettled) {
 	if start, ok := effect.ChildStart(); ok {
 		child, _ := p.started.Process.Child(start.Key)
 		failure, _ := settled.Outcome.Failure()
-		p.deliver(Rejection{Child: child, Failure: failure})
+		p.deliver(StartRejection{Child: child, Failure: failure})
 		return
 	}
 	p.deliver(Completion{Effect: settled.ID, Outcome: settled.Outcome})
@@ -472,19 +472,19 @@ func (p *processState) child(id ProcessID) (*processState, error) {
 	return child, nil
 }
 
-func (p *processState) adopted(key ChildKey) bool {
+func (p *processState) hasStarted(key ChildKey) bool {
 	_, reaped := p.reaped[key]
 	return reaped || p.children[key] != nil
 }
 
 // distinctStarts reports whether every child start the parent has yet to learn
 // the end of, and every one in declared, names a different new child. A key is
-// free again only after a Step consumes the Rejection that names it.
+// free again only after a Step consumes the StartRejection that names it.
 func (p *processState) distinctStarts(declared []Effect, consumed uint32) bool {
 	claimed := make(map[ChildKey]struct{})
-	available := func(key ChildKey) bool { return !p.adopted(key) && claim(claimed, key) }
+	available := func(key ChildKey) bool { return !p.hasStarted(key) && claim(claimed, key) }
 	for _, message := range p.inbox().messages[consumed:] {
-		if rejection, ok := message.(Rejection); ok {
+		if rejection, ok := message.(StartRejection); ok {
 			if key, _ := rejection.Child.Key(); !available(key) {
 				return false
 			}
@@ -529,7 +529,7 @@ func (p *processState) admitExit(exited Exited) error {
 	return nil
 }
 
-func (p *processState) finish(at time.Time) {
+func (p *processState) exit(at time.Time) {
 	p.exitedAt = at
 	close(p.done)
 }
@@ -545,7 +545,7 @@ func (p *processState) retain(key ChildKey, child *processState) {
 	}
 }
 
-func (p *processState) childExited(child *processState) {
+func (p *processState) acceptExit(child *processState) {
 	p.activeChildren--
 	if p.terminal.Valid() {
 		key, _ := child.started.Process.Key()
@@ -586,15 +586,15 @@ func (p *processState) reapChild(key ChildKey) {
 	// An exited child has already reaped every child of its own, and every
 	// Effect it still holds settled Unknown.
 	descendants := uint64(len(child.reaped))
-	var unknown []ReapedEffects
+	var unknown []UnknownEffects
 	for _, reaped := range child.reaped {
 		descendants += reaped.Descendants
 		unknown = append(unknown, reaped.Unknown...)
 	}
 	if len(child.pending) > 0 {
-		unknown = append(unknown, ReapedEffects{Process: child.started.Process, Program: child.started.Program, Effects: child.orderedPending()})
+		unknown = append(unknown, UnknownEffects{Process: child.started.Process, Program: child.started.Program, Effects: child.orderedPending()})
 	}
-	slices.SortFunc(unknown, func(a, b ReapedEffects) int { return a.Process.compare(b.Process) })
+	slices.SortFunc(unknown, func(a, b UnknownEffects) int { return a.Process.compare(b.Process) })
 	if p.reaped == nil {
 		p.reaped = make(map[ChildKey]ReapedChild)
 	}
@@ -602,17 +602,17 @@ func (p *processState) reapChild(key ChildKey) {
 	delete(p.children, key)
 }
 
-// ownsState reports whether the Strategy holds progress to capture: Start
+// hasState reports whether the Strategy holds progress to capture: Start
 // creates a process that has not stepped, and nothing resumes one that ended.
-func (p *processState) ownsState() bool {
+func (p *processState) hasState() bool {
 	return !p.terminal.Valid() && p.progress.CommittedSteps != 0
 }
 
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 	var state ExecutionState
-	if p.ownsState() {
+	if p.hasState() {
 		var err error
-		state, err = captureExecution(p.execution)
+		state, err = snapshotExecution(p.execution)
 		if err != nil {
 			return ProcessCheckpoint{}, err
 		}
@@ -641,10 +641,10 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 	}
 	inspected.Waits = p.pendingWaits()
 	inspected.PendingEffects = slices.Grow(inspected.PendingEffects, len(p.pending))
-	for pending := range p.pendingCheckpoints {
+	for pending := range p.effectCheckpoints {
 		inspected.PendingEffects = append(inspected.PendingEffects, pending.inspect(epoch, p.started.Process, p.started.Program))
 	}
-	var groups []*ReapedEffects
+	var groups []*UnknownEffects
 	var count int
 	for _, child := range p.reaped {
 		for i := range child.Unknown {
@@ -653,11 +653,11 @@ func (p *processState) inspect(epoch Epoch) ProcessInspection {
 			count += len(group.Effects)
 		}
 	}
-	slices.SortFunc(groups, func(a, b *ReapedEffects) int { return a.Process.compare(b.Process) })
-	inspected.ReapedUnknown = slices.Grow(inspected.ReapedUnknown, count)
+	slices.SortFunc(groups, func(a, b *UnknownEffects) int { return a.Process.compare(b.Process) })
+	inspected.ReapedEffects = slices.Grow(inspected.ReapedEffects, count)
 	for _, group := range groups {
 		for _, pending := range group.Effects {
-			inspected.ReapedUnknown = append(inspected.ReapedUnknown, pending.inspect(epoch, group.Process, group.Program))
+			inspected.ReapedEffects = append(inspected.ReapedEffects, pending.inspect(epoch, group.Process, group.Program))
 		}
 	}
 	return inspected
@@ -687,7 +687,7 @@ func (p *processState) pendingWaits() []Wait {
 	return waits
 }
 
-func (p *processState) pendingCheckpoints(yield func(PendingCheckpoint) bool) {
+func (p *processState) effectCheckpoints(yield func(EffectCheckpoint) bool) {
 	positions := make([]EffectPosition, 0, len(p.pending))
 	for pos := range p.pending {
 		positions = append(positions, pos)
@@ -700,9 +700,9 @@ func (p *processState) pendingCheckpoints(yield func(PendingCheckpoint) bool) {
 	}
 }
 
-func (p *processState) orderedPending() []PendingCheckpoint {
-	ordered := make([]PendingCheckpoint, 0, len(p.pending))
-	for pending := range p.pendingCheckpoints {
+func (p *processState) orderedPending() []EffectCheckpoint {
+	ordered := make([]EffectCheckpoint, 0, len(p.pending))
+	for pending := range p.effectCheckpoints {
 		ordered = append(ordered, pending)
 	}
 	return ordered
@@ -710,8 +710,8 @@ func (p *processState) orderedPending() []PendingCheckpoint {
 
 // A suspended process needs a future completion, exit or wait answer.
 // An already delivered message cannot wake it a second time.
-func hasWakeSource(effects int, children uint64, offer bool) bool {
-	return effects != 0 || children != 0 || offer
+func hasWakeSource(effects int, children uint64, offered bool) bool {
+	return effects != 0 || children != 0 || offered
 }
 
 func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
@@ -797,14 +797,14 @@ func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed 
 		return err
 	}
 	reserved := p.reservedMessages() + charge.PreparedEffects
-	if !resourceQuantitiesFit(math.MaxUint64, usage.AcceptedMessages, reserved) {
+	if !sumFits(math.MaxUint64, usage.AcceptedMessages, reserved) {
 		return ErrCounterExhausted
 	}
 	if !p.started.Budget.covers(usage, p.allocated, reserved) {
 		return ErrResourceLimitExceeded
 	}
 	remaining := uint64(p.inbox().Len()) - uint64(consumed)
-	if !resourceQuantitiesFit(limits.MaxPendingMessages, remaining, charge.AcceptedMessages, reserved) {
+	if !sumFits(limits.MaxPendingMessages, remaining, charge.AcceptedMessages, reserved) {
 		return ErrResourceLimitExceeded
 	}
 	return nil

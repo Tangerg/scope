@@ -53,7 +53,7 @@ func TestSwitchRunsOnlyTheSelectedManagedChild(t *testing.T) {
 				t.Fatal(err)
 			}
 			input, _ := run.EncodePayload(switchInput{Case: test.selected, Value: 3})
-			result, err := runtest.Observe(context.Background(), runtime, program, input)
+			result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,9 +65,9 @@ func TestSwitchRunsOnlyTheSelectedManagedChild(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantChild := left.ProgramRef()
+			wantChild := left.Ref()
 			if test.selected == "right" {
-				wantChild = right.ProgramRef()
+				wantChild = right.Ref()
 			}
 			var children []run.Spawned
 			for _, entry := range tree.Entries {
@@ -101,7 +101,7 @@ func TestSwitchRejectsUndeclaredSelection(t *testing.T) {
 	program := mustProgram(t, mustDefinition(t, "test.switch_unknown", stage), "switch-unknown")
 	runtime, _ := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
 	input, _ := run.EncodePayload(switchInput{Case: "missing", Value: 1})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}

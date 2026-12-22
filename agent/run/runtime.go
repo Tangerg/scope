@@ -52,7 +52,7 @@ type Runtime struct {
 	storeTimeout        time.Duration
 	dispatchMiddlewares []DispatchMiddleware
 	mu                  sync.RWMutex
-	roots               map[ProcessID]*treeRuntime
+	writers             map[ProcessID]*treeWriter
 	starting            map[ProcessID]*startup
 	closeDone           chan struct{}
 }
@@ -80,7 +80,7 @@ func New(ctx context.Context, config Config) (*Runtime, error) {
 		checkpointInterval:  cmp.Or(config.CheckpointInterval, defaultCheckpointInterval),
 		storeTimeout:        cmp.Or(config.StoreTimeout, defaultStoreTimeout),
 		dispatchMiddlewares: slices.Clone(config.DispatchMiddlewares),
-		roots:               make(map[ProcessID]*treeRuntime),
+		writers:             make(map[ProcessID]*treeWriter),
 		starting:            make(map[ProcessID]*startup),
 	}, nil
 }
@@ -98,7 +98,7 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 		return nil, ErrInvalidConfig
 	}
 	if !request.ID.Valid() {
-		return nil, ErrInvalidStart
+		return nil, ErrInvalidStartID
 	}
 	input, err := program.Descriptor().EncodeInput(request.Input)
 	if err != nil {
@@ -134,14 +134,14 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	result, err := (*Handle[O])(handle).Await(ctx)
 	// Run owns the anonymous writer; only Start and Recover transfer that
 	// lifetime to a Handle. The durable log remains available for recovery.
-	if handle.tree != nil {
-		handle.tree.stop()
-		<-handle.tree.done
-		r.unpublish(handle.tree)
+	if handle.writer != nil {
+		handle.writer.stop()
+		<-handle.writer.done
+		r.unpublish(handle.writer)
 	}
 	if err != nil {
-		if handle.tree != nil {
-			return zero, handle.tree.interrupted(err)
+		if handle.writer != nil {
+			return zero, handle.writer.interrupted(err)
 		}
 		return zero, err
 	}
@@ -162,7 +162,7 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 	}
 	defer release()
 	ctx = claimed
-	started := Started{Process: root, Program: program.ProgramRef(), Input: request.Input, Budget: r.budget, Capabilities: r.capabilities, Limits: r.limits, At: recordedNow()}
+	started := Started{Process: root, Program: program.Ref(), Input: request.Input, Budget: r.budget, Capabilities: r.capabilities, Limits: r.limits, At: recordedNow()}
 	intent, err := started.IntentDigest()
 	if err != nil {
 		return nil, err
@@ -172,13 +172,13 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 		return nil, err
 	}
 	if found {
-		return r.accepted(log, intent)
+		return r.reconnect(log, intent)
 	}
 	if request.RequireExisting {
 		return nil, ErrTreeNotFound
 	}
-	admission := ProcessAdmission{start: request.ID, process: root, program: program.ProgramRef(), descriptor: program.descriptor, budget: r.budget, capabilities: r.capabilities}
-	if admissionErr := requestProcessAdmission(ctx, r.admitter, admission); admissionErr != nil {
+	admission := ProcessAdmission{start: request.ID, process: root, program: program.Ref(), descriptor: program.descriptor, budget: r.budget, capabilities: r.capabilities}
+	if admissionErr := admitProcess(ctx, r.admitter, admission); admissionErr != nil {
 		return nil, admissionErr
 	}
 	if err = ctx.Err(); err != nil {
@@ -196,28 +196,28 @@ func (r *Runtime) startErased(ctx, work context.Context, program Program[Payload
 func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Payload], execution Execution, started Started, intent Digest) (*Handle[Payload], error) {
 	root := started.Process
 	state := newTreeState(started)
-	tree := newTreeRuntime(work, r, state)
-	if err := tree.record(ctx, started, Activated{}); err != nil {
-		tree.cancel()
+	writer := newTreeWriter(work, r, state)
+	if err := writer.record(ctx, started, Activated{}); err != nil {
+		writer.cancel()
 		if appendConflict(err) {
 			if current, exists, loadErr := r.load(ctx, root); loadErr == nil && exists {
-				return r.accepted(current, intent)
+				return r.reconnect(current, intent)
 			}
 		}
-		return nil, tree.interrupted(err)
+		return nil, writer.interrupted(err)
 	}
 	p := state.rootProcess
 	p.execution, p.program = execution, program
-	if err := r.publish(tree); err != nil {
-		tree.cancel()
-		return nil, tree.interrupted(err)
+	if err := r.publish(writer); err != nil {
+		writer.cancel()
+		return nil, writer.interrupted(err)
 	}
-	handle := tree.handle(p)
-	go tree.run()
+	handle := writer.handle(p)
+	go writer.run()
 	return handle, nil
 }
 
-func (r *Runtime) accepted(log Log, intent Digest) (*Handle[Payload], error) {
+func (r *Runtime) reconnect(log Log, intent Digest) (*Handle[Payload], error) {
 	state, err := log.fold(nil)
 	if err != nil {
 		return nil, err
@@ -252,12 +252,12 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	}
 	defer release()
 	ctx = claimed
-	previous := r.localTree(root)
+	previous := r.localWriter(root)
 	if previous != nil {
 		select {
 		case <-previous.done:
 		default:
-			return nil, ErrActiveProcesses
+			return nil, ErrTreeActive
 		}
 	}
 	log, found, err := r.load(ctx, root)
@@ -271,24 +271,24 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 	if err != nil {
 		return nil, err
 	}
-	tree := newTreeRuntime(context.WithoutCancel(ctx), r, state)
-	if err := tree.record(ctx, Activated{}); err != nil {
-		tree.cancel()
+	writer := newTreeWriter(context.WithoutCancel(ctx), r, state)
+	if err := writer.record(ctx, Activated{}); err != nil {
+		writer.cancel()
 		return nil, err
 	}
-	if err := r.publish(tree); err != nil {
-		tree.cancel()
+	if err := r.publish(writer); err != nil {
+		writer.cancel()
 		return nil, err
 	}
-	handle := tree.handle(state.rootProcess)
-	go tree.run()
+	handle := writer.handle(state.rootProcess)
+	go writer.run()
 	return (*Handle[O])(handle), nil
 }
 
-// Restorable reports whether Recover would restore log against program,
-// replaying it exactly as Recover does but without claiming the tree or
-// activating a writer, so the current writer keeps its Epoch.
-func (r *Runtime) Restorable[I, O any](ctx context.Context, program Program[I, O], log Log) error {
+// VerifyRecovery reports whether Recover would accept log for program. It
+// replays log exactly as Recover does but neither claims the tree nor activates
+// a writer, so the current writer keeps its Epoch.
+func (r *Runtime) VerifyRecovery[I, O any](ctx context.Context, program Program[I, O], log Log) error {
 	if r == nil {
 		return ErrInvalidConfig
 	}
@@ -302,10 +302,10 @@ func (r *Runtime) Restorable[I, O any](ctx context.Context, program Program[I, O
 	return err
 }
 
-func (r *Runtime) localTree(root ProcessID) *treeRuntime {
+func (r *Runtime) localWriter(root ProcessID) *treeWriter {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.roots[root]
+	return r.writers[root]
 }
 
 // Process returns a Handle for an unreaped process of a tree this Runtime
@@ -316,24 +316,24 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 	if r == nil {
 		return nil, false
 	}
-	tree := r.localTree(id.Root())
-	if tree == nil {
+	writer := r.localWriter(id.Root())
+	if writer == nil {
 		return nil, false
 	}
-	tree.mu.RLock()
-	defer tree.mu.RUnlock()
-	p := tree.state.lookup(id)
+	writer.mu.RLock()
+	defer writer.mu.RUnlock()
+	p := writer.state.lookup(id)
 	if p == nil {
 		return nil, false
 	}
-	return tree.handle(p), true
+	return writer.handle(p), true
 }
 
-// Inspect projects the tree's recovery cut from the Store, so it reports the
+// Inspect projects the tree's recovery segment from the Store, so it reports the
 // newest state any writer acknowledged, including trees another Runtime writes.
 // A missing root returns ErrTreeNotFound.
 func (r *Runtime) Inspect(ctx context.Context, root ProcessID) (TreeInspection, error) {
-	state, err := r.committed(ctx, root)
+	state, err := r.committedState(ctx, root)
 	if err != nil {
 		return TreeInspection{}, err
 	}
@@ -355,7 +355,7 @@ func (r *Runtime) Watch(ctx context.Context, root ProcessID) iter.Seq2[TreeInspe
 // watch publishes only complete, admitted snapshots. The projection borrows
 // the fold until it returns; subsequent committed entries advance that fold.
 func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeState) bool) error {
-	state, err := r.committed(ctx, root)
+	state, err := r.committedState(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -365,11 +365,11 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	if !visit(state) || state.rootProcess.exited() {
 		return nil
 	}
-	for entries, readErr := range r.follow(ctx, root, state.head, 0) {
+	for entries, readErr := range r.snapshots(ctx, root, state.head, 0) {
 		if readErr != nil {
 			return readErr
 		}
-		if err = state.advanceSnapshot(entries, nil); err != nil {
+		if err = state.advance(entries, nil); err != nil {
 			return err
 		}
 		if err = ctx.Err(); err != nil {
@@ -382,20 +382,20 @@ func (r *Runtime) watch(ctx context.Context, root ProcessID, visit func(*treeSta
 	return nil
 }
 
-// Observe yields root's committed history after the given LSN, across writers
+// Follow yields root's committed entries after the given LSN, across writers
 // and recovery. A terminal tree may acquire later writer epochs without another
-// Exit, so the first pull fixes its committed head as this observation's
-// endpoint; further recovery cannot extend it. An active observation ends after
+// Exit, so the first pull fixes its committed head as the endpoint; further
+// recovery cannot extend it. Following an active tree ends after
 // the snapshot containing the root's exit. Local commits wake readers; other
 // writers are polled, with each read starting after the last delivered position.
-func (r *Runtime) Observe(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
+func (r *Runtime) Follow(ctx context.Context, root ProcessID, after LSN) iter.Seq2[Entry, error] {
 	return func(yield func(Entry, error) bool) {
 		through, err := r.terminalHead(ctx, root, after)
 		if err != nil {
 			yield(Entry{}, err)
 			return
 		}
-		for entries, err := range r.follow(ctx, root, after, through) {
+		for entries, err := range r.snapshots(ctx, root, after, through) {
 			if err != nil {
 				yield(Entry{}, err)
 				return
@@ -414,12 +414,12 @@ func (r *Runtime) Observe(ctx context.Context, root ProcessID, after LSN) iter.S
 }
 
 func (r *Runtime) terminalHead(ctx context.Context, root ProcessID, position LSN) (LSN, error) {
-	state, err := r.committed(ctx, root)
+	state, err := r.committedState(ctx, root)
 	if err != nil {
 		return 0, err
 	}
 	if position > state.head {
-		return 0, ErrCommitConflict
+		return 0, ErrPositionConflict
 	}
 	if state.rootProcess.exited() {
 		return state.head, nil
@@ -436,9 +436,9 @@ func (r *Runtime) Close(ctx context.Context) error {
 	if done == nil {
 		done = make(chan struct{})
 		r.closeDone = done
-		trees := make([]*treeRuntime, 0, len(r.roots))
-		for _, tree := range r.roots {
-			trees = append(trees, tree)
+		writers := make([]*treeWriter, 0, len(r.writers))
+		for _, writer := range r.writers {
+			writers = append(writers, writer)
 		}
 		pending := make([]*startup, 0, len(r.starting))
 		for _, start := range r.starting {
@@ -446,11 +446,11 @@ func (r *Runtime) Close(ctx context.Context) error {
 			start.cancel()
 		}
 		go func() {
-			for _, tree := range trees {
-				tree.stop()
+			for _, writer := range writers {
+				writer.stop()
 			}
-			for _, tree := range trees {
-				<-tree.done
+			for _, writer := range writers {
+				<-writer.done
 			}
 			for _, start := range pending {
 				<-start.done
@@ -476,26 +476,26 @@ func (r *Runtime) ReleaseTree(ctx context.Context, root ProcessID) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	tree := r.localTree(root)
-	if tree == nil {
+	writer := r.localWriter(root)
+	if writer == nil {
 		return ErrTreeNotFound
 	}
 	select {
-	case <-tree.done:
+	case <-writer.done:
 	default:
-		tree.mu.RLock()
-		exited := tree.state.rootProcess.exited()
-		tree.mu.RUnlock()
+		writer.mu.RLock()
+		exited := writer.state.rootProcess.exited()
+		writer.mu.RUnlock()
 		if !exited {
-			return ErrActiveProcesses
+			return ErrTreeActive
 		}
 	}
 	select {
-	case <-tree.done:
+	case <-writer.done:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if !r.unpublish(tree) {
+	if !r.unpublish(writer) {
 		return ErrTreeNotFound
 	}
 	return nil
@@ -537,24 +537,24 @@ func (r *Runtime) claim(ctx context.Context, root ProcessID) (context.Context, f
 	}
 }
 
-func (r *Runtime) publish(tree *treeRuntime) error {
+func (r *Runtime) publish(writer *treeWriter) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closeDone != nil {
 		return ErrClosed
 	}
-	r.roots[tree.state.root] = tree
+	r.writers[writer.state.root] = writer
 	return nil
 }
 
-// unpublish removes tree unless a recovering writer has replaced it.
-func (r *Runtime) unpublish(tree *treeRuntime) bool {
+// unpublish removes writer unless a recovering writer has replaced it.
+func (r *Runtime) unpublish(writer *treeWriter) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.roots[tree.state.root] != tree {
+	if r.writers[writer.state.root] != writer {
 		return false
 	}
-	delete(r.roots, tree.state.root)
+	delete(r.writers, writer.state.root)
 	return true
 }
 
@@ -562,7 +562,7 @@ func (r *Runtime) validateProgram(program Program[Payload, Payload]) error {
 	if !program.Valid() {
 		return ErrInvalidProgram
 	}
-	if program.ProgramRef().Build() != r.build {
+	if program.Ref().Build() != r.build {
 		return fmt.Errorf("%w: program build differs from runtime build", ErrInvalidProgram)
 	}
 	return nil
@@ -585,16 +585,16 @@ func (r *Runtime) load(ctx context.Context, root ProcessID) (Log, bool, error) {
 	return value.log, value.found, err
 }
 
-const remoteObservationPollInterval = 250 * time.Millisecond
+const remotePollInterval = 250 * time.Millisecond
 
-// follow hands each reader a whole snapshot after the Store has released it.
+// snapshots hands each reader a whole snapshot after the Store has released it.
 // Capture the local wakeup before reading. A different writer can commit
 // without waking this Runtime, even while the old writer is still attached.
-func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
+func (r *Runtime) snapshots(ctx context.Context, root ProcessID, after, through LSN) iter.Seq2[[]Entry, error] {
 	return func(yield func([]Entry, error) bool) {
 		var poll *time.Timer
 		for through == 0 || after < through {
-			commit := r.localTree(root).nextCommit()
+			commit := r.localWriter(root).nextCommit()
 			entries, err := r.readEntries(ctx, root, after, through)
 			if err != nil {
 				yield(nil, err)
@@ -611,10 +611,10 @@ func (r *Runtime) follow(ctx context.Context, root ProcessID, after, through LSN
 				}
 			}
 			if poll == nil {
-				poll = time.NewTimer(remoteObservationPollInterval)
+				poll = time.NewTimer(remotePollInterval)
 				defer poll.Stop()
 			} else {
-				poll.Reset(remoteObservationPollInterval)
+				poll.Reset(remotePollInterval)
 			}
 			select {
 			case <-ctx.Done():
@@ -695,11 +695,11 @@ func (r *Runtime) Answered(ctx context.Context, process ProcessID, wait WaitKey,
 	return receipts.confirmAnswer(wait, answer.digest())
 }
 
-// receipts reads a process's admitted Signals from the recovery cut, or from
-// history once reaping has removed the process from the cut, so an
+// receipts reads a process's admitted Signals from the recovery segment,
+// or from history once reaping has removed the process from that segment, so an
 // acknowledged delivery stays acknowledged for the life of the log.
 func (r *Runtime) receipts(ctx context.Context, process ProcessID) (signalReceipts, bool, error) {
-	state, err := r.committed(ctx, process.Root())
+	state, err := r.committedState(ctx, process.Root())
 	if err != nil {
 		return signalReceipts{}, false, err
 	}
@@ -741,7 +741,7 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 				if err := receipts.admit(record.Signal); err != nil {
 					return false, entry.rejected(err)
 				}
-				receipts.index(record.Signal.receipt, 1)
+				receipts.add(record.Signal.receipt, 1)
 			}
 		case Exited:
 			if record.Process == process {
@@ -766,8 +766,8 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 	return receipts, true, nil
 }
 
-// committed folds the recovery cut, the newest state any writer acknowledged.
-func (r *Runtime) committed(ctx context.Context, root ProcessID) (*treeState, error) {
+// committedState folds the recovery segment, the newest state any writer acknowledged.
+func (r *Runtime) committedState(ctx context.Context, root ProcessID) (*treeState, error) {
 	if r == nil {
 		return nil, ErrInvalidConfig
 	}
@@ -820,14 +820,14 @@ func (r *Runtime) history(ctx context.Context, root ProcessID, through LSN, visi
 	}
 	// scanUntil already admitted each entry and its position.
 	state := newTreeState(started)
-	if err := state.advanceSnapshot(entries, visit); err != nil {
+	if err := state.advance(entries, visit); err != nil {
 		return Log{}, treeState{}, err
 	}
 	return history, *state, nil
 }
 
 func (r *Runtime) resolve(parent Program[Payload, Payload], reference ProgramRef) (Program[Payload, Payload], error) {
-	if reference == parent.ProgramRef() {
+	if reference == parent.Ref() {
 		return parent, nil
 	}
 	if child, found := parent.children.lookup(reference.Digest()); found {
@@ -908,7 +908,7 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		if err != nil {
 			return err
 		}
-	} else if process.started.Program != root.ProgramRef() {
+	} else if process.started.Program != root.Ref() {
 		return ErrInvalidProgram
 	}
 	input, err := bound.descriptor.AdmitInput(process.started.Input)

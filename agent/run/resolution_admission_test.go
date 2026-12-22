@@ -19,26 +19,26 @@ func (r *resolutionProbe) ValidateResolution(Effect, any, Settlement, Settlement
 	return r.reject
 }
 
-func TestRestorableRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.T) {
+func TestVerifyRecoveryRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.T) {
 	rt := kernelRuntime(t, Config{})
 	probe := &resolutionProbe{boundaryDefinition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.probe")}}
 	program := controlValue(rt.Build().Bind[int, int](BindingConfig{Definition: probe, Revision: "one", Dispatcher: DispatcherFunc(unknownDispatch)}))
 	root := hostStartID().Root()
 	at := recordedNow()
 	value := controlValue(EncodePayload(42))
-	start := Started{Process: root, Program: program.ProgramRef(), Input: value, At: at, Limits: DefaultTreeLimits()}
-	pending := PendingCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(value, replayNever)), Outcome: controlValue(NewSettlement(SettlementStatusUnknown, value))}
+	start := Started{Process: root, Program: program.Ref(), Input: value, At: at, Limits: DefaultTreeLimits()}
+	pending := EffectCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(value, replayNever)), Outcome: controlValue(NewSettlement(SettlementStatusUnknown, value))}
 	cp := Checkpoint{Processes: []ProcessCheckpoint{{
 		Started: start, Progress: ProcessProgress{CommittedSteps: 2}, Terminal: Termination{output: value},
-		Pending: []PendingCheckpoint{pending}, ExitedAt: at,
+		Pending: []EffectCheckpoint{pending}, ExitedAt: at,
 	}}}
 	log := Log{Root: root, Entries: []Entry{{LSN: 9, Epoch: 1, Record: cp}}}
-	if err := rt.Restorable(t.Context(), program, log); err != nil {
+	if err := rt.VerifyRecovery(t.Context(), program, log); err != nil {
 		t.Fatal(err)
 	}
 	resolved := EffectSettled{ID: pending.Position.ID(root), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, value)), At: at}
 	invalid := integrityAppend(log, resolved)
-	err := rt.Restorable(t.Context(), program, invalid)
+	err := rt.VerifyRecovery(t.Context(), program, invalid)
 	if !errors.Is(err, ErrInvalidLog) || !errors.Is(err, ErrProcessFinished) || probe.calls.Load() != 0 {
 		t.Fatalf("after exit, validator called %d times, error %v", probe.calls.Load(), err)
 	}
@@ -51,7 +51,7 @@ func TestRestorableRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.
 	if err = draining.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	err = rt.Restorable(t.Context(), program, draining)
+	err = rt.VerifyRecovery(t.Context(), program, draining)
 	if !errors.Is(err, probe.reject) || errors.Is(err, ErrInvalidLog) || probe.calls.Load() != 1 {
 		t.Fatalf("valid record lost the definition's error: calls=%d error=%v", probe.calls.Load(), err)
 	}
@@ -92,7 +92,7 @@ func TestValidationRunsOnceBeforeResolutionCommitAndOnceOnRecovery(t *testing.T)
 			if err := history.Validate(); err != nil || def.calls.Load() != 1 {
 				t.Fatalf("inspection ran the definition: calls=%d err=%v", def.calls.Load(), err)
 			}
-			if err := rt.Restorable(ctx, program, history); err != nil || def.calls.Load() != 2 {
+			if err := rt.VerifyRecovery(ctx, program, history); err != nil || def.calls.Load() != 2 {
 				t.Fatalf("replay calls=%d err=%v", def.calls.Load(), err)
 			}
 		})
@@ -110,11 +110,11 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 	replacement := call(DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
 		return NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(7)))
 	}))
-	if original.ProgramRef() == missing.ProgramRef() || original.ProgramRef() != replacement.ProgramRef() {
+	if original.Ref() == missing.Ref() || original.Ref() != replacement.Ref() {
 		t.Fatal("the presence of a dispatcher must determine the contract independently of its implementation")
 	}
 	root := hostStartID().Root()
-	start := Started{Process: root, Program: original.ProgramRef(), Input: controlValue(EncodePayload(0)), At: recordedNow(), Limits: DefaultTreeLimits()}
+	start := Started{Process: root, Program: original.Ref(), Input: controlValue(EncodePayload(0)), At: recordedNow(), Limits: DefaultTreeLimits()}
 	execution := controlValue(original.Definition().Start(start.Input))
 	step := Stepped{Process: root, Step: 1, Transition: controlValue(execution.Step(t.Context(), Turn{Process: root, Step: 1})), At: start.At}
 	full := Log{Root: root, Entries: controlValue(NewBatch(root, 0, 0, start, Activated{}, step)).Entries()}
@@ -122,7 +122,7 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 	cp := Checkpoint{Processes: []ProcessCheckpoint{state.rootProcess.materialize(controlValue(execution.Snapshot()))}}
 	cut := Log{Root: root, Entries: controlValue(NewBatch(root, 1, full.Head(), cp)).Entries()}
 	for _, log := range []Log{full, cut} {
-		if err := rt.Restorable(t.Context(), replacement, log); err != nil {
+		if err := rt.VerifyRecovery(t.Context(), replacement, log); err != nil {
 			t.Fatalf("replacement dispatcher was rejected: %v", err)
 		}
 		store.log = log
@@ -130,7 +130,7 @@ func TestDispatchAdmissionCannotDependOnWhereTheLogWasCut(t *testing.T) {
 			t.Fatalf("missing dispatcher reached writer activation: error=%v appends=%d", err, store.appends)
 		}
 	}
-	start.Program = missing.ProgramRef()
+	start.Program = missing.Ref()
 	full.Entries[0].Record = start
 	if err := full.Validate(); !errors.Is(err, ErrInvalidEffect) {
 		t.Fatalf("unbound log accepted an external declaration: %v", err)

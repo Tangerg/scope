@@ -61,7 +61,7 @@
 // [EffectSettled] instead. Use [Entry.Start] to follow both kinds of process.
 // The child's input, budget and capabilities come from the declaring Step.
 // The parent receives one message per child it starts: the child's [Exit], or a
-// [Rejection] if it could not start. A Step may signal or cancel a child whose
+// [StartRejection] if it could not start. A Step may signal or cancel a child whose
 // start is undecided, even one it declares itself; the control applies once the
 // start is decided.
 // [ChildCanceled] applies a parent's cancellation and settles that Effect
@@ -93,7 +93,7 @@
 // never takes over another writer. Recover acquires a new writer Epoch.
 // Run binds the operation to its context and releases its anonymous local
 // writer before returning. An interrupted Run returns a
-// RuntimeError carrying the durable recovery identity. Await re-checks its
+// WriterError carrying the durable recovery identity. Await re-checks its
 // context before returning, so a concurrent completion cannot hide the caller's
 // cancellation. Close cancels and joins local work without declaring pending
 // Effects stopped.
@@ -102,7 +102,7 @@
 // lifetime, because that would reuse Effect identities, so the set of started
 // keys grows unless TreeLimits.MaxChildren bounds it. Naming a started or
 // undecided child again is a contract violation of the Step; only a key whose
-// Rejection was consumed can be declared once more. When a parent finishes,
+// StartRejection was consumed can be declared once more. When a parent finishes,
 // unfinished descendants enter draining at that same log position, including
 // on recovery. Already decided child outcomes survive. Exit and Result are
 // published only after every descendant has exited and no Step, dispatch, or
@@ -134,7 +134,7 @@
 // A Runtime reads any tree in its Store by root, whichever Runtime writes it. A
 // Handle acts on one process and awaits its result; it reads nothing.
 // Runtime.Inspect projects the newest committed state and Runtime.Watch follows
-// it. Runtime.Observe yields entries after an LSN and survives recovery, and
+// it. Runtime.Follow yields entries after an LSN and survives recovery, and
 // Runtime.History reads the complete log for facts a Checkpoint no longer
 // carries. Use Runtime.Fold for incremental reads from one Store and root,
 // Log.Walk for an independent snapshot. Store.Load serves recovery and

@@ -197,7 +197,7 @@ func (b *behaviorProjection) foldLog(log run.Log, paths processPaths) {
 			settle(record.EffectID(), run.SettlementStatusSucceeded)
 		case run.ChildCanceled:
 			settle(record.EffectID(), run.SettlementStatusSucceeded)
-			control(record.Process, run.ControlCancel)
+			control(record.Process, run.ControlKindCancel)
 		case run.Exited:
 			b.Processes[processes[record.Process]].Termination = behaviorTerminationOf(record.Termination)
 			delete(processes, record.Process)

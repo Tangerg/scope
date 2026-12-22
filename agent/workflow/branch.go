@@ -19,7 +19,7 @@ type Branch struct {
 func (b Branch) topology() BindingTopology {
 	descriptor := b.Child.Program.Descriptor()
 	return BindingTopology{
-		ID: b.ID, ProgramRef: b.Child.Program.ProgramRef(),
+		ID: b.ID, Program: b.Child.Program.Ref(),
 		InputSchema: descriptor.InputSchema(), OutputSchema: descriptor.OutputSchema(),
 		Budget: b.Child.Budget, Capabilities: b.Child.Capabilities,
 	}

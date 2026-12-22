@@ -15,7 +15,7 @@ func recovering[I, O any](program run.Program[I, O], request run.EffectRequest, 
 	if err != nil {
 		return nil, effectEnvelope{}, err
 	}
-	if !request.Valid() || program.ProgramRef() != request.ProgramRef() {
+	if !request.Valid() || program.Ref() != request.ProgramRef() {
 		return nil, effectEnvelope{}, fmt.Errorf("%w: exact bound program and captured effect required", ErrInvalidProtocol)
 	}
 	envelope, err := decodeEffect(request.Effect().Payload())

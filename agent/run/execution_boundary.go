@@ -20,7 +20,7 @@ func startExecution(definition Definition, input Payload) (Execution, error) {
 
 func restoreExecution(ctx context.Context, definition Definition, point RestorePoint) (Execution, error) {
 	execution, err := invokeCallback("Definition.Restore", func() (Execution, error) {
-		return definition.Restore(restoreContext{Context: ctx}, point)
+		return definition.Restore(pureContext{Context: ctx}, point)
 	})
 	if err == nil && lo.IsNil(execution) {
 		return nil, errors.New("definition.Restore returned nil execution")
@@ -62,7 +62,7 @@ func operandsOf(execution Execution, intents iter.Seq[EffectIntent]) (effectOper
 	})
 }
 
-func captureExecution(execution Execution) (ExecutionState, error) {
+func snapshotExecution(execution Execution) (ExecutionState, error) {
 	state, err := invokeCallback("Execution.Snapshot", execution.Snapshot)
 	if err == nil && !state.Valid() {
 		return ExecutionState{}, ErrInvalidExecutionState

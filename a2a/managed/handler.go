@@ -185,7 +185,7 @@ func (h *handler) answerWait(ctx context.Context, key taskKey, metadata map[stri
 		return nil
 	}
 	local, attached := h.runtime.Process(process)
-	if !attached || !local.Writes(head) {
+	if !attached || !local.Owns(head) {
 		return fmt.Errorf("%w: run writer is not attached here", sdk.ErrUnsupportedOperation)
 	}
 	if err = local.Answer(ctx, wait, payload); err != nil {
@@ -244,7 +244,7 @@ func (h *handler) CancelTask(ctx context.Context, p *sdk.CancelTaskRequest) (*sd
 		return nil, sdk.ErrTaskNotCancelable
 	}
 	local, ok := h.runtime.Process(head.Root)
-	if !ok || !local.Writes(head) {
+	if !ok || !local.Owns(head) {
 		return nil, sdk.ErrTaskNotCancelable
 	}
 	if err = local.Cancel(ctx, run.Cancellation{Target: local.ID(), Reason: cancellationReason}); err != nil {

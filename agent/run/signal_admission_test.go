@@ -90,10 +90,10 @@ func BenchmarkSignalForwarding(b *testing.B) {
 	schema := controlValue(jsonschema.For[[]int]())
 	d := controlValue(NewDescriptor(DescriptorConfig{Name: "test.forward", Description: "Forward to an identical output contract.", InputSchema: schema, OutputSchema: schema, SignalSchema: schema}))
 	program := controlValue(kernelRuntime(b, Config{}).Build().Bind[[]int, []int](BindingConfig{Definition: &boundaryDefinition{descriptor: d}, Revision: "test"}))
-	process := newProcessState(Started{Process: hostStartID().Root(), Program: program.ProgramRef()})
+	process := newProcessState(Started{Process: hostStartID().Root(), Program: program.Ref()})
 	process.program = program.Erase()
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("array")), Payload: controlValue(EncodePayload(make([]int, 1024)))}))
-	tree := &treeRuntime{state: &treeState{limits: DefaultTreeLimits()}}
+	tree := &treeWriter{state: &treeState{limits: DefaultTreeLimits()}}
 	b.ReportAllocs()
 	delivery := signalCommand(signalBatch{signal}.unadmitted)
 	for b.Loop() {

@@ -35,7 +35,7 @@ type forkOutput struct {
 func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
 	left := newManagedBranchProgram(t, "review", newBranchTracker("review"))
 	right := newManagedBranchProgram(t, "review", newBranchTracker("review"))
-	if left.ProgramRef() != right.ProgramRef() {
+	if left.Ref() != right.Ref() {
 		t.Fatal("changing the dispatcher changed the branch reference")
 	}
 	a := Branch{ID: "a", Child: run.ChildBinding{Program: left}}
@@ -96,7 +96,7 @@ func testForkRefillsEachFreeSlotAndKeepsDeclarationOrder(t *testing.T) {
 	resultChannel := make(chan run.Result[run.Payload], 1)
 	errorChannel := make(chan error, 1)
 	go func() {
-		result, runErr := runtest.Observe(context.Background(), runtime, program, input)
+		result, runErr := runtest.RunToExit(context.Background(), runtime, program, input)
 		if runErr != nil {
 			errorChannel <- runErr
 			return
@@ -154,7 +154,7 @@ func TestForkPropagatesLowestFailingBranch(t *testing.T) {
 	program := mustProgram(t, mustDefinition(t, "test.fork_failure", stage), "fork-failure")
 	runtime, _ := run.New(t.Context(), run.Config{Build: conformancetest.Build, Store: run.NewMemoryStore()})
 	input, _ := run.EncodePayload(forkInput{Value: 1})
-	result, err := runtest.Observe(context.Background(), runtime, program, input)
+	result, err := runtest.RunToExit(context.Background(), runtime, program, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestForkPreservesFailedAdmissions(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := mustProgram(t, mustDefinition(t, "test.admission_failure", stage), "admission-failure")
-			result, err := runtest.Observe(t.Context(), runtime, root, input)
+			result, err := runtest.RunToExit(t.Context(), runtime, root, input)
 			if err != nil {
 				t.Fatal(err)
 			}

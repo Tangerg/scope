@@ -12,7 +12,7 @@ func BenchmarkExitReadiness(b *testing.B) {
 			runtime := kernelRuntime(b, Config{})
 			root := controlValue(ParseProcessID("root"))
 			parent := newProcessState(Started{Process: root})
-			tree := newTreeRuntime(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
+			tree := newTreeWriter(b.Context(), runtime, &treeState{root: root, rootProcess: parent})
 			b.Cleanup(tree.cancel)
 			key := controlValue(ParseChildKey("finished"))
 			child := newProcessState(Started{Process: controlValue(root.Child(key))})
