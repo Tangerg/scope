@@ -49,3 +49,11 @@ func StepFailure(err error) (Failure, bool) {
 	}
 	return classified.Classification().causedBy(err), true
 }
+
+// failureOf records err as it classifies itself, or else under fallback.
+func failureOf(err error, fallback FailureClassification) Failure {
+	if failure, classified := StepFailure(err); classified {
+		return failure
+	}
+	return fallback.causedBy(err)
+}

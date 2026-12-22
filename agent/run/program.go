@@ -204,14 +204,14 @@ func (b *binding) resolveChild(reference ProgramRef, resolver ProgramResolver) (
 		return child, nil
 	}
 	if resolver == nil {
-		return Program[Payload, Payload]{}, ErrInvalidProgram
+		return Program[Payload, Payload]{}, fmt.Errorf("%w: child %q is undeclared and the Runtime has no ProgramResolver", ErrInvalidProgram, reference.Name())
 	}
 	program, err := invokeCallback("ProgramResolver.Resolve", func() (Program[Payload, Payload], error) { return resolver.Resolve(reference) })
 	if err != nil {
 		return Program[Payload, Payload]{}, err
 	}
 	if program.Ref() != reference {
-		return Program[Payload, Payload]{}, ErrInvalidProgram
+		return Program[Payload, Payload]{}, fmt.Errorf("%w: the ProgramResolver returned %s for %s", ErrInvalidProgram, program.Ref(), reference)
 	}
 	return program, nil
 }

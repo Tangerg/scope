@@ -55,7 +55,7 @@ func NewSignal(config SignalConfig) (Signal, error) {
 
 func (s SignalConfig) admit() (Signal, error) {
 	if !s.ID.Valid() || !s.Payload.Valid() {
-		return Signal{}, ErrInvalidMessage
+		return Signal{}, fmt.Errorf("%w: a Signal requires an ID and a payload", ErrInvalidMessage)
 	}
 	receipt := SignalReceipt{ID: s.ID, Wait: s.Wait, PayloadDigest: s.Payload.digest()}
 	return Signal{receipt: receipt, payload: s.Payload}, nil
@@ -201,7 +201,9 @@ type Exit struct {
 func (Exit) message()      {}
 func (e Exit) Valid() bool { return e.Child.Valid() && e.Termination.Valid() }
 
-// StartRejection reports that Child was never started, so it has no Exit.
+// StartRejection reports that Child was never started, so it has no Exit. Its
+// Failure keeps the classification of the authority or bound that refused it,
+// such as [ErrCapabilityDenied] or [ErrResourceLimitExceeded].
 type StartRejection struct {
 	Child   ProcessID `json:"child"`
 	Failure Failure   `json:"failure"`

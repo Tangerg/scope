@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -33,7 +34,7 @@ func (b boundedStore) load(ctx context.Context, root ProcessID) (Log, bool, erro
 		return loaded{log: log, found: found}, err
 	})
 	if err == nil && value.found && value.log.Root != root {
-		return Log{}, false, ErrInvalidLog
+		return Log{}, false, fmt.Errorf("%w: the Store loaded %s for %s", ErrInvalidLog, value.log.Root, root)
 	}
 	return value.log, value.found, err
 }
@@ -77,7 +78,7 @@ func (b boundedStore) entries(ctx context.Context, root ProcessID, after, throug
 		return nil, err
 	}
 	if through != 0 && !reached {
-		return nil, ErrInvalidLog
+		return nil, fmt.Errorf("%w: the Store ended before record %d", ErrInvalidLog, through)
 	}
 	return entries, nil
 }

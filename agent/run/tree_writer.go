@@ -394,7 +394,7 @@ func (t *treeWriter) advance(p *processState) error {
 func proposeStep(ctx context.Context, program Program[Payload, Payload], execution Execution, turn Turn, limits TreeLimits) (frozenRecord, effectOperands, Failure) {
 	transition, operands, err := stepExecution(ctx, execution, turn)
 	if err != nil {
-		return frozenRecord{}, nil, stepFailure(err, failureExecutionStepFailed)
+		return frozenRecord{}, nil, failureOf(err, failureExecutionStepFailed)
 	}
 	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: turn.Messages.Len(), Transition: transition, At: recordedNow()}
 	var frozen frozenRecord
@@ -402,17 +402,9 @@ func proposeStep(ctx context.Context, program Program[Payload, Payload], executi
 		frozen, err = limits.freeze(step)
 	}
 	if err != nil {
-		return frozenRecord{}, nil, stepFailure(err, transitionClassification(err))
+		return frozenRecord{}, nil, failureOf(err, ErrInvalidTransition.Classification())
 	}
 	return frozen, operands, Failure{}
-}
-
-// stepFailure records err as it classifies itself, or under fallback.
-func stepFailure(err error, fallback FailureClassification) Failure {
-	if failure, classified := StepFailure(err); classified {
-		return failure
-	}
-	return fallback.causedBy(err)
 }
 
 // handleResults settles result together with the results already waiting behind
@@ -480,7 +472,7 @@ func (t *treeWriter) handleStep(result stepResult) {
 func (t *treeWriter) commitStep(result stepResult) error {
 	p, step := result.process, result.step.record.(Stepped)
 	if err := p.admitStep(step, t.state.limits); err != nil {
-		return t.reject(p, stepFailure(err, transitionClassification(err)))
+		return t.reject(p, failureOf(err, ErrInvalidTransition.Classification()))
 	}
 	termination, ends := step.Transition.termination()
 	switch {
@@ -516,18 +508,6 @@ func (t *treeWriter) begin(step admittedStep) error {
 		t.stepsSinceCheckpoint++
 	}
 	return nil
-}
-
-// transitionClassification names what an inadmissible Transition violated.
-func transitionClassification(err error) FailureClassification {
-	switch {
-	case errors.Is(err, ErrInvalidCapability):
-		return failureCapabilityDenied
-	case errors.Is(err, ErrInvalidEffect):
-		return failureExecutionEffectInvalid
-	default:
-		return failureExecutionTransitionInvalid
-	}
 }
 
 func (t *treeWriter) reject(p *processState, failure Failure) error {
@@ -740,7 +720,7 @@ func (t *treeWriter) control(p *processState, intent EffectIntent, id ProcessID,
 			return t.record(t.ctx, records...)
 		}
 	}
-	return t.rejectChild(intent.ID, failureChildRequestInvalid.causedBy(err))
+	return t.rejectChild(intent.ID, failureOf(err, failureChildRequestInvalid))
 }
 
 func (t *treeWriter) unsettledStart(child ProcessID) *childStart {
@@ -800,7 +780,7 @@ func (t *treeWriter) admitStart(start *childStart) Failure {
 		return failureChildRequestCanceled.causedBy(ErrProcessFinished)
 	}
 	if err := t.state.admitChild(start.parent, *start.spec); err != nil {
-		return failureChildRequestInvalid.causedBy(err)
+		return failureOf(err, failureChildRequestInvalid)
 	}
 	return Failure{}
 }

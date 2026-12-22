@@ -12,6 +12,10 @@ import (
 
 var ErrInvalidCapability = errors.New("run: invalid capability")
 
+// ErrCapabilityDenied reports authority a Process was not granted: an Effect
+// that requires it, or a child start that would pass it on.
+var ErrCapabilityDenied = NewClassifiedError(FailureKindContract, "runtime.capability.denied", "run: capability denied")
+
 // Capability is one stable qualified authority name understood by a
 // Program's dispatcher or another external boundary. The Framework only
 // enforces possession and attenuation; it does not assign product meaning.
@@ -78,13 +82,15 @@ func (c CapabilitySet) Contains(capability Capability) bool {
 // Equal reports whether both sets grant exactly the same capabilities.
 func (c CapabilitySet) Equal(other CapabilitySet) bool { return slices.Equal(c.values, other.values) }
 
-func (c CapabilitySet) Allows(requested CapabilitySet) bool {
+func (c CapabilitySet) Allows(requested CapabilitySet) bool { return c.admit(requested) == nil }
+
+func (c CapabilitySet) admit(requested CapabilitySet) error {
 	for _, capability := range requested.values {
 		if !c.Contains(capability) {
-			return false
+			return fmt.Errorf("%w: %s", ErrCapabilityDenied, capability)
 		}
 	}
-	return true
+	return nil
 }
 
 // Construction and decode already guarantee valid, sorted, unique grants, and a

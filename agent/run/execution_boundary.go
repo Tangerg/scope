@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 
 	"github.com/samber/lo"
@@ -72,7 +73,7 @@ func operandsOf(execution Execution, intents iter.Seq[EffectIntent]) (effectOper
 func snapshotExecution(execution Execution) (ExecutionState, error) {
 	state, err := invokeCallback("Execution.Snapshot", execution.Snapshot)
 	if err == nil && !state.Valid() {
-		return ExecutionState{}, ErrInvalidExecutionState
+		return ExecutionState{}, fmt.Errorf("%w: Snapshot returned none", ErrInvalidExecutionState)
 	}
 	return state, err
 }

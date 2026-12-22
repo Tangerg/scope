@@ -88,7 +88,7 @@ func TestChildResolutionRejectsWrongResolverRevision(t *testing.T) {
 	child = must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "one"}))
 	requested := must(runtime.Build().Bind[int, int](BindingConfig{Definition: leaf, Revision: "two"})).Ref()
 	spec := ChildSpec{Key: must(ParseChildKey("leaf")), Program: requested, Input: must(EncodePayload(1))}
-	runRejectedChild(t, runtime, child.Erase(), spec)
+	runRejectedChild(t, runtime, child.Erase(), spec, failureChildRequestInvalid)
 	if leaf.starts != 0 || resolutions != 1 {
 		t.Fatalf("mismatched child: starts=%d resolutions=%d", leaf.starts, resolutions)
 	}
@@ -105,19 +105,44 @@ func TestChildAdmissionFollowsThePayloadAndTheResolvedContract(t *testing.T) {
 	t.Run("different target", func(t *testing.T) {
 		spec := valid
 		spec.Program = words.Ref()
-		runRejectedChild(t, runtime, words.Erase(), spec)
+		runRejectedChild(t, runtime, words.Erase(), spec, failureChildRequestInvalid)
 	})
 	t.Run("different value", func(t *testing.T) {
 		spec := valid
 		spec.Input = must(words.Descriptor().EncodeInput("not an integer"))
-		runRejectedChild(t, runtime, numbers.Erase(), spec)
+		runRejectedChild(t, runtime, numbers.Erase(), spec, failureChildRequestInvalid)
 	})
 	if ints.starts != 0 || text.starts != 0 {
 		t.Fatalf("mismatched contract reached Start: %d integer and %d string starts", ints.starts, text.starts)
 	}
 }
 
-func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Payload], spec ChildSpec) {
+// A grant the parent cannot make is not a malformed request, so the rejection
+// keeps the classification of the bound that refused it.
+func TestARejectedStartNamesTheGrantItsParentLacks(t *testing.T) {
+	runtime := kernelRuntime(t, Config{Budget: Budget{Steps: NewQuota(8)}})
+	child := newTypedFixtureDefinition[int](t, "test.child")
+	program := must(runtime.Build().Bind[int, int](BindingConfig{Definition: child, Revision: "one"})).Erase()
+	valid := must((ChildBinding{Program: program}).Spec(must(ParseChildKey("child")), must(EncodePayload(1))))
+	for name, test := range map[string]struct {
+		change func(*ChildSpec)
+		want   FailureClassification
+	}{
+		"capability": {func(c *ChildSpec) { c.Capabilities = must(NewCapabilitySet(must(ParseCapability("test.write")))) }, ErrCapabilityDenied.Classification()},
+		"budget":     {func(c *ChildSpec) { c.Budget.Steps = NewQuota(9) }, ErrResourceLimitExceeded.Classification()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := valid
+			test.change(&spec)
+			runRejectedChild(t, runtime, program, spec, test.want)
+		})
+	}
+	if child.starts != 0 {
+		t.Fatalf("a refused child started %d times", child.starts)
+	}
+}
+
+func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Payload], spec ChildSpec, want FailureClassification) {
 	t.Helper()
 	start := must(NewChildStartEffect(spec))
 	parent := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.parent"), step: func(_ context.Context, turn Turn) (Transition, error) {
@@ -126,7 +151,7 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 		}
 		rejection, ok := turn.Messages.At(0).(StartRejection)
 		child, err := turn.Process.Child(spec.Key)
-		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureChildRequestInvalid.Code() {
+		if !ok || err != nil || rejection.Child != child || rejection.Failure.Classification() != want {
 			return Transition{}, errors.New("expected a rejected child start")
 		}
 		return Complete(1, must(EncodePayload(0)))

@@ -29,7 +29,7 @@ func TestInvalidStepCandidatesCannotPublishProgress(t *testing.T) {
 			handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 			result := must(handle.Await(t.Context()))
 			failure, failed := result.Termination().Failure()
-			if !failed || failure.Kind() != FailureKindContract || failure.Code() != failureExecutionTransitionInvalid.Code() {
+			if !failed || failure.Classification() != ErrInvalidTransition.Classification() {
 				t.Fatalf("malformed Step did not fail at its contract: %+v", failure)
 			}
 			log, _, err := store.Load(t.Context(), handle.ID())
@@ -53,7 +53,7 @@ func TestDispatcherEffectWithoutADispatcherRejectsTheWholeStep(t *testing.T) {
 	handle := must(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))
 	result := must(handle.Await(t.Context()))
 	failure, failed := result.Termination().Failure()
-	if !failed || failure.Kind() != FailureKindContract || failure.Code() != failureExecutionEffectInvalid.Code() {
+	if !failed || failure.Classification() != ErrInvalidEffect.Classification() {
 		t.Fatalf("an undispatchable Effect was admitted: %+v", failure)
 	}
 	log, _, err := store.Load(t.Context(), handle.ID())

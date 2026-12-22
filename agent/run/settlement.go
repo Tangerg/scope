@@ -49,8 +49,11 @@ func NewSettlement(status SettlementStatus, payload Payload) (Settlement, error)
 	if status == SettlementStatusFailed {
 		return Settlement{}, fmt.Errorf("%w: failed settlements require a Failure", ErrInvalidSettlement)
 	}
-	if !status.Valid() || !payload.Valid() {
-		return Settlement{}, ErrInvalidSettlement
+	if !status.Valid() {
+		return Settlement{}, fmt.Errorf("%w: a status is required", ErrInvalidSettlement)
+	}
+	if !payload.Valid() {
+		return Settlement{}, fmt.Errorf("%w: a %s settlement requires a payload", ErrInvalidSettlement, status)
 	}
 	return Settlement{status: status, payload: payload}, nil
 }

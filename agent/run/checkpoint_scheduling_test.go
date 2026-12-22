@@ -106,7 +106,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	writer.steps[root] = func() {}
 	cancel()
 	// The canceled Step reports before the owner has looked at its Host.
-	writer.handleResults(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
+	writer.handleResults(stepResult{process: root, failure: failureOf(host.Err(), failureExecutionStepFailed)})
 	writer.servePending()
 	if writer.failure != nil {
 		t.Fatal(writer.failure)

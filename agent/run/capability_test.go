@@ -49,7 +49,7 @@ func TestRuntimeEnforcesDispatcherEffectCapabilities(t *testing.T) {
 	if denied.Termination().Status() != StatusFailed || dispatcher.calls.Load() != 0 {
 		t.Fatalf("denied status = %s, dispatcher calls = %d", denied.Termination().Status(), dispatcher.calls.Load())
 	}
-	if failure, ok := denied.Termination().Failure(); !ok || failure.Code() != "runtime.capability.denied" {
+	if failure, ok := denied.Termination().Failure(); !ok || failure.Classification() != ErrCapabilityDenied.Classification() {
 		t.Fatalf("denied failure = %#v", failure)
 	}
 	if closeErr := deniedRuntime.Close(context.WithoutCancel(t.Context())); closeErr != nil {

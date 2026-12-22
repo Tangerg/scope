@@ -2,7 +2,6 @@ package run
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
@@ -10,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-var ErrInvalidEffect = errors.New("run: invalid effect")
+var ErrInvalidEffect = NewClassifiedError(FailureKindContract, "execution.effect.invalid", "run: invalid effect")
 
 type EffectTarget string
 

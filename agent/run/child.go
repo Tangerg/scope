@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
@@ -39,8 +40,11 @@ func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
-	if !c.Valid() || !key.Valid() || !input.Valid() {
-		return ChildSpec{}, ErrInvalidChildStart
+	if !c.Valid() {
+		return ChildSpec{}, fmt.Errorf("%w: the binding has no Program", ErrInvalidChildStart)
+	}
+	if !key.Valid() || !input.Valid() {
+		return ChildSpec{}, fmt.Errorf("%w: a key and an input are required", ErrInvalidChildStart)
 	}
 	input, err := c.Program.Descriptor().AdmitInput(input)
 	if err != nil {
@@ -97,7 +101,7 @@ func (c *ChildSpec) UnmarshalJSON(data []byte) error {
 
 func NewChildStartEffect(spec ChildSpec) (Effect, error) {
 	if !spec.Valid() {
-		return Effect{}, ErrInvalidChildStart
+		return Effect{}, fmt.Errorf("%w: a key, a Program and an input are required", ErrInvalidChildStart)
 	}
 	return Effect{operation: &spec}, nil
 }
@@ -108,7 +112,7 @@ func NewChildSignalEffect(child ProcessID, signal Signal) (Effect, error) {
 
 func (c *childSignal) effect() (Effect, error) {
 	if !c.Child.Valid() || !c.Signal.Valid() {
-		return Effect{}, ErrInvalidChildControl
+		return Effect{}, fmt.Errorf("%w: a child and a Signal are required", ErrInvalidChildControl)
 	}
 	return Effect{operation: c}, nil
 }
@@ -119,7 +123,7 @@ func NewChildCancelEffect(child ProcessID, reason string) (Effect, error) {
 
 func (c *childCancellation) effect() (Effect, error) {
 	if !c.Child.Valid() || !ValidTerminationReason(c.Reason) {
-		return Effect{}, ErrInvalidChildControl
+		return Effect{}, fmt.Errorf("%w: a child and a termination reason are required", ErrInvalidChildControl)
 	}
 	return Effect{operation: c}, nil
 }

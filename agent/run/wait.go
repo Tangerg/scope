@@ -42,7 +42,7 @@ func (w Wait) AdmitAnswer(payload Payload) (Payload, error) {
 		limit = MaxPayloadBytes
 	}
 	if !payload.Valid() || payload.Size() > limit {
-		return Payload{}, fmt.Errorf("%w: answer size", ErrSignalRejected)
+		return Payload{}, fmt.Errorf("%w: an answer must be a payload of at most %d bytes", ErrSignalRejected, limit)
 	}
 	if !w.AnswerSchema.Valid() {
 		return payload, nil

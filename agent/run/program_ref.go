@@ -19,9 +19,10 @@ type ProgramRef struct {
 }
 
 func newProgramRef(declaration programDeclaration) (ProgramRef, error) {
-	if !QualifiedName(declaration.Name).Valid() || !declaration.Build.Valid() ||
-		declaration.Revision != "" && !ValidDescription(declaration.Revision) ||
-		!declaration.Contract.Valid() || !declaration.Configuration.Valid() || !declaration.Children.Valid() {
+	if declaration.Revision != "" && !ValidDescription(declaration.Revision) {
+		return ProgramRef{}, fmt.Errorf("%w: a revision must be trimmed UTF-8 and at most %d bytes", ErrInvalidProgramRef, MaxDescriptionBytes)
+	}
+	if !QualifiedName(declaration.Name).Valid() || !declaration.Build.Valid() || !declaration.Contract.Valid() || !declaration.Configuration.Valid() || !declaration.Children.Valid() {
 		return ProgramRef{}, ErrInvalidProgramRef
 	}
 	digest, err := digestJSON(declaration)
@@ -39,8 +40,8 @@ func (p ProgramRef) Valid() bool    { return p.digest.Valid() }
 // A log can admit Effects from the declaration alone, even without the
 // implementation that will dispatch them during execution.
 func (p ProgramRef) admitEffect(effect Effect, granted CapabilitySet) error {
-	if !granted.Allows(effect.Policy().RequiredCapabilities) {
-		return ErrInvalidCapability
+	if err := granted.admit(effect.Policy().RequiredCapabilities); err != nil {
+		return err
 	}
 	if !p.declaration.Dispatch && effect.Target() == EffectTargetDispatcher {
 		return fmt.Errorf("%w: the Program has no Dispatcher", ErrInvalidEffect)

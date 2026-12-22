@@ -521,13 +521,10 @@ func (p *processState) distinctStarts(declared []Effect, consumed int) bool {
 }
 
 func (p *processState) permitsChild(program ProgramRef, capabilities CapabilitySet) error {
-	if program.Build() != p.started.Program.Build() {
-		return ErrInvalidProgram
+	if build := p.started.Program.Build(); program.Build() != build {
+		return fmt.Errorf("%w: a child of build %q was bound by build %q", ErrInvalidProgram, build, program.Build())
 	}
-	if !p.started.Capabilities.Allows(capabilities) {
-		return ErrResourceLimitExceeded
-	}
-	return nil
+	return p.started.Capabilities.admit(capabilities)
 }
 
 // A child grant is charged for the life of the tree, even after reaping.

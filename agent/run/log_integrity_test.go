@@ -372,7 +372,7 @@ func TestEffectPolicyIsCommittedWithTheStep(t *testing.T) {
 	if intents := slices.Collect(decoded.Intents()); len(intents) != 1 || !intents[0].Effect.Policy().Equal(policy) || intents[0].ID != (EffectID{Process: log.Root, Step: 1}) {
 		t.Fatalf("committed intents = %+v", intents)
 	}
-	if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrInvalidCapability) {
+	if err := integrityAppend(log, step).Validate(); !errors.Is(err, ErrCapabilityDenied) {
 		t.Fatalf("an ungranted capability was committed: %v", err)
 	}
 	started.Capabilities = capabilities

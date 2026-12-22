@@ -169,8 +169,11 @@ func (s Stepped) valid() bool {
 // conform holds the Transition a Strategy returned to the turn it answers and
 // to the Program that ran it.
 func (s Stepped) conform(program Descriptor) (Stepped, error) {
-	if !s.valid() {
-		return Stepped{}, ErrInvalidTransition
+	if !s.Transition.Valid() {
+		return Stepped{}, fmt.Errorf("%w: the Step returned none", ErrInvalidTransition)
+	}
+	if s.Transition.consumed > s.Delivered {
+		return Stepped{}, fmt.Errorf("%w: consumed %d of %d delivered messages", ErrInvalidTransition, s.Transition.consumed, s.Delivered)
 	}
 	if !s.Transition.output.Valid() {
 		return s, nil

@@ -2,14 +2,14 @@ package run
 
 import (
 	"encoding/json/jsontext"
-	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-var ErrInvalidTransition = errors.New("run: invalid transition")
+var ErrInvalidTransition = NewClassifiedError(FailureKindContract, "execution.transition.invalid", "run: invalid transition")
 
 type TransitionKind string
 
@@ -91,24 +91,26 @@ func (t Transition) cancelsChild() bool {
 
 // admit is the one rule every constructed or decoded Transition passes.
 func (t Transition) admit() (Transition, error) {
-	if t.consumed < 0 || !t.validDeclarations() || !t.validShape() {
-		return Transition{}, ErrInvalidTransition
+	if t.consumed < 0 {
+		return Transition{}, fmt.Errorf("%w: consumed %d messages", ErrInvalidTransition, t.consumed)
 	}
-	return t, nil
-}
-
-func (t Transition) validDeclarations() bool {
-	for _, effect := range t.effects {
+	for index, effect := range t.effects {
 		if !effect.Valid() {
-			return false
+			return Transition{}, fmt.Errorf("%w: effect %d is invalid", ErrInvalidTransition, index)
 		}
 	}
 	for index, wait := range t.waits {
-		if !wait.Valid() || index > 0 && t.waits[index-1].compare(wait) >= 0 {
-			return false
+		if !wait.Valid() {
+			return Transition{}, fmt.Errorf("%w: wait %q is invalid", ErrInvalidTransition, wait.Key)
+		}
+		if index > 0 && t.waits[index-1].compare(wait) >= 0 {
+			return Transition{}, fmt.Errorf("%w: wait %q is repeated or out of order", ErrInvalidTransition, wait.Key)
 		}
 	}
-	return true
+	if !t.validShape() {
+		return Transition{}, fmt.Errorf("%w: kind %q cannot carry these members", ErrInvalidTransition, t.kind)
+	}
+	return t, nil
 }
 
 // validShape requires each kind to carry exactly the members it owns.

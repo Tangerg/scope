@@ -3,6 +3,7 @@ package run
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -38,10 +39,27 @@ type Config struct {
 	DispatchMiddlewares []DispatchMiddleware
 }
 
+func (c Config) validate() error {
+	switch {
+	case lo.IsNil(c.Store):
+		return errors.New("Store is required")
+	case !c.Build.Valid():
+		return fmt.Errorf("Build must be non-empty, trimmed UTF-8, and at most %d bytes", MaxDescriptionBytes)
+	case c.ProgramResolver != nil && lo.IsNil(c.ProgramResolver):
+		return errors.New("ProgramResolver is typed nil")
+	case c.ProcessAdmitter != nil && lo.IsNil(c.ProcessAdmitter):
+		return errors.New("ProcessAdmitter is typed nil")
+	case c.StoreTimeout < 0:
+		return errors.New("StoreTimeout must not be negative")
+	default:
+		return nil
+	}
+}
+
 // resolve validates c and fills in every default its zero fields select.
 func (c Config) resolve() (Config, error) {
-	if lo.IsNil(c.Store) || !c.Build.Valid() || c.ProgramResolver != nil && lo.IsNil(c.ProgramResolver) || c.ProcessAdmitter != nil && lo.IsNil(c.ProcessAdmitter) || c.StoreTimeout < 0 {
-		return Config{}, ErrInvalidConfig
+	if err := c.validate(); err != nil {
+		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 	limits, err := c.TreeLimits.resolve()
 	if err != nil {
