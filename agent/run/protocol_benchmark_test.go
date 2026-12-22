@@ -14,9 +14,7 @@ func BenchmarkReceiptAndIntent(b *testing.B) {
 		payload := controlValue(EncodePayload(strings.Repeat("x", size)))
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("input")), Payload: payload}))
 		var receipts signalReceipts
-		if err := receipts.record(signal); err != nil {
-			b.Fatal(err)
-		}
+		receipts.index(signal.receipt, 1)
 		batch := signalBatch{signal}
 		b.Run(fmt.Sprintf("retry/%d", size), func(b *testing.B) {
 			b.ReportAllocs()
@@ -130,9 +128,11 @@ func BenchmarkSignalLifecycle(b *testing.B) {
 					b.Fatal(err)
 				}
 				var received signalReceipts
-				if err := received.record(batch.entries[0].Record.(SignalAdmitted).Signal); err != nil {
+				signal := batch.entries[0].Record.(SignalAdmitted).Signal
+				if err := received.admit(signal); err != nil {
 					b.Fatal(err)
 				}
+				received.index(signal.receipt, 1)
 			}
 		})
 		b.Run("validate/"+sample.name, func(b *testing.B) {

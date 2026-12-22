@@ -105,8 +105,7 @@ func (e *Entry) admitMember(root ProcessID) error {
 		return err
 	}
 	e.Record = record
-	process := recordProcess(record)
-	if process.Valid() && process.Root() != root {
+	if process := record.process(); process.Valid() && process.Root() != root {
 		return ErrInvalidLog
 	}
 	return nil

@@ -490,6 +490,7 @@ func TestLogWireRejectsInvalidCoordinatesAndVariants(t *testing.T) {
 type foreignIntegrityRecord struct{}
 
 func (foreignIntegrityRecord) recordKind() RecordKind { return RecordKindStarted }
+func (foreignIntegrityRecord) process() ProcessID     { return ProcessID{} }
 func (foreignIntegrityRecord) valid() bool            { return true }
 
 type integrityStore struct {

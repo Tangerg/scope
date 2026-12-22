@@ -36,6 +36,8 @@ const (
 // implements it, so a Store can rely on EncodeRecord and DecodeRecord alone.
 type Record interface {
 	recordKind() RecordKind
+	// process names the process the record is about, zero for the whole tree.
+	process() ProcessID
 	valid() bool
 }
 
@@ -57,6 +59,7 @@ func (s *Started) UnmarshalJSON(data []byte) error {
 }
 
 func (Started) recordKind() RecordKind { return RecordKindStarted }
+func (s Started) process() ProcessID   { return s.Process }
 
 func (s Started) valid() bool { return s.Process.IsRoot() && s.validDeclaration() }
 
@@ -77,11 +80,6 @@ func (s Started) IntentDigest() (Digest, error) {
 		return Digest{}, ErrInvalidStart
 	}
 	return digestJSON(startIntent{Program: s.Program, Input: s.Input, Budget: s.Budget, Limits: s.Limits, Capabilities: s.Capabilities})
-}
-
-func (s Started) childSpec() ChildSpec {
-	key, _ := s.Process.Key()
-	return ChildSpec{Key: key, ProgramRef: s.Program, Input: s.Input, Budget: s.Budget, Capabilities: s.Capabilities}
 }
 
 type startIntent struct {
@@ -105,6 +103,7 @@ type Spawned struct {
 }
 
 func (Spawned) recordKind() RecordKind { return RecordKindSpawned }
+func (s Spawned) process() ProcessID   { return s.Process }
 func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Program.Valid() && !s.At.IsZero() }
 
 func (s Spawned) EffectID() EffectID {
@@ -122,6 +121,7 @@ type ChildCanceled struct {
 }
 
 func (ChildCanceled) recordKind() RecordKind { return RecordKindChildCanceled }
+func (c ChildCanceled) process() ProcessID   { return c.Process }
 func (c ChildCanceled) valid() bool          { return c.EffectID().Valid() && !c.At.IsZero() }
 
 func (c ChildCanceled) EffectID() EffectID {
@@ -139,6 +139,7 @@ func (c ChildCanceled) Settlement() EffectSettled {
 type Activated struct{}
 
 func (Activated) recordKind() RecordKind { return RecordKindActivated }
+func (Activated) process() ProcessID     { return ProcessID{} }
 func (Activated) valid() bool            { return true }
 
 type SignalAdmitted struct {
@@ -148,6 +149,7 @@ type SignalAdmitted struct {
 }
 
 func (SignalAdmitted) recordKind() RecordKind { return RecordKindSignalAdmitted }
+func (s SignalAdmitted) process() ProcessID   { return s.Process }
 func (s SignalAdmitted) valid() bool          { return s.Process.Valid() && s.Signal.Valid() && !s.At.IsZero() }
 
 // Stepped commits one Step. Its Transition is the only encoding of the
@@ -162,6 +164,7 @@ type Stepped struct {
 }
 
 func (Stepped) recordKind() RecordKind { return RecordKindStepped }
+func (s Stepped) process() ProcessID   { return s.Process }
 
 func (s Stepped) valid() bool {
 	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.Consumed() <= s.Delivered && !s.At.IsZero()
@@ -199,6 +202,7 @@ type EffectSettled struct {
 }
 
 func (EffectSettled) recordKind() RecordKind { return RecordKindEffectSettled }
+func (e EffectSettled) process() ProcessID   { return e.ID.Process }
 
 func (e EffectSettled) valid() bool {
 	return e.ID.Valid() && !e.At.IsZero() && e.Outcome.Valid()
@@ -211,6 +215,7 @@ type Exited struct {
 }
 
 func (Exited) recordKind() RecordKind { return RecordKindExited }
+func (e Exited) process() ProcessID   { return e.Process }
 
 func (e Exited) valid() bool {
 	return e.Process.Valid() && e.Termination.Valid() && !e.At.IsZero()
@@ -223,6 +228,7 @@ type ExecutionFailed struct {
 }
 
 func (ExecutionFailed) recordKind() RecordKind { return RecordKindExecutionFailed }
+func (e ExecutionFailed) process() ProcessID   { return e.Process }
 
 func (e ExecutionFailed) valid() bool {
 	return e.Process.Valid() && e.Failure.Valid() && !e.At.IsZero()
@@ -271,6 +277,7 @@ type ControlRequested struct {
 }
 
 func (ControlRequested) recordKind() RecordKind { return RecordKindControlRequested }
+func (c ControlRequested) process() ProcessID   { return c.Process }
 
 func (c ControlRequested) valid() bool {
 	return c.Process.Valid() && !c.At.IsZero() && c.Kind.admits(c.Reason, c.CorrelationID)
@@ -389,31 +396,4 @@ func decodeRecord(kind RecordKind, data []byte) (Record, error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidLog, err)
 	}
 	return value, nil
-}
-
-func recordProcess(record Record) ProcessID {
-	switch value := record.(type) {
-	case Started:
-		return value.Process
-	case ChildCanceled:
-		return value.Process
-	case Spawned:
-		return value.Process
-	case SignalAdmitted:
-		return value.Process
-	case Stepped:
-		return value.Process
-	case EffectSettled:
-		return value.ID.Process
-	case Exited:
-		return value.Process
-	case ExecutionFailed:
-		return value.Process
-	case ControlRequested:
-		return value.Process
-	case Checkpoint:
-		return value.root()
-	default:
-		return ProcessID{}
-	}
 }

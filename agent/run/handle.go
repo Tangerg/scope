@@ -17,10 +17,6 @@ type Handle[O any] struct {
 	epoch   Epoch
 }
 
-func typedHandle[O any](h *Handle[Payload]) *Handle[O] {
-	return &Handle[O]{runtime: h.runtime, tree: h.tree, process: h.process, id: h.id, program: h.program, epoch: h.epoch}
-}
-
 func (h *Handle[O]) ID() ProcessID          { return h.id }
 func (h *Handle[O]) ProgramRef() ProgramRef { return h.program }
 func (h *Handle[O]) Epoch() Epoch           { return h.epoch }
@@ -357,6 +353,11 @@ func (s signalCommand) records(t *treeRuntime, p *processState) ([]Record, error
 	fresh, err := s(p.receipts)
 	if err != nil || len(fresh) == 0 {
 		return nil, err
+	}
+	for index, signal := range fresh {
+		if fresh[index], err = p.conformSignal(signal); err != nil {
+			return nil, err
+		}
 	}
 	if err := p.admitSignals(fresh, t.state.limits); err != nil {
 		return nil, err

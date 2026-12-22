@@ -70,6 +70,16 @@ func newProcessState(started Started) *processState {
 	return &processState{done: make(chan struct{}), started: started}
 }
 
+// start creates the Execution of a process that has not stepped.
+func (p *processState) start() error {
+	execution, err := startExecution(p.program.definition, p.started.Input)
+	if err != nil {
+		return err
+	}
+	p.execution = execution
+	return nil
+}
+
 func (p *processState) exited() bool { return !p.exitedAt.IsZero() }
 
 func (p *processState) status() Status {
@@ -85,76 +95,6 @@ func (p *processState) status() Status {
 	default:
 		return StatusRunning
 	}
-}
-
-func (p *processState) applyRecord(ctx context.Context, entry Entry, limits TreeLimits, mode foldMode) (Inbox, error) {
-	switch value := entry.Record.(type) {
-	case Stepped:
-		if mode != commitAdmitted {
-			if err := p.admitStep(&value, limits); err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-		}
-		var operands effectOperands
-		if mode == replayHistory {
-			var err error
-			if operands, err = p.verifyStep(ctx, value); err != nil {
-				return Inbox{}, err
-			}
-		}
-		consumed := p.advance(value)
-		p.supply(operands)
-		return consumed, nil
-	case EffectSettled:
-		pos := value.ID.Position()
-		var pending effectState
-		if mode == commitAdmitted {
-			pending = p.pending[pos]
-		} else {
-			var err error
-			pending, err = p.settleable(pos)
-			if err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-			if err = p.admitSettlement(pending, value.Outcome); err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-		}
-		if mode == replayHistory {
-			if err := p.validateResolution(pending, value.Outcome); err != nil {
-				return Inbox{}, err
-			}
-		}
-		p.settle(pending, value)
-	case SignalAdmitted:
-		if mode == commitAdmitted {
-			p.receipts.index(value.Signal.receipt, 1)
-		} else {
-			signals := []Signal{value.Signal}
-			if err := p.admitSignals(signals, limits); err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-			value.Signal = signals[0]
-			if err := p.receipts.record(value.Signal); err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-		}
-		p.deliver(value.Signal)
-	case ControlRequested:
-		if mode != commitAdmitted {
-			if err := p.admitControl(value.Kind); err != nil {
-				return Inbox{}, entry.rejected(err)
-			}
-		}
-		p.control(value)
-	case ExecutionFailed:
-		if err := p.failExecution(value.Failure); err != nil {
-			return Inbox{}, entry.rejected(err)
-		}
-	default:
-		return Inbox{}, ErrInvalidLog
-	}
-	return Inbox{}, nil
 }
 
 func (p *processState) control(control ControlRequested) {
@@ -211,34 +151,57 @@ func (p *processState) canStep() bool { return !p.terminal.Valid() && !p.yielded
 
 func (p *processState) ready() bool { return !p.paused && p.canStep() }
 
-// The batch owns its signal values. Admission enriches only the payload's
-// schema check, preserving the canonical bytes and original receipt.
+// conformSignal checks a payload against the contract that receives it: the
+// Wait it answers, or the bound Program's signal schema. The result carries
+// that check, so neither admission nor the Step repeats it.
+func (p *processState) conformSignal(signal Signal) (Signal, error) {
+	var payload Payload
+	var err error
+	if key := signal.Wait(); !key.Valid() {
+		payload, err = p.program.descriptor.AdmitSignal(signal.payload)
+	} else if binding, bound := p.waits[key]; bound {
+		payload, err = binding.wait.AdmitAnswer(signal.payload)
+	} else {
+		// Admission rejects an answer to a Wait the process does not offer.
+		return signal, nil
+	}
+	if err != nil {
+		return Signal{}, err
+	}
+	signal.payload = payload
+	return signal, nil
+}
+
 func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
 	}
-	for i := range signals {
-		signal := &signals[i]
-		var payload Payload
-		var err error
-		if key := signal.Wait(); key.Valid() {
-			binding, found := p.waits[key]
-			if !found || !p.waitPending(binding) {
-				return ErrSignalRejected
-			}
-			payload, err = binding.wait.AdmitAnswer(signal.payload)
-		} else if p.program.Valid() {
-			payload, err = p.program.descriptor.AdmitSignal(signal.payload)
-		} else {
-			// Inspection has no bound Program.
+	for _, signal := range signals {
+		key := signal.Wait()
+		if !key.Valid() {
 			continue
 		}
-		if err != nil {
+		binding, found := p.waits[key]
+		if !found || !p.waitPending(binding) {
+			return ErrSignalRejected
+		}
+		if _, err := binding.wait.AdmitAnswer(signal.payload); err != nil {
 			return err
 		}
-		signal.payload = payload
 	}
 	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0)
+}
+
+func (p *processState) admitRecordedSignal(signal Signal, limits TreeLimits) error {
+	if err := p.admitSignals([]Signal{signal}, limits); err != nil {
+		return err
+	}
+	return p.receipts.admit(signal)
+}
+
+func (p *processState) accept(signal Signal) {
+	p.receipts.index(signal.receipt, 1)
+	p.deliver(signal)
 }
 
 func (p *processState) inbox() Inbox {
@@ -314,14 +277,13 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	return consumed
 }
 
-// failExecution records a Step the runtime rejected or a state it could not
-// capture, which can also happen while the process waits. The process then
+// The runtime fails a process whose Step it rejected or whose state it could
+// not capture, which can also happen while the process waits. The process then
 // drains its children and pending Effects before it can exit.
-func (p *processState) failExecution(failure Failure) error {
+func (p *processState) admitFailure() error {
 	if p.terminal.Valid() {
 		return ErrInvalidLog
 	}
-	p.terminate(failure.termination())
 	return nil
 }
 
@@ -432,7 +394,12 @@ func (p *processState) settleable(pos EffectPosition) (effectState, error) {
 
 // Recorded settlements must prove their origin before a Definition sees
 // the evidence. The writer establishes these facts when it runs each Effect.
-func (p *processState) admitSettlement(pending effectState, outcome Settlement) error {
+func (p *processState) admitSettlement(settled EffectSettled) error {
+	pending, err := p.settleable(settled.ID.Position())
+	if err != nil {
+		return err
+	}
+	outcome := settled.Outcome
 	if pending.effect.Target() == EffectTargetFramework {
 		switch outcome.Status() {
 		case SettlementStatusUnknown:
@@ -462,17 +429,19 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 	})
 }
 
-func (p *processState) settle(pending effectState, settled EffectSettled) {
+func (p *processState) settle(settled EffectSettled) {
+	pos := settled.ID.Position()
 	if settled.Outcome.Status() == SettlementStatusUnknown {
-		p.dispatchState(settled.ID.Position()).unknown = settled.Outcome
+		p.dispatchState(pos).unknown = settled.Outcome
 		return
 	}
-	p.complete(settled.ID.Position())
+	effect := p.pending[pos].effect
+	p.complete(pos)
 	if p.terminal.Valid() {
 		return
 	}
 	// The only settlement of a start is its failure; Spawned records success.
-	if start, ok := pending.effect.ChildStart(); ok {
+	if start, ok := effect.ChildStart(); ok {
 		child, _ := p.started.Process.Child(start.Key)
 		failure, _ := settled.Outcome.Failure()
 		p.deliver(Rejection{Child: child, Failure: failure})
@@ -534,27 +503,30 @@ func (p *processState) distinctStarts(declared []Effect, consumed uint32) bool {
 	return true
 }
 
-func (p *processState) permitsChild(spec ChildSpec) error {
-	if spec.ProgramRef.Build() != p.started.Program.Build() {
+func (p *processState) permitsChild(program ProgramRef, capabilities CapabilitySet) error {
+	if program.Build() != p.started.Program.Build() {
 		return ErrInvalidProgram
 	}
-	if !p.started.Capabilities.Allows(spec.Capabilities) {
+	if !p.started.Capabilities.Allows(capabilities) {
 		return ErrResourceLimitExceeded
 	}
 	return nil
 }
 
 // A child grant is charged for the life of the tree, even after reaping.
-func (p *processState) childGrant(requested Budget) (allocation, error) {
+func (p *processState) admitGrant(requested Budget) error {
 	allocated, ok := p.started.Budget.allocate(p.allocated, requested)
-	if !ok || !p.coversGrant(allocated) {
-		return allocation{}, ErrResourceLimitExceeded
+	if !ok || !p.started.Budget.covers(p.usage(), allocated, p.reservedMessages()) {
+		return ErrResourceLimitExceeded
 	}
-	return allocated, nil
+	return nil
 }
 
-func (p *processState) coversGrant(allocated allocation) bool {
-	return p.started.Budget.covers(p.usage(), allocated, p.reservedMessages())
+func (p *processState) admitExit(exited Exited) error {
+	if p.exited() || !p.drained() || !p.terminal.equal(exited.Termination) {
+		return ErrInvalidLog
+	}
+	return nil
 }
 
 func (p *processState) finish(at time.Time) {
@@ -742,7 +714,7 @@ func hasWakeSource(effects int, children uint64, offer bool) bool {
 	return effects != 0 || children != 0 || offer
 }
 
-func (p *processState) admitStep(step *Stepped, limits TreeLimits) error {
+func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 	if !p.canStep() || step.Step != p.progress.CommittedSteps+1 {
 		return ErrInvalidLog
 	}
@@ -750,7 +722,7 @@ func (p *processState) admitStep(step *Stepped, limits TreeLimits) error {
 	if !transition.Valid() || transition.consumed > delivered || uint64(delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidTransition
 	}
-	_, charge := UsageFromRecord(*step)
+	_, charge := UsageFromRecord(step)
 	if err := p.admitResources(limits, charge, transition.consumed); err != nil {
 		return err
 	}
@@ -762,13 +734,6 @@ func (p *processState) admitStep(step *Stepped, limits TreeLimits) error {
 	}
 	if err := p.admitWaits(transition.waits, delivered); err != nil {
 		return err
-	}
-	if transition.output.Valid() && p.program.Valid() {
-		output, err := p.program.descriptor.AdmitOutput(transition.output)
-		if err != nil {
-			return err
-		}
-		step.Transition.output = output
 	}
 	for _, effect := range transition.effects {
 		if err := p.started.Program.admitEffect(effect, p.started.Capabilities); err != nil {

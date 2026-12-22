@@ -47,7 +47,7 @@ func TestAwaitCancellationAtTheLocalResultBoundary(t *testing.T) {
 				tree.mu.Lock()
 				var commitErr error
 				for _, entry := range finished.Entries[len(log.Entries):] {
-					if _, commitErr = state.apply(entry); commitErr != nil {
+					if _, commitErr = state.fold(entry); commitErr != nil {
 						break
 					}
 				}

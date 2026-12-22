@@ -42,11 +42,7 @@ type Transition struct {
 }
 
 func Continue(consumed uint32, effects ...Effect) (Transition, error) {
-	t := Transition{kind: TransitionKindContinue, consumed: consumed, effects: slices.Clone(effects)}
-	if !t.wellFormed() {
-		return Transition{}, ErrInvalidTransition
-	}
-	return t, nil
+	return Transition{kind: TransitionKindContinue, consumed: consumed, effects: slices.Clone(effects)}.admit()
 }
 
 // Yield declares effects in dispatch order and waits as a set keyed by
@@ -54,26 +50,15 @@ func Continue(consumed uint32, effects ...Effect) (Transition, error) {
 func Yield(consumed uint32, effects []Effect, waits ...Wait) (Transition, error) {
 	t := Transition{kind: TransitionKindYield, consumed: consumed, effects: slices.Clone(effects), waits: slices.Clone(waits)}
 	slices.SortFunc(t.waits, Wait.compare)
-	if !t.wellFormed() {
-		return Transition{}, ErrInvalidTransition
-	}
-	return t, nil
+	return t.admit()
 }
 
 func Complete(consumed uint32, output Payload) (Transition, error) {
-	t := Transition{kind: TransitionKindComplete, consumed: consumed, output: output}
-	if !t.wellFormed() {
-		return Transition{}, ErrInvalidTransition
-	}
-	return t, nil
+	return Transition{kind: TransitionKindComplete, consumed: consumed, output: output}.admit()
 }
 
 func Fail(consumed uint32, failure Failure) (Transition, error) {
-	t := Transition{kind: TransitionKindFail, consumed: consumed, failure: failure}
-	if !t.wellFormed() {
-		return Transition{}, ErrInvalidTransition
-	}
-	return t, nil
+	return Transition{kind: TransitionKindFail, consumed: consumed, failure: failure}.admit()
 }
 
 func (t Transition) Kind() TransitionKind     { return t.kind }
@@ -84,8 +69,7 @@ func (t Transition) Waits() []Wait            { return slices.Clone(t.waits) }
 func (t Transition) Output() (Payload, bool)  { return t.output, t.output.Valid() }
 func (t Transition) Failure() (Failure, bool) { return t.failure, t.failure.Valid() }
 
-// Valid reports whether t was built by a constructor or decoded; both admit
-// only well-formed transitions.
+// Valid distinguishes the zero value from an admitted Transition.
 func (t Transition) Valid() bool { return t.kind != TransitionKindInvalid }
 
 // termination reports how the process ends when t is its last Step.
@@ -100,11 +84,30 @@ func (t Transition) termination() (Termination, bool) {
 	}
 }
 
+// conform checks a completing output against the Program that produced it.
+func (t Transition) conform(program Descriptor) (Transition, error) {
+	if !t.output.Valid() {
+		return t, nil
+	}
+	output, err := program.AdmitOutput(t.output)
+	if err != nil {
+		return Transition{}, err
+	}
+	t.output = output
+	return t, nil
+}
+
 func (t Transition) cancelsChild() bool {
 	return slices.ContainsFunc(t.effects, Effect.cancelsChild)
 }
 
-func (t Transition) wellFormed() bool { return t.declarationsValid() && t.shapeMatchesKind() }
+// admit is the one rule every constructed or decoded Transition passes.
+func (t Transition) admit() (Transition, error) {
+	if !t.declarationsValid() || !t.shapeMatchesKind() {
+		return Transition{}, ErrInvalidTransition
+	}
+	return t, nil
+}
 
 func (t Transition) declarationsValid() bool {
 	for _, effect := range t.effects {
@@ -153,9 +156,9 @@ func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if wire.Consumed == nil {
 		return ErrInvalidTransition
 	}
-	value := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output, failure: wire.Failure}
-	if !value.wellFormed() {
-		return ErrInvalidTransition
+	value, err := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output, failure: wire.Failure}.admit()
+	if err != nil {
+		return err
 	}
 	*t = value
 	return nil

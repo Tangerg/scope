@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"time"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
@@ -60,6 +61,11 @@ type ChildSpec struct {
 }
 
 func (c ChildSpec) Valid() bool { return c.Key.Valid() && c.ProgramRef.Valid() && c.Input.Valid() }
+
+// started declares the child process that c starts.
+func (c ChildSpec) started(process ProcessID, at time.Time) Started {
+	return Started{Process: process, Program: c.ProgramRef, Input: c.Input, Budget: c.Budget, Capabilities: c.Capabilities, At: at}
+}
 
 // Equal reports whether both specs start the same child: one key, Program,
 // input and resource grant.

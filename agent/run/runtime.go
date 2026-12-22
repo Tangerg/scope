@@ -109,7 +109,7 @@ func (r *Runtime) Start[I, O any](ctx context.Context, program Program[I, O], re
 	if err != nil {
 		return nil, err
 	}
-	return typedHandle[O](handle), nil
+	return (*Handle[O])(handle), nil
 }
 
 // Run waits for the result and stops local work when ctx is canceled.
@@ -130,7 +130,7 @@ func (r *Runtime) Run[I, O any](ctx context.Context, program Program[I, O], inpu
 	if err != nil {
 		return zero, err
 	}
-	result, err := typedHandle[O](handle).Await(ctx)
+	result, err := (*Handle[O])(handle).Await(ctx)
 	// Run owns the anonymous writer; only Start and Recover transfer that
 	// lifetime to a Handle. The durable log remains available for recovery.
 	if handle.tree != nil {
@@ -211,7 +211,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 		tree.cancel()
 		return nil, tree.interrupted(err)
 	}
-	handle := &Handle[Payload]{runtime: r, tree: tree, process: p, id: root, program: program.ProgramRef(), epoch: state.epoch}
+	handle := tree.handle(p)
 	go tree.run()
 	return handle, nil
 }
@@ -279,9 +279,9 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		tree.cancel()
 		return nil, err
 	}
-	handle := &Handle[O]{runtime: r, tree: tree, process: state.rootProcess, id: root, program: program.ProgramRef(), epoch: state.epoch}
+	handle := tree.handle(state.rootProcess)
 	go tree.run()
-	return handle, nil
+	return (*Handle[O])(handle), nil
 }
 
 // Restorable reports whether Recover would restore log against program,
@@ -325,7 +325,7 @@ func (r *Runtime) Process(id ProcessID) (*Handle[Payload], bool) {
 	if p == nil {
 		return nil, false
 	}
-	return &Handle[Payload]{runtime: r, tree: tree, process: p, id: id, program: p.started.Program, epoch: tree.state.epoch}, true
+	return tree.handle(p), true
 }
 
 // Inspect projects the tree's recovery cut from the Store, so it reports the
@@ -737,9 +737,10 @@ func (r *Runtime) reapedReceipts(ctx context.Context, process, subtree ProcessID
 				if !found {
 					return false, ErrInvalidLog
 				}
-				if err := receipts.record(record.Signal); err != nil {
-					return false, fmt.Errorf("%w: record %d: %w", ErrInvalidLog, entry.LSN, err)
+				if err := receipts.admit(record.Signal); err != nil {
+					return false, entry.rejected(err)
 				}
+				receipts.index(record.Signal.receipt, 1)
 			}
 		case Exited:
 			if record.Process == process {
@@ -869,22 +870,28 @@ func (r *Runtime) replay(ctx context.Context, state *treeState, program Program[
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := state.foldEntry(ctx, entry, replayHistory, state.spawn); err != nil {
-		return err
+	entry, err := state.conform(entry)
+	if err == nil {
+		err = state.admit(entry)
 	}
-	started, ok := entry.Start()
-	if !ok {
-		return nil
+	if err != nil {
+		return entry.rejected(err)
 	}
-	process := state.lookup(started.Process)
-	if err := r.bindRestoredProcess(state, process, program); err != nil {
-		return err
-	}
-	execution, err := startExecution(process.program.definition, process.started.Input)
+	operands, err := state.verify(ctx, entry)
 	if err != nil {
 		return err
 	}
-	process.execution = execution
+	state.apply(entry)
+	switch record := entry.Record.(type) {
+	case Stepped:
+		state.lookup(record.Process).supply(operands)
+	case Started, Spawned:
+		p := state.lookup(record.process())
+		if err := r.bindRestoredProcess(state, p, program); err != nil {
+			return err
+		}
+		return p.start()
+	}
 	return nil
 }
 
@@ -915,19 +922,19 @@ func (r *Runtime) bindRestoredProcess(state *treeState, process *processState, r
 		}
 		process.terminal.output = result
 	}
+	process.program = bound
 	original := process.inbox()
 	inbox := original
 	for index, message := range original.All {
-		if signal, ok := message.(Signal); ok && !signal.Wait().Valid() {
-			payload, err := bound.descriptor.AdmitSignal(signal.Payload())
+		if signal, ok := message.(Signal); ok {
+			conformed, err := process.conformSignal(signal)
 			if err != nil {
 				return err
 			}
-			inbox.retainCheck(original, index, signal, payload)
+			inbox.retainCheck(original, index, conformed)
 		}
 	}
 	process.messages = inbox.messages
-	process.program = bound
 	return nil
 }
 
@@ -944,11 +951,9 @@ func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root 
 			continue
 		}
 		if !captured.State.Valid() {
-			execution, err := startExecution(process.program.definition, process.started.Input)
-			if err != nil {
+			if err := process.start(); err != nil {
 				return err
 			}
-			process.execution = execution
 			continue
 		}
 		point := captured.RestorePoint()

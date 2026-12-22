@@ -431,7 +431,7 @@ func TestCheckpointProgressOwnsTheNextStepIdentity(t *testing.T) {
 	state := controlValue(checkpoint.tree(20, 1))
 	process := state.rootProcess
 	step := Stepped{Process: log.Root, Step: 8, Transition: controlValue(Yield(0, nil, kernelWait())), At: recordedNow()}
-	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: step}); err != nil || process.progress.CommittedSteps != 8 {
+	if _, err := state.fold(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: step}); err != nil || process.progress.CommittedSteps != 8 {
 		t.Fatalf("recovered usage did not own step admission: usage=%+v error=%v", process.usage(), err)
 	}
 }

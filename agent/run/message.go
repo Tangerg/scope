@@ -128,11 +128,10 @@ func (s signalReceipts) confirmAnswer(wait WaitKey, digest Digest) (bool, error)
 
 // An exact retry is acknowledged without appending. A second committed
 // record for the same ID or wait is therefore invalid regardless of payload.
-func (s *signalReceipts) record(signal Signal) error {
+func (s signalReceipts) admit(signal Signal) error {
 	if _, exists := s.byID[signal.ID()]; exists || s.answered(signal.Wait()) {
 		return ErrSignalConflict
 	}
-	s.index(signal.receipt, 1)
 	return nil
 }
 
@@ -246,15 +245,14 @@ func NewInbox(messages ...Message) (Inbox, error) {
 
 // A decoded or borrowed checkpoint can be inspected and recovered in
 // parallel. Detach the message slice only on the first new schema proof.
-func (i *Inbox) retainCheck(original Inbox, index int, signal Signal, payload Payload) {
-	if signal.payload.checked == payload.checked {
+func (i *Inbox) retainCheck(original Inbox, index int, checked Signal) {
+	if original.messages[index].(Signal).payload.checked == checked.payload.checked {
 		return
 	}
 	if i.shares(original) {
 		i.messages = slices.Clone(original.messages)
 	}
-	signal.payload = payload
-	i.messages[index] = signal
+	i.messages[index] = checked
 }
 
 func (i Inbox) shares(other Inbox) bool {

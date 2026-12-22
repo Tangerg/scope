@@ -134,7 +134,10 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 			return nil, err
 		}
 	}
-	return state.walk(rest, visit)
+	if err := state.walk(rest, visit); err != nil {
+		return nil, err
+	}
+	return state, nil
 }
 
 // Fold follows one append-only history. Its Runtime binds the Store and

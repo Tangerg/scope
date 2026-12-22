@@ -65,6 +65,10 @@ func newTreeRuntime(ctx context.Context, runtime *Runtime, state *treeState) *tr
 	}
 }
 
+func (t *treeRuntime) handle(p *processState) *Handle[Payload] {
+	return &Handle[Payload]{runtime: t.runtime, tree: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
+}
+
 func (t *treeRuntime) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
 
 // failureError answers a request the stopped writer can no longer serve. A
@@ -95,7 +99,8 @@ func (t *treeRuntime) interrupted(cause error) error {
 			ids = append(ids, pos.ID(p.started.Process))
 		}
 	}
-	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: canonicalEffectIDs(ids), cause: cause}
+	slices.SortFunc(ids, EffectID.Compare)
+	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: ids, cause: cause}
 }
 
 // append keeps admission order: records staged before these commit first.
@@ -135,9 +140,7 @@ func (t *treeRuntime) commit(ctx context.Context, records []Record) error {
 	if err := invokeCallbackErr("Store.Append", func() error { return t.runtime.store.Append(commitCtx, batch) }); err != nil {
 		return err
 	}
-	if err := t.applyCommitted(batch); err != nil {
-		return err
-	}
+	t.applyCommitted(batch)
 	for _, entry := range batch.entries {
 		t.wake(entry.Record)
 	}
@@ -147,7 +150,7 @@ func (t *treeRuntime) commit(ctx context.Context, records []Record) error {
 // Schedule from committed changes. Only a termination interrupts work in
 // a live tree. Rejected controls settle the caller's Effect alone.
 func (t *treeRuntime) wake(record Record) {
-	id := recordProcess(record)
+	id := record.process()
 	switch record.(type) {
 	case Started, Activated, Checkpoint:
 		return
@@ -182,16 +185,13 @@ func (t *treeRuntime) stopSubtree(p *processState) {
 	}
 }
 
-func (t *treeRuntime) applyCommitted(batch Batch) error {
+func (t *treeRuntime) applyCommitted(batch Batch) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range batch.entries {
-		if _, err := t.state.foldEntry(t.ctx, entry.Entry, commitAdmitted, t.spawn); err != nil {
-			return err
-		}
+		t.state.apply(entry.Entry)
 	}
 	t.wakeReaders()
-	return nil
 }
 
 func (t *treeRuntime) nextCommit() <-chan struct{} {
@@ -499,8 +499,11 @@ func (t *treeRuntime) stepped(result stepResult) {
 
 func (t *treeRuntime) commitStep(result stepResult) error {
 	p := result.process
-	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: result.transition, At: recordedNow()}
-	err := p.admitStep(&step, t.state.limits)
+	transition, err := result.transition.conform(p.program.descriptor)
+	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: transition, At: recordedNow()}
+	if err == nil {
+		err = p.admitStep(step, t.state.limits)
+	}
 	if err == nil {
 		err = t.state.limits.admitRecord(step)
 	}
@@ -799,8 +802,7 @@ func (t *treeRuntime) startNextChild() error {
 		start := t.childQueue[0]
 		t.childQueue[0] = nil
 		t.childQueue = t.childQueue[1:]
-		allocated, rejection := t.admitStart(start)
-		if rejection.Valid() {
+		if rejection := t.admitStart(start); rejection.Valid() {
 			if err := t.rejectChild(start.id, rejection); err != nil {
 				return err
 			}
@@ -810,7 +812,7 @@ func (t *treeRuntime) startNextChild() error {
 			continue
 		}
 		ctx, cancel := context.WithCancel(t.ctx)
-		t.preparing = &childPreparation{childRequest: start, allocated: allocated, cancel: cancel}
+		t.preparing = &childPreparation{childRequest: start, cancel: cancel}
 		program := start.parent.program
 		go func() { t.results <- t.prepareChild(ctx, start.process, program, start.spec) }()
 		return nil
@@ -819,15 +821,14 @@ func (t *treeRuntime) startNextChild() error {
 	return nil
 }
 
-func (t *treeRuntime) admitStart(start *childRequest) (allocation, Failure) {
+func (t *treeRuntime) admitStart(start *childRequest) Failure {
 	if start.parent.terminal.Valid() {
-		return allocation{}, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished)
+		return failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished)
 	}
-	allocated, err := t.state.admitChild(start.parent, *start.spec)
-	if err != nil {
-		return allocation{}, failureRuntimeChildRequestInvalid.causedBy(err)
+	if err := t.state.admitChild(start.parent, *start.spec); err != nil {
+		return failureRuntimeChildRequestInvalid.causedBy(err)
 	}
-	return allocated, Failure{}
+	return Failure{}
 }
 
 func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
@@ -853,7 +854,7 @@ func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent 
 	if err != nil {
 		return rejected(err, failureRuntimeProcessStartFailed)
 	}
-	return childResult{child: &preparedChild{program: program, execution: execution}}
+	return childResult{program: program, execution: execution}
 }
 
 func (t *treeRuntime) childPrepared(result childResult) {
@@ -884,33 +885,20 @@ func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
 
 func (t *treeRuntime) commitChild(result childResult) error {
 	start := t.preparing
-	id, parent := start.id, start.parent
-	if parent.terminal.Valid() {
-		return t.rejectChild(id, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
+	// The parent could spend or end while the callbacks ran.
+	rejection := t.admitStart(start.childRequest)
+	if !rejection.Valid() {
+		rejection = result.failure
 	}
-	child := result.child
-	if child == nil {
-		return t.rejectChild(id, result.failure)
+	if rejection.Valid() {
+		return t.rejectChild(start.id, rejection)
 	}
-	// While the callback ran the parent could spend, but only this
-	// serialized start could change the cumulative child grant.
-	if !parent.coversGrant(start.allocated) {
-		return t.rejectChild(id, failureRuntimeChildRequestInvalid.causedBy(ErrResourceLimitExceeded))
-	}
-	spawned := Spawned{Process: start.process, Program: child.program.ProgramRef(), Position: id.Position(), At: recordedNow()}
+	spawned := Spawned{Process: start.process, Program: start.spec.ProgramRef, Position: start.id.Position(), At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
-	p := parent.children[start.spec.Key]
-	p.program, p.execution = child.program, child.execution
-	return nil
-}
-
-// The writer serializes starts, so only the current preparation can
-// produce a Spawned record. Unbound history must prove its grant instead.
-func (t *treeRuntime) spawn(spawned Spawned, lsn LSN) error {
-	start := t.preparing
-	t.state.adopt(start.parent, *start.spec, start.allocated, spawned, lsn)
+	p := t.state.lookup(start.process)
+	p.program, p.execution = result.program, result.execution
 	return nil
 }
 
@@ -1014,11 +1002,6 @@ type dispatchJob struct {
 // not rebuild it.
 type dispatchResult struct{ settled EffectSettled }
 
-type preparedChild struct {
-	program   Program[Payload, Payload]
-	execution Execution
-}
-
 type jobResult interface{ jobResult() }
 
 func (dispatchResult) jobResult() {}
@@ -1064,13 +1047,14 @@ type childRequest struct {
 
 type childPreparation struct {
 	*childRequest
-	allocated allocation
-	cancel    context.CancelFunc
+	cancel context.CancelFunc
 }
 
+// childResult is a child ready to run, or the Failure that rejects its start.
 type childResult struct {
-	child   *preparedChild
-	failure Failure
+	program   Program[Payload, Payload]
+	execution Execution
+	failure   Failure
 }
 
 func (childResult) jobResult() {}

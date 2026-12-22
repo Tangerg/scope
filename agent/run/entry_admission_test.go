@@ -48,7 +48,7 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 	if err := entry.ValidateFor(log.Root); err != nil {
 		t.Fatalf("valid checkpoint rejected: %v", err)
 	}
-	if checkpoint.root() != log.Root || (Checkpoint{}).root().Valid() {
+	if checkpoint.process() != log.Root || (Checkpoint{}).process().Valid() {
 		t.Fatal("checkpoint membership was not derived from its process facts")
 	}
 	foreignStarted := started

@@ -99,7 +99,7 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	}
 	state = controlValue(log.fold(nil))
 	before := state.rootProcess.usage()
-	if _, err := state.apply(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage() != before {
+	if _, err := state.fold(Entry{LSN: state.head + 1, Epoch: state.epoch, Record: settled}); !errors.Is(err, ErrInvalidLog) || state.rootProcess.usage() != before {
 		t.Fatalf("rejected settlement advanced committed usage: %+v, %v", state.rootProcess.usage(), err)
 	}
 }

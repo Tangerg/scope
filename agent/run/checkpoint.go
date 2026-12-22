@@ -19,6 +19,13 @@ type Checkpoint struct {
 
 func (Checkpoint) recordKind() RecordKind { return RecordKindCheckpoint }
 
+func (c Checkpoint) process() ProcessID {
+	if len(c.Processes) == 0 {
+		return ProcessID{}
+	}
+	return c.Processes[0].Started.Process.Root()
+}
+
 func (c Checkpoint) valid() bool {
 	_, err := c.admitProcesses()
 	return err == nil
@@ -59,13 +66,6 @@ func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 		return nil, ErrInvalidLog
 	}
 	return owned, nil
-}
-
-func (c Checkpoint) root() ProcessID {
-	if len(c.Processes) == 0 {
-		return ProcessID{}
-	}
-	return c.Processes[0].Started.Process.Root()
 }
 
 // tree attaches a checkpoint's canonically ordered processes parent first.
@@ -302,11 +302,11 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 				if answers[key] {
 					return false
 				}
-				payload, err := p.admitAnswer(value)
+				answer, err := p.admitAnswer(value)
 				if err != nil {
 					return false
 				}
-				p.Inbox.retainCheck(original, index, value, payload)
+				p.Inbox.retainCheck(original, index, answer)
 				answers[key] = true
 			}
 		case Completion:
@@ -348,14 +348,16 @@ func claim[K comparable](seen map[K]struct{}, key K) bool {
 	return true
 }
 
-func (p ProcessCheckpoint) admitAnswer(signal Signal) (Payload, error) {
+func (p ProcessCheckpoint) admitAnswer(signal Signal) (Signal, error) {
 	index, found := slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
 		return wait.Wait.compareKey(key)
 	})
 	if !found {
-		return Payload{}, ErrInvalidLog
+		return Signal{}, ErrInvalidLog
 	}
-	return p.Waits[index].Wait.AdmitAnswer(signal.Payload())
+	payload, err := p.Waits[index].Wait.AdmitAnswer(signal.payload)
+	signal.payload = payload
+	return signal, err
 }
 
 // completionOwed requires an undelivered completion to settle an Effect this

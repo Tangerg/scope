@@ -131,7 +131,7 @@ func TestCheckpointForksAppendIndependently(t *testing.T) {
 	tree := controlValue(log.fold(nil))
 	for _, id := range []string{"a", "b", "c"} {
 		message := SignalAdmitted{Process: log.Root, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(id)), Payload: started.Input})), At: started.At}
-		if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
+		if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestCheckpointForksAppendIndependently(t *testing.T) {
 	for index, branch := range []*treeState{left, right} {
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("fork-%d", index))), Payload: controlValue(EncodePayload(index))}))
 		message := SignalAdmitted{Process: log.Root, Signal: signal, At: started.At}
-		if _, err := branch.apply(Entry{LSN: branch.head + 1, Epoch: branch.epoch, Record: message}); err != nil {
+		if _, err := branch.fold(Entry{LSN: branch.head + 1, Epoch: branch.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 	for index, payload := range []Payload{large, started.Input, started.Input} {
 		signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID(fmt.Sprintf("signal-%d", index))), Payload: payload}))
 		message := SignalAdmitted{Process: started.Process, Signal: signal, At: started.At}
-		if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
+		if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: message}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,12 +183,12 @@ func partiallyConsumedProcess(t *testing.T, boundary string) (*processState, wea
 		transition = controlValue(Yield(1, nil, kernelWait()))
 	}
 	step := Stepped{Process: started.Process, Step: 1, Delivered: 3, Transition: transition, At: started.At}
-	if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: step}); err != nil {
+	if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: step}); err != nil {
 		t.Fatal(err)
 	}
 	switch boundary {
 	case "pause":
-		if _, err := tree.apply(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: ControlRequested{Kind: ControlPause, Process: started.Process, Reason: "pause", At: started.At}}); err != nil {
+		if _, err := tree.fold(Entry{LSN: tree.head + 1, Epoch: tree.epoch, Record: ControlRequested{Kind: ControlPause, Process: started.Process, Reason: "pause", At: started.At}}); err != nil {
 			t.Fatal(err)
 		}
 	case "checkpoint":

@@ -23,51 +23,110 @@ func newTreeState(started Started) *treeState {
 	return &treeState{root: started.Process, limits: started.Limits}
 }
 
-// The writer admits inputs before append. History must prove the same
-// invariants. Only recovery also has a bound Definition to re-execute.
-type foldMode uint8
-
-const (
-	inspectHistory foldMode = iota
-	replayHistory
-	commitAdmitted
-)
-
-func (t *treeState) apply(entry Entry) (Inbox, error) {
-	return t.foldEntry(context.Background(), entry, inspectHistory, t.spawn)
-}
-
-func (t *treeState) foldEntry(ctx context.Context, entry Entry, mode foldMode, spawn func(Spawned, LSN) error) (Inbox, error) {
-	var consumed Inbox
-	var err error
-	switch value := entry.Record.(type) {
-	case Started:
-		t.rootProcess = newProcessState(value)
-		t.startedProcesses = 1
-	case Spawned:
-		err = spawn(value, entry.LSN)
-	case ChildCanceled:
-		err = t.cancelChild(value)
-	case Activated, Checkpoint:
-		// The entry carries its epoch. A checkpoint adds nothing to its prefix.
-	case Exited:
-		err = t.exit(value)
-	default:
-		p := t.lookup(recordProcess(value))
-		if p == nil {
-			err = ErrProcessNotFound
-			break
-		}
-		consumed, err = p.applyRecord(ctx, entry, t.limits, mode)
-		if err != nil {
-			return Inbox{}, err
-		}
-	}
-	if err != nil {
+// fold advances the history by one entry read from a log.
+func (t *treeState) fold(entry Entry) (Inbox, error) {
+	if err := t.admit(entry); err != nil {
 		return Inbox{}, entry.rejected(err)
 	}
+	return t.apply(entry), nil
+}
+
+// conform checks the value entry brings to a process against the contracts of
+// its bound Program. Reading history binds none and trusts the writer's check.
+func (t *treeState) conform(entry Entry) (Entry, error) {
+	p := t.lookup(entry.Record.process())
+	if p == nil {
+		return entry, nil
+	}
+	var err error
+	switch record := entry.Record.(type) {
+	case SignalAdmitted:
+		record.Signal, err = p.conformSignal(record.Signal)
+		entry.Record = record
+	case Stepped:
+		record.Transition, err = record.Transition.conform(p.program.descriptor)
+		entry.Record = record
+	}
+	return entry, err
+}
+
+// admit proves against the current state what the writer established before
+// it appended entry. It needs no bound Program.
+func (t *treeState) admit(entry Entry) error {
+	switch record := entry.Record.(type) {
+	case Started, Activated, Checkpoint:
+		// The position and epoch admitted with the entry decide these.
+		return nil
+	case Spawned:
+		return t.admitSpawn(record)
+	case ChildCanceled:
+		return t.admitCancellation(record)
+	}
+	p, err := t.process(entry.Record.process())
+	if err != nil {
+		return err
+	}
+	switch record := entry.Record.(type) {
+	case SignalAdmitted:
+		return p.admitRecordedSignal(record.Signal, t.limits)
+	case Stepped:
+		return p.admitStep(record, t.limits)
+	case EffectSettled:
+		return p.admitSettlement(record)
+	case ControlRequested:
+		return p.admitControl(record.Kind)
+	case ExecutionFailed:
+		return p.admitFailure()
+	case Exited:
+		return p.admitExit(record)
+	default:
+		return ErrInvalidLog
+	}
+}
+
+// verify holds a bound Definition to what the log already records of it, and
+// returns the operands its re-executed Step supplies.
+func (t *treeState) verify(ctx context.Context, entry Entry) (effectOperands, error) {
+	switch record := entry.Record.(type) {
+	case Stepped:
+		return t.lookup(record.Process).verifyStep(ctx, record)
+	case EffectSettled:
+		p := t.lookup(record.ID.Process)
+		return nil, p.validateResolution(p.pending[record.ID.Position()], record.Outcome)
+	default:
+		return nil, nil
+	}
+}
+
+// apply is the only transition of the tree and cannot fail: a writer appends
+// what it admitted, and an entry read from a log passes admit first.
+func (t *treeState) apply(entry Entry) Inbox {
+	var consumed Inbox
+	switch record := entry.Record.(type) {
+	case Started:
+		t.rootProcess = newProcessState(record)
+		t.startedProcesses = 1
+	case Spawned:
+		t.spawn(record, entry.LSN)
+	case ChildCanceled:
+		t.cancelChild(record)
+	case SignalAdmitted:
+		t.lookup(record.Process).accept(record.Signal)
+	case Stepped:
+		consumed = t.lookup(record.Process).advance(record)
+	case EffectSettled:
+		t.lookup(record.ID.Process).settle(record)
+	case ControlRequested:
+		t.lookup(record.Process).control(record)
+	case ExecutionFailed:
+		t.lookup(record.Process).terminate(record.Failure.termination())
+	case Exited:
+		t.exit(record)
+	case Activated, Checkpoint:
+		// The entry carries its epoch. A checkpoint adds nothing to its prefix.
+	}
 	t.head, t.epoch = entry.LSN, entry.Epoch
-	return consumed, nil
+	return consumed
 }
 
 // lookup follows the durable child keys from the root. Reaping removes the
@@ -97,69 +156,57 @@ func (t *treeState) process(id ProcessID) (*processState, error) {
 	return p, nil
 }
 
-func (t *treeState) cancelChild(canceled ChildCanceled) error {
-	id := canceled.EffectID()
-	parent, err := t.process(id.Process)
+func (t *treeState) admitCancellation(canceled ChildCanceled) error {
+	parent, err := t.process(canceled.EffectID().Process)
 	if err != nil {
 		return err
 	}
-	pending := parent.pending[canceled.Position]
-	cancel, ok := pending.effect.operation.(*childCancellation)
+	cancel, ok := parent.pending[canceled.Position].effect.operation.(*childCancellation)
 	if !ok || cancel.Child != canceled.Process || parent.terminal.Valid() {
 		return ErrInvalidChildControl
 	}
-	child, err := parent.child(canceled.Process)
-	if err != nil {
-		return err
-	}
-	child.terminate(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
-	parent.settle(pending, canceled.Settlement())
-	return nil
+	_, err = parent.child(canceled.Process)
+	return err
 }
 
-func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
-	id := spawned.EffectID()
-	parent, err := t.process(id.Process)
+func (t *treeState) cancelChild(canceled ChildCanceled) {
+	parent := t.lookup(canceled.EffectID().Process)
+	cancel := parent.pending[canceled.Position].effect.operation.(*childCancellation)
+	t.lookup(canceled.Process).terminate(Termination{cause: TerminationCauseParentCancellation, reason: cancel.Reason})
+	parent.settle(canceled.Settlement())
+}
+
+func (t *treeState) admitSpawn(spawned Spawned) error {
+	parent, err := t.process(spawned.EffectID().Process)
 	if err != nil {
 		return err
 	}
-	pending := parent.pending[spawned.Position]
-	spec, ok := pending.effect.ChildStart()
+	spec, ok := parent.pending[spawned.Position].effect.ChildStart()
 	key, _ := spawned.Process.Key()
 	if !ok || parent.terminal.Valid() || spec.Key != key || spec.ProgramRef != spawned.Program {
 		return ErrInvalidChildStart
 	}
-	allocated, err := t.admitChild(parent, spec)
-	if err != nil {
-		return err
-	}
-	t.adopt(parent, spec, allocated, spawned, lsn)
-	return nil
+	return t.admitChild(parent, spec)
 }
 
-func (t *treeState) adopt(parent *processState, spec ChildSpec, allocated allocation, spawned Spawned, lsn LSN) {
-	started := Started{Process: spawned.Process, Program: spec.ProgramRef, Input: spec.Input, Budget: spec.Budget, Capabilities: spec.Capabilities, At: spawned.At}
-	child := newProcessState(started)
+func (t *treeState) spawn(spawned Spawned, lsn LSN) {
+	parent := t.lookup(spawned.EffectID().Process)
+	spec, _ := parent.pending[spawned.Position].effect.ChildStart()
+	child := newProcessState(spec.started(spawned.Process, spawned.At))
 	child.spawnLSN = lsn
-	parent.allocated = allocated
+	// Admission proved that the grant fits.
+	parent.allocated, _ = parent.started.Budget.allocate(parent.allocated, spec.Budget)
 	parent.retain(spec.Key, child)
-	t.startedProcesses++
 	parent.complete(spawned.Position)
+	t.startedProcesses++
 }
 
-func (t *treeState) exit(exited Exited) error {
-	p, err := t.process(exited.Process)
-	if err != nil {
-		return err
-	}
-	if p.exited() || !p.drained() || !p.terminal.equal(exited.Termination) {
-		return ErrInvalidLog
-	}
+func (t *treeState) exit(exited Exited) {
+	p := t.lookup(exited.Process)
 	p.finish(exited.At)
 	if parent, child := exited.Process.Parent(); child {
 		t.lookup(parent).childExited(p)
 	}
-	return nil
 }
 
 // Each child start contributes one process and one grant. Only a reaped
@@ -187,7 +234,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 			return ok
 		}
 		for _, child := range process.children {
-			if process.permitsChild(child.started.childSpec()) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
+			if process.permitsChild(child.started.Program, child.started.Capabilities) != nil || !charge(child.spawnLSN, 0, child.started.Budget) {
 				return ErrInvalidLog
 			}
 		}
@@ -265,19 +312,19 @@ func (t *treeState) reapedSubtree(process ProcessID) (ProcessID, LSN, bool) {
 	}
 }
 
-func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) (*treeState, error) {
+func (t *treeState) walk(entries []Entry, visit func(Entry, Inbox) error) error {
 	for _, entry := range entries {
-		consumed, err := t.apply(entry)
+		consumed, err := t.fold(entry)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if visit != nil {
 			if err := visit(entry, consumed); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	return t, nil
+	return nil
 }
 
 func (t *treeState) advanceSnapshot(entries []Entry, visit func(Entry, Inbox) error) error {
@@ -288,8 +335,7 @@ func (t *treeState) advanceSnapshot(entries []Entry, visit func(Entry, Inbox) er
 		}
 		epoch = entry.Epoch
 	}
-	_, err := t.walk(entries, visit)
-	return err
+	return t.walk(entries, visit)
 }
 
 func (t *treeState) inspect() TreeInspection {
@@ -302,16 +348,16 @@ func (t *treeState) inspect() TreeInspection {
 	return view
 }
 
-// admitChild returns the parent's cumulative allocation if the start commits.
-func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation, error) {
-	if err := parent.permitsChild(spec); err != nil {
-		return allocation{}, err
+// admitChild decides a child start for the writer and for its history.
+func (t *treeState) admitChild(parent *processState, spec ChildSpec) error {
+	if err := parent.permitsChild(spec.ProgramRef, spec.Capabilities); err != nil {
+		return err
 	}
 	if t.startedProcesses == math.MaxUint64 {
-		return allocation{}, ErrCounterExhausted
+		return ErrCounterExhausted
 	}
 	if parent.started.Process.Depth() >= t.limits.MaxDepth || !t.limits.admitsChildren(parent.startedChildren()+1, parent.activeChildren+1) || !t.limits.admitsTreeSize(t.startedProcesses+1) {
-		return allocation{}, ErrResourceLimitExceeded
+		return ErrResourceLimitExceeded
 	}
-	return parent.childGrant(spec.Budget)
+	return parent.admitGrant(spec.Budget)
 }

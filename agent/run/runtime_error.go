@@ -40,9 +40,3 @@ func (r *RuntimeError) ProcessID() ProcessID         { return r.process }
 func (r *RuntimeError) Epoch() Epoch                 { return r.epoch }
 func (r *RuntimeError) After() LSN                   { return r.after }
 func (r *RuntimeError) PendingEffectIDs() []EffectID { return slices.Clone(r.pending) }
-
-func canonicalEffectIDs(effectIDs []EffectID) []EffectID {
-	canonical := slices.Clone(effectIDs)
-	slices.SortFunc(canonical, EffectID.Compare)
-	return slices.Compact(canonical)
-}

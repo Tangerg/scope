@@ -28,7 +28,9 @@ func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 			t.Fatal(err)
 		}
 		state := controlValue(decoded.fold(nil))
-		if got := state.lookup(child).started.childSpec(); !got.Equal(want) {
+		started := state.lookup(child).started
+		got := ChildSpec{Key: want.Key, ProgramRef: started.Program, Input: started.Input, Budget: started.Budget, Capabilities: started.Capabilities}
+		if !got.Equal(want) {
 			t.Fatalf("intent %d got %+v, want %+v", index, got, want)
 		}
 		parent := state.rootProcess
