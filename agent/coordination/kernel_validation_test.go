@@ -11,30 +11,67 @@ import (
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-func TestCoordinationConstructionRejectsInvalidNamesSchemasAndLimits(t *testing.T) {
+func TestConstructionRejectsInvalidDeclarations(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	schema := require(jsonschema.For[string]())
-	for _, config := range []Config{
-		{Name: "invalid name", Description: "Wait.", Policy: Deadline{}},
-		{Name: "test.deadline", Policy: Deadline{}},
-		{Name: "test.gate", Description: "Ask.", Policy: InputGate{AnswerSchema: schema}},
-		{Name: "test.gate", Description: "Ask.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema, MaxAnswerBytes: -1}},
-		{Name: "invalid name", Description: "Race.", Policy: FirstSuccess{MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}},
+	accept := func(run.ChildKey, run.Termination) (bool, error) { return true, nil }
+	valid := FirstSuccessConfig{Name: "test.competition", Description: "Race.", MaxCandidates: 1, Accept: accept, Revision: "accept"}
+	for name, compile := range map[string]func() error{
+		"deadline name": func() error {
+			_, err := CompileDeadline(compiler, DeadlineConfig{Name: "invalid name", Description: "Wait."})
+			return err
+		},
+		"deadline description": func() error { _, err := CompileDeadline(compiler, DeadlineConfig{Name: "test.deadline"}); return err },
+		"gate name": func() error {
+			_, err := CompileInputGate[string, string](compiler, InputGateConfig{Description: "Ask."})
+			return err
+		},
+		"gate answer bound": func() error {
+			_, err := CompileInputGate[string, string](compiler, InputGateConfig{Name: "test.gate", Description: "Ask.", MaxAnswerBytes: -1})
+			return err
+		},
+		"gate schema of its port": func() error {
+			_, err := CompileInputGate[string, int](compiler, InputGateConfig{Name: "test.gate", Description: "Ask.", AnswerSchema: require(jsonschema.For[string]())})
+			return err
+		},
+		"competition name": func() error {
+			config := valid
+			config.Name = "invalid name"
+			_, err := CompileFirstSuccess(compiler, config)
+			return err
+		},
+		"competition size": func() error {
+			config := valid
+			config.MaxCandidates = 0
+			_, err := CompileFirstSuccess(compiler, config)
+			return err
+		},
+		"competition predicate": func() error {
+			config := valid
+			config.Accept = nil
+			_, err := CompileFirstSuccess(compiler, config)
+			return err
+		},
+		"competition revision": func() error {
+			config := valid
+			config.Revision = ""
+			_, err := CompileFirstSuccess(compiler, config)
+			return err
+		},
 	} {
-		if _, err := Compile[run.Payload, run.Payload](compiler, config); err == nil {
-			t.Fatalf("invalid construction admitted: %+v", config)
+		if compile() == nil {
+			t.Errorf("%s: an invalid declaration compiled", name)
 		}
 	}
 }
 
 func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
-	schema := require(jsonschema.For[string]())
-	program := require(Compile[string, string](conformancetest.Compiler(t), Config{Name: "test.gate", Description: "Ask once.", Policy: InputGate{RequestSchema: schema, AnswerSchema: schema}}))
+	program := require(CompileInputGate[string, string](conformancetest.Compiler(t), InputGateConfig{Name: "test.gate", Description: "Ask once."}))
 	definition := program.Definition()
 	question := require(run.EncodePayload("question"))
 	execution := require(definition.Start(question))
@@ -74,93 +111,64 @@ func TestInputGateRejectsUnaddressedMessages(t *testing.T) {
 	}
 }
 
-func TestDeadlineValidatesRestoredStateAndExactTimerCompletion(t *testing.T) {
-	program := require(Compile[time.Time, time.Time](conformancetest.Compiler(t), Config{Name: "test.deadline", Description: "Wait for one absolute instant.", Policy: Deadline{}}))
-	definition := program.Definition()
-	deadline := time.Date(2027, time.January, 2, 3, 4, 5, 0, time.UTC)
-	for _, value := range []any{time.Time{}, 42, "not a date"} {
-		if _, err := definition.Start(require(run.EncodePayload(value))); err == nil {
-			t.Fatalf("invalid deadline accepted: %v", value)
+func TestDeadlineReplaysAnInterruptedWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := run.NewMemoryStore()
+		config := DeadlineConfig{Name: "test.deadline_restart", Description: "Keep the deadline across local writer shutdown."}
+		original := conformancetest.Runtime(t, run.Config{Store: store})
+		deadline := time.Now().Add(time.Hour).UTC()
+		handle := require(original.Start(t.Context(), require(CompileDeadline(original.Compiler(), config)), run.StartRequest[time.Time]{ID: run.StartID{Scope: "test", Key: "deadline"}, Input: deadline}))
+		synctest.Wait()
+		if err := original.Close(t.Context()); err != nil {
+			t.Fatal(err)
 		}
-	}
-	input := require(run.EncodePayload(deadline))
-	execution := require(definition.Start(input))
-	external := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("external")), Payload: require(run.EncodePayload("unexpected"))}))
-	if _, err := execution.Step(t.Context(), turn(1, external)); !errors.Is(err, ErrInvalidProtocol) {
-		t.Fatal("deadline accepted external input", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := execution.Step(ctx, turn(1)); !errors.Is(err, context.Canceled) {
-		t.Fatal("canceled timer preparation advanced", err)
-	}
-	first := require(execution.Step(t.Context(), turn(1)))
-	if first.EffectCount() != 1 || first.Kind() != run.TransitionKindYield {
-		t.Fatal("deadline did not prepare one timer")
-	}
-	waiting := runtest.RestorePoint(input, require(execution.Snapshot()), turn(1).Process, turn(1).EffectID(0).Position())
-	for _, effects := range [][]run.EffectPosition{nil, {turn(2).EffectID(0).Position()}, {turn(1).EffectID(1).Position()}, {turn(1).EffectID(0).Position(), turn(1).EffectID(1).Position()}} {
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, waiting.State, turn(1).Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("invalid timer identity %v: %v", effects, err)
+		replacement := conformancetest.Runtime(t, run.Config{Store: store})
+		recovered := require(replacement.Recover(t.Context(), require(CompileDeadline(replacement.Compiler(), config)), handle.ID()))
+		process, _ := require(recovered.Inspect(t.Context())).Process(handle.ID())
+		if len(process.PendingEffects) != 1 || process.PendingEffects[0].Outcome.Status() != run.SettlementStatusUnknown {
+			t.Fatalf("local writer shutdown settled the wait: %+v", process.PendingEffects)
 		}
-	}
-	conformancetest.CheckRestoreCancellation(t, definition, waiting)
-	for _, raw := range []string{`null`, `{"deadline":"2027-01-02T03:04:05Z"}`, `{"timer":"coordination-test/1/1"}`} {
-		point := waiting
-		point.State = require(run.NewExecutionState(deadlineStateKind, require(run.ParsePayload([]byte(raw)))))
-		if _, err := definition.Restore(t.Context(), point); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("invalid deadline state admitted: %s, %v", raw, err)
+		if err := recovered.ReplayUnknownEffect(t.Context(), process.PendingEffects[0].Request.ID()); err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, messages := range [][]run.Message{
-		nil, {external}, {run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(timerReached{})}},
-		{run.Completion{Effect: turn(1).EffectID(0), Outcome: settled("not a reached receipt")}},
-	} {
-		restored := require(definition.Restore(t.Context(), waiting))
-		if transition, err := restored.Step(t.Context(), turn(2, messages...)); transition.Valid() || !errors.Is(err, ErrInvalidProtocol) {
-			t.Fatalf("unrelated timer evidence advanced: %v, %v", transition, err)
+		if output := require(require(recovered.Await(t.Context())).Output()); !output.Equal(deadline) || !time.Now().Equal(deadline) {
+			t.Fatalf("replayed wait completed at %v for deadline %v", time.Now(), output)
 		}
-	}
-	failed := require(definition.Restore(t.Context(), waiting))
-	failure := require(failed.Step(t.Context(), turn(2, run.Completion{Effect: turn(1).EffectID(0), Outcome: require(timerFailureSettlement(errors.New("timer interrupted")))})))
-	diagnostic, failedStep := failure.Failure()
-	if !failedStep || diagnostic.Code() != failureCodeDeadlineInterrupted {
-		t.Fatal("timer failure lost its classified cause")
-	}
-	restored := require(definition.Restore(t.Context(), waiting))
-	completed := require(restored.Step(t.Context(), turn(2, run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(timerReached{})})))
-	output, ok := completed.Output()
-	if !ok || !require(output.Decode[time.Time]()).Equal(deadline) {
-		t.Fatal("timer completion changed its absolute deadline")
-	}
+	})
 }
 
-func TestTimerProtocolRejectionAndCancellationAreDefinite(t *testing.T) {
-	dispatcher := deadlineDispatcher{}
-	for _, raw := range []string{`null`, `{}`, `{"deadline":"not a date"}`, `{"deadline":"2027-01-02T03:04:05Z","unexpected":true}`} {
-		effect := require(run.NewDispatcherEffect(require(run.ParsePayload([]byte(raw))), run.EffectPolicy{Replay: run.ReplayPolicyNever}))
-		conformancetest.CheckDispatcherRejection(t, dispatcher, effect)
-	}
+func TestDeadlineEndsWithItsInstantOrItsProcess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
 		runtime := conformancetest.Runtime(t, run.Config{})
-		program := require(Compile[time.Time, time.Time](runtime.Compiler(), Config{Name: "test.cancel_timer", Description: "Cancel an owned timer.", Policy: Deadline{}}))
+		program := require(CompileDeadline(runtime.Compiler(), DeadlineConfig{Name: "test.deadline", Description: "Wait for one instant."}))
+		past := now.Add(-time.Second).UTC()
+		if output := require(runtime.Run(t.Context(), program, past)); !output.Equal(past) {
+			t.Fatalf("a passed deadline returned %v", output)
+		}
+		if _, err := runtime.Run(t.Context(), program, time.Time{}); err == nil {
+			t.Fatal("an absent deadline was reached")
+		}
 		handle := require(runtime.Start(t.Context(), program, run.StartRequest[time.Time]{ID: run.StartID{Scope: "timer", Key: "cancel"}, Input: now.Add(time.Hour)}))
 		synctest.Wait()
 		if err := handle.Cancel(t.Context(), run.Cancellation{Target: handle.ID(), Reason: "cancel before deadline"}); err != nil {
 			t.Fatal(err)
 		}
-		result := require(handle.Await(t.Context()))
-		if result.Termination().Status() != run.StatusCanceled || !time.Now().Equal(now) {
-			t.Fatal("cancellation waited for the deadline or became uncertain")
+		if status := require(handle.Await(t.Context())).Termination().Status(); status != run.StatusCanceled || !time.Now().Equal(now) {
+			t.Fatalf("canceled wait ended %s at %v", status, time.Now())
+		}
+		stopped, stop := context.WithCancelCause(t.Context())
+		stop(run.ErrWriterStopped)
+		if reached, err := waitUntil(stopped, operation.Request[time.Time]{Input: past}); err != nil || !reached.Equal(past) {
+			t.Fatalf("writer stop obscured a reached deadline: %v, %v", reached, err)
 		}
 	})
 }
 
 func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	candidate := require(Compile[time.Time, time.Time](compiler, Config{Name: "test.candidate", Description: "Wait.", Policy: Deadline{}}))
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Choose a candidate.", Policy: FirstSuccess{MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}}))
+	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
+	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Choose a candidate.", MaxCandidates: 2, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	definition := program.Definition()
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}
 	b := a
@@ -201,14 +209,14 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 
 func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	candidate := require(Compile[time.Time, time.Time](compiler, Config{Name: "test.candidate", Description: "Wait.", Policy: Deadline{}}))
+	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
 	input := require(run.EncodePayload([]run.ChildSpec{{Key: require(run.ParseChildKey("candidate")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Now()))}}))
 	cause := errors.New("cannot assess candidate")
 	for _, sample := range []struct {
 		revision string
 		failure  error
 	}{{"reject", nil}, {"fail", cause}} {
-		program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Assess one candidate.", Policy: FirstSuccess{MaxCandidates: 1, Revision: sample.revision, Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, sample.failure }}}))
+		program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Assess one candidate.", MaxCandidates: 1, Revision: sample.revision, Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, sample.failure }}))
 		execution := require(program.Definition().Start(input))
 		require(execution.Step(t.Context(), turn(1)))
 		process := require(turn(1).Process.Child(require(run.ParseChildKey("candidate"))))
@@ -228,10 +236,10 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 			t.Fatal("unacceptable result became a winner")
 		}
 	}
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.rejection", Description: "Retain child start rejection.", Policy: FirstSuccess{MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) {
+	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.rejection", Description: "Retain child start rejection.", MaxCandidates: 1, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) {
 		t.Fatal("rejected child start reached predicate")
 		return true, nil
-	}}}))
+	}}))
 	execution := require(program.Definition().Start(input))
 	require(execution.Step(t.Context(), turn(1)))
 	failure := require(run.NewFailure(run.FailureKindContract, "test.rejected", "child start rejected"))
@@ -246,12 +254,10 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 
 func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 	var judged []string
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](conformancetest.Compiler(t), Config{
-		Name: "test.selection", Description: "Select one candidate in each window.", Policy: FirstSuccess{
-			MaxCandidates: 4, Revision: "except-first", Accept: func(key run.ChildKey, _ run.Termination) (bool, error) {
-				judged = append(judged, key.String())
-				return key.String() != "a", nil
-			},
+	program := require(CompileFirstSuccess(conformancetest.Compiler(t), FirstSuccessConfig{
+		Name: "test.selection", Description: "Select one candidate in each window.", MaxCandidates: 4, Revision: "except-first", Accept: func(key run.ChildKey, _ run.Termination) (bool, error) {
+			judged = append(judged, key.String())
+			return key.String() != "a", nil
 		},
 	}))
 	var specs []run.ChildSpec
@@ -305,7 +311,7 @@ func TestFirstSuccessJudgesNewExitsInDeclarationOrder(t *testing.T) {
 
 func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Bind candidate obligations.", Policy: FirstSuccess{MaxCandidates: 3, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}}))
+	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Bind candidate obligations.", MaxCandidates: 3, Revision: "accept", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: program.ProgramRef(), Input: require(run.EncodePayload([]run.ChildSpec{}))}
 	b := a
 	b.Key = require(run.ParseChildKey("b"))
@@ -361,14 +367,14 @@ func TestCompetitionRestorationBindsEachObligationToItsDeclaredCandidate(t *test
 
 func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
-	candidate := require(Compile[time.Time, time.Time](compiler, Config{Name: "test.candidate", Description: "Wait.", Policy: Deadline{}}))
-	program := require(Compile[[]run.ChildSpec, FirstSuccessResult](compiler, Config{Name: "test.competition", Description: "Choose a positive result.", Policy: FirstSuccess{
+	candidate := require(CompileDeadline(compiler, DeadlineConfig{Name: "test.candidate", Description: "Wait."}))
+	program := require(CompileFirstSuccess(compiler, FirstSuccessConfig{Name: "test.competition", Description: "Choose a positive result.",
 		MaxCandidates: 3, Revision: "positive", Accept: func(_ run.ChildKey, outcome run.Termination) (bool, error) {
 			payload, _ := outcome.Output()
 			value, err := payload.Decode[int]()
 			return value > 0, err
 		},
-	}}))
+	}))
 	definition := program.Definition()
 	a := run.ChildSpec{Key: require(run.ParseChildKey("a")), ProgramRef: candidate.ProgramRef(), Input: require(run.EncodePayload(time.Unix(0, 0).UTC()))}
 	b := a

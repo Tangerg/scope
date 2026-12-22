@@ -7,6 +7,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const (
@@ -14,25 +15,58 @@ const (
 	inputGateWaitKey   = "coordination.input"
 )
 
+// InputGateConfig declares one question and the answer it admits.
+type InputGateConfig struct {
+	Name        string
+	Description string
+	// RequestSchema and AnswerSchema state the contract of a port whose type is
+	// run.Payload. Any other port type already declares its schema.
+	RequestSchema  jsonschema.Schema
+	AnswerSchema   jsonschema.Schema
+	MaxAnswerBytes int
+}
+
+// CompileInputGate returns the Program that publishes its input as one local
+// Wait and completes with the admitted answer. A new question needs a new gate
+// process.
+func CompileInputGate[Q, A any](compiler *run.Compiler, config InputGateConfig) (run.Program[Q, A], error) {
+	var zero run.Program[Q, A]
+	question, err := portSchema[Q](config.RequestSchema)
+	if err != nil {
+		return zero, err
+	}
+	answer, err := portSchema[A](config.AnswerSchema)
+	if err != nil {
+		return zero, err
+	}
+	key, err := run.ParseWaitKey(inputGateWaitKey)
+	if err != nil {
+		return zero, err
+	}
+	wait := run.Wait{Key: key, AnswerSchema: answer, MaxAnswerBytes: config.MaxAnswerBytes}
+	if !wait.Valid() {
+		return zero, ErrInvalidConfig
+	}
+	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: config.Name, Description: config.Description, InputSchema: question, OutputSchema: answer})
+	if err != nil {
+		return zero, err
+	}
+	return run.Bind[Q, A](compiler, run.BindingConfig{
+		Definition:    &inputGateDefinition{descriptor: descriptor, wait: wait},
+		Configuration: struct{ MaxAnswerBytes int }{config.MaxAnswerBytes},
+	})
+}
+
+func portSchema[T any](declared jsonschema.Schema) (jsonschema.Schema, error) {
+	if declared.Valid() {
+		return declared, nil
+	}
+	return jsonschema.For[T]()
+}
+
 type inputGateDefinition struct {
 	descriptor run.Descriptor
 	wait       run.Wait
-}
-
-func newInputGate(name, description string, policy InputGate) (*inputGateDefinition, error) {
-	key, err := run.ParseWaitKey(inputGateWaitKey)
-	if err != nil {
-		return nil, err
-	}
-	wait := run.Wait{Key: key, AnswerSchema: policy.AnswerSchema, MaxAnswerBytes: policy.MaxAnswerBytes}
-	if !wait.Valid() || !wait.AnswerSchema.Valid() {
-		return nil, ErrInvalidConfig
-	}
-	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: name, Description: description, InputSchema: policy.RequestSchema, OutputSchema: wait.AnswerSchema})
-	if err != nil {
-		return nil, err
-	}
-	return &inputGateDefinition{descriptor: descriptor, wait: wait}, nil
 }
 
 func (i *inputGateDefinition) Descriptor() run.Descriptor { return i.descriptor }

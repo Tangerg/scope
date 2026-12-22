@@ -124,12 +124,8 @@ func TestReadOnlyRuntimeFollowsAPostgresTreeThroughCompletion(t *testing.T) {
 		return runtime
 	}
 	writer, reader := openRuntime(), openRuntime()
-	schema, err := jsonschema.For[string]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	gate, err := coordination.Compile[string, string](writer.Compiler(), coordination.Config{
-		Name: "test.postgres_gate", Description: "Wait for a committed answer.", Policy: coordination.InputGate{RequestSchema: schema, AnswerSchema: schema},
+	gate, err := coordination.CompileInputGate[string, string](writer.Compiler(), coordination.InputGateConfig{
+		Name: "test.postgres_gate", Description: "Wait for a committed answer.",
 	})
 	if err != nil {
 		t.Fatal(err)

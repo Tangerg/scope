@@ -9,20 +9,17 @@ import (
 	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/jsonschema"
 )
 
 func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 	for _, operation := range []string{"signal", "cancel"} {
 		t.Run(operation, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})
-			worker := require(coordination.Compile[string, string](runtime.Compiler(), coordination.Config{
+			worker := require(coordination.CompileInputGate[string, string](runtime.Compiler(), coordination.InputGateConfig{
 				Name: "test.worker", Description: "Complete after the test answers.",
-				Policy: coordination.InputGate{RequestSchema: require(jsonschema.For[string]()), AnswerSchema: require(jsonschema.For[string]())},
 			})).Erase()
-			coordinator := require(coordination.Compile[Turn, Decision](runtime.Compiler(), coordination.Config{
+			coordinator := require(coordination.CompileInputGate[Turn, Decision](runtime.Compiler(), coordination.InputGateConfig{
 				Name: "test.coordinator", Description: "Select the next team decision.",
-				Policy: coordination.InputGate{RequestSchema: require(jsonschema.For[Turn]()), AnswerSchema: require(jsonschema.For[Decision]())},
 			})).Erase()
 			handle := require(runtime.Start(t.Context(), compileTeam(t, runtime, coordinator, worker), run.StartRequest[string]{ID: run.StartID{Scope: "test", Key: operation}, Input: "initial"}))
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

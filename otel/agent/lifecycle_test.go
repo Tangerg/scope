@@ -127,7 +127,7 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate, err := coordination.Compile[string, run.Payload](runtime.Compiler(), coordination.Config{Name: "test.gate", Description: "Wait for a string", Policy: coordination.InputGate{RequestSchema: schema, AnswerSchema: schema}})
+	gate, err := coordination.CompileInputGate[string, run.Payload](runtime.Compiler(), coordination.InputGateConfig{Name: "test.gate", Description: "Wait for a string", AnswerSchema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}

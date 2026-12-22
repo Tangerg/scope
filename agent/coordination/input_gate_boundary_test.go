@@ -16,9 +16,9 @@ func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
 	schema := require(jsonschema.For[string]())
 	for _, maximum := range []int{-1, 0, 1, run.MaxPayloadBytes, run.MaxPayloadBytes + 1} {
-		program, err := Compile[string, string](compiler, Config{
+		program, err := CompileInputGate[string, string](compiler, InputGateConfig{
 			Name: "test.input_limit", Description: "Admit only deliverable answers.",
-			Policy: InputGate{RequestSchema: schema, AnswerSchema: schema, MaxAnswerBytes: maximum},
+			MaxAnswerBytes: maximum,
 		})
 		valid := maximum >= 0 && maximum <= run.MaxPayloadBytes
 		if valid && (err != nil || !program.Descriptor().OutputSchema().Equal(schema)) {
@@ -32,10 +32,9 @@ func TestInputGateValidatesAnswerLimitAtCompilation(t *testing.T) {
 
 func TestInputGateAdmittedMaximumAnswerCompletes(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	schema := require(jsonschema.For[string]())
-	program := require(Compile[string, string](runtime.Compiler(), Config{
+	program := require(CompileInputGate[string, string](runtime.Compiler(), InputGateConfig{
 		Name: "test.input_maximum", Description: "Return the admitted answer without another envelope.",
-		Policy: InputGate{RequestSchema: schema, AnswerSchema: schema, MaxAnswerBytes: inputGateTestAnswerBytes},
+		MaxAnswerBytes: inputGateTestAnswerBytes,
 	}))
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()

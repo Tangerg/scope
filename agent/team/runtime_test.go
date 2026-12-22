@@ -127,7 +127,7 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
 	deadline := time.Now().Add(time.Hour)
-	worker := require(coordination.Compile[time.Time, time.Time](runtime.Compiler(), coordination.Config{Name: "test.slow", Description: "Wait for later.", Policy: coordination.Deadline{}})).Erase()
+	worker := require(coordination.CompileDeadline(runtime.Compiler(), coordination.DeadlineConfig{Name: "test.slow", Description: "Wait for later."})).Erase()
 	coordinator := transformed(t, runtime, "test.coordinator", func(turn Turn) (Decision, error) {
 		switch turn.Number {
 		case 1:

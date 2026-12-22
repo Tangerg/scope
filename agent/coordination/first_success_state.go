@@ -32,7 +32,7 @@ func (f *firstSuccessState) positions(yield func(int) bool) {
 	}
 }
 
-func (f *firstSuccessState) firstAccepted(ctx context.Context, policy FirstSuccess, contenders iter.Seq[int]) (*uint32, error) {
+func (f *firstSuccessState) firstAccepted(ctx context.Context, accept SuccessPredicate, contenders iter.Seq[int]) (*uint32, error) {
 	for index := range contenders {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -41,7 +41,7 @@ func (f *firstSuccessState) firstAccepted(ctx context.Context, policy FirstSucce
 		if outcome.Status() != run.StatusCompleted {
 			continue
 		}
-		accepted, err := policy.Accept(f.candidates[index].Key, outcome)
+		accepted, err := accept(f.candidates[index].Key, outcome)
 		if err != nil {
 			return nil, err
 		}
@@ -56,7 +56,7 @@ func (f *firstSuccessState) drained() bool {
 	return len(f.cancellations.pending) == 0 && f.batch().Drained()
 }
 
-func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, point run.RestorePoint) error {
+func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate, point run.RestorePoint) error {
 	if len(f.Calls) != len(f.candidates) {
 		return ErrInvalidExecutionState
 	}
@@ -92,7 +92,7 @@ func (f *firstSuccessState) restore(ctx context.Context, policy FirstSuccess, po
 		// Another accepted candidate may have finished while cancellation drained.
 		contenders = slices.Values([]int{int(*f.Winner)})
 	}
-	selected, err := f.firstAccepted(ctx, policy, contenders)
+	selected, err := f.firstAccepted(ctx, accept, contenders)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

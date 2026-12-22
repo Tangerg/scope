@@ -17,30 +17,61 @@ const (
 	competitionWonReason  = "another candidate satisfied the competition"
 )
 
-// FirstSuccess races candidate children and keeps the first completed one
-// Accept admits, canceling the rest. Revision identifies Accept.
-type FirstSuccess struct {
+type FirstSuccessConfig struct {
+	Name          string
+	Description   string
 	MaxCandidates uint32
 	Accept        SuccessPredicate
-	Revision      string
+	// Revision identifies Accept.
+	Revision string
 }
 
-func (FirstSuccess) coordinationPolicy() {}
+// CompileFirstSuccess returns the Program that races candidate children and
+// keeps the first completed one Accept admits, canceling the rest.
+func CompileFirstSuccess(compiler *run.Compiler, config FirstSuccessConfig) (run.Program[[]run.ChildSpec, FirstSuccessResult], error) {
+	var zero run.Program[[]run.ChildSpec, FirstSuccessResult]
+	if config.MaxCandidates == 0 || config.Accept == nil || config.Revision == "" {
+		return zero, ErrInvalidConfig
+	}
+	input, err := jsonschema.For[[]run.ChildSpec]()
+	if err != nil {
+		return zero, err
+	}
+	output, err := jsonschema.For[FirstSuccessResult]()
+	if err != nil {
+		return zero, err
+	}
+	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: config.Name, Description: config.Description, InputSchema: input, OutputSchema: output})
+	if err != nil {
+		return zero, err
+	}
+	return run.Bind[[]run.ChildSpec, FirstSuccessResult](compiler, run.BindingConfig{
+		Definition:    &firstSuccessDefinition{descriptor: descriptor, maxCandidates: config.MaxCandidates, accept: config.Accept},
+		Revision:      config.Revision,
+		Configuration: struct{ MaxCandidates uint32 }{config.MaxCandidates},
+	})
+}
 
 // SuccessPredicate decides whether a completed candidate wins the
 // competition. It runs during selection and checkpoint validation, so it must
 // be deterministic and bounded, perform no I/O, and neither mutate nor retain
 // its arguments. An error fails the Step or rejects the checkpoint.
-// FirstSuccess.Revision covers it.
+// FirstSuccessConfig.Revision covers it.
 type SuccessPredicate func(key run.ChildKey, termination run.Termination) (bool, error)
 
-func (f FirstSuccess) decodeCandidates(input run.Payload) ([]run.ChildSpec, error) {
+type firstSuccessDefinition struct {
+	descriptor    run.Descriptor
+	maxCandidates uint32
+	accept        SuccessPredicate
+}
+
+func (f *firstSuccessDefinition) decodeCandidates(input run.Payload) ([]run.ChildSpec, error) {
 	candidates, err := input.Decode[[]run.ChildSpec]()
 	if err != nil {
 		return nil, fmt.Errorf("%w: decode candidates: %w", run.ErrInvalidPayload, err)
 	}
-	if len(candidates) == 0 || uint64(len(candidates)) > uint64(f.MaxCandidates) {
-		return nil, fmt.Errorf("%w: competition requires between 1 and %d candidates", run.ErrInvalidPayload, f.MaxCandidates)
+	if len(candidates) == 0 || uint64(len(candidates)) > uint64(f.maxCandidates) {
+		return nil, fmt.Errorf("%w: competition requires between 1 and %d candidates", run.ErrInvalidPayload, f.maxCandidates)
 	}
 	keys := make(map[run.ChildKey]struct{}, len(candidates))
 	for _, candidate := range candidates {
@@ -55,34 +86,10 @@ func (f FirstSuccess) decodeCandidates(input run.Payload) ([]run.ChildSpec, erro
 	return candidates, nil
 }
 
-type firstSuccessDefinition struct {
-	descriptor run.Descriptor
-	policy     FirstSuccess
-}
-
-func newFirstSuccess(name, description string, policy FirstSuccess) (*firstSuccessDefinition, error) {
-	if policy.MaxCandidates == 0 || policy.Accept == nil || policy.Revision == "" {
-		return nil, ErrInvalidConfig
-	}
-	input, err := jsonschema.For[[]run.ChildSpec]()
-	if err != nil {
-		return nil, err
-	}
-	output, err := jsonschema.For[FirstSuccessResult]()
-	if err != nil {
-		return nil, err
-	}
-	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: name, Description: description, InputSchema: input, OutputSchema: output})
-	if err != nil {
-		return nil, err
-	}
-	return &firstSuccessDefinition{descriptor: descriptor, policy: policy}, nil
-}
-
 func (f *firstSuccessDefinition) Descriptor() run.Descriptor { return f.descriptor }
 
 func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error) {
-	candidates, err := f.policy.decodeCandidates(input)
+	candidates, err := f.decodeCandidates(input)
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +97,13 @@ func (f *firstSuccessDefinition) Start(input run.Payload) (run.Execution, error)
 }
 
 func (f *firstSuccessDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	candidates, err := f.policy.decodeCandidates(point.Input)
+	candidates, err := f.decodeCandidates(point.Input)
 	if err != nil {
 		return nil, err
 	}
 	value, err := restore.Decode(ctx, point.State, firstSuccessStateKind, ErrInvalidExecutionState, func(ctx context.Context, value *firstSuccessState) error {
 		value.candidates = candidates
-		return value.restore(ctx, f.policy, point)
+		return value.restore(ctx, f.accept, point)
 	})
 	if err != nil {
 		return nil, err
@@ -151,7 +158,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 			slices.Sort(exits)
 			contenders = slices.Values(exits)
 		}
-		winner, err := f.state.firstAccepted(ctx, f.definition.policy, contenders)
+		winner, err := f.state.firstAccepted(ctx, f.definition.accept, contenders)
 		if err != nil {
 			return run.Transition{}, err
 		}

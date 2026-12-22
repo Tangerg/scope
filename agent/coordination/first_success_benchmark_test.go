@@ -34,7 +34,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 					exits[size-1-index] = run.Exit{Child: process, Termination: finished}
 				}
 			}
-			definition := firstSuccessDefinition{policy: FirstSuccess{MaxCandidates: uint32(size), Accept: func(run.ChildKey, run.Termination) (bool, error) { return false, nil }}}
+			definition := firstSuccessDefinition{maxCandidates: uint32(size), accept: func(run.ChildKey, run.Termination) (bool, error) { return false, nil }}
 			resume := turn(2, messages...)
 			b.Run("admit", func(b *testing.B) {
 				execution := firstSuccessExecution{definition: &definition, state: firstSuccessState{candidates: candidates, Calls: slices.Clone(calls)}}
@@ -68,7 +68,7 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 				point := runtest.RestorePoint(run.Payload{}, run.ExecutionState{}, turn(1).Process, ids...)
 				b.ReportAllocs()
 				for b.Loop() {
-					if err := state.restore(b.Context(), definition.policy, point); err != nil {
+					if err := state.restore(b.Context(), definition.accept, point); err != nil {
 						b.Fatal(err)
 					}
 				}
@@ -80,13 +80,11 @@ func BenchmarkFirstSuccessBatch(b *testing.B) {
 // Include both receipt handling and the result that actually drains the
 // competition. An early exit never substitutes for a cancellation receipt.
 func BenchmarkFirstSuccessRecovery(b *testing.B) {
-	ref := require(Compile[time.Time, time.Time](conformancetest.Compiler(b), Config{Name: "test.candidate", Description: "Wait.", Policy: Deadline{}})).ProgramRef()
+	ref := require(CompileDeadline(conformancetest.Compiler(b), DeadlineConfig{Name: "test.candidate", Description: "Wait."})).ProgramRef()
 	argument := require(run.EncodePayload(time.Unix(0, 0).UTC()))
 	for _, size := range []int{2, 64, 512} {
 		b.Run(fmt.Sprintf("candidates_%d", size), func(b *testing.B) {
-			def := firstSuccessDefinition{policy: FirstSuccess{
-				MaxCandidates: uint32(size), Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil },
-			}}
+			def := firstSuccessDefinition{maxCandidates: uint32(size), accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}
 			calls := make([]child.Invocation, size)
 			candidates := make([]run.ChildSpec, size)
 			receipts := make([]run.Message, size-1)

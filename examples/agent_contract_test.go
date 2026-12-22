@@ -79,13 +79,13 @@ func TestStrategiesDrainCanceledUnknownDelegateSubtrees(t *testing.T) {
 			defer runtime.Close(context.WithoutCancel(ctx))
 			compiler := runtime.Compiler()
 			schema := contractValue(jsonschema.For[string]())
-			gate := contractValue(coordination.Compile[string, run.Payload](compiler, coordination.Config{Name: "contract.winner", Description: "Wait for explicit completion.", Policy: coordination.InputGate{RequestSchema: schema, AnswerSchema: schema}}))
+			gate := contractValue(coordination.CompileInputGate[string, run.Payload](compiler, coordination.InputGateConfig{Name: "contract.winner", Description: "Wait for explicit completion.", AnswerSchema: schema}))
 			var loserCalls atomic.Int32
 			loser := contractInteraction(compiler, interaction.Config{Name: "contract.loser", Description: "Retain an unknown remote outcome.", MaxModelCalls: run.NewQuota(1)}, chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 				loserCalls.Add(1)
 				return nil, errors.New("remote result lost")
 			}))
-			race := contractValue(coordination.Compile[[]run.ChildSpec, coordination.FirstSuccessResult](compiler, coordination.Config{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", Policy: coordination.FirstSuccess{MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}}))
+			race := contractValue(coordination.CompileFirstSuccess(compiler, coordination.FirstSuccessConfig{Name: "contract.competition", Description: "Drain every candidate before publishing a winner.", MaxCandidates: 2, Revision: "accept-completed", Accept: func(run.ChildKey, run.Termination) (bool, error) { return true, nil }}))
 			childBudget := run.Budget{Steps: run.NewQuota(16), Effects: run.NewQuota(8), Messages: run.NewQuota(16)}
 			candidates := []run.ChildSpec{
 				{Key: contractValue(run.ParseChildKey("winner")), ProgramRef: gate.ProgramRef(), Input: contractValue(run.EncodePayload("finish")), Budget: childBudget},
