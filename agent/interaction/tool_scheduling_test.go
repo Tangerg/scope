@@ -112,7 +112,13 @@ func TestMixedCallsLaunchInTheProposedBatches(t *testing.T) {
 	if output := awaitOutput(t, handle); output.ModelCalls != 2 {
 		t.Fatalf("model calls = %d", output.ModelCalls)
 	}
-	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(mustValue(runtime.History(t.Context(), handle.ID())))).SettledResults()
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	for _, entry := range log.Entries {
+		if step, ok := entry.Record.(run.Stepped); ok && step.Transition.Kind() == run.TransitionKindContinue {
+			t.Fatalf("Step %d spent a commit without declaring the next operation", step.Step)
+		}
+	}
+	rounds := mustValue(mustValue(NewHistoryProjector(program)).Project(log)).SettledResults()
 	if len(rounds) != 1 || !rounds[0].Complete() || rounds[0].CallCount() != uint32(len(calls)) {
 		t.Fatal("mixed round did not complete all four calls")
 	}

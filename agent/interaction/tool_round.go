@@ -5,23 +5,23 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
 
+// toolCallRound is a proposal with calls in flight. Results answers the calls
+// before the active batch; a round without a batch never outlives its Step.
 type toolCallRound struct {
 	Response *chat.Response   `json:"response"`
 	Results  []toolCallResult `json:"results,omitempty"`
-	Batch    *callBatch       `json:"batch,omitzero"`
+	Batch    callBatch        `json:"batch"`
 	calls    []proposedCall
 }
 
-// batchWindow derives the next group from the proposal and bound scheduling
-// policies. It is fixed for the life of the batch, including after recovery.
-func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition) ([]proposedCall, error) {
+// nextWindow derives the group after Results from the proposal and bound
+// scheduling policies, so recovery rebuilds the window of the active batch.
+func (t *toolCallRound) nextWindow(ctx context.Context, definition *definition) ([]proposedCall, error) {
 	remaining := t.calls[len(t.Results):]
-	if len(remaining) == 0 {
-		return nil, fmt.Errorf("%w: no executable calls remain for a batch", ErrInvalidExecutionState)
-	}
 	if remaining[0].child != nil {
 		for index := 1; index < len(remaining); index++ {
 			if err := ctx.Err(); err != nil {
@@ -44,29 +44,28 @@ func (t *toolCallRound) batchWindow(ctx context.Context, definition *definition)
 }
 
 // restore admits the response before deriving the cursor any scheduling Step uses.
-func (t *toolCallRound) restore(ctx context.Context, definition *definition, sequence uint64, advertised toolNames) error {
+func (t *toolCallRound) restore(ctx context.Context, definition *definition, sequence uint64, advertised toolNames, point run.RestorePoint) error {
 	if _, err := definition.settleModelResponse(t.Response, nil, nil); err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
+	}
+	if t.Response.FinishReason != chat.FinishReasonToolCalls {
+		return fmt.Errorf("%w: finish reason %q does not execute tool calls", ErrInvalidExecutionState, t.Response.FinishReason)
 	}
 	calls, err := definition.tools.propose(t.Response.Message, advertised)
 	if err != nil {
 		return fmt.Errorf("%w: model proposal: %w", ErrInvalidExecutionState, err)
 	}
+	if len(t.Results) >= len(calls) {
+		return fmt.Errorf("%w: a tool round without unanswered calls", ErrInvalidExecutionState)
+	}
 	t.calls = calls
-	if len(t.calls) == 0 {
-		return fmt.Errorf("%w: a tool round requires at least one tool call", ErrInvalidExecutionState)
-	}
-	if !opensToolRound(t.Response.FinishReason) {
-		return fmt.Errorf("%w: finish reason %q does not open a tool round", ErrInvalidExecutionState, t.Response.FinishReason)
-	}
-	if err = t.validateResults(ctx, definition); err != nil {
-		return err
-	}
-	if t.rejected() {
-		return nil
-	}
-	if !executesToolCalls(t.Response.FinishReason) {
-		return fmt.Errorf("%w: truncated proposal was not rejected atomically", ErrInvalidExecutionState)
+	for index, result := range t.Results {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = definition.validateCallResult(calls[index].Name, result, ""); err != nil {
+			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
+		}
 	}
 	rejection, err := calls.admit(ctx, definition, sequence)
 	if err != nil {
@@ -78,52 +77,17 @@ func (t *toolCallRound) restore(ctx context.Context, definition *definition, seq
 	if rejection != "" {
 		return fmt.Errorf("%w: %s", ErrInvalidExecutionState, rejection)
 	}
-	return nil
-}
-
-func (t *toolCallRound) answered() bool { return len(t.Results) == len(t.calls) }
-
-func (t *toolCallRound) rejected() bool {
-	if !t.answered() {
-		return false
+	if t.Batch.window, err = t.nextWindow(ctx, definition); err != nil {
+		return err
 	}
-	for _, result := range t.Results {
-		if result.Disposition != ResultRejected {
-			return false
-		}
-	}
-	return true
+	return t.Batch.validate(ctx, definition, point)
 }
 
-// opensToolRound reports whether a response that requested tool calls opens a
-// round for them: a tool_calls finish executes them, while a length finish
-// truncated them, so the round only rejects them.
-func opensToolRound(finish chat.FinishReason) bool {
-	return executesToolCalls(finish) || finish == chat.FinishReasonLength
-}
-
-func executesToolCalls(finish chat.FinishReason) bool { return finish == chat.FinishReasonToolCalls }
-
-func (t *toolCallRound) finishCalls() {
+func (t *toolCallRound) finishBatch() {
 	t.Results = slices.Grow(t.Results, len(t.Batch.Invocations))
 	for _, invocation := range t.Batch.Invocations {
 		result := invocation.progress.(*toolCallResult)
 		t.Results = append(t.Results, *result)
 	}
-	t.Batch = nil
-}
-
-func (t *toolCallRound) validateResults(ctx context.Context, definition *definition) error {
-	if len(t.Results) > len(t.calls) {
-		return fmt.Errorf("%w: Tool results exceed calls", ErrInvalidExecutionState)
-	}
-	for index, result := range t.Results {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := definition.validateCallResult(t.calls[index].Name, result, ""); err != nil {
-			return fmt.Errorf("%w: result %d: %w", ErrInvalidExecutionState, index, err)
-		}
-	}
-	return nil
+	t.Batch = callBatch{}
 }

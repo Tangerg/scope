@@ -536,11 +536,7 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	}
 	second := testTurn(2)
 	second.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(1).EffectID(0), Outcome: response}))
-	if _, stepErr := execution.Step(t.Context(), second); stepErr != nil {
-		t.Fatal(stepErr)
-	}
-	third := testTurn(3)
-	effects, err := execution.Step(t.Context(), third)
+	effects, err := execution.Step(t.Context(), second)
 	if err != nil || effects.EffectCount() != 1 {
 		t.Fatalf("tool effects=%v err=%v", effects, err)
 	}
@@ -552,9 +548,9 @@ func TestDirectEffectRestorationAndExplicitCoordinates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fourth := testTurn(4)
-	fourth.Messages = mustValue(run.NewInbox(run.Completion{Effect: third.EffectID(0), Outcome: settlement}))
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third, fourth, testTurn(5)}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(state, testTurn(1).Process, third.EffectID(0).Position()), Turn: fourth, FollowingTurns: []run.Turn{testTurn(5)}}}})
+	third := testTurn(3)
+	third.Messages = mustValue(run.NewInbox(run.Completion{Effect: second.EffectID(0), Outcome: settlement}))
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: testTurn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "tool completion", Point: runtest.RestorePoint(state, testTurn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }
 
 func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {

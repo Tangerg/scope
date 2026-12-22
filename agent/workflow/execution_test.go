@@ -64,6 +64,39 @@ func TestTransformAndCallRunAsManagedChildProcess(t *testing.T) {
 	}
 }
 
+// A Step costs a durable commit, so finishing one Stage and starting the next
+// share it.
+func TestNoStepOnlyMovesToTheNextStage(t *testing.T) {
+	increment := func(id string) Stage {
+		return mustTransform(t, id, func(value int) (int, error) { return value + 1, nil })
+	}
+	leaf := mustProgram(t, mustDefinition(t, "test.leaf", increment("leaf")), "leaf")
+	call := func(id string) Stage {
+		stage, err := Call(CallConfig{ID: id, Child: run.ChildBinding{Program: leaf}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stage
+	}
+	program := mustProgram(t, mustDefinition(t, "test.chain",
+		increment("a"), increment("b"), call("first"), increment("c"), call("second"), increment("d"),
+	), "chain")
+	runtime := conformancetest.Runtime(t, run.Config{})
+	result, err := runtest.Observe(t.Context(), runtime, program, mustPayload(t, 0))
+	if err != nil || decodeCompleted[int](t, result) != 6 {
+		t.Fatal(result.Termination(), err)
+	}
+	log, err := runtime.History(t.Context(), result.ProcessID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range log.Entries {
+		if step, ok := entry.Record.(run.Stepped); ok && step.Transition.Kind() == run.TransitionKindContinue {
+			t.Fatalf("Step %d of %v committed no wait and no outcome", step.Step, step.Process)
+		}
+	}
+}
+
 func TestCallPropagatesChildFailure(t *testing.T) {
 	child := mustProgram(t, mustDefinition(t, "test.failing_child",
 		mustTransform(t, "fail", func(input numberInput) (numberOutput, error) {

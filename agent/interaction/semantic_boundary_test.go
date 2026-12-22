@@ -85,12 +85,11 @@ func pendingToolExecution(t *testing.T, definition *definition) (run.Execution, 
 	t.Helper()
 	execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 	advance(t, execution, 1)
-	advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement())})
-	transition := advance(t, execution, 3)
+	transition := advance(t, execution, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("echo", "call"))}).settlement())})
 	if transition.EffectCount() != 1 {
 		t.Fatal("fixture did not establish a direct tool obligation")
 	}
-	return execution, testTurn(3).EffectID(0)
+	return execution, testTurn(2).EffectID(0)
 }
 
 func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
@@ -137,11 +136,11 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 			execution, effect := pendingToolExecution(t, definition)
 			var key run.WaitKey
 			if row.question {
-				transition := advance(t, execution, 4, run.Completion{Effect: effect, Outcome: questionOutcome})
+				transition := advance(t, execution, 3, run.Completion{Effect: effect, Outcome: questionOutcome})
 				key = transition.Waits()[0].Key
 			}
 			before := mustValue(execution.Snapshot())
-			turn := testTurn(5)
+			turn := testTurn(4)
 			turn.Messages = mustValue(run.NewInbox(row.message(effect, key)))
 			transition, err := execution.Step(t.Context(), turn)
 			if !errors.Is(err, row.failure) || transition.Valid() {
@@ -153,7 +152,7 @@ func TestToolMessagesCannotChangeAnUnrelatedObligation(t *testing.T) {
 		})
 	}
 	execution, effect := pendingToolExecution(t, definition)
-	transition := advance(t, execution, 4, run.Completion{Effect: effect, Outcome: mustValue(failedSettlement(errors.New("dispatcher refused")))})
+	transition := advance(t, execution, 3, run.Completion{Effect: effect, Outcome: mustValue(failedSettlement(errors.New("dispatcher refused")))})
 	failure, found := transition.Failure()
 	if !found || transition.Kind() != run.TransitionKindFail || transition.Consumed() != 1 || failure.Classification() != FailureDispatchRejected || failure.Message() != "dispatcher refused" {
 		t.Fatal("definite dispatch failure lost its committed classification")

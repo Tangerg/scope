@@ -50,11 +50,8 @@ func TestToolVisibilityFollowsTheRetainedTranscript(t *testing.T) {
 		if offered := sentRequest(t, strategy, first.EffectID(0)).Tools; len(offered) != 2 || offered[1].Name != "hidden" {
 			t.Fatalf("missing tool after search: %v", offered)
 		}
-		second := testTurn(2)
 		response := callResponse(requested("hidden", "follow-up"))
-		second.Messages = mustValue(run.NewInbox(run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())}))
-		_ = mustValue(strategy.Step(t.Context(), second))
-		scheduled := mustValue(strategy.Step(t.Context(), testTurn(3)))
+		scheduled := advance(t, strategy, 2, run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())})
 		dispatch := mustValue(decodeEffect(scheduled.Effects()[0].Payload()))
 		if dispatch.ToolCall == nil || dispatch.ToolCall.Call.Name != "hidden" {
 			t.Fatal("the offered tool could not be dispatched")
@@ -123,13 +120,6 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 		Provider: "fixture", Kind: chat.ToolDiscoveryOutput, Wire: []byte(`{}`),
 		ToolDiscoveryResult: chat.ToolDiscoveryResult{Loaded: []string{"unknown"}},
 	}))
-	state := executionState{
-		WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1,
-		ToolRound: &toolCallRound{Response: response, Results: []toolCallResult{rejectedCallResult("truncated")}},
-	}
-	if _, err := d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatalf("rejected round restored with an unbound disclosure: %v", err)
-	}
 	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
 	first, second := testTurn(1), testTurn(2)
 	_ = mustValue(current.Step(t.Context(), first))
@@ -138,12 +128,10 @@ func TestRejectedRoundStillRequiresBoundHostedDisclosures(t *testing.T) {
 		t.Fatalf("truncation bypassed hosted disclosure admission: %v", err)
 	}
 	response.Message.Parts[1].Discovery.Loaded[0] = "hidden"
-	recovered := mustValue(d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}))
-	_ = mustValue(recovered.Step(t.Context(), testTurn(3)))
-	next := testTurn(4)
-	next.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(3).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())}))
-	_ = mustValue(recovered.Step(t.Context(), next))
-	dispatched := mustValue(recovered.Step(t.Context(), testTurn(5)))
+	current = mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+	advance(t, current, 1)
+	advance(t, current, 2, run.Completion{Effect: first.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: response}).settlement())})
+	dispatched := advance(t, current, 3, run.Completion{Effect: second.EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(requested("hidden", "later"))}).settlement())})
 	if call := mustValue(decodeEffect(dispatched.Effects()[0].Payload())).ToolCall; call == nil || call.Call.Name != "hidden" {
 		t.Fatal("a valid disclosure did not survive the rejected round")
 	}

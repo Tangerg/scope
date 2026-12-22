@@ -19,7 +19,7 @@ func FuzzInteractionRestoreRoundTrip(f *testing.F) {
 		{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1},
 		{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
 			Response: callResponse(requested("echo", "call")),
-			Batch:    &callBatch{Invocations: []callInvocation{{reference: reference.Position()}}},
+			Batch:    callBatch{Invocations: []callInvocation{{reference: reference.Position()}}},
 		}},
 	}
 	states := make([]run.RestorePoint, len(seeds))

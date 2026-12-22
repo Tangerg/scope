@@ -104,7 +104,7 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := mustDefinition(t, "test.map", stage)
+	definition := mustDefinition(t, "test.map", stage, mustTransform(t, "keep", func(values []int) ([]int, error) { return values, nil }))
 	invalid, err := run.ParsePayload([]byte(`{"stage_index":0,"current_value":[1],"fanout":{"window":[null]}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -122,9 +122,10 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		name  string
 		state executionState
 	}{
-		{"past graph", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1})}},
-		{"completed repeats output", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1})}},
-		{"completed retains child", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
+		{"past graph", executionState{StageIndex: 3, CurrentValue: mustPayload(t, []int{1})}},
+		{"later stage never started", executionState{StageIndex: 1, CurrentValue: mustPayload(t, []int{1})}},
+		{"completed repeats output", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1})}},
+		{"completed retains child", executionState{StageIndex: 2, CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
 		{"wrong input schema", executionState{CurrentValue: mustPayload(t, "bad")}},
 		{"single child on map", executionState{CurrentValue: mustPayload(t, []int{1}), Child: &singleChild{Invocation: child.Pending()}}},
 		{"fanout wrong length", executionState{CurrentValue: mustPayload(t, []int{1, 2}), Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending()}}}},

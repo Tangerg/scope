@@ -19,7 +19,6 @@ const (
 	phaseReadyModel phase = iota
 	phaseAwaitingModel
 	phaseAwaitingContext
-	phaseToolRound
 	phaseAwaitingCalls
 )
 
@@ -60,10 +59,8 @@ func (e executionState) phase() phase {
 		return phaseReadyModel
 	case e.ToolRound == nil:
 		return phaseAwaitingModel
-	case e.ToolRound.Batch != nil:
-		return phaseAwaitingCalls
 	default:
-		return phaseToolRound
+		return phaseAwaitingCalls
 	}
 }
 
@@ -108,14 +105,6 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.WorkingContext.admit(definition); err != nil {
 		return fmt.Errorf("%w: WorkingContext: %w", ErrInvalidExecutionState, err)
 	}
-	if e.ToolRound != nil {
-		if e.ModelCallCount == 0 {
-			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
-		}
-		if err := e.ToolRound.restore(ctx, definition, e.ModelCallCount, e.WorkingContext.visible); err != nil {
-			return err
-		}
-	}
 	if e.PendingSteer != nil {
 		if err := e.PendingSteer.validate(); err != nil {
 			return fmt.Errorf("%w: pending steer: %w", ErrInvalidExecutionState, err)
@@ -157,13 +146,10 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 			return fmt.Errorf("%w: fresh model phase retains pending steering", ErrInvalidExecutionState)
 		}
 	case phaseAwaitingCalls:
-		round := e.ToolRound
-		window, err := round.batchWindow(ctx, definition)
-		if err != nil {
-			return err
+		if e.ModelCallCount == 0 {
+			return fmt.Errorf("%w: a tool round requires a model call", ErrInvalidExecutionState)
 		}
-		round.Batch.window = window
-		return round.Batch.validate(ctx, definition, point)
+		return e.ToolRound.restore(ctx, definition, e.ModelCallCount, e.WorkingContext.visible, point)
 	}
 	return awaited.None(point, ErrInvalidExecutionState)
 }
@@ -231,12 +217,12 @@ func (e executionState) validateArtifacts(ctx context.Context, definition *defin
 }
 
 // Only a CompletionValidator consumes Delegate evidence beyond the current round.
-func (e *executionState) recordRoundArtifacts(definition *definition) error {
+func (e *executionState) recordArtifacts(definition *definition, round *toolCallRound) error {
 	if definition.completionValidator == nil {
 		return nil
 	}
-	for index, result := range e.ToolRound.Results {
-		call := e.ToolRound.calls[index]
+	for index, result := range round.Results {
+		call := round.calls[index]
 		if call.child == nil || result.Disposition != ResultSucceeded {
 			continue
 		}

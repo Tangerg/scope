@@ -220,11 +220,13 @@ func TestRestoreAdmitsTheRecordedModelEnvelopeAtItsExactSize(t *testing.T) {
 	response := callResponse(requested("echo", "call"))
 	response.Message.Parts = append(response.Message.Parts, chat.NewTextPart(strings.Repeat("x", 512)))
 	size := mustValue((resultEnvelope{ModelResult: response}).settlement()).Payload().Size()
-	state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{Response: response}}
-	snapshot := mustValue(state.snapshot())
+	call := testTurn(2).EffectID(0).Position()
+	state := executionState{WorkingContext: workingContext{Input: testInput()}, ModelCallCount: 1, ToolRound: &toolCallRound{
+		Response: response, Batch: callBatch{Invocations: []callInvocation{{reference: call}}},
+	}}
 	for _, limit := range []int{size - 1, size} {
 		def := mustValue(newDefinition(Config{Name: "test.restore_budget", Description: "Restore a recorded model round.", MaxResponseBytes: limit, Tools: tools}))
-		_, err := def.Restore(t.Context(), run.RestorePoint{State: snapshot})
+		_, err := def.Restore(t.Context(), interactionPoint(state, call))
 		if limit < size {
 			if !errors.Is(err, ErrModelResponseTooLarge) || !errors.Is(err, ErrInvalidExecutionState) {
 				t.Errorf("restored %d-byte model envelope with limit %d: %v", size, limit, err)

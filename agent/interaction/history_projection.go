@@ -358,7 +358,7 @@ func (h *historyFold) settled(settled run.EffectSettled) error {
 		if proposalErr != nil {
 			return proposalErr
 		}
-		if len(proposed) == 0 || !executesToolCalls(response.FinishReason) {
+		if len(proposed) == 0 || response.FinishReason != chat.FinishReasonToolCalls {
 			return nil
 		}
 		round := &RoundResults{model: settled.ID, sequence: dispatch.intent.ModelCall.Sequence, count: uint32(len(proposed)), proposal: response.Message}

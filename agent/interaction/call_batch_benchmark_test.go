@@ -39,34 +39,36 @@ func BenchmarkCallBatchAdmission(b *testing.B) {
 func BenchmarkReversedToolCompletions(b *testing.B) {
 	for _, n := range []int{4, 64, 256, 1024} {
 		b.Run(fmt.Sprintf("calls_%d", n), func(b *testing.B) {
-			tools := concurrentToolSetTest(b, n, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
+			// One call never settles, so each iteration measures matching alone.
+			tools := concurrentToolSetTest(b, n+1, scriptTool{name: "echo", classify: func(tool.Invocation) (string, bool) { return "", true }})
 			d := mustValue(newDefinition(Config{Name: "test.completions", Description: "Consume a reversed batch.", Tools: tools}))
-			calls := make([]chat.ToolCall, n)
+			calls := make([]chat.ToolCall, n+1)
 			messages := make([]run.Message, n)
-			batch := callBatch{Invocations: make([]callInvocation, n)}
+			round := &toolCallRound{Batch: callBatch{Invocations: make([]callInvocation, n+1)}}
 			declared := testTurn(3)
 			turn := testTurn(4)
 			result := succeededCallResult(tool.NewTextOutput("ok"))
 			outcome := mustValue((toolDispatchResult{Completion: &result}).settlement())
-			initial := make([]callInvocation, n)
+			initial := make([]callInvocation, n+1)
 			for index := range calls {
 				id := declared.EffectID(uint32(index))
 				calls[index] = requested("echo", fmt.Sprint(index))
 				initial[index] = callInvocation{reference: id.Position()}
-				messages[n-1-index] = run.Completion{Effect: id, Outcome: outcome}
+				if index < n {
+					messages[n-1-index] = run.Completion{Effect: id, Outcome: outcome}
+				}
 			}
-			batch.window = admittedCalls(b, d.tools, calls...)
+			round.Batch.window = admittedCalls(b, d.tools, calls...)
 			turn.Messages = mustValue(run.NewInbox(messages...))
-			round := &toolCallRound{Results: make([]toolCallResult, 0, n)}
 			e := execution{definition: d, state: executionState{ToolRound: round}}
 			b.ReportAllocs()
 			for b.Loop() {
-				round.Batch = &batch
-				round.Results = round.Results[:0]
-				copy(batch.Invocations, initial)
-				transition, err := e.advanceCalls(b.Context(), turn)
-				if err != nil || transition.Kind() != run.TransitionKindContinue || len(round.Results) != n {
-					b.Fatal("incomplete batch", err)
+				copy(round.Batch.Invocations, initial)
+				if _, err := e.advanceCalls(b.Context(), turn); err != nil {
+					b.Fatal(err)
+				}
+				if active, _, err := round.Batch.obligations(); err != nil || active != 1 {
+					b.Fatal("unmatched completions", active, err)
 				}
 			}
 		})
@@ -82,12 +84,11 @@ func BenchmarkPendingCallCheckpoint(b *testing.B) {
 			ids := make([]run.EffectPosition, size)
 			for i := range calls {
 				calls[i] = requested("echo", fmt.Sprint(i))
-				ids[i] = testTurn(3).EffectID(uint32(i)).Position()
+				ids[i] = testTurn(2).EffectID(uint32(i)).Position()
 			}
 			current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
 			advance(b, current, 1)
 			advance(b, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(calls...)}).settlement())})
-			advance(b, current, 3)
 			point := runtest.RestorePoint(mustValue(current.Snapshot()), testTurn(1).Process, ids...)
 			b.ReportAllocs()
 			for b.Loop() {

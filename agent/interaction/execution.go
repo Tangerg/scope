@@ -23,8 +23,6 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	switch e.state.phase() {
 	case phaseReadyModel:
 		return e.startModelCall(turn)
-	case phaseToolRound:
-		return e.continueToolRound(ctx, turn)
 	case phaseAwaitingContext:
 		return e.acceptContext(turn)
 	case phaseAwaitingModel:
@@ -37,31 +35,18 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 }
 
 func (e *execution) startModelCall(turn run.Turn) (run.Transition, error) {
-	consumed, err := e.acceptSteer(turn.Messages)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	return e.requestModel(turn, consumed, e.state.applyPendingSteer())
-}
-
-func (e *execution) continueToolRound(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	consumed, err := e.acceptSteer(turn.Messages)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if e.state.ToolRound.answered() {
-		return e.finishToolRound(turn, consumed)
-	}
-	return e.advanceToolCallBatch(ctx, turn, consumed)
-}
-
-func (e *execution) acceptSteer(signals run.Inbox) (uint32, error) {
-	steer, consumed, err := collectSteerSignals(signals)
-	if err != nil {
-		return 0, err
+	var steer steerBatch
+	for _, message := range turn.Messages.All {
+		recognized, err := steer.collectSignal(message)
+		if err != nil {
+			return run.Transition{}, err
+		}
+		if !recognized {
+			return run.Transition{}, ErrInvalidSteer
+		}
 	}
 	e.state.addSteer(steer)
-	return consumed, nil
+	return e.requestModel(turn, uint32(turn.Messages.Len()), e.state.applyPendingSteer())
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
@@ -182,7 +167,20 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	if err != nil {
 		return run.Transition{}, err
 	}
-	if len(calls) > 0 && !opensToolRound(response.FinishReason) {
+	if len(calls) == 0 {
+		return e.acceptFinalModelResponse(turn, consumedMessages, response)
+	}
+	round := &toolCallRound{Response: response, calls: calls}
+	var rejection string
+	switch response.FinishReason {
+	case chat.FinishReasonToolCalls:
+		rejection, err = calls.admit(ctx, e.definition, e.state.ModelCallCount)
+		if err != nil {
+			return run.Transition{}, err
+		}
+	case chat.FinishReasonLength:
+		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
+	default:
 		return stepfail.Transition(
 			consumedMessages,
 			FailureToolCallsNotCompleted.Kind(),
@@ -190,27 +188,10 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 			fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason),
 		)
 	}
-	var rejection string
-	if len(calls) > 0 && !executesToolCalls(response.FinishReason) {
-		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
-	} else {
-		rejection, err = calls.admit(ctx, e.definition, e.state.ModelCallCount)
-		if err != nil {
-			return run.Transition{}, err
-		}
-	}
-	if len(calls) == 0 {
-		return e.acceptFinalModelResponse(turn, consumedMessages, response)
-	}
-	round := &toolCallRound{Response: response, calls: calls}
 	if rejection != "" {
-		round.Results = make([]toolCallResult, len(calls))
-		for index := range round.Results {
-			round.Results[index] = rejectedCallResult(rejection)
-		}
+		round.Results = slices.Repeat([]toolCallResult{rejectedCallResult(rejection)}, len(calls))
 	}
-	e.state.ToolRound = round
-	return run.Continue(consumedMessages)
+	return e.advanceRound(ctx, turn, round, consumedMessages)
 }
 
 func (e *execution) acceptFinalModelResponse(
@@ -292,18 +273,23 @@ func (e *execution) finishOrRetry(
 	return e.requestModel(turn, consumedMessages, nil)
 }
 
-func (e *execution) advanceToolCallBatch(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
-	round := e.state.ToolRound
-	window, err := round.batchWindow(ctx, e.definition)
+// advanceRound opens the round's next batch in the Step that settled the
+// previous one, so only a round with calls in flight outlives a Step.
+func (e *execution) advanceRound(ctx context.Context, turn run.Turn, round *toolCallRound, consumedMessages uint32) (run.Transition, error) {
+	if len(round.Results) == len(round.calls) {
+		e.state.ToolRound = nil
+		return e.finishToolRound(turn, round, consumedMessages)
+	}
+	window, err := round.nextWindow(ctx, e.definition)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	round.Batch = &callBatch{window: window}
+	round.Batch = callBatch{window: window}
+	e.state.ToolRound = round
 	return e.scheduleCalls(ctx, turn, consumedMessages, nil)
 }
 
-func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run.Transition, error) {
-	round := e.state.ToolRound
+func (e *execution) finishToolRound(turn run.Turn, round *toolCallRound, consumedMessages uint32) (run.Transition, error) {
 	results := make([]chat.ToolResult, len(round.Results))
 	direct := e.state.PendingSteer == nil
 	for index, result := range round.Results {
@@ -312,10 +298,9 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 		direct = direct && result.Disposition == ResultSucceeded && e.definition.tools.completesDirectly(call.Name)
 	}
 	completionContext := []chat.Message{*round.Response.Message, chat.NewToolMessage(results...)}
-	if err := e.state.recordRoundArtifacts(e.definition); err != nil {
+	if err := e.state.recordArtifacts(e.definition, round); err != nil {
 		return run.Transition{}, err
 	}
-	e.state.ToolRound = nil
 	if direct {
 		return e.finishOrRetry(turn, consumedMessages, Output{
 			DirectToolResults: results,
@@ -324,20 +309,6 @@ func (e *execution) finishToolRound(turn run.Turn, consumedMessages uint32) (run
 	}
 	e.state.WorkingContext.append(completionContext...)
 	return e.requestModel(turn, consumedMessages, e.state.applyPendingSteer())
-}
-
-func collectSteerSignals(messages run.Inbox) (steerBatch, uint32, error) {
-	var batch steerBatch
-	for _, message := range messages.All {
-		recognized, err := batch.collectSignal(message)
-		if err != nil {
-			return steerBatch{}, 0, err
-		}
-		if !recognized {
-			return steerBatch{}, 0, ErrInvalidSteer
-		}
-	}
-	return batch, uint32(messages.Len()), nil
 }
 
 // effectArrival is what one Step received while awaiting a pending Effect.
@@ -382,7 +353,8 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 }
 
 func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
-	batch := e.state.ToolRound.Batch
+	round := e.state.ToolRound
+	batch := &round.Batch
 	calls := batch.window
 	active, waits, err := batch.obligations()
 	if err != nil {
@@ -404,14 +376,14 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, consumed u
 		effects = append(effects, effect)
 	}
 	if active+available == 0 {
-		e.state.ToolRound.finishCalls()
-		return run.Continue(consumed)
+		round.finishBatch()
+		return e.advanceRound(ctx, turn, round, consumed)
 	}
 	return run.Yield(consumed, effects, waits...)
 }
 
 func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	batch := e.state.ToolRound.Batch
+	batch := &e.state.ToolRound.Batch
 	var effects []run.Effect
 	var steer steerBatch
 	for offset, message := range turn.Messages.All {

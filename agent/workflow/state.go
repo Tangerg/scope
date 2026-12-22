@@ -10,12 +10,13 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// executionState runs at most one kind of child progress for its current
-// Stage. Each variant carries only its own facts, so no single-child
-// coordinate can survive into fan-out progress or outlive its child.
+// executionState runs one kind of child progress for its current Stage. Each
+// variant carries only its own facts, so no single-child coordinate can survive
+// into fan-out progress or outlive its child. Only a fresh Execution has none.
 type executionState struct {
 	StageIndex uint32 `json:"stage_index" jsonwire:"required"`
-	// CurrentValue belongs to a ready or fan-out Stage. A single child owns its input.
+	// CurrentValue belongs to a fresh Execution or a fan-out Stage. A single child
+	// owns its input.
 	CurrentValue run.Payload     `json:"current_value,omitzero"`
 	Child        *singleChild    `json:"child,omitzero"`
 	Fanout       *fanoutProgress `json:"fanout,omitzero"`
@@ -69,6 +70,9 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	e.CurrentValue = current
 	if e.Fanout != nil {
 		return e.restoreFanout(ctx, stage, point)
+	}
+	if e.StageIndex != 0 {
+		return fmt.Errorf("%w: stage index %d was reached without starting it", ErrInvalidExecutionState, e.StageIndex)
 	}
 	return awaited.None(point, ErrInvalidExecutionState)
 }
