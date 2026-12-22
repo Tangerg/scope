@@ -1,9 +1,11 @@
 package run
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
 var (
@@ -24,6 +26,16 @@ type ChildBinding struct {
 }
 
 func (c ChildBinding) Valid() bool { return c.Program.Valid() }
+
+// MarshalJSONTo encodes the Program's reference and the delegated resources, so
+// a parent declares the binding itself in its BindingConfig.Configuration.
+func (c *ChildBinding) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return jsoncodec.Encode(encoder, &struct {
+		ProgramRef   ProgramRef    `json:"program_ref"`
+		Budget       Budget        `json:"budget"`
+		Capabilities CapabilitySet `json:"capabilities"`
+	}{c.Program.ProgramRef(), c.Budget, c.Capabilities})
+}
 
 func (c ChildBinding) Spec(key ChildKey, input Payload) (ChildSpec, error) {
 	if !c.Valid() || !key.Valid() || !input.Valid() {

@@ -174,3 +174,37 @@ func TestChildBindingFreezesAuthorityIntoAnAdmittedChildSpec(t *testing.T) {
 		t.Fatalf("child binding bypassed its declared input contract: %v", err)
 	}
 }
+
+func TestDeclaredChildBindingIdentifiesTheProgramAndItsGrant(t *testing.T) {
+	runtime := kernelRuntime(t, Config{})
+	child := treeFixtureProgram(t, runtime, 0, false, false, Budget{}).Erase()
+	other := treeFixtureProgram(t, runtime, 1, false, false, Budget{}).Erase()
+	read := controlValue(NewCapabilitySet(controlValue(ParseCapability("test.read"))))
+	parent := func(binding ChildBinding) ProgramRef {
+		return controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			Definition:    &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")},
+			Children:      []Program[Payload, Payload]{child, other},
+			Configuration: binding,
+		})).ProgramRef()
+	}
+	granted := ChildBinding{Program: child, Budget: Budget{Steps: NewQuota(3)}, Capabilities: read}
+	original := parent(granted)
+	if original != parent(granted) {
+		t.Fatal("declaring one binding twice changed the parent reference")
+	}
+	for name, changed := range map[string]ChildBinding{
+		"program":      {Program: other, Budget: granted.Budget, Capabilities: read},
+		"budget":       {Program: child, Budget: Budget{Steps: NewQuota(4)}, Capabilities: read},
+		"capabilities": {Program: child, Budget: granted.Budget},
+	} {
+		if parent(changed) == original {
+			t.Errorf("changing the child's %s kept the parent reference", name)
+		}
+	}
+	if _, err := Bind[int, int](runtime.Compiler(), BindingConfig{
+		Definition:    &treeFixtureDefinition{descriptor: kernelDescriptor(t, "test.parent")},
+		Configuration: ChildBinding{},
+	}); !errors.Is(err, ErrInvalidProgram) {
+		t.Fatalf("an unbound child was declared: %v", err)
+	}
+}

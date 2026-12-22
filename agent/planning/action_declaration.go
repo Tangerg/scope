@@ -35,17 +35,15 @@ func (a *actionDeclaration) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		Name, Description      string
 		Preconditions, Effects []Condition
 		Policy                 run.EffectPolicy
-		Child                  *run.ProgramRef `json:"child,omitzero"`
-		Budget                 run.Budget
-		Capabilities           run.CapabilitySet
+		Child                  *run.ChildBinding `json:"child,omitzero"`
 	}
-	var child *run.ProgramRef
+	var child *run.ChildBinding
 	if a.delegatesToChild() {
-		child = new(a.child.Program.ProgramRef())
+		child = &a.child
 	}
 	return jsoncodec.Encode(encoder, &identity{
 		Name: a.action.Name(), Description: a.action.Description(),
 		Preconditions: a.action.preconditions, Effects: a.action.effects,
-		Policy: a.policy, Child: child, Budget: a.child.Budget, Capabilities: a.child.Capabilities,
+		Policy: a.policy, Child: child,
 	})
 }

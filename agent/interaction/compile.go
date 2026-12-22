@@ -73,16 +73,14 @@ func Compile(compiler *run.Compiler, config Config) (run.Program[Input, Output],
 		return zero, err
 	}
 	type configuredDelegate struct {
-		Contract     tool.Definition
-		Ref          run.ProgramRef
-		Budget       run.Budget
-		Capabilities run.CapabilitySet
+		Contract tool.Definition
+		Child    run.ChildBinding
 	}
 	var children []run.Program[run.Payload, run.Payload]
 	var delegates []configuredDelegate
 	for _, d := range definition.delegates {
 		children = append(children, d.child.Program)
-		delegates = append(delegates, configuredDelegate{d.definition, d.child.Program.ProgramRef(), d.child.Budget, d.child.Capabilities})
+		delegates = append(delegates, configuredDelegate{d.definition, d.child})
 	}
 	policy := struct {
 		ContextPolicy, ContextPreparer, CompletionValidator bool
