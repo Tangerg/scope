@@ -2,17 +2,14 @@ package openai
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"net/http"
-	"sync"
 
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/packages/param"
 
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -122,14 +119,6 @@ func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*openai
 	return params, nil
 }
 
-func (s *SpeechModel) buildTTSResponse(mimeType string, data []byte) (*speech.Response, error) {
-	output, err := speech.NewOutput(mimeType, data, metadata.Map{})
-	if err != nil {
-		return nil, err
-	}
-	return speech.NewResponse(output, &speech.ResponseMetadata{})
-}
-
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
 	return speech.Collect(s.Stream(ctx, req), s.maxResponseBytes)
 }
@@ -147,34 +136,6 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return
 		}
-		closeBody := sync.OnceValue(apiResp.Body.Close)
-		defer func() { _ = closeBody() }()
-		mimeType := apiResp.Header.Get("Content-Type")
-
-		received := false
-		for chunk, err := range speech.ReadChunks(apiResp.Body) {
-			if err != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(err, closeBody())})
-				return
-			}
-
-			resp, err := s.buildTTSResponse(mimeType, chunk)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-
-			received = true
-			if !yield(resp, nil) {
-				return
-			}
-		}
-		if err := errors.Join(ctx.Err(), closeBody()); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
-			return
-		}
-		if !received {
-			yield(nil, fmt.Errorf("openai: %w: speech stream returned no audio", speech.ErrInvalidResponse))
-		}
+		speech.StreamBody(ctx, apiResp.Body, apiResp.Header.Get("Content-Type"), speech.ResponseMetadata{})(yield)
 	}
 }

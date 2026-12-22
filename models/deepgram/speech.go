@@ -8,10 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"sync"
 
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -157,19 +155,10 @@ type speechResponseMetadata struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
-func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
-	if len(audio) == 0 {
-		return nil, fmt.Errorf("%w: deepgram: speech response contained no audio", speech.ErrInvalidResponse)
-	}
-	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, metadata.Map{})
-	if err != nil {
-		return nil, err
-	}
-	meta := &speech.ResponseMetadata{Model: hdr.Get(headerModelName)}
-	if err := meta.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{RequestID: hdr.Get(headerRequestID)}); err != nil {
-		return nil, err
-	}
-	return speech.NewResponse(output, meta)
+func newSpeechResponseMetadata(headers http.Header) (speech.ResponseMetadata, error) {
+	responseMetadata := speech.ResponseMetadata{Model: headers.Get(headerModelName)}
+	err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{RequestID: headers.Get(headerRequestID)})
+	return responseMetadata, err
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
@@ -188,36 +177,16 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		body, hdr, err := s.api.speakStream(ctx, resolved.Text, query)
+		body, headers, err := s.api.speakStream(ctx, resolved.Text, query)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return
 		}
-		closeBody := sync.OnceValue(body.Close)
-		defer func() { _ = closeBody() }()
-
-		received := false
-		for chunk, err := range speech.ReadChunks(body) {
-			if err != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(err, closeBody())})
-				return
-			}
-			out, err := s.buildResponse(chunk, hdr)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			received = true
-			if !yield(out, nil) {
-				return
-			}
-		}
-		if err := errors.Join(ctx.Err(), closeBody()); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+		responseMetadata, err := newSpeechResponseMetadata(headers)
+		if err != nil {
+			yield(nil, errors.Join(err, body.Close()))
 			return
 		}
-		if !received {
-			yield(nil, fmt.Errorf("deepgram: %w: speech stream returned no audio", speech.ErrInvalidResponse))
-		}
+		speech.StreamBody(ctx, body, headers.Get(headerContentType), responseMetadata)(yield)
 	}
 }

@@ -108,8 +108,5 @@ func (a *api) speakStream(ctx context.Context, text string, query url.Values) (i
 		}
 		return nil, nil, fmt.Errorf("deepgram: stream: %w", httpguard.NewResponseError(resp.StatusCode(), resp.Header()))
 	}
-	if resp.RawBody() == nil {
-		return nil, nil, errors.New("deepgram: speech response has no body")
-	}
 	return resp.RawBody(), resp.Header(), nil
 }

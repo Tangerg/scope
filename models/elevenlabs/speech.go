@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"iter"
 	"net/http"
-	"sync"
 
 	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metadata"
 	"github.com/Tangerg/scope/core/speech"
 )
 
@@ -140,24 +138,14 @@ func mapSpeechOptions(options speech.Options) (*ttsRequest, error) {
 	}, nil
 }
 
-func (s *SpeechModel) buildResponse(audio []byte, hdr http.Header) (*speech.Response, error) {
-	if len(audio) == 0 {
-		return nil, fmt.Errorf("%w: elevenlabs: speech response contained no audio", speech.ErrInvalidResponse)
-	}
-	output, err := speech.NewOutput(hdr.Get(headerContentType), audio, metadata.Map{})
-	if err != nil {
-		return nil, err
-	}
-
-	responseMetadata := &speech.ResponseMetadata{}
-	if err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{
-		CharacterCost: hdr.Get(characterCostHeader),
-		RequestID:     hdr.Get(requestIDHeader),
-		TraceID:       hdr.Get(traceIDHeader),
-	}); err != nil {
-		return nil, err
-	}
-	return speech.NewResponse(output, responseMetadata)
+func newSpeechResponseMetadata(headers http.Header) (speech.ResponseMetadata, error) {
+	var responseMetadata speech.ResponseMetadata
+	err := responseMetadata.Extra.Set(SpeechResponseExtensionKey, speechResponseMetadata{
+		CharacterCost: headers.Get(characterCostHeader),
+		RequestID:     headers.Get(requestIDHeader),
+		TraceID:       headers.Get(traceIDHeader),
+	})
+	return responseMetadata, err
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
@@ -172,37 +160,16 @@ func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2
 			return
 		}
 
-		reader, headers, err := s.api.textToSpeechStream(ctx, apiReq)
+		body, headers, err := s.api.textToSpeechStream(ctx, apiReq)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return
 		}
-		closeBody := sync.OnceValue(reader.Close)
-		defer func() { _ = closeBody() }()
-
-		received := false
-		for chunk, err := range speech.ReadChunks(reader) {
-			if err != nil {
-				yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: errors.Join(err, closeBody())})
-				return
-			}
-
-			out, err := s.buildResponse(chunk, headers)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			received = true
-			if !yield(out, nil) {
-				return
-			}
-		}
-		if err := errors.Join(ctx.Err(), closeBody()); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
+		responseMetadata, err := newSpeechResponseMetadata(headers)
+		if err != nil {
+			yield(nil, errors.Join(err, body.Close()))
 			return
 		}
-		if !received {
-			yield(nil, fmt.Errorf("elevenlabs: %w: speech stream returned no audio", speech.ErrInvalidResponse))
-		}
+		speech.StreamBody(ctx, body, headers.Get(headerContentType), responseMetadata)(yield)
 	}
 }
