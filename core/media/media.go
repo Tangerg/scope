@@ -284,7 +284,10 @@ func (m *Media) DataURI() (string, error) {
 	if m.Source.Kind != SourceBytes {
 		return "", fmt.Errorf("%w: source kind is %q, not %q", ErrInvalidSource, m.Source.Kind, SourceBytes)
 	}
-	return dataURIScheme + string(m.Type()) + dataURIBase64 + base64.StdEncoding.EncodeToString(m.Source.Bytes), nil
+	prefix := dataURIScheme + string(m.Type()) + dataURIBase64
+	uri := make([]byte, 0, len(prefix)+base64.StdEncoding.EncodedLen(len(m.Source.Bytes)))
+	uri = append(uri, prefix...)
+	return string(base64.StdEncoding.AppendEncode(uri, m.Source.Bytes)), nil
 }
 
 // URL returns a URL that carries the media: the source URI itself, or a data
