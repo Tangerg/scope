@@ -319,10 +319,11 @@ func (p *processState) advance(stepped Stepped) Inbox {
 	return consumed
 }
 
-// failExecution records a Step the runtime rejected; the process then drains
-// its children and pending Effects before it can exit.
+// failExecution records a Step the runtime rejected or a state it could not
+// capture, which can also happen while the process waits. The process then
+// drains its children and pending Effects before it can exit.
 func (p *processState) failExecution(failure Failure) error {
-	if !p.canStep() {
+	if p.terminal.Valid() {
 		return ErrInvalidLog
 	}
 	p.terminate(Termination{failure: failure})

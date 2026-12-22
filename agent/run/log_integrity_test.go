@@ -647,7 +647,6 @@ func TestRecoveryCallsOnlyStepsTheProcessCouldStart(t *testing.T) {
 	}{
 		{"skipped step", []Record{later}, 0},
 		{"yield without wakeup", []Record{first, later}, 1},
-		{"failure without wakeup", []Record{first, ExecutionFailed{Process: root, Failure: controlValue(NewFailure(FailureKindContract, "test.unexpected", "unexpected")), At: at}}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls = 0

@@ -196,9 +196,19 @@ func TestCheckpointDrainsRunningStepsBeforeStartingMore(t *testing.T) {
 }
 
 func TestASnapshotFailureEndsOnlyItsProcess(t *testing.T) {
+	for name, transition := range map[string]Transition{
+		"ready":   controlValue(Continue(0)),
+		"waiting": controlValue(Yield(0, nil, kernelWait())),
+	} {
+		t.Run(name, func(t *testing.T) { checkSnapshotFailure(t, transition) })
+	}
+}
+
+func checkSnapshotFailure(t *testing.T, transition Transition) {
+	t.Helper()
 	runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
 	broken := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
-		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), failure: errors.New("state exceeds its limit")}, Revision: "checkpoint",
+		Definition: &checkpointFailureDefinition{descriptor: kernelDescriptor(t, "test.checkpoint_failure"), transition: transition, failure: errors.New("state exceeds its limit")}, Revision: "checkpoint",
 	}))
 	sibling := treeFixtureProgram(t, runtime, 0, false, false, Budget{})
 	program := treeFixtureParent(t, runtime, false, Budget{}, broken.Erase(), sibling.Erase())
@@ -238,13 +248,14 @@ const checkpointFailureStateKind = "test.checkpoint_failure"
 
 type checkpointFailureDefinition struct {
 	descriptor Descriptor
+	transition Transition
 	failure    error
 }
 
 func (c *checkpointFailureDefinition) Descriptor() Descriptor { return c.descriptor }
 
 func (c *checkpointFailureDefinition) Start(Payload) (Execution, error) {
-	return &checkpointFailureExecution{failure: c.failure}, nil
+	return &checkpointFailureExecution{transition: c.transition, failure: c.failure}, nil
 }
 
 func (c *checkpointFailureDefinition) Restore(_ context.Context, point RestorePoint) (Execution, error) {
@@ -252,17 +263,18 @@ func (c *checkpointFailureDefinition) Restore(_ context.Context, point RestorePo
 	if err != nil {
 		return nil, err
 	}
-	return &checkpointFailureExecution{advanced: advanced, failure: c.failure}, nil
+	return &checkpointFailureExecution{advanced: advanced, transition: c.transition, failure: c.failure}, nil
 }
 
 type checkpointFailureExecution struct {
-	advanced bool
-	failure  error
+	advanced   bool
+	transition Transition
+	failure    error
 }
 
 func (c *checkpointFailureExecution) Step(context.Context, Turn) (Transition, error) {
 	c.advanced = true
-	return Continue(0)
+	return c.transition, nil
 }
 
 func (c *checkpointFailureExecution) Snapshot() (ExecutionState, error) {
