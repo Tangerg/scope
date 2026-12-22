@@ -11,7 +11,7 @@ import (
 )
 
 // ModelOutcome belongs to the complete model invocation, including middleware.
-// Failed does not establish token use.
+// ModelOutcomeFailed says nothing about token use.
 type ModelOutcome string
 
 const (
@@ -45,8 +45,9 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 
 // ModelSettlement is a detached projection of the committed Effect settlement.
 // Response retains generation even when postprocessing failed or is uncertain;
-// its presence cannot prove middleware success. Only NotExecuted establishes
-// that no provider work ran. Receipts are the auxiliary calls of this attempt.
+// its presence cannot prove middleware success. Only ModelOutcomeNotExecuted
+// establishes that no provider work ran. Receipts are the auxiliary calls of
+// this attempt.
 type ModelSettlement struct {
 	Outcome    ModelOutcome       `json:"outcome"`
 	Response   *chat.Response     `json:"response,omitzero"`

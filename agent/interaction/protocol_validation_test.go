@@ -18,10 +18,10 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 	for _, test := range []struct {
 		name     string
 		sequence uint64
-		other    *toolDispatchRequest
+		other    *toolDispatch
 	}{
 		{"missing sequence", 0, nil},
-		{"second operation", 1, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
+		{"second operation", 1, &toolDispatch{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, envelope := range []effectEnvelope{
@@ -52,7 +52,7 @@ func TestToolEffectConstructionRequiresItsExactContinuationContract(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, invocation := range []toolDispatchRequest{
+	for _, invocation := range []toolDispatch{
 		{},
 		{Call: call, Resume: &toolResume{InputResponse: []byte(`true`)}},
 		{Call: call, Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputResponse: []byte(`true`)}},
@@ -67,7 +67,7 @@ func TestToolEffectConstructionRequiresItsExactContinuationContract(t *testing.T
 func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
 	question := must(newInputRequest([]byte(`"confirm"`), []byte(`{"type":"boolean"}`), []byte(`{"step":2}`)))
 	resume := &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`"yes"`)}
-	envelope := effectEnvelope{ToolCall: &toolDispatchRequest{Call: requested("inspect", "one"), Resume: resume}}
+	envelope := effectEnvelope{ToolCall: &toolDispatch{Call: requested("inspect", "one"), Resume: resume}}
 	invalid := must(run.EncodePayload(envelope))
 	if _, answer, err := decodeDispatch(invalid); answer != nil || !errors.Is(err, tool.ErrInvalidInputRequest) {
 		t.Fatalf("invalid answer reached dispatch: %v", err)

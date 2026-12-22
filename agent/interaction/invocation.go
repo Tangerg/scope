@@ -70,7 +70,7 @@ func ToolInvocationFromRequest(request run.EffectRequest) (ToolInvocation, error
 	return newToolInvocation(request, *envelope.ToolCall)
 }
 
-func newToolInvocation(request run.EffectRequest, call toolDispatchRequest) (ToolInvocation, error) {
+func newToolInvocation(request run.EffectRequest, call toolDispatch) (ToolInvocation, error) {
 	reference := request.ID()
 	if call.Resume != nil {
 		if !call.Resume.Reference.Precedes(request.ID()) {

@@ -38,7 +38,7 @@ func soleOperation(prepare, model, call bool) operation {
 type effectEnvelope struct {
 	Preparation *preparationDispatch `json:"prepare_context,omitzero"`
 	ModelCall   *modelDispatch       `json:"model_call,omitzero"`
-	ToolCall    *toolDispatchRequest `json:"tool_call,omitzero"`
+	ToolCall    *toolDispatch        `json:"tool_call,omitzero"`
 }
 
 func (e effectEnvelope) operation() operation {
@@ -111,14 +111,14 @@ func (m modelRequest) accept(d *definition, record preparedRecord) (modelRequest
 	return retained, prepared.Request, err
 }
 
-// toolDispatchRequest carries the model's call; the model owns its ID and name,
+// toolDispatch carries the model's call; the model owns its ID and name,
 // and the EffectID owns execution correlation.
-type toolDispatchRequest struct {
+type toolDispatch struct {
 	Call   chat.ToolCall `json:"call"`
 	Resume *toolResume   `json:"resume,omitzero"`
 }
 
-func (t toolDispatchRequest) admit() (*tool.Continuation, error) {
+func (t toolDispatch) admit() (*tool.Continuation, error) {
 	if err := t.Call.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: tool_call: %w", ErrInvalidProtocol, err)
 	}
@@ -136,7 +136,7 @@ func (t toolDispatchRequest) admit() (*tool.Continuation, error) {
 }
 
 // effect declares the call under the policy of the Tool it names.
-func (t toolDispatchRequest) effect(tools toolManifest) (run.Effect, error) {
+func (t toolDispatch) effect(tools toolManifest) (run.Effect, error) {
 	return effectEnvelope{ToolCall: &t}.effect(tools.effectPolicy(t.Call.Name))
 }
 

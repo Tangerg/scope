@@ -116,7 +116,7 @@ func TestEachProposalOwnsItsDeclaredEffectsInOrder(t *testing.T) {
 	})
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
 	for _, resume := range []*toolResume{nil, {Reference: intents[0].ID, InputRequest: question, InputResponse: []byte(`true`)}} {
-		changed := must(toolDispatchRequest{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))
+		changed := must(toolDispatch{Call: requested("echo", "first"), Resume: resume}.effect(toolManifest{}))
 		corrupt := replaceLoggedEffect(t, log, intents[1].ID, changed)
 		assertReplayRejection(t, runtime, program, corrupt)
 	}
@@ -188,15 +188,15 @@ func TestContinuationProjectionRequiresTheExactOutstandingQuestion(t *testing.T)
 		}
 		assertReplayRejection(t, runtime, program, prefix)
 	})
-	for _, change := range []func(*toolDispatchRequest){
-		func(request *toolDispatchRequest) { request.Call.ID = "another-provider-call" },
-		func(request *toolDispatchRequest) {
+	for _, change := range []func(*toolDispatch){
+		func(request *toolDispatch) { request.Call.ID = "another-provider-call" },
+		func(request *toolDispatch) {
 			request.Resume.InputRequest = must(newInputRequest([]byte(`"Changed question?"`), question.ResponseSchema().JSON(), question.State()))
 		},
-		func(request *toolDispatchRequest) {
+		func(request *toolDispatch) {
 			request.Resume.InputRequest = must(newInputRequest(question.Prompt(), question.ResponseSchema().JSON(), []byte(`{"checkpoint":2}`)))
 		},
-		func(request *toolDispatchRequest) { request.Resume.Reference = intent.ID },
+		func(request *toolDispatch) { request.Resume.Reference = intent.ID },
 	} {
 		envelope := must(decodeEffect(intent.Effect.Payload()))
 		change(envelope.ToolCall)
@@ -254,7 +254,7 @@ func TestDelegateIntentProjectionRequiresTheExactDeclaredBinding(t *testing.T) {
 	child := must(handle.ID().Child(spec.Key))
 	control := must(run.NewChildCancelEffect(child, "not a delegated start"))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, control))
-	ordinary := must(toolDispatchRequest{Call: proposal}.effect(toolManifest{}))
+	ordinary := must(toolDispatch{Call: proposal}.effect(toolManifest{}))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, intent.ID, ordinary))
 }
 
@@ -329,7 +329,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 		{requested("foreign", "call"), false},
 		{chat.ToolCall{ID: "call", Name: "echo", Arguments: `{"changed":true}`}, false},
 	} {
-		effect := must(toolDispatchRequest{Call: row.call}.effect(toolManifest{}))
+		effect := must(toolDispatch{Call: row.call}.effect(toolManifest{}))
 		changed := replaceLoggedEffect(t, log, invocation.ID, effect)
 		assertReplayRejection(t, runtime, program, changed)
 		request := requestFromIntentPrefix(t, changed, invocation.ID)
@@ -365,7 +365,7 @@ func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	if _, err := SettleToolResult(program, modelRequest, tool.Result{}, ResultSucceeded); !errors.Is(err, ErrInvalidProtocol) {
 		t.Fatal("model request acquired tool recovery authority", err)
 	}
-	beforeProposal := must(toolDispatchRequest{Call: requested("echo", "call")}.effect(toolManifest{}))
+	beforeProposal := must(toolDispatch{Call: requested("echo", "call")}.effect(toolManifest{}))
 	assertReplayRejection(t, runtime, program, replaceLoggedEffect(t, log, model.ID, beforeProposal))
 	for _, wire := range []string{
 		`{}`,

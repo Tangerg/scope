@@ -317,7 +317,7 @@ func TestInputValidatorDefectCannotExecuteOrLeakToModelFeedback(t *testing.T) {
 				t.Fatalf("validator defect lost its boundary: %+v called=%v", failure, called.Load())
 			}
 			bound := must(newDispatcher(must(definitionOf(program)), config))
-			call := toolDispatchRequest{Call: requested("checked", "call")}
+			call := toolDispatch{Call: requested("checked", "call")}
 			conformancetest.CheckDispatcherRejection(t, bound, must(call.effect(manifest)))
 			if called.Load() {
 				t.Fatal("dispatch executed a tool after its validator failed")
@@ -398,7 +398,7 @@ func TestEachToolCallIsDeclaredUnderItsToolsReplayPolicy(t *testing.T) {
 	tools := toolSetTest(t, scriptTool{name: "read", idempotent: true}, scriptTool{name: "write"})
 	definition := must(newDefinition(Config{Name: "test.replay", Description: "Mix replayable and unreplayable tools.", Tools: tools}))
 	for name, want := range map[string]run.ReplayPolicy{"read": run.ReplayPolicySameIdentity, "write": run.ReplayPolicyNever, "unbound": run.ReplayPolicyNever} {
-		effect := must(toolDispatchRequest{Call: requested(name, name)}.effect(definition.tools))
+		effect := must(toolDispatch{Call: requested(name, name)}.effect(definition.tools))
 		if got := effect.Policy().Replay; got != want {
 			t.Errorf("%s replay = %s; want %s", name, got, want)
 		}
@@ -414,7 +414,7 @@ func TestToolSetOwnsTheCapabilitiesEveryToolCallRequires(t *testing.T) {
 	write := must(run.ParseCapability("test.write"))
 	tools := must(NewToolSet(ToolSetConfig{Entries: []ToolEntry{{Tool: scriptTool{name: "write"}}}, RequiredCapabilities: must(run.NewCapabilitySet(write))}))
 	definition := must(newDefinition(Config{Name: "test.capability", Description: "Require a grant for every tool call.", Tools: tools}))
-	effect := must(toolDispatchRequest{Call: requested("write", "call")}.effect(definition.tools))
+	effect := must(toolDispatch{Call: requested("write", "call")}.effect(definition.tools))
 	if got := effect.Policy().RequiredCapabilities.Values(); !slices.Equal(got, []run.Capability{write}) {
 		t.Fatalf("tool call requires %v", got)
 	}

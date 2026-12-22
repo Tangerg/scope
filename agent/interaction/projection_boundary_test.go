@@ -27,7 +27,7 @@ func TestPublicIntentDecodersPreserveTheirVariant(t *testing.T) {
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":true}`)))
 	reference := testTurn(1).EffectID(1)
 	for _, resume := range []*toolResume{nil, {InputRequest: question, Reference: reference, InputResponse: []byte(`true`)}} {
-		effect := must(toolDispatchRequest{Call: call, Resume: resume}.effect(toolManifest{}))
+		effect := must(toolDispatch{Call: call, Resume: resume}.effect(toolManifest{}))
 		value, decodeErr := DecodeDispatchIntent(effect)
 		observed, present := value.(ToolCallIntent)
 		origin := observed.ContinuationOf

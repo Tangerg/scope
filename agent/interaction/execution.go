@@ -327,7 +327,7 @@ func (e *execution) scheduleCalls(ctx context.Context, turn run.Turn, effects []
 		if err = ctx.Err(); err != nil {
 			return run.Transition{}, err
 		}
-		call := toolDispatchRequest{Call: *calls[len(batch.Invocations)].ToolCall}
+		call := toolDispatch{Call: *calls[len(batch.Invocations)].ToolCall}
 		effect, declareErr := call.effect(e.definition.tools)
 		if declareErr != nil {
 			return run.Transition{}, declareErr

@@ -233,7 +233,7 @@ func TestDispatcherRejectsToolContinuationFromAnotherProcess(t *testing.T) {
 	}
 	bound := must(newDispatcher(must(newDefinition(config)), config))
 	question := must(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`null`)))
-	call := toolDispatchRequest{
+	call := toolDispatch{
 		Call:   requested("bound", "call"),
 		Resume: &toolResume{Reference: testTurn(1).EffectID(0), InputRequest: question, InputResponse: []byte(`true`)},
 	}
