@@ -14,7 +14,7 @@ type Options struct {
 	Model string `json:"model,omitzero"`
 }
 
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	if err := o.Validate(); err != nil {
 		return Options{}, err

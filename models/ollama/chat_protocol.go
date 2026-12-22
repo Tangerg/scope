@@ -99,11 +99,5 @@ func (c *Chat) buildProtocolRequest(req *corechat.Request) (*nativeChatRequest, 
 	if c == nil || c.api == nil {
 		return nil, errors.New("ollama: nil Chat")
 	}
-	if err := req.Validate(); err != nil {
-		return nil, fmt.Errorf("ollama: request: %w", err)
-	}
-	if req.Discovery != nil {
-		return nil, fmt.Errorf("ollama: %w: native tool discovery", errors.ErrUnsupported)
-	}
 	return mapProtocolRequest(c.defaults, req)
 }

@@ -33,7 +33,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if _, err := image.NewRequest(""); err == nil {
 		t.Fatal("NewRequest accepted empty prompt")
 	}
-	if _, err := (image.Options{}).Resolve(image.Options{}); !errors.Is(err, image.ErrInvalidOptions) {
+	if _, err := resolve(image.Options{}, image.Options{}); !errors.Is(err, image.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
 	if err := (*image.Request)(nil).Validate(); err == nil {
@@ -68,16 +68,16 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	base.OutputFormat = "IMAGE/PNG"
-	if _, err := base.Resolve(image.Options{}); err == nil {
+	if _, err := resolve(base, image.Options{}); err == nil {
 		t.Fatal("Resolve accepted a non-canonical output MIME type")
 	}
 	for _, invalid := range []media.Type{"text/plain", "image", "image/png;charset=utf-8"} {
 		base.OutputFormat = invalid
-		if _, err := base.Resolve(image.Options{}); err == nil {
+		if _, err := resolve(base, image.Options{}); err == nil {
 			t.Errorf("Resolve accepted invalid OutputFormat %q", invalid)
 		}
 	}
-	if _, err := (image.Options{Model: " model "}).Resolve(image.Options{}); err == nil {
+	if _, err := resolve(image.Options{Model: " model "}, image.Options{}); err == nil {
 		t.Fatal("Resolve accepted invalid base options")
 	}
 }
@@ -111,7 +111,7 @@ func TestOptionsResolveAndCopies(t *testing.T) {
 		Seed: &seed, OutputFormat: "image/png",
 		Extensions: mustExtensions(t, map[string]any{"provider/override": true}),
 	}
-	resolved, err := base.Resolve(override)
+	resolved, err := resolve(base, override)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,5 +209,22 @@ func TestOutputSnapshotsMedia(t *testing.T) {
 	output.Media.Source.Bytes[1] = 7
 	if source.Source.Bytes[1] != 2 {
 		t.Fatal("source shares output buffer")
+	}
+}
+
+func resolve(defaults, override image.Options) (image.Options, error) {
+	request := &image.Request{Prompt: "prompt", Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return image.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*image.Request{nil, {}} {
+		if _, err := request.Resolve(image.Options{Model: "model"}); !errors.Is(err, image.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

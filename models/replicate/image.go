@@ -271,9 +271,6 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	effectiveOptions, apiRequest, err := i.prepareRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -290,18 +287,18 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 }
 
 func (i *ImageModel) prepareRequest(req *image.Request) (image.Options, *predictionRequest, error) {
-	effectiveOptions, err := i.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return image.Options{}, nil, err
 	}
-	if effectiveOptions.Model != i.defaultOptions.Model {
-		return image.Options{}, nil, fmt.Errorf("replicate: image: model override %q does not match bound schema for %q", effectiveOptions.Model, i.defaultOptions.Model)
+	if req.Options.Model != i.defaultOptions.Model {
+		return image.Options{}, nil, fmt.Errorf("replicate: image: model override %q does not match bound schema for %q", req.Options.Model, i.defaultOptions.Model)
 	}
-	apiReq, err := i.inputSchema.newRequest(effectiveOptions, req.Prompt)
+	apiReq, err := i.inputSchema.newRequest(req.Options, req.Prompt)
 	if err != nil {
 		return image.Options{}, nil, err
 	}
-	return effectiveOptions, apiReq, nil
+	return req.Options, apiReq, nil
 }
 
 func (i *ImageModel) response(ctx context.Context, effectiveOptions image.Options, final *predictionResponse) (*image.Response, error) {

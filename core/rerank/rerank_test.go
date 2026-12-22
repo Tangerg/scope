@@ -31,7 +31,7 @@ func TestRequestOwnsInputAndOptionsResolve(t *testing.T) {
 	if err := overrideExtensions.Set("provider/request", "value"); err != nil {
 		t.Fatal(err)
 	}
-	resolved, resolveErr := base.Resolve(rerank.Options{Model: "override", TopK: new(1), Extensions: overrideExtensions})
+	resolved, resolveErr := resolve(base, rerank.Options{Model: "override", TopK: new(1), Extensions: overrideExtensions})
 	if resolveErr != nil {
 		t.Fatal(resolveErr)
 	}
@@ -87,7 +87,7 @@ func TestOptionsResolveValidatesTheEffectiveValue(t *testing.T) {
 		{name: "no model", base: rerank.Options{TopK: new(2)}, invalid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := test.base.Resolve(test.override)
+			got, err := resolve(test.base, test.override)
 			if test.invalid {
 				if !errors.Is(err, rerank.ErrInvalidOptions) || !reflect.DeepEqual(got, rerank.Options{}) {
 					t.Fatalf("Resolve = %+v, %v; want zero options and ErrInvalidOptions", got, err)
@@ -125,7 +125,7 @@ func TestTopKPresenceSurvivesJSONAndOwnership(t *testing.T) {
 	}
 	base, override := rerank.Options{Model: "base", TopK: new(1)}, rerank.Options{TopK: new(0)}
 	cloned := base.Clone()
-	resolved, err := base.Resolve(override)
+	resolved, err := resolve(base, override)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,5 +388,22 @@ func TestRequestCloneIsIndependent(t *testing.T) {
 	*cloned.Options.TopK = 0
 	if original.Documents[0] != "source" || *original.Options.TopK != 1 || cloned.Query != original.Query {
 		t.Fatal("clone changed the original request or lost its query")
+	}
+}
+
+func resolve(defaults, override rerank.Options) (rerank.Options, error) {
+	request := &rerank.Request{Query: "query", Documents: []string{"document"}, Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return rerank.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*rerank.Request{nil, {}} {
+		if _, err := request.Resolve(rerank.Options{Model: "model"}); !errors.Is(err, rerank.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

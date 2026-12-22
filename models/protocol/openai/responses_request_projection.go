@@ -22,27 +22,22 @@ type responsesRequestProjection struct {
 }
 
 func newResponsesRequestProjection(request *corechat.Request, defaults corechat.Options, dialect ResponsesDialect) (*responsesRequestProjection, error) {
-	if err := request.Validate(); err != nil {
+	request, err := request.Resolve(defaults)
+	if err != nil {
 		return nil, fmt.Errorf("openai responses: request: %w", err)
 	}
-	options, err := defaults.Resolve(request.Options)
-	if err != nil {
-		return nil, fmt.Errorf("openai responses: options: %w", err)
-	}
-	if err = dialect.validateOptions(options); err != nil {
+	if err = dialect.validateOptions(request.Options); err != nil {
 		return nil, err
 	}
-	native, err := dialect.requestExtension(options.Extensions)
+	native, err := dialect.requestExtension(request.Options.Extensions)
 	if err != nil {
 		return nil, err
 	}
-	resolved := request.Clone()
-	resolved.Options = options
-	discovery, err := newResponsesDiscovery(resolved, dialect.Provider)
+	discovery, err := newResponsesDiscovery(request, dialect.Provider)
 	if err != nil {
 		return nil, err
 	}
-	return &responsesRequestProjection{request: resolved, dialect: dialect, native: native, discovery: discovery}, nil
+	return &responsesRequestProjection{request: request, dialect: dialect, native: native, discovery: discovery}, nil
 }
 
 func (r *responsesRequestProjection) project() (*responses.ResponseNewParams, error) {
@@ -142,7 +137,7 @@ func (r *responsesRequestProjection) projectDialect() error {
 	if r.native.Store.Valid() {
 		compatible.Store = new(r.native.Store.Value)
 	}
-	if err := r.dialect.PrepareRequest(r.request, compatible); err != nil {
+	if err := r.dialect.PrepareRequest(r.request.Clone(), compatible); err != nil {
 		return err
 	}
 	if err := compatible.Validate(); err != nil {

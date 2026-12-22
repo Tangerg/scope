@@ -2,6 +2,7 @@ package ollama
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 
@@ -39,7 +40,9 @@ func TestNativeThinkRejectsUndocumentedLevel(t *testing.T) {
 	if err := options.Extensions.Set(RequestExtensionKey, map[string]any{"think": "enormous"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mapProtocolRequest(corechat.Options{Model: "qwen3"}, &corechat.Request{Options: options}); err == nil {
+	if _, err := mapProtocolRequest(corechat.Options{Model: "qwen3"}, &corechat.Request{
+		Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}, Options: options,
+	}); err == nil || errors.Is(err, corechat.ErrInvalidRequest) {
 		t.Fatal("accepted an undocumented native thinking level")
 	}
 }
@@ -48,7 +51,7 @@ func TestNativeChatRejectsCompetingReasoningEffort(t *testing.T) {
 	for _, inDefaults := range []bool{false, true} {
 		for _, withNativeThink := range []bool{false, true} {
 			defaults := corechat.Options{Model: "qwen3"}
-			request := &corechat.Request{Options: corechat.Options{}}
+			request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))}}
 			if withNativeThink {
 				if err := request.Options.Extensions.Set(RequestExtensionKey, map[string]any{"think": false}); err != nil {
 					t.Fatal(err)

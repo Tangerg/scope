@@ -70,27 +70,22 @@ func (e *EmbeddingModel) Call(ctx context.Context, request *embedding.Request) (
 	if e == nil || e.api == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("mistral: nil EmbeddingModel")}
 	}
-	if err := request.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	effective := *request
-	options, err := e.defaults.Resolve(request.Options)
+	request, err := request.Resolve(e.defaults)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	effective.Options = options
-	native, _, err := options.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
+	native, _, err := request.Options.Extensions.Decode[EmbeddingRequestOptions](EmbeddingRequestExtensionKey)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	response, err := e.api.embedding(ctx, &embeddingRequest{
-		Model: options.Model, Input: request.Texts, OutputDimension: options.Dimensions,
+		Model: request.Options.Model, Input: request.Texts, OutputDimension: request.Options.Dimensions,
 		EncodingFormat: embeddingFloatEncoding, OutputDType: embeddingFloatEncoding, EmbeddingRequestOptions: native,
 	})
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return response.project(&effective)
+	return response.project(request)
 }
 
 type embeddingRequest struct {

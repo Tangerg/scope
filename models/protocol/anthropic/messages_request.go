@@ -61,20 +61,22 @@ type protocolRequest struct {
 }
 
 func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialect Dialect) (*protocolRequest, error) {
-	options, err := defaults.Resolve(req.Options)
+	req, err := req.Resolve(defaults)
 	if err != nil {
-		return nil, fmt.Errorf("anthropic: options: %w", err)
+		return nil, fmt.Errorf("anthropic: request: %w", err)
 	}
-	if err = dialect.validateOptions(options); err != nil {
+	if err = dialect.validateOptions(req.Options); err != nil {
 		return nil, err
 	}
-	req = req.Clone()
-	req.Options = options
+	if dialect.PrepareRequest != nil {
+		// Provider policy may edit the request it receives.
+		req = req.Clone()
+	}
 	fields, err := extensionFields(req, dialect)
 	if err != nil {
 		return nil, err
 	}
-	options = req.Options
+	options := req.Options
 	fields = withSampling(fields, options)
 	outputConfig, err := decodeOutputConfig(fields, protocolRequestExtensionKey(dialect.Provider))
 	if err != nil {

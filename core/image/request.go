@@ -15,7 +15,7 @@ import (
 
 // Options holds per-request configuration for an image-generation call.
 // Pointer fields preserve the distinction between an override and a provider
-// default. Resolve snapshots mutable values and overlays only fields explicitly
+// default. [Request.Resolve] snapshots mutable values and overlays only fields explicitly
 // supplied by the request.
 type Options struct {
 	Model string `json:"model,omitzero"`
@@ -42,7 +42,7 @@ func (o Options) Clone() Options {
 	return o
 }
 
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.NegativePrompt = cmp.Or(override.NegativePrompt, o.NegativePrompt)
 	o.Width = cmp.Or(override.Width, o.Width)
@@ -140,6 +140,22 @@ func (r *Request) Validate() error {
 		return fmt.Errorf("%w: options: %w", ErrInvalidRequest, err)
 	}
 	return nil
+}
+
+// Resolve admits r and returns the request a model serves: r with its options
+// laid over defaults. A provider maps the result without validating it again.
+// The result shares r's input and owns its options; r is unchanged.
+func (r *Request) Resolve(defaults Options) (*Request, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	options, err := defaults.resolve(r.Options)
+	if err != nil {
+		return nil, err
+	}
+	resolved := *r
+	resolved.Options = options
+	return &resolved, nil
 }
 
 func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {

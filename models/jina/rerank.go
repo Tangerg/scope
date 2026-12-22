@@ -76,16 +76,10 @@ func (r *RerankModel) buildResponse(apiResponse *rerankResponse) (*rerank.Respon
 }
 
 func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*rerank.Response, error) {
-	if err := request.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	options, err := r.defaultOptions.Resolve(request.Options)
+	request, err := request.Resolve(r.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	effectiveRequest := *request
-	effectiveRequest.Options = options
-	request = &effectiveRequest
 	apiResponse, err := r.api.rerank(ctx, newRerankRequest(request))
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}

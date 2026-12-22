@@ -38,7 +38,7 @@ func TestOptionsAndRequest(t *testing.T) {
 	}
 	dimensions := int64(32)
 	base := embedding.Options{Model: "base"}
-	resolved, err := base.Resolve(
+	resolved, err := resolve(base,
 		embedding.Options{Model: "override", Dimensions: &dimensions},
 	)
 	if err != nil || resolved.Model != "override" || *resolved.Dimensions != 32 {
@@ -49,7 +49,7 @@ func TestOptionsAndRequest(t *testing.T) {
 		t.Fatal("Resolve aliases override pointer state")
 	}
 	invalidDimensions := int64(0)
-	if _, err := (embedding.Options{Model: "base", Dimensions: &invalidDimensions}).Resolve(embedding.Options{}); err == nil {
+	if _, err := resolve(embedding.Options{Model: "base", Dimensions: &invalidDimensions}, embedding.Options{}); err == nil {
 		t.Fatal("Resolve accepted invalid base options")
 	}
 }
@@ -91,7 +91,7 @@ func mustDecode[T any](t *testing.T, values metadata.Extensions, key string) T {
 }
 
 func TestProtocolConstructorsRejectInvalidValues(t *testing.T) {
-	if _, err := (embedding.Options{}).Resolve(embedding.Options{}); !errors.Is(err, embedding.ErrInvalidOptions) {
+	if _, err := resolve(embedding.Options{}, embedding.Options{}); !errors.Is(err, embedding.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
 	if _, err := embedding.NewOutput(nil, metadata.Map{}); err == nil {
@@ -122,5 +122,22 @@ func TestProtocolConstructorsRejectInvalidValues(t *testing.T) {
 	}
 	if err := invalid.Validate(); err == nil {
 		t.Fatal("Validate accepted a non-finite vector")
+	}
+}
+
+func resolve(defaults, override embedding.Options) (embedding.Options, error) {
+	request := &embedding.Request{Texts: []string{"text"}, Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return embedding.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*embedding.Request{nil, {}} {
+		if _, err := request.Resolve(embedding.Options{Model: "model"}); !errors.Is(err, embedding.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

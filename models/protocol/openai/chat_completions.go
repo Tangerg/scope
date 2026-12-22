@@ -127,18 +127,10 @@ func (c *ChatCompletions) Stream(ctx context.Context, req *corechat.Request) ite
 				yield(nil, mapErr)
 				return
 			}
-			if terminal != nil {
-				if !yield(terminal, nil) {
-					return
-				}
-				terminal = response
-				continue
-			}
 			if state.finished() {
-				terminal = response
-				continue
+				response, terminal = terminal, response
 			}
-			if !yield(response, nil) {
+			if response != nil && !yield(response, nil) {
 				return
 			}
 		}
@@ -159,28 +151,23 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	if c == nil || c.api == nil {
 		return nil, errors.New("openai: nil ChatCompletions")
 	}
-	if err := req.Validate(); err != nil {
+	req, err := req.Resolve(c.defaults)
+	if err != nil {
 		return nil, fmt.Errorf("openai: request: %w", err)
 	}
 	if req.Discovery != nil {
 		return nil, fmt.Errorf("openai chat completions: %w: native tool discovery", errors.ErrUnsupported)
 	}
-	options, err := c.defaults.Resolve(req.Options)
-	if err != nil {
-		return nil, fmt.Errorf("openai: options: %w", err)
-	}
-	if err = c.dialect.validateOptions(options); err != nil {
+	if err = c.dialect.validateOptions(req.Options); err != nil {
 		return nil, err
 	}
-	req = req.Clone()
-	req.Options = options
 	params := openaisdk.ChatCompletionNewParams{}
-	fields, err := c.dialect.requestExtensionFields(options.Extensions)
+	fields, err := c.dialect.requestExtensionFields(req.Options.Extensions)
 	if err != nil {
 		return nil, err
 	}
 	params.SetExtraFields(fields)
-	if applyErr := c.applyOptions(options, req.ToolChoice, &params); applyErr != nil {
+	if applyErr := c.applyOptions(req.Options, req.ToolChoice, &params); applyErr != nil {
 		return nil, applyErr
 	}
 
@@ -192,7 +179,7 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 	if err != nil {
 		return nil, err
 	}
-	if formatErr := applyChatOutputFormat(options.OutputFormat, &params); formatErr != nil {
+	if formatErr := applyChatOutputFormat(req.Options.OutputFormat, &params); formatErr != nil {
 		return nil, formatErr
 	}
 	if prepareErr := c.prepareRequest(req, &params); prepareErr != nil {
@@ -296,7 +283,7 @@ func (c *ChatCompletions) prepareRequest(req *corechat.Request, params *openaisd
 	if params.TopP.Valid() {
 		compatible.topP = &params.TopP.Value
 	}
-	if err := c.dialect.PrepareRequest(req, compatible); err != nil {
+	if err := c.dialect.PrepareRequest(req.Clone(), compatible); err != nil {
 		return fmt.Errorf("openai: compatible request dialect: %w", err)
 	}
 	params.SetExtraFields(compatible.extraFields)

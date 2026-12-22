@@ -51,11 +51,14 @@ var chatCoreFieldOwners = [...]struct{ name, member, owner string }{
 }
 
 func mapProtocolRequest(provider string, defaults corechat.Options, req *corechat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
-	options, err := defaults.Resolve(req.Options)
+	req, err := req.Resolve(defaults)
 	if err != nil {
-		return "", nil, nil, fmt.Errorf("google: options: %w", err)
+		return "", nil, nil, fmt.Errorf("google: request: %w", err)
 	}
-	config, err := mapProtocolOptions(provider, options)
+	if req.Discovery != nil {
+		return "", nil, nil, fmt.Errorf("google: %w: native tool discovery", errors.ErrUnsupported)
+	}
+	config, err := mapProtocolOptions(provider, req.Options)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -73,7 +76,7 @@ func mapProtocolRequest(provider string, defaults corechat.Options, req *corecha
 		return "", nil, nil, err
 	}
 	config.Tools = append(config.Tools, tools...)
-	return options.Model, contents, config, nil
+	return req.Options.Model, contents, config, nil
 }
 
 func mapProtocolOptions(provider string, options corechat.Options) (*genai.GenerateContentConfig, error) {

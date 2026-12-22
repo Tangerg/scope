@@ -62,11 +62,11 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 }
 
 func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
-	effectiveOptions, err := t.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	config, err := mapTranscriptionOptions(t.provider, effectiveOptions)
+	config, err := mapTranscriptionOptions(t.provider, req.Options)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -84,7 +84,7 @@ func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Req
 		genai.NewContentFromParts(parts, genai.RoleUser),
 	}
 
-	return effectiveOptions.Model, contents, config, nil
+	return req.Options.Model, contents, config, nil
 }
 
 func mapTranscriptionOptions(provider string, options transcription.Options) (*genai.GenerateContentConfig, error) {
@@ -160,9 +160,6 @@ func (t *TranscriptionModel) buildTranscriptionResponse(apiResp *genai.GenerateC
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	modelName, contents, config, err := t.buildAPITranscriptionRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

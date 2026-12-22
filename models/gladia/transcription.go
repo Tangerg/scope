@@ -63,9 +63,6 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	apiReq, err := t.buildRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -99,11 +96,11 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 
 // buildRequest leaves the audio URL to be set once the audio is reachable.
 func (t *TranscriptionModel) buildRequest(req *transcription.Request) (*transcriptionRequest, error) {
-	options, err := t.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	return mapTranscriptionOptions(options)
+	return mapTranscriptionOptions(req.Options)
 }
 
 func mapTranscriptionOptions(options transcription.Options) (*transcriptionRequest, error) {

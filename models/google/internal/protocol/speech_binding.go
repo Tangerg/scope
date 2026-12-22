@@ -55,19 +55,19 @@ func newSpeechBinding(ctx context.Context, config SpeechModelConfig, admitModel 
 }
 
 func (s *speechBinding) buildAPITTSRequest(req *speech.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
-	effectiveOptions, err := s.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	if err = s.admitModel(effectiveOptions.Model); err != nil {
+	if err = s.admitModel(req.Options.Model); err != nil {
 		return "", nil, nil, err
 	}
-	config, err := mapSpeechOptions(s.provider, effectiveOptions)
+	config, err := mapSpeechOptions(s.provider, req.Options)
 	if err != nil {
 		return "", nil, nil, err
 	}
 	contents := []*genai.Content{genai.NewContentFromText(req.Text, genai.RoleUser)}
-	return effectiveOptions.Model, contents, config, nil
+	return req.Options.Model, contents, config, nil
 }
 
 func mapSpeechOptions(provider string, effectiveOptions speech.Options) (*genai.GenerateContentConfig, error) {

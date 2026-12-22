@@ -31,16 +31,16 @@ func newSpeechBinding(ctx context.Context, config SpeechModelConfig) (*speechBin
 }
 
 func (s *speechBinding) buildAPIRequest(req *speech.Request) (*ttsRequest, error) {
-	options, err := s.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
 	// Octave 2 needs a voice, but a request may supply it, so only the
 	// effective request has to carry one.
-	if options.Model == ModelOctave2 && options.Voice == "" {
+	if req.Options.Model == ModelOctave2 && req.Options.Voice == "" {
 		return nil, errors.New("hume: speech: Octave 2 requires Options.Voice")
 	}
-	body, err := mapSpeechOptions(options)
+	body, err := mapSpeechOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}

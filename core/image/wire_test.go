@@ -306,14 +306,14 @@ func TestNewOutputClonesCallerMetadata(t *testing.T) {
 }
 
 func TestOptionsResolveRejectsInvalidOverride(t *testing.T) {
-	if _, err := (image.Options{}).Resolve(image.Options{Width: int64Pointer(-1)}); !errors.Is(err, image.ErrInvalidOptions) {
+	if _, err := resolve(image.Options{}, image.Options{Width: int64Pointer(-1)}); !errors.Is(err, image.ErrInvalidOptions) {
 		t.Fatalf("Resolve error = %v", err)
 	}
 }
 
 func TestOptionsResolveClonesPointerFields(t *testing.T) {
 	override := image.Options{Width: int64Pointer(512), Height: int64Pointer(512), Seed: int64Pointer(7)}
-	resolved, err := (image.Options{Model: "model"}).Resolve(override)
+	resolved, err := resolve(image.Options{Model: "model"}, override)
 	if err != nil {
 		t.Fatal(err)
 	}

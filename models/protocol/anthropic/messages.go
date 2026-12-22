@@ -139,18 +139,10 @@ func (m *Messages) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[
 				yield(nil, mapErr)
 				return
 			}
-			if terminal != nil {
-				if !yield(terminal, nil) {
-					return
-				}
-				terminal = response
-				continue
-			}
 			if state.finished() {
-				terminal = response
-				continue
+				response, terminal = terminal, response
 			}
-			if !yield(response, nil) {
+			if response != nil && !yield(response, nil) {
 				return
 			}
 		}
@@ -171,14 +163,7 @@ func (m *Messages) buildProtocolRequest(req *corechat.Request) (*protocolRequest
 	if m == nil || m.api == nil {
 		return nil, errors.New("anthropic: nil Messages")
 	}
-	if err := req.Validate(); err != nil {
-		return nil, fmt.Errorf("anthropic: request: %w", err)
-	}
-	params, err := mapProtocolRequest(m.defaults, req, m.dialect)
-	if err != nil {
-		return nil, err
-	}
-	return params, nil
+	return mapProtocolRequest(m.defaults, req, m.dialect)
 }
 
 // TextCounter binds text-only counting to this exact endpoint and vocabulary;

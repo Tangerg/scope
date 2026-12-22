@@ -43,7 +43,8 @@ func (d DecisionModelConfig) Validate() error {
 }
 
 type DecisionModel struct {
-	client *sdk.Client
+	client   *sdk.Client
+	defaults decision.Options
 }
 
 var _ decision.Model = (*DecisionModel)(nil)
@@ -52,6 +53,7 @@ func NewDecisionModel(ctx context.Context, config DecisionModelConfig) (*Decisio
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
+	defaults := decision.Options{Model: cmp.Or(config.DefaultOptions.Model, sdk.DefaultModel)}
 	baseURL := cmp.Or(config.BaseURL, sdk.DefaultBaseURL)
 	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, RejectRedirects: true})
 	if err != nil {
@@ -60,21 +62,22 @@ func NewDecisionModel(ctx context.Context, config DecisionModelConfig) (*Decisio
 	client.Transport = boundedTransport{next: client.Transport}
 	// An explicit SDK default keeps ambient environment settings out of the binding.
 	native, err := sdk.NewClient(&sdk.ClientOptions{
-		APIKey: config.APIKey, BaseURL: baseURL, DefaultModel: cmp.Or(config.DefaultOptions.Model, sdk.DefaultModel),
+		APIKey: config.APIKey, BaseURL: baseURL, DefaultModel: defaults.Model,
 		HTTPClient: client, Timeout: config.Timeout, Retry: &sdk.RetryPolicy{},
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", decision.ErrInvalidOptions, err)
 	}
-	return &DecisionModel{client: native}, nil
+	return &DecisionModel{client: native, defaults: defaults}, nil
 }
 
 func (d *DecisionModel) Call(ctx context.Context, request decision.Request) (*decision.Response, error) {
 	if d == nil || d.client == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("%w: nil TypeSafe decision model", decision.ErrInvalidOptions)}
 	}
-	if err := request.Validate(); err != nil {
+	request, err := request.Resolve(d.defaults)
+	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	if contextErr := ctx.Err(); contextErr != nil {

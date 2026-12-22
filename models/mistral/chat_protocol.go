@@ -167,18 +167,10 @@ func (c *Chat) Stream(ctx context.Context, request *corechat.Request) iter.Seq2[
 				err = mapErr
 				break
 			}
-			if terminal != nil {
-				if !yield(terminal, nil) {
-					return
-				}
-				terminal = response
-				continue
-			}
 			if state.terminated() {
-				terminal = response
-				continue
+				response, terminal = terminal, response
 			}
-			if !yield(response, nil) {
+			if response != nil && !yield(response, nil) {
 				return
 			}
 		}
@@ -199,17 +191,14 @@ func (c *Chat) buildRequest(request *corechat.Request, stream bool) (*chatComple
 	if c == nil || c.api == nil {
 		return nil, errors.New("mistral: nil Chat")
 	}
-	if err := request.Validate(); err != nil {
+	request, err := request.Resolve(c.defaults)
+	if err != nil {
 		return nil, fmt.Errorf("mistral: request: %w", err)
 	}
 	if request.Discovery != nil {
 		return nil, fmt.Errorf("mistral: %w: native tool discovery", errors.ErrUnsupported)
 	}
-	options, err := c.defaults.Resolve(request.Options)
-	if err != nil {
-		return nil, fmt.Errorf("mistral: options: %w", err)
-	}
-	wire, err := mapChatOptions(options)
+	wire, err := mapChatOptions(request.Options)
 	if err != nil {
 		return nil, err
 	}

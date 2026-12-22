@@ -65,18 +65,18 @@ type imageInteractionGenerationConfig struct {
 }
 
 func newImageInteractionRequest(req *image.Request, defaults image.Options) (*imageInteractionRequest, error) {
-	effectiveOptions, err := defaults.Resolve(req.Options)
+	req, err := req.Resolve(defaults)
 	if err != nil {
 		return nil, err
 	}
-	providerOpts, err := admitImageOptions(effectiveOptions)
+	providerOpts, err := admitImageOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}
 
 	responseFormat := imageInteractionResponseFormat{
 		Type:        imageInteractionType,
-		MIMEType:    string(effectiveOptions.OutputFormat),
+		MIMEType:    string(req.Options.OutputFormat),
 		AspectRatio: providerOpts.AspectRatio,
 		ImageSize:   providerOpts.ImageSize,
 		Delivery:    providerOpts.Delivery,
@@ -85,8 +85,8 @@ func newImageInteractionRequest(req *image.Request, defaults image.Options) (*im
 		ThinkingLevel:     providerOpts.ThinkingLevel,
 		ThinkingSummaries: providerOpts.ThinkingSummaries,
 	}
-	if effectiveOptions.Seed != nil {
-		generationConfig.Seed = new(int32(*effectiveOptions.Seed))
+	if req.Options.Seed != nil {
+		generationConfig.Seed = new(int32(*req.Options.Seed))
 	}
 	if generationConfig.Seed == nil && generationConfig.ThinkingLevel == "" && generationConfig.ThinkingSummaries == "" {
 		generationConfig = nil
@@ -107,7 +107,7 @@ func newImageInteractionRequest(req *image.Request, defaults image.Options) (*im
 	}
 
 	apiReq := &imageInteractionRequest{
-		Model:                 effectiveOptions.Model,
+		Model:                 req.Options.Model,
 		Input:                 input,
 		ResponseFormat:        responseFormat,
 		Store:                 providerOpts.Store,

@@ -35,7 +35,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if _, err := transcription.NewRequest(nil); err == nil {
 		t.Fatal("NewRequest accepted nil audio")
 	}
-	if _, err := (transcription.Options{}).Resolve(transcription.Options{}); !errors.Is(err, transcription.ErrInvalidOptions) {
+	if _, err := resolve(transcription.Options{}, transcription.Options{}); !errors.Is(err, transcription.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
 	if err := (*transcription.Request)(nil).Validate(); err == nil {
@@ -54,14 +54,14 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if err := invalid.Validate(); !errors.Is(err, transcription.ErrInvalidRequest) {
 		t.Fatalf("Validate accepted language with surrounding whitespace: %v", err)
 	}
-	if _, err := (transcription.Options{}).Resolve(transcription.Options{Language: " en "}); !errors.Is(err, transcription.ErrInvalidOptions) {
+	if _, err := resolve(transcription.Options{}, transcription.Options{Language: " en "}); !errors.Is(err, transcription.ErrInvalidOptions) {
 		t.Fatalf("Resolve accepted an invalid override: %v", err)
 	}
 	options := new(transcription.Options)
 	if err := options.Extensions.Set("provider/value", func() {}); err == nil || !options.Extensions.IsZero() {
 		t.Fatalf("failed SetExtension mutated options: %#v, %v", options.Extensions, err)
 	}
-	if _, err := (transcription.Options{Model: " base"}).Resolve(transcription.Options{}); err == nil {
+	if _, err := resolve(transcription.Options{Model: " base"}, transcription.Options{}); err == nil {
 		t.Fatal("Resolve accepted invalid base options")
 	}
 }
@@ -91,7 +91,7 @@ func TestOptionsResolveAndCopies(t *testing.T) {
 		Model:      "base",
 		Extensions: mustExtensions(t, map[string]any{"provider/base": true}),
 	}
-	resolved, err := base.Resolve(transcription.Options{
+	resolved, err := resolve(base, transcription.Options{
 		Model: "override", Language: "en",
 		Extensions: mustExtensions(t, map[string]any{"provider/override": true}),
 	})
@@ -142,5 +142,22 @@ func TestResponseErrorBoundaries(t *testing.T) {
 	}
 	if _, err := transcription.NewResponse(output, &transcription.ResponseMetadata{Model: " padded "}); !errors.Is(err, transcription.ErrInvalidResponse) {
 		t.Fatalf("NewResponse metadata error = %v, want %v", err, transcription.ErrInvalidResponse)
+	}
+}
+
+func resolve(defaults, override transcription.Options) (transcription.Options, error) {
+	request := &transcription.Request{Audio: &media.Media{MIME: "audio/mpeg", Source: media.Source{Kind: media.SourceURI, URI: "https://example.test/audio.mp3"}}, Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return transcription.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*transcription.Request{nil, {}} {
+		if _, err := request.Resolve(transcription.Options{Model: "model"}); !errors.Is(err, transcription.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

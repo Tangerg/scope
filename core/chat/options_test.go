@@ -139,7 +139,7 @@ func TestOptionsResolve(t *testing.T) {
 		TopP:             new(0.9),
 	}
 
-	got, err := base.Resolve(chat.Options{})
+	got, err := resolve(base, chat.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestOptionsResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	override.OutputFormat = &overrideFormat
-	got, err = base.Resolve(override)
+	got, err = resolve(base, override)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +250,23 @@ func TestToolChoiceValidateAndClone(t *testing.T) {
 	for _, choice := range invalid {
 		if err := choice.Validate(); !errors.Is(err, chat.ErrInvalidToolChoice) {
 			t.Errorf("Validate(%+v) error = %v, want ErrInvalidToolChoice", choice, err)
+		}
+	}
+}
+
+func resolve(defaults, override chat.Options) (chat.Options, error) {
+	request := &chat.Request{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("text"))}, Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return chat.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*chat.Request{nil, {}} {
+		if _, err := request.Resolve(chat.Options{Model: "model"}); !errors.Is(err, chat.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
 		}
 	}
 }

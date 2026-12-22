@@ -115,16 +115,10 @@ func (e *EmbeddingModel) buildResponse(apiResp *nativeEmbedResponse, req *embedd
 }
 
 func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*embedding.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	options, err := e.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(e.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	effective := *req
-	effective.Options = options
-	req = &effective
 
 	apiReq, err := e.buildAPIRequest(req)
 	if err != nil {

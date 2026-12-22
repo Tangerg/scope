@@ -62,11 +62,11 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 }
 
 func (t *TranscriptionModel) buildAPITranscriptionRequest(req *transcription.Request) (*openai.AudioTranscriptionNewParams, error) {
-	effectiveOptions, err := t.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapTranscriptionOptions(t.provider, effectiveOptions)
+	params, err := mapTranscriptionOptions(t.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +106,6 @@ func (t *transcriptionResponse) response() (*transcription.Response, error) {
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	apiReq, err := t.buildAPITranscriptionRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

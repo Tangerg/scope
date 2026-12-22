@@ -162,9 +162,6 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	effectiveOptions, apiRequest, err := s.prepareRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -181,21 +178,21 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 }
 
 func (s *SpeechModel) prepareRequest(req *speech.Request) (speech.Options, *predictionRequest, error) {
-	effectiveOptions, err := s.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return speech.Options{}, nil, err
 	}
-	if effectiveOptions.Model != s.defaultOptions.Model {
-		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model override %q does not match bound schema for %q", effectiveOptions.Model, s.defaultOptions.Model)
+	if req.Options.Model != s.defaultOptions.Model {
+		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model override %q does not match bound schema for %q", req.Options.Model, s.defaultOptions.Model)
 	}
-	if s.inputSchema.VoiceRequired && effectiveOptions.Voice == "" {
+	if s.inputSchema.VoiceRequired && req.Options.Voice == "" {
 		return speech.Options{}, nil, fmt.Errorf("replicate: speech: model %q requires Options.Voice", s.defaultOptions.Model)
 	}
-	apiReq, err := s.inputSchema.newRequest(effectiveOptions, req.Text)
+	apiReq, err := s.inputSchema.newRequest(req.Options, req.Text)
 	if err != nil {
 		return speech.Options{}, nil, err
 	}
-	return effectiveOptions, apiReq, nil
+	return req.Options, apiReq, nil
 }
 
 func (s *SpeechModel) response(ctx context.Context, effectiveOptions speech.Options, final *predictionResponse) (*speech.Response, error) {

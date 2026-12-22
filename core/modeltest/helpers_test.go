@@ -247,7 +247,7 @@ type probeRerank struct {
 }
 
 func (p probeRerank) Call(ctx context.Context, request *rerank.Request) (*rerank.Response, error) {
-	options, err := p.defaults.Resolve(request.Options)
+	request, err := request.Resolve(p.defaults)
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +256,9 @@ func (p probeRerank) Call(ctx context.Context, request *rerank.Request) (*rerank
 		Query     string   `json:"query"`
 		Documents []string `json:"documents"`
 		TopN      *int     `json:"top_n,omitzero"`
-	}{Model: options.Model, Query: request.Query, Documents: request.Documents}
-	if options.TopK != nil && *options.TopK != 0 {
-		wireRequest.TopN = new(options.ResultLimit(len(request.Documents)))
+	}{Model: request.Options.Model, Query: request.Query, Documents: request.Documents}
+	if request.Options.TopK != nil && *request.Options.TopK != 0 {
+		wireRequest.TopN = new(request.Options.ResultLimit(len(request.Documents)))
 	}
 	payload, err := jsonv2.Marshal(wireRequest)
 	if err != nil {
@@ -290,8 +290,7 @@ func (p probeRerank) Call(ctx context.Context, request *rerank.Request) (*rerank
 	if err != nil {
 		return nil, err
 	}
-	resolved := &rerank.Request{Query: request.Query, Documents: request.Documents, Options: options}
-	if validateErr := response.ValidateFor(resolved); validateErr != nil {
+	if validateErr := response.ValidateFor(request); validateErr != nil {
 		return nil, validateErr
 	}
 	return response, nil

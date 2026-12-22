@@ -124,18 +124,12 @@ func NewEmbeddingModel(ctx context.Context, config EmbeddingModelConfig) (*Embed
 }
 
 func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*embedding.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	effectiveOptions, err := e.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(e.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	effective := *req
-	effective.Options = effectiveOptions
-	req = &effective
 
-	family, native, err := admitEmbeddingOptions(effectiveOptions)
+	family, native, err := admitEmbeddingOptions(req.Options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -143,17 +137,17 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 	var batch *embeddingBatch
 	switch family {
 	case embeddingFamilyTitanV1, embeddingFamilyTitanV2:
-		bodies, preparationErr := encodeTitanRequests(req.Texts, effectiveOptions.Dimensions, native)
+		bodies, preparationErr := encodeTitanRequests(req.Texts, req.Options.Dimensions, native)
 		if preparationErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: preparationErr}
 		}
-		batch, err = e.embedTitan(ctx, effectiveOptions.Model, bodies)
+		batch, err = e.embedTitan(ctx, req.Options.Model, bodies)
 	case embeddingFamilyCohereV3, embeddingFamilyCohereV4:
-		body, preparationErr := family.encodeCohereRequest(req.Texts, effectiveOptions.Dimensions, native)
+		body, preparationErr := family.encodeCohereRequest(req.Texts, req.Options.Dimensions, native)
 		if preparationErr != nil {
 			return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: preparationErr}
 		}
-		batch, err = e.embedCohere(ctx, effectiveOptions.Model, len(req.Texts), body)
+		batch, err = e.embedCohere(ctx, req.Options.Model, len(req.Texts), body)
 	default:
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("bedrock: unsupported internal embedding family %d", family)}
 	}
@@ -170,7 +164,7 @@ func (e *EmbeddingModel) Call(ctx context.Context, req *embedding.Request) (*emb
 		outputs[index] = output
 	}
 
-	responseMeta := &embedding.ResponseMetadata{Model: effectiveOptions.Model}
+	responseMeta := &embedding.ResponseMetadata{Model: req.Options.Model}
 	if batch.hasUsage {
 		responseMeta.Usage = &embedding.Usage{InputTokens: batch.inputTokens}
 	}

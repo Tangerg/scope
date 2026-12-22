@@ -103,11 +103,11 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 }
 
 func (i *ImageModel) buildRequest(req *image.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
-	effectiveOptions, err := i.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	providerOpts, err := admitImageOptions(effectiveOptions)
+	providerOpts, err := admitImageOptions(req.Options)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -121,11 +121,11 @@ func (i *ImageModel) buildRequest(req *image.Request) (string, []*genai.Content,
 			OutputCompressionQuality: providerOpts.OutputCompressionQuality,
 		},
 	}
-	if effectiveOptions.Seed != nil {
-		config.Seed = new(int32(*effectiveOptions.Seed))
+	if req.Options.Seed != nil {
+		config.Seed = new(int32(*req.Options.Seed))
 	}
-	if effectiveOptions.OutputFormat != "" {
-		config.ImageConfig.OutputMIMEType = string(effectiveOptions.OutputFormat)
+	if req.Options.OutputFormat != "" {
+		config.ImageConfig.OutputMIMEType = string(req.Options.OutputFormat)
 	}
 
 	parts := make([]*genai.Part, 0, len(providerOpts.InputImages)+1)
@@ -138,7 +138,7 @@ func (i *ImageModel) buildRequest(req *image.Request) (string, []*genai.Content,
 		parts = append(parts, part)
 	}
 	contents := []*genai.Content{genai.NewContentFromParts(parts, genai.RoleUser)}
-	return effectiveOptions.Model, contents, &config, nil
+	return req.Options.Model, contents, &config, nil
 }
 
 func admitImageOptions(options image.Options) (*ImageGenerationOptions, error) {
@@ -251,9 +251,6 @@ func (i *ImageModel) buildResponse(apiResp *genai.GenerateContentResponse) (*ima
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
 	if i == nil || i.client == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("vertexai: image: nil model")}
-	}
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 	modelName, contents, config, err := i.buildRequest(req)
 	if err != nil {

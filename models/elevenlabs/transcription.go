@@ -82,14 +82,11 @@ func mapTranscriptionOptions(options transcription.Options) (*transcriptionReque
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	effectiveOptions, err := t.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiReq, err := mapTranscriptionOptions(effectiveOptions)
+	apiReq, err := mapTranscriptionOptions(req.Options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}

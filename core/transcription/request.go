@@ -14,7 +14,7 @@ import (
 )
 
 // Options holds provider-neutral transcription configuration. Provider-specific
-// controls belong in Extensions. Resolve overlays only explicitly supplied
+// controls belong in Extensions. [Request.Resolve] overlays only explicitly supplied
 // values and snapshots extension data, leaving both inputs unchanged.
 type Options struct {
 	Model string `json:"model,omitzero"`
@@ -31,7 +31,7 @@ func (o Options) Clone() Options {
 	return o
 }
 
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.Language = cmp.Or(override.Language, o.Language)
 	effective := o.Clone()
@@ -99,6 +99,22 @@ func (r *Request) Validate() error {
 		return fmt.Errorf("%w: options: %w", ErrInvalidRequest, err)
 	}
 	return nil
+}
+
+// Resolve admits r and returns the request a model serves: r with its options
+// laid over defaults. A provider maps the result without validating it again.
+// The result shares r's input and owns its options; r is unchanged.
+func (r *Request) Resolve(defaults Options) (*Request, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	options, err := defaults.resolve(r.Options)
+	if err != nil {
+		return nil, err
+	}
+	resolved := *r
+	resolved.Options = options
+	return &resolved, nil
 }
 
 func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {

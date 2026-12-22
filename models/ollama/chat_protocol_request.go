@@ -25,11 +25,14 @@ const (
 )
 
 func mapProtocolRequest(defaults corechat.Options, req *corechat.Request) (*nativeChatRequest, error) {
-	options, err := defaults.Resolve(req.Options)
+	req, err := req.Resolve(defaults)
 	if err != nil {
-		return nil, fmt.Errorf("ollama: options: %w", err)
+		return nil, fmt.Errorf("ollama: request: %w", err)
 	}
-	apiReq, err := mapProtocolOptions(options)
+	if req.Discovery != nil {
+		return nil, fmt.Errorf("ollama: %w: native tool discovery", errors.ErrUnsupported)
+	}
+	apiReq, err := mapProtocolOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}

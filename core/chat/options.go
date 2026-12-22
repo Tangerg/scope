@@ -66,10 +66,10 @@ func (o Options) Clone() Options {
 	return o
 }
 
-// Resolve overlays only explicitly populated override values and returns an
+// resolve overlays only explicitly populated override values and returns an
 // independently owned, validated result that names a model. Neither input is
 // mutated.
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)
 	o.FrequencyPenalty = cmp.Or(override.FrequencyPenalty, o.FrequencyPenalty)

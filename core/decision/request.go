@@ -56,6 +56,20 @@ func (r Request) Validate() error {
 	return nil
 }
 
+// Resolve admits r and returns the request a model serves: r with its options
+// laid over defaults. A provider maps the result without validating it again.
+func (r Request) Resolve(defaults Options) (Request, error) {
+	if err := r.Validate(); err != nil {
+		return Request{}, err
+	}
+	options, err := defaults.resolve(r.Options)
+	if err != nil {
+		return Request{}, err
+	}
+	r.Options = options
+	return r, nil
+}
+
 func (r Request) admit() error {
 	if err := r.requireQuestions(); err != nil {
 		return err

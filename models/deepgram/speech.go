@@ -188,21 +188,17 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 
 func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
 	return func(yield func(*speech.Response, error) bool) {
-		if err := req.Validate(); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
-			return
-		}
-		options, err := s.defaultOptions.Resolve(req.Options)
+		resolved, err := req.Resolve(s.defaultOptions)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		query, err := mapSpeechOptions(options)
+		query, err := mapSpeechOptions(resolved.Options)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
 			return
 		}
-		body, hdr, err := s.api.speakStream(ctx, req.Text, query)
+		body, hdr, err := s.api.speakStream(ctx, resolved.Text, query)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err})
 			return

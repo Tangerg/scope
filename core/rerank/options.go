@@ -28,7 +28,7 @@ func (o Options) Clone() Options {
 	return o
 }
 
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.TopK = cmp.Or(override.TopK, o.TopK)
 	effective := o.Clone()

@@ -283,15 +283,15 @@ func TestDecisionWireRejectsMissingNumbersUnknownMembersAndDuplicateNames(t *tes
 func TestDecisionOptionsResolve(t *testing.T) {
 	defaults := decision.Options{Model: "default"}
 	for override, want := range map[decision.Options]string{{}: "default", {Model: "chosen"}: "chosen"} {
-		got, err := defaults.Resolve(override)
+		got, err := resolve(defaults, override)
 		if err != nil || got.Model != want {
 			t.Fatalf("resolve %+v = %+v, %v", override, got, err)
 		}
 	}
-	if _, err := (decision.Options{}).Resolve(decision.Options{}); !errors.Is(err, decision.ErrInvalidOptions) {
+	if _, err := resolve(decision.Options{}, decision.Options{}); !errors.Is(err, decision.ErrInvalidOptions) {
 		t.Fatalf("missing model: %v", err)
 	}
-	if _, err := defaults.Resolve(decision.Options{Model: " wrong"}); !errors.Is(err, decision.ErrInvalidOptions) {
+	if _, err := resolve(defaults, decision.Options{Model: " wrong"}); !errors.Is(err, decision.ErrInvalidOptions) {
 		t.Fatalf("invalid model: %v", err)
 	}
 	if _, err := jsonv2.Marshal(decision.Options{Model: " wrong"}); !errors.Is(err, decision.ErrInvalidOptions) {
@@ -305,5 +305,18 @@ func TestDecisionRequestRequiresAnObjectForOptions(t *testing.T) {
 	err := jsonv2.Unmarshal([]byte(`{"input":"test","questions":[{"name":"q","predicate":{"yes":"ok"}}],"options":null}`), &req)
 	if !errors.Is(err, decision.ErrInvalidRequest) || !errors.Is(err, decision.ErrInvalidOptions) || req.Options.Model != "prior" {
 		t.Fatalf("null options replaced the prior override: %+v, %v", req.Options, err)
+	}
+}
+
+func resolve(defaults, override decision.Options) (decision.Options, error) {
+	request := decisionRequest()
+	request.Options = override
+	resolved, err := request.Resolve(defaults)
+	return resolved.Options, err
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	if _, err := (decision.Request{}).Resolve(decision.Options{Model: "model"}); !errors.Is(err, decision.ErrInvalidRequest) {
+		t.Fatalf("Resolve error = %v", err)
 	}
 }

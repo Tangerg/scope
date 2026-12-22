@@ -54,17 +54,13 @@ func NewModerationModel(ctx context.Context, config ModerationModelConfig) (*Mod
 }
 
 func (m *ModerationModel) Call(ctx context.Context, req *moderation.Request) (*moderation.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-
-	effectiveOptions, err := m.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(m.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
 
 	apiResp, err := m.api.moderation(ctx, moderationRequest{
-		Model: effectiveOptions.Model,
+		Model: req.Options.Model,
 		Input: req.Texts,
 	})
 	if err != nil {

@@ -55,9 +55,6 @@ func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Respo
 	if i == nil || i.transport == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("google: nil ImageModel")}
 	}
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	request, err := newImageInteractionRequest(req, i.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

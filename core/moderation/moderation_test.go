@@ -33,7 +33,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if _, err := moderation.NewRequest([]string{"valid", ""}); err == nil {
 		t.Fatal("NewRequest accepted an empty text entry")
 	}
-	if _, err := (moderation.Options{}).Resolve(moderation.Options{}); !errors.Is(err, moderation.ErrInvalidOptions) {
+	if _, err := resolve(moderation.Options{}, moderation.Options{}); !errors.Is(err, moderation.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
 	if err := (*moderation.Request)(nil).Validate(); err == nil {
@@ -48,7 +48,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if err := options.Extensions.Set("provider/value", func() {}); err == nil || !options.Extensions.IsZero() {
 		t.Fatalf("failed SetExtension mutated options: %#v, %v", options.Extensions, err)
 	}
-	if _, err := (moderation.Options{Model: " model "}).Resolve(moderation.Options{}); err == nil {
+	if _, err := resolve(moderation.Options{Model: " model "}, moderation.Options{}); err == nil {
 		t.Fatal("Resolve accepted invalid base options")
 	}
 }
@@ -81,7 +81,7 @@ func TestCategoriesAndResponse(t *testing.T) {
 
 func TestOptionsResolveAndCopies(t *testing.T) {
 	base := moderation.Options{Model: "base", Extensions: mustExtensions(t, map[string]any{"provider/base": true})}
-	resolved, err := base.Resolve(moderation.Options{
+	resolved, err := resolve(base, moderation.Options{
 		Model:      "override",
 		Extensions: mustExtensions(t, map[string]any{"provider/override": true}),
 	})
@@ -144,5 +144,22 @@ func TestResponseConstructorsRejectInvalidValues(t *testing.T) {
 	}
 	if (&moderation.Response{}).First() != nil || (*moderation.Response)(nil).First() != nil {
 		t.Fatal("empty response returned a output")
+	}
+}
+
+func resolve(defaults, override moderation.Options) (moderation.Options, error) {
+	request := &moderation.Request{Texts: []string{"text"}, Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return moderation.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*moderation.Request{nil, {}} {
+		if _, err := request.Resolve(moderation.Options{Model: "model"}); !errors.Is(err, moderation.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

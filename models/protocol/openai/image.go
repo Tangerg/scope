@@ -78,11 +78,11 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 }
 
 func (i *ImageModel) buildAPIImageRequest(req *image.Request) (*openai.ImageGenerateParams, error) {
-	effectiveOptions, err := i.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapImageOptions(i.provider, effectiveOptions)
+	params, err := mapImageOptions(i.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -218,9 +218,6 @@ func imageOutputFormat(mediaType media.Type) (openai.ImagesResponseOutputFormat,
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	apiReq, err := i.buildAPIImageRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

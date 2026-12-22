@@ -82,11 +82,11 @@ const (
 )
 
 func (s *SpeechModel) buildAPITTSRequest(req *speech.Request) (*openai.AudioSpeechNewParams, error) {
-	effectiveOptions, err := s.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapSpeechOptions(s.provider, effectiveOptions)
+	params, err := mapSpeechOptions(s.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -136,10 +136,6 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 
 func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
 	return func(yield func(*speech.Response, error) bool) {
-		if err := req.Validate(); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
-			return
-		}
 		apiReq, err := s.buildAPITTSRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})

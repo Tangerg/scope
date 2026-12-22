@@ -98,16 +98,16 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 }
 
 func (s *SpeechModel) buildAPIRequest(req *speech.Request) (*ttsRequest, error) {
-	options, err := s.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(s.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
 	// Every call needs a voice, but a request may supply it, so only the
 	// effective request has to carry one.
-	if options.Voice == "" {
+	if req.Options.Voice == "" {
 		return nil, errors.New("elevenlabs: Voice (voice id) is required - set Options.Voice")
 	}
-	apiReq, err := mapSpeechOptions(options)
+	apiReq, err := mapSpeechOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -186,10 +186,6 @@ func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Re
 
 func (s *SpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
 	return func(yield func(*speech.Response, error) bool) {
-		if err := req.Validate(); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
-			return
-		}
 		apiReq, err := s.buildAPIRequest(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})

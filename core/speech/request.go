@@ -12,8 +12,8 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Options holds provider-neutral text-to-speech configuration. Resolve overlays
-// only explicitly supplied values, merges namespaced extensions, and never
+// Options holds provider-neutral text-to-speech configuration.
+// [Request.Resolve] overlays only explicitly supplied values, merges namespaced extensions, and never
 // aliases mutable data from either input.
 type Options struct {
 	Model string `json:"model,omitzero"`
@@ -51,7 +51,7 @@ func (o Options) Clone() Options {
 	return o
 }
 
-func (o Options) Resolve(override Options) (Options, error) {
+func (o Options) resolve(override Options) (Options, error) {
 	o.Model = cmp.Or(override.Model, o.Model)
 	o.Voice = cmp.Or(override.Voice, o.Voice)
 	o.OutputFormat = cmp.Or(override.OutputFormat, o.OutputFormat)
@@ -110,6 +110,22 @@ func (r *Request) Validate() error {
 		return fmt.Errorf("%w: options: %w", ErrInvalidRequest, err)
 	}
 	return nil
+}
+
+// Resolve admits r and returns the request a model serves: r with its options
+// laid over defaults. A provider maps the result without validating it again.
+// The result shares r's input and owns its options; r is unchanged.
+func (r *Request) Resolve(defaults Options) (*Request, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	options, err := defaults.resolve(r.Options)
+	if err != nil {
+		return nil, err
+	}
+	resolved := *r
+	resolved.Options = options
+	return &resolved, nil
 }
 
 func (r *Request) MarshalJSONTo(encoder *jsontext.Encoder) error {

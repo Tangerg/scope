@@ -78,14 +78,11 @@ func NewTranscriptionModel(ctx context.Context, config TranscriptionModelConfig)
 }
 
 func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	options, err := t.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(t.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	query, err := mapTranscriptionOptions(options)
+	query, err := mapTranscriptionOptions(req.Options)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
@@ -97,7 +94,7 @@ func (t *TranscriptionModel) Call(ctx context.Context, req *transcription.Reques
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}
-	return newTranscriptionResponse(apiResp, options.Model)
+	return newTranscriptionResponse(apiResp, req.Options.Model)
 }
 
 // transcriptionOptions are the listen parameters Core has no option for.

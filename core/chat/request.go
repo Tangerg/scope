@@ -71,6 +71,22 @@ func (r *Request) Validate() error {
 	return r.validateEnvelope()
 }
 
+// Resolve admits r and returns the request a model serves: r with its options
+// laid over defaults. A provider maps the result without validating it again.
+// The result shares r's input and owns its options; r is unchanged.
+func (r *Request) Resolve(defaults Options) (*Request, error) {
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	options, err := defaults.resolve(r.Options)
+	if err != nil {
+		return nil, err
+	}
+	resolved := *r
+	resolved.Options = options
+	return &resolved, nil
+}
+
 func (r *Request) validateEnvelope() error {
 	if len(r.Messages) == 0 {
 		return fmt.Errorf("%w: at least one message is required", ErrInvalidRequest)

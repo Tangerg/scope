@@ -73,11 +73,11 @@ func NewAudioTranslationModel(ctx context.Context, config AudioTranslationModelC
 }
 
 func (a *AudioTranslationModel) buildAPITranslationRequest(req *transcription.Request) (*openai.AudioTranslationNewParams, error) {
-	effectiveOptions, err := a.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(a.defaultOptions)
 	if err != nil {
 		return nil, err
 	}
-	params, err := mapTranslationOptions(a.provider, effectiveOptions)
+	params, err := mapTranslationOptions(a.provider, req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +109,6 @@ func mapTranslationOptions(provider string, effectiveOptions transcription.Optio
 }
 
 func (a *AudioTranslationModel) Call(ctx context.Context, req *transcription.Request) (*transcription.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	apiReq, err := a.buildAPITranslationRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

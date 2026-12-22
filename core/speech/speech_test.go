@@ -45,7 +45,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if _, err := speech.NewRequest(""); err == nil {
 		t.Fatal("NewRequest accepted empty text")
 	}
-	if _, err := (speech.Options{}).Resolve(speech.Options{}); !errors.Is(err, speech.ErrInvalidOptions) {
+	if _, err := resolve(speech.Options{}, speech.Options{}); !errors.Is(err, speech.ErrInvalidOptions) {
 		t.Fatalf("Resolve without a model = %v; want ErrInvalidOptions", err)
 	}
 	if err := (*speech.Request)(nil).Validate(); err == nil {
@@ -76,7 +76,7 @@ func TestOptionsAndRequestValidation(t *testing.T) {
 	if err := options.Extensions.Set("provider/value", func() {}); err == nil || !options.Extensions.IsZero() {
 		t.Fatalf("failed SetExtension mutated options: %#v, %v", options.Extensions, err)
 	}
-	if _, err := (speech.Options{Model: "base", Speed: math.NaN()}).Resolve(speech.Options{}); err == nil {
+	if _, err := resolve(speech.Options{Model: "base", Speed: math.NaN()}, speech.Options{}); err == nil {
 		t.Fatal("Resolve accepted invalid base options")
 	}
 }
@@ -98,7 +98,7 @@ func TestResponseValidation(t *testing.T) {
 
 func TestOptionsResolveAndCopies(t *testing.T) {
 	base := speech.Options{Model: "base", Voice: "base-voice", Extensions: mustExtensions(t, map[string]any{"provider/base": true})}
-	resolved, err := base.Resolve(speech.Options{
+	resolved, err := resolve(base, speech.Options{
 		Model: "override", Voice: "alloy", OutputFormat: "mp3", Speed: 1.25,
 		Extensions: mustExtensions(t, map[string]any{"provider/override": true}),
 	})
@@ -154,5 +154,22 @@ func TestResponseAndRequestErrorBoundaries(t *testing.T) {
 	}
 	if _, err := speech.NewResponse(output, nil); err != nil {
 		t.Fatalf("NewResponse rejected optional metadata: %v", err)
+	}
+}
+
+func resolve(defaults, override speech.Options) (speech.Options, error) {
+	request := &speech.Request{Text: "text", Options: override}
+	resolved, err := request.Resolve(defaults)
+	if err != nil {
+		return speech.Options{}, err
+	}
+	return resolved.Options, nil
+}
+
+func TestResolveRefusesAnInvalidRequest(t *testing.T) {
+	for _, request := range []*speech.Request{nil, {}} {
+		if _, err := request.Resolve(speech.Options{Model: "model"}); !errors.Is(err, speech.ErrInvalidRequest) {
+			t.Fatalf("Resolve(%#v) error = %v", request, err)
+		}
 	}
 }

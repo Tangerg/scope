@@ -41,10 +41,6 @@ func (s *StreamingSpeechModel) Call(ctx context.Context, req *speech.Request) (*
 
 func (s *StreamingSpeechModel) Stream(ctx context.Context, req *speech.Request) iter.Seq2[*speech.Response, error] {
 	return func(yield func(*speech.Response, error) bool) {
-		if err := req.Validate(); err != nil {
-			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})
-			return
-		}
 		modelName, contents, config, err := s.prepare(req)
 		if err != nil {
 			yield(nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err})

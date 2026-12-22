@@ -109,9 +109,6 @@ func (i *ImageModel) Call(ctx context.Context, request *image.Request) (*image.R
 	if i == nil || i.api == nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: errors.New("luma: nil ImageModel")}
 	}
-	if err := request.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: fmt.Errorf("luma: request: %w", err)}
-	}
 	params, err := i.generationParams(request)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
@@ -134,13 +131,12 @@ func (i *ImageModel) Call(ctx context.Context, request *image.Request) (*image.R
 	return response, nil
 }
 
-// generationParams resolves a validated request into the native generation.
 func (i *ImageModel) generationParams(request *image.Request) (lumaagents.GenerationNewParams, error) {
-	effectiveOptions, err := i.defaultOptions.Resolve(request.Options)
+	request, err := request.Resolve(i.defaultOptions)
 	if err != nil {
-		return lumaagents.GenerationNewParams{}, err
+		return lumaagents.GenerationNewParams{}, fmt.Errorf("luma: request: %w", err)
 	}
-	params, err := mapGenerationOptions(effectiveOptions)
+	params, err := mapGenerationOptions(request.Options)
 	if err != nil {
 		return lumaagents.GenerationNewParams{}, err
 	}

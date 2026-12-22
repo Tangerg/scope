@@ -174,18 +174,10 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 			if !include {
 				continue
 			}
-			if terminal != nil {
-				if !yield(terminal, nil) {
-					return
-				}
-				terminal = response
-				continue
-			}
 			if state.terminated() {
-				terminal = response
-				continue
+				response, terminal = terminal, response
 			}
-			if !yield(response, nil) {
+			if response != nil && !yield(response, nil) {
 				return
 			}
 		}
@@ -238,17 +230,14 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if c == nil || c.api == nil {
 		return nil, errors.New("bedrock: nil Chat")
 	}
-	if err := req.Validate(); err != nil {
+	req, err := req.Resolve(c.defaults)
+	if err != nil {
 		return nil, fmt.Errorf("bedrock: request: %w", err)
 	}
 	if req.Discovery != nil {
 		return nil, fmt.Errorf("bedrock: %w: native tool discovery", errors.ErrUnsupported)
 	}
-	options, err := c.defaults.Resolve(req.Options)
-	if err != nil {
-		return nil, fmt.Errorf("bedrock: options: %w", err)
-	}
-	native, err := admitOptions(options)
+	native, err := admitOptions(req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -260,15 +249,15 @@ func (c *Chat) prepareRequest(req *corechat.Request) (*preparedChatRequest, erro
 	if err != nil {
 		return nil, err
 	}
-	output, err := mapOutputFormat(options.OutputFormat)
+	output, err := mapOutputFormat(req.Options.OutputFormat)
 	if err != nil {
 		return nil, err
 	}
 	prepared := &preparedChatRequest{
-		model:        options.Model,
+		model:        req.Options.Model,
 		system:       system,
 		messages:     messages,
-		inference:    mapInferenceOptions(options),
+		inference:    mapInferenceOptions(req.Options),
 		tools:        tools,
 		outputConfig: output,
 		native:       native,

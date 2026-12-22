@@ -63,18 +63,15 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
-	effectiveOptions, err := i.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiReq, err := newJobRequest(effectiveOptions, req.Prompt)
+	apiReq, err := newJobRequest(req.Options, req.Prompt)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	accept := string(effectiveOptions.OutputFormat)
+	accept := string(req.Options.OutputFormat)
 	body, hdr, err := i.api.job(ctx, *apiReq, accept)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}

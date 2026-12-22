@@ -79,18 +79,10 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 				yield(nil, mapErr)
 				return
 			}
-			if terminal != nil {
-				if !yield(terminal, nil) {
-					return
-				}
-				terminal = mapped
-				continue
-			}
 			if mapper.finished() {
-				terminal = mapped
-				continue
+				mapped, terminal = terminal, mapped
 			}
-			if !yield(mapped, nil) {
+			if mapped != nil && !yield(mapped, nil) {
 				return
 			}
 		}
@@ -106,12 +98,6 @@ func (c *Chat) Stream(ctx context.Context, req *corechat.Request) iter.Seq2[*cor
 func (c *Chat) buildProtocolRequest(req *corechat.Request) (string, []*genai.Content, *genai.GenerateContentConfig, error) {
 	if c == nil || c.client == nil {
 		return "", nil, nil, errors.New("google: nil Chat")
-	}
-	if err := req.Validate(); err != nil {
-		return "", nil, nil, fmt.Errorf("google: request: %w", err)
-	}
-	if req.Discovery != nil {
-		return "", nil, nil, fmt.Errorf("google: %w: native tool discovery", errors.ErrUnsupported)
 	}
 	return mapProtocolRequest(c.provider, c.defaults, req)
 }

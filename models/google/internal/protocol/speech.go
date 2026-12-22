@@ -49,9 +49,6 @@ func NewSpeechModel(ctx context.Context, config SpeechModelConfig) (*SpeechModel
 }
 
 func (s *SpeechModel) Call(ctx context.Context, req *speech.Request) (*speech.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	modelName, contents, config, err := s.binding.buildAPITTSRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}

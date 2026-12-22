@@ -76,11 +76,11 @@ func NewImageModel(ctx context.Context, config ImageModelConfig) (*ImageModel, e
 }
 
 func (i *ImageModel) buildAPIRequest(req *image.Request) (string, *generateRequest, error) {
-	effectiveOptions, err := i.defaultOptions.Resolve(req.Options)
+	req, err := req.Resolve(i.defaultOptions)
 	if err != nil {
 		return "", nil, err
 	}
-	endpoint, apiReq, err := mapImageOptions(effectiveOptions)
+	endpoint, apiReq, err := mapImageOptions(req.Options)
 	if err != nil {
 		return "", nil, err
 	}
@@ -190,9 +190,6 @@ func (i *ImageModel) buildResponse(body []byte, hdr http.Header, outputFormat st
 }
 
 func (i *ImageModel) Call(ctx context.Context, req *image.Request) (*image.Response, error) {
-	if err := req.Validate(); err != nil {
-		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
-	}
 	endpoint, apiReq, err := i.buildAPIRequest(req)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
