@@ -4,28 +4,28 @@ go 1.27.5
 
 require (
 	github.com/Tangerg/go-sdk v1.9.1-scope.14
-	github.com/Tangerg/scope/agent v0.81.0
-	github.com/Tangerg/scope/core v0.81.0
-	github.com/Tangerg/scope/etl v0.81.0
-	github.com/Tangerg/scope/eval v0.81.0
-	github.com/Tangerg/scope/eval/trajectory v0.81.0
-	github.com/Tangerg/scope/jsonschema v0.81.0
-	github.com/Tangerg/scope/mcp v0.81.0
-	github.com/Tangerg/scope/models/anthropic v0.81.0
-	github.com/Tangerg/scope/models/openai v0.81.0
-	github.com/Tangerg/scope/rag v0.81.0
-	github.com/Tangerg/scope/session v0.81.0
-	github.com/Tangerg/scope/sessionstores/postgres v0.81.0
-	github.com/Tangerg/scope/tools v0.81.0
+	github.com/Tangerg/scope/agent v0.82.0
+	github.com/Tangerg/scope/core v0.82.0
+	github.com/Tangerg/scope/etl v0.82.0
+	github.com/Tangerg/scope/eval v0.82.0
+	github.com/Tangerg/scope/eval/trajectory v0.82.0
+	github.com/Tangerg/scope/jsonschema v0.82.0
+	github.com/Tangerg/scope/mcp v0.82.0
+	github.com/Tangerg/scope/models/anthropic v0.82.0
+	github.com/Tangerg/scope/models/openai v0.82.0
+	github.com/Tangerg/scope/rag v0.82.0
+	github.com/Tangerg/scope/session v0.82.0
+	github.com/Tangerg/scope/sessionstores/postgres v0.82.0
+	github.com/Tangerg/scope/tools v0.82.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/samber/lo v1.53.0
 )
 
 require (
-	github.com/Tangerg/scope/httpguard v0.81.0 // indirect
-	github.com/Tangerg/scope/models/protocol/anthropic v0.81.0 // indirect
-	github.com/Tangerg/scope/models/protocol/openai v0.81.0 // indirect
-	github.com/Tangerg/scope/otel v0.81.0 // indirect
+	github.com/Tangerg/scope/httpguard v0.82.0 // indirect
+	github.com/Tangerg/scope/models/protocol/anthropic v0.82.0 // indirect
+	github.com/Tangerg/scope/models/protocol/openai v0.82.0 // indirect
+	github.com/Tangerg/scope/otel v0.82.0 // indirect
 	github.com/Tangerg/sse v0.4.0 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
