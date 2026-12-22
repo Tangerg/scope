@@ -1,14 +1,9 @@
 package cohere_test
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
-	"net/http/httptest"
-	"strconv"
-	"sync"
 	"testing"
 
 	"github.com/Tangerg/scope/core/embedding"
@@ -90,7 +85,7 @@ func TestTokenUsagePreservesExactPhysicalAndBilledFacts(t *testing.T) {
 func TestTokenUsageRejectsNonIntegralNegativeAndOverflowingCounts(t *testing.T) {
 	for _, modality := range []string{"embedding", "rerank"} {
 		for _, field := range []string{"tokens", "billed_units"} {
-			for _, raw := range []string{"-1", "0.5", "9223372036854775808", "1e100", `"1"`} {
+			for _, raw := range []string{"-1", "-0.5", "0.5", "9007199254740993.0", "9223372036854775808", "1e100", "1e1000000000", `"1"`, "true"} {
 				t.Run(modality+"/"+field+"/"+raw, func(t *testing.T) {
 					_, _, err := cohereUsage(t, modality, `{"`+field+`":{"input_tokens":`+raw+`}}`)
 					failure := rerank.ErrInvalidResponse
@@ -118,43 +113,4 @@ func TestBilledSearchUnitsPreserveExactCounts(t *testing.T) {
 	if _, _, err := cohereUsage(t, "rerank", `{"billed_units":{"search_units":0.5}}`); !errors.Is(err, rerank.ErrInvalidResponse) {
 		t.Fatalf("fractional search units admitted: %v", err)
 	}
-}
-
-func TestUsageCaptureBelongsToOneCall(t *testing.T) {
-	arrived, release := make(chan struct{}, 2), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Texts []string `json:"texts"`
-		}
-		if err := jsonv2.UnmarshalRead(r.Body, &request); err != nil {
-			t.Error(err)
-			return
-		}
-		arrived <- struct{}{}
-		<-release
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"embeddings":{"float":[[1]]},"meta":{"tokens":{"input_tokens":%s}}}`, request.Texts[0])
-	}))
-	defer server.Close()
-	options := embedding.Options{Model: "embed-v4.0"}
-	if err := options.Extensions.Set(cohere.EmbeddingRequestExtensionKey, cohere.EmbeddingRequestOptions{InputType: "search_document"}); err != nil {
-		t.Fatal(err)
-	}
-	model, err := cohere.NewEmbeddingModel(t.Context(), cohere.EmbeddingModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls sync.WaitGroup
-	for _, count := range []int64{9007199254740993, 42} {
-		calls.Go(func() {
-			response, err := model.Call(t.Context(), &embedding.Request{Texts: []string{strconv.FormatInt(count, 10)}})
-			if err != nil || response == nil || response.Metadata.Usage == nil || response.Metadata.Usage.InputTokens != count {
-				t.Errorf("call count=%d response=%v error=%v", count, response, err)
-			}
-		})
-	}
-	<-arrived
-	<-arrived
-	close(release)
-	calls.Wait()
 }

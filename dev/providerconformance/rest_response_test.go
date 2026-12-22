@@ -50,8 +50,8 @@ func TestRESTFailuresExposeHTTPFactsWithoutRemoteBody(t *testing.T) {
 			}
 		})
 	}
-	if covered != 15 {
-		t.Fatalf("REST family coverage=%d, want 15", covered)
+	if covered != 16 {
+		t.Fatalf("REST family coverage=%d, want 16", covered)
 	}
 }
 

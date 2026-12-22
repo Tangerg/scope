@@ -208,13 +208,13 @@ func invocationBoundaryBindings(t *testing.T) []invocationBoundaryBinding {
 		{name: "nomic-embedding", retry: false, create: func(client *http.Client) func(bool) error {
 			return embeddingCall(nomic.NewEmbeddingModel(t.Context(), nomic.EmbeddingModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: embedding.Options{Model: "nomic-embed-text-v1.5"}}))
 		}},
-		{name: "cohere-embedding", retry: true, create: func(client *http.Client) func(bool) error {
+		{name: "cohere-embedding", retry: false, create: func(client *http.Client) func(bool) error {
 			return embeddingCall(cohere.NewEmbeddingModel(t.Context(), cohere.EmbeddingModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: cohereOptions}))
 		}},
 		{name: "bedrock-embedding", retry: false, create: func(client *http.Client) func(bool) error {
 			return embeddingCall(bedrock.NewEmbeddingModel(t.Context(), bedrock.EmbeddingModelConfig{HTTPClient: client, DefaultOptions: embedding.Options{Model: "amazon.titan-embed-text-v2:0"}, Region: "us-east-1", Credentials: &bedrock.Credentials{AccessKeyID: "test", SecretAccessKey: "test"}}))
 		}},
-		{name: "cohere-rerank", retry: true, create: func(client *http.Client) func(bool) error {
+		{name: "cohere-rerank", retry: false, create: func(client *http.Client) func(bool) error {
 			return rerankCall(cohere.NewRerankModel(t.Context(), cohere.RerankModelConfig{APIKey: "test", HTTPClient: client, DefaultOptions: rerank.Options{Model: "rerank-v3.5"}}))
 		}},
 		{name: "jina-rerank", retry: false, create: func(client *http.Client) func(bool) error {

@@ -15,12 +15,10 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/moderation"
-	"github.com/Tangerg/scope/core/rerank"
 	"github.com/Tangerg/scope/core/speech"
 	"github.com/Tangerg/scope/core/transcription"
 	"github.com/Tangerg/scope/httpguard"
 	"github.com/Tangerg/scope/models/anthropic"
-	"github.com/Tangerg/scope/models/cohere"
 	"github.com/Tangerg/scope/models/google"
 	"github.com/Tangerg/scope/models/google/vertexai"
 	"github.com/Tangerg/scope/models/hume"
@@ -102,26 +100,6 @@ func boundedJSONCalls() []responseBudgetCall {
 				return err
 			}
 			_, err = model.Call(ctx, &embedding.Request{Texts: []string{"hello"}})
-			return err
-		}},
-		{name: "cohere embedding", call: func(ctx context.Context, client *http.Client) error {
-			model, err := cohere.NewEmbeddingModel(ctx, cohere.EmbeddingModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: embedding.Options{Model: "embed-v4.0"}})
-			if err != nil {
-				return err
-			}
-			request := &embedding.Request{Texts: []string{"hello"}}
-			if extensionErr := request.Options.Extensions.Set(cohere.EmbeddingRequestExtensionKey, cohere.EmbeddingRequestOptions{InputType: "search_document"}); extensionErr != nil {
-				return extensionErr
-			}
-			_, err = model.Call(ctx, request)
-			return err
-		}},
-		{name: "cohere rerank", call: func(ctx context.Context, client *http.Client) error {
-			model, err := cohere.NewRerankModel(ctx, cohere.RerankModelConfig{APIKey: "test", BaseURL: responseBudgetEndpoint, HTTPClient: client, DefaultOptions: rerank.Options{Model: "rerank-v3.5"}})
-			if err != nil {
-				return err
-			}
-			_, err = model.Call(ctx, &rerank.Request{Query: "hello", Documents: []string{"hello"}})
 			return err
 		}},
 		{name: "openai embedding", call: func(ctx context.Context, client *http.Client) error {

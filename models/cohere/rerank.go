@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net/http"
 
-	cohere "github.com/cohere-ai/cohere-go/v2"
-
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/rerank"
 )
@@ -23,7 +21,7 @@ type RerankRequestOptions struct {
 
 func (r RerankRequestOptions) Validate() error {
 	if r.Priority != nil {
-		return requestPriority(*r.Priority).validate()
+		return validateRequestPriority(*r.Priority)
 	}
 	return nil
 }
@@ -87,13 +85,13 @@ func NewRerankModel(ctx context.Context, config RerankModelConfig) (*RerankModel
 	return &RerankModel{api: api, defaultOptions: config.DefaultOptions.Clone()}, nil
 }
 
-func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*cohere.V2RerankRequest, error) {
+func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*rerankRequest, error) {
 	effective := request.Options
 	extension, _, err := effective.Extensions.Decode[RerankRequestOptions](RerankRequestExtensionKey)
 	if err != nil {
 		return nil, fmt.Errorf("cohere: decode rerank extension: %w", err)
 	}
-	value := &cohere.V2RerankRequest{
+	apiRequest := &rerankRequest{
 		Model:           effective.Model,
 		Query:           request.Query,
 		Documents:       request.Documents,
@@ -101,42 +99,37 @@ func (r *RerankModel) buildAPIRequest(request *rerank.Request) (*cohere.V2Rerank
 		Priority:        extension.Priority,
 	}
 	if effective.TopK != nil && *effective.TopK > 0 {
-		value.TopN = new(effective.ResultLimit(len(request.Documents)))
+		apiRequest.TopN = new(effective.ResultLimit(len(request.Documents)))
 	}
-	return value, nil
+	return apiRequest, nil
 }
 
-func (r *RerankModel) buildResponse(apiResponse *nativeResponse[*cohere.V2RerankResponse]) (*rerank.Response, error) {
-	if apiResponse == nil || apiResponse.value == nil {
-		return nil, errors.New("cohere: rerank response is nil")
-	}
-	results := make([]*rerank.Result, len(apiResponse.value.Results))
-	for position, item := range apiResponse.value.Results {
-		if item == nil {
-			return nil, fmt.Errorf("cohere: rerank response result %d is nil", position)
+func (r *RerankModel) buildResponse(apiResponse *rerankResponse) (*rerank.Response, error) {
+	results := make([]*rerank.Result, len(apiResponse.Results))
+	for position, item := range apiResponse.Results {
+		if item.Index == nil || item.RelevanceScore == nil {
+			return nil, fmt.Errorf("%w: cohere: rerank result %d requires index and relevance_score", rerank.ErrInvalidResponse, position)
 		}
-		result, err := rerank.NewResult(item.Index, rerank.Score(item.RelevanceScore))
+		result, err := rerank.NewResult(*item.Index, rerank.Score(*item.RelevanceScore))
 		if err != nil {
 			return nil, err
 		}
 		results[position] = result
 	}
 
-	responseMetadata := &rerank.ResponseMetadata{}
-	extra, err := apiResponse.usage.metadata()
+	extra, err := apiResponse.Meta.metadata()
 	if err != nil {
 		return nil, err
 	}
-	if apiResponse.value.Id != nil {
-		if err := extra.Set(RerankRequestIDMetadataKey, *apiResponse.value.Id); err != nil {
+	if apiResponse.ID != nil {
+		if err := extra.Set(RerankRequestIDMetadataKey, *apiResponse.ID); err != nil {
 			return nil, err
 		}
 	}
-	if apiResponse.usage.Tokens.InputTokens != nil {
-		responseMetadata.Usage = &rerank.Usage{InputTokens: int64(*apiResponse.usage.Tokens.InputTokens)}
+	responseMetadata := &rerank.ResponseMetadata{Extra: extra}
+	if tokens := apiResponse.Meta.Tokens.InputTokens; tokens != nil {
+		responseMetadata.Usage = &rerank.Usage{InputTokens: int64(*tokens)}
 	}
-
-	responseMetadata.Extra = extra
 	return rerank.NewResponse(results, responseMetadata)
 }
 
@@ -155,7 +148,7 @@ func (r *RerankModel) Call(ctx context.Context, request *rerank.Request) (*reran
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureNotExecuted, Cause: err}
 	}
-	apiResponse, err := r.api.rerank(ctx, *apiRequest)
+	apiResponse, err := r.api.rerank(ctx, apiRequest)
 	if err != nil {
 		return nil, &invocation.Failure{Kind: invocation.FailureUnknown, Cause: err}
 	}

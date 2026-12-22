@@ -62,7 +62,7 @@ func TestEmbeddingUsesEffectiveDimensions(t *testing.T) {
 }
 
 func TestEmbeddingRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
-	for _, field := range []string{"model", "texts", "output_dimension"} {
+	for _, field := range []string{"model", "texts", "output_dimension", "embedding_types"} {
 		for _, defaults := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/defaults=%t", field, defaults), func(t *testing.T) {
 				calls := 0
@@ -93,23 +93,5 @@ func TestEmbeddingRejectsNativeCoreFieldsBeforeIO(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestEmbeddingRejectsUnrepresentableEncodingBeforeIO(t *testing.T) {
-	for _, types := range [][]string{{"int8"}, {"float", "int8"}, {"binary"}, {"base64"}} {
-		t.Run(strings.Join(types, "_"), func(t *testing.T) {
-			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(http.StatusBadRequest) }))
-			defer server.Close()
-			options := embedding.Options{Model: "embed-v4.0"}
-			if err := options.Extensions.Set(cohere.EmbeddingRequestExtensionKey, map[string]any{"input_type": "search_document", "embedding_types": types}); err != nil {
-				t.Fatal(err)
-			}
-			_, err := cohere.NewEmbeddingModel(t.Context(), cohere.EmbeddingModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: options})
-			if err == nil || !strings.Contains(err.Error(), "only float") || calls != 0 {
-				t.Fatalf("requests=%d error=%v", calls, err)
-			}
-		})
 	}
 }

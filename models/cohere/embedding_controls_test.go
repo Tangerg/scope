@@ -17,23 +17,23 @@ import (
 
 func TestEmbeddingNativeEnumAdmission(t *testing.T) {
 	for _, test := range []struct {
-		inputType    string
-		truncate     *string
+		inputType    cohere.EmbeddingInputType
+		truncate     *cohere.EmbeddingTruncation
 		invalidField string
 	}{
 		{inputType: "search_document"},
-		{inputType: "search_query", truncate: new("NONE")},
-		{inputType: "classification", truncate: new("START")},
-		{inputType: "clustering", truncate: new("END")},
+		{inputType: "search_query", truncate: new(cohere.EmbeddingTruncation("NONE"))},
+		{inputType: "classification", truncate: new(cohere.EmbeddingTruncation("START"))},
+		{inputType: "clustering", truncate: new(cohere.EmbeddingTruncation("END"))},
 		{inputType: "image"},
 		{inputType: "scope-invalid-enum", invalidField: "input_type"},
 		{inputType: "", invalidField: "input_type"},
-		{inputType: "search_document", truncate: new("scope-invalid-enum"), invalidField: "truncate"},
-		{inputType: "search_document", truncate: new(""), invalidField: "truncate"},
+		{inputType: "search_document", truncate: new(cohere.EmbeddingTruncation("scope-invalid-enum")), invalidField: "truncate"},
+		{inputType: "search_document", truncate: new(cohere.EmbeddingTruncation("")), invalidField: "truncate"},
 	} {
 		truncateName := "absent"
 		if test.truncate != nil {
-			truncateName = *test.truncate
+			truncateName = string(*test.truncate)
 		}
 		for _, defaults := range []bool{false, true} {
 			t.Run(fmt.Sprintf("input=%s/truncate=%s/defaults=%t", test.inputType, truncateName, defaults), func(t *testing.T) {
@@ -41,8 +41,8 @@ func TestEmbeddingNativeEnumAdmission(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 					calls.Add(1)
 					var body struct {
-						InputType string  `json:"input_type"`
-						Truncate  *string `json:"truncate"`
+						InputType cohere.EmbeddingInputType   `json:"input_type"`
+						Truncate  *cohere.EmbeddingTruncation `json:"truncate"`
 					}
 					if err := jsonv2.UnmarshalRead(request.Body, &body); err != nil {
 						t.Error(err)

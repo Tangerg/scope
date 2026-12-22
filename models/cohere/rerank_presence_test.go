@@ -11,9 +11,10 @@ import (
 )
 
 func TestRerankRequiresNativeIndexAndScore(t *testing.T) {
-	for _, result := range []string{`{}`, `{"index":null,"relevance_score":0}`, `{"index":0,"relevance_score":null}`, `{"index":0,"relevance_score":0}`} {
-		t.Run(result, func(t *testing.T) {
-			server := modeltest.JSONServer(http.StatusOK, `{"results":[`+result+`]}`)
+	const complete = `{"results":[{"index":0,"relevance_score":0}]}`
+	for _, body := range []string{`{}`, `{"results":null}`, `{"results":[]}`, `{"results":[null]}`, `{"results":[{}]}`, `{"results":[{"index":null,"relevance_score":0}]}`, `{"results":[{"index":0,"relevance_score":null}]}`, complete} {
+		t.Run(body, func(t *testing.T) {
+			server := modeltest.JSONServer(http.StatusOK, body)
 			defer server.Close()
 			model, err := cohere.NewRerankModel(t.Context(), cohere.RerankModelConfig{APIKey: "test", BaseURL: server.URL, DefaultOptions: rerank.Options{Model: "test"}})
 			if err != nil {
@@ -24,7 +25,7 @@ func TestRerankRequiresNativeIndexAndScore(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := model.Call(t.Context(), request)
-			if result != `{"index":0,"relevance_score":0}` {
+			if body != complete {
 				if !errors.Is(err, rerank.ErrInvalidResponse) {
 					t.Fatalf("response=%v error=%v", response, err)
 				}

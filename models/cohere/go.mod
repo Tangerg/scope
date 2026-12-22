@@ -5,14 +5,13 @@ go 1.27.5
 require (
 	github.com/Tangerg/scope/core v0.81.0
 	github.com/Tangerg/scope/httpguard v0.81.0
-	github.com/cohere-ai/cohere-go/v2 v2.20.1
+	github.com/go-resty/resty/v2 v2.17.2
 )
 
 require (
 	github.com/Tangerg/scope/jsonschema v0.81.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.7.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/pb33f/go-yaml v0.2.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
