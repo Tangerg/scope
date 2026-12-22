@@ -88,30 +88,23 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	if c == nil {
 		return nil, ErrNilClient
 	}
-	prepared, host, err := c.admit(request)
-	if err != nil {
-		return nil, err
-	}
-	callContext, cancel := context.WithTimeout(ctx, prepared.timeout(c.policy.defaultTimeout))
-	defer cancel()
-
-	var payload io.Reader
-	if prepared.Body != "" {
-		payload = strings.NewReader(prepared.Body)
-	}
-	wire, err := http.NewRequestWithContext(callContext, string(prepared.Method), prepared.URL, payload)
+	method, target, err := c.admit(request)
 	if err != nil {
 		return nil, &admissionError{err}
 	}
-	if len(prepared.Query) != 0 {
-		values := wire.URL.Query()
-		for key, value := range prepared.Query {
-			values.Set(key, value)
-		}
-		wire.URL.RawQuery = values.Encode()
+	callContext, cancel := context.WithTimeout(ctx, request.timeout(c.policy.defaultTimeout))
+	defer cancel()
+
+	var payload io.Reader
+	if request.Body != "" {
+		payload = strings.NewReader(request.Body)
+	}
+	wire, err := http.NewRequestWithContext(callContext, string(method), target.String(), payload)
+	if err != nil {
+		return nil, &admissionError{err}
 	}
 	wire.Header = c.headers.Clone()
-	for name, value := range prepared.Headers {
+	for name, value := range request.Headers {
 		wire.Header.Set(name, value)
 	}
 	if authority := wire.Header.Get(authorityHeader); authority != "" {
@@ -121,7 +114,7 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 	startedAt := time.Now()
 	response, err := c.transport.Do(wire)
 	if err != nil {
-		return nil, fmt.Errorf("httpreq: execute %s request to host %q: %w", prepared.Method, host, err)
+		return nil, fmt.Errorf("httpreq: execute %s request to host %q: %w", method, target.Hostname(), err)
 	}
 	bodyReader := response.Body
 	body, truncated, err := readCapped(bodyReader, c.policy.maxResponseBytes)
@@ -134,7 +127,7 @@ func (c *Client) Do(ctx context.Context, request *Request) (*Response, error) {
 		Duration:  time.Since(startedAt).String(),
 	}
 	if err != nil {
-		return result, fmt.Errorf("httpreq: consume response body from host %q: %w", host, err)
+		return result, fmt.Errorf("httpreq: consume response body from host %q: %w", target.Hostname(), err)
 	}
 	return result, nil
 }
@@ -146,20 +139,16 @@ type admissionError struct{ err error }
 func (a *admissionError) Error() string   { return a.err.Error() }
 func (a *admissionError) Unwrap() []error { return []error{ErrNotSent, a.err} }
 
-func (c *Client) admit(request *Request) (*Request, string, error) {
-	prepared, err := request.prepare()
+func (c *Client) admit(request *Request) (Method, *url.URL, error) {
+	method, target, err := request.admit()
 	if err != nil {
-		return nil, "", &admissionError{err}
+		return "", nil, err
 	}
-	if !c.policy.allowsMethod(prepared.Method) {
-		return nil, "", &admissionError{fmt.Errorf("%w: %s", ErrMethodNotAllowed, prepared.Method)}
+	if !c.policy.allowsMethod(method) {
+		return "", nil, fmt.Errorf("%w: %s", ErrMethodNotAllowed, method)
 	}
-	parsedURL, err := url.Parse(prepared.URL)
-	if err != nil {
-		return nil, "", &admissionError{fmt.Errorf("httpreq: parse validated request URL: %w", err)}
+	if !c.policy.allowedHosts.Allows(target) {
+		return "", nil, fmt.Errorf("%w: %s", ErrHostNotAllowed, target.Host)
 	}
-	if !c.policy.allowedHosts.Allows(parsedURL) {
-		return nil, "", &admissionError{fmt.Errorf("%w: %s", ErrHostNotAllowed, parsedURL.Host)}
-	}
-	return prepared, parsedURL.Hostname(), nil
+	return method, target, nil
 }

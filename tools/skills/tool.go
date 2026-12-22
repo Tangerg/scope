@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -67,13 +68,7 @@ func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 	if lo.IsNil(source) {
 		return nil, skillsrc.ErrNilSource
 	}
-	if config.MaxOutputBytes < 0 {
-		return nil, fmt.Errorf("%w: maximum output bytes must not be negative", skillsrc.ErrInvalidLimit)
-	}
-	maxOutputBytes := config.MaxOutputBytes
-	if maxOutputBytes == 0 {
-		maxOutputBytes = DefaultMaxOutputBytes
-	}
+	maxOutputBytes := cmp.Or(config.MaxOutputBytes, DefaultMaxOutputBytes)
 	if maxOutputBytes < minimumMaxOutputBytes || maxOutputBytes > maximumMaxOutputBytes {
 		return nil, fmt.Errorf(
 			"%w: maximum output bytes must be between %d and %d",
@@ -82,10 +77,7 @@ func NewTools(source Source, config Config) ([]toolcontract.Tool, error) {
 			maximumMaxOutputBytes,
 		)
 	}
-	maxResourceBytes := config.MaxResourceBytes
-	if maxResourceBytes == 0 {
-		maxResourceBytes = skillsrc.DefaultMaxResourceBytes
-	}
+	maxResourceBytes := cmp.Or(config.MaxResourceBytes, skillsrc.DefaultMaxResourceBytes)
 	if maxResourceBytes < 1 || maxResourceBytes > maximumMaxOutputBytes {
 		return nil, fmt.Errorf("%w: maximum resource bytes must be positive and safely bounded", skillsrc.ErrInvalidLimit)
 	}

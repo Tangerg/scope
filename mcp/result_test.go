@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -82,16 +81,4 @@ func TestRemoteFailureRetainsMediaAndStructuredDetails(t *testing.T) {
 	failure, ok := errors.AsType[*tool.Failure](err)
 	require.True(t, ok)
 	assert.Equal(t, want, failure.Output())
-}
-
-func TestRemoteResultRejectsIncompleteOutput(t *testing.T) {
-	const payload = `{"resultType":"input_required","inputRequests":{}}`
-	var value sdkmcp.CallToolResult
-	require.NoError(t, jsonv2.Unmarshal([]byte(payload), &value))
-	require.True(t, value.NeedsInput())
-	output, err := (remoteResult{remoteName: "pending", value: &value}).unwrap()
-	require.ErrorIs(t, err, ErrIncompleteResult)
-	assert.Empty(t, output.Content)
-	_, failure := errors.AsType[*tool.Failure](err)
-	assert.False(t, failure)
 }

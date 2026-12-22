@@ -85,7 +85,9 @@ func listSnapshot(content []byte) string {
 
 // The final page has no cursor overhead, so test it before finding the largest
 // prefix. A nonfinal page must advance; an empty page could otherwise loop forever.
+// Every item encodes to at least one byte, so only maxBytes of them are candidates.
 func boundedPage[T any](remaining int, maxBytes int64, makePage func(int) T) (T, error) {
+	remaining = int(min(int64(remaining), maxBytes))
 	complete := makePage(remaining)
 	encoded, err := jsonv2.Marshal(complete)
 	if err != nil {

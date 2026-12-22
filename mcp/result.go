@@ -19,9 +19,6 @@ func (r remoteResult) unwrap() (tool.Output, error) {
 	if r.value == nil {
 		return tool.Output{}, fmt.Errorf("mcp: call tool %q: server returned a nil result", r.remoteName)
 	}
-	if r.value.NeedsInput() {
-		return tool.Output{}, fmt.Errorf("mcp: call tool %q: %w", r.remoteName, ErrIncompleteResult)
-	}
 	output, err := r.content()
 	if err != nil {
 		return tool.Output{}, err

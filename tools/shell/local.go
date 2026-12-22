@@ -55,7 +55,7 @@ func NewLocalExecutor(config LocalExecutorConfig) (*LocalExecutor, error) {
 		return nil, fmt.Errorf("shell.NewLocalExecutor: resolve directory %q: %w", config.Directory, err)
 	}
 	return &LocalExecutor{
-		directory:         filepath.Clean(directory),
+		directory:         directory,
 		shell:             cmp.Or(config.Shell, defaultShell),
 		maxBytesPerStream: cmp.Or(config.MaxBytesPerStream, defaultMaxBytesPerStream),
 	}, nil

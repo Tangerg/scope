@@ -2,7 +2,6 @@ package httpreq
 
 import (
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,25 +25,6 @@ type Request struct {
 	TimeoutMS int               `json:"timeout_ms,omitzero" jsonschema_description:"Per-call timeout in milliseconds, within the supported request limit. Omit to use the configured default."`
 }
 
-func (r *Request) prepare() (*Request, error) {
-	if r == nil {
-		return nil, ErrNilRequest
-	}
-	prepared := *r
-	prepared.URL = strings.TrimSpace(r.URL)
-	method, err := r.Method.Normalize()
-	if err != nil {
-		return nil, err
-	}
-	prepared.Method = method
-	prepared.Headers = maps.Clone(r.Headers)
-	prepared.Query = maps.Clone(r.Query)
-	if err := prepared.inputError(); err != nil {
-		return nil, err
-	}
-	return &prepared, nil
-}
-
 func (r *Request) timeout(fallback time.Duration) time.Duration {
 	if r.TimeoutMS > 0 {
 		return time.Duration(r.TimeoutMS) * time.Millisecond
@@ -53,54 +33,61 @@ func (r *Request) timeout(fallback time.Duration) time.Duration {
 }
 
 func (r *Request) Validate() error {
-	return toolinput.Rejection(r.inputError())
+	_, _, err := r.admit()
+	return toolinput.Rejection(err)
 }
 
-func (r *Request) inputError() error {
+// admit checks every rule the request alone decides, and returns the canonical
+// method and the complete target it asks for.
+func (r *Request) admit() (Method, *url.URL, error) {
 	if r == nil {
-		return ErrNilRequest
+		return "", nil, ErrNilRequest
 	}
-	trimmedURL := strings.TrimSpace(r.URL)
-	if trimmedURL == "" {
-		return ErrEmptyURL
+	rawURL := strings.TrimSpace(r.URL)
+	if rawURL == "" {
+		return "", nil, ErrEmptyURL
 	}
-	parsed, err := url.Parse(trimmedURL)
-	if err != nil || parsed.Hostname() == "" || parsed.User != nil {
-		return ErrInvalidURL
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Hostname() == "" || target.User != nil {
+		return "", nil, ErrInvalidURL
 	}
-	if _, supported := schemeDefaultPort(parsed.Scheme); !supported {
-		return ErrInvalidURL
+	if _, supported := schemeDefaultPort(target.Scheme); !supported {
+		return "", nil, ErrInvalidURL
 	}
 	method, err := r.Method.Normalize()
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if r.Body != "" && !method.carriesBody() {
-		return fmt.Errorf("%w: %s", ErrBodyNotAllowed, method)
+		return "", nil, fmt.Errorf("%w: %s", ErrBodyNotAllowed, method)
 	}
 	for name := range r.Headers {
 		if http.CanonicalHeaderKey(name) == authorityHeader {
-			return ErrHostHeaderOverride
+			return "", nil, ErrHostHeaderOverride
 		}
 	}
 	if headerErr := validateHeaderFields(r.Headers); headerErr != nil {
-		return headerErr
+		return "", nil, headerErr
 	}
 	// The URL and Query both name query parameters; one name given by both
 	// would be sent twice and leave the server to pick a value.
-	urlQuery, err := url.ParseQuery(parsed.RawQuery)
+	query, err := url.ParseQuery(target.RawQuery)
 	if err != nil {
-		return fmt.Errorf("%w: query parameters cannot be checked for duplicate ownership: %w", ErrInvalidURL, err)
+		return "", nil, fmt.Errorf("%w: query parameters cannot be checked for duplicate ownership: %w", ErrInvalidURL, err)
 	}
-	for name := range r.Query {
-		if urlQuery.Has(name) {
-			return fmt.Errorf("%w: %q", ErrDuplicateQueryParameter, name)
+	for name, value := range r.Query {
+		if query.Has(name) {
+			return "", nil, fmt.Errorf("%w: %q", ErrDuplicateQueryParameter, name)
 		}
+		query.Set(name, value)
+	}
+	if len(r.Query) != 0 {
+		target.RawQuery = query.Encode()
 	}
 	if r.TimeoutMS < 0 || r.TimeoutMS > int(MaxRequestTimeout/time.Millisecond) {
-		return ErrInvalidRequestTimeout
+		return "", nil, ErrInvalidRequestTimeout
 	}
-	return nil
+	return method, target, nil
 }
 
 // validateHeaderFields admits one syntactically valid entry per HTTP field.

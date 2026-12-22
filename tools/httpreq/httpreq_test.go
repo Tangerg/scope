@@ -139,29 +139,29 @@ func TestAllowlistNormalizesDNSAndIPHosts(t *testing.T) {
 	}
 }
 
-func TestRequestPrepareReturnsOwnedNormalizedCopy(t *testing.T) {
-	original := &Request{
-		URL:     "  https://example.com/path  ",
-		Method:  " post ",
-		Headers: map[string]string{"X-Test": "original"},
-		Query:   map[string]string{"q": "scope"},
-	}
-	if err := original.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	prepared, err := original.prepare()
+func TestDoSendsTheNormalizedRequestAndLeavesItsInputAlone(t *testing.T) {
+	var method, target string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		method, target = r.Method, r.URL.String()
+	}))
+	t.Cleanup(srv.Close)
+	client, err := NewClient(ClientConfig{
+		AllowedHosts: []string{strings.TrimPrefix(srv.URL, "http://")}, AllowedNetworks: loopback,
+		AllowedMethods: []Method{MethodPOST},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared.Headers["X-Test"] = "changed"
-	prepared.Query["q"] = "changed"
-
-	if prepared.URL != "https://example.com/path" || prepared.Method != MethodPOST {
-		t.Fatalf("prepared request = %#v", prepared)
+	rawURL := "  " + srv.URL + "/path?z=1&a=2  "
+	request := &Request{URL: rawURL, Method: " post ", Query: map[string]string{"q": "scope"}}
+	if _, err := client.Do(t.Context(), request); err != nil {
+		t.Fatal(err)
 	}
-	if original.URL != "  https://example.com/path  " || original.Method != " post " ||
-		original.Headers["X-Test"] != "original" || original.Query["q"] != "scope" {
-		t.Fatalf("Prepare mutated its input: %#v", original)
+	if method != http.MethodPost || target != "/path?a=2&q=scope&z=1" {
+		t.Fatalf("sent %s %s", method, target)
+	}
+	if request.URL != rawURL || request.Method != " post " || len(request.Query) != 1 {
+		t.Fatalf("Do changed its input: %#v", request)
 	}
 }
 
