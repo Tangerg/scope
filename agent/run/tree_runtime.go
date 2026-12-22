@@ -668,26 +668,27 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
 		})
+		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
 		switch {
 		case err != nil:
-			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchFailed, err))
+			settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchFailed, err))
 		case !outcome.Valid():
-			outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement))
+			settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement))
 		default:
 			// The work happened even though the log cannot hold its outcome.
-			if limitErr := limits.admitRecord(EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}); limitErr != nil {
-				outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, limitErr))
+			if limitErr := limits.admitRecord(settled); limitErr != nil {
+				settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, limitErr))
 			}
 		}
-		t.results <- dispatchResult{id: id, outcome: outcome}
+		t.results <- dispatchResult{settled: settled}
 	}()
 }
 
 func (t *treeRuntime) dispatched(result dispatchResult) {
-	job := t.jobs[result.id]
-	delete(t.jobs, result.id)
+	settled := result.settled
+	job := t.jobs[settled.ID]
+	delete(t.jobs, settled.ID)
 	job.cancel()
-	settled := EffectSettled{ID: result.id, Outcome: result.outcome, At: recordedNow()}
 	if job.reply != nil {
 		job.reply <- commandResponse{err: t.replayed(settled)}
 		return
@@ -963,10 +964,9 @@ type dispatchJob struct {
 	reply  chan commandResponse
 }
 
-type dispatchResult struct {
-	id      EffectID
-	outcome Settlement
-}
+// dispatchResult carries the record whose size was admitted; the writer must
+// not rebuild it.
+type dispatchResult struct{ settled EffectSettled }
 
 type preparedChild struct {
 	process   ProcessID

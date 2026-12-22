@@ -3,8 +3,10 @@ package run
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // heldStore blocks the first append that holds the given record kind, so a
@@ -137,6 +139,52 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 			if step, ok := entry.Record.(Stepped); ok && step.Process == childID {
 				t.Fatal("a Step that waited behind its cancellation committed")
 			}
+		}
+	})
+}
+
+func TestASettlementThatWaitedCommitsAsItWasAdmitted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		id := hostStartID()
+		outcome := controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(strings.Repeat("x", 8<<10)))))
+		// The clock starts on a whole second, so any later time encodes longer.
+		_, admitted, err := encodeAdmittedRecord(EffectSettled{ID: EffectID{Process: id.Root(), Step: 1}, Outcome: outcome, At: recordedNow()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		store := newHeldStore(RecordKindSignalAdmitted)
+		entered := store.entered
+		runtime := kernelRuntime(t, Config{Store: store, TreeLimits: TreeLimits{MaxRecordBytes: NewQuota(uint64(len(admitted)))}})
+		program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.boundary"), step: func(_ context.Context, turn Turn) (Transition, error) {
+				if turn.Step == 1 {
+					return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(EncodePayload(0)), replayNever))})
+				}
+				if turn.Messages.Len() < 2 {
+					return Yield(0, nil)
+				}
+				return Complete(2, controlValue(EncodePayload(1)))
+			}},
+			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+				<-entered
+				return outcome, nil
+			}), Revision: "group",
+		}))
+		handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: id}))
+		synctest.Wait()
+		signaled := make(chan error, 1)
+		go func() {
+			_, err := handle.DeliverSignals(t.Context(), controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("hold")), Payload: controlValue(EncodePayload(0))})))
+			signaled <- err
+		}()
+		synctest.Wait()
+		time.Sleep(time.Nanosecond)
+		close(store.release)
+		if err := <-signaled; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := controlValue(handle.Await(t.Context())).Output(); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

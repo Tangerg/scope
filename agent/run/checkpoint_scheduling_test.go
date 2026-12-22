@@ -59,7 +59,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			defer stopDispatch()
 			tree.jobs[EffectID{Process: root, Step: 1}] = &dispatchJob{cancel: stopDispatch}
 			tree.commands <- treeCommand{ctx: t.Context(), process: root, operation: controlCommand{kind: ControlPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
-			tree.results <- dispatchResult{id: EffectID{Process: root, Step: 1}, outcome: settlement}
+			tree.results <- dispatchResult{settled: EffectSettled{ID: EffectID{Process: root, Step: 1}, Outcome: settlement, At: started.At}}
 			events := treeEvents{host: host.Done(), stop: tree.stopRequested}
 			if test.cancelHost {
 				cancel()
