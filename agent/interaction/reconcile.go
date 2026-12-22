@@ -36,8 +36,10 @@ func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRe
 	return definition.settleModelResponse(response, nil, nil)
 }
 
-// SettlePreparedContext validates an investigated preparation for a context
-// effect without repeating the preparer or the model.
+// SettlePreparedContext records an investigated preparation for a context
+// effect without repeating the preparer or the model. The Runtime checks it
+// against the conversation the preparation was offered when the Host resolves
+// the effect.
 func SettlePreparedContext[I, O any](program run.Program[I, O], request run.EffectRequest, prepared PreparedContext) (run.Settlement, error) {
 	definition, err := recoveryDefinition(program, request)
 	if err != nil {
@@ -50,7 +52,10 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 	if envelope.operation() != operationPrepare {
 		return run.Settlement{}, ErrInvalidProtocol
 	}
-	return definition.settlePreparedContext(envelope.Preparation, prepared, nil)
+	if err := prepared.validate(definition); err != nil {
+		return run.Settlement{}, err
+	}
+	return definition.settlePreparedContext(nil, prepared, nil)
 }
 
 // SettleToolResult admits investigated output for the exact Tool in request.

@@ -68,6 +68,21 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 	return e.state.snapshot()
 }
 
+// Operand supplies the conversation a model call or its preparation works on.
+// After Restore a model call in flight has none, because it may not repeat.
+func (e *execution) Operand(effect run.EffectID) any {
+	switch {
+	case effect != e.state.pending:
+		return nil
+	case e.state.Preparation != nil:
+		return e.state.Preparation.offer
+	case e.state.sent != nil:
+		return e.state.sent
+	default:
+		return nil
+	}
+}
+
 func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
 	if !e.definition.maxModelCalls.Allows(e.state.ModelCallCount, 1) {
 		return stepfail.Transition(
@@ -85,32 +100,37 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	if err != nil {
 		return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
 	}
-	call := request.offer(e.definition, nil)
-	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(call.Sequence, call.Request.Clone()) {
+	sent := request.offer(e.definition, nil)
+	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(request.sequence, sent.Clone()) {
 		return e.emitPreparation(turn, consumedMessages, request, appliedSteerSignalIDs)
 	}
-	call.AppliedSteerSignalIDs = appliedSteerSignalIDs
-	return e.emitModel(turn, consumedMessages, request.Request, call)
+	return e.emitModel(turn, consumedMessages, request, sent, ModelCallIntent{AppliedSteerSignalIDs: appliedSteerSignalIDs})
 }
 
-func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, retained workingContext, call ModelCallIntent) (run.Transition, error) {
-	effect, err := effectEnvelope{ModelCall: &call}.effect(unrepeatable)
+func (e *execution) emitModel(turn run.Turn, consumedMessages uint32, request modelRequest, sent *chat.Request, intent ModelCallIntent) (run.Transition, error) {
+	intent.Sequence = request.sequence
+	effect, err := effectEnvelope{ModelCall: &modelDispatch{
+		ModelCallIntent: intent, Context: e.definition.recordContext(e.state.recorded, request.context),
+	}}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.WorkingContext = retained
-	e.state.pending = turn.EffectID(0)
-	e.state.ModelCallCount = call.Sequence
+	e.state.WorkingContext, e.state.recorded = request.context, request.context
+	e.state.pending, e.state.sent = turn.EffectID(0), sent
+	e.state.ModelCallCount = request.sequence
 	return run.Yield(consumedMessages, []run.Effect{effect})
 }
 
 // emitPreparation asks the ContextPreparer to prepare the next model call's
 // context before that call is counted.
 func (e *execution) emitPreparation(turn run.Turn, consumedMessages uint32, request modelRequest, applied []run.SignalID) (run.Transition, error) {
-	effect, err := effectEnvelope{Preparation: &request}.effect(unrepeatable)
+	effect, err := effectEnvelope{Preparation: &preparationDispatch{
+		Sequence: request.sequence, Context: e.definition.recordContext(e.state.recorded, request.context),
+	}}.effect(unrepeatable)
 	if err != nil {
 		return run.Transition{}, err
 	}
+	e.state.recorded = request.context
 	e.state.pending = turn.EffectID(0)
 	e.state.Preparation = &contextPreparation{Applied: applied, offer: request}
 	return run.Yield(consumedMessages, []run.Effect{effect})
@@ -134,15 +154,15 @@ func (e *execution) acceptContext(turn run.Turn) (run.Transition, error) {
 		// the retained conversation so policy and retrieval apply once to the revised input.
 		return e.requestModel(turn, arrival.consumed, append(pending.Applied, e.state.applyPendingSteer()...))
 	}
-	prepared := arrival.result.Prepared
-	request, err := prepared.admit(e.definition, pending.offer)
+	request, once, err := pending.offer.accept(e.definition, *arrival.result.Prepared)
 	if err != nil {
 		return run.Transition{}, err
 	}
-	call := request.offer(e.definition, prepared)
-	call.PreparedBy = arrival.position
-	call.AppliedSteerSignalIDs = pending.Applied
-	return e.emitModel(turn, arrival.consumed, request.Request, call)
+	// The settlement already records the messages the preparation retained.
+	e.state.recorded.Messages = request.context.Messages
+	return e.emitModel(turn, arrival.consumed, request, request.offer(e.definition, once), ModelCallIntent{
+		PreparedBy: arrival.position, AppliedSteerSignalIDs: pending.Applied, Annotation: arrival.result.Prepared.Annotation,
+	})
 }
 
 func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -352,7 +372,7 @@ func (e *execution) collectEffectResult(messages run.Inbox, expected operation) 
 				return effectArrival{}, err
 			}
 			arrival.position, arrival.result, arrival.failure = value.Effect.Position(), envelope, failure
-			e.state.pending = run.EffectID{}
+			e.state.pending, e.state.sent = run.EffectID{}, nil
 		default:
 			return effectArrival{}, ErrInvalidProtocol
 		}

@@ -897,6 +897,11 @@ func (r *Runtime) restoreCheckpoint(ctx context.Context, state *treeState, root 
 			return err
 		}
 		process.execution = execution
+		operands, err := operandsOf(execution, captured.intents)
+		if err != nil {
+			return err
+		}
+		process.supply(operands)
 	}
 	return nil
 }

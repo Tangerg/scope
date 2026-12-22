@@ -403,7 +403,7 @@ func TestOnlyAnAdmittedModelProposalCanAcquireAnEffect(t *testing.T) {
 			switch scenario {
 			case "absent from model request":
 				source := mustValue(decodeEffect(model.Effect.Payload()))
-				source.ModelCall.Request.Tools = nil
+				source.ModelCall.Context.Offering.Tools = nil
 				effect := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(source)), model.Effect.Policy()))
 				log = replaceLoggedEffect(t, log, model.ID, effect)
 			default:

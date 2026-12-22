@@ -38,11 +38,11 @@ func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool 
 }
 
 func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvocation) (PreparedContext, error) {
-	original, err := call.offer(nil)
+	original, err := call.RequestFor(PreparedContext{})
 	if err != nil {
 		return PreparedContext{}, err
 	}
-	limit, err := b.config.Budget.Check(ctx, original.Request)
+	limit, err := b.config.Budget.Check(ctx, original)
 	if err != nil || limit == nil {
 		return PreparedContext{}, err
 	}
@@ -53,11 +53,11 @@ func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvoca
 	if err != nil {
 		return PreparedContext{}, invocation.PrerequisiteCompleted.Reconcile(err)
 	}
-	sent, err := call.offer(&prepared)
+	sent, err := call.RequestFor(prepared)
 	if err != nil {
 		return PreparedContext{}, &invocation.Failure{Kind: invocation.FailureFailed, Cause: err}
 	}
-	limit, err = b.config.Budget.Check(ctx, sent.Request)
+	limit, err = b.config.Budget.Check(ctx, sent)
 	if err != nil {
 		return PreparedContext{}, invocation.PrerequisiteCompleted.Reconcile(err)
 	}

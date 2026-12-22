@@ -90,14 +90,14 @@ type PreparationIntent struct{ Sequence uint64 }
 
 func (PreparationIntent) dispatchIntent() {}
 
-// ModelCallIntent describes the request as sent. The committed sequence
+// ModelCallIntent identifies one model call. The committed sequence
 // preserves child identity even in a filtered history. PreparedBy identifies
 // the preparation within the same process, or is zero if none was applied.
 // AppliedSteerSignalIDs identify the signals whose messages the call carries
 // first. Annotation is the context preparer's committed note for the host.
+// [ModelRequests] rebuilds the request from the history.
 type ModelCallIntent struct {
 	Sequence              uint64             `json:"model_call_sequence"`
-	Request               *chat.Request      `json:"request"`
 	PreparedBy            run.EffectPosition `json:"prepared_by,omitzero"`
 	AppliedSteerSignalIDs []run.SignalID     `json:"applied_steer_signal_ids,omitempty"`
 	Annotation            run.Payload        `json:"annotation,omitzero"`
@@ -105,11 +105,9 @@ type ModelCallIntent struct {
 
 func (ModelCallIntent) dispatchIntent() {}
 
-// The chat codec admits the entire request on both encode and decode.
-// Tool choice is reserved to the program and is absent from Input.
 func (m ModelCallIntent) validate() error {
-	if m.Sequence == 0 || m.Request == nil || m.Request.ToolChoice != nil {
-		return fmt.Errorf("%w: invalid model call request", ErrInvalidProtocol)
+	if m.Sequence == 0 {
+		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
 	if !m.Annotation.IsZero() && !m.PreparedBy.Valid() {
 		return fmt.Errorf("%w: model annotation without a preparation", ErrInvalidProtocol)
@@ -144,7 +142,7 @@ func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 	}
 	switch {
 	case envelope.ModelCall != nil:
-		return *envelope.ModelCall, nil
+		return envelope.ModelCall.ModelCallIntent, nil
 	case envelope.ToolCall != nil:
 		call := envelope.ToolCall
 		intent := ToolCallIntent{Call: call.Call}
@@ -153,7 +151,7 @@ func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 		}
 		return intent, nil
 	default:
-		return PreparationIntent{Sequence: envelope.Preparation.ModelCallSequence}, nil
+		return PreparationIntent{Sequence: envelope.Preparation.Sequence}, nil
 	}
 }
 

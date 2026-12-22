@@ -400,10 +400,10 @@ func (t *treeRuntime) advance(p *processState) error {
 	t.steps[p] = cancel
 	execution := p.execution
 	go func() {
-		transition, err := stepExecution(restoreContext{Context: ctx}, execution, turn)
+		transition, operands, err := stepExecution(restoreContext{Context: ctx}, execution, turn)
 		t.results <- stepResult{
 			process: p, step: turn.Step, delivered: uint32(turn.Messages.Len()),
-			transition: transition, err: err,
+			transition: transition, operands: operands, err: err,
 		}
 	}()
 	return nil
@@ -460,6 +460,9 @@ func (t *treeRuntime) commitStep(result stepResult) error {
 	if err := t.append(t.ctx, []Record{step}); err != nil {
 		return err
 	}
+	t.mu.Lock()
+	p.supply(result.operands)
+	t.mu.Unlock()
 	for intent := range step.Intents() {
 		if err := t.perform(p, intent); err != nil {
 			return err
@@ -581,7 +584,7 @@ func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan commandResponse) {
 	id := intent.ID
 	ctx, cancel := context.WithCancel(t.ctx)
-	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: intent.Effect}
+	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: intent.Effect, operand: p.pending[id.Position()].operand}
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
 	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
@@ -911,6 +914,7 @@ type stepResult struct {
 	step       uint64
 	delivered  uint32
 	transition Transition
+	operands   effectOperands
 	err        error
 }
 

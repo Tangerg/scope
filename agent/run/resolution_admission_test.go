@@ -13,7 +13,7 @@ type resolutionProbe struct {
 	reject error
 }
 
-func (r *resolutionProbe) ValidateResolution(Effect, Settlement, Settlement) error {
+func (r *resolutionProbe) ValidateResolution(Effect, any, Settlement, Settlement) error {
 	r.calls.Add(1)
 	return r.reject
 }

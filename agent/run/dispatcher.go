@@ -54,12 +54,17 @@ type EffectRequest struct {
 	epoch   Epoch
 	program ProgramRef
 	effect  Effect
+	operand any
 }
 
 func (e EffectRequest) ID() EffectID           { return e.id }
 func (e EffectRequest) Epoch() Epoch           { return e.epoch }
 func (e EffectRequest) ProgramRef() ProgramRef { return e.program }
 func (e EffectRequest) Effect() Effect         { return e.effect }
+
+// Operand is the value the Execution supplied as an [OperandSource]. Only a
+// dispatch carries one: an inspected Effect has nothing but its payload.
+func (e EffectRequest) Operand() any { return e.operand }
 
 func (e EffectRequest) Valid() bool {
 	return e.id.Valid() && e.epoch > 0 && e.program.Valid() && e.effect.Valid()

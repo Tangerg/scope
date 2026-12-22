@@ -47,10 +47,22 @@ func (r RestorePoint) Effects(yield func(EffectID) bool) {
 // ResolutionValidator checks a definite outcome that replaces an Unknown
 // against the original dispatcher Effect and its last unknown result.
 // The Runtime checks both host and redispatched resolutions before committing
-// them and again on log replay.
+// them and again on log replay. operand is the value an [OperandSource] gave
+// the Effect, or nil once its process has terminated.
 // Validation must be deterministic, bounded, and free of I/O and side effects.
 type ResolutionValidator interface {
-	ValidateResolution(effect Effect, unknown, resolution Settlement) error
+	ValidateResolution(effect Effect, operand any, unknown, resolution Settlement) error
+}
+
+// OperandSource lets an Execution hand its Dispatcher the input it already
+// holds, so the Effect payload can record only what changed. The Runtime asks
+// once per dispatcher Effect, after the Step that declares it and after Restore,
+// and never while a Step runs. The value stays in this process: it is neither
+// recorded nor compared, so it must be immutable and follow from the state.
+// An Effect that may repeat must have its operand after Restore as well, and an
+// Execution that wraps another must forward this method.
+type OperandSource interface {
+	Operand(effect EffectID) any
 }
 
 // Execution is single-use past a failed Step: once Step returns an error, or

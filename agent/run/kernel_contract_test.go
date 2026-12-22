@@ -155,7 +155,7 @@ func TestDeltaSequenceSurvivesSameEpochReplay(t *testing.T) {
 
 type echoResolutionDefinition struct{ Definition }
 
-func (echoResolutionDefinition) ValidateResolution(effect Effect, unknown, outcome Settlement) error {
+func (echoResolutionDefinition) ValidateResolution(effect Effect, _ any, unknown, outcome Settlement) error {
 	if unknown.Status() != SettlementStatusUnknown || !outcome.Payload().Equal(effect.Payload()) {
 		return ErrInvalidSettlement
 	}

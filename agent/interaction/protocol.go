@@ -23,8 +23,8 @@ const (
 // effectEnvelope carries exactly one request; the member present names its
 // operation.
 type effectEnvelope struct {
-	Preparation *modelRequest        `json:"prepare_context,omitzero"`
-	ModelCall   *ModelCallIntent     `json:"model_call,omitzero"`
+	Preparation *preparationDispatch `json:"prepare_context,omitzero"`
+	ModelCall   *modelDispatch       `json:"model_call,omitzero"`
 	ToolCall    *toolDispatchRequest `json:"tool_call,omitzero"`
 }
 
@@ -41,55 +41,70 @@ func (e effectEnvelope) operation() operation {
 	}
 }
 
-type modelRequest struct {
-	ModelCallSequence uint64         `json:"model_call_sequence"`
-	Request           workingContext `json:"request"`
+// The payloads below record a change to the conversation. The Dispatcher
+// receives the conversation itself as the Effect's operand.
+type preparationDispatch struct {
+	Sequence uint64        `json:"model_call_sequence"`
+	Context  contextChange `json:"context"`
 }
 
-// A model Effect owns just the request it sends. Its one-time input
-// inherits the retained conversation's tool offering and output binding.
-func (m modelRequest) offer(d *definition, prepared *PreparedContext) ModelCallIntent {
-	input := m.Request.Input
-	call := ModelCallIntent{Sequence: m.ModelCallSequence}
-	if prepared != nil {
-		call.Annotation = prepared.Annotation
-		if prepared.Request != nil {
-			input = *prepared.Request
-		}
+func (p preparationDispatch) validate() error {
+	if p.Sequence == 0 {
+		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
-	call.Request = d.output.project(input).view()
-	call.Request.Tools = d.modelDefinitions(m.Request.visible)
-	call.Request.Discovery = d.tools.discovery
-	return call
+	return nil
+}
+
+type modelDispatch struct {
+	ModelCallIntent
+	Context contextChange `json:"context"`
+}
+
+// modelRequest is the retained conversation at one model call. It is the
+// immutable operand of a preparation.
+type modelRequest struct {
+	sequence uint64
+	context  workingContext
+}
+
+// offer is the request m sends. A one-time input inherits the retained
+// conversation's tool offering and output binding.
+func (m modelRequest) offer(d *definition, once *Input) *chat.Request {
+	sent := d.offering(m.context).request(m.context.Messages)
+	if once != nil {
+		projected := d.output.project(*once)
+		sent.Messages, sent.Options = projected.Messages, projected.Options
+	}
+	return sent
 }
 
 func (m modelRequest) applyPolicy(d *definition) (modelRequest, error) {
 	if d.contextPolicy == nil {
 		return m, nil
 	}
-	messages, err := d.contextPolicy(m.offer(d, nil).Request.Clone())
+	messages, err := d.contextPolicy(m.offer(d, nil).Clone())
 	if err != nil {
 		return modelRequest{}, err
 	}
 	if err = (Input{Messages: messages}).Validate(); err != nil {
 		return modelRequest{}, err
 	}
-	current, err := m.Request.replace(d.tools, cloneMessages(messages))
+	current, err := m.context.replace(d.tools, cloneMessages(messages))
 	if err != nil {
 		return modelRequest{}, err
 	}
-	m.Request = current
+	m.context = current
 	return m, nil
 }
 
-func (m modelRequest) validate() error {
-	if m.ModelCallSequence == 0 {
-		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
+// accept applies a settled preparation and returns its one-time input, if any.
+func (m modelRequest) accept(d *definition, record preparedRecord) (modelRequest, *Input, error) {
+	prepared, err := record.resolve(m.context.Messages)
+	if err != nil {
+		return modelRequest{}, nil, err
 	}
-	if err := m.Request.Validate(); err != nil {
-		return fmt.Errorf("%w: model call request: %w", ErrInvalidProtocol, err)
-	}
-	return nil
+	retained, err := prepared.admit(d, m)
+	return retained, prepared.Request, err
 }
 
 // toolDispatchRequest carries the model's call; the model owns its ID and name,
@@ -136,7 +151,7 @@ func (t toolResume) precedes(effect run.EffectID) bool {
 // Dispatcher results exclude external guidance: only a settled Effect may
 // advance the operation that emitted it.
 type resultEnvelope struct {
-	Prepared    *PreparedContext    `json:"prepared_context,omitzero"`
+	Prepared    *preparedRecord     `json:"prepared_context,omitzero"`
 	ModelResult *chat.Response      `json:"model_result,omitzero"`
 	ToolResult  *toolDispatchResult `json:"tool_result,omitzero"`
 	Receipts    []metering.Receipt  `json:"usage_receipts,omitzero"`
@@ -211,10 +226,8 @@ func (r resultEnvelope) validateEnvelope() error {
 		return err
 	}
 	switch r.operation() {
-	case operationPrepare:
-		return r.Prepared.validate()
-	case operationModelCall:
-		// Response admits the generation at the JSON boundary in both directions.
+	case operationPrepare, operationModelCall:
+		// Messages and Responses admit themselves at the JSON boundary.
 		return nil
 	case operationToolCall:
 		return r.ToolResult.validate()

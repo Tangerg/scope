@@ -330,7 +330,9 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 		t.Fatalf("output=%+v models=%d", output, models)
 	}
 	var sequences []uint64
-	for _, intent := range loggedIntents(mustValue(runtime.History(t.Context(), handle.ID()))) {
+	log := mustValue(runtime.History(t.Context(), handle.ID()))
+	requests := mustValue(ModelRequests(log, program.ProgramRef()))
+	for _, intent := range loggedIntents(log) {
 		declared, err := DecodeDispatchIntent(intent.Effect)
 		call, model := declared.(ModelCallIntent)
 		if err != nil {
@@ -340,7 +342,7 @@ func TestPreparedRequestReachesOnlyItsModelCall(t *testing.T) {
 			continue
 		}
 		annotated, err := call.Annotation.Decode[uint64]()
-		if err != nil || annotated != call.Sequence || call.Request.Messages[len(call.Request.Messages)-1].Text() != callOnly {
+		if err != nil || annotated != call.Sequence || requests[intent.ID].Messages[len(requests[intent.ID].Messages)-1].Text() != callOnly {
 			t.Fatalf("model call %d intent lost its prepared request or annotation: %v", call.Sequence, err)
 		}
 		sequences = append(sequences, call.Sequence)
@@ -391,7 +393,7 @@ func TestCompletionCandidateKeepsItsPrefixAcrossRetries(t *testing.T) {
 			*got.Options.Temperature = 1
 			got.Messages[0].Parts[0].Text = "changed"
 			first.Output().ModelResponse.Message.Parts[0].Text = "changed"
-			sent := mustValue(DecodeDispatchIntent(transition.Effects()[0])).(ModelCallIntent).Request
+			sent := sentRequest(t, current, testTurn(uint64(step+2)).EffectID(0))
 			if len(sent.Messages) != 3 || sent.Messages[0].Text() != "work" || sent.Messages[1].Text() != "first" || *sent.Options.Temperature != 0.3 {
 				t.Fatal("candidate rewrote a retry")
 			}

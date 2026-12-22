@@ -14,6 +14,7 @@ import (
 // dispatch state until it streams across retries or has an Unknown outcome.
 type effectState struct {
 	effect   Effect
+	operand  any
 	dispatch *dispatchState
 }
 
@@ -95,12 +96,16 @@ func (p *processState) applyRecord(ctx context.Context, entry Entry, limits Tree
 				return Inbox{}, entry.rejected(err)
 			}
 		}
+		var operands effectOperands
 		if mode == replayHistory {
-			if err := p.verifyStep(ctx, value); err != nil {
+			var err error
+			if operands, err = p.verifyStep(ctx, value); err != nil {
 				return Inbox{}, err
 			}
 		}
-		return p.advance(value), nil
+		consumed := p.advance(value)
+		p.supply(operands)
+		return consumed, nil
 	case EffectSettled:
 		pos := value.ID.Position()
 		var pending effectState
@@ -276,16 +281,16 @@ func (p *processState) consume(messages Inbox) {
 // verifyStep re-executes a committed Step against the restored Execution. A
 // different Transition proves the Definition is not deterministic over its
 // inputs, so continuing would diverge from what the log already promised.
-func (p *processState) verifyStep(ctx context.Context, stepped Stepped) error {
+func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
 	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
-	transition, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
+	transition, operands, err := stepExecution(restoreContext{Context: ctx}, p.execution, turn)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
-		return ctxErr
+		return nil, ctxErr
 	}
 	if err != nil || !transition.equal(stepped.Transition) {
-		return fmt.Errorf("%w: process %s step %d", ErrNondeterministicStep, stepped.Process, stepped.Step)
+		return nil, fmt.Errorf("%w: process %s step %d", ErrNondeterministicStep, stepped.Process, stepped.Step)
 	}
-	return nil
+	return operands, nil
 }
 
 func (p *processState) advance(stepped Stepped) Inbox {
@@ -348,9 +353,13 @@ func (p *processState) drain(termination Termination) {
 	p.execution = nil
 	p.messages = nil
 	p.nextMessage = 0
-	for _, pending := range p.pending {
+	for pos, pending := range p.pending {
 		if pending.dispatch != nil {
 			pending.dispatch.stream = nil
+		}
+		if pending.operand != nil {
+			pending.operand = nil
+			p.pending[pos] = pending
 		}
 	}
 	for key, child := range p.children {
@@ -397,6 +406,14 @@ func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settle
 	p.pending[pos] = state
 	if effect.startsChild() {
 		p.pendingStarts++
+	}
+}
+
+func (p *processState) supply(operands effectOperands) {
+	for pos, operand := range operands {
+		pending := p.pending[pos]
+		pending.operand = operand
+		p.pending[pos] = pending
 	}
 }
 
@@ -448,7 +465,7 @@ func (p *processState) validateResolution(pending effectState, outcome Settlemen
 		return nil
 	}
 	return invokeCallbackErr("Definition.ValidateResolution", func() error {
-		return validator.ValidateResolution(pending.effect, unknown, outcome)
+		return validator.ValidateResolution(pending.effect, pending.operand, unknown, outcome)
 	})
 }
 

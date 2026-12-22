@@ -398,7 +398,7 @@ func TestEachToolCallIsDeclaredUnderItsToolsReplayPolicy(t *testing.T) {
 			t.Errorf("%s replay = %s; want %s", name, got, want)
 		}
 	}
-	for _, envelope := range []effectEnvelope{{ModelCall: &ModelCallIntent{Sequence: 1, Request: testInput().view()}}, {Preparation: &modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}}} {
+	for _, envelope := range []effectEnvelope{{ModelCall: &modelDispatch{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: wholeContext(testInput())}}, {Preparation: &preparationDispatch{Sequence: 1, Context: wholeContext(testInput())}}} {
 		if got := mustValue(envelope.effect(unrepeatable)).Policy().Replay; got != run.ReplayPolicyNever {
 			t.Errorf("model operation replay = %s; want never", got)
 		}

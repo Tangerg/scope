@@ -57,12 +57,17 @@
 // [ContextPolicy], [CompletionValidator], and the [ContextPreparer] trigger run in
 // replayed Steps; context work that needs I/O runs as the preparer's own Effect.
 // [ContextInvocation.Request] builds its tool list from the bound program and
-// retained disclosures. The model Effect records the request actually sent,
-// its applied steering IDs and the preparation it used. A one-time request
-// can omit a portable discovery exchange without losing its retained tools.
-// Superseded preparations never contribute to the next offer.
-// Return an empty [PreparedContext] to keep the checked conversation without
-// recording its messages again. A replacement must include at least one message.
+// retained disclosures. A one-time request can omit a portable discovery
+// exchange without losing its retained tools. Superseded preparations never
+// contribute to the next offer. Return an empty [PreparedContext] to keep the
+// checked conversation. A replacement must include at least one message.
+//
+// # History
+//
+// A dispatch records how its conversation differs from the previous one, so a
+// [run.Log] holds each message once however many model calls repeat it.
+// [ModelInvocation.Request] returns the whole request while the call runs, and
+// [ModelRequests] rebuilds every request from a complete history.
 // [NewHistoryProjector] binds an interaction program. Use [HistoryProjector.Project]
 // once per complete [run.Log] and share the resulting [HistoryProjection] across
 // readers of settled tool rounds, transcripts and attributions. A checkpoint

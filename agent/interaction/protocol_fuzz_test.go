@@ -19,23 +19,18 @@ func FuzzInteractionEffectProtocol(f *testing.F) {
 	call := chat.ToolCall{ID: "call", Name: "ask", Arguments: `{}`}
 	for _, effect := range []effectEnvelope{
 		{
-			ModelCall: &ModelCallIntent{
-				Sequence: 1,
-				Request: &chat.Request{Messages: []chat.Message{
-					chat.NewUserMessage(chat.NewTextPart("hello")),
-				}},
-				PreparedBy:            run.EffectPosition{Step: 1},
-				Annotation:            mustValue(run.EncodePayload("selected")),
-				AppliedSteerSignalIDs: []run.SignalID{signalID},
+			ModelCall: &modelDispatch{
+				ModelCallIntent: ModelCallIntent{
+					Sequence:              1,
+					PreparedBy:            run.EffectPosition{Step: 1},
+					Annotation:            mustValue(run.EncodePayload("selected")),
+					AppliedSteerSignalIDs: []run.SignalID{signalID},
+				},
+				Context: wholeContext(testInput(), scriptTool{name: "ask"}.Definition()),
 			},
 		},
 		{
-			Preparation: &modelRequest{
-				ModelCallSequence: 2,
-				Request: workingContext{Input: Input{Messages: []chat.Message{
-					chat.NewUserMessage(chat.NewTextPart("prepare")),
-				}}},
-			},
+			Preparation: &preparationDispatch{Sequence: 2, Context: contextChange{messageChange: messageChange{Keep: 1, Messages: testInput().Messages}}},
 		},
 		{ToolCall: &toolDispatchRequest{Call: call}},
 		{
@@ -91,9 +86,9 @@ func FuzzInteractionResultProtocol(f *testing.F) {
 	request := fuzzToolInputRequest(f)
 	for _, result := range []resultEnvelope{
 		{ModelResult: response},
-		{Prepared: &PreparedContext{}},
-		{Prepared: &PreparedContext{Request: new(testInput())}},
-		{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("summary"))}}},
+		{Prepared: &preparedRecord{}},
+		{Prepared: &preparedRecord{Request: &requestChange{messageChange: messageChange{Keep: 1, Messages: testInput().Messages}}}},
+		{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultSucceeded, Output: toolResult.Output, Discovery: &chat.ToolDiscoveryResult{Loaded: []string{"ask"}}}}},
 		{ToolResult: &toolDispatchResult{Completion: &toolCallResult{Disposition: ResultFailed, Output: failed.Output}}},
 		{ToolResult: &toolDispatchResult{InputRequest: &request}},

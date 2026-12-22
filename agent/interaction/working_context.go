@@ -1,9 +1,15 @@
 package interaction
 
-import "github.com/Tangerg/scope/core/chat"
+import (
+	"maps"
+
+	"github.com/Tangerg/scope/core/chat"
+)
 
 // Only Input is durable. A replacement derives its own visibility from the
 // retained messages, so dropping an exchange also drops its disclosures.
+// Copies are immutable snapshots: append only writes past their messages and
+// replaces their visibility.
 type workingContext struct {
 	Input
 	visible toolNames
@@ -31,18 +37,23 @@ func (w *workingContext) indexTools(tools toolManifest) error {
 // Appended messages have already passed proposal, result or steering
 // admission. A Step never calls a projector again for an admitted result.
 func (w *workingContext) append(messages ...chat.Message) {
+	var disclosed []string
 	for _, message := range messages {
 		for index := range message.Parts {
 			part := &message.Parts[index]
 			switch part.Kind {
 			case chat.PartDiscovery:
-				w.visible.add(part.Discovery.Loaded)
+				disclosed = append(disclosed, part.Discovery.Loaded...)
 			case chat.PartToolResult:
 				if discovery := part.ToolResult.Discovery; discovery != nil {
-					w.visible.add(discovery.Loaded)
+					disclosed = append(disclosed, discovery.Loaded...)
 				}
 			}
 		}
+	}
+	if len(disclosed) > 0 {
+		w.visible = maps.Clone(w.visible)
+		w.visible.add(disclosed)
 	}
 	w.Messages = append(w.Messages, messages...)
 }

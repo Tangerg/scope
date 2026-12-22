@@ -40,9 +40,14 @@ type executionState struct {
 	PendingSteer    *steerBatch         `json:"pending_steer,omitzero"`
 	ArtifactRecords []artifactRecord    `json:"artifact_records,omitempty"`
 
-	// A model call or its preparation can span several steering Steps.
-	// Only the kernel persists the original request.
+	// A model call or its preparation can span several steering Steps. Only the
+	// kernel persists its identity, and only this process holds what it sent.
 	pending run.EffectID
+	sent    *chat.Request
+
+	// recorded is the conversation as of the latest dispatch, the base the next
+	// one records its change against.
+	recorded workingContext
 }
 
 // phase relies on every model request advancing ModelCallCount in the Step
@@ -90,7 +95,7 @@ func (e *executionState) nextModelRequest() (modelRequest, error) {
 	if e.ModelCallCount == math.MaxUint64 {
 		return modelRequest{}, run.ErrCounterExhausted
 	}
-	return modelRequest{ModelCallSequence: e.ModelCallCount + 1, Request: e.WorkingContext}, nil
+	return modelRequest{sequence: e.ModelCallCount + 1, context: e.WorkingContext}, nil
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
@@ -119,6 +124,9 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err := e.validateArtifacts(ctx, definition); err != nil {
 		return err
 	}
+	if e.ModelCallCount > 0 {
+		e.recorded = e.WorkingContext
+	}
 	switch e.phase() {
 	case phaseAwaitingContext:
 		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
@@ -137,6 +145,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		if err != nil {
 			return fmt.Errorf("%w: pending context: %w", ErrInvalidExecutionState, err)
 		}
+		e.recorded = e.Preparation.offer.context
 		fallthrough
 	case phaseAwaitingModel:
 		id, err := awaited.Single(point, ErrInvalidExecutionState)

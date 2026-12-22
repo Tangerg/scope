@@ -347,12 +347,12 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 		request = proc.PendingEffects[0].Request
 		return true
 	})
-	forged := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: original.Messages}}).settlement())
+	forged := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: original.Messages}}}).settlement())
 	before := mustValue(runtime.History(t.Context(), handle.ID()))
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), forged); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("reintroduced pruned exchange: %v", err)
 	}
-	sent := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: original.Messages[:1], Request: &original}}).settlement())
+	sent := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Keep: 1}, Request: &requestChange{messageChange: messageChange{Keep: 1, Messages: original.Messages[1:]}}}}).settlement())
 	if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), sent); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("sent request reintroduced pruned exchange: %v", err)
 	}

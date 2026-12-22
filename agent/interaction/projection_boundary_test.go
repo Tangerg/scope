@@ -15,25 +15,13 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
+func TestPublicIntentDecodersPreserveTheirVariant(t *testing.T) {
 	input := testInput()
-	sent := input.view()
-	sent.Tools = []tool.Definition{scriptTool{name: "echo"}.Definition()}
-	model := effectEnvelope{ModelCall: &ModelCallIntent{Sequence: 41, Request: sent}}
-	modelEffect := mustValue(model.effect(unrepeatable))
-	declared, err := DecodeDispatchIntent(modelEffect)
+	model := effectEnvelope{ModelCall: &modelDispatch{ModelCallIntent: ModelCallIntent{Sequence: 41}, Context: wholeContext(input)}}
+	declared, err := DecodeDispatchIntent(mustValue(model.effect(unrepeatable)))
 	request, recognized := declared.(ModelCallIntent)
-	if err != nil || !recognized || request.Sequence != 41 || len(request.Request.Tools) != 1 || request.Request.Tools[0].Name != "echo" {
+	if err != nil || !recognized || request.Sequence != 41 {
 		t.Fatalf("model intent=%+v recognized=%t error=%v", request, recognized, err)
-	}
-	request.Request.Messages[0].Parts[0].Text = "mutated"
-	decoded, decodeErr := DecodeDispatchIntent(modelEffect)
-	retained, ok := decoded.(ModelCallIntent)
-	if decodeErr != nil || !ok || retained.Request.Messages[0].Parts[0].Text != "work" {
-		t.Fatal("model projection changed the persisted request", decodeErr)
-	}
-	if !retained.Request.Tools[0].InputSchema.Equal(scriptTool{name: "echo"}.Definition().InputSchema) {
-		t.Fatal("model projection changed the persisted tool contract")
 	}
 	call := requested("echo", "one")
 	question := mustValue(newInputRequest([]byte(`"Approve?"`), []byte(`{"type":"boolean"}`), []byte(`{"private":true}`)))
@@ -48,7 +36,7 @@ func TestPublicIntentDecodersPreserveVariantAndDetachedRequest(t *testing.T) {
 		}
 	}
 	child := mustValue(testTurn(1).Process.Child(mustValue(run.ParseChildKey("child"))))
-	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &modelRequest{ModelCallSequence: 41, Request: workingContext{Input: input}}})), unrepeatable))
+	preparation := mustValue(run.NewDispatcherEffect(mustValue(run.EncodePayload(effectEnvelope{Preparation: &preparationDispatch{Sequence: 41, Context: wholeContext(input)}})), unrepeatable))
 	if preparationIntent, ok := mustValue(DecodeDispatchIntent(preparation)).(PreparationIntent); !ok || preparationIntent.Sequence != 41 {
 		t.Fatal("preparation lost its model sequence")
 	}

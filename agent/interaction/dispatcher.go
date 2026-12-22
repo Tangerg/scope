@@ -60,10 +60,18 @@ func (d *dispatcher) Dispatch(
 	}
 	switch envelope.operation() {
 	case operationPrepare:
-		return d.prepareContext(ctx, request, envelope.Preparation)
+		offered, ok := request.Operand().(modelRequest)
+		if !ok {
+			return failedSettlement(errOperandRequired)
+		}
+		return d.prepareContext(ctx, request, offered)
 	case operationModelCall:
-		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, call: envelope.ModelCall})
-		return d.dispatchModel(ctx, envelope.ModelCall, emit)
+		sent, ok := request.Operand().(*chat.Request)
+		if !ok {
+			return failedSettlement(errOperandRequired)
+		}
+		ctx = context.WithValue(ctx, invocationKey{}, ModelInvocation{Effect: request, intent: envelope.ModelCall.ModelCallIntent, request: sent})
+		return d.dispatchModel(ctx, sent, emit)
 	case operationToolCall:
 		if !d.tools.Valid() {
 			return failedSettlement(ErrInvalidToolSet)
@@ -79,9 +87,13 @@ func (d *dispatcher) Dispatch(
 	}
 }
 
-func (d *dispatcher) dispatchModel(ctx context.Context, call *ModelCallIntent, emit run.DeltaEmitter) (run.Settlement, error) {
+// Neither operation may repeat, so its operand always comes from the Step that
+// declared it.
+var errOperandRequired = errors.New("interaction: the effect has no conversation in this process")
+
+func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit run.DeltaEmitter) (run.Settlement, error) {
 	ctx, usage := recordAuxiliary(ctx)
-	response, cause := d.model.respond(ctx, call.Request.Clone(), emit)
+	response, cause := d.model.respond(ctx, sent.Clone(), emit)
 	if response == nil && cause == nil {
 		cause = errors.New("interaction: model outcome unknown: nil response")
 	}
@@ -99,15 +111,12 @@ func (d *dispatcher) dispatchModel(ctx context.Context, call *ModelCallIntent, e
 	return result, nil
 }
 
-func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, call *modelRequest) (run.Settlement, error) {
+func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, offered modelRequest) (run.Settlement, error) {
 	if d.contextPreparer == nil {
 		return failedSettlement(ErrInvalidConfig)
 	}
-	if err := call.Request.indexTools(d.definition.tools); err != nil {
-		return failedSettlement(err)
-	}
 	ctx, usage := recordAuxiliary(ctx)
-	preparation := ContextInvocation{Effect: req, preparation: call, definition: d.definition}
+	preparation := ContextInvocation{Effect: req, offered: &offered, definition: d.definition}
 	ctx = context.WithValue(ctx, invocationKey{}, preparation)
 	prepared, cause := d.contextPreparer.PrepareContext(ctx, preparation)
 	evidence := failureEvidence{Receipts: usage.receipts()}
@@ -115,11 +124,11 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	var result run.Settlement
 	var err error
 	if cause == nil {
-		result, err = d.definition.settlePreparedContext(call, prepared, evidence.Receipts)
-		if err == nil {
-			return result, nil
+		if _, cause = preparation.admit(prepared); cause == nil {
+			if result, cause = d.definition.settlePreparedContext(offered.context.Messages, prepared, evidence.Receipts); cause == nil {
+				return result, nil
+			}
 		}
-		cause = err
 		result, err = evidence.settlement(FailureDispatchRejected, cause.Error())
 	} else if invocation.ClassifyFailure(cause) != invocation.FailureUnknown {
 		result, err = evidence.settlement(FailureContextRejected, cause.Error())

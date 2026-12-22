@@ -214,7 +214,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 		models++
 		current, ok := ModelInvocationFromContext(ctx)
 		_, bound := ToolInvocationFromContext(ctx)
-		if !ok || bound || current.Intent().Sequence != uint64(models) || !reflect.DeepEqual(current.Intent().Request, request) {
+		if !ok || bound || current.Intent().Sequence != uint64(models) || !reflect.DeepEqual(current.Request(), request) {
 			return nil, errors.New("missing or mismatched model invocation")
 		}
 		observed = append(observed, current.Effect.ID())
@@ -575,7 +575,7 @@ func TestCompileOwnsConfigurationIdentityAndExactModelRequest(t *testing.T) {
 	}
 	declared, err := DecodeDispatchIntent(transition.Effects()[0])
 	request, found := declared.(ModelCallIntent)
-	if err != nil || !found || request.Sequence != 1 || !reflect.DeepEqual(request.Request.Messages, testInput().Messages) {
+	if err != nil || !found || request.Sequence != 1 || !reflect.DeepEqual(sentRequest(t, invocation, testTurn(1).EffectID(0)).Messages, testInput().Messages) {
 		t.Fatalf("request=%+v found=%v err=%v", request, found, err)
 	}
 }

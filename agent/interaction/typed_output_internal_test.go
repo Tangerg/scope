@@ -48,15 +48,15 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 				return nil, errors.New("sent request lost its one-call options or program format")
 			}
 			r.Options.OutputFormat.Name = "changed"
-			intent := inv.Intent()
-			if !bound(intent.Request) {
-				return nil, errors.New("model changed its recorded intent")
+			sent := inv.Request()
+			if !bound(sent) {
+				return nil, errors.New("model changed the request the interaction sent")
 			}
-			intent.Request.Options.OutputFormat.Name = "changed"
-			if !bound(inv.Intent().Request) {
-				return nil, errors.New("projected intent aliases the recorded request")
+			sent.Options.OutputFormat.Name = "changed"
+			if !bound(inv.Request()) {
+				return nil, errors.New("the invocation exposed its own request")
 			}
-			if intent.Sequence == 1 {
+			if inv.Intent().Sequence == 1 {
 				return finalResponse(`{"answer":false}`), nil
 			}
 			if r.Messages[len(r.Messages)-1].Text() != outputFormatFeedback {
@@ -101,8 +101,8 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 	if _, err := d.Restore(t.Context(), run.RestorePoint{State: mustValue(state.snapshot())}); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Errorf("restored a second format: %v", err)
 	}
-	request := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
-	if got, err := d.settlePreparedContext(&request, PreparedContext{Request: &input}, nil); !errors.Is(err, ErrInvalidProtocol) || got.Valid() {
+	request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+	if _, err := (ContextInvocation{offered: &request, definition: d}).RequestFor(PreparedContext{Request: &input}); !errors.Is(err, ErrInvalidProtocol) {
 		t.Errorf("prepared a second format: %v", err)
 	}
 	cfg.Output = OutputContract{}
@@ -110,7 +110,7 @@ func TestTypedOutputHasOneFormatOwner(t *testing.T) {
 	if _, err := plain.Start(mustValue(run.EncodePayload(input))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := plain.settlePreparedContext(&request, PreparedContext{Request: &input}, nil); err != nil {
+	if _, err := (ContextInvocation{offered: &request, definition: plain}).RequestFor(PreparedContext{Request: &input}); err != nil {
 		t.Fatal(err)
 	}
 }

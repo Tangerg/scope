@@ -114,6 +114,14 @@ type recordingExecution struct {
 
 func (r *recordingExecution) Snapshot() (run.ExecutionState, error) { return r.execution.Snapshot() }
 
+func (r *recordingExecution) Operand(effect run.EffectID) any {
+	source, ok := r.execution.(run.OperandSource)
+	if !ok {
+		return nil
+	}
+	return source.Operand(effect)
+}
+
 func (r *recordingExecution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	state, err := r.execution.Snapshot()
 	if err != nil {

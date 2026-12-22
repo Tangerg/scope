@@ -134,7 +134,7 @@ func TestInvalidModelEvidenceAndDeltaEncodingStayUnknown(t *testing.T) {
 	} {
 		config := Config{Name: "test.invalid", Description: "Record uncertain work.", Model: CallModel(model)}
 		backend := mustValue(newDispatcher(mustValue(newDefinition(config)), config))
-		request := &ModelCallIntent{Sequence: 1, Request: testInput().view()}
+		request := testInput().view()
 		outcome := mustValue(backend.dispatchModel(t.Context(), request, nil))
 		evidence := mustValue(DecodeModelSettlement(outcome))
 		if evidence.Response != nil || evidence.Failure == "" || evidence.Outcome != ModelOutcomeUnknown {
@@ -180,7 +180,7 @@ func TestInvalidModelGenerationKeepsIndependentUsage(t *testing.T) {
 				return invalid, &invocation.Failure{Kind: kind, Cause: cause}
 			}))}
 			backend := mustValue(newDispatcher(mustValue(newDefinition(cfg)), cfg))
-			request := &ModelCallIntent{Sequence: 1, Request: testInput().view()}
+			request := testInput().view()
 			evidence := mustValue(DecodeModelSettlement(mustValue(backend.dispatchModel(t.Context(), request, nil))))
 			if evidence.Outcome != ModelOutcomeUnknown || evidence.Response != nil || evidence.Failure == "" || len(evidence.Receipts) != 1 || evidence.Receipts[0] != receipt {
 				t.Fatalf("invalid generation changed the observed work: %+v", evidence)

@@ -10,25 +10,23 @@ import (
 )
 
 func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T) {
-	request := Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("run"))}}
+	whole := wholeContext(testInput())
 	id, err := run.ParseSignalID("signal:steer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name  string
-		call  modelRequest
-		other *toolDispatchRequest
+		name     string
+		sequence uint64
+		other    *toolDispatchRequest
 	}{
-		{"missing sequence", modelRequest{Request: workingContext{Input: request}}, nil},
-		{"empty request", modelRequest{ModelCallSequence: 1}, nil},
-		{"second operation", modelRequest{ModelCallSequence: 1, Request: workingContext{Input: request}}, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
+		{"missing sequence", 0, nil},
+		{"second operation", 1, &toolDispatchRequest{Call: chat.ToolCall{ID: "call", Name: "inspect", Arguments: `{}`}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			model := ModelCallIntent{Sequence: test.call.ModelCallSequence, Request: test.call.Request.view()}
 			for _, envelope := range []effectEnvelope{
-				{ModelCall: &model, ToolCall: test.other},
-				{Preparation: &test.call, ToolCall: test.other},
+				{ModelCall: &modelDispatch{ModelCallIntent: ModelCallIntent{Sequence: test.sequence}, Context: whole}, ToolCall: test.other},
+				{Preparation: &preparationDispatch{Sequence: test.sequence, Context: whole}, ToolCall: test.other},
 			} {
 				if _, err := envelope.effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 					t.Fatalf("invalid dispatch command accepted: %v", err)
@@ -36,13 +34,11 @@ func TestModelEffectConstructionRejectsAmbiguousOrInvalidAuthority(t *testing.T)
 			}
 		})
 	}
-	for _, call := range []ModelCallIntent{
-		{Sequence: 1, Request: &chat.Request{Messages: request.Messages, Tools: []tool.Definition{{}}}},
-		{Sequence: 1, Request: &chat.Request{Messages: request.Messages, ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto}}},
-		{Sequence: 1, Request: request.view(), AppliedSteerSignalIDs: []run.SignalID{id, id}},
-		{Sequence: 1, Request: request.view(), AppliedSteerSignalIDs: []run.SignalID{{}}},
-		{Sequence: 1, Request: request.view(), Annotation: mustValue(run.EncodePayload("orphan"))},
-		{Sequence: 1},
+	for _, call := range []modelDispatch{
+		{ModelCallIntent: ModelCallIntent{Sequence: 1}, Context: wholeContext(testInput(), tool.Definition{})},
+		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{id, id}}, Context: whole},
+		{ModelCallIntent: ModelCallIntent{Sequence: 1, AppliedSteerSignalIDs: []run.SignalID{{}}}, Context: whole},
+		{ModelCallIntent: ModelCallIntent{Sequence: 1, Annotation: mustValue(run.EncodePayload("orphan"))}, Context: whole},
 	} {
 		if _, err := (effectEnvelope{ModelCall: &call}).effect(unrepeatable); !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid model call accepted: %+v, %v", call, err)
@@ -88,7 +84,7 @@ func TestDispatchAndObservationRejectTheSameInvalidAnswer(t *testing.T) {
 
 func TestPreparedContextRejectsUnusableMessages(t *testing.T) {
 	for _, replacement := range [][]chat.Message{{}, {{}}} {
-		err := (PreparedContext{Messages: replacement}).validate()
+		err := (PreparedContext{Messages: replacement}).validate(new(definition))
 		if !errors.Is(err, ErrInvalidProtocol) {
 			t.Fatalf("invalid replacement accepted: %+v, %v", replacement, err)
 		}

@@ -207,6 +207,36 @@ func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
 	return definitions
 }
 
+func (d *definition) offering(context workingContext) offering {
+	return offering{
+		Options:   d.output.project(context.Input).Options,
+		Tools:     d.modelDefinitions(context.visible),
+		Discovery: d.tools.discovery,
+	}
+}
+
+func (d *definition) recordContext(recorded, next workingContext) contextChange {
+	change := contextChange{messageChange: changeMessages(recorded.Messages, next.Messages)}
+	if len(recorded.Messages) == 0 || d.tools.discovery == nil && !maps.Equal(recorded.visible, next.visible) {
+		change.Offering = new(d.offering(next))
+	}
+	return change
+}
+
+// recordPrepared describes prepared against the messages its preparation was
+// offered. A Host settling without them records every message.
+func (d *definition) recordPrepared(offered []chat.Message, prepared PreparedContext) preparedRecord {
+	record := preparedRecord{Annotation: prepared.Annotation}
+	if prepared.Messages != nil {
+		record.Context = new(changeMessages(offered, prepared.Messages))
+		offered = prepared.Messages
+	}
+	if prepared.Request != nil {
+		record.Request = &requestChange{messageChange: changeMessages(offered, prepared.Request.Messages), Options: d.output.project(*prepared.Request).Options}
+	}
+	return record
+}
+
 func (d *definition) settleModelResponse(response *chat.Response, cause error, receipts []metering.Receipt) (run.Settlement, error) {
 	var outcome run.Settlement
 	var err error
@@ -247,7 +277,7 @@ func (d *definition) decodeSettlement(expected operation, settlement run.Settlem
 	return envelope, run.Failure{}, err
 }
 
-func (d *definition) ValidateResolution(effect run.Effect, unknown, outcome run.Settlement) error {
+func (d *definition) ValidateResolution(effect run.Effect, operand any, unknown, outcome run.Settlement) error {
 	intent, err := decodeEffect(effect.Payload())
 	if err != nil {
 		return err
@@ -260,7 +290,18 @@ func (d *definition) ValidateResolution(effect run.Effect, unknown, outcome run.
 	case failure.Valid():
 		return checkModelResolution(unknown, failure)
 	case result.Prepared != nil:
-		_, err := result.Prepared.admit(d, *intent.Preparation)
+		// A terminated process has no conversation left to change.
+		offered, live := operand.(modelRequest)
+		if !live {
+			return nil
+		}
+		retained, once, err := offered.accept(d, *result.Prepared)
+		if err == nil {
+			err = retained.context.Validate()
+		}
+		if err == nil && once != nil {
+			err = once.Validate()
+		}
 		return err
 	case result.ToolResult != nil && result.ToolResult.Completion != nil:
 		return d.validateCallResult(intent.ToolCall.Call.Name, *result.ToolResult.Completion, result.ToolResult.AdvertisementFailure)
@@ -269,15 +310,12 @@ func (d *definition) ValidateResolution(effect run.Effect, unknown, outcome run.
 	}
 }
 
-// settlePreparedContext admits a preparation as the model call it bound, with
-// its tool offering derived from the retained history. The settlement is
-// encoded before return, so it borrows the prepared values.
-func (d *definition) settlePreparedContext(preparation *modelRequest, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
-	outcome, err := resultEnvelope{Prepared: &prepared, Receipts: receipts}.settlement()
+// settlePreparedContext records a validated preparation against the messages it
+// was offered. The settlement is encoded before return, so it borrows the
+// prepared values.
+func (d *definition) settlePreparedContext(offered []chat.Message, prepared PreparedContext, receipts []metering.Receipt) (run.Settlement, error) {
+	outcome, err := resultEnvelope{Prepared: new(d.recordPrepared(offered, prepared)), Receipts: receipts}.settlement()
 	if err != nil {
-		return run.Settlement{}, err
-	}
-	if _, err := prepared.admit(d, *preparation); err != nil {
 		return run.Settlement{}, err
 	}
 	if err := d.validateSettlementSize(operationPrepare, outcome); err != nil {

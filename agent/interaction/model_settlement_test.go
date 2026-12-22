@@ -93,7 +93,7 @@ func TestModelSettlementRejectsCompetingOrMissingEvidence(t *testing.T) {
 
 func TestModelMiddlewareReceiptsSurviveEveryOutcome(t *testing.T) {
 	receipt := metering.Receipt{ID: "screen", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(7), Output: metering.Reported(0)}}
-	call := &ModelCallIntent{Sequence: 1, Request: testInput().view()}
+	call := testInput().view()
 	for _, scenario := range []struct {
 		name      string
 		failure   invocation.FailureKind

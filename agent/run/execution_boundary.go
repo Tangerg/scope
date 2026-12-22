@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 
 	"github.com/samber/lo"
 )
@@ -31,9 +32,37 @@ func restoreExecution(ctx context.Context, definition Definition, point RestoreP
 	return execution, err
 }
 
-func stepExecution(ctx context.Context, execution Execution, turn Turn) (Transition, error) {
-	return invokeCallback("Execution.Step", func() (Transition, error) {
+// The operands belong to the Step that declares their Effects, so a source
+// that fails rejects the Step before anything commits.
+func stepExecution(ctx context.Context, execution Execution, turn Turn) (Transition, effectOperands, error) {
+	transition, err := invokeCallback("Execution.Step", func() (Transition, error) {
 		return execution.Step(ctx, turn)
+	})
+	if err != nil {
+		return Transition{}, nil, err
+	}
+	operands, err := operandsOf(execution, Stepped{Process: turn.Process, Step: turn.Step, Transition: transition}.Intents())
+	return transition, operands, err
+}
+
+type effectOperands map[EffectPosition]any
+
+func operandsOf(execution Execution, intents iter.Seq[EffectIntent]) (effectOperands, error) {
+	source, ok := execution.(OperandSource)
+	if !ok {
+		return nil, nil
+	}
+	return invokeCallback("Execution.Operand", func() (effectOperands, error) {
+		operands := make(effectOperands)
+		for intent := range intents {
+			if intent.Effect.Target() != EffectTargetDispatcher {
+				continue
+			}
+			if operand := source.Operand(intent.ID); operand != nil {
+				operands[intent.ID.Position()] = operand
+			}
+		}
+		return operands, nil
 	})
 }
 

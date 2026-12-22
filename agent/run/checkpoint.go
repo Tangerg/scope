@@ -200,6 +200,14 @@ func (p ProcessCheckpoint) RestorePoint() RestorePoint {
 	return RestorePoint{State: p.State, process: p.Started.Process, pending: p.Pending, inbox: p.Inbox}
 }
 
+func (p ProcessCheckpoint) intents(yield func(EffectIntent) bool) {
+	for _, pending := range p.Pending {
+		if !yield(EffectIntent{ID: pending.Position.ID(p.Started.Process), Effect: pending.Effect}) {
+			return
+		}
+	}
+}
+
 func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 	type wire ProcessCheckpoint
 	return jsonwire.DecodeInto(data, (*wire)(p))

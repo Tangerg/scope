@@ -112,6 +112,13 @@ func projectCalls(log run.Log, coverage *Coverage) (callProjection, error) {
 			}
 		}
 	}
+	requests, requestsErr := interaction.ModelRequests(log, coverage.Interactions...)
+	if requestsErr != nil {
+		return callProjection{}, fmt.Errorf("%w: %w", ErrInvalidTrajectory, requestsErr)
+	}
+	for _, model := range projection.models {
+		model.Request = requests[model.EffectID]
+	}
 	// Intents are already in step and index order within a process.
 	if len(programs) > 1 {
 		if err := projection.order(log); err != nil {
@@ -138,7 +145,7 @@ func (c *callProjection) intended(intent run.EffectIntent, declaredProtocol prot
 	}
 	switch call := declared.(type) {
 	case interaction.ModelCallIntent:
-		model := &ModelCall{EffectID: intent.ID, Sequence: call.Sequence, Request: call.Request}
+		model := &ModelCall{EffectID: intent.ID, Sequence: call.Sequence}
 		c.models = append(c.models, model)
 		pending[intent.ID] = model
 	case interaction.ToolCallIntent:

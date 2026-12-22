@@ -35,7 +35,8 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 	execution := mustValue(definition.Start(mustValue(run.EncodePayload(testInput()))))
 	first := advance(t, execution, 1, steer(t, "initial"))
 	request := mustValue(decodeEffect(first.Effects()[0].Payload())).ModelCall
-	if !slices.Equal(request.AppliedSteerSignalIDs, []run.SignalID{mustValue(run.ParseSignalID("initial"))}) || request.Request.Messages[len(request.Request.Messages)-1].Text() != "initial" {
+	sent := sentRequest(t, execution, testTurn(1).EffectID(0)).Messages
+	if !slices.Equal(request.AppliedSteerSignalIDs, []run.SignalID{mustValue(run.ParseSignalID("initial"))}) || sent[len(sent)-1].Text() != "initial" {
 		t.Fatal("initial steering did not belong to the first request")
 	}
 	for index, signal := range []run.Signal{steer(t, "first"), steer(t, "second")} {
@@ -54,8 +55,9 @@ func TestPendingSteeringSurvivesRestoreAndRevisesACompletedCandidate(t *testing.
 	if !slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{mustValue(run.ParseSignalID("first")), mustValue(run.ParseSignalID("second"))}) {
 		t.Fatal("applied instructions lost durable receipt order")
 	}
+	sent = sentRequest(t, execution, testTurn(4).EffectID(0)).Messages
 	var tail []string
-	for _, message := range model.Request.Messages[len(model.Request.Messages)-3:] {
+	for _, message := range sent[len(sent)-3:] {
 		tail = append(tail, message.Text())
 	}
 	if !slices.Equal(tail, []string{"candidate before steering", "first", "second"}) {
@@ -107,33 +109,33 @@ func TestSteeringAdmittedDuringContextPreparationReachesTheModel(t *testing.T) {
 	correction := steer(t, "correction")
 	advance(t, execution, 3, correction)
 	execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(mustValue(execution.Snapshot()), testTurn(1).Process, testTurn(1).EffectID(0).Position())))
-	stale := mustValue((resultEnvelope{Prepared: &PreparedContext{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}).settlement())
+	stale := mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("old retrieval"))}}}}).settlement())
 	revised := advance(t, execution, 4, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: stale})
-	prepare := mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation
-	if prepare == nil {
+	if mustValue(decodeEffect(revised.Effects()[0].Payload())).Preparation == nil {
 		t.Fatal("revised input bypassed preparation")
 	}
+	offered := offeredRequest(t, execution, testTurn(4).EffectID(0)).Messages
 	var texts []string
-	for _, message := range prepare.Request.Messages {
+	for _, message := range offered {
 		texts = append(texts, message.Text())
 	}
 	if !slices.Equal(texts, []string{"work", "initial", "correction", "policy"}) {
 		t.Fatalf("revised preparation input = %v", texts)
 	}
 	pending := mustValue(execution.Snapshot())
-	retrieved := append(slices.Clone(prepare.Request.Messages), chat.NewUserMessage(chat.NewTextPart("current retrieval")))
+	retrieved := chat.NewUserMessage(chat.NewTextPart("current retrieval"))
 	for _, test := range []struct {
-		change PreparedContext
+		change preparedRecord
 		want   []chat.Message
 	}{
-		{PreparedContext{}, prepare.Request.Messages},
-		{PreparedContext{Messages: retrieved}, retrieved},
+		{preparedRecord{}, offered},
+		{preparedRecord{Context: &messageChange{Keep: 4, Messages: []chat.Message{retrieved}}}, append(slices.Clone(offered), retrieved)},
 	} {
 		execution = mustValue(definition.Restore(t.Context(), runtest.RestorePoint(pending, testTurn(1).Process, testTurn(4).EffectID(0).Position())))
 		prepared := mustValue((resultEnvelope{Prepared: &test.change}).settlement())
 		transition := advance(t, execution, 5, run.Completion{Effect: testTurn(4).EffectID(0), Outcome: prepared})
 		model := mustValue(decodeEffect(transition.Effects()[0].Payload())).ModelCall
-		if model == nil || !reflect.DeepEqual(model.Request.Messages, test.want) || model.Sequence != 1 || model.PreparedBy != testTurn(4).EffectID(0).Position() ||
+		if model == nil || !reflect.DeepEqual(sentRequest(t, execution, testTurn(5).EffectID(0)).Messages, test.want) || model.Sequence != 1 || model.PreparedBy != testTurn(4).EffectID(0).Position() ||
 			!slices.Equal(model.AppliedSteerSignalIDs, []run.SignalID{initial.ID(), correction.ID()}) {
 			t.Fatalf("model request = %+v", model)
 		}
@@ -149,7 +151,7 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 		{run.Completion{Effect: testTurn(9).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}},
 		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.ParsePayload([]byte(`{}`)))))}},
-		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &PreparedContext{Messages: testInput().Messages}}))))}},
+		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: testInput().Messages}}}))))}},
 		{mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("wrong")), Payload: mustValue(run.EncodePayload("not steering"))}))},
 	} {
 		execution := mustValue(definition.Start(input))

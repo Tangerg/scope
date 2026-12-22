@@ -234,8 +234,8 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 		Options: chat.Options{MaxOutputTokens: new(int64(20)), OutputFormat: &chat.OutputFormat{Type: chat.OutputFormatJSON}},
 	}
 	definition := mustValue(newDefinition(Config{Name: "test.budget", Description: "Measure the prepared request.", Tools: contextDiscoveryTools()}))
-	call := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: input}}
-	invocation := ContextInvocation{preparation: &call, definition: definition}
+	call := modelRequest{sequence: 1, context: workingContext{Input: input}}
+	invocation := ContextInvocation{offered: &call, definition: definition}
 	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
 		Budget: budget,
 		Reducer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
@@ -246,7 +246,7 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 			return PreparedContext{Messages: []chat.Message{input.Messages[0], input.Messages[2]}}, nil
 		}),
 	}))
-	if prepared, err := preparer.PrepareContext(t.Context(), invocation); err != nil || len(prepared.Messages) != 2 || counted != 2 || prepared.Messages[0].Role != chat.RoleSystem || len(call.Request.Messages) != 3 {
+	if prepared, err := preparer.PrepareContext(t.Context(), invocation); err != nil || len(prepared.Messages) != 2 || counted != 2 || prepared.Messages[0].Role != chat.RoleSystem || len(call.context.Messages) != 3 {
 		t.Fatalf("reduced messages=%v counted=%d error=%v", prepared.Messages, counted, err)
 	}
 	withoutReducer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
@@ -257,7 +257,7 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 	if err := action.Metadata.Set("provider/server_tools", []string{"search"}); err != nil {
 		t.Fatal(err)
 	}
-	call.Request.Messages[1] = action
+	call.context.Messages[1] = action
 	if _, err := preparer.PrepareContext(t.Context(), invocation); !errors.Is(err, chat.ErrContextReplay) {
 		t.Fatalf("reducer removed a native action: %v", err)
 	}
@@ -292,8 +292,8 @@ func TestOnlyMeasuredOverflowCanTriggerReduction(t *testing.T) {
 			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
 			config := Config{Name: "test.count", Description: "Require a completed measurement.", ContextPreparer: preparer}
 			backend := dispatcher{definition: mustValue(newDefinition(config)), contextPreparer: preparer}
-			call := modelRequest{ModelCallSequence: 1, Request: workingContext{Input: testInput()}}
-			outcome, err := backend.prepareContext(t.Context(), run.EffectRequest{}, &call)
+			call := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}
+			outcome, err := backend.prepareContext(t.Context(), run.EffectRequest{}, call)
 			if !errors.Is(err, tc.cause) || outcome.Valid() {
 				t.Fatalf("counter failure became a definite rejection: %v %v", err, outcome)
 			}

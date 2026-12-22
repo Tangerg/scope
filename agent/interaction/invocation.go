@@ -15,8 +15,9 @@ type invocationKey struct{}
 
 // ModelInvocation identifies the committed Effect behind a model call.
 type ModelInvocation struct {
-	Effect run.EffectRequest
-	call   *ModelCallIntent
+	Effect  run.EffectRequest
+	intent  ModelCallIntent
+	request *chat.Request
 }
 
 // ModelInvocationFromContext returns the interaction dispatch enclosing a model
@@ -26,17 +27,16 @@ func ModelInvocationFromContext(ctx context.Context) (ModelInvocation, bool) {
 	return current, ok
 }
 
-// Intent projects the committed request independently of changes a model
-// decorator makes to its own input.
+// Intent returns the committed identity of the call.
 func (m ModelInvocation) Intent() ModelCallIntent {
-	if m.call == nil {
-		return ModelCallIntent{}
-	}
-	intent := *m.call
-	intent.Request = intent.Request.Clone()
+	intent := m.intent
 	intent.AppliedSteerSignalIDs = slices.Clone(intent.AppliedSteerSignalIDs)
 	return intent
 }
+
+// Request returns the request the Interaction sent, independent of changes a
+// model decorator makes to its own input. It is nil for an unbound invocation.
+func (m ModelInvocation) Request() *chat.Request { return m.request.Clone() }
 
 // ToolInvocationFromContext returns the enclosing interaction Tool dispatch.
 // For reconciliation outside the callback, use [ToolInvocationFromRequest].
