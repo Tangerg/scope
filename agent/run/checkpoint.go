@@ -46,14 +46,15 @@ func (c Checkpoint) admitProcesses() ([]ProcessCheckpoint, error) {
 		if index > 0 && c.Processes[index-1].Started.Process.compare(id) >= 0 {
 			return nil, ErrInvalidLog
 		}
-		if !process.valid(retained[id], c.Processes[0].Started.Limits) {
+		inbox, err := process.Inbox.conform(process.conformSignal)
+		if err != nil || !process.valid(retained[id], c.Processes[0].Started.Limits) {
 			return nil, ErrInvalidLog
 		}
-		if !process.Inbox.shares(c.Processes[index].Inbox) {
+		if !inbox.shares(process.Inbox) {
 			if owned == nil {
 				owned = slices.Clone(c.Processes)
 			}
-			owned[index] = process
+			owned[index].Inbox = inbox
 		}
 		delete(retained, id)
 		if parent, child := id.Parent(); child {
@@ -217,11 +218,11 @@ func (p *ProcessCheckpoint) UnmarshalJSON(data []byte) error {
 
 // Exactly a live process that has stepped owns ExecutionState; only a
 // terminal process can have exited.
-func (p *ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
+func (p ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.validReapedChildren(limits) || !p.validPending() || !p.validDelivery(retained) {
+	if p.State.Valid() != p.Progress.restorable(p.Terminal) || !p.validReapedChildren(limits) || !p.validPending() || !p.validDelivery(retained) {
 		return false
 	}
 	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
@@ -230,13 +231,11 @@ func (p *ProcessCheckpoint) valid(retained uint64, limits TreeLimits) bool {
 	return p.ExitedAt.IsZero() || p.Terminal.Valid()
 }
 
-// validReceipts checks the signals that left the inbox against those still
-// queued there. It adds the waits they answered to answers, whose value reports
-// whether the answer is still queued.
-func (p ProcessCheckpoint) validReceipts(queued map[SignalID]struct{}, answers map[WaitKey]bool) bool {
+func (p ProcessCheckpoint) validReceipts(queued map[SignalID]struct{}) bool {
 	if len(p.PriorReceipts) != 0 && !p.Terminal.Valid() && p.Progress.CommittedSteps == 0 {
 		return false
 	}
+	answered := make(map[WaitKey]struct{})
 	for index, receipt := range p.PriorReceipts {
 		if !receipt.ID.Valid() || !receipt.PayloadDigest.Valid() || index > 0 && p.PriorReceipts[index-1].ID.String() >= receipt.ID.String() {
 			return false
@@ -245,16 +244,15 @@ func (p ProcessCheckpoint) validReceipts(queued map[SignalID]struct{}, answers m
 			return false
 		}
 		if receipt.Wait.Valid() {
-			if _, duplicate := answers[receipt.Wait]; duplicate || p.Progress.CommittedSteps == 0 {
+			if _, retained := p.wait(receipt.Wait); retained || p.Progress.CommittedSteps == 0 || !claim(answered, receipt.Wait) {
 				return false
 			}
-			answers[receipt.Wait] = false
 		}
 	}
 	return true
 }
 
-func (p ProcessCheckpoint) validWaits(answers map[WaitKey]bool, activeChildren uint64) bool {
+func (p ProcessCheckpoint) validWaits(queuedAnswers map[WaitKey]struct{}, activeChildren uint64) bool {
 	if len(p.Waits) != 0 && (p.Terminal.Valid() || p.Progress.CommittedSteps == 0) {
 		return false
 	}
@@ -263,7 +261,7 @@ func (p ProcessCheckpoint) validWaits(answers map[WaitKey]bool, activeChildren u
 		if !wait.Wait.Valid() || index > 0 && p.Waits[index-1].Wait.compare(wait.Wait) >= 0 {
 			return false
 		}
-		if queued, answered := answers[wait.Wait.Key]; answered && (!queued || wait.Pending) {
+		if _, queued := queuedAnswers[wait.Wait.Key]; queued && wait.Pending {
 			return false
 		}
 		offered = offered || wait.Pending
@@ -293,34 +291,23 @@ func (p ProcessCheckpoint) validPending() bool {
 	return true
 }
 
-// validDelivery also keeps the checked form of every queued answer, so the
-// process restored from this checkpoint does not check it against its wait again.
-func (p *ProcessCheckpoint) validDelivery(retained uint64) bool {
+func (p ProcessCheckpoint) validDelivery(retained uint64) bool {
 	signals := make(map[SignalID]struct{}, p.Inbox.signalCount())
-	answers := make(map[WaitKey]bool)
+	queuedAnswers := make(map[WaitKey]struct{})
 	effects := make(map[EffectID]struct{})
 	children := make(map[ProcessID]struct{})
-	var exits uint64
-	original := p.Inbox
-	for index, message := range original.All {
+	var exits, rejections uint64
+	for _, message := range p.Inbox.All {
 		switch value := message.(type) {
 		case Signal:
 			if !claim(signals, value.ID()) {
 				return false
 			}
-			if key := value.Wait(); key.Valid() {
-				if answers[key] {
-					return false
-				}
-				answer, err := p.admitAnswer(value)
-				if err != nil {
-					return false
-				}
-				p.Inbox.retainCheck(original, index, answer)
-				answers[key] = true
+			if key := value.Wait(); key.Valid() && !claim(queuedAnswers, key) {
+				return false
 			}
 		case Completion:
-			if !p.owes(value) || !claim(effects, value.Effect) {
+			if !p.settled(value.Effect) || !claim(effects, value.Effect) {
 				return false
 			}
 		case Exit:
@@ -332,16 +319,16 @@ func (p *ProcessCheckpoint) validDelivery(retained uint64) bool {
 			if !p.owns(value.Child) || !claim(children, value.Child) {
 				return false
 			}
+			rejections++
 		default:
 			return false
 		}
 	}
-	// A Completion and a StartRejection each settled an Effect that no child started.
-	unread := uint64(len(effects)) + uint64(len(children)) - exits
-	if exits > retained || !p.validResources(retained, retained-exits, uint64(len(signals)), unread) {
+	unreadSettlements := uint64(len(effects)) + rejections
+	if exits > retained || !p.validResources(retained, retained-exits, uint64(len(signals)), unreadSettlements) {
 		return false
 	}
-	return p.validReceipts(signals, answers) && p.validWaits(answers, retained-exits)
+	return p.validReceipts(signals) && p.validWaits(queuedAnswers, retained-exits)
 }
 
 func (p ProcessCheckpoint) owns(child ProcessID) bool {
@@ -358,36 +345,45 @@ func claim[K comparable](seen map[K]struct{}, key K) bool {
 	return true
 }
 
-func (p ProcessCheckpoint) admitAnswer(signal Signal) (Signal, error) {
-	index, found := slices.BinarySearchFunc(p.Waits, signal.Wait(), func(wait WaitCheckpoint, key WaitKey) int {
+func (p ProcessCheckpoint) wait(key WaitKey) (Wait, bool) {
+	index, found := slices.BinarySearchFunc(p.Waits, key, func(wait WaitCheckpoint, key WaitKey) int {
 		return wait.Wait.compareKey(key)
 	})
 	if !found {
+		return Wait{}, false
+	}
+	return p.Waits[index].Wait, true
+}
+
+func (p ProcessCheckpoint) conformSignal(signal Signal) (Signal, error) {
+	if !signal.Wait().Valid() {
+		return signal, nil
+	}
+	wait, found := p.wait(signal.Wait())
+	if !found {
 		return Signal{}, ErrInvalidLog
 	}
-	payload, err := p.Waits[index].Wait.AdmitAnswer(signal.payload)
+	payload, err := wait.AdmitAnswer(signal.payload)
 	signal.payload = payload
 	return signal, err
 }
 
-// owes requires an undelivered completion to settle an Effect this
-// process prepared and no longer holds as pending.
-func (p ProcessCheckpoint) owes(completion Completion) bool {
-	pos := completion.Effect.Position()
-	if completion.Effect.Process != p.Started.Process || !p.prepared(pos) {
+func (p ProcessCheckpoint) settled(effect EffectID) bool {
+	pos := effect.Position()
+	if effect.Process != p.Started.Process || !p.prepared(pos) {
 		return false
 	}
 	_, pending := slices.BinarySearchFunc(p.Pending, pos, func(pending EffectCheckpoint, other EffectPosition) int { return pending.Position.Compare(other) })
 	return !pending
 }
 
-func (p ProcessCheckpoint) validResources(retained, active, queuedSignals, unread uint64) bool {
+func (p ProcessCheckpoint) validResources(retained, active, queuedSignals, unreadSettlements uint64) bool {
 	reaped := uint64(len(p.ReapedChildren))
 	signals := uint64(len(p.PriorReceipts)) + queuedSignals
 	completed := p.Progress.CompletedEffects
 	// Each started child required a completed start. Even pending effects
 	// and children still running have reserved a future message.
-	if completed < retained+reaped+unread || !sumFits(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
+	if completed < retained+reaped+unreadSettlements || !sumFits(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
 		return false
 	}
 	usage := p.Progress.usage(len(p.Pending), signals, active)

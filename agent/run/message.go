@@ -245,6 +245,20 @@ func NewInbox(messages ...Message) (Inbox, error) {
 	return Inbox{messages: slices.Clone(messages)}, nil
 }
 
+func (i Inbox) conform(conformSignal func(Signal) (Signal, error)) (Inbox, error) {
+	conformed := i
+	for index, message := range i.All {
+		if signal, ok := message.(Signal); ok {
+			checked, err := conformSignal(signal)
+			if err != nil {
+				return Inbox{}, err
+			}
+			conformed.retainCheck(i, index, checked)
+		}
+	}
+	return conformed, nil
+}
+
 // A decoded or borrowed checkpoint can be inspected and recovered in
 // parallel. Detach the message slice only on the first new schema proof.
 func (i *Inbox) retainCheck(original Inbox, index int, checked Signal) {

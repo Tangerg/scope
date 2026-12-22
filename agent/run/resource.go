@@ -34,6 +34,10 @@ func (p *ProcessProgress) UnmarshalJSON(data []byte) error {
 	return jsonwire.DecodeInto(data, (*wire)(p))
 }
 
+func (p ProcessProgress) restorable(terminal Termination) bool {
+	return !terminal.Valid() && p.CommittedSteps != 0
+}
+
 func (p ProcessProgress) preparedEffects(pending int) uint64 {
 	return p.CompletedEffects + uint64(pending)
 }

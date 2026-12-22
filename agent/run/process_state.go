@@ -172,18 +172,20 @@ func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	return signal, nil
 }
 
-// conformInbox checks every queued signal as conformSignal does.
-func (p *processState) conformInbox() error {
-	original := p.inbox()
-	inbox := original
-	for index, message := range original.All {
-		if signal, ok := message.(Signal); ok {
-			conformed, err := p.conformSignal(signal)
-			if err != nil {
-				return err
-			}
-			inbox.retainCheck(original, index, conformed)
+func (p *processState) conform() error {
+	input, err := p.program.descriptor.AdmitInput(p.started.Input)
+	if err != nil {
+		return err
+	}
+	p.started.Input = input
+	if output, completed := p.terminal.Output(); completed {
+		if p.terminal.output, err = p.program.descriptor.AdmitOutput(output); err != nil {
+			return err
 		}
+	}
+	inbox, err := p.inbox().conform(p.conformSignal)
+	if err != nil {
+		return err
 	}
 	p.messages, p.nextMessage = inbox.messages, 0
 	return nil
@@ -494,26 +496,23 @@ func (p *processState) hasStarted(key ChildKey) bool {
 	return reaped || p.children[key] != nil
 }
 
-// distinctStarts reports whether every child start the parent has yet to learn
-// the end of, and every one in declared, names a different new child. A key is
-// free again only after a Step consumes the StartRejection that names it.
 func (p *processState) distinctStarts(declared []Effect, consumed int) bool {
-	claimed := make(map[ChildKey]struct{})
-	available := func(key ChildKey) bool { return !p.hasStarted(key) && claim(claimed, key) }
+	reserved := make(map[ChildKey]struct{})
+	reserve := func(key ChildKey) bool { return !p.hasStarted(key) && claim(reserved, key) }
 	for _, message := range p.inbox().messages[consumed:] {
 		if rejection, ok := message.(StartRejection); ok {
-			if key, _ := rejection.Child.Key(); !available(key) {
+			if key, _ := rejection.Child.Key(); !reserve(key) {
 				return false
 			}
 		}
 	}
 	for _, pending := range p.pending {
-		if start, ok := pending.effect.ChildStart(); ok && !available(start.Key) {
+		if start, ok := pending.effect.ChildStart(); ok && !reserve(start.Key) {
 			return false
 		}
 	}
 	for _, effect := range declared {
-		if start, ok := effect.ChildStart(); ok && !available(start.Key) {
+		if start, ok := effect.ChildStart(); ok && !reserve(start.Key) {
 			return false
 		}
 	}
@@ -616,15 +615,9 @@ func (p *processState) reapChild(key ChildKey) {
 	delete(p.children, key)
 }
 
-// hasState reports whether the Strategy holds progress to capture: Start
-// creates a process that has not stepped, and nothing resumes one that ended.
-func (p *processState) hasState() bool {
-	return !p.terminal.Valid() && p.progress.CommittedSteps != 0
-}
-
 func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 	var state ExecutionState
-	if p.hasState() {
+	if p.progress.restorable(p.terminal) {
 		var err error
 		state, err = snapshotExecution(p.execution)
 		if err != nil {
