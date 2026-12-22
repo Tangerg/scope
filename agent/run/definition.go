@@ -31,13 +31,14 @@ type RestorePoint struct {
 // Effects.
 func (r RestorePoint) Process() ProcessID { return r.process }
 
-// Effects visits pending operations (including Unknown) in declaration order,
-// then the Completions still queued in delivery order. Each identity occurs
-// once. A Strategy can bind a single outstanding request without persisting
-// another copy of its identity.
+// Effects visits the operations answered by a Completion: those pending
+// (including Unknown) in declaration order, then the Completions still queued
+// in delivery order. Each identity occurs once, so a Strategy can bind a single
+// outstanding request without persisting another copy of its identity. A child
+// start is absent: its answer names the child, which the Strategy's key fixes.
 func (r RestorePoint) Effects(yield func(EffectID) bool) {
 	for _, pending := range r.pending {
-		if !yield(pending.Position.ID(r.process)) {
+		if !pending.Effect.startsChild() && !yield(pending.Position.ID(r.process)) {
 			return
 		}
 	}
@@ -82,7 +83,7 @@ type Execution interface {
 }
 
 // Turn is what the Runtime delivers to one Step. A delivered Turn is Valid:
-// its Signals were admitted and its Completions and Exits were committed, so
+// its Signals were admitted and everything else was committed, so
 // a Step checks only that each message answers something it awaits.
 type Turn struct {
 	Process  ProcessID

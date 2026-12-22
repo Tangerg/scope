@@ -61,7 +61,7 @@ func (e *execution) start(turn run.Turn, consumed uint32, binding run.ChildBindi
 	if err != nil {
 		return stepfail.Transition(consumed, run.FailureKindContract, failureCodeChildInputInvalid, err.Error())
 	}
-	invocation, effect, err := child.Start(turn.EffectID(0), spec)
+	invocation, effect, err := child.Start(turn.Process, spec)
 	if err != nil {
 		return run.Transition{}, err
 	}

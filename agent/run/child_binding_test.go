@@ -124,9 +124,9 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 		if turn.Step == 1 {
 			return Yield(0, []Effect{start})
 		}
-		completion, ok := turn.Messages.At(0).(Completion)
-		failure, failed := completion.Outcome.Failure()
-		if !ok || !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+		rejection, ok := turn.Messages.At(0).(Rejection)
+		child, err := turn.Process.Child(spec.Key)
+		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureRuntimeChildRequestInvalid.Code() {
 			return Transition{}, errors.New("expected a rejected child start")
 		}
 		return Complete(1, controlValue(EncodePayload(0)))

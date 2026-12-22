@@ -239,8 +239,8 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 	key := controlValue(ParseChildKey("worker"))
 	input := controlValue(EncodePayload(0))
 	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: worker.ProgramRef(), Input: input}))
-	begin := controlValue(Yield(0, []Effect{spawn}))
-	end := controlValue(Complete(1, input))
+	begin := controlValue(Continue(0, spawn))
+	end := controlValue(Complete(0, input))
 	definition := &boundaryDefinition{descriptor: kernelDescriptor(t, "test.finish"), step: func(_ context.Context, turn Turn) (Transition, error) {
 		if turn.Step == 1 {
 			return begin, nil
@@ -259,7 +259,7 @@ func TestRecoveryDoesNotRepeatChildWorkAfterParentFinishes(t *testing.T) {
 		Stepped{Process: root, Step: 1, Transition: begin, At: at},
 		Spawned{Process: child, Program: worker.ProgramRef(), Position: EffectPosition{Step: 1}, At: at},
 		Stepped{Process: child, Step: 1, Transition: controlValue(Yield(0, []Effect{call})), At: at},
-		Stepped{Process: root, Step: 2, Delivered: 1, Transition: end, At: at},
+		Stepped{Process: root, Step: 2, Transition: end, At: at},
 	))
 	if err := store.Append(ctx, batch); err != nil {
 		t.Fatal(err)

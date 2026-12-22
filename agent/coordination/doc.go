@@ -3,7 +3,7 @@
 //
 // [CompileInputGate] opens one local Wait and returns its admitted answer.
 // [CompileDeadline] is an operation that waits for one absolute instant.
-// [CompileFirstSuccess] settles every candidate start, selects an acceptable
-// result (ties within one input window follow declaration order), cancels the
-// rest, and consumes every Exit before returning the winner.
+// [CompileFirstSuccess] starts every candidate, selects the first acceptable
+// result to arrive (ties within one input window follow declaration order),
+// cancels the rest, and consumes every Exit before returning the winner.
 package coordination

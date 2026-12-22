@@ -5,16 +5,16 @@ import (
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// The reference alone denotes the original request. Progress replaces that
-// obligation, never the reference used to resume the call. All positions are
-// relative to the enclosing process.
+// The reference alone awaits the answer to the original request: a tool's
+// settlement, or a delegated child's end. Progress replaces that obligation,
+// never the reference used to resume the call. All positions are relative to
+// the enclosing process.
 type callInvocation struct {
 	reference run.EffectPosition
 	progress  callProgress
@@ -24,11 +24,7 @@ type callProgress interface{ callProgress() }
 
 type resumedCall struct{ position run.EffectPosition }
 
-// The proposal owns the child key, and the enclosing process is its parent.
-type runningDelegate struct{}
-
-func (resumedCall) callProgress()     {}
-func (runningDelegate) callProgress() {}
+func (resumedCall) callProgress() {}
 
 const toolInputWaitPrefix = "tool.input."
 
@@ -80,7 +76,6 @@ type callProgressWire struct {
 	Reference    run.EffectPosition `json:"reference"`
 	Continuation run.EffectPosition `json:"continuation,omitzero"`
 	Input        *inputWait         `json:"input,omitzero"`
-	Running      *runningDelegate   `json:"running,omitzero"`
 	Result       *toolCallResult    `json:"result,omitzero"`
 }
 
@@ -94,8 +89,6 @@ func (c callInvocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		wire.Continuation = value.position
 	case *inputWait:
 		wire.Input = value
-	case runningDelegate:
-		wire.Running = &value
 	case *toolCallResult:
 		wire.Result = value
 	}
@@ -115,7 +108,7 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if !wire.Reference.Valid() || !jsonwire.ExactlyOne(wire.Continuation.Valid(), wire.Input != nil, wire.Running != nil, wire.Result != nil) {
+	if !wire.Reference.Valid() || !jsonwire.ExactlyOne(wire.Continuation.Valid(), wire.Input != nil, wire.Result != nil) {
 		return ErrInvalidExecutionState
 	}
 	var progress callProgress
@@ -124,8 +117,6 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		progress = resumedCall{position: wire.Continuation}
 	case wire.Input != nil:
 		progress = wire.Input
-	case wire.Running != nil:
-		progress = *wire.Running
 	default:
 		progress = wire.Result
 	}
@@ -133,22 +124,9 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-func (c *callInvocation) acceptDelegate(completion run.Completion, key run.ChildKey) error {
-	start, err := child.AcceptStart(completion, key)
-	if err != nil {
-		return err
-	}
-	if rejection := start.Rejection(); rejection.Valid() {
-		c.progress = new(rejectedDelegateStartResult(rejection))
-		return nil
-	}
-	c.progress = runningDelegate{}
-	return nil
-}
-
 // A Host may resolve the Effect with any settlement. Admit the result against
 // the bound program before advancing the call.
-func (c *callInvocation) acceptToolSettlement(call chat.ToolCall, completion run.Completion, definition *definition) (*run.Failure, error) {
+func (c *callInvocation) settle(call chat.ToolCall, completion run.Completion, definition *definition) (*run.Failure, error) {
 	envelope, failure, err := definition.decodeSettlement(operationToolCall, completion.Outcome)
 	if err != nil {
 		return nil, err

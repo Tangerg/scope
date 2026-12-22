@@ -64,12 +64,12 @@ func TestFanoutRestoreAdmitsSuccessAndFailureVariants(t *testing.T) {
 				{"rejected", child.Rejected(failure)},
 			} {
 				t.Run(row.name, func(t *testing.T) {
-					state := executionState{Fanout: &fanoutProgress{Window: []child.Invocation{row.invocation, child.Pending()}}}
+					state := executionState{Fanout: &fanoutProgress{Window: child.Group{row.invocation, child.Open(run.ProcessID{})}}}
 					snapshot, err := state.snapshot()
 					if err != nil {
 						t.Fatal(err)
 					}
-					if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, testTurn(2).Process, testTurn(2).EffectID(1).Position())); err != nil {
+					if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, testTurn(2).Process)); err != nil {
 						t.Fatalf("valid fan-out outcome rejected: %v", err)
 					}
 				})
@@ -88,29 +88,23 @@ func TestFanoutRecoveryRejectsInvalidProgressBeforeActivation(t *testing.T) {
 				name  string
 				state executionState
 			}{
-				{"already drained", executionState{Fanout: &fanoutProgress{Window: []child.Invocation{
+				{"already drained", executionState{Fanout: &fanoutProgress{Window: child.Group{
 					child.Exited(fanoutTermination(t, `{"output":1}`)),
 					child.Exited(fanoutTermination(t, `{"output":2}`)),
 				}}}},
-				{"active", executionState{Fanout: &fanoutProgress{Window: []child.Invocation{
+				{"active", executionState{Fanout: &fanoutProgress{Window: child.Group{
 					child.Exited(fanoutTermination(t, `{"output":"wrong schema"}`)),
-					child.Pending(),
+					child.Open(run.ProcessID{}),
 				}}}},
 				{"archived", executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, "wrong schema"), mustPayload(t, 2)},
-					Window: []child.Invocation{child.Pending()}}}},
+					Window: child.Group{child.Open(run.ProcessID{})}}}},
 			} {
 				t.Run(row.name, func(t *testing.T) {
 					snapshot, err := row.state.snapshot()
 					if err != nil {
 						t.Fatal(err)
 					}
-					var positions []run.EffectPosition
-					for index, invocation := range row.state.Fanout.Window {
-						if invocation.Starting() {
-							positions = append(positions, testTurn(2).EffectID(uint32(index)).Position())
-						}
-					}
-					if _, restoreErr := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, testTurn(2).Process, positions...)); !errors.Is(restoreErr, ErrInvalidExecutionState) {
+					if _, restoreErr := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, testTurn(2).Process)); !errors.Is(restoreErr, ErrInvalidExecutionState) {
 						t.Fatalf("invalid fan-out progress admitted: %v", restoreErr)
 					}
 					root := testTurn(2).Process

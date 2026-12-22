@@ -19,7 +19,7 @@ func singleChildRecord(t testing.TB) (*definition, executionState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{Child: &singleChild{Invocation: child.Pending()}}
+	state := executionState{Child: &singleChild{Invocation: child.Open(run.ProcessID{})}}
 	return mustDefinition(t, "test.call", stage), state
 }
 
@@ -46,10 +46,10 @@ func TestRestoreRejectsASingleChildWithoutItsInvocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := mustPayload(t, 1)
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position())); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, encoded, testTurn(1).Process)); err != nil {
 		t.Fatalf("valid single child rejected: %v", err)
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, withoutChildInvocation(t, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position())); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, withoutChildInvocation(t, encoded), testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatalf("single child without invocation admitted: %v", err)
 	}
 }
@@ -62,8 +62,8 @@ func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
 	}
 	input := mustPayload(f, 1)
 	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind,
-		runtest.RestorePoint(input, encoded, testTurn(1).Process, testTurn(1).EffectID(0).Position()),
-		runtest.RestorePoint(input, withoutChildInvocation(f, encoded), testTurn(1).Process, testTurn(1).EffectID(0).Position()),
+		runtest.RestorePoint(input, encoded, testTurn(1).Process),
+		runtest.RestorePoint(input, withoutChildInvocation(f, encoded), testTurn(1).Process),
 	)
 }
 

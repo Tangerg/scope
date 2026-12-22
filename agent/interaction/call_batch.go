@@ -15,8 +15,11 @@ type callBatch struct {
 	window      []proposedCall
 }
 
+// A window holds either tool calls or delegate calls, never both.
+func (c callBatch) delegated() bool { return c.window[0].child != nil }
+
 func (c callBatch) limit(d *definition) int {
-	if c.window[0].child != nil {
+	if c.delegated() {
 		return len(c.window)
 	}
 	return min(len(c.window), d.maxConcurrentToolCalls)
@@ -34,7 +37,11 @@ func (c callBatch) declared(position run.EffectPosition) (int, bool) {
 	})
 }
 
+// pending finds the tool call that awaits the settlement of position.
 func (c callBatch) pending(position run.EffectPosition) (int, bool) {
+	if c.delegated() {
+		return 0, false
+	}
 	if index, found := c.declared(position); found {
 		return index, c.Invocations[index].progress == nil
 	}
@@ -77,15 +84,13 @@ func (c callBatch) validate(ctx context.Context, definition *definition, point r
 		var pending bool
 		switch progress := invocation.progress.(type) {
 		case nil:
-			outstanding++
+			if call.child == nil {
+				outstanding++
+			}
 		case *toolCallResult:
 			active--
 			if err := definition.validateCallResult(call.Name, *progress, ""); err != nil {
 				return fmt.Errorf("%w: call result: %w", ErrInvalidExecutionState, err)
-			}
-		case runningDelegate:
-			if call.child == nil {
-				return ErrInvalidExecutionState
 			}
 		case resumedCall:
 			if call.child != nil {
@@ -113,12 +118,12 @@ func (c callBatch) validate(ctx context.Context, definition *definition, point r
 		return ErrInvalidExecutionState
 	}
 	// The kernel supplies each pending or delivered-but-unconsumed Effect
-	// exactly once. Match by position, independently of delivery order.
+	// exactly once, and none for a delegated child. Match by position,
+	// independently of delivery order.
 	for id := range point.Effects {
 		position := id.Position()
 		if !continuations[position] {
-			index, found := c.declared(position)
-			if !found || c.Invocations[index].progress != nil {
+			if _, awaited := c.pending(position); !awaited {
 				return ErrInvalidExecutionState
 			}
 		}
@@ -148,31 +153,22 @@ func (c callBatch) obligations() (int, []run.Wait, error) {
 	return active, waits, nil
 }
 
-func (c callBatch) complete(completion run.Completion, d *definition) (*run.Failure, error) {
+func (c callBatch) settle(completion run.Completion, d *definition) (*run.Failure, error) {
 	index, found := c.pending(completion.Effect.Position())
 	if !found {
 		return nil, ErrInvalidProtocol
 	}
-	call := c.window[index]
-	invocation := &c.Invocations[index]
-	if call.child != nil {
-		return nil, invocation.acceptDelegate(completion, call.child.Key)
-	}
-	return invocation.acceptToolSettlement(*call.ToolCall, completion, d)
+	return c.Invocations[index].settle(*c.window[index].ToolCall, completion, d)
 }
 
-func (c callBatch) exit(parent run.ProcessID, exit run.Exit) error {
-	if owner, _ := exit.Child.Parent(); owner != parent {
-		return ErrInvalidProtocol
-	}
-	key, _ := exit.Child.Key()
-	for index, invocation := range c.Invocations {
-		if _, running := invocation.progress.(runningDelegate); !running || c.window[index].child.Key != key {
+// report answers the open delegate call that started child under parent.
+func (c callBatch) report(parent, child run.ProcessID, result toolCallResult) error {
+	owner, _ := child.Parent()
+	key, _ := child.Key()
+	for index := range c.Invocations {
+		spec := c.window[index].child
+		if spec == nil || owner != parent || spec.Key != key || c.Invocations[index].progress != nil {
 			continue
-		}
-		result, err := delegateCallResult(exit.Termination)
-		if err != nil {
-			return err
 		}
 		c.Invocations[index].progress = &result
 		return nil

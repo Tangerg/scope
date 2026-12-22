@@ -130,7 +130,14 @@ func TestCheckpointRecoveryDoesNotRequireReapedProgramImplementations(t *testing
 		}
 		return child.Erase(), nil
 	})})
-	child = treeFixtureProgram(t, runtime, 1, false, false, Budget{Steps: NewQuota(2)})
+	// The grandchild outlives its first Step, so one checkpoint retains it.
+	grandchild := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.grandchild"), step: func(_ context.Context, turn Turn) (Transition, error) {
+		if turn.Step == 1 {
+			return Continue(0)
+		}
+		return Complete(0, controlValue(EncodePayload(0)))
+	}}, Revision: "one"}))
+	child = treeFixtureParent(t, runtime, false, Budget{Steps: NewQuota(2)}, grandchild.Erase())
 	definition := &dynamicChildDefinition{descriptor: kernelDescriptor(t, "test.dynamic_parent"), child: child.ProgramRef()}
 	program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Revision: "one", Configuration: definition.child}))
 	handle := controlValue(runtime.Start(t.Context(), program, StartRequest[int]{ID: hostStartID()}))

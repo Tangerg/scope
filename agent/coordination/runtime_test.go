@@ -165,12 +165,12 @@ func TestFirstSuccessMatchesExplicitCompletionAndExit(t *testing.T) {
 	}
 	a := require(turn(1).Process.Child(require(run.ParseChildKey("a"))))
 	b := require(turn(1).Process.Child(require(run.ParseChildKey("b"))))
-	second := turn(2, run.Completion{Effect: turn(1).EffectID(1), Outcome: settled(b)}, run.Completion{Effect: turn(1).EffectID(0), Outcome: settled(a)}, run.Exit{Child: b, Termination: ended(2)})
+	second := turn(2, run.Exit{Child: b, Termination: ended(2)})
 	transition := require(execution.Step(t.Context(), second))
 	if transition.Kind() != run.TransitionKindYield || transition.EffectCount() != 1 {
 		t.Fatal("loser was not canceled")
 	}
 	state := require(execution.Snapshot())
-	third := turn(3, run.Exit{Child: a, Termination: ended(-1)}, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})})
+	third := turn(3, run.Completion{Effect: second.EffectID(0), Outcome: settled(struct{}{})}, run.Exit{Child: a, Termination: ended(-1)})
 	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input, InitialTurn: turn(1), FollowingTurns: []run.Turn{second, third}, RestoredCases: []runtest.ExecutionConformanceCase{{Name: "cancel drain", Point: runtest.RestorePoint(input, state, turn(1).Process, second.EffectID(0).Position()), Turn: third}}})
 }

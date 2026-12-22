@@ -38,13 +38,14 @@ func (p ProcessProgress) preparedEffects(pending int) uint64 {
 	return p.CompletedEffects + uint64(pending)
 }
 
-// A definite completion counts even when termination discards the message.
-// Signals and child exits are the only other sources of accepted messages.
-func (p ProcessProgress) usage(pending int, signals, exits uint64) Usage {
+// Each completed Effect owes one message, counted even when termination
+// discards it. A start answers with its child's Exit, so a child still active
+// has not delivered the message its completed start owes.
+func (p ProcessProgress) usage(pending int, signals, activeChildren uint64) Usage {
 	return Usage{
 		CommittedSteps:   p.CommittedSteps,
 		PreparedEffects:  p.preparedEffects(pending),
-		AcceptedMessages: p.CompletedEffects + signals + exits,
+		AcceptedMessages: p.CompletedEffects - activeChildren + signals,
 	}
 }
 
@@ -90,8 +91,6 @@ func UsageFromRecord(record Record) (ProcessID, Usage) {
 	case SignalAdmitted:
 		return value.Process, Usage{AcceptedMessages: 1}
 	case ChildCanceled:
-		return value.EffectID().Process, Usage{AcceptedMessages: 1}
-	case Spawned:
 		return value.EffectID().Process, Usage{AcceptedMessages: 1}
 	case EffectSettled:
 		if value.Outcome.Status() != SettlementStatusUnknown {
@@ -157,7 +156,7 @@ func resourceQuantitiesFit(limit uint64, quantities ...uint64) bool {
 }
 
 // Root Started owns the resolved policy. Child records never repeat these
-// limits. Message capacity reserves Completions and child Exits before dispatch,
+// limits. Message capacity reserves the answer to every Effect before dispatch,
 // so admitted work can finish even while external Signals arrive.
 // A Step over MaxRecordBytes fails its process, and an outcome over it settles
 // Unknown. A checkpoint covers the whole tree, so one over its limit stops the

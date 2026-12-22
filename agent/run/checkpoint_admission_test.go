@@ -108,6 +108,33 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		{"foreign exit owner", func(p *ProcessCheckpoint) {
 			p.Inbox = controlValue(NewInbox(Exit{Child: controlValue(ParseProcessID("foreign/child")), Termination: Termination{output: p.Started.Input}}))
 		}},
+		{"foreign rejection owner", func(p *ProcessCheckpoint) {
+			p.Progress = ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}
+			p.Inbox = controlValue(NewInbox(checkpointRejection(controlValue(ParseProcessID("foreign/child")))))
+		}},
+		{"duplicate rejection", func(p *ProcessCheckpoint) {
+			p.Progress = ProcessProgress{CommittedSteps: 1, CompletedEffects: 2}
+			rejection := checkpointRejection(controlValue(p.Started.Process.Child(controlValue(ParseChildKey("child")))))
+			p.Inbox = controlValue(NewInbox(rejection, rejection))
+		}},
+		{"rejection without a settled start", func(p *ProcessCheckpoint) {
+			p.Progress.CommittedSteps = 1
+			p.Inbox = controlValue(NewInbox(checkpointRejection(controlValue(p.Started.Process.Child(controlValue(ParseChildKey("child")))))))
+		}},
+		{"pending start of a rejected child", func(p *ProcessCheckpoint) {
+			p.Progress = ProcessProgress{CommittedSteps: 2, CompletedEffects: 1}
+			p.Pending = []PendingCheckpoint{checkpointStart(p, 0)}
+			p.Inbox = controlValue(NewInbox(checkpointRejection(controlValue(p.Started.Process.Child(controlValue(ParseChildKey("child")))))))
+		}},
+		{"pending start of a reaped child", func(p *ProcessCheckpoint) {
+			p.Progress = ProcessProgress{CommittedSteps: 2, CompletedEffects: 1}
+			p.Pending = []PendingCheckpoint{checkpointStart(p, 0)}
+			p.ReapedChildren = []ReapedChild{{Key: controlValue(ParseChildKey("child")), SpawnLSN: 5}}
+		}},
+		{"two pending starts of one child", func(p *ProcessCheckpoint) {
+			p.Progress.CommittedSteps = 1
+			p.Pending = []PendingCheckpoint{checkpointStart(p, 0), checkpointStart(p, 1)}
+		}},
 		{"pending without a declaration", func(p *ProcessCheckpoint) { p.Pending = []PendingCheckpoint{{}} }},
 		{"future effect step", func(p *ProcessCheckpoint) {
 			pending := checkpointPending(p)
@@ -305,6 +332,15 @@ func checkpointPending(p *ProcessCheckpoint) PendingCheckpoint {
 	return PendingCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(nullPayload, replayNever))}
 }
 
+func checkpointStart(p *ProcessCheckpoint, index uint32) PendingCheckpoint {
+	spec := ChildSpec{Key: controlValue(ParseChildKey("child")), ProgramRef: p.Started.Program, Input: p.Started.Input}
+	return PendingCheckpoint{Position: EffectPosition{Step: 1, Index: index}, Effect: controlValue(NewChildStartEffect(spec))}
+}
+
+func checkpointRejection(child ProcessID) Rejection {
+	return Rejection{Child: child, Failure: controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected"))}
+}
+
 func assertCheckpointRejected(t *testing.T, root ProcessID, checkpoint Checkpoint) {
 	t.Helper()
 	cut := Log{Root: root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}
@@ -408,16 +444,16 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	spawn := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
 
 	log = integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: parent.At},
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0, spawn)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
 		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: child.At})
 	exit := Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At}
 	after := integrityAppend(log, exit)
-	complete := Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Complete(0, parent.Input)), At: parent.At}
-	partial := integrityAppend(after, Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: controlValue(Continue(1)), At: parent.At})
-	checkpoint := controlValue(partial.fold(nil))
+	complete := Stepped{Process: log.Root, Step: 2, Transition: controlValue(Complete(0, parent.Input)), At: parent.At}
+	seen := integrityAppend(after, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Continue(0)), At: parent.At})
+	checkpoint := controlValue(seen.fold(nil))
 	if checkpoint.lookup(child.Process) == nil {
-		t.Fatal("consuming the start completion also retired the child")
+		t.Fatal("a Step that left the exit unread retired the child")
 	}
 	captured := checkpoint.rootProcess.materialize(controlValue(NewExecutionState("fixture", parent.Input)))
 	if captured.Inbox.Len() != 1 || captured.Inbox.At(0).(Exit).Child != child.Process {
@@ -428,7 +464,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 		name    string
 		history Log
 	}{
-		{"consumed", integrityAppend(partial, Stepped{Process: log.Root, Step: 3, Delivered: 1, Transition: controlValue(Continue(1)), At: parent.At})},
+		{"consumed", integrityAppend(seen, Stepped{Process: log.Root, Step: 3, Delivered: 1, Transition: controlValue(Continue(1)), At: parent.At})},
 		{"finished before exit", integrityAppend(log, complete, exit)},
 		{"finished after exit", integrityAppend(after, complete)},
 		{"execution rejected", integrityAppend(after, ExecutionFailed{Process: log.Root, Failure: failure, At: parent.At})},
@@ -444,7 +480,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 				snapshot = controlValue(NewExecutionState("fixture", parent.Input))
 			}
 			process := state.rootProcess.materialize(snapshot)
-			if process.Inbox.Len() != 0 || len(process.ReapedChildren) != 1 || process.ReapedChildren[0].Key != key || process.ReapedChildren[0].SpawnLSN != 4 || state.rootProcess.usage().AcceptedMessages != 2 {
+			if process.Inbox.Len() != 0 || len(process.ReapedChildren) != 1 || process.ReapedChildren[0].Key != key || process.ReapedChildren[0].SpawnLSN != 4 || state.rootProcess.usage().AcceptedMessages != 1 {
 				t.Fatalf("retired child changed its messages or accounting: %+v", process)
 			}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: test.history.Head() + 1, Epoch: test.history.Epoch(), Record: Checkpoint{Processes: []ProcessCheckpoint{process}}}}}

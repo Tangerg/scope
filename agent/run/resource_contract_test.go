@@ -170,16 +170,11 @@ func TestChildAdmissionCannotCreateWorkAuthority(t *testing.T) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{controlValue(NewChildStartEffect(spec))})
 				}
-				for _, message := range turn.Messages.All {
-					if completion, ok := message.(Completion); ok {
-						admitted := 0
-						if completion.Outcome.Status() == SettlementStatusSucceeded {
-							admitted = 1
-						}
-						return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(admitted)))
-					}
+				admitted := 0
+				if _, started := turn.Messages.At(0).(Exit); started {
+					admitted = 1
 				}
-				return Transition{}, ErrInvalidMessage
+				return Complete(1, controlValue(EncodePayload(admitted)))
 			}}
 			program := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{Definition: definition, Configuration: spec, Revision: "one"}))
 			id := hostStartID()
@@ -225,7 +220,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				entered, release := make(chan struct{}), make(chan struct{})
 				var callbacks atomic.Int32
 				runtime := kernelRuntime(t, Config{
-					Budget: Budget{Messages: NewQuota(6)},
+					Budget: Budget{Messages: NewQuota(4)},
 					ProcessAdmitter: ProcessAdmitterFunc(func(ctx context.Context, admission ProcessAdmission) error {
 						key, child := admission.ProcessID().Key()
 						if !child {
@@ -272,8 +267,8 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 						t.Fatal(err)
 					}
 				} else {
-					// Four message slots cover both completions and both possible exits.
-					// This answer consumes one of the two remaining slots.
+					// Two message slots answer the two starts. This answer spends one
+					// of the two that the first grant needs.
 					if err := handle.Pause(ctx, "hold deliveries"); err != nil {
 						t.Fatal(err)
 					}
@@ -312,7 +307,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 				if callbacks.Load() != 2 || len(children) != 1 || children[0].Position.Index != 1 || children[0].Process != controlValue(handle.ID().Child(second)) || !slices.Equal(rejected, []uint32{0}) {
 					t.Fatalf("grant reassigned: callbacks=%d children=%v rejected=%v", callbacks.Load(), children, rejected)
 				}
-				if got := controlValue(result.Output()); got != 4 || result.Usage().AcceptedMessages != 4 {
+				if got := controlValue(result.Output()); got != 3 || result.Usage().AcceptedMessages != 3 {
 					t.Fatalf("delivered %d, usage %+v", got, result.Usage())
 				}
 			})

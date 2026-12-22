@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestPendingStartReservesAnExitUntilRejectedOrTransferredToAChild(t *testing.T) {
+func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 	initial := integrityInitialLog(t)
 	parent := initial.Entries[0].Record.(Started)
 	parent.Budget.Messages = NewQuota(3)
@@ -31,25 +31,20 @@ func TestPendingStartReservesAnExitUntilRejectedOrTransferredToAChild(t *testing
 	}
 	for name, log := range map[string]Log{"full": prepared, "restored": cut} {
 		t.Run(name, func(t *testing.T) {
-			if err := integrityAppend(log, signal("early")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
-				t.Fatalf("pending exit reservation lost: %v", err)
-			}
-			child := controlValue(initial.Root.Child(key))
-			spawned := integrityAppend(log, Spawned{Process: child, Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At})
-			if err := spawned.Validate(); err != nil {
-				t.Fatal(err)
-			}
-			if err := integrityAppend(spawned, signal("early")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
-				t.Fatalf("active child lost its exit reservation: %v", err)
-			}
 			rejected := controlValue(NewFailedSettlement(controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected")), Payload{}))
-			after := integrityAppend(log, EffectSettled{ID: EffectID{Process: initial.Root, Step: 1}, Outcome: rejected, At: parent.At},
-				unknown, signal("free"))
-			if err := after.Validate(); err != nil {
-				t.Fatalf("rejected child did not release the exit reservation: %v", err)
-			}
-			if err := integrityAppend(after, signal("extra")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
-				t.Fatalf("unresolved call lost its completion reservation: %v", err)
+			for state, settled := range map[string]Log{
+				"pending":  log,
+				"started":  integrityAppend(log, Spawned{Process: controlValue(initial.Root.Child(key)), Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At}),
+				"rejected": integrityAppend(log, EffectSettled{ID: EffectID{Process: initial.Root, Step: 1}, Outcome: rejected, At: parent.At}),
+			} {
+				// The start and the unresolved call leave one of three slots.
+				free := integrityAppend(settled, signal("free"))
+				if err := free.Validate(); err != nil {
+					t.Fatalf("%s start held more than one message: %v", state, err)
+				}
+				if err := integrityAppend(free, signal("extra")).Validate(); !errors.Is(err, ErrResourceLimitExceeded) {
+					t.Fatalf("%s start lost its reservation: %v", state, err)
+				}
 			}
 		})
 	}
@@ -71,22 +66,22 @@ func TestLogUsageRetainsReapedWorkAndCountsOnlyDefiniteMessages(t *testing.T) {
 	checkpointIndex := len(log.Entries)
 	log = integrityAppend(log, checkpoint, Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At},
 		EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload)), At: parent.At})
-	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 2}) {
+	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 1, PreparedEffects: 2, AcceptedMessages: 1}) {
 		t.Fatalf("unknown outcome counted as a message: %+v", got)
 	}
 	settled := EffectSettled{ID: externalID, Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, parent.Input)), At: parent.At}
 	log = integrityAppend(log, settled,
 		Stepped{Process: child.Process, Step: 1, Transition: controlValue(Complete(0, child.Input)), At: recordedNow()},
 		Exited{Process: child.Process, Termination: Termination{output: child.Input}, At: child.At},
-		Stepped{Process: log.Root, Step: 2, Delivered: 3, Transition: controlValue(Complete(3, parent.Input)), At: recordedNow()},
+		Stepped{Process: log.Root, Step: 2, Delivered: 2, Transition: controlValue(Complete(2, parent.Input)), At: recordedNow()},
 		Exited{Process: log.Root, Termination: Termination{output: parent.Input}, At: parent.At})
 	assertUsageAtEveryCheckpoint(t, log)
 	inspection := controlValue(log.Inspect())
 	root, found := inspection.Process(log.Root)
-	if !found || len(inspection.Processes) != 1 || root.Usage != (Usage{CommittedSteps: 2, PreparedEffects: 2, AcceptedMessages: 4}) {
+	if !found || len(inspection.Processes) != 1 || root.Usage != (Usage{CommittedSteps: 2, PreparedEffects: 2, AcceptedMessages: 3}) {
 		t.Fatalf("root accounting or reaping changed: %+v", inspection)
 	}
-	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 3, PreparedEffects: 2, AcceptedMessages: 4}) {
+	if got := controlValue(log.Usage()); got != (Usage{CommittedSteps: 3, PreparedEffects: 2, AcceptedMessages: 3}) {
 		t.Fatalf("historical usage lost reaped work: %+v", got)
 	}
 	cut := Log{Root: log.Root, Entries: log.Entries[checkpointIndex:]}

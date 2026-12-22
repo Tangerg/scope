@@ -81,7 +81,7 @@ func publicConformanceFailures() []conformanceFailure {
 		{"accepted signal receipt disappears", "signal receipts survive recovery", "recovered signal retry accepted=true", brokenStoreSuite(omitSignalReceipt)},
 		{"accepted start declaration changes", "start retries do not activate another writer", "conflicts with committed intent", brokenStoreSuite(rewriteStartedInput)},
 		{"observation read fails after a step", "local waits have no handshake", "probe cannot read committed steps", brokenStoreSuite(refuseSteppedLoad)},
-		{"child admission cannot commit", "one duplicate child key succeeds", "probe cannot commit child admission", brokenStoreSuite(refuseChildAdmission)},
+		{"child admission cannot commit", "reaped child paths cannot be reused", "probe cannot commit child admission", brokenStoreSuite(refuseChildAdmission)},
 		{"descendant exit cannot commit", "descendant exits precede their parents", "probe cannot commit child exit", brokenStoreSuite(refuseChildExit)},
 		{"signal append fails", "local waits have no handshake", "probe cannot admit signal", brokenStoreSuite(refuseSignalReceipt)},
 		{"recovery activation fails", "durable observations survive takeover", "probe cannot activate writer", brokenStoreSuite(refuseActivation)},

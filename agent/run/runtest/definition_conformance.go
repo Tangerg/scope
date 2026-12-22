@@ -357,7 +357,8 @@ func RestorePoint(input run.Payload, state run.ExecutionState, process run.Proce
 }
 
 // UnconsumedEffects projects the outstanding positions after a successful
-// Step. A Completion remains outstanding until the Step consumes its message.
+// Step. A Completion remains outstanding until the Step consumes its message;
+// a child start never is, because its answer names the child.
 func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
 	consumed := make(map[run.EffectID]struct{})
 	for i, message := range turn.Messages.All {
@@ -374,8 +375,10 @@ func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Tr
 			remaining = append(remaining, id.Position())
 		}
 	}
-	for i := range transition.EffectCount() {
-		remaining = append(remaining, turn.EffectID(uint32(i)).Position())
+	for i, effect := range transition.Effects() {
+		if _, start := effect.ChildStart(); !start {
+			remaining = append(remaining, turn.EffectID(uint32(i)).Position())
+		}
 	}
 	return remaining
 }

@@ -290,6 +290,7 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 	answers := make(map[WaitKey]bool)
 	effects := make(map[EffectID]struct{})
 	children := make(map[ProcessID]struct{})
+	var exits uint64
 	original := p.Inbox
 	for index, message := range original.All {
 		switch value := message.(type) {
@@ -313,21 +314,29 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 				return false
 			}
 		case Exit:
-			if parent, child := value.Child.Parent(); !child || parent != p.Started.Process || !claim(children, value.Child) {
+			if !p.owns(value.Child) || !claim(children, value.Child) {
+				return false
+			}
+			exits++
+		case Rejection:
+			if !p.owns(value.Child) || !claim(children, value.Child) {
 				return false
 			}
 		default:
 			return false
 		}
 	}
-	exits := uint64(len(children))
-	if exits > retained || uint64(len(effects)) > p.Progress.CompletedEffects {
-		return false
-	}
-	if !p.resourcesValid(retained, exits, uint64(len(signals))) {
+	// A Completion and a Rejection each settled an Effect that no child started.
+	unread := uint64(len(effects)) + uint64(len(children)) - exits
+	if exits > retained || !p.resourcesValid(retained, retained-exits, uint64(len(signals)), unread) {
 		return false
 	}
 	return p.waitingValid(signals, answers, retained-exits)
+}
+
+func (p ProcessCheckpoint) owns(child ProcessID) bool {
+	parent, ok := child.Parent()
+	return ok && parent == p.Started.Process
 }
 
 // claim records key and reports whether it was not already present.
@@ -360,16 +369,16 @@ func (p ProcessCheckpoint) completionOwed(completion Completion) bool {
 	return !pending
 }
 
-func (p ProcessCheckpoint) resourcesValid(retained, exits, queuedSignals uint64) bool {
+func (p ProcessCheckpoint) resourcesValid(retained, active, queuedSignals, unread uint64) bool {
 	reaped := uint64(len(p.ReapedChildren))
 	signals := uint64(len(p.PriorReceipts)) + queuedSignals
 	completed := p.Progress.CompletedEffects
 	// Each started child required a completed start. Even pending effects
 	// and children still running have reserved a future message.
-	if completed < retained+reaped || !resourceQuantitiesFit(math.MaxUint64, completed, uint64(len(p.Pending)), signals, retained, reaped) {
+	if completed < retained+reaped+unread || !resourceQuantitiesFit(math.MaxUint64, completed, uint64(len(p.Pending)), signals) {
 		return false
 	}
-	usage := p.Progress.usage(len(p.Pending), signals, exits+reaped)
+	usage := p.Progress.usage(len(p.Pending), signals, active)
 	return (usage.CommittedSteps != 0 || usage.PreparedEffects == 0) && p.Started.Budget.covers(usage, allocation{}, 0)
 }
 

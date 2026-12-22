@@ -19,6 +19,11 @@ var (
 	ErrSignalConflict = errors.New("run: signal identity conflict")
 )
 
+// Message answers something a Step awaits. A Completion names the Effect it
+// settles, a Signal the wait it answers. A child start is answered by exactly
+// one message that names the child: its Exit, or the Rejection of a start that
+// never produced a process. A successful start alone delivers nothing, because
+// its parent already knows the child it declared.
 type Message interface{ message() }
 
 // SignalConfig specifies a delivery and its idempotency key.
@@ -197,8 +202,17 @@ type Exit struct {
 func (Exit) message()      {}
 func (e Exit) Valid() bool { return e.Child.Valid() && e.Termination.Valid() }
 
+// Rejection reports that Child was never started, so it has no Exit.
+type Rejection struct {
+	Child   ProcessID `json:"child"`
+	Failure Failure   `json:"failure"`
+}
+
+func (Rejection) message()      {}
+func (r Rejection) Valid() bool { return r.Child.Valid() && r.Failure.Valid() }
+
 // Message has value receivers, so pointers also satisfy the interface.
-// Only the three value forms can be delivered or retained in an inbox.
+// Only the value forms can be delivered or retained in an inbox.
 func validMessage(message Message) bool {
 	switch value := message.(type) {
 	case Signal:
@@ -206,6 +220,8 @@ func validMessage(message Message) bool {
 	case Completion:
 		return value.Valid()
 	case Exit:
+		return value.Valid()
+	case Rejection:
 		return value.Valid()
 	default:
 		return false
@@ -290,6 +306,8 @@ func (i *Inbox) MarshalJSONTo(encoder *jsontext.Encoder) error {
 			wire[index].Completion = &value
 		case Exit:
 			wire[index].Exit = &value
+		case Rejection:
+			wire[index].Rejection = &value
 		}
 	}
 	return jsoncodec.Encode(encoder, &wire)
@@ -302,7 +320,7 @@ func (i *Inbox) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	}
 	value := make([]Message, len(wire))
 	for index, item := range wire {
-		if !jsonwire.ExactlyOne(item.Signal != nil, item.Completion != nil, item.Exit != nil) {
+		if !jsonwire.ExactlyOne(item.Signal != nil, item.Completion != nil, item.Exit != nil, item.Rejection != nil) {
 			return fmt.Errorf("%w: exactly one message variant is required", ErrInvalidMessage)
 		}
 		switch {
@@ -310,8 +328,10 @@ func (i *Inbox) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 			value[index] = *item.Signal
 		case item.Completion != nil:
 			value[index] = *item.Completion
-		default:
+		case item.Exit != nil:
 			value[index] = *item.Exit
+		default:
+			value[index] = *item.Rejection
 		}
 		if !validMessage(value[index]) {
 			return ErrInvalidMessage
@@ -325,6 +345,7 @@ type messageWire struct {
 	Signal     *Signal     `json:"signal,omitzero"`
 	Completion *Completion `json:"completion,omitzero"`
 	Exit       *Exit       `json:"exit,omitzero"`
+	Rejection  *Rejection  `json:"rejection,omitzero"`
 }
 
 type signalBatch []Signal

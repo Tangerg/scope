@@ -87,17 +87,13 @@ func termination(facts map[string]any) run.Termination {
 	return decoded
 }
 
-// ends delivers the start receipt and the exit of the child a Step requested.
-func ends(awaiting run.Execution, request run.EffectID, termination run.Termination) []run.Message {
-	process := planningValue(request.Process.Child(planningValue(awaiting.(*execution).state.childKey())))
-	return []run.Message{
-		run.Completion{Effect: request, Outcome: planningValue(run.NewSettlement(run.SettlementStatusSucceeded, planningValue(run.EncodePayload(process))))},
-		run.Exit{Child: process, Termination: termination},
-	}
+// ends delivers the exit of the child awaiting expects.
+func ends(awaiting run.Execution, termination run.Termination) run.Message {
+	return run.Exit{Child: awaiting.(*execution).state.Child.Process(), Termination: termination}
 }
 
-func rejects(request run.EffectID, failure run.Failure) run.Message {
-	return run.Completion{Effect: request, Outcome: planningValue(run.NewFailedSettlement(failure, run.Payload{}))}
+func rejects(awaiting run.Execution, failure run.Failure) run.Message {
+	return run.Rejection{Child: awaiting.(*execution).state.Child.Process(), Failure: failure}
 }
 
 func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
@@ -106,21 +102,20 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 	input := planningValue(run.EncodePayload("task"))
 	name := config.Actions[0].Action.Name()
 	acting := func() executionState {
-		return executionState{WorldState: validationWorld(t), Action: name, Child: child.Pending()}
+		return executionState{WorldState: validationWorld(t), Action: name, Child: child.Open(run.ProcessID{})}
 	}
-	request := validationTurn(2).EffectID(0)
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, planningValue(new(acting()).snapshot()), request.Process, request.Position())); err != nil {
-		t.Fatalf("valid pending action rejected: %v", err)
-	}
-	for _, awaiting := range []executionState{acting(), {WorldState: validationWorld(t), Sensing: true, Child: child.Pending()}} {
+	process := validationTurn(2).Process
+	for _, awaiting := range []executionState{acting(), {WorldState: validationWorld(t), Sensing: true, Child: child.Open(run.ProcessID{})}} {
 		snapshot := planningValue(awaiting.snapshot())
-		if strings.Contains(string(snapshot.Payload().JSON()), `"effect"`) {
+		restored := planningValue(definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, process)))
+		if owned := restored.(*execution).state.Child.Process(); owned != planningValue(process.Child(planningValue(awaiting.childKey()))) {
+			t.Fatalf("restored child %v", owned)
+		}
+		if strings.Contains(string(snapshot.Payload().JSON()), process.String()) {
 			t.Fatal("snapshot retained a kernel identity")
 		}
-		for _, effects := range [][]run.EffectPosition{nil, {validationTurn(2).EffectID(1).Position()}, {validationTurn(1).EffectID(0).Position(), request.Position()}} {
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, request.Process, effects...)); !errors.Is(err, ErrInvalidExecutionState) {
-				t.Fatalf("restored one pending child with effects %v: %v", effects, err)
-			}
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, snapshot, process, run.EffectPosition{Step: 1})); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Fatalf("restored an open child beside another Effect: %v", err)
 		}
 	}
 	attempt := func(status AttemptStatus) Attempt {
@@ -163,42 +158,26 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state := acting()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, planningValue(state.snapshot()), request.Process, request.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, planningValue(state.snapshot()), process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("restored contradictory progress: %v", err)
 			}
 		})
 	}
 }
 
-func TestPlanningChildRestoreRequiresTheExactOutstandingAttempt(t *testing.T) {
+func TestPlanningAcceptsOnlyTheChildItAwaits(t *testing.T) {
 	definition := planningValue(validationDefinition(validationConfig(t)))
 	input := planningValue(run.EncodePayload("task"))
-	acting := executionState{WorldState: validationWorld(t), Action: "action.finish"}
 	for _, sensing := range []bool{false, true} {
-		state := acting
-		state.Sensing = sensing
-		request := validationTurn(2).EffectID(0)
-		process := planningValue(request.Process.Child(planningValue(state.childKey())))
-		state.Child = child.Running(process)
-		running := planningValue(state.snapshot())
-		restored, err := definition.Restore(t.Context(), runtest.RestorePoint(input, running, request.Process))
-		if err != nil {
-			t.Fatalf("valid child ownership rejected: %v", err)
-		}
-		if owned := restored.(*execution).state.Child.Process(); owned != process {
-			t.Fatalf("restored child %v, want %v", owned, process)
-		}
-		if _, err = definition.Restore(t.Context(), runtest.RestorePoint(input, running, request.Process, request.Position())); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatal("running child retained its start Effect", err)
-		}
-		state.Child = child.Pending()
-		pending := runtest.RestorePoint(input, planningValue(state.snapshot()), request.Process, request.Position())
-		other := state
-		other.Attempts = []Attempt{{ActionName: "action.finish", Status: AttemptSucceeded}}
-		for _, key := range []run.ChildKey{planningValue(other.childKey()), planningValue(run.ParseChildKey("planning.unrelated"))} {
-			current := planningValue(definition.Restore(t.Context(), pending))
-			receipt := run.Completion{Effect: request, Outcome: planningValue(run.NewSettlement(run.SettlementStatusSucceeded, planningValue(run.EncodePayload(planningValue(request.Process.Child(key))))))}
-			if _, err := current.Step(t.Context(), validationTurn(3, receipt)); !errors.Is(err, child.ErrInvalidMessage) {
+		state := executionState{WorldState: validationWorld(t), Action: "action.finish", Sensing: sensing, Child: child.Open(run.ProcessID{})}
+		parent := validationTurn(2).Process
+		point := runtest.RestorePoint(input, planningValue(state.snapshot()), parent)
+		later := state
+		later.Attempts = []Attempt{{ActionName: "action.finish", Status: AttemptSucceeded}}
+		for _, key := range []run.ChildKey{planningValue(later.childKey()), planningValue(run.ParseChildKey("planning.unrelated"))} {
+			current := planningValue(definition.Restore(t.Context(), point))
+			exit := run.Exit{Child: planningValue(parent.Child(key)), Termination: completedWith("done")}
+			if _, err := current.Step(t.Context(), validationTurn(3, exit)); !errors.Is(err, ErrInvalidProtocol) {
 				t.Fatal("accepted unrelated child", err)
 			}
 		}
@@ -221,8 +200,7 @@ func TestPlanningRestoresQueuedMessagesAndKeepsFailedActionsExcluded(t *testing.
 			t.Fatalf("step %d reused a child: %+v", index+1, start)
 		}
 		started[start.Key] = true
-		request := validationTurn(uint64(index + 1)).EffectID(0)
-		turn := validationTurn(request.Step+1, ends(current, request, outcome)...)
+		turn := validationTurn(uint64(index+2), ends(current, outcome))
 		checkpoint := run.ProcessCheckpoint{Started: run.Started{Process: turn.Process, Input: input}, State: planningValue(current.Snapshot()), Inbox: turn.Messages}
 		current = planningValue(d.Restore(t.Context(), checkpoint.RestorePoint()))
 		next = planningValue(current.Step(t.Context(), turn))
@@ -256,16 +234,15 @@ func TestPlanningCompletionUsesTheObservationThatEndedSearch(t *testing.T) {
 				return Plan{}, false, nil
 			})
 			definition := planningValue(validationDefinition(config))
-			request := validationTurn(3).EffectID(0)
-			state := executionState{Sensing: true, Child: child.Pending()}
+			state := executionState{Sensing: true, Child: child.Open(run.ProcessID{})}
 			observed := validationWorld(t)
 			if test.confirm {
 				state.Action = config.Actions[0].Action.Name()
 				state.WorldState = observed
 				observed = planningValue(observed.Apply(slices.Collect(config.Goal.Conditions())...))
 			}
-			execution := planningValue(definition.Restore(t.Context(), runtest.RestorePoint(planningValue(run.EncodePayload("work")), planningValue(state.snapshot()), request.Process, request.Position())))
-			next := planningValue(execution.Step(t.Context(), validationTurn(4, ends(execution, request, completedWith(observed))...)))
+			execution := planningValue(definition.Restore(t.Context(), runtest.RestorePoint(planningValue(run.EncodePayload("work")), planningValue(state.snapshot()), validationTurn(3).Process)))
+			next := planningValue(execution.Step(t.Context(), validationTurn(4, ends(execution, completedWith(observed)))))
 			payload, completed := next.Output()
 			if !completed {
 				t.Fatalf("observation left a pending transition: %v", next.Kind())
@@ -283,7 +260,7 @@ func observed(t *testing.T, config Config) (run.Execution, run.Transition, error
 	t.Helper()
 	execution := planningValue(planningValue(validationDefinition(config)).Start(planningValue(run.EncodePayload("task"))))
 	planningValue(execution.Step(t.Context(), validationTurn(1)))
-	transition, err := execution.Step(t.Context(), validationTurn(2, ends(execution, validationTurn(1).EffectID(0), completedWith(validationWorld(t)))...))
+	transition, err := execution.Step(t.Context(), validationTurn(2, ends(execution, completedWith(validationWorld(t)))))
 	return execution, transition, err
 }
 
@@ -315,7 +292,7 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 				return
 			}
 			failure, failed := transition.Failure()
-			if err != nil || !failed || failure.Code() != test.code || failure.Kind() != test.kind || transition.Consumed() != 2 {
+			if err != nil || !failed || failure.Code() != test.code || failure.Kind() != test.kind || transition.Consumed() != 1 {
 				t.Fatalf("planner failure classification: %+v, %v", transition, err)
 			}
 		})
@@ -324,25 +301,23 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 
 func TestPlanningEndsWhenSensingDoesNotComplete(t *testing.T) {
 	failure := planningValue(run.NewFailure(run.FailureKindExternal, "test.sensor.unavailable", "observation unavailable"))
-	request := validationTurn(1).EffectID(0)
 	for _, test := range []struct {
-		name     string
-		messages func(run.Execution) []run.Message
-		code     string
-		consumed uint32
+		name   string
+		answer func(run.Execution) run.Message
+		code   string
 	}{
-		{"failed sensor", func(e run.Execution) []run.Message { return ends(e, request, failedWith(failure)) }, failure.Code(), 2},
-		{"rejected sensor", func(run.Execution) []run.Message { return []run.Message{rejects(request, failure)} }, failure.Code(), 1},
-		{"canceled sensor", func(e run.Execution) []run.Message {
-			return ends(e, request, termination(map[string]any{"cause": run.TerminationCauseHostCancellation, "reason": "stop sensing"}))
-		}, failureCodeSensorNotCompleted, 2},
+		{"failed sensor", func(e run.Execution) run.Message { return ends(e, failedWith(failure)) }, failure.Code()},
+		{"rejected sensor", func(e run.Execution) run.Message { return rejects(e, failure) }, failure.Code()},
+		{"canceled sensor", func(e run.Execution) run.Message {
+			return ends(e, termination(map[string]any{"cause": run.TerminationCauseHostCancellation, "reason": "stop sensing"}))
+		}, failureCodeSensorNotCompleted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			execution := planningValue(planningValue(validationDefinition(validationConfig(t))).Start(planningValue(run.EncodePayload("task"))))
 			planningValue(execution.Step(t.Context(), validationTurn(1)))
-			transition := planningValue(execution.Step(t.Context(), validationTurn(2, test.messages(execution)...)))
+			transition := planningValue(execution.Step(t.Context(), validationTurn(2, test.answer(execution))))
 			got, failed := transition.Failure()
-			if !failed || got.Code() != test.code || got.Kind() != run.FailureKindExternal || transition.EffectCount() != 0 || transition.Consumed() != test.consumed {
+			if !failed || got.Code() != test.code || got.Kind() != run.FailureKindExternal || transition.EffectCount() != 0 || transition.Consumed() != 1 {
 				t.Fatalf("sensing failure was retried or misclassified: %+v", transition)
 			}
 		})
@@ -383,11 +358,11 @@ func TestPlanningChildRejectionIsObservedBeforeReplanning(t *testing.T) {
 		t.Fatal("planning did not start the action's child")
 	}
 	failure := planningValue(run.NewFailure(run.FailureKindContract, "test.child.rejected", "admission refused"))
-	observe := planningValue(execution.Step(t.Context(), validationTurn(3, rejects(validationTurn(2).EffectID(0), failure))))
+	observe := planningValue(execution.Step(t.Context(), validationTurn(3, rejects(execution, failure))))
 	if spec, ok := observe.Effects()[0].ChildStart(); !ok || spec.ProgramRef != config.Sensor.Program.ProgramRef() {
 		t.Fatal("child rejection replanned against an old world observation")
 	}
-	complete := planningValue(execution.Step(t.Context(), validationTurn(4, ends(execution, validationTurn(3).EffectID(0), completedWith(validationWorld(t)))...)))
+	complete := planningValue(execution.Step(t.Context(), validationTurn(4, ends(execution, completedWith(validationWorld(t))))))
 	payload, completed := complete.Output()
 	if !completed {
 		t.Fatal("excluded child action was selected again")

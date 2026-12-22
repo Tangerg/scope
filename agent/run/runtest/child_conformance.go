@@ -14,7 +14,7 @@ const childFixtureKind = "runtest.child"
 func runChildConformance(t *testing.T, factory func(*testing.T) run.Store) {
 	t.Run("reaped children stay absent after recovery", func(t *testing.T) { checkReapRecovery(t, factory(t)) })
 	t.Run("descendant exits precede their parents", func(t *testing.T) { checkChildExitOrder(t, factory(t)) })
-	t.Run("one duplicate child key succeeds", func(t *testing.T) { checkDuplicateChildKey(t, factory(t)) })
+	t.Run("one Step cannot name a child twice", func(t *testing.T) { checkDuplicateChildKey(t, factory(t)) })
 	t.Run("reaped child paths cannot be reused", func(t *testing.T) { checkReapedChildKey(t, factory(t)) })
 	t.Run("canceling joins blocked child admission", func(t *testing.T) { checkChildAdmissionCancellation(t, factory(t)) })
 }
@@ -75,15 +75,15 @@ func checkChildAdmissionCancellation(t *testing.T, store run.Store) {
 func checkReapRecovery(t *testing.T, store run.Store) {
 	gate := newAppendBarrier(store, func(batch run.Batch) bool {
 		for _, entry := range batch.Entries() {
-			// The second start reuses the key of the child this Step reaps.
-			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Step > 1 && step.Transition.EffectCount() > 0 {
+			// Only the Step that consumes the child's Exit continues.
+			if step, ok := entry.Record.(run.Stepped); ok && step.Process.IsRoot() && step.Transition.Kind() == run.TransitionKindContinue {
 				return true
 			}
 		}
 		return false
 	}, cutAfterAppend)
 	defer gate.abort()
-	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1, Reuse: true})
+	runtime, program := childRuntime(t, run.Config{Store: gate}, childScenario{Depth: 1})
 	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "reap"}, Input: conformanceInput(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func checkReapRecovery(t *testing.T, store run.Store) {
 	if err != nil || !child.Valid() || view.Status.Terminal() {
 		t.Fatalf("parent has not consumed the exit: %v, %v", child, err)
 	}
-	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1, Reuse: true})
+	recoveredRuntime, recoveredProgram := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1})
 	recovered, err := recoveredRuntime.Recover(t.Context(), recoveredProgram, handle.ID())
 	if err != nil {
 		t.Fatal(err)
@@ -155,59 +155,44 @@ func checkChildExitOrder(t *testing.T, store run.Store) {
 	}
 }
 
+// A Step that names one child twice fails its Process before any start.
 func checkDuplicateChildKey(t *testing.T, store run.Store) {
-	runtime, program := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1, Duplicate: true})
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "duplicate-child"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := handle.Await(t.Context())
-	if err != nil || result.Termination().Status() != run.StatusCompleted {
-		t.Fatalf("duplicate key outcome=%s error=%v", result.Termination().Status(), err)
-	}
-	log := loadStoreLog(t, store, handle.ID())
-	var accepted, rejected run.EffectID
-	for _, entry := range log.Entries {
-		switch record := entry.Record.(type) {
-		case run.Spawned:
-			if accepted.Valid() {
-				t.Fatal("duplicate child started")
-			}
-			accepted = record.EffectID()
-		case run.EffectSettled:
-			if rejected.Valid() || record.Outcome.Status() != run.SettlementStatusFailed {
-				t.Fatal("duplicate child did not get exactly one rejection")
-			}
-			rejected = record.ID
-		}
-	}
-	if accepted.Process != handle.ID() || rejected.Process != handle.ID() || accepted == rejected {
-		t.Fatalf("same-key requests: accepted=%v rejected=%v", accepted, rejected)
+	if children := runRejectedChildKey(t, store, childScenario{Depth: 1, Duplicate: true}); children != 0 {
+		t.Fatalf("a rejected Step started %d children", children)
 	}
 }
 
 func checkReapedChildKey(t *testing.T, store run.Store) {
-	runtime, program := childRuntime(t, run.Config{Store: store}, childScenario{Depth: 1, Reuse: true})
-	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "reuse-child"}, Input: conformanceInput(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := handle.Await(t.Context())
-	if err != nil || result.Termination().Status() != run.StatusCompleted {
-		t.Fatalf("reused path outcome=%s error=%v", result.Termination().Status(), err)
-	}
-	log := loadStoreLog(t, store, handle.ID())
-	children := 0
-	for _, entry := range log.Entries {
-		if started, ok := entry.Record.(run.Spawned); ok && started.Process.Depth() == 1 {
-			children++
-		}
-	}
-	if children != 1 {
+	if children := runRejectedChildKey(t, store, childScenario{Depth: 1, Reuse: true}); children != 1 {
 		t.Fatalf("same path was started %d times", children)
 	}
 }
 
+func runRejectedChildKey(t *testing.T, store run.Store, scenario childScenario) int {
+	t.Helper()
+	runtime, program := childRuntime(t, run.Config{Store: store}, scenario)
+	handle, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "runtest", Key: "child-key"}, Input: conformanceInput(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := handle.Await(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure, failed := result.Termination().Failure(); !failed || failure.Kind() != run.FailureKindContract {
+		t.Fatalf("a claimed child key ended with %v", result.Termination().Status())
+	}
+	children := 0
+	for _, entry := range loadStoreLog(t, store, handle.ID()).Entries {
+		if _, ok := entry.Record.(run.Spawned); ok {
+			children++
+		}
+	}
+	return children
+}
+
+// childScenario starts a chain of Depth processes over one leaf. The leaf's
+// parent alone violates the key contract, in its first Step or after reaping.
 type childScenario struct {
 	Depth     int
 	Duplicate bool
@@ -239,8 +224,9 @@ func childRuntime(t *testing.T, config run.Config, scenario childScenario) (*run
 		t.Fatal(err)
 	}
 	for level := range scenario.Depth {
-		definition := newChildDefinition(t, program, scenario.Duplicate && level == scenario.Depth-1)
-		definition.reuse = scenario.Reuse && level == scenario.Depth-1
+		lowest := level == 0
+		definition := newChildDefinition(t, program)
+		definition.duplicate, definition.reuse = lowest && scenario.Duplicate, lowest && scenario.Reuse
 		program, err = run.Bind[run.Payload, run.Payload](runtime.Compiler(), run.BindingConfig{Definition: definition, Children: []run.Program[run.Payload, run.Payload]{program}, Revision: "one", Configuration: scenario})
 		if err != nil {
 			t.Fatal(err)
@@ -256,7 +242,7 @@ type childDefinition struct {
 	reuse      bool
 }
 
-func newChildDefinition(t *testing.T, child run.Program[run.Payload, run.Payload], duplicate bool) *childDefinition {
+func newChildDefinition(t *testing.T, child run.Program[run.Payload, run.Payload]) *childDefinition {
 	t.Helper()
 	schema, err := jsonschema.For[string]()
 	if err != nil {
@@ -266,7 +252,7 @@ func newChildDefinition(t *testing.T, child run.Program[run.Payload, run.Payload
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &childDefinition{descriptor: descriptor, child: child, duplicate: duplicate}
+	return &childDefinition{descriptor: descriptor, child: child}
 }
 
 func (c *childDefinition) Descriptor() run.Descriptor { return c.descriptor }
@@ -284,10 +270,8 @@ func (c *childDefinition) Restore(_ context.Context, point run.RestorePoint) (ru
 }
 
 type childState struct {
-	Started   bool   `json:"started"`
-	Completed uint32 `json:"completed"`
-	Exited    bool   `json:"exited"`
-	Retry     bool   `json:"retry"`
+	Started bool `json:"started"`
+	Exited  bool `json:"exited"`
 }
 
 type childExecution struct {
@@ -297,58 +281,38 @@ type childExecution struct {
 }
 
 func (c *childExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := uint32(turn.Messages.Len())
-	count := uint32(1)
-	if c.definition.duplicate {
-		count = 2
-	}
-	if !c.state.Started {
+	switch {
+	case !c.state.Started:
 		c.state.Started = true
-		key, err := run.ParseChildKey("child")
-		if err != nil {
-			return run.Transition{}, err
-		}
-		effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: c.input})
-		if err != nil {
-			return run.Transition{}, err
-		}
-		effects := []run.Effect{effect}
-		if c.definition.duplicate {
-			effects = append(effects, effect)
-		}
-		return run.Yield(consumed, effects)
-	}
-	for _, message := range turn.Messages.All {
-		switch value := message.(type) {
-		case run.Completion:
-			if c.state.Retry {
-				if value.Outcome.Status() != run.SettlementStatusFailed {
-					return run.Transition{}, errors.New("runtest: a reaped child path was reused")
-				}
-				return run.Complete(consumed, c.input)
-			}
-			if value.Outcome.Status() == run.SettlementStatusUnknown {
-				return run.Transition{}, run.ErrInvalidMessage
-			}
-			c.state.Completed++
-		case run.Exit:
-			if value.Termination.Status() != run.StatusCompleted {
-				return run.Transition{}, run.ErrInvalidMessage
-			}
-			c.state.Exited = true
-		default:
+		return c.start(c.definition.duplicate)
+	case !c.state.Exited:
+		exit, ok := turn.Messages.At(0).(run.Exit)
+		if !ok || turn.Messages.Len() != 1 || exit.Termination.Status() != run.StatusCompleted {
 			return run.Transition{}, run.ErrInvalidMessage
 		}
+		c.state.Exited = true
+		return run.Continue(1)
+	case c.definition.reuse:
+		return c.start(false)
+	default:
+		return run.Complete(0, c.input)
 	}
-	if c.state.Completed == count && c.state.Exited {
-		if c.definition.reuse {
-			c.state.Retry = true
-			c.state.Started = false
-			return run.Continue(consumed)
-		}
-		return run.Complete(consumed, c.input)
+}
+
+func (c *childExecution) start(twice bool) (run.Transition, error) {
+	key, err := run.ParseChildKey("child")
+	if err != nil {
+		return run.Transition{}, err
 	}
-	return run.Yield(consumed, nil)
+	effect, err := run.NewChildStartEffect(run.ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: c.input})
+	if err != nil {
+		return run.Transition{}, err
+	}
+	effects := []run.Effect{effect}
+	if twice {
+		effects = append(effects, effect)
+	}
+	return run.Yield(0, effects)
 }
 
 func (c *childExecution) Snapshot() (run.ExecutionState, error) {

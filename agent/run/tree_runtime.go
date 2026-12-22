@@ -34,7 +34,7 @@ type treeRuntime struct {
 	deferredTail    *processState
 	jobs            map[EffectID]*dispatchJob
 	steps           map[*processState]context.CancelFunc
-	childQueue      []childRequest
+	childQueue      []*childRequest
 	preparing       *childPreparation
 	group           commitGroup
 	stopping        bool
@@ -157,10 +157,6 @@ func (t *treeRuntime) wake(record Record) {
 	}
 	p := t.state.lookup(id)
 	switch change := record.(type) {
-	case Spawned:
-		t.enqueue(p)
-		t.enqueue(t.state.lookup(change.EffectID().Process))
-		return
 	case ChildCanceled:
 		t.enqueue(t.state.lookup(change.EffectID().Process))
 		t.stopSubtree(p)
@@ -727,27 +723,68 @@ func (t *treeRuntime) perform(p *processState, intent EffectIntent) error {
 		t.dispatch(p, intent, nil)
 		return nil
 	case *ChildSpec:
-		t.childQueue = append(t.childQueue, childRequest{parent: p, id: intent.ID, spec: operation})
+		child, err := intent.ID.Process.Child(operation.Key)
+		if err != nil {
+			return err
+		}
+		t.childQueue = append(t.childQueue, &childRequest{parent: p, id: intent.ID, process: child, spec: operation})
 		return t.startNextChild()
 	case *childCancellation:
-		if _, err := p.child(operation.Child); err != nil {
-			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
-		}
-		return t.append(t.ctx, []Record{ChildCanceled{Process: operation.Child, Position: intent.ID.Position(), At: recordedNow()}})
+		return t.control(p, intent, operation.Child, func(*processState) ([]Record, error) {
+			return []Record{ChildCanceled{Process: operation.Child, Position: intent.ID.Position(), At: recordedNow()}}, nil
+		})
 	case *childSignal:
-		child, err := p.child(operation.Child)
-		if err != nil {
-			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
-		}
-		delivery := signalCommand(signalBatch{operation.Signal}.unadmitted)
-		records, err := delivery.records(t, child)
-		if err != nil {
-			return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
-		}
-		return t.append(t.ctx, append(records, EffectSettled{ID: intent.ID, Outcome: appliedSettlement(), At: recordedNow()}))
+		return t.control(p, intent, operation.Child, func(child *processState) ([]Record, error) {
+			records, err := signalCommand(signalBatch{operation.Signal}.unadmitted).records(t, child)
+			if err != nil {
+				return nil, err
+			}
+			return append(records, EffectSettled{ID: intent.ID, Outcome: appliedSettlement(), At: recordedNow()}), nil
+		})
 	default:
 		return ErrInvalidEffect
 	}
+}
+
+// control acts on a child this parent started. The parent can name a child
+// before its start settles, so a control declared after that start waits for it.
+func (t *treeRuntime) control(p *processState, intent EffectIntent, id ProcessID, act func(*processState) ([]Record, error)) error {
+	child, err := p.child(id)
+	if err != nil {
+		if start := t.unsettledStart(id); start != nil && start.parent == p {
+			start.controls = append(start.controls, intent)
+			return nil
+		}
+	} else {
+		var records []Record
+		if records, err = act(child); err == nil {
+			return t.append(t.ctx, records)
+		}
+	}
+	return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
+}
+
+func (t *treeRuntime) unsettledStart(child ProcessID) *childRequest {
+	if t.preparing != nil && t.preparing.process == child {
+		return t.preparing.childRequest
+	}
+	for _, start := range t.childQueue {
+		if start.process == child {
+			return start
+		}
+	}
+	return nil
+}
+
+// startSettled performs the controls that waited for start, now that its child
+// either exists or never will.
+func (t *treeRuntime) startSettled(start *childRequest) error {
+	for _, control := range start.controls {
+		if err := t.resumeEffect(start.parent, control); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Preparing one child at a time avoids a second authority for grants and paths.
@@ -758,39 +795,42 @@ func (t *treeRuntime) startNextChild() error {
 	}
 	for len(t.childQueue) > 0 {
 		start := t.childQueue[0]
-		t.childQueue[0] = childRequest{}
+		t.childQueue[0] = nil
 		t.childQueue = t.childQueue[1:]
-		parent, id := start.parent, start.id
-		if parent.terminal.Valid() {
-			if err := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)); err != nil {
+		allocated, rejection := t.admitStart(start)
+		if rejection.Valid() {
+			if err := t.rejectChild(start.id, rejection); err != nil {
 				return err
 			}
-			continue
-		}
-		allocated, err := t.state.admitChild(parent, *start.spec)
-		if err != nil {
-			if settleErr := t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)); settleErr != nil {
-				return settleErr
+			if err := t.startSettled(start); err != nil {
+				return err
 			}
 			continue
 		}
 		ctx, cancel := context.WithCancel(t.ctx)
 		t.preparing = &childPreparation{childRequest: start, allocated: allocated, cancel: cancel}
-		program := parent.program
-		go func() { t.results <- t.prepareChild(ctx, id.Process, program, start.spec) }()
+		program := start.parent.program
+		go func() { t.results <- t.prepareChild(ctx, start.process, program, start.spec) }()
 		return nil
 	}
 	t.childQueue = nil
 	return nil
 }
 
-func (t *treeRuntime) prepareChild(ctx context.Context, parentID ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
+func (t *treeRuntime) admitStart(start *childRequest) (allocation, Failure) {
+	if start.parent.terminal.Valid() {
+		return allocation{}, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)
+	}
+	allocated, err := t.state.admitChild(start.parent, *start.spec)
+	if err != nil {
+		return allocation{}, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)
+	}
+	return allocated, Failure{}
+}
+
+func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
 	rejected := func(err error, classification FailureClassification) childResult {
 		return childResult{failure: newRuntimeFailure(classification, err)}
-	}
-	child, err := parentID.Child(spec.Key)
-	if err != nil {
-		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
 	program, err := t.runtime.resolve(parent, spec.ProgramRef)
 	if err != nil {
@@ -811,22 +851,25 @@ func (t *treeRuntime) prepareChild(ctx context.Context, parentID ProcessID, pare
 	if err != nil {
 		return rejected(err, failureRuntimeProcessStartFailed)
 	}
-	return childResult{child: &preparedChild{process: child, program: program, execution: execution}}
+	return childResult{child: &preparedChild{program: program, execution: execution}}
 }
 
 func (t *treeRuntime) childPrepared(result childResult) {
-	t.preparing.cancel()
+	start := t.preparing
+	start.cancel()
 	if !t.accepting() {
 		t.preparing = nil
 		return
 	}
 	err := t.commitChild(result)
 	t.preparing = nil
-	if err != nil {
-		t.fail(err)
-		return
+	if err == nil {
+		err = t.startSettled(start.childRequest)
 	}
-	t.failOn(t.startNextChild())
+	if err == nil {
+		err = t.startNextChild()
+	}
+	t.failOn(err)
 }
 
 func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
@@ -852,7 +895,7 @@ func (t *treeRuntime) commitChild(result childResult) error {
 	if !parent.coversGrant(start.allocated) {
 		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, ErrResourceLimitExceeded))
 	}
-	spawned := Spawned{Process: child.process, Program: child.program.ProgramRef(), Position: id.Position(), At: recordedNow()}
+	spawned := Spawned{Process: start.process, Program: child.program.ProgramRef(), Position: id.Position(), At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {
 		return err
 	}
@@ -865,7 +908,8 @@ func (t *treeRuntime) commitChild(result childResult) error {
 // produce a Spawned record. Unbound history must prove its grant instead.
 func (t *treeRuntime) spawn(spawned Spawned, lsn LSN) error {
 	start := t.preparing
-	return t.state.adopt(start.parent, *start.spec, start.allocated, spawned, lsn)
+	t.state.adopt(start.parent, *start.spec, start.allocated, spawned, lsn)
+	return nil
 }
 
 func (t *treeRuntime) command(request treeCommand) {
@@ -969,7 +1013,6 @@ type dispatchJob struct {
 type dispatchResult struct{ settled EffectSettled }
 
 type preparedChild struct {
-	process   ProcessID
 	program   Program[Payload, Payload]
 	execution Execution
 }
@@ -1022,14 +1065,18 @@ func (t *treeRuntime) emitter(p *processState, id EffectID) DeltaEmitter {
 	return emitter.emit
 }
 
+// childRequest is a start that has not settled, with the controls its parent
+// has since declared for the same child.
 type childRequest struct {
-	parent *processState
-	id     EffectID
-	spec   *ChildSpec
+	parent   *processState
+	id       EffectID
+	process  ProcessID
+	spec     *ChildSpec
+	controls []EffectIntent
 }
 
 type childPreparation struct {
-	childRequest
+	*childRequest
 	allocated allocation
 	cancel    context.CancelFunc
 }

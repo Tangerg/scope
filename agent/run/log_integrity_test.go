@@ -277,7 +277,7 @@ func TestSpawnRequiresItsExactCommittedIntent(t *testing.T) {
 			}
 		})
 	}
-	settled := controlValue(spawned.Settlement())
+	settled := EffectSettled{ID: spawned.EffectID(), Outcome: controlValue(NewSettlement(SettlementStatusSucceeded, controlValue(EncodePayload(process)))), At: root.At}
 	for _, record := range []Record{spawned, settled} {
 		if err := integrityAppend(successful, record).Validate(); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("child started twice: %v", err)
@@ -295,11 +295,11 @@ func TestFrameworkAcknowledgmentRequiresTheCommittedRecipientChange(t *testing.T
 	child := Started{Process: controlValue(log.Root.Child(key)), Program: parent.Program, Input: parent.Input, At: parent.At}
 	childStart := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.Program, Input: child.Input}))
 	childStarted := integrityAppend(log,
-		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{childStart})), At: parent.At},
+		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Continue(0, childStart)), At: parent.At},
 		Spawned{Process: child.Process, Program: child.Program, Position: EffectPosition{Step: 1}, At: parent.At})
 	signal := controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("message")), Payload: controlValue(EncodePayload("delivered"))}))
 	prepare := func(effect Effect) Log {
-		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Delivered: 1, Transition: controlValue(Yield(1, []Effect{effect})), At: parent.At})
+		return integrityAppend(childStarted, Stepped{Process: log.Root, Step: 2, Transition: controlValue(Yield(0, []Effect{effect})), At: parent.At})
 	}
 	receipt := EffectSettled{ID: EffectID{Process: log.Root, Step: 2}, Outcome: appliedSettlement(), At: parent.At}
 	sent := prepare(controlValue(NewChildSignalEffect(child.Process, signal)))

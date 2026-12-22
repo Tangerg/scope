@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
@@ -236,9 +235,6 @@ func TestRestoreRejectsContradictoryInteractionOwnership(t *testing.T) {
 		{"call without model", round, func(value *executionRecord) { value.ModelCallCount = 0 }},
 		{"round between batches", round, func(value *executionRecord) { value.ToolRound.Batch = callBatch{} }},
 		{"missing invocation", round, func(value *executionRecord) { value.ToolRound.Batch.Invocations = nil }},
-		{"running delegate for ordinary tool", round, func(value *executionRecord) {
-			value.ToolRound.Batch.Invocations[0].progress = runningDelegate{}
-		}},
 		{"same-step continuation changes identity", round, func(value *executionRecord) {
 			value.ToolRound.Batch.Invocations[0].progress = resumedCall{position: otherReference.Position()}
 		}},
@@ -304,10 +300,10 @@ func TestCallCheckpointHasOneProcessRelativeObligation(t *testing.T) {
 	}
 	for name, shape := range map[string]string{
 		"no progress":           `{"reference":"2/0"}`,
-		"two obligations":       `{"reference":"2/0","continuation":"4/0","running":{}}`,
+		"two obligations":       `{"reference":"2/0","continuation":"4/0","result":{"disposition":"succeeded"}}`,
 		"foreign position":      `{"reference":"2/0","continuation":"foreign/4/0"}`,
 		"duplicate pending":     `{"reference":"2/0","pending":"2/0"}`,
-		"child override":        `{"reference":"2/0","running":{"process":"interaction-test/unrelated"}}`,
+		"child override":        `{"reference":"2/0","child":"interaction-test/unrelated"}`,
 		"input without request": `{"reference":"2/0","input":{}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -320,19 +316,37 @@ func TestCallCheckpointHasOneProcessRelativeObligation(t *testing.T) {
 	}
 }
 
-func TestDelegateCannotAcknowledgeAnotherCallsChild(t *testing.T) {
+func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 	delegate := compiledDelegate(t, conformancetest.Compiler(t), "worker", func(value delegateValue) (delegateValue, error) { return value, nil })
-	d := mustValue(newDefinition(Config{Name: "test.delegate.owners", Description: "Bind a start to its call.", Delegates: []Delegate{delegate}}))
+	d := mustValue(newDefinition(Config{Name: "test.delegate.owners", Description: "Bind a child to its call.", Delegates: []Delegate{delegate}}))
 	first := chat.ToolCall{ID: "first", Name: "worker", Arguments: `{"value":1}`}
 	second := chat.ToolCall{ID: "second", Name: "worker", Arguments: `{"value":2}`}
-	current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
-	advance(t, current, 1)
-	advance(t, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(first, second)}).settlement())})
-	turn := testTurn(3)
-	sibling := mustValue(turn.Process.Child(mustValue(DelegateChildKey(1, second))))
-	turn.Messages = mustValue(run.NewInbox(run.Completion{Effect: testTurn(2).EffectID(0), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload(sibling))))}))
-	if _, err := current.Step(t.Context(), turn); !errors.Is(err, child.ErrInvalidMessage) {
-		t.Fatal("another call's child answered the start", err)
+	unasked := chat.ToolCall{ID: "unasked", Name: "worker", Arguments: `{"value":3}`}
+	started := testTurn(2)
+	named := func(parent run.ProcessID, call chat.ToolCall) run.ProcessID {
+		return mustValue(parent.Child(mustValue(DelegateChildKey(1, call))))
+	}
+	rejection := func(child run.ProcessID) run.Rejection {
+		return run.Rejection{Child: child, Failure: mustValue(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused"))}
+	}
+	answered := rejection(named(started.Process, first))
+	for name, message := range map[string]run.Message{
+		"a call answered twice":        answered,
+		"a child no call started":      rejection(named(started.Process, unasked)),
+		"another parent's child":       rejection(named(mustValue(run.ParseProcessID("another")), second)),
+		"a settlement of a call start": run.Completion{Effect: started.EffectID(1), Outcome: mustValue(run.NewSettlement(run.SettlementStatusSucceeded, mustValue(run.EncodePayload("started"))))},
+	} {
+		current := mustValue(d.Start(mustValue(run.EncodePayload(testInput()))))
+		advance(t, current, 1)
+		advance(t, current, 2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: mustValue((resultEnvelope{ModelResult: callResponse(first, second)}).settlement())})
+		if waiting := advance(t, current, 3, answered); waiting.EffectCount() != 0 {
+			t.Fatal("one answered delegate ended the batch")
+		}
+		turn := testTurn(4)
+		turn.Messages = mustValue(run.NewInbox(message))
+		if _, err := current.Step(t.Context(), turn); !errors.Is(err, ErrInvalidProtocol) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -350,8 +364,11 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 			}},
 		}})
 	}
-	if _, err := definition.Restore(t.Context(), recordPoint(base(), firstRef.Position(), secondRef.Position())); err != nil {
-		t.Fatal("valid pending delegation was rejected", err)
+	if _, err := definition.Restore(t.Context(), recordPoint(base())); err != nil {
+		t.Fatal("valid open delegation was rejected", err)
+	}
+	if _, err := definition.Restore(t.Context(), recordPoint(base(), firstRef.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+		t.Fatal("a delegate call owned an outstanding Effect", err)
 	}
 	for _, row := range []struct {
 		name   string
@@ -378,7 +395,7 @@ func TestRestoredDelegateBatchMustRetainItsDeclaredChildOwners(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			state := base()
 			row.change(&state)
-			if _, err := definition.Restore(t.Context(), recordPoint(state, firstRef.Position(), secondRef.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), recordPoint(state)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored delegation acquired another call's ownership", err)
 			}
 		})

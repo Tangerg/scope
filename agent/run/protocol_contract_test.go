@@ -106,6 +106,7 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 		controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))})),
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
 		Exit{Child: child, Termination: Termination{output: controlValue(EncodePayload(0))}},
+		Rejection{Child: child, Failure: controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected"))},
 	))
 	wire := controlValue(jsonv2.Marshal(inbox))
 	var restored Inbox
@@ -118,7 +119,10 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 	if _, ok := restored.At(0).(Signal); !ok {
 		t.Fatal("a user signal's identifier or payload changed its kind")
 	}
-	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}} {
+	if restored.At(3) != inbox.At(3) {
+		t.Fatalf("a rejection changed across persistence: %+v", restored.At(3))
+	}
+	for _, bad := range []Message{nil, new(inbox.At(0).(Signal)), Signal{}, Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))}, Exit{}, Rejection{Child: child}} {
 		if value, err := NewInbox(bad); !errors.Is(err, ErrInvalidMessage) || value.Len() != 0 {
 			t.Fatalf("invalid message %#v admitted: %v", bad, err)
 		}

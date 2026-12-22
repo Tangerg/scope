@@ -92,10 +92,11 @@ type startIntent struct {
 	Capabilities CapabilitySet
 }
 
-// Spawned is both the start of a child and its parent's successful Effect
-// settlement. The path identifies the parent and child key. Position
-// selects the exact declaration that owns the input and grant. The Program
-// identifies the child to observers reading from this position.
+// Spawned starts a child and settles its parent's start Effect. The path
+// identifies the parent and child key. Position selects the exact declaration
+// that owns the input and grant. The Program identifies the child to observers
+// reading from this position. The parent receives the child's Exit, not a
+// message for this record.
 type Spawned struct {
 	Process  ProcessID      `json:"process"`
 	Program  ProgramRef     `json:"program"`
@@ -109,22 +110,6 @@ func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Progra
 func (s Spawned) EffectID() EffectID {
 	parent, _ := s.Process.Parent()
 	return s.Position.ID(parent)
-}
-
-// Settlement projects the success delivered to the parent's inbox.
-func (s Spawned) Settlement() (EffectSettled, error) {
-	if !s.valid() {
-		return EffectSettled{}, ErrInvalidChildStart
-	}
-	return s.settlement()
-}
-
-func (s Spawned) settlement() (EffectSettled, error) {
-	payload, err := EncodePayload(s.Process)
-	if err != nil {
-		return EffectSettled{}, err
-	}
-	return EffectSettled{ID: s.EffectID(), Outcome: Settlement{status: SettlementStatusSucceeded, payload: payload}, At: s.At}, nil
 }
 
 // ChildCanceled acknowledges the parent's cancellation of a direct child.

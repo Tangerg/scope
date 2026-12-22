@@ -29,9 +29,10 @@
 // [Execution.Snapshot] captures only what committed Steps changed. A process
 // that has not stepped has no state: recovery starts it again from its input.
 // Definition.Restore receives a [RestorePoint] with the process input, the
-// state, and the original identities of all Effects awaiting consumption. For
-// manual replay, [ProcessCheckpoint.RestorePoint] derives the same point from
-// the start record, pending Effects and queued Completions.
+// state, and the original identities of all Effects awaiting consumption. A
+// child start is not among them: the parent's own key names the child it
+// awaits. For manual replay, [ProcessCheckpoint.RestorePoint] derives the same
+// point from the start record, pending Effects and queued Completions.
 //
 // [NewBatch] fixes the records and their exact bytes before [Store.Append].
 // Stores compare a retry through [Batch.Admit] against the occupied range
@@ -59,6 +60,10 @@
 // the named child start Effect in one record. A rejected start produces
 // [EffectSettled] instead. Use [Entry.Start] to follow both kinds of process.
 // The child's input, budget and capabilities come from the declaring Step.
+// The parent receives one message per child it starts: the child's [Exit], or a
+// [Rejection] if it could not start. A Step may signal or cancel a child whose
+// start is undecided, even one it declares itself; the control applies once the
+// start is decided.
 // [ChildCanceled] applies a parent's cancellation and settles that Effect
 // together. Its reason comes from the declaring Step. [ControlRequested]
 // records Host controls only.
@@ -95,7 +100,9 @@
 //
 // Process paths own ancestry. A child key is never reused within its parent's
 // lifetime, because that would reuse Effect identities, so the set of started
-// keys grows unless TreeLimits.MaxChildren bounds it. When a parent finishes,
+// keys grows unless TreeLimits.MaxChildren bounds it. Naming a started or
+// undecided child again is a contract violation of the Step; only a key whose
+// Rejection was consumed can be declared once more. When a parent finishes,
 // unfinished descendants enter draining at that same log position, including
 // on recovery. Already decided child outcomes survive. Exit and Result are
 // published only after every descendant has exited and no Step, dispatch, or

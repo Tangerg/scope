@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-func TestChildAdmissionReservesCompletionAndExit(t *testing.T) {
-	for _, maximum := range []uint64{1, 2} {
+func TestChildAdmissionReservesTheOneMessageThatAnswersIt(t *testing.T) {
+	for _, maximum := range []uint64{0, 1} {
 		t.Run(strconv.FormatUint(maximum, 10), func(t *testing.T) {
 			store := NewMemoryStore()
 			runtime := kernelRuntime(t, Config{Store: store, Budget: Budget{Messages: NewQuota(maximum)}})
@@ -31,11 +31,11 @@ func TestChildAdmissionReservesCompletionAndExit(t *testing.T) {
 					children++
 				}
 			}
-			if maximum == 1 {
+			if maximum == 0 {
 				if result.Termination().Status() != StatusFailed || children != 0 || result.Usage().PreparedEffects != 0 {
 					t.Fatalf("incomplete reservation dispatched work: status=%s children=%d usage=%+v", result.Termination().Status(), children, result.Usage())
 				}
-			} else if output, outputErr := result.Output(); outputErr != nil || output != 1 || children != 1 || result.Usage().AcceptedMessages != 2 {
+			} else if output, outputErr := result.Output(); outputErr != nil || output != 1 || children != 1 || result.Usage().AcceptedMessages != 1 {
 				t.Fatalf("exact reservation failed: output=%d err=%v children=%d usage=%+v", output, outputErr, children, result.Usage())
 			}
 		})
@@ -359,21 +359,4 @@ func waitForKernelStep(t *testing.T, ctx context.Context, handle *Handle[int], s
 		}
 	}
 	t.Fatalf("step %d was never committed", step)
-}
-
-func TestChildStartResultIsTheOneCodecOfChildStartOutcomes(t *testing.T) {
-	child := controlValue(ParseProcessID("root/child"))
-	failure := controlValue(NewFailure(FailureKindContract, "test.rejected", "rejected"))
-	root := integrityInitialLog(t).Entries[0].Record.(Started)
-	spawned := Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}
-	if got, _, err := controlValue(spawned.Settlement()).Outcome.ChildStartResult(); err != nil || got != child {
-		t.Fatalf("started child = %v, %v", got, err)
-	}
-	if got, rejection, err := controlValue(NewFailedSettlement(failure, Payload{})).ChildStartResult(); err != nil || got.Valid() || rejection != failure {
-		t.Fatalf("rejection = %v %v, %v", got, rejection, err)
-	}
-	unknown := controlValue(NewSettlement(SettlementStatusUnknown, nullPayload))
-	if _, _, err := unknown.ChildStartResult(); !errors.Is(err, ErrInvalidSettlement) {
-		t.Fatalf("an unknown child start produced a result: %v", err)
-	}
 }

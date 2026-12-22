@@ -9,18 +9,18 @@ import (
 	"time"
 )
 
-func TestChildCanOnlyUseTermsOfTheSettledIntent(t *testing.T) {
+func TestChildUsesTheTermsOfItsOwnIntent(t *testing.T) {
 	log := integrityInitialLog(t)
 	root := log.Entries[0].Record.(Started)
-	key := controlValue(ParseChildKey("worker"))
-	first := ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input, Budget: Budget{Steps: NewQuota(1)}}
+	first := ChildSpec{Key: controlValue(ParseChildKey("first")), ProgramRef: root.Program, Input: root.Input, Budget: Budget{Steps: NewQuota(1)}}
 	second := first
+	second.Key = controlValue(ParseChildKey("second"))
 	second.Input = controlValue(EncodePayload("different"))
 	second.Budget.Steps = NewQuota(3)
 	transition := controlValue(Yield(0, []Effect{controlValue(NewChildStartEffect(first)), controlValue(NewChildStartEffect(second))}))
-	child := controlValue(log.Root.Child(key))
 	prepared := integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: transition, At: root.At})
 	for index, want := range []ChildSpec{first, second} {
+		child := controlValue(log.Root.Child(want.Key))
 		spawned := Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1, Index: uint32(index)}, At: root.At}
 		full := integrityAppend(prepared, spawned)
 		var decoded Log
@@ -32,8 +32,8 @@ func TestChildCanOnlyUseTermsOfTheSettledIntent(t *testing.T) {
 			t.Fatalf("intent %d got %+v, want %+v", index, got, want)
 		}
 		parent := state.rootProcess
-		if len(parent.pending) != 1 || parent.inbox().Len() != 1 || parent.inbox().At(0).(Completion).Effect != (EffectID{Process: log.Root, Step: 1, Index: uint32(index)}) {
-			t.Fatalf("intent %d did not receive its own completion", index)
+		if _, pending := parent.pending[spawned.Position]; pending || len(parent.pending) != 1 || parent.inbox().Len() != 0 {
+			t.Fatalf("intent %d: pending=%d messages=%d", index, len(parent.pending), parent.inbox().Len())
 		}
 	}
 }

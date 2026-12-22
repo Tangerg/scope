@@ -118,12 +118,11 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := testTurn(1)
-	request := first.EffectID(0).Position()
 	one, two := mustPayload(t, []int{1}), mustPayload(t, []int{1, 2})
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, missing, first.Process, request)); !errors.Is(err, ErrInvalidExecutionState) {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, missing, first.Process)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("restored a window with a missing invocation", err)
 	}
-	pending := func() *fanoutProgress { return &fanoutProgress{Window: []child.Invocation{child.Pending()}} }
+	pending := func() *fanoutProgress { return &fanoutProgress{Window: child.Group{child.Open(run.ProcessID{})}} }
 	produced := pending()
 	produced.Input = one
 	for name, state := range map[string]executionState{"first Stage": {Fanout: pending()}, "later Stage": {StageIndex: 1, Fanout: produced}} {
@@ -131,8 +130,12 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, encoded, first.Process, request)); err != nil {
+		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(one, encoded, first.Process)); err != nil {
 			t.Fatalf("%s rejected its fan-out: %v", name, err)
+		}
+		unowned := runtest.RestorePoint(one, encoded, first.Process, first.EffectID(0).Position())
+		if _, err := definition.Restore(t.Context(), unowned); !errors.Is(err, ErrInvalidExecutionState) {
+			t.Fatalf("%s restored an Effect no Stage awaits: %v", name, err)
 		}
 	}
 	misshapen := pending()
@@ -148,20 +151,20 @@ func TestRestoreRejectsUnownedAndContradictoryWorkflowProgress(t *testing.T) {
 		{"later Stage without its input", one, executionState{StageIndex: 1, Fanout: pending()}},
 		{"later Stage with a misshapen input", one, executionState{StageIndex: 1, Fanout: misshapen}},
 		{"first Stage repeats the process input", one, executionState{Fanout: produced}},
-		{"single child on map", one, executionState{Child: &singleChild{Invocation: child.Pending()}}},
-		{"single child beside fan-out", one, executionState{Child: &singleChild{Invocation: child.Pending()}, Fanout: pending()}},
+		{"single child on map", one, executionState{Child: &singleChild{Invocation: child.Open(run.ProcessID{})}}},
+		{"single child beside fan-out", one, executionState{Child: &singleChild{Invocation: child.Open(run.ProcessID{})}, Fanout: pending()}},
 		{"fanout wrong length", two, executionState{Fanout: pending()}},
-		{"fanout missing second start", two, executionState{Fanout: &fanoutProgress{Window: []child.Invocation{child.Pending(), child.Pending()}}}},
-		{"fanout invalid cursor", two, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
+		{"fanout beyond its source", one, executionState{Fanout: &fanoutProgress{Window: child.Group{child.Open(run.ProcessID{}), child.Open(run.ProcessID{})}}}},
+		{"fanout invalid cursor", two, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: child.Group{child.Open(run.ProcessID{})}}}},
 		{"fanout without a window", one, executionState{Fanout: &fanoutProgress{}}},
-		{"fanout finished still active", one, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: []child.Invocation{child.Pending()}}}},
+		{"fanout finished still active", one, executionState{Fanout: &fanoutProgress{Completed: []run.Payload{mustPayload(t, 1)}, Window: child.Group{child.Open(run.ProcessID{})}}}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			state, err := row.state.snapshot()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(row.input, state, first.Process, request)); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(row.input, state, first.Process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("state admitted or unclassified: %v", err)
 			}
 		})

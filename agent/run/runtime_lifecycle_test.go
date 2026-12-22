@@ -736,63 +736,41 @@ func (c *childControlDefinition) Restore(ctx context.Context, point RestorePoint
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	phase, err := point.State.Decode[childControlPhase]("test.child_control")
+	started, err := point.State.Decode[bool]("test.child_control")
 	if err != nil {
 		return nil, err
 	}
-	return &childControlExecution{definition: c, phase: phase}, nil
+	return &childControlExecution{definition: c, started: started}, nil
 }
 
 type childControlExecution struct {
 	definition *childControlDefinition
-	phase      childControlPhase
+	started    bool
 }
-
-type childControlPhase uint8
-
-const (
-	childControlPrepareStart childControlPhase = iota
-	childControlAwaitStart
-	childControlAwaitExit
-)
 
 func (c *childControlExecution) Snapshot() (ExecutionState, error) {
-	return NewExecutionState("test.child_control", c.phase)
+	return NewExecutionState("test.child_control", c.started)
 }
 
+// The control is declared with the start it depends on, before either settles.
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	consumed := uint32(turn.Messages.Len())
-	switch c.phase {
-	case childControlPrepareStart:
-		c.phase = childControlAwaitStart
-		childStart := controlValue(NewChildStartEffect(ChildSpec{Key: controlValue(ParseChildKey("controlled")), ProgramRef: c.definition.child.ProgramRef(), Input: controlValue(EncodePayload(0))}))
-		return Yield(0, []Effect{childStart})
-	case childControlAwaitStart:
-		if turn.Messages.Len() != 1 {
-			return Transition{}, ErrInvalidMessage
-		}
-		completion, ok := turn.Messages.At(0).(Completion)
-		if !ok || completion.Outcome.Status() != SettlementStatusSucceeded {
-			return Transition{}, ErrInvalidMessage
-		}
-		process, err := controlValue(ParsePayload(completion.Outcome.Payload().JSON())).Decode[ProcessID]()
+	if !c.started {
+		c.started = true
+		key := controlValue(ParseChildKey("controlled"))
+		start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: c.definition.child.ProgramRef(), Input: controlValue(EncodePayload(0))}))
+		control, err := c.definition.control(controlValue(turn.Process.Child(key)))
 		if err != nil {
 			return Transition{}, err
 		}
-		effect, err := c.definition.control(process)
-		if err != nil {
-			return Transition{}, err
-		}
-		c.phase = childControlAwaitExit
-		return Yield(consumed, []Effect{effect})
-	default:
-		for _, message := range turn.Messages.All {
-			if _, ok := message.(Exit); ok {
-				return Complete(consumed, controlValue(EncodePayload(1)))
-			}
-		}
-		return Yield(consumed, nil)
+		return Yield(consumed, []Effect{start, control})
 	}
+	for _, message := range turn.Messages.All {
+		if _, ok := message.(Exit); ok {
+			return Complete(consumed, controlValue(EncodePayload(1)))
+		}
+	}
+	return Yield(consumed, nil)
 }
 
 func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) {
@@ -829,11 +807,11 @@ func TestFrameworkSendAndCancelAcknowledgeTheirDurableChildChange(t *testing.T) 
 						changed = entry.LSN
 					}
 				case ChildCanceled:
-					if record.Process != handle.ID() && record.EffectID() == (EffectID{Process: handle.ID(), Step: 2}) {
+					if record.Process != handle.ID() && record.EffectID() == (EffectID{Process: handle.ID(), Step: 1, Index: 1}) {
 						changed, acknowledged = entry.LSN, entry.LSN
 					}
 				case EffectSettled:
-					if record.ID.Process == handle.ID() && record.ID.Step == 2 && record.Outcome.Status() == SettlementStatusSucceeded {
+					if record.ID == (EffectID{Process: handle.ID(), Step: 1, Index: 1}) && record.Outcome.Status() == SettlementStatusSucceeded {
 						acknowledged = entry.LSN
 					}
 				case Exited:

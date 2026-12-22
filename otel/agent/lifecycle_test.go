@@ -198,8 +198,8 @@ func TestChildWaitProjectsParentageAndEveryMessageVariant(t *testing.T) {
 			}
 		}
 	}
-	if messages != 3 {
-		t.Fatalf("accepted Signal+Completion+Exit=%d, want 3", messages)
+	if messages != 2 {
+		t.Fatalf("accepted Signal+Exit=%d, want 2", messages)
 	}
 }
 

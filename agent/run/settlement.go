@@ -133,20 +133,3 @@ type settlementWire struct {
 func appliedSettlement() Settlement {
 	return Settlement{status: SettlementStatusSucceeded, payload: Payload{data: []byte(`{}`)}}
 }
-
-// ChildStartResult reads the outcome of a child start: the started child, or
-// the Failure that rejected the start. Exactly one of them is valid.
-func (s Settlement) ChildStartResult() (ProcessID, Failure, error) {
-	switch s.status {
-	case SettlementStatusSucceeded:
-		child, err := s.payload.Decode[ProcessID]()
-		if err != nil || !child.Valid() {
-			return ProcessID{}, Failure{}, fmt.Errorf("%w: child start did not name its child", ErrInvalidSettlement)
-		}
-		return child, Failure{}, nil
-	case SettlementStatusFailed:
-		return ProcessID{}, *s.diagnostic, nil
-	default:
-		return ProcessID{}, Failure{}, fmt.Errorf("%w: child start outcome is not definite", ErrInvalidSettlement)
-	}
-}

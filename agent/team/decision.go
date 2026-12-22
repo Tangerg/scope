@@ -12,12 +12,10 @@ type Mode string
 
 const (
 	ModeUndecided Mode = ""
-	// ModeContinue starts the next turn after action receipts, while tasks run.
+	// ModeContinue starts the next turn after control receipts, while tasks run.
 	ModeContinue Mode = "continue"
-	// ModeWait starts the next turn after at least one outstanding task drains.
-	// If no tasks remain outstanding, failed-start receipts trigger the next turn.
-	// Older outstanding tasks still delay the turn when every new start fails;
-	// use ModeContinue to process action receipts without waiting for those tasks.
+	// ModeWait starts the next turn after at least one more task ends, whether it
+	// exits or its start is rejected.
 	ModeWait Mode = "wait"
 )
 
@@ -70,11 +68,11 @@ type Task struct {
 	Rejection *run.Failure     `json:"rejection,omitzero"`
 }
 
-// Control targets an already admitted task. Exactly one of Signal and
+// Control targets a task from an earlier decision. Exactly one of Signal and
 // CancelReason is present. Signal uses the recipient's own input contract and
 // caller-stable identity; cancellation is intent, not proof of resource release.
-// A task may exit during the coordinator turn; the runtime then decides the
-// control's receipt without invalidating the coordinator's decision.
+// A task may exit, or its start be rejected, during the coordinator turn; the
+// runtime then decides the control's receipt without invalidating the decision.
 type Control struct {
 	Task         run.ChildKey `json:"task"`
 	Signal       *run.Signal  `json:"signal,omitzero"`
@@ -87,7 +85,7 @@ type ControlReceipt struct {
 }
 
 // Turn is the coordinator's complete portable input. Tasks are cumulative and
-// request ordered. Controls contains the previous decision's action receipts.
+// request ordered. Controls contains the previous decision's control receipts.
 // State is explicit working memory; a Decision replaces it in full. Workers
 // exposes the exact configured input/output contracts without execution grants.
 // Facts arriving while this turn runs are visible in the following turn.

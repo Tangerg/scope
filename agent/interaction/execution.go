@@ -392,7 +392,7 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			if value.Effect.Process != turn.Process {
 				return run.Transition{}, ErrInvalidProtocol
 			}
-			failure, err := batch.complete(value, e.definition)
+			failure, err := batch.settle(value, e.definition)
 			if err != nil {
 				return run.Transition{}, err
 			}
@@ -400,7 +400,15 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 				return run.Fail(uint32(offset+1), *failure)
 			}
 		case run.Exit:
-			if err := batch.exit(turn.Process, value); err != nil {
+			result, err := delegateCallResult(value.Termination)
+			if err != nil {
+				return run.Transition{}, err
+			}
+			if err = batch.report(turn.Process, value.Child, result); err != nil {
+				return run.Transition{}, err
+			}
+		case run.Rejection:
+			if err := batch.report(turn.Process, value.Child, rejectedDelegateStartResult(value.Failure)); err != nil {
 				return run.Transition{}, err
 			}
 		case run.Signal:

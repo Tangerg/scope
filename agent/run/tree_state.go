@@ -133,22 +133,18 @@ func (t *treeState) spawn(spawned Spawned, lsn LSN) error {
 	if err != nil {
 		return err
 	}
-	return t.adopt(parent, spec, allocated, spawned, lsn)
+	t.adopt(parent, spec, allocated, spawned, lsn)
+	return nil
 }
 
-func (t *treeState) adopt(parent *processState, spec ChildSpec, allocated allocation, spawned Spawned, lsn LSN) error {
-	settled, err := spawned.settlement()
-	if err != nil {
-		return err
-	}
+func (t *treeState) adopt(parent *processState, spec ChildSpec, allocated allocation, spawned Spawned, lsn LSN) {
 	started := Started{Process: spawned.Process, Program: spec.ProgramRef, Input: spec.Input, Budget: spec.Budget, Capabilities: spec.Capabilities, At: spawned.At}
 	child := newProcessState(started)
 	child.spawnLSN = lsn
 	parent.allocated = allocated
 	parent.retain(spec.Key, child)
 	t.startedProcesses++
-	parent.settle(parent.pending[spawned.Position], settled)
-	return nil
+	parent.complete(spawned.Position)
 }
 
 func (t *treeState) exit(exited Exited) error {
@@ -200,7 +196,7 @@ func (t *treeState) restoreAccounting(cut LSN) error {
 				return ErrInvalidLog
 			}
 		}
-		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, 0, 0) != nil {
+		if !t.limits.admitsChildren(children, process.activeChildren) || process.admitResources(t.limits, Usage{}, 0) != nil || !process.distinctStarts(nil, 0) {
 			return ErrInvalidLog
 		}
 		if process.exited() && !process.drained() || !t.checkpointExitsValid(process) {
@@ -310,9 +306,6 @@ func (t *treeState) inspect() TreeInspection {
 func (t *treeState) admitChild(parent *processState, spec ChildSpec) (allocation, error) {
 	if err := parent.permitsChild(spec); err != nil {
 		return allocation{}, err
-	}
-	if parent.adopted(spec.Key) {
-		return allocation{}, ErrInvalidChildStart
 	}
 	if t.startedProcesses == math.MaxUint64 {
 		return allocation{}, ErrCounterExhausted

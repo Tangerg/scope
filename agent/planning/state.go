@@ -85,7 +85,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if err != nil {
 		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
 	}
-	if err := e.Child.RestoreSingle(point, key); err != nil {
+	if err := e.Child.Restore(point, key); err != nil {
 		return fmt.Errorf("%w: child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil

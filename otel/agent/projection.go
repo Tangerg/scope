@@ -69,11 +69,7 @@ func (l *logProjection) apply(ctx context.Context, entry run.Entry) error {
 	case run.ChildCanceled:
 		l.settleEffect(ctx, entry, fact.Settlement())
 	case run.Spawned:
-		settled, err := fact.Settlement()
-		if err != nil {
-			return err
-		}
-		l.settleEffect(ctx, entry, settled)
+		l.endEffect(ctx, entry, fact.EffectID(), run.SettlementStatusSucceeded, fact.At)
 	case run.Stepped:
 		for intent := range fact.Intents() {
 			l.startEffect(ctx, entry, intent, fact.At)
@@ -141,14 +137,8 @@ func (l *logProjection) startEffect(ctx context.Context, entry run.Entry, intent
 }
 
 func (l *logProjection) settleEffect(ctx context.Context, entry run.Entry, fact run.EffectSettled) {
-	observed, ok := l.effects[fact.ID]
-	if !ok {
-		if process, present := l.processes[fact.ID.Process]; present {
-			process.span.AddEvent("agent.effect.settled", trace.WithTimestamp(fact.At), trace.WithAttributes(effectIDAttribute.String(fact.ID.String()), effectStatusAttribute.String(fact.Outcome.Status().String()), uint64Attribute(lsnAttribute, uint64(entry.LSN))))
-		}
-		return
-	}
-	if fact.Outcome.Status() == run.SettlementStatusUnknown {
+	observed, open := l.effects[fact.ID]
+	if open && fact.Outcome.Status() == run.SettlementStatusUnknown {
 		attributes := []attribute.KeyValue{uint64Attribute(lsnAttribute, uint64(entry.LSN))}
 		observed.unknown = effectClassificationPrefix + fact.Outcome.Status().String()
 		if cause, interrupted := fact.Outcome.Interruption(); interrupted {
@@ -159,16 +149,29 @@ func (l *logProjection) settleEffect(ctx context.Context, entry run.Entry, fact 
 		l.effects[fact.ID] = observed
 		return
 	}
-	attributes := append(slices.Clip(observed.attributes), effectStatusAttribute.String(fact.Outcome.Status().String()))
-	observed.span.SetAttributes(attributes...)
-	if failure, failed := fact.Outcome.Failure(); failed {
+	if failure, failed := fact.Outcome.Failure(); open && failed {
 		classifySpan(observed.span, failure.Code())
 	}
-	if !fact.At.Before(observed.at) {
-		l.observer.instruments.effectDuration.Record(ctx, fact.At.Sub(observed.at).Seconds(), metric.WithAttributes(attributes...))
+	l.endEffect(ctx, entry, fact.ID, fact.Outcome.Status(), fact.At)
+}
+
+// endEffect closes the span of an answered Effect. An observation that began
+// after the Effect was declared has no span and marks its process instead.
+func (l *logProjection) endEffect(ctx context.Context, entry run.Entry, id run.EffectID, status run.SettlementStatus, at time.Time) {
+	observed, open := l.effects[id]
+	if !open {
+		if process, present := l.processes[id.Process]; present {
+			process.span.AddEvent("agent.effect.settled", trace.WithTimestamp(at), trace.WithAttributes(effectIDAttribute.String(id.String()), effectStatusAttribute.String(status.String()), uint64Attribute(lsnAttribute, uint64(entry.LSN))))
+		}
+		return
 	}
-	observed.span.End(trace.WithTimestamp(fact.At))
-	delete(l.effects, fact.ID)
+	attributes := append(slices.Clip(observed.attributes), effectStatusAttribute.String(status.String()))
+	observed.span.SetAttributes(attributes...)
+	if !at.Before(observed.at) {
+		l.observer.instruments.effectDuration.Record(ctx, at.Sub(observed.at).Seconds(), metric.WithAttributes(attributes...))
+	}
+	observed.span.End(trace.WithTimestamp(at))
+	delete(l.effects, id)
 }
 
 func (l *logProjection) exitProcess(ctx context.Context, entry run.Entry, fact run.Exited) {

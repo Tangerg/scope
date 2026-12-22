@@ -1,9 +1,9 @@
 package child
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"errors"
-	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
@@ -11,14 +11,9 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// ErrInvalidMessage is a child protocol violation: a message that answers the
-// pending invocation but cannot be applied to it. It carries one Failure
-// classification, so every strategy reports the violation identically
-// whether or not the strategy adds its own context.
-var ErrInvalidMessage = run.NewClassifiedError(run.FailureKindContract, "strategy.child.message_invalid", "child: message does not answer the pending invocation")
-
-// Invocation owns exactly one obligation. A copy can advance independently:
-// the value behind current is immutable, including across projections.
+// Invocation owns exactly one obligation: an open child whose answer its parent
+// awaits, or that answer. A copy can advance independently: the value behind
+// current is immutable, including across projections.
 type Invocation struct {
 	current obligation
 }
@@ -27,25 +22,12 @@ var errInvalidObligation = errors.New("child: invalid obligation")
 
 type obligation interface{ valid() bool }
 
-// Active identities are live projections. A snapshot stores the phase only:
-// the kernel owns the request and parent, the strategy owns the child key.
-type singleStart struct {
-	id  run.EffectID
-	key run.ChildKey
-}
+// openChild carries a live projection. A snapshot stores only that the child is
+// open: the kernel owns its request and parent, the strategy owns its key. A
+// decoded one has no id until Bind supplies them.
+type openChild struct{ id run.ProcessID }
 
-type runningChild struct{ id run.ProcessID }
-
-// A decoded phase can round-trip without an identity. A batch routes starting
-// slots by index. Lone starts and running children bind their own identities.
-type activePhase string
-
-const (
-	starting activePhase = "starting"
-	running  activePhase = "running"
-)
-
-func (a activePhase) valid() bool { return a == starting || a == running }
+const openToken = "open"
 
 type ChildExit struct {
 	Outcome run.Termination `json:"termination"`
@@ -60,24 +42,28 @@ type invocationWire struct {
 	*StartRejection
 }
 
-func (s *singleStart) valid() bool { return s.id.Valid() && s.key.Valid() }
-
-func (r *runningChild) valid() bool {
-	_, child := r.id.Parent()
-	return child
+func (o openChild) valid() bool {
+	_, child := o.id.Parent()
+	return child || o.id.IsZero()
 }
 
 func (c *ChildExit) valid() bool      { return c.Outcome.Valid() }
 func (s *StartRejection) valid() bool { return s.Failure.Valid() }
 
-// Pending is a slot in a declaration whose owner routes completions by index.
-func Pending() Invocation { return Invocation{current: starting} }
-
-func single(id run.EffectID, key run.ChildKey) Invocation {
-	return Invocation{current: &singleStart{id: id, key: key}}
+// Start opens the child spec names under parent and returns its start Effect.
+func Start(parent run.ProcessID, spec run.ChildSpec) (Invocation, run.Effect, error) {
+	effect, err := run.NewChildStartEffect(spec)
+	if err != nil {
+		return Invocation{}, run.Effect{}, err
+	}
+	id, err := parent.Child(spec.Key)
+	if err != nil {
+		return Invocation{}, run.Effect{}, err
+	}
+	return Open(id), effect, nil
 }
 
-func Running(id run.ProcessID) Invocation { return Invocation{current: &runningChild{id: id}} }
+func Open(id run.ProcessID) Invocation { return Invocation{current: openChild{id: id}} }
 
 func Exited(outcome run.Termination) Invocation {
 	return Invocation{current: &ChildExit{Outcome: outcome}}
@@ -87,9 +73,10 @@ func Rejected(failure run.Failure) Invocation {
 	return Invocation{current: &StartRejection{Failure: failure}}
 }
 
+// Process names the child while it is open.
 func (i Invocation) Process() run.ProcessID {
-	if process, ok := i.current.(*runningChild); ok {
-		return process.id
+	if open, ok := i.current.(openChild); ok {
+		return open.id
 	}
 	return run.ProcessID{}
 }
@@ -108,15 +95,6 @@ func (i Invocation) Rejection() run.Failure {
 	return run.Failure{}
 }
 
-// Start prepares the child start Effect the Runtime will commit as request.
-func Start(request run.EffectID, spec run.ChildSpec) (Invocation, run.Effect, error) {
-	effect, err := run.NewChildStartEffect(spec)
-	if err != nil {
-		return Invocation{}, run.Effect{}, err
-	}
-	return single(request, spec.Key), effect, nil
-}
-
 func (i Invocation) Valid() bool { return i.current != nil && i.current.valid() }
 
 func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
@@ -124,12 +102,8 @@ func (i Invocation) MarshalJSONTo(encoder *jsontext.Encoder) error {
 		return errInvalidObligation
 	}
 	switch current := i.current.(type) {
-	case activePhase:
-		return encoder.WriteToken(jsontext.String(string(current)))
-	case *singleStart:
-		return encoder.WriteToken(jsontext.String(string(starting)))
-	case *runningChild:
-		return encoder.WriteToken(jsontext.String(string(running)))
+	case openChild:
+		return encoder.WriteToken(jsontext.String(openToken))
 	default:
 		return jsoncodec.Encode(encoder, &current)
 	}
@@ -141,14 +115,10 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		if err != nil {
 			return err
 		}
-		switch activePhase(token.String()) {
-		case starting:
-			i.current = starting
-		case running:
-			i.current = running
-		default:
+		if token.String() != openToken {
 			return errInvalidObligation
 		}
+		i.current = openChild{}
 		return nil
 	}
 	wire, err := jsoncodec.Decode[invocationWire](decoder)
@@ -169,41 +139,33 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	return nil
 }
 
-// Starting is also available between decoding the phase and binding its request.
-func (i Invocation) Starting() bool {
-	_, ok := i.current.(*singleStart)
-	return ok || i.current == starting
-}
-
-// BindRunning derives the child from the strategy's key and the owner
-// of the checkpoint. Start identities belong to the enclosing declaration.
-func (i *Invocation) BindRunning(parent run.ProcessID, key run.ChildKey) error {
-	if i.current != running {
+// Bind names a restored open child by its strategy's key. A child that has
+// already answered needs no identity.
+func (i *Invocation) Bind(parent run.ProcessID, key run.ChildKey) error {
+	if !i.Valid() {
 		return errInvalidObligation
 	}
-	process, err := parent.Child(key)
+	if i.Done() {
+		return nil
+	}
+	id, err := parent.Child(key)
 	if err != nil {
 		return err
 	}
-	*i = Running(process)
+	*i = Open(id)
 	return nil
 }
 
-// RestoreSingle binds a lone child. Its terminal result would already have
-// advanced the enclosing execution beyond this phase.
-func (i *Invocation) RestoreSingle(point run.RestorePoint, key run.ChildKey) error {
-	if i.current == starting {
-		id, err := awaited.Single(point, errInvalidBatch)
-		if err != nil {
-			return err
-		}
-		*i = single(id, key)
-		return nil
+// Restore binds a lone child, whose parent has no other work outstanding. Its
+// answer would already have advanced the enclosing execution beyond this phase.
+func (i *Invocation) Restore(point run.RestorePoint, key run.ChildKey) error {
+	if i.Done() {
+		return errInvalidObligation
 	}
-	if err := awaited.None(point, errInvalidBatch); err != nil {
+	if err := awaited.None(point, errInvalidObligation); err != nil {
 		return err
 	}
-	return i.BindRunning(point.Process(), key)
+	return i.Bind(point.Process(), key)
 }
 
 func (i Invocation) Done() bool {
@@ -215,76 +177,42 @@ func (i Invocation) Done() bool {
 	}
 }
 
-// AcceptStart admits the outcome after the caller has matched a start request.
-// It binds the child to its parent even for strategies with their own call slots.
-func AcceptStart(completion run.Completion, expected run.ChildKey) (Invocation, error) {
-	process, rejection, err := completion.Outcome.ChildStartResult()
-	if err != nil {
-		return Invocation{}, fmt.Errorf("%w: %w", ErrInvalidMessage, err)
-	}
-	if rejection.Valid() {
-		return Rejected(rejection), nil
-	}
-	if parent, _ := process.Parent(); parent != completion.Effect.Process {
-		return Invocation{}, ErrInvalidMessage
-	}
-	if actual, _ := process.Key(); actual != expected {
-		return Invocation{}, ErrInvalidMessage
-	}
-	return Running(process), nil
-}
-
-// Confirm advances the start already matched by a declaration's owner.
-func (i *Invocation) Confirm(completion run.Completion, key run.ChildKey) (bool, error) {
-	if i.current != starting {
-		return false, nil
-	}
-	return i.acceptStart(completion, key)
-}
-
-func (i *Invocation) acceptStart(completion run.Completion, key run.ChildKey) (bool, error) {
-	next, err := AcceptStart(completion, key)
-	if err != nil {
-		return false, err
-	}
-	*i = next
-	return true, nil
-}
-
-// Accept applies a single start receipt or the exit of a running child.
-func (i *Invocation) Accept(message run.Message) (bool, error) {
+// answer reads which child message answers, and how.
+func answer(message run.Message) (run.ProcessID, Invocation) {
 	switch value := message.(type) {
-	case run.Completion:
-		request, ok := i.current.(*singleStart)
-		if !ok || value.Effect != request.id {
-			return false, nil
-		}
-		return i.acceptStart(value, request.key)
 	case run.Exit:
-		return i.acceptExit(&value), nil
+		return value.Child, Exited(value.Termination)
+	case run.Rejection:
+		return value.Child, Rejected(value.Failure)
 	default:
-		return false, nil
+		return run.ProcessID{}, Invocation{}
 	}
 }
 
-// Advance applies a lone child's messages up to the one that finishes it and
-// returns how many it consumed. Later messages belong to whatever follows.
-func (i *Invocation) Advance(messages run.Inbox, invalidProtocol error) (uint32, error) {
-	var consumed uint32
-	for _, message := range messages.All {
-		accepted, err := i.Accept(message)
-		if err != nil {
-			return 0, err
-		}
-		if !accepted {
-			return 0, invalidProtocol
-		}
-		consumed++
-		if i.Done() {
-			break
-		}
+// Accept applies message if it answers the open child.
+func (i *Invocation) Accept(message run.Message) bool {
+	id, answered := answer(message)
+	return i.settle(id, answered)
+}
+
+func (i *Invocation) settle(id run.ProcessID, answered Invocation) bool {
+	if !id.Valid() || i.Process() != id {
+		return false
 	}
-	return consumed, nil
+	*i = answered
+	return true
+}
+
+// Advance applies the message that answers a lone child and returns how many
+// it consumed. Later messages belong to whatever follows.
+func (i *Invocation) Advance(messages run.Inbox, invalidProtocol error) (uint32, error) {
+	if messages.Len() == 0 {
+		return 0, nil
+	}
+	if !i.Accept(messages.At(0)) {
+		return 0, invalidProtocol
+	}
+	return 1, nil
 }
 
 // Outcome reads a finished invocation: the Output it completed with, or the
@@ -317,11 +245,46 @@ func Ended(subject string, termination run.Termination) string {
 	return diagnostic
 }
 
-func (i *Invocation) acceptExit(exit *run.Exit) bool {
-	process, ok := i.current.(*runningChild)
-	if !ok || exit.Child != process.id {
-		return false
+// Group is the children one strategy awaits together, in its own order.
+type Group []Invocation
+
+// Accept applies message to the open child it answers and returns the child's
+// position, or -1 for a message that answers none of them.
+func (g Group) Accept(message run.Message) int {
+	id, answered := answer(message)
+	for position := range g {
+		if g[position].settle(id, answered) {
+			return position
+		}
 	}
-	*i = Exited(exit.Termination)
+	return -1
+}
+
+func (g Group) Done() bool {
+	for _, invocation := range g {
+		if !invocation.Done() {
+			return false
+		}
+	}
 	return true
+}
+
+// Bind names every open child of a restored group by the strategy's keys.
+func (g Group) Bind(ctx context.Context, parent run.ProcessID, key func(position int) (run.ChildKey, error)) error {
+	for position := range g {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if g[position].Done() {
+			continue
+		}
+		child, err := key(position)
+		if err != nil {
+			return err
+		}
+		if err := g[position].Bind(parent, child); err != nil {
+			return err
+		}
+	}
+	return nil
 }

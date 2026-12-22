@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
@@ -53,34 +54,37 @@ type executionState struct {
 	Tasks        []taskState       `json:"tasks,omitempty"`
 	Controls     []ControlReceipt  `json:"controls,omitempty"`
 
-	// The latest decision appends a suffix of Tasks before issuing Controls.
-	// Its boundary matters even after all receipts arrive: a control may
-	// target only a task the coordinator saw before making the decision.
-	Launched uint32 `json:"launched" jsonwire:"required"`
-
-	// The coordinator observes a prefix of the exit history. A continuing
-	// decision releases the observation as soon as it stops depending on it.
-	ReportedExits *uint64 `json:"reported_exits,omitzero"`
+	// ReportedEnds counts the ended tasks the latest coordinator input showed.
+	// A continuing decision releases it as soon as it stops depending on it.
+	ReportedEnds *uint64 `json:"reported_ends,omitzero"`
 
 	// Task order is append-only. Indexes are projections, rebuilt
 	// from the declarations on restore and never part of a snapshot.
-	positions    map[run.ChildKey]int
-	decisionStep uint64
-	nextReceipt  int
+	positions map[run.ChildKey]int
 }
 
-func (e executionState) batchStart() int { return len(e.Tasks) - int(e.Launched) }
-
-// An action's position is fixed by the decision, regardless of receipt order.
-func (e executionState) action(index uint32) (*taskState, *ControlReceipt) {
-	if index < e.Launched {
-		return &e.Tasks[e.batchStart()+int(index)], nil
+// accept applies a message to the one operation it answers. Controls are the
+// only Effects a decision declares besides child starts, and they come first.
+func (e *executionState) accept(message run.Message) bool {
+	target := e.Coordinator
+	var answered run.ProcessID
+	switch value := message.(type) {
+	case run.Completion:
+		if uint64(value.Effect.Index) >= uint64(len(e.Controls)) || e.Controls[value.Effect.Index].Result != nil {
+			return false
+		}
+		e.Controls[value.Effect.Index].Result = new(value.Outcome)
+		return true
+	case run.Exit:
+		answered = value.Child
+	case run.Rejection:
+		answered = value.Child
 	}
-	offset := index - e.Launched
-	if uint64(offset) < uint64(len(e.Controls)) {
-		return nil, &e.Controls[offset]
+	key, _ := answered.Key()
+	if index, found := e.positions[key]; found {
+		target = &e.Tasks[index].Invocation
 	}
-	return nil, nil
+	return target != nil && target.Accept(message)
 }
 
 func (e *executionState) indexTask(key run.ChildKey, position int) bool {
@@ -96,122 +100,59 @@ func (e *executionState) indexTask(key run.ChildKey, position int) bool {
 
 type taskProgress struct {
 	outstanding uint64
-	exits       uint64
+	ended       uint64
 }
 
 func (e executionState) progress() taskProgress {
 	var progress taskProgress
 	for index := range e.Tasks {
-		invocation := e.Tasks[index].Invocation
-		if !invocation.Done() {
+		if e.Tasks[index].Invocation.Done() {
+			progress.ended++
+		} else {
 			progress.outstanding++
-		} else if invocation.Termination().Valid() {
-			progress.exits++
 		}
 	}
 	return progress
 }
 
-func (e executionState) waiting(progress taskProgress) bool {
-	return e.ReportedExits != nil && progress.exits == *e.ReportedExits && progress.outstanding != 0
+func (e executionState) awaitsTasks(progress taskProgress) bool {
+	return e.ReportedEnds != nil && progress.ended == *e.ReportedEnds && progress.outstanding != 0
 }
 
-// Once a start or control has a receipt it can never become pending
-// again. Skip the settled prefix even when receipts arrive out of order.
-func (e *executionState) pending() bool {
-	for e.nextReceipt < len(e.Tasks) {
-		if e.Tasks[e.nextReceipt].Invocation.Starting() {
-			return true
-		}
-		e.nextReceipt++
-	}
-	for e.nextReceipt-len(e.Tasks) < len(e.Controls) {
-		if e.Controls[e.nextReceipt-len(e.Tasks)].Result == nil {
-			return true
-		}
-		e.nextReceipt++
-	}
-	return false
-}
-
-func (e executionState) controlTarget(key run.ChildKey) bool {
-	index, found := e.positions[key]
-	return found && index < e.batchStart() && !e.Tasks[index].Invocation.Rejection().Valid()
+func (e executionState) awaitsControls() bool {
+	return slices.ContainsFunc(e.Controls, func(receipt ControlReceipt) bool { return receipt.Result == nil })
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
 	if e.TurnNumber == 0 || !definition.maxTurns.Allows(e.TurnNumber) || !definition.maxTasks.Allows(uint64(len(e.Tasks))) ||
-		uint64(len(e.Controls)) > uint64(definition.maxControlsPerTurn) || e.Launched > definition.maxConcurrentTasks || uint64(e.Launched) > uint64(len(e.Tasks)) {
+		uint64(len(e.Controls)) > uint64(definition.maxControlsPerTurn) {
 		return ErrInvalidExecutionState
 	}
-	if e.Coordinator == nil {
-		checked, err := definition.descriptor.AdmitInput(e.WorkingState)
-		if err != nil {
-			return fmt.Errorf("%w: working state: %w", ErrInvalidExecutionState, err)
-		}
-		e.WorkingState = checked
-	}
-	if e.TurnNumber == 1 && e.batchStart() != 0 {
-		return ErrInvalidExecutionState
-	}
-	if err := e.restoreBatch(ctx, definition, point); err != nil {
+	if err := e.restoreTasks(ctx, definition, point.Process()); err != nil {
 		return err
 	}
 	progress := e.progress()
-	if progress.outstanding > uint64(definition.maxConcurrentTasks) {
+	if progress.outstanding > uint64(definition.maxConcurrentTasks) || e.ReportedEnds != nil && *e.ReportedEnds > progress.ended {
 		return ErrInvalidExecutionState
 	}
-	if e.ReportedExits != nil && *e.ReportedExits > 0 {
-		// A task declared by this decision could not have appeared in
-		// the input that produced it, even if it has already exited.
-		prior := progress.exits
-		for i := e.batchStart(); i < len(e.Tasks); i++ {
-			if e.Tasks[i].Invocation.Termination().Valid() {
-				prior--
-			}
-		}
-		if *e.ReportedExits > prior {
-			return ErrInvalidExecutionState
-		}
+	if e.Coordinator != nil {
+		return e.restoreCoordinator(point)
 	}
-	if e.Coordinator == nil && !e.pending() && !e.waiting(progress) {
+	checked, err := definition.descriptor.AdmitInput(e.WorkingState)
+	if err != nil {
+		return fmt.Errorf("%w: working state: %w", ErrInvalidExecutionState, err)
+	}
+	e.WorkingState = checked
+	if err := e.restoreControls(ctx, point); err != nil {
+		return err
+	}
+	if !e.awaitsControls() && !e.awaitsTasks(progress) {
 		return ErrInvalidExecutionState
 	}
 	return nil
 }
 
-func (e *executionState) restoreBatch(ctx context.Context, definition *definition, point run.RestorePoint) error {
-	outstanding := 0
-	if e.Coordinator != nil {
-		if e.WorkingState.Valid() || len(e.Controls) != 0 || e.Launched != 0 || e.ReportedExits == nil {
-			return ErrInvalidExecutionState
-		}
-		key, err := turnKey(e.TurnNumber)
-		if err != nil {
-			return fmt.Errorf("%w: coordinator key: %w", ErrInvalidExecutionState, err)
-		}
-		if err := e.Coordinator.RestoreSingle(point, key); err != nil {
-			return fmt.Errorf("%w: coordinator: %w", ErrInvalidExecutionState, err)
-		}
-	} else {
-		for id := range point.Effects {
-			if e.decisionStep != 0 && id.Step != e.decisionStep {
-				return ErrInvalidExecutionState
-			}
-			task, control := e.action(id.Index)
-			if task != nil {
-				if !task.Invocation.Starting() {
-					return ErrInvalidExecutionState
-				}
-			} else if control == nil || control.Result != nil {
-				return ErrInvalidExecutionState
-			}
-			e.decisionStep = id.Step
-			outstanding++
-		}
-	}
-	first := e.batchStart()
-	e.nextReceipt = first
+func (e *executionState) restoreTasks(ctx context.Context, definition *definition, process run.ProcessID) error {
 	for index := range e.Tasks {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -223,32 +164,48 @@ func (e *executionState) restoreBatch(ctx context.Context, definition *definitio
 		if !e.indexTask(task.Request.Key, index) {
 			return ErrInvalidExecutionState
 		}
-		if task.Invocation.Starting() {
-			if index < first {
-				return ErrInvalidExecutionState
-			}
-			outstanding--
-		} else if !task.Invocation.Done() {
-			if err := task.Invocation.BindRunning(point.Process(), task.Request.Key); err != nil {
-				return fmt.Errorf("%w: task: %w", ErrInvalidExecutionState, err)
-			}
+		if err := task.Invocation.Bind(process, task.Request.Key); err != nil {
+			return fmt.Errorf("%w: task: %w", ErrInvalidExecutionState, err)
 		}
 	}
-	for _, receipt := range e.Controls {
+	return nil
+}
+
+func (e *executionState) restoreCoordinator(point run.RestorePoint) error {
+	// The first turn precedes every task.
+	if e.WorkingState.Valid() || len(e.Controls) != 0 || e.ReportedEnds == nil || e.TurnNumber == 1 && len(e.Tasks) != 0 {
+		return ErrInvalidExecutionState
+	}
+	key, err := turnKey(e.TurnNumber)
+	if err != nil {
+		return fmt.Errorf("%w: coordinator key: %w", ErrInvalidExecutionState, err)
+	}
+	if err := e.Coordinator.Restore(point, key); err != nil {
+		return fmt.Errorf("%w: coordinator: %w", ErrInvalidExecutionState, err)
+	}
+	return nil
+}
+
+// restoreControls matches each unanswered control to its outstanding Effect.
+func (e *executionState) restoreControls(ctx context.Context, point run.RestorePoint) error {
+	outstanding := make([]bool, len(e.Controls))
+	for id := range point.Effects {
+		if uint64(id.Index) >= uint64(len(outstanding)) || outstanding[id.Index] {
+			return ErrInvalidExecutionState
+		}
+		outstanding[id.Index] = true
+	}
+	for index, receipt := range e.Controls {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if receipt.Control.validate() != nil || !e.controlTarget(receipt.Control.Task) {
+		_, known := e.positions[receipt.Control.Task]
+		if !known || receipt.Control.validate() != nil || outstanding[index] != (receipt.Result == nil) {
 			return ErrInvalidExecutionState
 		}
-		if receipt.Result == nil {
-			outstanding--
-		} else if !receipt.Result.Valid() || receipt.Result.Status() == run.SettlementStatusUnknown {
+		if receipt.Result != nil && (!receipt.Result.Valid() || receipt.Result.Status() == run.SettlementStatusUnknown) {
 			return ErrInvalidExecutionState
 		}
-	}
-	if outstanding != 0 {
-		return ErrInvalidExecutionState
 	}
 	return nil
 }

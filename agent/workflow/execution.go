@@ -90,7 +90,7 @@ func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, inp
 	if err != nil {
 		return run.Transition{}, err
 	}
-	invocation, effect, err := child.Start(turn.EffectID(0), spec)
+	invocation, effect, err := child.Start(turn.Process, spec)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -202,44 +202,36 @@ func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consum
 		}
 		return e.finishStage(ctx, turn, consumedMessages, value)
 	}
-	window := make([]child.Invocation, width)
-	effects := make([]run.Effect, 0, width)
+	window := make(child.Group, width)
+	effects := make([]run.Effect, width)
 	for position := range window {
 		index := uint32(start + position)
 		spec, err := stage.fanoutSpec(ctx, progress.source, index)
 		if err != nil {
 			return run.Transition{}, fmt.Errorf("%s %q %s %d: %w", stage.kind, stage.id, stage.kind.fanoutMemberNoun(), index, err)
 		}
-		effect, err := run.NewChildStartEffect(spec)
-		if err != nil {
+		if window[position], effects[position], err = child.Start(turn.Process, spec); err != nil {
 			return run.Transition{}, err
 		}
-		window[position] = child.Pending()
-		effects = append(effects, effect)
 	}
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
-	progress.Window, progress.cursor = window, child.NewCursor(turn)
+	progress.Window = window
 	return run.Yield(consumedMessages, effects)
 }
 
 func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	batch := e.state.Fanout.batch(e.stage())
+	window := e.state.Fanout.Window
 	for _, message := range turn.Messages.All {
-		position, err := batch.Accept(message)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if position < 0 {
+		if window.Accept(message) < 0 {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	if !batch.Drained() {
+	if !window.Done() {
 		return run.Yield(consumed, nil)
 	}
-	window := e.state.Fanout.Window
 	start := uint32(len(e.state.Fanout.Completed))
 	for index, invocation := range window {
 		output, failure, err := e.stage().fanoutOutcome(start+uint32(index), invocation)

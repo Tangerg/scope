@@ -24,7 +24,7 @@ func BenchmarkPlanningObservation(b *testing.B) {
 			reply := validationTurn(2, run.Exit{Child: process, Termination: completedWith(observed)})
 			b.ReportAllocs()
 			for b.Loop() {
-				instance.state = executionState{Sensing: true, Child: child.Running(process)}
+				instance.state = executionState{Sensing: true, Child: child.Open(process)}
 				next, err := instance.Step(b.Context(), reply)
 				if err != nil || next.Kind() != run.TransitionKindComplete {
 					b.Fatalf("expected completed goal, got %v, %v", next.Kind(), err)

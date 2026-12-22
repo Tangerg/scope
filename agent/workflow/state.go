@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/jsonwire"
+	"github.com/Tangerg/scope/agent/internal/strategy/awaited"
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 )
@@ -34,18 +35,10 @@ type singleChild struct {
 type fanoutProgress struct {
 	// Input is what the previous Stage produced. The first Stage reads the
 	// process input instead.
-	Input     run.Payload        `json:"input,omitzero"`
-	Window    []child.Invocation `json:"window"`
-	Completed []run.Payload      `json:"completed,omitempty"`
+	Input     run.Payload   `json:"input,omitzero"`
+	Window    child.Group   `json:"window"`
+	Completed []run.Payload `json:"completed,omitempty"`
 	source    *fanoutInput
-	cursor    child.Cursor
-}
-
-func (f *fanoutProgress) batch(stage Stage) child.Batch {
-	return f.cursor.Batch(len(f.Window), func(index int) *child.Invocation { return &f.Window[index] }, func(position int) (run.ChildKey, error) {
-		_, key, err := stage.fanoutChild(uint32(len(f.Completed) + position))
-		return key, err
-	})
 }
 
 func (f *fanoutProgress) restore(ctx context.Context, stage Stage, input run.Payload, point run.RestorePoint) error {
@@ -61,11 +54,16 @@ func (f *fanoutProgress) restore(ctx context.Context, stage Stage, input run.Pay
 	if err != nil || width == 0 || width != len(f.Window) {
 		return fmt.Errorf("%w: active fan-out window does not match source boundaries", ErrInvalidExecutionState)
 	}
-	batch := f.batch(stage)
-	if _, err := batch.Restore(ctx, point); err != nil {
+	if err := awaited.None(point, ErrInvalidExecutionState); err != nil {
+		return err
+	}
+	if err := f.Window.Bind(ctx, point.Process(), func(position int) (run.ChildKey, error) {
+		_, key, err := stage.fanoutChild(uint32(len(f.Completed) + position))
+		return key, err
+	}); err != nil {
 		return fmt.Errorf("%w: active fan-out window: %w", ErrInvalidExecutionState, err)
 	}
-	if batch.Drained() {
+	if f.Window.Done() {
 		return fmt.Errorf("%w: restored fan-out window already drained", ErrInvalidExecutionState)
 	}
 	outputs := slices.Clone(f.Completed)
@@ -121,7 +119,7 @@ func (s *singleChild) restore(stage Stage, point run.RestorePoint) error {
 	if err != nil {
 		return fmt.Errorf("%w: child key: %w", ErrInvalidExecutionState, err)
 	}
-	if err = s.Invocation.RestoreSingle(point, key); err != nil {
+	if err = s.Invocation.Restore(point, key); err != nil {
 		return fmt.Errorf("%w: single child: %w", ErrInvalidExecutionState, err)
 	}
 	return nil

@@ -25,18 +25,15 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		return run.Transition{}, err
 	}
 	for _, message := range turn.Messages.All {
-		if err := e.accept(turn.Process, message); err != nil {
-			return run.Transition{}, err
+		if !e.state.accept(message) {
+			return run.Transition{}, fmt.Errorf("%w: message answers no outstanding team operation", ErrInvalidProtocol)
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
 	if e.state.Coordinator != nil {
 		return e.followCoordinator(ctx, turn, consumed)
 	}
-	if e.state.pending() {
-		return run.Yield(consumed, nil)
-	}
-	return e.advance(turn, consumed, e.state.progress())
+	return e.advance(turn, consumed, nil)
 }
 
 // followCoordinator waits for the current turn's coordinator and applies its
@@ -60,54 +57,26 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consum
 	return e.applyDecision(ctx, turn, decision, consumed)
 }
 
-func (e *execution) accept(parent run.ProcessID, message run.Message) error {
-	state := &e.state
-	target := state.Coordinator
-	switch value := message.(type) {
-	case run.Exit:
-		key, _ := value.Child.Key()
-		if index, found := state.positions[key]; found {
-			target = &state.Tasks[index].Invocation
-		}
-	case run.Completion:
-		if state.Coordinator != nil {
-			break
-		}
-		if value.Effect.Process != parent || value.Effect.Step != state.decisionStep {
-			return ErrInvalidProtocol
-		}
-		task, control := state.action(value.Effect.Index)
-		if task != nil {
-			if matched, err := task.Invocation.Confirm(value, task.Request.Key); matched || err != nil {
-				return err
-			}
-		} else if control != nil && control.Result == nil {
-			control.Result = new(value.Outcome)
-			return nil
-		}
+// advance starts the next turn beside effects once nothing holds it back.
+func (e *execution) advance(turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
+	progress := e.state.progress()
+	if e.state.awaitsControls() || e.state.awaitsTasks(progress) {
+		return run.Yield(consumed, effects)
 	}
-	if target != nil {
-		if matched, err := target.Accept(message); matched || err != nil {
-			return err
-		}
-	}
-	return fmt.Errorf("%w: message answers no outstanding team operation", ErrInvalidProtocol)
-}
-
-func (e *execution) advance(turn run.Turn, consumed uint32, progress taskProgress) (run.Transition, error) {
-	if e.state.waiting(progress) {
-		return run.Yield(consumed, nil)
-	}
-	return e.startTurn(turn, consumed, progress.exits)
-}
-
-func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32, exits uint64) (run.Transition, error) {
 	if !e.definition.maxTurns.Allows(e.state.TurnNumber, 1) {
 		return run.Transition{}, ErrTurnLimit
 	}
 	if e.state.TurnNumber == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
 	}
+	effect, err := e.startTurn(turn.Process, progress.ended)
+	if err != nil {
+		return run.Transition{}, err
+	}
+	return run.Yield(consumed, append(effects, effect))
+}
+
+func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, error) {
 	number := e.state.TurnNumber + 1
 	input := Turn{Number: number, State: e.state.WorkingState, Tasks: make([]Task, len(e.state.Tasks)), Controls: e.state.Controls, Workers: make([]run.Descriptor, len(e.definition.workers))}
 	for index, task := range e.state.Tasks {
@@ -118,27 +87,27 @@ func (e *execution) startTurn(runtimeTurn run.Turn, consumed uint32, exits uint6
 	}
 	payload, err := run.EncodePayload(input)
 	if err != nil {
-		return run.Transition{}, err
+		return run.Effect{}, err
 	}
 	key, err := turnKey(number)
 	if err != nil {
-		return run.Transition{}, err
+		return run.Effect{}, err
 	}
 	spec, err := e.definition.coordinator.Spec(key, payload)
 	if err != nil {
-		return run.Transition{}, err
+		return run.Effect{}, err
 	}
-	invocation, effect, err := child.Start(runtimeTurn.EffectID(0), spec)
+	invocation, effect, err := child.Start(process, spec)
 	if err != nil {
-		return run.Transition{}, err
+		return run.Effect{}, err
 	}
 	// The committed coordinator input now owns this turn's state and receipts.
 	// Task history still feeds later turns and can advance during this one.
 	e.state = executionState{
-		TurnNumber: number, Coordinator: &invocation, ReportedExits: new(exits),
+		TurnNumber: number, Coordinator: &invocation, ReportedEnds: new(ended),
 		Tasks: e.state.Tasks, positions: e.state.positions,
 	}
-	return run.Yield(consumed, []run.Effect{effect})
+	return effect, nil
 }
 
 func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision Decision, consumed uint32) (run.Transition, error) {
@@ -166,30 +135,42 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		uint64(len(decision.Controls)) > uint64(def.maxControlsPerTurn) {
 		return run.Transition{}, ErrInvalidDecision
 	}
-	if decision.Mode == ModeWait && progress.outstanding == 0 && len(decision.Tasks) == 0 && progress.exits == *e.state.ReportedExits {
+	if decision.Mode == ModeWait && progress.outstanding == 0 && len(decision.Tasks) == 0 && progress.ended == *e.state.ReportedEnds {
 		return run.Transition{}, fmt.Errorf("%w: wait has no outstanding tasks", ErrInvalidDecision)
 	}
-	effects, err := e.declareActions(ctx, turn, decision)
+	effects, err := e.declareActions(ctx, turn.Process, decision)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.Coordinator = nil
 	e.state.WorkingState = state
 	if decision.Mode == ModeContinue {
-		e.state.ReportedExits = nil
+		e.state.ReportedEnds = nil
 	}
-	if len(effects) != 0 {
-		return run.Yield(consumed, effects)
-	}
-	return e.advance(turn, consumed, progress)
+	return e.advance(turn, consumed, effects)
 }
 
-func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision Decision) ([]run.Effect, error) {
+// declareActions puts controls first: they can only target tasks the
+// coordinator saw, and each receipt then has the index of its control.
+func (e *execution) declareActions(ctx context.Context, process run.ProcessID, decision Decision) ([]run.Effect, error) {
 	state := &e.state
-	state.nextReceipt = len(state.Tasks)
-	state.Launched = uint32(len(decision.Tasks))
-	state.decisionStep = turn.Step
-	effects := make([]run.Effect, 0, len(decision.Tasks)+len(decision.Controls))
+	effects := make([]run.Effect, 0, len(decision.Controls)+len(decision.Tasks)+1)
+	controls := make([]ControlReceipt, 0, len(decision.Controls))
+	for _, control := range decision.Controls {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, known := state.positions[control.Task]; !known {
+			return nil, ErrInvalidDecision
+		}
+		effect, err := control.effect(process)
+		if err != nil {
+			return nil, err
+		}
+		controls = append(controls, ControlReceipt{Control: control})
+		effects = append(effects, effect)
+	}
+	state.Controls = controls
 	for _, request := range decision.Tasks {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -201,28 +182,12 @@ func (e *execution) declareActions(ctx context.Context, turn run.Turn, decision 
 		if err != nil {
 			return nil, err
 		}
-		effect, err := run.NewChildStartEffect(spec)
+		invocation, effect, err := child.Start(process, spec)
 		if err != nil {
 			return nil, err
 		}
-		state.Tasks = append(state.Tasks, taskState{Request: request, Invocation: child.Pending()})
+		state.Tasks = append(state.Tasks, taskState{Request: request, Invocation: invocation})
 		effects = append(effects, effect)
 	}
-	controls := make([]ControlReceipt, 0, len(decision.Controls))
-	for _, control := range decision.Controls {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if !state.controlTarget(control.Task) {
-			return nil, ErrInvalidDecision
-		}
-		effect, err := control.effect(turn.Process)
-		if err != nil {
-			return nil, err
-		}
-		controls = append(controls, ControlReceipt{Control: control})
-		effects = append(effects, effect)
-	}
-	state.Controls = controls
 	return effects, nil
 }

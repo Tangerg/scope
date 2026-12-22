@@ -53,9 +53,8 @@ type processState struct {
 	reaped      map[ChildKey]ReapedChild
 	waits       map[WaitKey]waitBinding
 	pending     map[EffectPosition]effectState
-	// Admission reads these counts on every Step and signal. Recovery
-	// rebuilds them from pending intents and retained children.
-	pendingStarts  uint64
+	// Admission reads this count on every Step and signal. Recovery
+	// rebuilds it from the retained children.
 	activeChildren uint64
 	progress       ProcessProgress
 	allocated      allocation
@@ -239,7 +238,7 @@ func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 		}
 		signal.payload = payload
 	}
-	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0, 0)
+	return p.admitResources(limits, Usage{AcceptedMessages: uint64(len(signals))}, 0)
 }
 
 func (p *processState) inbox() Inbox {
@@ -401,9 +400,6 @@ func (p *processState) prepare(pos EffectPosition, effect Effect, unknown Settle
 		state.dispatch = &dispatchState{unknown: unknown}
 	}
 	p.pending[pos] = state
-	if effect.startsChild() {
-		p.pendingStarts++
-	}
 }
 
 func (p *processState) supply(operands effectOperands) {
@@ -471,14 +467,23 @@ func (p *processState) settle(pending effectState, settled EffectSettled) {
 		p.dispatchState(settled.ID.Position()).unknown = settled.Outcome
 		return
 	}
-	delete(p.pending, settled.ID.Position())
+	p.complete(settled.ID.Position())
+	if p.terminal.Valid() {
+		return
+	}
+	// The only settlement of a start is its failure; Spawned records success.
+	if start, ok := pending.effect.ChildStart(); ok {
+		child, _ := p.started.Process.Child(start.Key)
+		failure, _ := settled.Outcome.Failure()
+		p.deliver(Rejection{Child: child, Failure: failure})
+		return
+	}
+	p.deliver(Completion{Effect: settled.ID, Outcome: settled.Outcome})
+}
+
+func (p *processState) complete(pos EffectPosition) {
+	delete(p.pending, pos)
 	p.progress.CompletedEffects++
-	if pending.effect.startsChild() {
-		p.pendingStarts--
-	}
-	if !p.terminal.Valid() {
-		p.deliver(Completion{Effect: settled.ID, Outcome: settled.Outcome})
-	}
 }
 
 // startedChildren counts every child this process has started, reaped or not,
@@ -501,6 +506,32 @@ func (p *processState) child(id ProcessID) (*processState, error) {
 func (p *processState) adopted(key ChildKey) bool {
 	_, reaped := p.reaped[key]
 	return reaped || p.children[key] != nil
+}
+
+// distinctStarts reports whether every child start the parent has yet to learn
+// the end of, and every one in declared, names a different new child. A key is
+// free again only after a Step consumes the Rejection that names it.
+func (p *processState) distinctStarts(declared []Effect, consumed uint32) bool {
+	claimed := make(map[ChildKey]struct{})
+	available := func(key ChildKey) bool { return !p.adopted(key) && claim(claimed, key) }
+	for _, message := range p.inbox().messages[consumed:] {
+		if rejection, ok := message.(Rejection); ok {
+			if key, _ := rejection.Child.Key(); !available(key) {
+				return false
+			}
+		}
+	}
+	for _, pending := range p.pending {
+		if start, ok := pending.effect.ChildStart(); ok && !available(start.Key) {
+			return false
+		}
+	}
+	for _, effect := range declared {
+		if start, ok := effect.ChildStart(); ok && !available(start.Key) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *processState) permitsChild(spec ChildSpec) error {
@@ -723,15 +754,12 @@ func (p *processState) admitStep(step *Stepped, limits TreeLimits) error {
 	if !transition.Valid() || transition.consumed > delivered || uint64(delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidTransition
 	}
-	var starts uint64
-	for _, effect := range transition.effects {
-		if effect.startsChild() {
-			starts++
-		}
-	}
 	_, charge := UsageFromRecord(*step)
-	if err := p.admitResources(limits, charge, transition.consumed, starts); err != nil {
+	if err := p.admitResources(limits, charge, transition.consumed); err != nil {
 		return err
+	}
+	if slices.ContainsFunc(transition.effects, Effect.startsChild) && !p.distinctStarts(transition.effects, transition.consumed) {
+		return fmt.Errorf("%w: child key already names another child", ErrInvalidTransition)
 	}
 	if step.suspends(p.inbox()) && !hasWakeSource(len(p.pending)+len(transition.effects), p.activeChildren, len(transition.waits) != 0) {
 		return fmt.Errorf("%w: yield has no input or work to await", ErrInvalidTransition)
@@ -791,24 +819,23 @@ func (p *processState) result() Result[Payload] {
 }
 
 func (p *processState) usage() Usage {
-	return p.progress.usage(len(p.pending), uint64(len(p.receipts.byID)), p.startedChildren()-p.activeChildren)
+	return p.progress.usage(len(p.pending), uint64(len(p.receipts.byID)), p.activeChildren)
 }
 
-// Every pending Effect owes a Completion. Starting a child also reserves
-// its Exit. A successful start transfers that reservation to the active child
-// until Exit, even if the parent has not consumed the Completion yet.
+// Every pending Effect owes one message. A successful start transfers that
+// obligation to the active child until its Exit.
 func (p *processState) reservedMessages() uint64 {
-	return uint64(len(p.pending)) + p.pendingStarts + p.activeChildren
+	return uint64(len(p.pending)) + p.activeChildren
 }
 
 // Check the projected usage before committing a Step or signal batch.
 // Recovery applies the same limits to the restored obligations with zero charge.
-func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed uint32, starts uint64) error {
+func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed uint32) error {
 	usage, err := p.usage().add(charge)
 	if err != nil {
 		return err
 	}
-	reserved := p.reservedMessages() + charge.PreparedEffects + starts
+	reserved := p.reservedMessages() + charge.PreparedEffects
 	if !resourceQuantitiesFit(math.MaxUint64, usage.AcceptedMessages, reserved) {
 		return ErrCounterExhausted
 	}

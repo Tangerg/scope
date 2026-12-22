@@ -65,7 +65,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 	reason := "stop task"
 	newState := func() executionState {
 		return executionState{WorkingState: input("working"), TurnNumber: 2,
-			Tasks:    []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Running(taskProcess)}},
+			Tasks:    []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(taskProcess)}},
 			Controls: []ControlReceipt{{Control: Control{Task: taskKey, CancelReason: &reason}}},
 		}
 	}
@@ -73,13 +73,6 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		t.Fatalf("valid progress rejected: %v", err)
 	}
 	valid := require(run.NewExecutionState(stateKind, newState()))
-	for _, replacement := range []string{"", `,"launched":null`} {
-		data := bytes.Replace(valid.Payload().JSON(), []byte(`,"launched":0`), []byte(replacement), 1)
-		progress := require(run.NewExecutionState(stateKind, require(run.ParsePayload(data))))
-		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), progress, root, controlEffect.Position())); !errors.Is(err, ErrInvalidExecutionState) {
-			t.Fatalf("accepted an ambiguous decision boundary in %s: %v", data, err)
-		}
-	}
 	original := require(jsonv2.Marshal(newState().Tasks[0].Invocation))
 	for _, invalid := range []string{
 		"null",
@@ -99,15 +92,15 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		{"working state schema", func(s *executionState) { s.WorkingState = input(42) }},
 		{"turn bound", func(s *executionState) { s.TurnNumber = 3 }},
 		{"concurrent task bound", func(s *executionState) {
-			s.Tasks = append(s.Tasks, taskState{Request: request("second", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Pending()})
+			s.Tasks = append(s.Tasks, taskState{Request: request("second", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(run.ProcessID{})})
 		}},
 		{"control bound", func(s *executionState) { s.Controls = append(s.Controls, s.Controls[0]) }},
 		{"completed coordinator", func(s *executionState) {
 			s.Coordinator = new(child.Exited(completed(Decision{State: input("working"), Output: input("done")})))
 		}},
 		{"coordinator with state and controls", func(s *executionState) {
-			s.Coordinator = new(child.Pending())
-			s.ReportedExits = new(uint64(0))
+			s.Coordinator = new(child.Open(run.ProcessID{}))
+			s.ReportedEnds = new(uint64(0))
 		}},
 		{"reserved task key", func(s *executionState) { s.Tasks[0].Request.Key = require(turnKey(1)) }},
 		{"unknown worker", func(s *executionState) { s.Tasks[0].Request.Worker = "test.unknown.worker" }},
@@ -147,10 +140,10 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 func restoredCoordinator(t testing.TB, def run.Definition, tasks []taskState) *execution {
 	t.Helper()
 	state := executionState{
-		TurnNumber: 2, Tasks: tasks, Coordinator: new(child.Pending()),
+		TurnNumber: 2, Tasks: tasks, Coordinator: new(child.Open(run.ProcessID{})),
 	}
-	state.ReportedExits = new(state.progress().exits)
-	restored, err := def.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, state)), testTurn(1).Process, testTurn(1).EffectID(0).Position()))
+	state.ReportedEnds = new(state.progress().ended)
+	restored, err := def.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, state)), testTurn(1).Process))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +176,8 @@ func TestTeamValidatesDecisionAuthorityBeforeEffects(t *testing.T) {
 		{"reused key", []taskState{{Request: request("task", workerName, "before"), Invocation: child.Exited(completed("done"))}}, Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{request("task", workerName, "again")}}},
 		{"control absent task", nil, Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{{Task: taskKey, Signal: &signal}}}},
 		{"control pending task", nil, Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", workerName, "work")}, Controls: []Control{{Task: taskKey, Signal: &signal}}}},
-		{"control invalid signal", []taskState{{Request: request("task", workerName, "work"), Invocation: child.Running(taskProcess)}}, Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{{Task: taskKey, Signal: new(run.Signal{})}}}},
-		{"control bound", []taskState{{Request: request("task", workerName, "work"), Invocation: child.Running(taskProcess)}}, Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{{Task: taskKey, Signal: &signal}, {Task: taskKey, Signal: &signal}}}},
+		{"control invalid signal", []taskState{{Request: request("task", workerName, "work"), Invocation: child.Open(taskProcess)}}, Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{{Task: taskKey, Signal: new(run.Signal{})}}}},
+		{"control bound", []taskState{{Request: request("task", workerName, "work"), Invocation: child.Open(taskProcess)}}, Decision{Mode: ModeContinue, State: input("working"), Controls: []Control{{Task: taskKey, Signal: &signal}, {Task: taskKey, Signal: &signal}}}},
 		{"wait without wake source", nil, Decision{Mode: ModeWait, State: input("working")}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -203,7 +196,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition().(*definition)
 	key := require(run.ParseChildKey("task"))
 	process := require(testTurn(1).Process.Child(key))
-	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Running(process)}})
+	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	decision := Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: &signal}}}
 	transition := require(execution.applyDecision(t.Context(), testTurn(2), decision, 0))
@@ -232,7 +225,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition().(*definition)
 	key := require(run.ParseChildKey("task"))
 	process := require(testTurn(1).Process.Child(key))
-	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Running(process)}})
+	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	require(execution.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: &signal}}}, 0))
 	waiting := require(execution.Step(t.Context(), testTurn(3, run.Exit{Child: process, Termination: completed("already finished")})))
@@ -270,18 +263,17 @@ func TestTeamRejectsUnportableContractsAndUnownedMessages(t *testing.T) {
 	}
 }
 
-func TestTeamCoordinatorRejectsSiblingReceipt(t *testing.T) {
+func TestTeamAcceptsOnlyTheCoordinatorOfItsTurn(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
 	live := require(definition.Start(input("initial")))
 	turn := testTurn(1)
 	require(live.Step(t.Context(), turn))
-	id := turn.EffectID(0)
-	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(live.Snapshot()), turn.Process, id.Position())))
+	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(live.Snapshot()), turn.Process)))
 	sibling := require(turn.Process.Child(require(turnKey(2))))
-	receipt := run.Completion{Effect: id, Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(sibling)))}
+	exit := run.Exit{Child: sibling, Termination: completed(Decision{State: input("working"), Output: input("done")})}
 	for _, current := range []run.Execution{live, restored} {
-		if transition, err := current.Step(t.Context(), testTurn(2, receipt)); !errors.Is(err, child.ErrInvalidMessage) || transition.Valid() {
+		if transition, err := current.Step(t.Context(), testTurn(2, exit)); !errors.Is(err, ErrInvalidProtocol) || transition.Valid() {
 			t.Fatalf("another coordinator took over the turn: %+v %v", transition, err)
 		}
 	}
@@ -313,15 +305,12 @@ func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			execution := require(definition.Start(input("initial")))
 			started := require(execution.Step(t.Context(), testTurn(1)))
-			completion := run.Completion{Effect: testTurn(1).EffectID(0), Outcome: require(run.NewFailedSettlement(failure, run.Payload{}))}
-			messages := []run.Message{completion}
+			coordinator := require(testTurn(1).Process.Child(childStart(t, started.Effects()[0]).Key))
+			var ended run.Message = run.Rejection{Child: coordinator, Failure: failure}
 			if test.termination != nil {
-				spec := childStart(t, started.Effects()[0])
-				process := require(testTurn(1).Process.Child(spec.Key))
-				completion.Outcome = require(run.NewSettlement(run.SettlementStatusSucceeded, input(process)))
-				messages = []run.Message{completion, run.Exit{Child: process, Termination: *test.termination}}
+				ended = run.Exit{Child: coordinator, Termination: *test.termination}
 			}
-			transition := require(execution.Step(t.Context(), testTurn(2, messages...)))
+			transition := require(execution.Step(t.Context(), testTurn(2, ended)))
 			observed, ok := transition.Failure()
 			if !ok || observed.Code() != test.want || observed.Kind() != run.FailureKindExternal {
 				t.Fatalf("coordinator classification changed: %+v", observed)
@@ -344,14 +333,14 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			config.MaxTurns = test.limit
 			definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
-			id := testTurn(1).EffectID(0)
+			process := testTurn(1).Process
 			state := require(run.NewExecutionState(stateKind, executionState{
-				WorkingState: input("working"), TurnNumber: test.number, Launched: 1,
-				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Pending()}},
+				WorkingState: input("working"), TurnNumber: test.number, ReportedEnds: new(uint64(0)),
+				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(run.ProcessID{})}},
 			}))
-			execution := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, id.Process, id.Position())))
-			receipt := run.Completion{Effect: id, Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(require(id.Process.Child(require(run.ParseChildKey("last")))))))}
-			if transition, err := execution.Step(t.Context(), testTurn(2, receipt)); !errors.Is(err, test.want) || transition.Valid() {
+			execution := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, process)))
+			exit := run.Exit{Child: require(process.Child(require(run.ParseChildKey("last")))), Termination: completed("done")}
+			if transition, err := execution.Step(t.Context(), testTurn(2, exit)); !errors.Is(err, test.want) || transition.Valid() {
 				t.Fatalf("exhausted bound admitted another coordinator: %+v, %v", transition, err)
 			}
 		})

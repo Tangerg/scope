@@ -107,7 +107,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 				}
 				switch turn.Step {
 				case 1:
-					return Yield(0, []Effect{controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.ProgramRef(), Input: controlValue(EncodePayload(0))}))})
+					return Continue(0, controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: child.ProgramRef(), Input: controlValue(EncodePayload(0))})))
 				case 2:
 					<-cancelChild
 					return Yield(consumed, []Effect{controlValue(NewChildCancelEffect(controlValue(turn.Process.Child(key)), "no longer needed"))})

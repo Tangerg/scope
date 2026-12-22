@@ -210,21 +210,18 @@ func TestTaskExitDuringCoordinatorTurnRemainsVisibleToNextTurn(t *testing.T) {
 	first := require(execution.Step(t.Context(), testTurn(1)))
 	spec := childStart(t, first.Effects()[0])
 	coordinatorID := require(testTurn(1).Process.Child(spec.Key))
-	second := testTurn(2, run.Completion{Effect: testTurn(1).EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(coordinatorID)))}, run.Exit{Child: coordinatorID, Termination: completed(Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}})})
-	started := require(execution.Step(t.Context(), second))
-	taskSpec := childStart(t, started.Effects()[0])
-	taskID := require(testTurn(1).Process.Child(taskSpec.Key))
-	third := testTurn(3, run.Completion{Effect: second.EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(taskID)))})
-	next := require(execution.Step(t.Context(), third))
-	nextSpec := childStart(t, next.Effects()[0])
-	nextCoordinator := require(testTurn(1).Process.Child(nextSpec.Key))
-	fourth := testTurn(4, run.Completion{Effect: third.EffectID(0), Outcome: require(run.NewSettlement(run.SettlementStatusSucceeded, input(nextCoordinator)))}, run.Exit{Child: taskID, Termination: completed("finished")}, run.Exit{Child: nextCoordinator, Termination: completed(Decision{Mode: ModeWait, State: input("working")})})
+	require(execution.Step(t.Context(), testTurn(2, run.Exit{Child: coordinatorID, Termination: completed(Decision{Mode: ModeContinue, State: input("working"), Tasks: []TaskRequest{request("task", "test.worker", "value")}})})))
+	taskID := execution.state.Tasks[0].Invocation.Process()
+	third := testTurn(3,
+		run.Exit{Child: taskID, Termination: completed("finished")},
+		run.Exit{Child: execution.state.Coordinator.Process(), Termination: completed(Decision{Mode: ModeWait, State: input("working")})},
+	)
 	state := require(execution.Snapshot())
-	transition := require(execution.Step(t.Context(), fourth))
+	transition := require(execution.Step(t.Context(), third))
 	if transition.EffectCount() != 1 {
 		t.Fatal("already arrived outcome left team waiting without wake source")
 	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(input("initial"), state, third.Process, third.EffectID(0).Position()), Turn: fourth}}})
+	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: definition, Input: input("initial"), InitialTurn: testTurn(1), RestoredCases: []runtest.ExecutionConformanceCase{{Name: "task exit during turn", Point: runtest.RestorePoint(input("initial"), state, third.Process), Turn: third}}})
 }
 
 func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
@@ -234,7 +231,7 @@ func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
 	})
 	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) { return value, nil })
 	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
-	for _, raw := range []string{`{"working_state":"initial","turn_number":0,"launched":0}`, `{"turn_number":1,"coordinator":{},"launched":0}`, `{"working_state":"initial","turn_number":1,"launched":0,"unknown":true}`} {
+	for _, raw := range []string{`{"working_state":"initial","turn_number":0}`, `{"turn_number":1,"coordinator":{}}`, `{"working_state":"initial","turn_number":1,"unknown":true}`} {
 		state := require(run.NewExecutionState(stateKind, require(run.ParsePayload([]byte(raw)))))
 		if _, err := compiled.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("accepted or unclassified %s: %v", raw, err)
