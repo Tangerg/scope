@@ -163,11 +163,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	if err != nil {
 		return "", fmt.Errorf("exa: fetch request: %w", err)
 	}
-	content, err := raw.content(prepared.URL)
-	if err != nil {
-		return "", err
-	}
-	return content, nil
+	return raw.content(prepared.URL)
 }
 
 func recencyToStart(r web.Recency, now time.Time) time.Time {

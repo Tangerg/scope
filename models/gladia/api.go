@@ -152,9 +152,6 @@ func (t *transcriptionResult) failure() error {
 }
 
 func (a *api) upload(ctx context.Context, audio []byte, mimeType string) (*uploadResponse, error) {
-	if len(audio) == 0 {
-		return nil, errors.New("gladia: upload audio must not be empty")
-	}
 	request := a.http.R().SetContext(ctx).
 		SetMultipartField(multipartAudio, multipartAudio, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio))
 	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload, transcription.ErrInvalidResponse)
@@ -180,9 +177,6 @@ func (a *api) createTranscription(ctx context.Context, req transcriptionRequest)
 }
 
 func (a *api) getTranscription(ctx context.Context, id string) (*transcriptionResult, error) {
-	if id == "" {
-		return nil, errors.New("gladia: transcription id must not be empty")
-	}
 	request := a.http.R().SetContext(ctx)
 	out, raw, err := restapi.Exchange[transcriptionResult](request, http.MethodGet, pathTranscriptionPrefix+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {

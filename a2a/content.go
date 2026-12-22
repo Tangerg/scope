@@ -163,11 +163,7 @@ func (t textProjection) failure(task *sdka2a.Task) error {
 
 func (t textProjection) task(task *sdka2a.Task) (string, error) {
 	if len(task.Artifacts) > 0 {
-		text, err := t.artifacts(task)
-		if err != nil {
-			return "", err
-		}
-		return text, nil
+		return t.artifacts(task)
 	}
 	return t.status(task)
 }

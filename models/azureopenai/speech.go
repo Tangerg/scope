@@ -18,11 +18,7 @@ type SpeechModelConfig struct {
 }
 
 func (s SpeechModelConfig) resolve() (endpointConfig, error) {
-	endpoint, err := s.resolveEndpoint(s.DefaultOptions.Validate)
-	if err != nil {
-		return endpointConfig{}, err
-	}
-	return endpoint, nil
+	return s.resolveEndpoint(s.DefaultOptions.Validate)
 }
 
 func (s SpeechModelConfig) Validate() error {

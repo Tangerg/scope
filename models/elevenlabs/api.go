@@ -304,9 +304,6 @@ type transcriptionResponse struct {
 }
 
 func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, req *transcriptionRequest) (*transcriptionResponse, error) {
-	if len(audio) == 0 {
-		return nil, errors.New("elevenlabs: transcription audio must not be empty")
-	}
 	r := a.http.R().
 		SetContext(ctx).
 		SetMultipartField("file", "audio", cmp.Or(mimeType, "application/octet-stream"), bytes.NewReader(audio)).

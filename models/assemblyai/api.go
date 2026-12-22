@@ -132,10 +132,6 @@ type transcriptResponse struct {
 }
 
 func (a *api) upload(ctx context.Context, audio []byte) (*uploadResponse, error) {
-	if len(audio) == 0 {
-		return nil, errors.New("assemblyai: upload audio must not be empty")
-	}
-
 	request := a.http.R().SetContext(ctx).SetHeader(headerContentType, mediaTypeBinary).SetBody(audio)
 	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload, transcription.ErrInvalidResponse)
 	if err != nil {
@@ -160,9 +156,6 @@ func (a *api) createTranscript(ctx context.Context, req transcriptRequest) (*tra
 }
 
 func (a *api) get(ctx context.Context, id string) (*transcriptResponse, error) {
-	if id == "" {
-		return nil, errors.New("assemblyai: transcript id must not be empty")
-	}
 	request := a.http.R().SetContext(ctx)
 	out, raw, err := restapi.Exchange[transcriptResponse](request, http.MethodGet, pathTranscriptPrefix+httpguard.PathSegment(id), transcription.ErrInvalidResponse)
 	if err != nil {

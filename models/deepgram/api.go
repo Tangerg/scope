@@ -73,10 +73,6 @@ type listenResponse struct {
 }
 
 func (a *api) listen(ctx context.Context, audio []byte, contentType string, query url.Values) (*listenResponse, error) {
-	if len(audio) == 0 {
-		return nil, errors.New("deepgram: transcription audio must not be empty")
-	}
-
 	request := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerContentType, cmp.Or(contentType, mediaTypeBinary)).
@@ -95,10 +91,6 @@ type speakRequest struct {
 }
 
 func (a *api) speakStream(ctx context.Context, text string, query url.Values) (io.ReadCloser, http.Header, error) {
-	if text == "" {
-		return nil, nil, errors.New("deepgram: speech text must not be empty")
-	}
-
 	resp, err := a.http.R().
 		SetContext(ctx).
 		SetHeader(headerContentType, mediaTypeJSON).

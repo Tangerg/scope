@@ -263,9 +263,6 @@ func (a *api) downloadOutput(ctx context.Context, rawURL string) ([]byte, string
 }
 
 func (a *api) getPrediction(ctx context.Context, id string, invalid error) (*predictionResponse, error) {
-	if id == "" {
-		return nil, errors.New("replicate: prediction id must not be empty")
-	}
 	request := a.http.R().SetContext(ctx)
 	out, _, err := restapi.Exchange[predictionResponse](request, http.MethodGet, pathPredictionPrefix+httpguard.PathSegment(id), invalid)
 	if err != nil {

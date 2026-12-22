@@ -160,11 +160,7 @@ func (c *Client) Fetch(ctx context.Context, request *web.FetchRequest) (string, 
 	if err != nil {
 		return "", fmt.Errorf("tavily: fetch request: %w", err)
 	}
-	content, err := raw.content(prepared.URL)
-	if err != nil {
-		return "", err
-	}
-	return content, nil
+	return raw.content(prepared.URL)
 }
 
 // recencyTimeRange maps a recency onto Tavily's time range. Tavily has no
