@@ -7,7 +7,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"iter"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -600,13 +599,6 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 	}
 	if (Delta{}).Valid() || len(deltas) != 0 {
 		t.Fatal("the bounded channel queued extra increments")
-	}
-	emitter := deltaEmitter{effect: request.ID(), epoch: request.Epoch(), channel: deltas, sequence: math.MaxUint64 - 1}
-	emitter.emit(controlValue(EncodePayload("last")))
-	last := <-deltas
-	emitter.emit(controlValue(EncodePayload("cannot wrap")))
-	if last.EffectSequence() != math.MaxUint64 || len(deltas) != 0 {
-		t.Fatal("exhausted delta sequence reused a logical coordinate")
 	}
 	log, found, err := store.Load(ctx, handle.ID())
 	if err != nil || !found || log.Validate() != nil {

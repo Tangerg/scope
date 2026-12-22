@@ -1,7 +1,6 @@
 package run
 
 import (
-	"math"
 	"sync"
 	"time"
 )
@@ -41,9 +40,6 @@ type deltaEmitter struct {
 func (d *deltaEmitter) emit(payload Payload) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.sequence == math.MaxUint64 {
-		return
-	}
 	d.sequence++
 	if !payload.Valid() || payload.Size() > maxDeltaBytes {
 		return

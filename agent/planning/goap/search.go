@@ -101,9 +101,6 @@ func (s *search) run(ctx context.Context) (*path, error) {
 		if !s.maxExpansions.Allows(s.expansions, 1) {
 			return nil, ErrExpansionLimitReached
 		}
-		if s.expansions == math.MaxUint64 {
-			return nil, run.ErrCounterExhausted
-		}
 		s.expansions++
 		if s.problem.Goal().SatisfiedBy(current.state) {
 			return current.path, nil
@@ -149,9 +146,6 @@ func (s *search) relax(action planning.Action, previous *path, state planning.Wo
 	}
 	if !s.maxGeneratedNodes.Allows(s.nextOrder, 1) {
 		return ErrGenerationLimitReached
-	}
-	if s.nextOrder == math.MaxUint64 {
-		return run.ErrCounterExhausted
 	}
 	s.push(state, key, &path{previous: previous, action: action.Name(), cost: cost})
 	return nil

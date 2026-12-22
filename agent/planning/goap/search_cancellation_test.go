@@ -8,43 +8,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/scope/agent/planning"
-	"github.com/Tangerg/scope/agent/run"
 )
-
-func TestUnlimitedSearchCountersStopBeforeWrap(t *testing.T) {
-	done, err := planning.NewCondition("world.done", planning.TruthTrue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	action, err := planning.NewAction(planning.ActionConfig{Name: "action.finish", Description: "Finish.", Effects: []planning.Condition{done}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	goal, err := planning.NewGoal(planning.GoalConfig{Name: "goal.done", Description: "Finish.", Conditions: []planning.Condition{done}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	problem, err := planning.NewProblem(planning.WorldState{}, goal, action)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"expansions", "generated nodes"} {
-		t.Run(name, func(t *testing.T) {
-			search := newSearch(problem, run.Quota{}, run.Quota{})
-			if name == "expansions" {
-				search.expansions = ^uint64(0)
-			} else {
-				search.nextOrder = ^uint64(0)
-			}
-			if route, runErr := search.run(t.Context()); route != nil || !errors.Is(runErr, run.ErrCounterExhausted) {
-				t.Fatalf("overflow admitted search work: %v", runErr)
-			}
-			if search.expansions == 0 || search.nextOrder == 0 || len(search.best) != 1 {
-				t.Fatal("overflow wrapped or installed a replacement search identity")
-			}
-		})
-	}
-}
 
 func TestGoalProducerScanObservesCancellationInsideEffects(t *testing.T) {
 	var effects []planning.Condition
