@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tangerg/scope/agent/operation"
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/jsonschema"
 )
 
 func ExampleDispatchMiddleware() {
@@ -14,7 +14,7 @@ func ExampleDispatchMiddleware() {
 	// A Runtime-wide middleware sees every dispatcher Effect of every Program.
 	logDispatch := func(next run.Dispatcher) run.Dispatcher {
 		return run.DispatcherFunc(func(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (run.Settlement, error) {
-			fmt.Println("dispatching", request.Effect().Payload().JSON(), "under", request.Effect().Policy().Replay)
+			fmt.Println("dispatching", request.ProgramRef().Name(), "under", request.Effect().Policy().Replay)
 			return next.Dispatch(ctx, request, emit)
 		})
 	}
@@ -27,70 +27,14 @@ func ExampleDispatchMiddleware() {
 			panic(err)
 		}
 	}()
-	schema := exampleValue(jsonschema.For[string]())
-	descriptor := exampleValue(run.NewDescriptor(run.DescriptorConfig{
-		Name: "example.shout", Description: "Upper-case the input through an external call.", InputSchema: schema, OutputSchema: schema,
-	}))
-	shout := run.DispatcherFunc(func(_ context.Context, request run.EffectRequest, _ run.DeltaEmitter) (run.Settlement, error) {
-		text, err := request.Effect().Payload().Decode[string]()
-		if err != nil {
-			return run.Settlement{}, err
-		}
-		return run.NewSettlement(run.SettlementStatusSucceeded, exampleValue(run.EncodePayload(strings.ToUpper(text))))
-	})
-	program := exampleValue(run.Bind[string, string](runtime.Compiler(), run.BindingConfig{
-		Definition: callDefinition{descriptor: descriptor}, Dispatcher: shout,
+	program := exampleValue(operation.Compile(runtime.Compiler(), operation.Config[string, string]{
+		Name: "example.shout", Description: "Upper-case the input through an external call.",
+		Perform: func(_ context.Context, request operation.Request[string]) (string, error) {
+			return strings.ToUpper(request.Input), nil
+		},
 	}))
 	fmt.Println(exampleValue(runtime.Run(ctx, program, "hello")))
 	// Output:
-	// dispatching "hello" under never
+	// dispatching example.shout under never
 	// HELLO
-}
-
-const callStateKind = "example.call"
-
-// callDefinition declares its input as one external call and completes with
-// the call's result.
-type callDefinition struct{ descriptor run.Descriptor }
-
-func (c callDefinition) Descriptor() run.Descriptor { return c.descriptor }
-
-func (callDefinition) Start(input run.Payload) (run.Execution, error) {
-	return &callExecution{input: input}, nil
-}
-
-func (callDefinition) Restore(_ context.Context, point run.RestorePoint) (run.Execution, error) {
-	if _, err := point.State.Decode[callState](callStateKind); err != nil {
-		return nil, err
-	}
-	return &callExecution{input: point.Input}, nil
-}
-
-// callState is empty: the log owns the input, and a call that has stepped
-// awaits the one result it declared.
-type callState struct{}
-
-type callExecution struct{ input run.Payload }
-
-func (c *callExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(callStateKind, callState{})
-}
-
-func (c *callExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if turn.Step == 1 {
-		// The call is not idempotent, so recovery must not repeat it.
-		effect, err := run.NewDispatcherEffect(c.input, run.EffectPolicy{Replay: run.ReplayPolicyNever})
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return run.Yield(0, []run.Effect{effect})
-	}
-	if turn.Messages.Len() != 1 {
-		return run.Transition{}, run.ErrInvalidMessage
-	}
-	completion, ok := turn.Messages.At(0).(run.Completion)
-	if !ok {
-		return run.Transition{}, run.ErrInvalidMessage
-	}
-	return run.Complete(1, completion.Outcome.Payload())
 }

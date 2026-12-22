@@ -6,10 +6,12 @@
 //   - run: the kernel. Deterministic Programs run as processes over an
 //     append-only tree log; Steps are replayed on recovery, and Effects are
 //     external work whose intent and result are recorded.
+//   - operation: one external call as a Program, the leaf that performs I/O for
+//     every strategy that starts children.
 //   - interaction: the model and tool loop, compiled into a Program.
 //   - workflow, planning, coordination, team: the other strategies, each a
 //     sibling policy package over the same kernel.
-//   - messaging: delivery across trees.
+//   - messaging: delivery across trees, as an operation.
 //   - run/runtest: conformance suites for Stores, Definitions, and resolvers.
 //     The PostgreSQL Store is the separately versioned run/postgres module.
 //
@@ -20,6 +22,10 @@
 // outstanding identity.
 //
 // # Where to extend
+//
+// A Program is the unit of composition: any strategy starts any other as a
+// child through a run.ChildBinding, so a new behavior is first a composition of
+// existing Programs and only then a new Definition.
 //
 // Every seam has a retention and a placement. A Step runs inside the
 // deterministic Execution, is replayed on recovery, and must be bounded and free
@@ -43,6 +49,7 @@
 //     it prepares.
 //   - To accept or reject a final answer, set interaction.CompletionValidator.
 //     It runs in the Step.
+//   - To add an external call to a workflow, plan or team, bind an operation.
 //   - For tracing, metrics, call identity, or rate limiting across every Effect,
 //     register run.Config.DispatchMiddlewares.
 //   - To decorate persistence, wrap the run.Store given to run.New.

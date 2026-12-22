@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/agent/coordination"
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -21,69 +22,8 @@ func require[T any](value T, err error) T {
 	return value
 }
 
-type senderDefinition struct{ descriptor run.Descriptor }
-
-func (s senderDefinition) Descriptor() run.Descriptor { return s.descriptor }
-
-func (s senderDefinition) Start(input run.Payload) (run.Execution, error) {
-	message, err := input.Decode[Message]()
-	if err != nil {
-		return nil, err
-	}
-	return &senderExecution{message: message}, nil
-}
-
-func (s senderDefinition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	execution, err := s.Start(point.Input)
-	if err != nil {
-		return nil, err
-	}
-	for pending := range point.Effects {
-		execution.(*senderExecution).pending = pending
-	}
-	return execution, nil
-}
-
-type senderExecution struct {
-	message Message
-	pending run.EffectID
-}
-
-func (s *senderExecution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState("test.sender", struct{}{})
-}
-
-func (s *senderExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	if turn.Step == 1 {
-		effect, err := s.message.Effect()
-		if err != nil {
-			return run.Transition{}, err
-		}
-		s.pending = turn.EffectID(0)
-		return run.Yield(0, []run.Effect{effect})
-	}
-	if turn.Messages.Len() != 1 {
-		return run.Transition{}, ErrInvalidMessage
-	}
-	completion, ok := turn.Messages.At(0).(run.Completion)
-	if !ok || completion.Effect != s.pending {
-		return run.Transition{}, ErrInvalidMessage
-	}
-	payload := completion.Outcome.Payload()
-	if failure, failed := completion.Outcome.Failure(); failed {
-		return run.Fail(1, failure)
-	}
-	return run.Complete(1, payload)
-}
-
-func senderProgram(t *testing.T, runtime *run.Runtime, port DeliveryPort) run.Program[Message, Receipt] {
-	t.Helper()
-	descriptor := require(run.NewDescriptor(run.DescriptorConfig{Name: "test.sender", Description: "Deliver one message.", InputSchema: require(jsonschema.For[Message]()), OutputSchema: require(jsonschema.For[Receipt]())}))
-	dispatcher := require(NewDispatcher(DispatcherConfig{Port: port}))
-	return require(run.Bind[Message, Receipt](runtime.Compiler(), run.BindingConfig{Definition: senderDefinition{descriptor: descriptor}, Dispatcher: dispatcher, Revision: "test-delivery"}))
+func senderProgram(runtime *run.Runtime, port DeliveryPort) run.Program[Message, Receipt] {
+	return require(Compile(runtime.Compiler(), Config{Name: "test.sender", Description: "Deliver one message.", Port: port}))
 }
 
 type recipientPort struct {
@@ -96,7 +36,7 @@ type recipientPort struct {
 
 func (r *recipientPort) Deliver(ctx context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
 	if !sender.Valid() || !recipient.Valid() || !signal.Valid() {
-		return ErrInvalidMessage
+		return errors.New("delivery received an invalid address or signal")
 	}
 	r.mu.Lock()
 	r.calls = append(r.calls, signal)
@@ -160,7 +100,7 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 		t.Fatal("tree exited before publishing the expected wait")
 	}
 	port := &recipientPort{runtime: runtime, store: store, loseFirst: true}
-	sender := senderProgram(t, runtime, port)
+	sender := senderProgram(runtime, port)
 	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: require(run.EncodePayload("answer"))}
 	handle := require(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))
 	var unknown run.EffectID
@@ -213,28 +153,86 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	}
 }
 
-func TestMessageEffectFreezesRecipientAndWait(t *testing.T) {
-	recipient := require(run.ParseProcessID("recipient"))
-	key := require(run.ParseWaitKey("question"))
-	message := Message{Recipient: recipient, WaitKey: key, Payload: require(run.EncodePayload("answer"))}
-	effect := require(message.Effect())
-	message.WaitKey = require(run.ParseWaitKey("changed"))
-	message.Recipient = require(run.ParseProcessID("other"))
-	message.Payload = require(run.EncodePayload("different"))
-	frozen := require(decodeMessage(effect))
-	if frozen.Recipient != recipient || frozen.WaitKey.String() != "question" || require(frozen.Payload.Decode[string]()) != "answer" {
-		t.Fatal("effect retained writable caller configuration")
-	}
-	if _, err := NewDispatcher(DispatcherConfig{}); !errors.Is(err, ErrNilDeliveryPort) {
-		t.Fatal(err)
-	}
-	if _, err := (Message{}).Effect(); !errors.Is(err, ErrInvalidMessage) {
-		t.Fatal(err)
-	}
-	for _, raw := range []string{`null`, `{}`, `{"recipient":"recipient","payload":null,"unknown":true}`} {
-		effect := require(run.NewDispatcherEffect(require(run.ParsePayload([]byte(raw))), run.EffectPolicy{Replay: run.ReplayPolicyNever}))
-		if _, err := decodeMessage(effect); err == nil {
-			t.Fatalf("accepted %s", raw)
+type uncalledPort struct{}
+
+func (*uncalledPort) Deliver(context.Context, run.ProcessID, run.ProcessID, run.Signal) error {
+	panic("an invalid message reached delivery")
+}
+
+func TestDeliveryAuthorityIsRequired(t *testing.T) {
+	var typedNil *uncalledPort
+	for _, port := range []DeliveryPort{nil, typedNil} {
+		program, err := Compile(conformancetest.Compiler(t), Config{Name: "test.sender", Description: "Deliver one message.", Port: port})
+		if program.Valid() || !errors.Is(err, ErrNilDeliveryPort) {
+			t.Fatalf("missing delivery authority produced %v", err)
 		}
+	}
+}
+
+func TestMalformedMessageNeverReachesDelivery(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	program := senderProgram(runtime, &uncalledPort{}).Erase()
+	for _, raw := range []string{
+		`null`, `{}`, `{"recipient":"peer","payload":"answer","unexpected":true}`,
+		`{"recipient":"peer","payload":"answer","wait_key":""}`, `{"recipient":"","payload":"answer"}`,
+		`{"payload":"answer"}`, `{"recipient":"peer"}`,
+	} {
+		if output, err := runtime.Run(t.Context(), program, require(run.ParsePayload([]byte(raw)))); err == nil || output.Valid() {
+			t.Errorf("%s was delivered: %v", raw, err)
+		}
+	}
+}
+
+type capturedDelivery struct {
+	sender, recipient run.ProcessID
+	signal            run.Signal
+}
+
+type capturePort struct{ deliveries chan capturedDelivery }
+
+func (c capturePort) Deliver(_ context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
+	c.deliveries <- capturedDelivery{sender: sender, recipient: recipient, signal: signal}
+	return nil
+}
+
+func TestUnaddressedMessageKeepsItsNullPayloadAndDerivedReceipt(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	port := capturePort{deliveries: make(chan capturedDelivery, 2)}
+	program := senderProgram(runtime, port)
+	message := Message{Recipient: require(run.ParseProcessID("peer")), Payload: require(run.EncodePayload[any](nil))}
+	var previous run.SignalID
+	for _, key := range []string{"first", "second"} {
+		handle := require(runtime.Start(t.Context(), program, run.StartRequest[Message]{ID: run.StartID{Scope: "message-boundary", Key: key}, Input: message}))
+		receipt := require(require(handle.Await(t.Context())).Output())
+		delivery := <-port.deliveries
+		if delivery.sender != handle.ID() || delivery.recipient != message.Recipient || delivery.signal.Wait().Valid() || string(delivery.signal.Payload().JSON()) != "null" {
+			t.Fatalf("delivery changed the address or payload: %+v", delivery)
+		}
+		if receipt.SignalID != delivery.signal.ID() || receipt.SignalID == previous {
+			t.Fatal("receipt did not identify one distinct delivery")
+		}
+		previous = receipt.SignalID
+	}
+}
+
+func TestAnyStrategySendsAMessageByStartingAChild(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	port := capturePort{deliveries: make(chan capturedDelivery, 1)}
+	sender := senderProgram(runtime, port)
+	peer := require(run.ParseProcessID("peer"))
+	notify := require(workflow.Adapt(runtime.Compiler(), workflow.AdaptConfig{
+		Name: "test.notify", Description: "Announce one result.", Revision: "announce",
+	}, sender,
+		func(result string) (Message, error) {
+			payload, err := run.EncodePayload(result)
+			return Message{Recipient: peer, Payload: payload}, err
+		},
+		func(receipt Receipt) (run.SignalID, error) { return receipt.SignalID, nil },
+	))
+	handle := require(runtime.Start(t.Context(), notify, run.StartRequest[string]{ID: run.StartID{Scope: "notify", Key: "one"}, Input: "done"}))
+	admitted := require(require(handle.Await(t.Context())).Output())
+	delivery := <-port.deliveries
+	if parent, child := delivery.sender.Parent(); !child || parent != handle.ID() || delivery.signal.ID() != admitted {
+		t.Fatalf("delivery %+v is not attributed to %v", delivery, handle.ID())
 	}
 }

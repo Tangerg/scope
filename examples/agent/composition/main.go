@@ -1,6 +1,6 @@
-// Command composition demonstrates that direct Runtime embedding and a
-// cross-Strategy Agent composed from Workflow and Interaction atoms use the same
-// Definition/Execution/Process contracts. It requires no network.
+// Command composition demonstrates that one Program runs unchanged as an
+// embedded root and as a child of a cross-Strategy Agent composed from Workflow
+// and Interaction atoms. It requires no network.
 package main
 
 import (
@@ -16,7 +16,6 @@ import (
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
-	"github.com/Tangerg/scope/jsonschema"
 )
 
 const (
@@ -105,62 +104,17 @@ type textOutput struct {
 	Text string `json:"text"`
 }
 
-type uppercaseDefinition struct{ descriptor agentrun.Descriptor }
-
 func newUppercaseProgram(compiler *agentrun.Compiler) (agentrun.Program[textInput, textOutput], error) {
-	inputSchema, err := jsonschema.For[textInput]()
+	stage, err := workflow.Transform("uppercase", func(input textInput) (textOutput, error) {
+		return textOutput{Text: strings.ToUpper(input.Text)}, nil
+	})
 	if err != nil {
 		return agentrun.Program[textInput, textOutput]{}, err
 	}
-	outputSchema, err := jsonschema.For[textOutput]()
-	if err != nil {
-		return agentrun.Program[textInput, textOutput]{}, err
-	}
-	descriptor, err := agentrun.NewDescriptor(agentrun.DescriptorConfig{
+	return workflow.Compile[textInput, textOutput](compiler, workflow.Config{
 		Name: uppercaseName, Description: "Return input text in uppercase.",
-		InputSchema: inputSchema, OutputSchema: outputSchema,
+		Stages: []workflow.Stage{stage}, Revision: "uppercase-v1",
 	})
-	if err != nil {
-		return agentrun.Program[textInput, textOutput]{}, err
-	}
-	return agentrun.Bind[textInput, textOutput](compiler, agentrun.BindingConfig{
-		Definition: &uppercaseDefinition{descriptor: descriptor},
-		Revision:   "uppercase-v1", Configuration: struct{}{},
-	})
-}
-
-func (u *uppercaseDefinition) Descriptor() agentrun.Descriptor { return u.descriptor }
-
-func (*uppercaseDefinition) Start(input agentrun.Payload) (agentrun.Execution, error) {
-	decoded, err := input.Decode[textInput]()
-	if err != nil {
-		return nil, err
-	}
-	return uppercaseExecution(decoded), nil
-}
-
-// A process that ends in its first Step is never captured, so it has no state.
-var errUppercaseHasNoState = errors.New("uppercase ends in its first Step")
-
-func (*uppercaseDefinition) Restore(context.Context, agentrun.RestorePoint) (agentrun.Execution, error) {
-	return nil, errUppercaseHasNoState
-}
-
-type uppercaseExecution textInput
-
-func (u uppercaseExecution) Step(_ context.Context, turn agentrun.Turn) (agentrun.Transition, error) {
-	if turn.Messages.Len() != 0 {
-		return agentrun.Transition{}, agentrun.ErrInvalidMessage
-	}
-	value, err := agentrun.EncodePayload(textOutput{Text: strings.ToUpper(u.Text)})
-	if err != nil {
-		return agentrun.Transition{}, err
-	}
-	return agentrun.Complete(0, value)
-}
-
-func (uppercaseExecution) Snapshot() (agentrun.ExecutionState, error) {
-	return agentrun.ExecutionState{}, errUppercaseHasNoState
 }
 
 func newModelProgram(compiler *agentrun.Compiler) (agentrun.Program[interaction.Input, interaction.Output], error) {
@@ -190,7 +144,7 @@ func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[t
 		Messages: agentrun.NewQuota(compositionChildBudgetMessages),
 	}
 	localBranch, err := workflow.Adapt(compiler, workflow.AdaptConfig{
-		Name: "example.composition.local", Description: "Adapt a pure Definition to the composition's input and text output.",
+		Name: "example.composition.local", Description: "Adapt a pure Program to the composition's input and text output.",
 		Revision: "composition-local-branch-v1", Budget: leafBudget,
 	}, local, func(input compositionInput) (textInput, error) {
 		return textInput{Text: input.Prompt}, nil
@@ -243,5 +197,3 @@ func (compositionModel) Call(_ context.Context, request *chat.Request) (*chat.Re
 	message := chat.NewAssistantMessage(chat.NewTextPart("model: " + request.Messages[len(request.Messages)-1].Text()))
 	return &chat.Response{Message: &message, FinishReason: chat.FinishReasonStop}, nil
 }
-
-var _ agentrun.Definition = (*uppercaseDefinition)(nil)

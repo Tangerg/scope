@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	agentrun "github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/core/chat"
 )
 
@@ -41,10 +40,6 @@ func compositionValue[T any](value T, err error) T {
 	return value
 }
 
-func compositionTurn(step uint64, messages ...agentrun.Message) agentrun.Turn {
-	return agentrun.Turn{Process: compositionValue(agentrun.ParseProcessID("composition-test")), Step: step, Messages: compositionValue(agentrun.NewInbox(messages...))}
-}
-
 func TestRun(t *testing.T) {
 	var output bytes.Buffer
 	if err := run(t.Context(), &output); err != nil {
@@ -65,20 +60,6 @@ func TestRunHonorsCancellationBeforeExecution(t *testing.T) {
 	}
 	if output.Len() != 0 {
 		t.Fatal("canceled invocation published output")
-	}
-}
-
-func TestUppercaseExecutionRejectsInvalidAdvancement(t *testing.T) {
-	program := compositionValue(newUppercaseProgram(newTestRuntime(t, agentrun.Config{}).Compiler()))
-	input := compositionValue(agentrun.EncodePayload(textInput{Text: "once"}))
-	execution := compositionValue(program.Definition().Start(input))
-	if _, err := execution.Step(t.Context(), compositionTurn(1, compositionValue(agentrun.NewSignal(agentrun.SignalConfig{ID: compositionValue(agentrun.ParseSignalID("unexpected")), Payload: input})))); !errors.Is(err, agentrun.ErrInvalidMessage) {
-		t.Fatal(err)
-	}
-	runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{Definition: program.Definition(), Input: input, InitialTurn: compositionTurn(1)})
-	transition := compositionValue(execution.Step(t.Context(), compositionTurn(1)))
-	if transition.Kind() != agentrun.TransitionKindComplete {
-		t.Fatal(transition.Kind())
 	}
 }
 

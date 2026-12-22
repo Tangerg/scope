@@ -9,6 +9,7 @@
 // order in their output while admitting bounded windows of child work; a window
 // drains before the workflow adopts its results, propagates a failure, or starts
 // another. Transform, Switch, Fork, and Loop callbacks run in replayed Steps, so
-// I/O belongs in a child Program. Persisted state holds only progress the graph
-// does not already own, and Restore validates it against the compiled graph.
+// I/O belongs in a child Program such as an operation. Persisted state holds
+// only progress the graph does not already own, and Restore validates it
+// against the compiled graph.
 package workflow
