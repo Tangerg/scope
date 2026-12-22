@@ -133,7 +133,7 @@ func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, 
 	} else if invocation.ClassifyFailure(cause) != invocation.FailureUnknown {
 		result, err = evidence.settlement(FailureContextRejected, cause.Error())
 	} else if len(evidence.Receipts) > 0 {
-		result, err = (dispatchUncertainty{Preparation: run.NormalizeDiagnostic(cause.Error()), Receipts: evidence.Receipts}).settlement()
+		result, err = (dispatchUncertainty{Operation: operationPrepare, Diagnostic: run.NormalizeDiagnostic(cause.Error()), Receipts: evidence.Receipts}).settlement()
 	} else {
 		return run.Settlement{}, cause
 	}

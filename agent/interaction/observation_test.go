@@ -14,15 +14,15 @@ func TestCommittedEvidenceRejectsContradictoryOpaqueOutcomes(t *testing.T) {
 		status     run.SettlementStatus
 		model      bool
 	}{
-		{name: "unknown cannot prove nonexecution", wire: `{"model":{"diagnostic":"lost","not_executed":true}}`, status: run.SettlementStatusUnknown, model: true},
-		{name: "tool error cannot add a final result", wire: `{"tool":{"diagnostic":"lost","result":{"id":"call","name":"tool"}}}`, status: run.SettlementStatusUnknown},
-		{name: "tool error cannot add an input question", wire: `{"tool":{"diagnostic":"lost","input_required":true}}`, status: run.SettlementStatusUnknown},
-		{name: "tool evidence cannot settle definite failure", wire: `{"tool":{"diagnostic":"lost"}}`, status: run.SettlementStatusFailed},
-		{name: "malformed evidence", wire: `{"tool":{"diagnostic":"lost","evidence":{"contents":[{"type":"unknown"}]}}}`, status: run.SettlementStatusUnknown},
-		{name: "competing evidence variants", wire: `{"diagnostic":"lost","model":{"diagnostic":"lost"}}`, status: run.SettlementStatusUnknown, model: true},
-		{name: "removed model outcome discriminator", wire: `{"model":{"diagnostic":"lost","outcome":"succeeded"}}`, status: run.SettlementStatusUnknown, model: true},
-		{name: "model cannot decode tool evidence", wire: `{"tool":{"diagnostic":"lost"}}`, status: run.SettlementStatusUnknown, model: true},
-		{name: "tool cannot decode model evidence", wire: `{"model":{"diagnostic":"lost"}}`, status: run.SettlementStatusUnknown},
+		{name: "unknown cannot prove nonexecution", wire: `{"operation":"model_call","diagnostic":"lost","not_executed":true}`, status: run.SettlementStatusUnknown, model: true},
+		{name: "tool error cannot add a final result", wire: `{"operation":"tool_call","diagnostic":"lost","result":{"id":"call","name":"tool"}}`, status: run.SettlementStatusUnknown},
+		{name: "tool error cannot add an input question", wire: `{"operation":"tool_call","diagnostic":"lost","input_required":true}`, status: run.SettlementStatusUnknown},
+		{name: "tool evidence cannot settle definite failure", wire: `{"operation":"tool_call","diagnostic":"lost"}`, status: run.SettlementStatusFailed},
+		{name: "malformed evidence", wire: `{"operation":"tool_call","diagnostic":"lost","evidence":{"contents":[{"type":"unknown"}]}}`, status: run.SettlementStatusUnknown},
+		{name: "competing evidence variants", wire: `{"operation":"model_call","diagnostic":"lost","response":{"finish_reason":"stop"},"evidence":{}}`, status: run.SettlementStatusUnknown, model: true},
+		{name: "unknown evidence cannot claim an outcome", wire: `{"operation":"model_call","diagnostic":"lost","outcome":"succeeded"}`, status: run.SettlementStatusUnknown, model: true},
+		{name: "model cannot decode tool evidence", wire: `{"operation":"tool_call","diagnostic":"lost"}`, status: run.SettlementStatusUnknown, model: true},
+		{name: "tool cannot decode model evidence", wire: `{"operation":"model_call","diagnostic":"lost"}`, status: run.SettlementStatusUnknown},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var outcome run.Settlement

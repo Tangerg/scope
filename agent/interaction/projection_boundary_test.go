@@ -82,7 +82,7 @@ func TestSettlementRejectsInvalidObservedWorkBeforePublication(t *testing.T) {
 	invalid := &chat.Response{FinishReason: "future"}
 	_, success := (resultEnvelope{ModelResult: invalid}).settlement()
 	_, failure := (failureEvidence{Response: invalid}).settlement(FailureModelFailed, "rejected")
-	_, unknown := (dispatchUncertainty{Model: &modelUncertainty{Diagnostic: "lost", Response: invalid}}).settlement()
+	_, unknown := (dispatchUncertainty{Operation: operationModelCall, Diagnostic: "lost", Response: invalid}).settlement()
 	for _, err := range []error{success, failure, unknown} {
 		if !errors.Is(err, chat.ErrInvalidResponse) {
 			t.Errorf("invalid generation = %v", err)
@@ -115,11 +115,15 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	}{
 		{run.SettlementStatusFailed, `{"diagnostic":" rejected "}`},
 		{run.SettlementStatusFailed, `{"model":{"diagnostic":"rejected","not_executed":true,"response":{"finish_reason":"stop"}}}`},
-		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost","response":{}}}`},
-		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost"},"tool":{"diagnostic":"lost"}}`},
-		{run.SettlementStatusUnknown, `{"model":{"diagnostic":"lost"},"preparation":"lost"}`},
-		{run.SettlementStatusUnknown, `{"tool":{"diagnostic":" "}}`},
-		{run.SettlementStatusUnknown, `{"tool":{"diagnostic":"lost","evidence":{"content":[{"kind":"unknown"}]}}}`},
+		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":"lost","response":{}}`},
+		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":"lost","evidence":{}}`},
+		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":"lost","response":{"finish_reason":"stop"}}`},
+		{run.SettlementStatusUnknown, `{"operation":"prepare_context","diagnostic":"lost"}`},
+		{run.SettlementStatusUnknown, `{"operation":"future","diagnostic":"lost"}`},
+		{run.SettlementStatusUnknown, `{"diagnostic":"lost"}`},
+		{run.SettlementStatusUnknown, `{"operation":"model_call","diagnostic":" "}`},
+		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":" "}`},
+		{run.SettlementStatusUnknown, `{"operation":"tool_call","diagnostic":"lost","evidence":{"content":[{"kind":"unknown"}]}}`},
 	} {
 		var outcome run.Settlement
 		if sample.status == run.SettlementStatusFailed {
@@ -139,14 +143,14 @@ func TestPublicSettlementDecodersRequireTheMatchingEvidenceVariant(t *testing.T)
 	if observedFailure.Outcome != ToolOutcomeDispatchFailed || observedFailure.Failure != "local admission rejected" || observedFailure.Result != nil || observedFailure.Evidence != nil {
 		t.Fatal("definite local rejection acquired external evidence")
 	}
-	uncertain := mustValue((dispatchUncertainty{Tool: &toolUncertainty{Diagnostic: "acknowledgment lost", Evidence: new(tool.NewTextOutput("unconfirmed output"))}}).settlement())
+	uncertain := mustValue((dispatchUncertainty{Operation: operationToolCall, Diagnostic: "acknowledgment lost", Evidence: new(tool.NewTextOutput("unconfirmed output"))}).settlement())
 	evidence := mustValue(DecodeToolSettlement(call, uncertain))
 	evidence.Evidence.Content[0].Text = "changed"
 	retained := mustValue(DecodeToolSettlement(call, uncertain))
 	if retained.Evidence.Content[0].Text != "unconfirmed output" || retained.Result != nil || retained.Outcome != ToolOutcomeUnknown {
 		t.Fatal("unknown evidence became final or was mutated")
 	}
-	emptyEvidence := mustValue((dispatchUncertainty{Tool: &toolUncertainty{Diagnostic: "acknowledgment lost", Evidence: new(tool.Output)}}).settlement())
+	emptyEvidence := mustValue((dispatchUncertainty{Operation: operationToolCall, Diagnostic: "acknowledgment lost", Evidence: new(tool.Output)}).settlement())
 	empty := mustValue(DecodeToolSettlement(call, emptyEvidence))
 	if empty.Evidence == nil || empty.Evidence.Validate() != nil || empty.Result != nil {
 		t.Fatal("present empty evidence was treated as absent or final")

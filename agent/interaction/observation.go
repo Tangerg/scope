@@ -9,68 +9,26 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-type modelUncertainty struct {
-	Diagnostic string         `json:"diagnostic"`
-	Response   *chat.Response `json:"response,omitzero"`
-}
-
-type toolUncertainty struct {
-	Diagnostic string       `json:"diagnostic"`
-	Evidence   *tool.Output `json:"evidence,omitzero"`
-}
-
+// dispatchUncertainty is what an unknown settlement still proves: why the
+// operation has no outcome, and the work observed before that.
 type dispatchUncertainty struct {
-	Model       *modelUncertainty  `json:"model,omitzero"`
-	Tool        *toolUncertainty   `json:"tool,omitzero"`
-	Preparation string             `json:"preparation,omitzero"`
-	Receipts    []metering.Receipt `json:"usage_receipts,omitzero"`
+	Operation  operation          `json:"operation"`
+	Diagnostic string             `json:"diagnostic"`
+	Response   *chat.Response     `json:"response,omitzero"`
+	Evidence   *tool.Output       `json:"evidence,omitzero"`
+	Receipts   []metering.Receipt `json:"usage_receipts,omitzero"`
 }
 
-func (d dispatchUncertainty) diagnostic() (string, error) {
-	if err := validateReceiptOrder(d.Receipts); err != nil {
-		return "", err
+func (d dispatchUncertainty) validate() error {
+	if !run.ValidDiagnostic(d.Diagnostic) ||
+		d.Response != nil && d.Operation != operationModelCall || d.Evidence != nil && d.Operation != operationToolCall {
+		return ErrInvalidProtocol
 	}
-	var diagnostic string
-	switch {
-	case d.Model != nil && d.Tool == nil && d.Preparation == "":
-		diagnostic = d.Model.Diagnostic
-	case d.Model == nil && d.Tool != nil && d.Preparation == "":
-		diagnostic = d.Tool.Diagnostic
-	case d.Model == nil && d.Tool == nil:
-		diagnostic = d.Preparation
-	default:
-		return "", ErrInvalidProtocol
-	}
-	if !run.ValidDiagnostic(diagnostic) {
-		return "", ErrInvalidProtocol
-	}
-	return diagnostic, nil
-}
-
-func (d dispatchUncertainty) modelSettlement() (ModelSettlement, error) {
-	diagnostic, err := d.diagnostic()
-	if err != nil {
-		return ModelSettlement{}, err
-	}
-	if d.Model == nil {
-		return ModelSettlement{}, ErrInvalidProtocol
-	}
-	return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: diagnostic, Response: d.Model.Response, Receipts: d.Receipts}, nil
-}
-
-func (d dispatchUncertainty) toolSettlement() (ToolSettlement, error) {
-	diagnostic, err := d.diagnostic()
-	if err != nil {
-		return ToolSettlement{}, err
-	}
-	if d.Tool == nil {
-		return ToolSettlement{}, ErrInvalidProtocol
-	}
-	return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: diagnostic, Evidence: d.Tool.Evidence, Receipts: d.Receipts}, nil
+	return validateReceiptOrder(d.Receipts)
 }
 
 func (d dispatchUncertainty) settlement() (run.Settlement, error) {
-	if _, err := d.diagnostic(); err != nil {
+	if err := d.validate(); err != nil {
 		return run.Settlement{}, err
 	}
 	payload, err := run.EncodePayload(d)
@@ -160,14 +118,11 @@ func DecodeDispatchIntent(effect run.Effect) (DispatchIntent, error) {
 func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 	switch outcome.Status() {
 	case run.SettlementStatusUnknown:
-		if cause, interrupted := outcome.Interruption(); interrupted {
-			return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: cause.Message()}, nil
-		}
-		evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
+		evidence, err := operationModelCall.uncertainty(outcome)
 		if err != nil {
 			return ModelSettlement{}, err
 		}
-		return evidence.modelSettlement()
+		return ModelSettlement{Outcome: ModelOutcomeUnknown, Failure: evidence.Diagnostic, Response: evidence.Response, Receipts: evidence.Receipts}, nil
 	case run.SettlementStatusFailed:
 		evidence, err := operationModelCall.failedEvidence(outcome)
 		if err != nil {
@@ -191,34 +146,33 @@ func DecodeModelSettlement(outcome run.Settlement) (ModelSettlement, error) {
 // DecodeToolSettlement projects the committed outcome for call.
 // [HistoryProjector.Project] admits completed outputs against a bound Program.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
-	if call.Validate() != nil || !outcome.Valid() {
+	if call.Validate() != nil {
 		return ToolSettlement{}, ErrInvalidProtocol
 	}
-	if failure, failed := outcome.Failure(); failed {
-		details, err := operationToolCall.failedEvidence(outcome)
+	switch outcome.Status() {
+	case run.SettlementStatusUnknown:
+		evidence, err := operationToolCall.uncertainty(outcome)
 		if err != nil {
 			return ToolSettlement{}, err
 		}
-		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message(), Receipts: details.Receipts}, nil
-	}
-	if outcome.Status() == run.SettlementStatusUnknown {
-		if cause, interrupted := outcome.Interruption(); interrupted {
-			return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: cause.Message()}, nil
-		}
-		evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
+		return ToolSettlement{Outcome: ToolOutcomeUnknown, Failure: evidence.Diagnostic, Evidence: evidence.Evidence, Receipts: evidence.Receipts}, nil
+	case run.SettlementStatusFailed:
+		evidence, err := operationToolCall.failedEvidence(outcome)
 		if err != nil {
 			return ToolSettlement{}, err
 		}
-		return evidence.toolSettlement()
+		failure, _ := outcome.Failure()
+		return ToolSettlement{Outcome: ToolOutcomeDispatchFailed, Failure: failure.Message(), Receipts: evidence.Receipts}, nil
+	case run.SettlementStatusSucceeded:
+		envelope, err := operationToolCall.decodeResult(outcome.Payload())
+		if err != nil {
+			return ToolSettlement{}, err
+		}
+		if envelope.ToolResult.InputRequest != nil {
+			return ToolSettlement{Outcome: ToolOutcomeInputRequired, Receipts: envelope.Receipts}, nil
+		}
+		completion := envelope.ToolResult.Completion
+		return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call)), Receipts: envelope.Receipts}, nil
 	}
-
-	envelope, err := operationToolCall.decodeResult(outcome.Payload())
-	if err != nil {
-		return ToolSettlement{}, err
-	}
-	if envelope.ToolResult.InputRequest != nil {
-		return ToolSettlement{Outcome: ToolOutcomeInputRequired, Receipts: envelope.Receipts}, nil
-	}
-	completion := envelope.ToolResult.Completion
-	return ToolSettlement{Outcome: ToolOutcome(completion.Disposition), Result: new(completion.toolResult(call)), Receipts: envelope.Receipts}, nil
+	return ToolSettlement{}, ErrInvalidProtocol
 }

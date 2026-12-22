@@ -69,23 +69,11 @@ func validateReceiptOrder(receipts []metering.Receipt) error {
 func DecodePreparationReceipts(outcome run.Settlement) ([]metering.Receipt, error) {
 	switch outcome.Status() {
 	case run.SettlementStatusSucceeded:
-		details, err := operationPrepare.decodeResult(outcome.Payload())
-		return details.Receipts, err
+		result, err := operationPrepare.decodeResult(outcome.Payload())
+		return result.Receipts, err
 	case run.SettlementStatusUnknown:
-		if _, interrupted := outcome.Interruption(); interrupted {
-			return nil, nil
-		}
-		details, err := outcome.Payload().Decode[dispatchUncertainty]()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := details.diagnostic(); err != nil {
-			return nil, err
-		}
-		if details.Preparation == "" {
-			return nil, ErrInvalidProtocol
-		}
-		return details.Receipts, nil
+		evidence, err := operationPrepare.uncertainty(outcome)
+		return evidence.Receipts, err
 	case run.SettlementStatusFailed:
 		evidence, err := operationPrepare.failedEvidence(outcome)
 		return evidence.Receipts, err

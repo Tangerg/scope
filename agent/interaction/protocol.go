@@ -369,6 +369,25 @@ func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, erro
 	return details, nil
 }
 
+// uncertainty reads an unknown settlement of o. An interruption names its cause
+// and proves nothing else.
+func (o operation) uncertainty(outcome run.Settlement) (dispatchUncertainty, error) {
+	if cause, interrupted := outcome.Interruption(); interrupted {
+		return dispatchUncertainty{Operation: o, Diagnostic: cause.Message()}, nil
+	}
+	evidence, err := outcome.Payload().Decode[dispatchUncertainty]()
+	if err != nil {
+		return dispatchUncertainty{}, err
+	}
+	if evidence.Operation != o {
+		return dispatchUncertainty{}, ErrInvalidProtocol
+	}
+	if err := evidence.validate(); err != nil {
+		return dispatchUncertainty{}, err
+	}
+	return evidence, nil
+}
+
 // decodeResult admits a successful result only for the operation that issued it.
 func (o operation) decodeResult(payload run.Payload) (resultEnvelope, error) {
 	result, err := decodeResultEnvelope(payload)
