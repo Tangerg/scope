@@ -12,7 +12,7 @@ func TestWorkflowRejectsUnrepresentableTypedContracts(t *testing.T) {
 	child := mustProgram(t, mustDefinition(t, "child",
 		mustTransform(t, "identity", func(input int) (int, error) { return input, nil }),
 	), "typed-child")
-	branches := []ForkBranch{{ID: "branch", Child: run.ChildBinding{Program: child}}}
+	branches := []Branch{{ID: "branch", Child: run.ChildBinding{Program: child}}}
 	for _, construct := range []func() (Stage, error){
 		func() (Stage, error) {
 			return Transform("bad_input", func(chan int) (int, error) { return 0, nil })
@@ -21,22 +21,22 @@ func TestWorkflowRejectsUnrepresentableTypedContracts(t *testing.T) {
 			return Transform("bad_output", func(int) (chan int, error) { return nil, nil })
 		},
 		func() (Stage, error) {
-			return Switch(SwitchConfig[chan int]{ID: "switch", Cases: []SwitchCase{{ID: "case", Child: run.ChildBinding{Program: child}}}, Select: func(chan int) (string, error) { return "case", nil }})
+			return Switch(SwitchConfig[chan int]{ID: "switch", Branches: []Branch{{ID: "case", Child: run.ChildBinding{Program: child}}}, Select: func(chan int) (string, error) { return "case", nil }})
 		},
 		func() (Stage, error) {
-			return Fork(ForkConfig[chan int, int, int]{ID: "fork", Branches: branches, WindowSize: 1, Reduce: func(chan int, []int) (int, error) { return 0, nil }})
+			return Fork(ForkConfig[chan int, int, int]{ID: "fork", Branches: branches, MaxConcurrency: 1, Reduce: func(chan int, []int) (int, error) { return 0, nil }})
 		},
 		func() (Stage, error) {
-			return Fork(ForkConfig[int, chan int, int]{ID: "fork", Branches: branches, WindowSize: 1, Reduce: func(int, []chan int) (int, error) { return 0, nil }})
+			return Fork(ForkConfig[int, chan int, int]{ID: "fork", Branches: branches, MaxConcurrency: 1, Reduce: func(int, []chan int) (int, error) { return 0, nil }})
 		},
 		func() (Stage, error) {
-			return Fork(ForkConfig[int, int, chan int]{ID: "fork", Branches: branches, WindowSize: 1, Reduce: func(int, []int) (chan int, error) { return nil, nil }})
+			return Fork(ForkConfig[int, int, chan int]{ID: "fork", Branches: branches, MaxConcurrency: 1, Reduce: func(int, []int) (chan int, error) { return nil, nil }})
 		},
 		func() (Stage, error) {
-			return Map(MapConfig[chan int, int]{ID: "map", Child: run.ChildBinding{Program: child}, WindowSize: 1, MaxItems: 1})
+			return Map(MapConfig[chan int, int]{ID: "map", Child: run.ChildBinding{Program: child}, MaxConcurrency: 1, MaxItems: 1})
 		},
 		func() (Stage, error) {
-			return Map(MapConfig[int, chan int]{ID: "map", Child: run.ChildBinding{Program: child}, WindowSize: 1, MaxItems: 1})
+			return Map(MapConfig[int, chan int]{ID: "map", Child: run.ChildBinding{Program: child}, MaxConcurrency: 1, MaxItems: 1})
 		},
 		func() (Stage, error) {
 			return Loop(LoopConfig[chan int]{ID: "loop", Body: run.ChildBinding{Program: child}, Predicate: func(chan int) (bool, error) { return false, nil }})
@@ -55,14 +55,14 @@ func TestForkRequiresUnambiguousExactBranchBindings(t *testing.T) {
 	wrong := mustProgram(t, mustDefinition(t, "wrong",
 		mustTransform(t, "identity", func(input string) (string, error) { return input, nil }),
 	), "wrong-branch")
-	for _, branches := range [][]ForkBranch{
+	for _, branches := range [][]Branch{
 		{{ID: "missing"}},
 		{{ID: "invalid name", Child: run.ChildBinding{Program: child}}},
 		{{ID: "duplicate", Child: run.ChildBinding{Program: child}}, {ID: "duplicate", Child: run.ChildBinding{Program: child}}},
 		{{ID: "wrong_contract", Child: run.ChildBinding{Program: wrong}}},
 	} {
 		stage, err := Fork(ForkConfig[int, int, int]{
-			ID: "fork", Branches: branches, WindowSize: 1,
+			ID: "fork", Branches: branches, MaxConcurrency: 1,
 			Reduce: func(int, []int) (int, error) { return 0, nil },
 		})
 		if stage.Valid() || !errors.Is(err, ErrInvalidStage) {
@@ -88,7 +88,7 @@ func TestMapCompilesWithOnlyItsChildIdentity(t *testing.T) {
 	child := mustProgram(t, mustDefinition(t, "child",
 		mustTransform(t, "identity", func(input int) (int, error) { return input, nil }),
 	), "typed-child")
-	stage, err := Map(MapConfig[int, int]{ID: "items", Child: run.ChildBinding{Program: child}, WindowSize: 1, MaxItems: 4})
+	stage, err := Map(MapConfig[int, int]{ID: "items", Child: run.ChildBinding{Program: child}, MaxConcurrency: 1, MaxItems: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

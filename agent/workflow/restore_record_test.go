@@ -12,14 +12,14 @@ import (
 	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
-func singleChildRecord(t testing.TB) (*definition, executionState) {
+func callRecord(t testing.TB) (*definition, executionState) {
 	t.Helper()
 	leaf := mustProgram(t, mustDefinition(t, "test.leaf", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "leaf")
-	stage, err := Call(CallConfig{ID: "call", Child: run.ChildBinding{Program: leaf}})
+	stage, err := Call("call", run.ChildBinding{Program: leaf})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := executionState{Child: &singleChild{Invocation: child.Open(run.ProcessID{})}}
+	state := executionState{Children: child.NewGroup(child.Open(run.ProcessID{}))}
 	return mustDefinition(t, "test.call", stage), state
 }
 
@@ -29,7 +29,7 @@ func withoutChildInvocation(t testing.TB, encoded run.ExecutionState) run.Execut
 	if err := jsonv2.Unmarshal(encoded.Payload().JSON(), &record); err != nil {
 		t.Fatal(err)
 	}
-	delete(record["child"].(map[string]any), "invocation")
+	record["children"] = []any{nil}
 	stripped, err := run.NewExecutionState(executionStateKind, record)
 	if err != nil {
 		t.Fatal(err)
@@ -37,26 +37,26 @@ func withoutChildInvocation(t testing.TB, encoded run.ExecutionState) run.Execut
 	return stripped
 }
 
-// An absent member never reaches its type's decoder, so a single child without
-// its invocation must still be refused.
-func TestRestoreRejectsASingleChildWithoutItsInvocation(t *testing.T) {
-	definition, state := singleChildRecord(t)
-	encoded, err := state.snapshot()
+// A null member never reaches its type's decoder, so a child without its
+// invocation must still be refused.
+func TestRestoreRejectsAChildWithoutItsInvocation(t *testing.T) {
+	definition, state := callRecord(t)
+	encoded, err := run.NewExecutionState(executionStateKind, state)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := mustPayload(t, 1)
 	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, encoded, testTurn(1).Process)); err != nil {
-		t.Fatalf("valid single child rejected: %v", err)
+		t.Fatalf("valid child rejected: %v", err)
 	}
 	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, withoutChildInvocation(t, encoded), testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
-		t.Fatalf("single child without invocation admitted: %v", err)
+		t.Fatalf("child without invocation admitted: %v", err)
 	}
 }
 
 func FuzzWorkflowRestoreRoundTrip(f *testing.F) {
-	definition, state := singleChildRecord(f)
-	encoded, err := state.snapshot()
+	definition, state := callRecord(f)
+	encoded, err := run.NewExecutionState(executionStateKind, state)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 	leaf := mustProgram(t, mustDefinition(t, "test.read", mustTransform(t, "size", func(value string) (int, error) {
 		return len(value), nil
 	})), "size")
-	call, err := Call(CallConfig{ID: "read", Child: run.ChildBinding{Program: leaf}})
+	call, err := Call("read", run.ChildBinding{Program: leaf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCallTransfersItsInputToTheDeclaredChild(t *testing.T) {
 			if decodeErr != nil {
 				t.Fatal(decodeErr)
 			}
-			if saved.Child == nil {
+			if saved.Children.Len() == 0 {
 				continue
 			}
 			if size := process.State.Payload().Size(); size >= len(input) {

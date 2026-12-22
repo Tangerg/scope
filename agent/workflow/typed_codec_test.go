@@ -38,7 +38,7 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 	child := mustProgram(t, mustDefinition(t, "codec_child",
 		mustTransform(t, "identity", func(input int) (int, error) { return input, nil }),
 	), "codec-child")
-	branches := []ForkBranch{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}}
+	branches := []Branch{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}}
 	for _, test := range []struct {
 		name       string
 		input      any
@@ -53,51 +53,33 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 		}, errEncodeValue.Error()},
 		{"transform_output_schema", 3, func() (Stage, error) {
 			return Transform("work", func(int) (wrongShape, error) { return 0, nil })
-		}, "output: contract"},
+		}, "output contract"},
 		{"switch_input", 3, func() (Stage, error) {
 			return Switch(SwitchConfig[refusingDecode]{ID: "work",
-				Cases:  []SwitchCase{{ID: "child", Child: run.ChildBinding{Program: codecProgram[refusingDecode, int](t), Budget: mustBudget(t)}}},
-				Select: func(refusingDecode) (string, error) { return "child", nil },
+				Branches: []Branch{{ID: "child", Child: run.ChildBinding{Program: codecProgram[refusingDecode, int](t), Budget: mustBudget(t)}}},
+				Select:   func(refusingDecode) (string, error) { return "child", nil },
 			})
 		}, errDecodeValue.Error()},
 		{"fork_input", 3, func() (Stage, error) {
-			return Fork(ForkConfig[refusingDecode, int, int]{ID: "work", Branches: codecBranches[refusingDecode, int](t), WindowSize: 1,
+			return Fork(ForkConfig[refusingDecode, int, int]{ID: "work", Branches: codecBranches[refusingDecode, int](t), MaxConcurrency: 1,
 				Reduce: func(refusingDecode, []int) (int, error) { return 0, nil },
 			})
 		}, errDecodeValue.Error()},
 		{"fork_branch", 3, func() (Stage, error) {
-			return Fork(ForkConfig[int, refusingDecode, int]{ID: "work", Branches: codecBranches[int, refusingDecode](t), WindowSize: 1,
+			return Fork(ForkConfig[int, refusingDecode, int]{ID: "work", Branches: codecBranches[int, refusingDecode](t), MaxConcurrency: 1,
 				Reduce: func(int, []refusingDecode) (int, error) { return 0, nil },
 			})
 		}, errDecodeValue.Error()},
 		{"fork_output", 3, func() (Stage, error) {
-			return Fork(ForkConfig[int, int, refusingEncode]{ID: "work", Branches: branches, WindowSize: 1,
+			return Fork(ForkConfig[int, int, refusingEncode]{ID: "work", Branches: branches, MaxConcurrency: 1,
 				Reduce: func(int, []int) (refusingEncode, error) { return 0, nil },
 			})
 		}, errEncodeValue.Error()},
 		{"fork_output_schema", 3, func() (Stage, error) {
-			return Fork(ForkConfig[int, int, wrongShape]{ID: "work", Branches: branches, WindowSize: 1,
+			return Fork(ForkConfig[int, int, wrongShape]{ID: "work", Branches: branches, MaxConcurrency: 1,
 				Reduce: func(int, []int) (wrongShape, error) { return 0, nil },
 			})
-		}, "result: contract"},
-		{"map_input_decode", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[refusingDecode, int]{ID: "work", Child: run.ChildBinding{Program: codecProgram[refusingDecode, int](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, errDecodeValue.Error()},
-		{"map_input_encode", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[refusingEncode, int]{ID: "work", Child: run.ChildBinding{Program: codecProgram[refusingEncode, int](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, errEncodeValue.Error()},
-		{"map_input_schema", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[wrongShape, int]{ID: "work", Child: run.ChildBinding{Program: codecProgram[wrongShape, int](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, "integer"},
-		{"map_output_decode", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[int, refusingDecode]{ID: "work", Child: run.ChildBinding{Program: codecProgram[int, refusingDecode](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, errDecodeValue.Error()},
-		{"map_output_encode", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[int, refusingEncode]{ID: "work", Child: run.ChildBinding{Program: codecProgram[int, refusingEncode](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, errEncodeValue.Error()},
-		{"map_output_schema", []int{3}, func() (Stage, error) {
-			return Map(MapConfig[int, wrongShape]{ID: "work", Child: run.ChildBinding{Program: codecProgram[int, wrongShape](t), Budget: mustBudget(t)}, WindowSize: 1, MaxItems: 1})
-		}, "result: contract"},
+		}, "output contract"},
 		{"loop_decode", 3, func() (Stage, error) {
 			return Loop(LoopConfig[refusingDecode]{ID: "work", Body: run.ChildBinding{Program: codecProgram[refusingDecode, refusingDecode](t), Budget: mustBudget(t)}, MaxIterations: run.NewQuota(1),
 				Predicate: func(refusingDecode) (bool, error) { return true, nil },
@@ -156,6 +138,26 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 	}
 }
 
+// A Map runs no Host code, so its Program needs no Revision for one. The codecs
+// of I and O belong to whoever holds a typed value.
+func TestMapHandsItemsOnWithoutTheirCodecs(t *testing.T) {
+	stage, err := Map(MapConfig[refusingDecode, refusingEncode]{
+		ID: "items", Child: run.ChildBinding{Program: codecProgram[refusingDecode, refusingEncode](t)}, MaxConcurrency: 2, MaxItems: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := Compile[run.Payload, run.Payload](conformancetest.Compiler(t), Config{Name: "test.codec_map", Description: "Map without codecs.", Stages: []Stage{stage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := mustPayload(t, []int{3, 1, 2})
+	output, err := conformancetest.Runtime(t, run.Config{}).Run(t.Context(), program, input)
+	if err != nil || !output.Equal(input) {
+		t.Fatalf("output = %s, %v", output.JSON(), err)
+	}
+}
+
 func codecProgram[I, O any](t *testing.T) run.Program[run.Payload, run.Payload] {
 	t.Helper()
 	input, err := jsonschema.For[I]()
@@ -180,9 +182,9 @@ func codecProgram[I, O any](t *testing.T) run.Program[run.Payload, run.Payload] 
 	return program
 }
 
-func codecBranches[I, O any](t *testing.T) []ForkBranch {
+func codecBranches[I, O any](t *testing.T) []Branch {
 	t.Helper()
-	return []ForkBranch{{ID: "child", Child: run.ChildBinding{Program: codecProgram[I, O](t), Budget: mustBudget(t)}}}
+	return []Branch{{ID: "child", Child: run.ChildBinding{Program: codecProgram[I, O](t), Budget: mustBudget(t)}}}
 }
 
 type codecDefinition struct{ descriptor run.Descriptor }

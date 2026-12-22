@@ -169,12 +169,12 @@ func newCompositionProgram(compiler *agentrun.Compiler, local agentrun.Program[t
 		Steps: agentrun.NewQuota(compositionBranchBudgetSteps), Effects: agentrun.NewQuota(compositionBranchBudgetEffects),
 		Messages: agentrun.NewQuota(compositionBranchBudgetMessages),
 	}
-	branches := []workflow.ForkBranch{
+	branches := []workflow.Branch{
 		compositionLocalIndex: {ID: "local", Child: agentrun.ChildBinding{Program: localBranch.Erase(), Budget: branchBudget}},
 		compositionModelIndex: {ID: "model", Child: agentrun.ChildBinding{Program: modelBranch.Erase(), Budget: branchBudget}},
 	}
 	fork, err := workflow.Fork(workflow.ForkConfig[compositionInput, string, compositionOutput]{
-		ID: "compose", WindowSize: uint32(len(branches)), Branches: branches,
+		ID: "compose", MaxConcurrency: uint32(len(branches)), Branches: branches,
 		Reduce: func(_ compositionInput, results []string) (compositionOutput, error) {
 			return compositionOutput{Local: results[compositionLocalIndex], Model: results[compositionModelIndex]}, nil
 		},

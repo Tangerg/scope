@@ -323,15 +323,11 @@ func newIterationProgram(
 	workerBudget := agentrun.Budget{
 		Steps: agentrun.NewQuota(workerBudgetSteps), Effects: agentrun.NewQuota(workerBudgetEffects), Messages: agentrun.NewQuota(workerBudgetMessages),
 	}
-	optimize, err := workflow.Call(workflow.CallConfig{
-		ID: "optimize", Child: agentrun.ChildBinding{Program: optimizer, Budget: workerBudget},
-	})
+	optimize, err := workflow.Call("optimize", agentrun.ChildBinding{Program: optimizer, Budget: workerBudget})
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}
-	evaluate, err := workflow.Call(workflow.CallConfig{
-		ID: "evaluate", Child: agentrun.ChildBinding{Program: evaluator, Budget: workerBudget},
-	})
+	evaluate, err := workflow.Call("evaluate", agentrun.ChildBinding{Program: evaluator, Budget: workerBudget})
 	if err != nil {
 		return agentrun.Program[agentrun.Payload, agentrun.Payload]{}, err
 	}

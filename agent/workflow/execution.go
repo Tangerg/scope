@@ -2,18 +2,9 @@ package workflow
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"math"
-	"strconv"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
-)
-
-const (
-	singleBindingIdentityKind = "single"
 )
 
 type execution struct {
@@ -22,228 +13,137 @@ type execution struct {
 	state      executionState
 }
 
-func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	if err := ctx.Err(); err != nil {
-		return run.Transition{}, err
-	}
-	switch {
-	case e.state.Child != nil:
-		return e.advanceChild(ctx, turn)
-	case e.state.Fanout != nil:
-		return e.advanceFanout(ctx, turn)
-	default:
-		if turn.Messages.Len() != 0 {
-			return run.Transition{}, fmt.Errorf("%w: Stage %q does not accept unsolicited Signals", ErrInvalidProtocol, e.stage().id)
-		}
-		return e.startStage(ctx, turn, 0, e.input)
-	}
-}
-
 func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return e.state.snapshot()
+	return run.NewExecutionState(executionStateKind, e.state)
 }
 
-func (e *execution) startStage(ctx context.Context, turn run.Turn, consumedMessages uint32, input run.Payload) (run.Transition, error) {
-	if err := ctx.Err(); err != nil {
-		return run.Transition{}, err
+func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
+	transition, err := e.advance(ctx, turn)
+	if err != nil {
+		shape := e.stage().shape
+		return run.Transition{}, fmt.Errorf("%s %q: %w", shape.Kind, shape.ID, err)
 	}
-	stage := e.stage()
-	switch stage.kind {
-	case StageKindTransform:
-		value, err := stage.transform(input)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return e.finishStage(ctx, turn, consumedMessages, value)
-	case StageKindCall:
-		return e.startSingleChild(turn, consumedMessages, input, stage.children[0].binding, "", 0)
-	case StageKindSwitch:
-		selected, err := stage.selectCase(input)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		binding, found := stage.caseBinding(selected)
-		if !found {
-			return stepfail.Transition(
-				consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixCaseUnknown),
-				"Switch Stage "+stage.id+" selected an undeclared case",
-			)
-		}
-		return e.startSingleChild(turn, consumedMessages, input, binding, selected, 0)
-	case StageKindFork, StageKindMap:
-		return e.startFanout(ctx, turn, consumedMessages, input)
-	case StageKindLoop:
-		return e.startSingleChild(turn, consumedMessages, input, stage.children[0].binding, "", 1)
-	default:
-		return run.Transition{}, fmt.Errorf("%w: Stage %q has an unknown kind %q", ErrInvalidExecutionState, stage.id, stage.kind)
-	}
+	return transition, nil
 }
 
-// startSingleChild runs the child a Call, the selected Switch case, or one
-// Loop iteration names.
-func (e *execution) startSingleChild(turn run.Turn, consumedMessages uint32, input run.Payload, binding run.ChildBinding, caseID string, iteration uint64) (run.Transition, error) {
-	key, err := singleChildKey(e.stage(), caseID, iteration)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	spec, err := binding.Spec(key, input)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	invocation, effect, err := child.Start(turn.Process, spec)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	e.state.Child = &singleChild{Case: caseID, Iteration: iteration, Invocation: invocation}
-	return run.Yield(consumedMessages, []run.Effect{effect})
-}
-
-func (e *execution) stageInvocationLabel() string {
-	stage := e.stage()
-	switch stage.kind {
-	case StageKindSwitch:
-		return stage.id + ".case." + e.state.Child.Case
-	case StageKindLoop:
-		return stage.id + ".iteration." + strconv.FormatUint(e.state.Child.Iteration, 10)
-	default:
-		return stage.id
-	}
-}
-
-func (e *execution) advanceChild(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	invocation := &e.state.Child.Invocation
-	consumed, err := invocation.Advance(turn.Messages, ErrInvalidProtocol)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if !invocation.Done() {
-		return run.Yield(consumed, nil)
-	}
-	output, failure, err := invocation.Outcome(e.stage().failureCode(failureSuffixNotCompleted), "child Process for Stage "+e.stageInvocationLabel())
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if failure != nil {
-		return run.Fail(consumed, *failure)
-	}
-	if e.stage().kind == StageKindLoop {
-		return e.finishLoopIteration(ctx, turn, consumed, output)
-	}
-	return e.finishStage(ctx, turn, consumed, output)
-}
-
-// finishStage starts the next Stage in the same Step, so a Step ends only with
+// advance runs Stages until one waits for a child, so a Step ends only with
 // child work to wait for or the outcome of the graph.
-func (e *execution) finishStage(ctx context.Context, turn run.Turn, consumedMessages uint32, output run.Payload) (run.Transition, error) {
-	if uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)) {
-		return run.Complete(consumedMessages, output)
-	}
-	e.state = executionState{StageIndex: e.state.StageIndex + 1}
-	return e.startStage(ctx, turn, consumedMessages, output)
-}
-
-func (e *execution) stage() Stage {
-	return e.definition.stages[e.state.StageIndex]
-}
-
-func (e *execution) finishLoopIteration(
-	ctx context.Context,
-	turn run.Turn,
-	consumedMessages uint32,
-	output run.Payload,
-) (run.Transition, error) {
-	stage := e.stage()
-	iteration := e.state.Child.Iteration
-	satisfied, err := stage.loop.predicate(output)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if satisfied || !stage.loop.maxIterations.Allows(iteration, 1) {
-		value, err := stage.loop.result(output, iteration, satisfied)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return e.finishStage(ctx, turn, consumedMessages, value)
-	}
-	if iteration == math.MaxUint64 {
-		return run.Transition{}, run.ErrCounterExhausted
-	}
-	return e.startSingleChild(turn, consumedMessages, output, stage.children[0].binding, "", iteration+1)
-}
-
-func (e *execution) startFanout(ctx context.Context, turn run.Turn, consumedMessages uint32, input run.Payload) (run.Transition, error) {
-	stage := e.stage()
-	source, err := stage.prepareFanoutInput(ctx, input)
-	if err != nil {
-		if errors.Is(err, errMapMaxItemsExceeded) {
-			return stepfail.Transition(consumedMessages, run.FailureKindContract, stage.failureCode(failureSuffixMaxItemsExceeded),
-				"Map Stage "+stage.id+" input exceeds its configured maximum items")
-		}
-		return run.Transition{}, err
-	}
-	e.state.Fanout = &fanoutProgress{source: source}
-	if e.state.StageIndex != 0 {
-		e.state.Fanout.Input = input
-	}
-	return e.startFanoutWindow(ctx, turn, consumedMessages)
-}
-
-func (e *execution) startFanoutWindow(ctx context.Context, turn run.Turn, consumedMessages uint32) (run.Transition, error) {
-	stage, progress := e.stage(), e.state.Fanout
-	start := len(progress.Completed)
-	width, err := progress.source.windowLen(start, stage.fanout.windowSize)
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if width == 0 {
-		value, err := stage.fanout.complete(ctx, progress.source.value, progress.Completed)
-		if err != nil {
-			return run.Transition{}, err
-		}
-		return e.finishStage(ctx, turn, consumedMessages, value)
-	}
-	window := make(child.Group, width)
-	effects := make([]run.Effect, width)
-	for position := range window {
-		index := uint32(start + position)
-		spec, err := stage.fanoutSpec(ctx, progress.source, index)
-		if err != nil {
-			return run.Transition{}, fmt.Errorf("%s %q %s %d: %w", stage.kind, stage.id, stage.kind.fanoutMemberNoun(), index, err)
-		}
-		if window[position], effects[position], err = child.Start(turn.Process, spec); err != nil {
-			return run.Transition{}, err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return run.Transition{}, err
-	}
-	progress.Window = window
-	return run.Yield(consumedMessages, effects)
-}
-
-func (e *execution) advanceFanout(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	window := e.state.Fanout.Window
+func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	for _, message := range turn.Messages.All {
-		if window.Accept(message) < 0 {
+		if !e.state.accept(message) {
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	if !window.Done() {
-		return run.Yield(consumed, nil)
+	if turn.Step == 1 {
+		if err := e.enter(0, e.input); err != nil {
+			return run.Transition{}, err
+		}
 	}
-	start := uint32(len(e.state.Fanout.Completed))
-	for index, invocation := range window {
-		output, failure, err := e.stage().fanoutOutcome(start+uint32(index), invocation)
+	for {
+		starts, err := e.refill(ctx, turn.Process)
+		if err != nil {
+			return run.Transition{}, err
+		}
+		if e.state.Children.Open() > 0 {
+			return run.Yield(consumed, starts)
+		}
+		outputs, failure, err := e.outputs()
 		if err != nil {
 			return run.Transition{}, err
 		}
 		if failure != nil {
 			return run.Fail(consumed, *failure)
 		}
-		e.state.Fanout.Completed = append(e.state.Fanout.Completed, output)
+		result, err := e.state.batch.finish(ctx, outputs)
+		if err != nil {
+			return run.Transition{}, err
+		}
+		switch {
+		case result.again != nil:
+			err = e.visit(*result.again, result.value)
+		case uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)):
+			return run.Complete(consumed, result.value)
+		default:
+			err = e.enter(e.state.StageIndex+1, result.value)
+		}
+		if err != nil {
+			return run.Transition{}, err
+		}
 	}
-	return e.startFanoutWindow(ctx, turn, consumed)
+}
+
+func (e *execution) stage() Stage { return e.definition.stages[e.state.StageIndex] }
+
+// enter begins the Stage at index on input.
+func (e *execution) enter(index uint32, input run.Payload) error {
+	e.state = executionState{StageIndex: index}
+	begin := e.stage().begin
+	if begin == nil {
+		return e.visit(cursor{}, input)
+	}
+	at, err := begin(input)
+	if err != nil {
+		return err
+	}
+	return e.visit(at, input)
+}
+
+// visit opens the batch the current Stage runs at one cursor.
+func (e *execution) visit(at cursor, input run.Payload) error {
+	stage := e.stage()
+	opened, err := stage.visit(at, input)
+	if err != nil {
+		return err
+	}
+	e.state = executionState{StageIndex: e.state.StageIndex, At: at, batch: opened}
+	if stage.retainsInput && e.state.StageIndex > 0 {
+		e.state.Input = input
+	}
+	return nil
+}
+
+// refill starts members until the batch runs as many as it may.
+func (e *execution) refill(ctx context.Context, parent run.ProcessID) ([]run.Effect, error) {
+	var starts []run.Effect
+	for e.state.refillable() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		next := e.state.batch.members[e.state.Children.Len()]
+		key, err := e.stage().childKey(next)
+		if err != nil {
+			return nil, err
+		}
+		spec, err := next.child.Spec(key, next.input)
+		if err != nil {
+			return nil, err
+		}
+		start, err := e.state.Children.Start(parent, spec)
+		if err != nil {
+			return nil, err
+		}
+		starts = append(starts, start)
+	}
+	return starts, ctx.Err()
+}
+
+// outputs reads a drained batch in member order, so the earliest declared
+// failure is the one the Workflow reports.
+func (e *execution) outputs() ([]run.Payload, *run.Failure, error) {
+	outputs := make([]run.Payload, e.state.Children.Len())
+	for position, invocation := range e.state.Children.All() {
+		subject := "child of Stage " + e.stage().shape.ID
+		if id := e.state.batch.members[position].id; id != "" {
+			subject = "child " + id + " of Stage " + e.stage().shape.ID
+		}
+		output, failure, err := invocation.Outcome("workflow.child.not_completed", subject)
+		if failure != nil || err != nil {
+			return nil, failure, err
+		}
+		outputs[position] = output
+	}
+	return outputs, nil, nil
 }
 
 var _ run.Execution = (*execution)(nil)

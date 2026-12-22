@@ -34,7 +34,7 @@ func (f *firstSuccessState) accepted(ctx context.Context, accept SuccessPredicat
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	outcome := f.Calls[index].Termination()
+	outcome := f.Calls.Member(index).Termination()
 	if outcome.Status() != run.StatusCompleted {
 		return false, nil
 	}
@@ -42,19 +42,22 @@ func (f *firstSuccessState) accepted(ctx context.Context, accept SuccessPredicat
 }
 
 func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate, point run.RestorePoint) error {
-	// The Step that received the last answer already returned the result.
-	if len(f.Calls) != len(f.candidates) || f.Calls.Done() || f.Winner != nil && uint64(*f.Winner) >= uint64(len(f.Calls)) {
+	if f.Calls.Len() != len(f.candidates) || f.Winner != nil && uint64(*f.Winner) >= uint64(f.Calls.Len()) {
 		return ErrInvalidExecutionState
 	}
 	if err := f.Calls.Bind(ctx, point.Process(), func(index int) (run.ChildKey, error) { return f.candidates[index].Key, nil }); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExecutionState, err)
+	}
+	// The Step that received the last answer already returned the result.
+	if f.Calls.Open() == 0 {
+		return ErrInvalidExecutionState
 	}
 	if f.Winner == nil {
 		if err := awaited.None(point, ErrInvalidExecutionState); err != nil {
 			return err
 		}
 	}
-	for index := range f.Calls {
+	for index := range f.candidates {
 		// Another accepted candidate may have finished while cancellation drained.
 		if f.Winner != nil && *f.Winner != uint32(index) {
 			continue
@@ -74,8 +77,8 @@ func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate
 }
 
 func (f firstSuccessState) result() FirstSuccessResult {
-	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, len(f.Calls))}
-	for index, call := range f.Calls {
+	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, f.Calls.Len())}
+	for index, call := range f.Calls.All() {
 		if outcome := call.Termination(); outcome.Valid() {
 			result.Candidates[index].Outcome = &outcome
 		} else {

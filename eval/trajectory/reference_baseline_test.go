@@ -213,7 +213,7 @@ func TestNestedDelegateBehaviorIgnoresProviderIdentityAndPublicationTime(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		call, err := workflow.Call(workflow.CallConfig{ID: "leaf", Child: run.ChildBinding{Program: leaf.Erase()}})
+		call, err := workflow.Call("leaf", run.ChildBinding{Program: leaf.Erase()})
 		if err != nil {
 			t.Fatal(err)
 		}

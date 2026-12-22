@@ -39,11 +39,11 @@ func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
 	if left.ProgramRef() != right.ProgramRef() {
 		t.Fatal("changing the dispatcher changed the branch reference")
 	}
-	a := ForkBranch{ID: "a", Child: run.ChildBinding{Program: left}}
-	b := ForkBranch{ID: "b", Child: run.ChildBinding{Program: right}}
-	for _, branches := range [][]ForkBranch{{a, b}, {b, a}} {
+	a := Branch{ID: "a", Child: run.ChildBinding{Program: left}}
+	b := Branch{ID: "b", Child: run.ChildBinding{Program: right}}
+	for _, branches := range [][]Branch{{a, b}, {b, a}} {
 		stage, err := Fork(ForkConfig[forkInput, branchOutput, branchOutput]{
-			ID: "reviews", Branches: branches, WindowSize: 2,
+			ID: "reviews", Branches: branches, MaxConcurrency: 2,
 			Reduce: func(_ forkInput, outputs []branchOutput) (branchOutput, error) { return outputs[0], nil },
 		})
 		if err != nil {
@@ -58,21 +58,21 @@ func TestCompileRejectsAmbiguousForkDispatchersInEitherOrder(t *testing.T) {
 	}
 }
 
-func TestForkUsesBoundedWindowsAndDeclarationOrder(t *testing.T) {
-	synctest.Test(t, testForkUsesBoundedWindowsAndDeclarationOrder)
+func TestForkRefillsEachFreeSlotAndKeepsDeclarationOrder(t *testing.T) {
+	synctest.Test(t, testForkRefillsEachFreeSlotAndKeepsDeclarationOrder)
 }
 
-func testForkUsesBoundedWindowsAndDeclarationOrder(t *testing.T) {
+func testForkRefillsEachFreeSlotAndKeepsDeclarationOrder(t *testing.T) {
 	tracker := newBranchTracker("first", "second", "third")
-	branches := make([]ForkBranch, 0, 3)
+	branches := make([]Branch, 0, 3)
 	for _, id := range []string{"first", "second", "third"} {
 		program := newManagedBranchProgram(t, id, tracker)
-		branches = append(branches, ForkBranch{
+		branches = append(branches, Branch{
 			ID: id, Child: run.ChildBinding{Program: program, Budget: mustBudget(t)},
 		})
 	}
 	stage, err := Fork(ForkConfig[forkInput, branchOutput, forkOutput]{
-		ID: "workers", Branches: branches, WindowSize: 2,
+		ID: "workers", Branches: branches, MaxConcurrency: 2,
 		Reduce: func(_ forkInput, values []branchOutput) (forkOutput, error) {
 			result := forkOutput{Branches: make([]string, len(values))}
 			for index, value := range values {
@@ -107,15 +107,15 @@ func testForkUsesBoundedWindowsAndDeclarationOrder(t *testing.T) {
 
 	started := map[string]bool{tracker.awaitStart(t): true, tracker.awaitStart(t): true}
 	if !started["first"] || !started["second"] {
-		t.Fatalf("first window started = %#v", started)
+		t.Fatalf("first branches started = %#v", started)
 	}
 	tracker.assertNotStarted(t)
 	tracker.release("second")
-	tracker.release("first")
 	if got := tracker.awaitStart(t); got != "third" {
-		t.Fatalf("second window started %q", got)
+		t.Fatalf("a branch ended beside a running one and %q started", got)
 	}
 	tracker.release("third")
+	tracker.release("first")
 
 	var result run.Result[run.Payload]
 	select {
@@ -135,7 +135,7 @@ func testForkUsesBoundedWindowsAndDeclarationOrder(t *testing.T) {
 }
 
 func TestForkPropagatesLowestFailingBranch(t *testing.T) {
-	branches := make([]ForkBranch, 0, 2)
+	branches := make([]Branch, 0, 2)
 	for _, id := range []string{"first", "second"} {
 		branchID := id
 		child := mustProgram(t, mustDefinition(t, "test.fork_failure_"+id,
@@ -143,10 +143,10 @@ func TestForkPropagatesLowestFailingBranch(t *testing.T) {
 				return branchOutput{}, fmt.Errorf("%s failed", branchID)
 			}),
 		), "fork-failure-"+id)
-		branches = append(branches, ForkBranch{ID: id, Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}})
+		branches = append(branches, Branch{ID: id, Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}})
 	}
 	stage, err := Fork(ForkConfig[forkInput, branchOutput, forkOutput]{
-		ID: "workers", Branches: branches, WindowSize: 2,
+		ID: "workers", Branches: branches, MaxConcurrency: 2,
 		Reduce: func(forkInput, []branchOutput) (forkOutput, error) { return forkOutput{}, nil },
 	})
 	if err != nil {
@@ -179,17 +179,17 @@ func TestForkPreservesFailedAdmissions(t *testing.T) {
 		{name: "one admitted", admitSibling: true, wantProcesses: 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			branches := make([]ForkBranch, 0, 2)
+			branches := make([]Branch, 0, 2)
 			for _, id := range []string{"refused", "available"} {
 				child := mustProgram(t, mustDefinition(t, "test.admission_"+id,
 					mustTransform(t, "identity", func(input forkInput) (numberOutput, error) {
 						return numberOutput(input), nil
 					}),
 				), "admission-"+id)
-				branches = append(branches, ForkBranch{ID: id, Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}})
+				branches = append(branches, Branch{ID: id, Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}})
 			}
 			stage, err := Fork(ForkConfig[forkInput, numberOutput, numberOutput]{
-				ID: "workers", Branches: branches, WindowSize: 2,
+				ID: "workers", Branches: branches, MaxConcurrency: 2,
 				Reduce: func(forkInput, []numberOutput) (numberOutput, error) {
 					t.Error("reducer ran after a failed branch admission")
 					return numberOutput{}, nil
@@ -253,24 +253,24 @@ func TestForkPreservesFailedAdmissions(t *testing.T) {
 	}
 }
 
-func TestForkRequiresExplicitValidWindowAndContracts(t *testing.T) {
+func TestForkRequiresExplicitConcurrencyAndContracts(t *testing.T) {
 	child := mustProgram(t, mustDefinition(t, "test.fork_valid",
 		mustTransform(t, "valid", func(input forkInput) (branchOutput, error) {
 			return branchOutput{Branch: "valid", Value: input.Value}, nil
 		}),
 	), "fork-valid")
-	validBranch := ForkBranch{ID: "valid", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}
+	validBranch := Branch{ID: "valid", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}
 	for name, config := range map[string]ForkConfig[forkInput, branchOutput, forkOutput]{
-		"empty": {ID: "workers", WindowSize: 1, Reduce: func(forkInput, []branchOutput) (forkOutput, error) { return forkOutput{}, nil }},
-		"zero window size": {
-			ID: "workers", Branches: []ForkBranch{validBranch},
+		"empty": {ID: "workers", MaxConcurrency: 1, Reduce: func(forkInput, []branchOutput) (forkOutput, error) { return forkOutput{}, nil }},
+		"zero concurrency": {
+			ID: "workers", Branches: []Branch{validBranch},
 			Reduce: func(forkInput, []branchOutput) (forkOutput, error) { return forkOutput{}, nil },
 		},
-		"oversized window": {
-			ID: "workers", Branches: []ForkBranch{validBranch}, WindowSize: 2,
+		"idle concurrency": {
+			ID: "workers", Branches: []Branch{validBranch}, MaxConcurrency: 2,
 			Reduce: func(forkInput, []branchOutput) (forkOutput, error) { return forkOutput{}, nil },
 		},
-		"nil reducer": {ID: "workers", Branches: []ForkBranch{validBranch}, WindowSize: 1},
+		"nil reducer": {ID: "workers", Branches: []Branch{validBranch}, MaxConcurrency: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Fork(config); !errors.Is(err, ErrInvalidStage) {
@@ -309,7 +309,7 @@ func (b *branchTracker) assertNotStarted(t *testing.T) {
 	synctest.Wait()
 	select {
 	case id := <-b.started:
-		t.Fatalf("branch %q escaped the execution window", id)
+		t.Fatalf("branch %q exceeded the concurrency", id)
 	default:
 	}
 }

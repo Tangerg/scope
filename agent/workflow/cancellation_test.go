@@ -29,7 +29,7 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 			stage: func(t *testing.T, child run.Program[run.Payload, run.Payload], gate workflowCallbackGate) (Stage, error) {
 				return Switch(SwitchConfig[numberInput]{
 					ID: "work", Select: blockingWorkflowCallback[numberInput, string](gate),
-					Cases: []SwitchCase{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
+					Branches: []Branch{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
 				})
 			},
 		},
@@ -37,8 +37,8 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 			name: "fork",
 			stage: func(t *testing.T, child run.Program[run.Payload, run.Payload], gate workflowCallbackGate) (Stage, error) {
 				return Fork(ForkConfig[numberInput, numberInput, numberInput]{
-					ID: "work", WindowSize: 1,
-					Branches: []ForkBranch{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
+					ID: "work", MaxConcurrency: 1,
+					Branches: []Branch{{ID: "child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
 					Reduce: func(_ numberInput, outputs []numberInput) (numberInput, error) {
 						return blockingWorkflowCallback[[]numberInput, numberInput](gate)(outputs)
 					},

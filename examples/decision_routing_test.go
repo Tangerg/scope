@@ -57,17 +57,17 @@ func Example_decisionRouting() {
 			return assessment{Billing: response.First().Predicate}, nil
 		},
 	}))
-	call := contractValue(workflow.Call(workflow.CallConfig{ID: "assess", Child: run.ChildBinding{Program: assess.Erase()}}))
-	var cases []workflow.SwitchCase
+	call := contractValue(workflow.Call("assess", run.ChildBinding{Program: assess.Erase()}))
+	var branches []workflow.Branch
 	for _, queue := range []string{"billing", "support", "review"} {
 		stage := contractValue(workflow.Transform("assign", func(assessment) (string, error) { return queue, nil }))
 		branch := contractValue(workflow.Compile[assessment, string](compiler, workflow.Config{
 			Name: "ticket." + queue, Description: "Select the queue.", Revision: "assign-v1", Configuration: queue, Stages: []workflow.Stage{stage},
 		}))
-		cases = append(cases, workflow.SwitchCase{ID: queue, Child: run.ChildBinding{Program: branch.Erase()}})
+		branches = append(branches, workflow.Branch{ID: queue, Child: run.ChildBinding{Program: branch.Erase()}})
 	}
 	route := contractValue(workflow.Switch(workflow.SwitchConfig[assessment]{
-		ID: "route", Cases: cases, Select: func(result assessment) (string, error) {
+		ID: "route", Branches: branches, Select: func(result assessment) (string, error) {
 			switch {
 			case result.Billing == nil:
 				return "review", nil

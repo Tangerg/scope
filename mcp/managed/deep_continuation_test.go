@@ -22,7 +22,7 @@ func TestManagedDeepFormCanResumeOverSDK(t *testing.T) {
 	t.Cleanup(func() { _ = s.runtime.Close(context.Background()) })
 	p := program(s.runtime.Compiler(), &s.starts)
 	for depth := range 80 {
-		stage := must(workflow.Call(workflow.CallConfig{ID: "child", Child: run.ChildBinding{Program: p.Erase()}}))
+		stage := must(workflow.Call("child", run.ChildBinding{Program: p.Erase()}))
 		name := fmt.Sprintf("audit.level.%d", depth)
 		if depth == 79 {
 			name = "test.booking"

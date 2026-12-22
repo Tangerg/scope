@@ -19,8 +19,8 @@ const (
 	patternChildBudgetSteps    = 16
 	patternChildBudgetEffects  = 8
 	patternChildBudgetMessages = 16
-	sectionWindowSize          = 2
-	voteWindowSize             = 2
+	sectionMaxConcurrency      = 2
+	voteMaxConcurrency         = 2
 	urgentRouteID              = "urgent"
 	standardRouteID            = "standard"
 	factsSectionID             = "facts"
@@ -268,22 +268,18 @@ func newPatternChildren(compiler *agentrun.Compiler) (patternChildren, error) {
 }
 
 func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workflow.Stage, error) {
-	normalize, err := workflow.Call(workflow.CallConfig{
-		ID: "normalize", Child: agentrun.ChildBinding{Program: children.normalizer, Budget: budget},
-	})
+	normalize, err := workflow.Call("normalize", agentrun.ChildBinding{Program: children.normalizer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}
-	summarize, err := workflow.Call(workflow.CallConfig{
-		ID: "summarize", Child: agentrun.ChildBinding{Program: children.summarizer, Budget: budget},
-	})
+	summarize, err := workflow.Call("summarize", agentrun.ChildBinding{Program: children.summarizer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}
 	route, err := workflow.Switch(workflow.SwitchConfig[chainState]{
 		ID:     "route",
 		Select: chainState.route,
-		Cases: []workflow.SwitchCase{
+		Branches: []workflow.Branch{
 			{ID: urgentRouteID, Child: agentrun.ChildBinding{Program: children.urgent, Budget: budget}},
 			{ID: standardRouteID, Child: agentrun.ChildBinding{Program: children.standard, Budget: budget}},
 		},
@@ -291,12 +287,12 @@ func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workf
 	if err != nil {
 		return nil, err
 	}
-	sections := []workflow.ForkBranch{
+	sections := []workflow.Branch{
 		{ID: factsSectionID, Child: agentrun.ChildBinding{Program: children.facts, Budget: budget}},
 		{ID: risksSectionID, Child: agentrun.ChildBinding{Program: children.risks, Budget: budget}},
 	}
 	section, err := workflow.Fork(workflow.ForkConfig[routedState, sectionContent, findingBundle]{
-		ID: "section", Branches: sections, WindowSize: sectionWindowSize,
+		ID: "section", Branches: sections, MaxConcurrency: sectionMaxConcurrency,
 		// Fork outputs arrive in branch declaration order.
 		Reduce: func(state routedState, contents []sectionContent) (findingBundle, error) {
 			bundle := findingBundle{Normalized: state.Normalized, Summary: state.Summary, Route: state.Route}
@@ -311,14 +307,14 @@ func newPatternStages(children patternChildren, budget agentrun.Budget) ([]workf
 	}
 	vote, err := workflow.Fork(workflow.ForkConfig[findingBundle, ballot, patternReport]{
 		ID: "vote",
-		Branches: []workflow.ForkBranch{
+		Branches: []workflow.Branch{
 			{ID: approveFirstBallotID, Child: agentrun.ChildBinding{Program: children.approveFirst, Budget: budget}},
 			{ID: rejectFirstBallotID, Child: agentrun.ChildBinding{Program: children.rejectFirst, Budget: budget}},
 			{ID: rejectSecondBallotID, Child: agentrun.ChildBinding{Program: children.rejectSecond, Budget: budget}},
 			{ID: approveSecondBallotID, Child: agentrun.ChildBinding{Program: children.approveSecond, Budget: budget}},
 		},
-		WindowSize: voteWindowSize,
-		Reduce:     findingBundle.tally,
+		MaxConcurrency: voteMaxConcurrency,
+		Reduce:         findingBundle.tally,
 	})
 	if err != nil {
 		return nil, err

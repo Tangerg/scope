@@ -27,7 +27,7 @@ func Compile[I, O any](compiler *run.Compiler, config Config) (run.Program[I, O]
 		return zero, err
 	}
 
-	callbacks := slices.ContainsFunc(def.stages, Stage.carriesCallbacks)
+	callbacks := slices.ContainsFunc(def.stages, func(stage Stage) bool { return stage.callbacks })
 	if callbacks != (config.Revision != "") || !callbacks && config.Configuration != nil {
 		return zero, fmt.Errorf("%w: Revision must identify the configured stage callbacks", run.ErrInvalidProgram)
 	}

@@ -18,9 +18,7 @@ func TestTransformAndCallRunAsManagedChildProcess(t *testing.T) {
 			return numberOutput{Value: input.Value * 2}, nil
 		}),
 	), "child")
-	call, err := Call(CallConfig{
-		ID: "managed_child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)},
-	})
+	call, err := Call("managed_child", run.ChildBinding{Program: child, Budget: mustBudget(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +70,7 @@ func TestNoStepOnlyMovesToTheNextStage(t *testing.T) {
 	}
 	leaf := mustProgram(t, mustDefinition(t, "test.leaf", increment("leaf")), "leaf")
 	call := func(id string) Stage {
-		stage, err := Call(CallConfig{ID: id, Child: run.ChildBinding{Program: leaf}})
+		stage, err := Call(id, run.ChildBinding{Program: leaf})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,9 +101,7 @@ func TestCallPropagatesChildFailure(t *testing.T) {
 			return numberOutput{}, errors.New("deliberate child failure")
 		}),
 	), "failing-child")
-	call, err := Call(CallConfig{
-		ID: "failing_child", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)},
-	})
+	call, err := Call("failing_child", run.ChildBinding{Program: child, Budget: mustBudget(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +147,7 @@ func mustProgram(t testing.TB, definition *definition, identity string) run.Prog
 func TestDefinitionChildBindingsDistinguishPrograms(t *testing.T) {
 	identity := func(input numberInput) (numberInput, error) { return input, nil }
 	root := func(child run.Program[run.Payload, run.Payload]) run.Program[run.Payload, run.Payload] {
-		stage, err := Call(CallConfig{ID: "child", Child: run.ChildBinding{Program: child}})
+		stage, err := Call("child", run.ChildBinding{Program: child})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +167,7 @@ func BenchmarkBoundChildInput(b *testing.B) {
 	leaf := mustProgram(b, mustDefinition(b, "test.count",
 		mustTransform(b, "count", func(input []numberInput) (int, error) { return len(input), nil }),
 	), "count")
-	call, err := Call(CallConfig{ID: "child", Child: run.ChildBinding{Program: leaf}})
+	call, err := Call("child", run.ChildBinding{Program: leaf})
 	if err != nil {
 		b.Fatal(err)
 	}

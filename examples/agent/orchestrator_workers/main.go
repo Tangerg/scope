@@ -170,9 +170,7 @@ func (o orchestratorChildren) stages() ([]workflow.Stage, error) {
 	if err != nil {
 		return nil, err
 	}
-	decompose, err := workflow.Call(workflow.CallConfig{
-		ID: "decompose", Child: agentrun.ChildBinding{Program: o.decomposer, Budget: budget},
-	})
+	decompose, err := workflow.Call("decompose", agentrun.ChildBinding{Program: o.decomposer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +180,7 @@ func (o orchestratorChildren) stages() ([]workflow.Stage, error) {
 	}
 	execute, err := workflow.Map(workflow.MapConfig[workerTask, workerResult]{
 		ID: "execute", Child: agentrun.ChildBinding{Program: o.worker, Budget: budget},
-		WindowSize: workerParallelism, MaxItems: maximumPlannedTasks,
+		MaxConcurrency: workerParallelism, MaxItems: maximumPlannedTasks,
 	})
 	if err != nil {
 		return nil, err
@@ -191,9 +189,7 @@ func (o orchestratorChildren) stages() ([]workflow.Stage, error) {
 	if err != nil {
 		return nil, err
 	}
-	synthesize, err := workflow.Call(workflow.CallConfig{
-		ID: "synthesize", Child: agentrun.ChildBinding{Program: o.synthesizer, Budget: budget},
-	})
+	synthesize, err := workflow.Call("synthesize", agentrun.ChildBinding{Program: o.synthesizer, Budget: budget})
 	if err != nil {
 		return nil, err
 	}

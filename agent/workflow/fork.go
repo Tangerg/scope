@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -16,72 +17,70 @@ import (
 // the slice.
 type ForkReducer[I, B, O any] func(input I, branchOutputs []B) (O, error)
 
-type ForkBranch struct {
-	ID    string
-	Child run.ChildBinding
-}
-
 type ForkConfig[I, B, O any] struct {
 	// ID is unique within the Workflow and remains stable across restoration.
 	ID string
 
 	// Branches is a non-empty list in stable declaration order. Every branch
 	// accepts I and produces B.
-	Branches []ForkBranch
+	Branches []Branch
 
-	// WindowSize is the positive number of branches started and settled as one
-	// execution window before the next window begins.
-	WindowSize uint32
+	// MaxConcurrency is the positive number of branches that may run at once.
+	// The next one starts as soon as a running one ends.
+	MaxConcurrency uint32
 
 	Reduce ForkReducer[I, B, O]
 }
 
-// Fork constructs one windowed managed fan-out Stage. Branch inputs and
-// outputs are homogeneous; heterogeneous work can be wrapped by child
-// Workflows that expose a shared contract.
+// Fork constructs the Stage that runs every Branch on the current value and
+// reduces their outputs. Branches share one contract; heterogeneous work can be
+// wrapped by child Workflows that expose it.
 func Fork[I, B, O any](config ForkConfig[I, B, O]) (Stage, error) {
-	if !run.QualifiedName(config.ID).Valid() || len(config.Branches) == 0 ||
-		uint64(len(config.Branches)) > math.MaxUint32 || config.Reduce == nil ||
-		config.WindowSize == 0 || uint64(config.WindowSize) > uint64(len(config.Branches)) {
+	if !run.QualifiedName(config.ID).Valid() || len(config.Branches) == 0 || uint64(len(config.Branches)) > math.MaxUint32 ||
+		config.MaxConcurrency == 0 || uint64(config.MaxConcurrency) > uint64(len(config.Branches)) || config.Reduce == nil {
 		return Stage{}, ErrInvalidStage
 	}
-	inputSchema, err := jsonschema.For[I]()
+	input, inputErr := jsonschema.For[I]()
+	contribution, contributionErr := jsonschema.For[B]()
+	output, outputErr := jsonschema.For[O]()
+	if err := errors.Join(inputErr, contributionErr, outputErr); err != nil {
+		return Stage{}, fmt.Errorf("%w: fork %q schemas: %w", ErrInvalidStage, config.ID, err)
+	}
+	branches, err := admitBranches(config.Branches, input, contribution)
 	if err != nil {
-		return Stage{}, fmt.Errorf("%w: Fork %q input schema: %w", ErrInvalidStage, config.ID, err)
+		return Stage{}, fmt.Errorf("%w: fork %q: %w", ErrInvalidStage, config.ID, err)
 	}
-	branchSchema, err := jsonschema.For[B]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: Fork %q branch schema: %w", ErrInvalidStage, config.ID, err)
-	}
-	outputSchema, err := jsonschema.For[O]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: Fork %q output schema: %w", ErrInvalidStage, config.ID, err)
-	}
-	children, err := namedChildren(config.ID, config.Branches, inputSchema, branchSchema)
-	if err != nil {
-		return Stage{}, err
-	}
-	reducer := config.Reduce
-	outputs := fanoutOutputs{kind: StageKindFork, stageID: config.ID, resultSchema: outputSchema}
-	reduce := func(ctx context.Context, input run.Payload, branchOutputs []run.Payload) (run.Payload, error) {
-		value, err := input.Decode[I]()
-		if err != nil {
-			return run.Payload{}, fmt.Errorf("Fork %q input: %w", config.ID, err)
-		}
-		values, err := outputs.decode[B](ctx, branchOutputs)
-		if err != nil {
-			return run.Payload{}, err
-		}
-		result, err := reducer(value, values)
-		if err != nil {
-			return run.Payload{}, fmt.Errorf("Fork %q reducer: %w", config.ID, err)
-		}
-		return outputs.encodeResult(result)
-	}
+	reduce, parallel := config.Reduce, config.MaxConcurrency
 	return Stage{
-		id: config.ID, kind: StageKindFork,
-		inputSchema: inputSchema, outputSchema: outputSchema,
-		children: children,
-		fanout:   fanoutStage{windowSize: config.WindowSize, complete: reduce},
+		shape:        StageTopology{ID: config.ID, Kind: StageKindFork, InputSchema: input, OutputSchema: output, MaxConcurrency: parallel},
+		children:     branches,
+		callbacks:    true,
+		retainsInput: true,
+		open: func(_ cursor, encoded run.Payload) (batch, error) {
+			members := make([]member, len(branches))
+			for index := range branches {
+				members[index] = member{id: branches[index].ID, child: &branches[index].Child, input: encoded}
+			}
+			return batch{members: members, parallel: int(parallel), finish: func(ctx context.Context, outputs []run.Payload) (outcome, error) {
+				value, err := encoded.Decode[I]()
+				if err != nil {
+					return outcome{}, err
+				}
+				contributions := make([]B, len(outputs))
+				for index, contributed := range outputs {
+					if err = ctx.Err(); err != nil {
+						return outcome{}, err
+					}
+					if contributions[index], err = contributed.Decode[B](); err != nil {
+						return outcome{}, fmt.Errorf("branch %q: %w", branches[index].ID, err)
+					}
+				}
+				reduced, err := reduce(value, contributions)
+				if err != nil {
+					return outcome{}, fmt.Errorf("reducer: %w", err)
+				}
+				return conclude(output, reduced)
+			}}, nil
+		},
 	}, nil
 }

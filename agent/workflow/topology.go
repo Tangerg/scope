@@ -1,32 +1,13 @@
 package workflow
 
 import (
-	"github.com/Tangerg/scope/agent/internal/enum"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-type BindingRole string
-
-const (
-	BindingRoleInvalid BindingRole = ""
-	BindingRoleCall    BindingRole = "call"
-	BindingRoleCase    BindingRole = "case"
-	BindingRoleBranch  BindingRole = "branch"
-	BindingRoleItem    BindingRole = "item"
-	BindingRoleBody    BindingRole = "body"
-)
-
-func (b BindingRole) Valid() bool {
-	return b == BindingRoleCall || b == BindingRoleCase || b == BindingRoleBranch || b == BindingRoleItem || b == BindingRoleBody
-}
-
-func (b BindingRole) String() string { return enum.String(b) }
-
 // BindingTopology is a function-free projection of one exact child binding.
-// ID is present only for named Switch cases and Fork branches.
+// ID is present only for a Branch of a Switch or Fork.
 type BindingTopology struct {
-	Role         BindingRole       `json:"role"`
 	ID           string            `json:"id,omitempty"`
 	ProgramRef   run.ProgramRef    `json:"program_ref"`
 	InputSchema  jsonschema.Schema `json:"input_schema"`
@@ -45,8 +26,8 @@ type StageTopology struct {
 	OutputSchema jsonschema.Schema `json:"output_schema"`
 	// Bindings are exact child bindings in stable declaration order.
 	Bindings []BindingTopology `json:"bindings,omitempty"`
-	// WindowSize is the fixed Fork or Map execution-window size.
-	WindowSize uint32 `json:"window_size,omitzero"`
+	// MaxConcurrency bounds the children a Fork or Map runs at once.
+	MaxConcurrency uint32 `json:"max_concurrency,omitzero"`
 	// MaxItems is the maximum accepted Map input length.
 	MaxItems uint32 `json:"max_items,omitzero"`
 	// MaxIterations is present only for a Loop, including an unlimited Loop.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
@@ -154,7 +153,7 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	if f.state.Calls.Done() {
+	if f.state.Calls.Open() == 0 {
 		return f.complete(consumed)
 	}
 	return run.Yield(consumed, effects)
@@ -165,10 +164,9 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 		return run.Transition{}, ErrInvalidProtocol
 	}
 	effects := make([]run.Effect, len(f.state.candidates))
-	f.state.Calls = make(child.Group, len(f.state.candidates))
 	for index, candidate := range f.state.candidates {
 		var err error
-		if f.state.Calls[index], effects[index], err = child.Start(turn.Process, candidate); err != nil {
+		if effects[index], err = f.state.Calls.Start(turn.Process, candidate); err != nil {
 			return run.Transition{}, err
 		}
 	}
@@ -177,7 +175,7 @@ func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
 
 func (f *firstSuccessExecution) cancelRemaining() ([]run.Effect, error) {
 	var effects []run.Effect
-	for _, call := range f.state.Calls {
+	for _, call := range f.state.Calls.All() {
 		if call.Done() {
 			continue
 		}

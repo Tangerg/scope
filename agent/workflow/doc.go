@@ -1,15 +1,19 @@
-// Package workflow composes deterministic orchestration from Call, Transform,
-// Switch, Fork, Map, and Loop stages. [Compile] freezes the graph and its child
-// Programs; the stage declarations are the only owner of bindings, schemas,
+// Package workflow composes child Programs into one deterministic Program. Its
+// Stages are Transform, Call, Switch, Fork, Map, and Loop, and all of them are
+// one operation: open a batch of children on the current value, then finish
+// their outputs into the next. [Compile] freezes the graph and its child
+// Programs; the Stage declarations are the only owner of bindings, schemas,
 // budgets, and bounds. [Adapt] fits any child Program to another role's ports by
 // composing Transform, Call, and Transform.
 //
-// A Call, Switch, or Loop hands its current value to the child it starts, and
-// only the child's outcome feeds the next stage. Fork and Map keep declaration
-// order in their output while admitting bounded windows of child work; a window
-// drains before the workflow adopts its results, propagates a failure, or starts
-// another. Transform, Switch, Fork, and Loop callbacks run in replayed Steps, so
-// I/O belongs in a child Program such as an operation. Persisted state holds
-// only progress the graph does not already own, and Restore validates it
-// against the compiled graph.
+// Fork and Map start the next child as soon as a running one ends, up to their
+// MaxConcurrency, and keep declaration order in their output. When a child ends
+// without an output its batch starts no other. The running ones still finish, so
+// work already admitted ends with a definite outcome, and the Workflow then
+// fails with the earliest declared failure.
+//
+// Transform, Switch, Fork, and Loop callbacks run in replayed Steps, so I/O
+// belongs in a child Program such as an operation. Persisted state holds only
+// progress the graph does not already own, and Restore validates it against the
+// compiled graph.
 package workflow

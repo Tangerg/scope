@@ -3,7 +3,6 @@ package child
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 
@@ -140,51 +139,6 @@ func TestInvocationDecodingIsStrictAndAtomic(t *testing.T) {
 	}
 	if _, _, err := Start(parent, run.ChildSpec{}); err == nil {
 		t.Fatal("an unnamed child was started")
-	}
-}
-
-func TestGroupRoutesEachAnswerOnceAcrossRestore(t *testing.T) {
-	const count = 96
-	key := func(position int) (run.ChildKey, error) { return run.ParseChildKey(fmt.Sprintf("task-%d", position)) }
-	answers := make([]run.Message, count)
-	group := make(Group, count)
-	for position := range group {
-		id := value(parent.Child(value(key(position))))
-		group[position] = Open(id)
-		answers[position] = run.Exit{Child: id, Termination: finished}
-		if position%3 == 0 {
-			answers[position] = run.Rejection{Child: id, Failure: refusal}
-		}
-	}
-	accept := func(position, want int) {
-		t.Helper()
-		if got := group.Accept(answers[position]); got != want {
-			t.Fatalf("answer %d reached %d, want %d", position, got, want)
-		}
-	}
-	accept(count-1, count-1)
-	accept(count-1, -1)
-	if group.Done() || group.Accept(run.Signal{}) != -1 {
-		t.Fatal("one answer ended the group")
-	}
-
-	snapshot := value(jsonv2.Marshal(group))
-	group = nil
-	if err := jsonv2.Unmarshal(snapshot, &group); err != nil {
-		t.Fatal(err)
-	}
-	if err := group.Bind(t.Context(), parent, key); err != nil {
-		t.Fatal(err)
-	}
-	accept(count-1, -1)
-	for position := count - 2; position >= 0; position-- {
-		accept(position, position)
-	}
-	if !group.Done() {
-		t.Fatal("every answer arrived and the group is still open")
-	}
-	if err := make(Group, 1).Bind(t.Context(), parent, key); err == nil {
-		t.Fatal("a child without an obligation was restored")
 	}
 }
 

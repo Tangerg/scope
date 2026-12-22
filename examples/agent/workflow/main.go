@@ -117,22 +117,20 @@ func newManagedWorkflow(compiler *agentrun.Compiler) (agentrun.Program[request, 
 	budget := agentrun.Budget{
 		Steps: agentrun.NewQuota(workflowChildBudgetUnits), Effects: agentrun.NewQuota(workflowChildBudgetUnits), Messages: agentrun.NewQuota(workflowChildBudgetUnits),
 	}
-	normalize, err := workflow.Call(workflow.CallConfig{
-		ID: "normalize", Child: agentrun.ChildBinding{Program: normalizer, Budget: budget},
-	})
+	normalize, err := workflow.Call("normalize", agentrun.ChildBinding{Program: normalizer, Budget: budget})
 	if err != nil {
 		return agentrun.Program[request, reviewReport]{}, err
 	}
-	branches := make([]workflow.ForkBranch, 0, len(reviewers))
+	branches := make([]workflow.Branch, 0, len(reviewers))
 	for _, reviewer := range reviewers {
 		program, reviewerErr := reviewerProgram(compiler, reviewer)
 		if reviewerErr != nil {
 			return agentrun.Program[request, reviewReport]{}, reviewerErr
 		}
-		branches = append(branches, workflow.ForkBranch{ID: reviewer, Child: agentrun.ChildBinding{Program: program, Budget: budget}})
+		branches = append(branches, workflow.Branch{ID: reviewer, Child: agentrun.ChildBinding{Program: program, Budget: budget}})
 	}
 	reviewStage, err := workflow.Fork(workflow.ForkConfig[normalizedRequest, verdict, reviewReport]{
-		ID: "review", Branches: branches, WindowSize: uint32(len(reviewers)),
+		ID: "review", Branches: branches, MaxConcurrency: uint32(len(reviewers)),
 		Reduce: func(request normalizedRequest, verdicts []verdict) (reviewReport, error) {
 			report := reviewReport{Request: request.Text}
 			for index, reviewer := range reviewers {

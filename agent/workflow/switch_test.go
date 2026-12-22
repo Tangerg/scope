@@ -30,7 +30,7 @@ func TestSwitchRunsOnlyTheSelectedManagedChild(t *testing.T) {
 	stage, err := Switch(SwitchConfig[switchInput]{
 		ID:     "choose",
 		Select: func(input switchInput) (string, error) { return input.Case, nil },
-		Cases: []SwitchCase{
+		Branches: []Branch{
 			{ID: "left", Child: run.ChildBinding{Program: left, Budget: mustBudget(t)}},
 			{ID: "right", Child: run.ChildBinding{Program: right, Budget: mustBudget(t)}},
 		},
@@ -93,7 +93,7 @@ func TestSwitchRejectsUndeclaredSelection(t *testing.T) {
 	), "switch-known")
 	stage, err := Switch(SwitchConfig[switchInput]{
 		ID: "choose", Select: func(switchInput) (string, error) { return "missing", nil },
-		Cases: []SwitchCase{{ID: "known", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
+		Branches: []Branch{{ID: "known", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestSwitchRejectsUndeclaredSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure, present := result.Termination().Failure()
-	if result.Termination().Status() != run.StatusFailed || !present || failure.Code() != "workflow.switch.case_unknown" {
+	if result.Termination().Status() != run.StatusFailed || !present || failure.Classification() != ErrUnknownBranch.Classification() {
 		t.Fatalf("Switch termination = %#v", result.Termination())
 	}
 	if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
@@ -114,7 +114,7 @@ func TestSwitchRejectsUndeclaredSelection(t *testing.T) {
 	}
 }
 
-func TestSwitchRequiresMatchingUniqueCases(t *testing.T) {
+func TestSwitchRequiresMatchingUniqueBranches(t *testing.T) {
 	valid := mustProgram(t, mustDefinition(t, "test.switch_valid",
 		mustTransform(t, "valid", func(input switchInput) (numberOutput, error) {
 			return numberOutput{Value: input.Value}, nil
@@ -130,10 +130,10 @@ func TestSwitchRequiresMatchingUniqueCases(t *testing.T) {
 			return input.Case, nil
 		}),
 	), "switch-wrong-output")
-	for name, cases := range map[string][]SwitchCase{
-		"empty":                 nil,
-		"missing program":       {{ID: "missing"}},
-		"invalid case identity": {{ID: "invalid name", Child: run.ChildBinding{Program: valid}}},
+	for name, branches := range map[string][]Branch{
+		"empty":                   nil,
+		"missing program":         {{ID: "missing"}},
+		"invalid branch identity": {{ID: "invalid name", Child: run.ChildBinding{Program: valid}}},
 		"duplicate": {
 			{ID: "same", Child: run.ChildBinding{Program: valid, Budget: mustBudget(t)}},
 			{ID: "same", Child: run.ChildBinding{Program: valid, Budget: mustBudget(t)}},
@@ -146,7 +146,7 @@ func TestSwitchRequiresMatchingUniqueCases(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Switch(SwitchConfig[switchInput]{
-				ID: "choose", Select: func(switchInput) (string, error) { return "same", nil }, Cases: cases,
+				ID: "choose", Select: func(switchInput) (string, error) { return "same", nil }, Branches: branches,
 			})
 			if !errors.Is(err, ErrInvalidStage) {
 				t.Fatalf("Switch error = %v", err)

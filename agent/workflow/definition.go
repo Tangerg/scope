@@ -28,20 +28,20 @@ func newDefinition(config Config) (*definition, error) {
 		if !stage.Valid() {
 			return nil, fmt.Errorf("%w: Stages[%d]: %w", ErrInvalidConfig, index, ErrInvalidStage)
 		}
-		if _, duplicate := identities[stage.id]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate Stage ID %q", ErrInvalidConfig, stage.id)
+		if _, duplicate := identities[stage.shape.ID]; duplicate {
+			return nil, fmt.Errorf("%w: duplicate Stage ID %q", ErrInvalidConfig, stage.shape.ID)
 		}
-		identities[stage.id] = struct{}{}
-		if index > 0 && !stage.follows(stages[index-1]) {
+		identities[stage.shape.ID] = struct{}{}
+		if index > 0 && !stage.shape.InputSchema.Equal(stages[index-1].shape.OutputSchema) {
 			return nil, fmt.Errorf(
 				"%w: Stage %q input schema does not exactly match Stage %q output schema",
-				ErrInvalidConfig, stage.id, stages[index-1].id,
+				ErrInvalidConfig, stage.shape.ID, stages[index-1].shape.ID,
 			)
 		}
 	}
 	descriptor, err := run.NewDescriptor(run.DescriptorConfig{
 		Name: config.Name, Description: config.Description,
-		InputSchema: stages[0].inputSchema, OutputSchema: stages[len(stages)-1].outputSchema,
+		InputSchema: stages[0].shape.InputSchema, OutputSchema: stages[len(stages)-1].shape.OutputSchema,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: descriptor: %w", ErrInvalidConfig, err)
@@ -71,8 +71,8 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
 	var children []run.Program[run.Payload, run.Payload]
 	for _, stage := range d.stages {
-		for _, child := range stage.children {
-			children = append(children, child.binding.Program)
+		for _, branch := range stage.children {
+			children = append(children, branch.Child.Program)
 		}
 	}
 	return children

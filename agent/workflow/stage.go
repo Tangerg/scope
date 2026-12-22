@@ -2,19 +2,12 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
-	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
-)
-
-const (
-	failureSuffixCaseUnknown      = "case_unknown"
-	failureSuffixNotCompleted     = "not_completed"
-	failureSuffixMaxItemsExceeded = "max_items_exceeded"
 )
 
 type StageKind string
@@ -29,25 +22,96 @@ const (
 	StageKindLoop      StageKind = "loop"
 )
 
-// encodeConforming encodes a typed Stage value and holds it to the schema
-// derived for its type, which a custom codec can still produce outside of.
-func encodeConforming[T any](schema jsonschema.Schema, value T) (run.Payload, error) {
-	payload, err := run.EncodePayload(value)
-	if err != nil {
-		return run.Payload{}, fmt.Errorf("encode: %w", err)
-	}
-	payload, err = payload.CheckedAgainst(schema)
-	if err != nil {
-		return run.Payload{}, fmt.Errorf("contract: %w", err)
-	}
-	return payload, nil
-}
-
 func (s StageKind) Valid() bool {
 	return s == StageKindTransform || s == StageKindCall || s == StageKindSwitch || s == StageKindFork || s == StageKindMap || s == StageKindLoop
 }
 
 func (s StageKind) String() string { return enum.String(s) }
+
+// Stage is one immutable operation of a Workflow. Every kind is the same
+// operation: open a batch of children on the current value, then finish their
+// outputs into the next one. Only this package constructs a Stage, which keeps
+// the execution algebra closed.
+type Stage struct {
+	// shape owns what the Stage declares about itself. Its Bindings stay empty,
+	// because children owns them.
+	shape    StageTopology
+	children []Branch
+	// callbacks marks opaque Host code, whose identity a Program's Revision must
+	// cover.
+	callbacks bool
+	// retainsInput marks a batch that reads the input after its first Step, to
+	// start a later member or to finish. Other Stages leave it to their child.
+	retainsInput bool
+	// begin places a Stage that has more than one place to start. Nil is the
+	// zero cursor.
+	begin func(input run.Payload) (cursor, error)
+	open  func(at cursor, input run.Payload) (batch, error)
+}
+
+// cursor is where within its Stage an execution stands: the Branch a Switch
+// selected, or the Iteration a Loop runs, counted from one.
+type cursor struct {
+	Branch    string `json:"branch,omitempty"`
+	Iteration uint64 `json:"iteration,omitzero"`
+}
+
+// batch is the children one visit to a Stage runs, and what their outputs in
+// member order become.
+type batch struct {
+	members []member
+	// parallel bounds the members running at once.
+	parallel int
+	finish   func(ctx context.Context, outputs []run.Payload) (outcome, error)
+}
+
+// member is one child of a batch. Its id is unique among all the members its
+// Stage ever opens, so it names the child across restoration.
+type member struct {
+	id    string
+	child *run.ChildBinding
+	input run.Payload
+}
+
+// outcome hands value to the next Stage, or to this one at again.
+type outcome struct {
+	value run.Payload
+	again *cursor
+}
+
+func lone(child member, finish func(run.Payload) (outcome, error)) batch {
+	return batch{
+		members: []member{child}, parallel: 1,
+		finish: func(_ context.Context, outputs []run.Payload) (outcome, error) { return finish(outputs[0]) },
+	}
+}
+
+func forward(output run.Payload) (outcome, error) { return outcome{value: output}, nil }
+
+func (s Stage) Valid() bool { return s.open != nil }
+
+// visit opens the batch the Stage runs at one cursor.
+func (s Stage) visit(at cursor, input run.Payload) (batch, error) {
+	if s.begin == nil && at != (cursor{}) {
+		return batch{}, fmt.Errorf("%w: a %s Stage has one place to start", ErrInvalidExecutionState, s.shape.Kind)
+	}
+	return s.open(at, input)
+}
+
+func (s Stage) childKey(child member) (run.ChildKey, error) {
+	return run.DeriveChildKey("workflow.child", s.shape.ID, child.id)
+}
+
+func (s Stage) topology() StageTopology {
+	projected := s.shape
+	if s.shape.MaxIterations != nil {
+		projected.MaxIterations = new(*s.shape.MaxIterations)
+	}
+	for _, child := range s.children {
+		projected.Bindings = append(projected.Bindings, child.topology())
+	}
+	return projected
+}
 
 // TransformFunc is a bounded, deterministic, side-effect-free reduction. It
 // runs inside the Step and is replayed on recovery, so it takes no context.
@@ -55,229 +119,60 @@ func (s StageKind) String() string { return enum.String(s) }
 // a Call stage, whose child Process does it once as a recorded Effect.
 type TransformFunc[I, O any] func(input I) (O, error)
 
-type transformStage func(run.Payload) (run.Payload, error)
-
-// Stage is an immutable operation in one Workflow definition. Values can only
-// be constructed by this package, keeping the execution algebra closed.
-type Stage struct {
-	id           string
-	kind         StageKind
-	inputSchema  jsonschema.Schema
-	outputSchema jsonschema.Schema
-	transform    transformStage
-	children     []stageChild
-	selectCase   func(run.Payload) (string, error)
-	fanout       fanoutStage
-	loop         loopStage
-}
-
-// CallConfig declares one exact child Program and its non-renewable
-// Framework resource allocation.
-type CallConfig struct {
-	ID    string
-	Child run.ChildBinding
-}
-
-// Transform constructs one typed pure Stage. JSON schemas derived from I and O
-// remain the authoritative erased boundary used by the Workflow definition.
+// Transform constructs one typed pure Stage, which runs no child.
 func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || transform == nil {
 		return Stage{}, ErrInvalidStage
 	}
-	inputSchema, err := jsonschema.For[I]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: transform %q input schema: %w", ErrInvalidStage, id, err)
-	}
-	outputSchema, err := jsonschema.For[O]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: transform %q output schema: %w", ErrInvalidStage, id, err)
-	}
-	apply := func(input run.Payload) (run.Payload, error) {
-		// The value's producer and Restore already hold it to this Stage's input.
-		decoded, err := input.Decode[I]()
-		if err != nil {
-			return run.Payload{}, fmt.Errorf("transform %q decode input: %w", id, err)
-		}
-		output, err := transform(decoded)
-		if err != nil {
-			return run.Payload{}, fmt.Errorf("transform %q: %w", id, err)
-		}
-		erased, err := encodeConforming(outputSchema, output)
-		if err != nil {
-			return run.Payload{}, fmt.Errorf("transform %q output: %w", id, err)
-		}
-		return erased, nil
+	input, inputErr := jsonschema.For[I]()
+	output, outputErr := jsonschema.For[O]()
+	if err := errors.Join(inputErr, outputErr); err != nil {
+		return Stage{}, fmt.Errorf("%w: transform %q schemas: %w", ErrInvalidStage, id, err)
 	}
 	return Stage{
-		id: id, kind: StageKindTransform,
-		inputSchema: inputSchema, outputSchema: outputSchema, transform: apply,
+		shape:     StageTopology{ID: id, Kind: StageKindTransform, InputSchema: input, OutputSchema: output},
+		callbacks: true,
+		open: func(_ cursor, encoded run.Payload) (batch, error) {
+			return batch{finish: func(context.Context, []run.Payload) (outcome, error) {
+				value, err := encoded.Decode[I]()
+				if err != nil {
+					return outcome{}, err
+				}
+				transformed, err := transform(value)
+				if err != nil {
+					return outcome{}, err
+				}
+				return conclude(output, transformed)
+			}}, nil
+		},
 	}, nil
 }
 
-// Call constructs one managed child-Process Stage. No child Process is created
-// until the Workflow Execution returns a Framework NewChildStartEffect Effect.
-func Call(config CallConfig) (Stage, error) {
-	binding := config.Child
-	if !run.QualifiedName(config.ID).Valid() || !binding.Valid() {
+// conclude encodes what a callback returned and holds it to the schema derived
+// for its type, which a custom codec can still produce outside of.
+func conclude[T any](schema jsonschema.Schema, value T) (outcome, error) {
+	payload, err := run.EncodePayload(value)
+	if err != nil {
+		return outcome{}, fmt.Errorf("output: %w", err)
+	}
+	payload, err = payload.CheckedAgainst(schema)
+	if err != nil {
+		return outcome{}, fmt.Errorf("output contract: %w", err)
+	}
+	return outcome{value: payload}, nil
+}
+
+// Call constructs the Stage that runs child on the current value.
+func Call(id string, child run.ChildBinding) (Stage, error) {
+	if !run.QualifiedName(id).Valid() || !child.Valid() {
 		return Stage{}, ErrInvalidStage
 	}
-	descriptor := binding.Program.Descriptor()
+	descriptor := child.Program.Descriptor()
 	return Stage{
-		id: config.ID, kind: StageKindCall,
-		inputSchema: descriptor.InputSchema(), outputSchema: descriptor.OutputSchema(),
-		children: []stageChild{{binding: binding}},
+		shape:    StageTopology{ID: id, Kind: StageKindCall, InputSchema: descriptor.InputSchema(), OutputSchema: descriptor.OutputSchema()},
+		children: []Branch{{Child: child}},
+		open: func(_ cursor, input run.Payload) (batch, error) {
+			return lone(member{child: &child, input: input}, forward), nil
+		},
 	}, nil
-}
-
-func (s Stage) Valid() bool { return s.kind.Valid() }
-
-// follows reports whether s accepts exactly what previous produces, the one
-// rule joining adjacent Stages.
-func (s Stage) follows(previous Stage) bool {
-	return s.inputSchema.Equal(previous.outputSchema)
-}
-
-// stageChild is one binding in declaration order. Only Switch cases and Fork
-// branches have names; a Map binds one program for all item indices.
-type stageChild struct {
-	id      string
-	binding run.ChildBinding
-}
-
-func namedChildren[T SwitchCase | ForkBranch](id string, declared []T, input, output jsonschema.Schema) ([]stageChild, error) {
-	children := make([]stageChild, len(declared))
-	names := make(map[string]struct{}, len(declared))
-	for index, declaration := range declared {
-		config := CallConfig(declaration)
-		child := stageChild{id: config.ID, binding: config.Child}
-		if !run.QualifiedName(child.id).Valid() || !child.binding.Valid() {
-			return nil, fmt.Errorf("%w: stage %q child at index %d", ErrInvalidStage, id, index)
-		}
-		if _, duplicate := names[child.id]; duplicate {
-			return nil, fmt.Errorf("%w: stage %q has duplicate child %q", ErrInvalidStage, id, child.id)
-		}
-		descriptor := child.binding.Program.Descriptor()
-		if !output.Valid() {
-			output = descriptor.OutputSchema()
-		}
-		if !input.Equal(descriptor.InputSchema()) || !output.Equal(descriptor.OutputSchema()) {
-			return nil, fmt.Errorf("%w: stage %q child %q schema mismatch", ErrInvalidStage, id, child.id)
-		}
-		names[child.id] = struct{}{}
-		children[index] = child
-	}
-	return children, nil
-}
-
-func (s Stage) caseBinding(id string) (run.ChildBinding, bool) {
-	for _, child := range s.children {
-		if child.id == id {
-			return child.binding, true
-		}
-	}
-	return run.ChildBinding{}, false
-}
-
-func (s Stage) prepareFanoutInput(ctx context.Context, input run.Payload) (*fanoutInput, error) {
-	if s.kind == StageKindMap {
-		return s.fanout.mapping.prepareInput(ctx, input)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return &fanoutInput{value: input, count: uint32(len(s.children)), item: func(uint32) (run.Payload, error) { return input, nil }}, nil
-}
-
-// A Map names each invocation by input position; a Fork uses the declared branch ID.
-func (s Stage) fanoutMember(index uint32) (stageChild, bool) {
-	if s.kind == StageKindMap {
-		return stageChild{id: strconv.FormatUint(uint64(index), 10), binding: s.children[0].binding}, true
-	}
-	if uint64(index) >= uint64(len(s.children)) {
-		return stageChild{}, false
-	}
-	return s.children[index], true
-}
-
-func (s Stage) fanoutChild(index uint32) (stageChild, run.ChildKey, error) {
-	member, found := s.fanoutMember(index)
-	if !found {
-		return stageChild{}, run.ChildKey{}, ErrInvalidExecutionState
-	}
-	key, err := workflowChildKey(string(s.kind), s.id, member.id)
-	return member, key, err
-}
-
-func (s Stage) fanoutSpec(ctx context.Context, source *fanoutInput, index uint32) (run.ChildSpec, error) {
-	input, err := source.itemAt(ctx, index)
-	if err != nil {
-		return run.ChildSpec{}, err
-	}
-	member, key, err := s.fanoutChild(index)
-	if err != nil {
-		return run.ChildSpec{}, err
-	}
-	return member.binding.Spec(key, input)
-}
-
-func (s Stage) fanoutMemberLabel(index uint32) string {
-	member, present := s.fanoutMember(index)
-	if !present {
-		panic("workflow: fanout diagnostic refers to an absent member")
-	}
-	return s.kind.fanoutMemberNoun() + " " + member.id
-}
-
-func (s Stage) failureCode(suffix string) string {
-	return fmt.Sprintf("workflow.%s.%s", string(s.kind), suffix)
-}
-
-// fanoutMemberNoun names one member of a fan-out Stage of this kind.
-func (s StageKind) fanoutMemberNoun() string {
-	if s == StageKindFork {
-		return "branch"
-	}
-	return "item"
-}
-
-// carriesCallbacks reports whether this Stage runs opaque Host code, whose
-// identity a Program's Revision must cover; Call and Map only bind Programs.
-func (s Stage) carriesCallbacks() bool {
-	return s.kind != StageKindCall && s.kind != StageKindMap
-}
-
-func (s Stage) fanoutOutcome(index uint32, invocation child.Invocation) (run.Payload, *run.Failure, error) {
-	code := s.failureCode(s.kind.fanoutMemberNoun() + "_" + failureSuffixNotCompleted)
-	return invocation.Outcome(code, string(s.kind)+" Stage "+s.id+" "+s.fanoutMemberLabel(index))
-}
-
-func (s Stage) topology() StageTopology {
-	projected := StageTopology{ID: s.id, Kind: s.kind, InputSchema: s.inputSchema, OutputSchema: s.outputSchema}
-	var role BindingRole
-	switch s.kind {
-	case StageKindCall:
-		role = BindingRoleCall
-	case StageKindSwitch:
-		role = BindingRoleCase
-	case StageKindFork:
-		role = BindingRoleBranch
-	case StageKindMap:
-		role = BindingRoleItem
-		projected.MaxItems = s.fanout.mapping.maxItems
-	case StageKindLoop:
-		role = BindingRoleBody
-		projected.MaxIterations = new(s.loop.maxIterations)
-	}
-	projected.WindowSize = s.fanout.windowSize
-	for _, child := range s.children {
-		projected.Bindings = append(projected.Bindings, child.topology(role))
-	}
-	return projected
-}
-
-func (s stageChild) topology(role BindingRole) BindingTopology {
-	descriptor := s.binding.Program.Descriptor()
-	return BindingTopology{Role: role, ID: s.id, ProgramRef: s.binding.Program.ProgramRef(),
-		InputSchema: descriptor.InputSchema(), OutputSchema: descriptor.OutputSchema(),
-		Budget: s.binding.Budget, Capabilities: s.binding.Capabilities}
 }

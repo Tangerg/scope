@@ -1,7 +1,9 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
@@ -35,64 +37,46 @@ type LoopConfig[T any] struct {
 	Predicate LoopPredicate[T]
 }
 
-type loopStage struct {
-	maxIterations run.Quota
-	predicate     func(run.Payload) (bool, error)
-	result        func(run.Payload, uint64, bool) (run.Payload, error)
-}
-
-// Loop constructs one at-least-once managed iteration Stage. Body must accept
-// and produce exactly T; the Stage itself produces LoopResult[T].
+// Loop constructs the Stage that runs Body on its own output, at least once,
+// until Predicate holds. Body must accept and produce exactly T; the Stage
+// itself produces LoopResult[T].
 func Loop[T any](config LoopConfig[T]) (Stage, error) {
-	binding := config.Body
-	if !run.QualifiedName(config.ID).Valid() || !binding.Valid() || !config.MaxIterations.Allows(1) || config.Predicate == nil {
+	body, limit, predicate := config.Body, config.MaxIterations, config.Predicate
+	if !run.QualifiedName(config.ID).Valid() || !body.Valid() || !limit.Allows(1) || predicate == nil {
 		return Stage{}, ErrInvalidStage
 	}
-	valueSchema, err := jsonschema.For[T]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: Loop %q value schema: %w", ErrInvalidStage, config.ID, err)
+	schema, schemaErr := jsonschema.For[T]()
+	result, resultErr := jsonschema.For[LoopResult[T]]()
+	if err := errors.Join(schemaErr, resultErr); err != nil {
+		return Stage{}, fmt.Errorf("%w: loop %q schemas: %w", ErrInvalidStage, config.ID, err)
 	}
-	resultSchema, err := jsonschema.For[LoopResult[T]]()
-	if err != nil {
-		return Stage{}, fmt.Errorf("%w: Loop %q result schema: %w", ErrInvalidStage, config.ID, err)
-	}
-	descriptor := binding.Program.Descriptor()
-	if !valueSchema.Equal(descriptor.InputSchema()) ||
-		!valueSchema.Equal(descriptor.OutputSchema()) {
-		return Stage{}, fmt.Errorf("%w: Loop %q body must have an exact T-to-T contract", ErrInvalidStage, config.ID)
+	if !accepts(body, schema, schema) {
+		return Stage{}, fmt.Errorf("%w: loop %q body must have an exact T-to-T contract", ErrInvalidStage, config.ID)
 	}
 	return Stage{
-		id: config.ID, kind: StageKindLoop,
-		inputSchema: valueSchema, outputSchema: resultSchema,
-		children: []stageChild{{binding: binding}},
-		loop: loopStage{
-			maxIterations: config.MaxIterations,
-			predicate:     loopPredicate(config.ID, config.Predicate),
-			result:        loopResult[T](resultSchema),
+		shape:     StageTopology{ID: config.ID, Kind: StageKindLoop, InputSchema: schema, OutputSchema: result, MaxIterations: &limit},
+		children:  []Branch{{Child: body}},
+		callbacks: true,
+		begin:     func(run.Payload) (cursor, error) { return cursor{Iteration: 1}, nil },
+		open: func(at cursor, input run.Payload) (batch, error) {
+			if at.Branch != "" || at.Iteration == 0 || !limit.Allows(at.Iteration) {
+				return batch{}, fmt.Errorf("%w: iteration %d is not one the loop runs", ErrInvalidExecutionState, at.Iteration)
+			}
+			iteration := member{id: strconv.FormatUint(at.Iteration, 10), child: &body, input: input}
+			return lone(iteration, func(output run.Payload) (outcome, error) {
+				value, err := output.Decode[T]()
+				if err != nil {
+					return outcome{}, err
+				}
+				satisfied, err := predicate(value)
+				if err != nil {
+					return outcome{}, fmt.Errorf("predicate: %w", err)
+				}
+				if !satisfied && limit.Allows(at.Iteration, 1) {
+					return outcome{value: output, again: &cursor{Iteration: at.Iteration + 1}}, nil
+				}
+				return conclude(result, LoopResult[T]{Value: value, Iterations: at.Iteration, Satisfied: satisfied})
+			}), nil
 		},
 	}, nil
-}
-
-func loopPredicate[T any](stageID string, predicate LoopPredicate[T]) func(run.Payload) (bool, error) {
-	return func(output run.Payload) (bool, error) {
-		value, err := output.Decode[T]()
-		if err != nil {
-			return false, err
-		}
-		satisfied, err := predicate(value)
-		if err != nil {
-			return false, fmt.Errorf("Loop %q predicate: %w", stageID, err)
-		}
-		return satisfied, nil
-	}
-}
-
-func loopResult[T any](resultSchema jsonschema.Schema) func(run.Payload, uint64, bool) (run.Payload, error) {
-	return func(output run.Payload, iterations uint64, satisfied bool) (run.Payload, error) {
-		value, err := output.Decode[T]()
-		if err != nil {
-			return run.Payload{}, err
-		}
-		return encodeConforming(resultSchema, LoopResult[T]{Value: value, Iterations: iterations, Satisfied: satisfied})
-	}
 }

@@ -1,7 +1,6 @@
 package child
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"errors"
 
@@ -192,10 +191,6 @@ func answer(message run.Message) (run.ProcessID, Invocation) {
 // Accept applies message if it answers the open child.
 func (i *Invocation) Accept(message run.Message) bool {
 	id, answered := answer(message)
-	return i.settle(id, answered)
-}
-
-func (i *Invocation) settle(id run.ProcessID, answered Invocation) bool {
 	if !id.Valid() || i.Process() != id {
 		return false
 	}
@@ -243,48 +238,4 @@ func Ended(subject string, termination run.Termination) string {
 		diagnostic += ": " + reason
 	}
 	return diagnostic
-}
-
-// Group is the children one strategy awaits together, in its own order.
-type Group []Invocation
-
-// Accept applies message to the open child it answers and returns the child's
-// position, or -1 for a message that answers none of them.
-func (g Group) Accept(message run.Message) int {
-	id, answered := answer(message)
-	for position := range g {
-		if g[position].settle(id, answered) {
-			return position
-		}
-	}
-	return -1
-}
-
-func (g Group) Done() bool {
-	for _, invocation := range g {
-		if !invocation.Done() {
-			return false
-		}
-	}
-	return true
-}
-
-// Bind names every open child of a restored group by the strategy's keys.
-func (g Group) Bind(ctx context.Context, parent run.ProcessID, key func(position int) (run.ChildKey, error)) error {
-	for position := range g {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if g[position].Done() {
-			continue
-		}
-		child, err := key(position)
-		if err != nil {
-			return err
-		}
-		if err := g[position].Bind(parent, child); err != nil {
-			return err
-		}
-	}
-	return nil
 }

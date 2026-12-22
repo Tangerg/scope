@@ -50,7 +50,7 @@ func TestCompileFreezesCallbackSettingsAndIncludesTheirIdentity(t *testing.T) {
 func TestDeclarativeGraphRejectsUnownedCallbackConfiguration(t *testing.T) {
 	compiler := conformancetest.Compiler(t)
 	child := mustProgram(t, mustDefinition(t, "test.identity", mustTransform(t, "identity", func(value int) (int, error) { return value, nil })), "identity")
-	call, err := Call(CallConfig{ID: "child", Child: agentrun.ChildBinding{Program: child}})
+	call, err := Call("child", agentrun.ChildBinding{Program: child})
 	if err != nil {
 		t.Fatal(err)
 	}

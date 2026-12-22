@@ -192,15 +192,15 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 		state   firstSuccessState
 		effects []run.EffectPosition
 	}{
-		{"no calls", firstSuccessState{Calls: child.Group{}}, nil},
-		{"fewer calls than candidates", firstSuccessState{Calls: child.Group{open}}, nil},
-		{"more calls than candidates", firstSuccessState{Calls: child.Group{open, open, rejection}}, nil},
-		{"winner outside the candidates", firstSuccessState{Calls: child.Group{exited, open}, Winner: new(uint32(2))}, nil},
-		{"open winner", firstSuccessState{Calls: child.Group{exited, open}, Winner: new(uint32(1))}, nil},
-		{"drained with a winner", firstSuccessState{Calls: child.Group{exited, rejection}, Winner: new(uint32(0))}, nil},
-		{"drained without a winner", firstSuccessState{Calls: child.Group{rejection, rejection}}, nil},
-		{"unrecorded winner", firstSuccessState{Calls: child.Group{exited, open}}, nil},
-		{"cancellation without a winner", firstSuccessState{Calls: child.Group{open, open}}, []run.EffectPosition{{Step: 2}}},
+		{"no calls", firstSuccessState{Calls: child.NewGroup()}, nil},
+		{"fewer calls than candidates", firstSuccessState{Calls: child.NewGroup(open)}, nil},
+		{"more calls than candidates", firstSuccessState{Calls: child.NewGroup(open, open, rejection)}, nil},
+		{"winner outside the candidates", firstSuccessState{Calls: child.NewGroup(exited, open), Winner: new(uint32(2))}, nil},
+		{"open winner", firstSuccessState{Calls: child.NewGroup(exited, open), Winner: new(uint32(1))}, nil},
+		{"drained with a winner", firstSuccessState{Calls: child.NewGroup(exited, rejection), Winner: new(uint32(0))}, nil},
+		{"drained without a winner", firstSuccessState{Calls: child.NewGroup(rejection, rejection)}, nil},
+		{"unrecorded winner", firstSuccessState{Calls: child.NewGroup(exited, open)}, nil},
+		{"cancellation without a winner", firstSuccessState{Calls: child.NewGroup(open, open)}, []run.EffectPosition{{Step: 2}}},
 	} {
 		state := require(run.NewExecutionState(firstSuccessStateKind, sample.state))
 		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, state, turn(1).Process, sample.effects...)); !errors.Is(err, ErrInvalidExecutionState) {
@@ -304,7 +304,7 @@ func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 	b.Key = require(run.ParseChildKey("b"))
 	input := require(run.EncodePayload([]run.ChildSpec{a, b}))
 	processA := require(turn(1).Process.Child(a.Key))
-	state := require(run.NewExecutionState(firstSuccessStateKind, firstSuccessState{Calls: child.Group{child.Exited(ended("done")), child.Open(run.ProcessID{})}}))
+	state := require(run.NewExecutionState(firstSuccessStateKind, firstSuccessState{Calls: child.NewGroup(child.Exited(ended("done")), child.Open(run.ProcessID{}))}))
 	for name, message := range map[string]run.Message{
 		"a second exit":       run.Exit{Child: processA, Termination: ended("again")},
 		"another parent":      run.Exit{Child: require(run.ParseProcessID("another/b")), Termination: ended("done")},
@@ -382,11 +382,12 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	}{
 		{"declined winner", func(s *firstSuccessState) { s.Winner = new(uint32(0)) }},
 		{"missing winner", func(s *firstSuccessState) { s.Winner = nil }},
-		{"undecodable winning result", func(s *firstSuccessState) { s.Calls[1] = child.Exited(ended("invalid")) }},
+		{"undecodable winning result", func(s *firstSuccessState) {
+			s.Calls = child.NewGroup(s.Calls.Member(0), child.Exited(ended("invalid")), s.Calls.Member(2))
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := state
-			s.Calls = slices.Clone(s.Calls)
 			test.mutate(&s)
 			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, require(run.NewExecutionState(firstSuccessStateKind, s)), parent)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatalf("competition accepted a state inconsistent with its predicate: %v", err)

@@ -30,7 +30,7 @@ func ExampleCompile() {
 			return count, nil
 		},
 	}))
-	read := require(workflow.Call(workflow.CallConfig{ID: "read", Child: run.ChildBinding{Program: stock.Erase()}}))
+	read := require(workflow.Call("read", run.ChildBinding{Program: stock.Erase()}))
 	report := require(workflow.Transform("report", func(count int) (string, error) {
 		return fmt.Sprintf("%d in stock", count), nil
 	}))

@@ -13,7 +13,6 @@ import (
 )
 
 type expectedTopologyBinding struct {
-	role    BindingRole
 	id      string
 	program run.Program[run.Payload, run.Payload]
 }
@@ -23,7 +22,7 @@ type topologyCase struct {
 	stage         Stage
 	kind          StageKind
 	bindings      []expectedTopologyBinding
-	windowSize    uint32
+	parallel      uint32
 	maxItems      uint32
 	maxIterations uint32
 }
@@ -61,16 +60,14 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	transform := mustTransform(t, "transform", func(input numberInput) (numberOutput, error) {
 		return numberOutput(input), nil
 	})
-	call, err := Call(CallConfig{
-		ID: "call", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities},
-	})
+	call, err := Call("call", run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities})
 	if err != nil {
 		t.Fatal(err)
 	}
 	switcher, err := Switch(SwitchConfig[numberInput]{
 		ID:     "switch",
 		Select: func(numberInput) (string, error) { return "primary", nil },
-		Cases: []SwitchCase{
+		Branches: []Branch{
 			{ID: "primary", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
 			{ID: "fallback", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
 		},
@@ -80,11 +77,11 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	}
 	fork, err := Fork(ForkConfig[numberInput, numberOutput, numberOutput]{
 		ID: "fork",
-		Branches: []ForkBranch{
+		Branches: []Branch{
 			{ID: "left", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities}},
 			{ID: "right", Child: run.ChildBinding{Program: alternateNumberChild, Budget: budget, Capabilities: capabilities}},
 		},
-		WindowSize: 1,
+		MaxConcurrency: 1,
 		Reduce: func(_ numberInput, outputs []numberOutput) (numberOutput, error) {
 			return outputs[0], nil
 		},
@@ -94,7 +91,7 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	}
 	mapper, err := Map[numberInput, numberOutput](MapConfig[numberInput, numberOutput]{
 		ID: "map", Child: run.ChildBinding{Program: numberChild, Budget: budget, Capabilities: capabilities},
-		WindowSize: 2, MaxItems: 4,
+		MaxConcurrency: 2, MaxItems: 4,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -110,21 +107,21 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	tests := []topologyCase{
 		{name: "transform", stage: transform, kind: StageKindTransform},
 		{name: "call", stage: call, kind: StageKindCall, bindings: []expectedTopologyBinding{
-			{role: BindingRoleCall, program: numberChild},
+			{program: numberChild},
 		}},
 		{name: "switch", stage: switcher, kind: StageKindSwitch, bindings: []expectedTopologyBinding{
-			{role: BindingRoleCase, id: "primary", program: numberChild},
-			{role: BindingRoleCase, id: "fallback", program: alternateNumberChild},
+			{id: "primary", program: numberChild},
+			{id: "fallback", program: alternateNumberChild},
 		}},
 		{name: "fork", stage: fork, kind: StageKindFork, bindings: []expectedTopologyBinding{
-			{role: BindingRoleBranch, id: "left", program: numberChild},
-			{role: BindingRoleBranch, id: "right", program: alternateNumberChild},
-		}, windowSize: 1},
+			{id: "left", program: numberChild},
+			{id: "right", program: alternateNumberChild},
+		}, parallel: 1},
 		{name: "map", stage: mapper, kind: StageKindMap, bindings: []expectedTopologyBinding{
-			{role: BindingRoleItem, program: numberChild},
-		}, windowSize: 2, maxItems: 4},
+			{program: numberChild},
+		}, parallel: 2, maxItems: 4},
 		{name: "loop", stage: loop, kind: StageKindLoop, bindings: []expectedTopologyBinding{
-			{role: BindingRoleBody, program: identityChild},
+			{program: identityChild},
 		}, maxIterations: 3},
 	}
 	for _, test := range tests {
@@ -151,7 +148,7 @@ func assertTopologyCase(
 	if test.maxIterations != 0 {
 		wantIterations = run.NewQuota(uint64(test.maxIterations))
 	}
-	if stage.Kind != test.kind || stage.WindowSize != test.windowSize ||
+	if stage.Kind != test.kind || stage.MaxConcurrency != test.parallel ||
 		stage.MaxItems != test.maxItems || (stage.MaxIterations != nil) != (test.kind == StageKindLoop) ||
 		stage.MaxIterations != nil && *stage.MaxIterations != wantIterations {
 		t.Fatalf("stage=%+v", stage)
@@ -192,7 +189,7 @@ func assertTopologyBinding(
 ) {
 	t.Helper()
 	descriptor := want.program.Descriptor()
-	if binding.Role != want.role || binding.ID != want.id ||
+	if binding.ID != want.id ||
 		binding.ProgramRef != want.program.ProgramRef() ||
 		!bytes.Equal(binding.InputSchema.JSON(), descriptor.InputSchema().JSON()) ||
 		!bytes.Equal(binding.OutputSchema.JSON(), descriptor.OutputSchema().JSON()) ||
@@ -211,7 +208,7 @@ func TestDefinitionTopologyOwnsProjectionSlices(t *testing.T) {
 	stage, err := Switch(SwitchConfig[numberInput]{
 		ID:     "route",
 		Select: func(numberInput) (string, error) { return "first", nil },
-		Cases: []SwitchCase{
+		Branches: []Branch{
 			{ID: "first", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}},
 			{ID: "second", Child: run.ChildBinding{Program: child, Budget: mustBudget(t)}},
 		},
@@ -276,7 +273,7 @@ func TestTopologyLimitPresence(t *testing.T) {
 			if err := jsonv2.Unmarshal(data, &fields); err != nil {
 				t.Fatal(err)
 			}
-			if string(fields["max_iterations"]) != test.want || fields["window_size"] != nil || fields["max_items"] != nil {
+			if string(fields["max_iterations"]) != test.want || fields["max_concurrency"] != nil || fields["max_items"] != nil {
 				t.Fatalf("unexpected projected limits: %s", data)
 			}
 		})
