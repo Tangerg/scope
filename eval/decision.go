@@ -2,7 +2,6 @@ package eval
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/Tangerg/scope/core/metadata"
@@ -58,20 +57,13 @@ func (d *Decision) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	type wireDecision Decision
 	return jsoncodec.Encode(encoder, (*wireDecision)(d))
 }
 
-func (d *Decision) UnmarshalJSON(data []byte) error {
-	type wireDecision Decision
-	var decoded wireDecision
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode decision: %w", ErrInvalidReport, err)
-	}
-	candidate := Decision(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*d = candidate
-	return nil
+func (d *Decision) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return jsoncodec.Admit(decoder, (*wireDecision)(d), ErrInvalidReport, "decision", func(candidate *wireDecision) error {
+		return (*Decision)(candidate).Validate()
+	})
 }
+
+type wireDecision Decision

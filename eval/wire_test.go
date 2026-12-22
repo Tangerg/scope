@@ -100,10 +100,10 @@ func TestAbsentMeasurementsStayAbsent(t *testing.T) {
 
 func TestReportDecodeIsValidatedBeforeAssignment(t *testing.T) {
 	kept := eval.Report{Metric: accuracyMetric(t), Feedback: "kept"}
-	if err := kept.UnmarshalJSON([]byte(`{`)); !errors.Is(err, eval.ErrInvalidReport) {
+	if err := jsonv2.Unmarshal([]byte(`{`), &kept); !errors.Is(err, eval.ErrInvalidReport) {
 		t.Fatalf("malformed decode error = %v", err)
 	}
-	if err := kept.UnmarshalJSON([]byte(`{"metric":{"name":""}}`)); err == nil {
+	if err := jsonv2.Unmarshal([]byte(`{"metric":{"name":""}}`), &kept); err == nil {
 		t.Fatal("a report without a metric name decoded successfully")
 	}
 	if kept.Feedback != "kept" {

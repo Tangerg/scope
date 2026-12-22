@@ -198,23 +198,16 @@ func (r *Report) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	type wireReport Report
 	return jsoncodec.Encode(encoder, (*wireReport)(r))
 }
 
-func (r *Report) UnmarshalJSON(data []byte) error {
-	type wireReport Report
-	var decoded wireReport
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidReport, err)
-	}
-	candidate := Report(decoded)
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*r = candidate
-	return nil
+func (r *Report) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return jsoncodec.Admit(decoder, (*wireReport)(r), ErrInvalidReport, "report", func(candidate *wireReport) error {
+		return (*Report)(candidate).Validate()
+	})
 }
+
+type wireReport Report
 
 func (r Report) hasOutcome() bool {
 	return r.Decision != nil || r.Score != nil || r.Measurement != nil ||

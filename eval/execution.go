@@ -75,15 +75,15 @@ func (e *Execution[O]) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, (*wireExecution)(e))
 }
 
-func (e *Execution[O]) UnmarshalJSON(data []byte) error {
+func (e *Execution[O]) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var decoded struct {
 		Status   ExecutionStatus `json:"status"`
 		Output   json.RawMessage `json:"output,omitzero"`
 		Reason   string          `json:"reason,omitzero"`
 		Metadata metadata.Map    `json:"metadata,omitzero"`
 	}
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidExecution, err)
+	if err := jsoncodec.Admit(decoder, &decoded, ErrInvalidExecution, "execution", nil); err != nil {
+		return err
 	}
 	candidate := Execution[O]{Status: decoded.Status, Reason: decoded.Reason, Metadata: decoded.Metadata}
 	// Decode into O without losing the outer presence bit. The codec must also

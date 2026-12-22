@@ -39,9 +39,6 @@ func loadCatalog(data []byte) (map[string][]Model, error) {
 			return nil, fmt.Errorf("catalog: %s needs a model array", provider)
 		}
 		for i, model := range models {
-			if err := model.Validate(); err != nil {
-				return nil, fmt.Errorf("catalog: %s model %q: %w", provider, model.ID, err)
-			}
 			if i > 0 && models[i-1].ID >= model.ID {
 				return nil, fmt.Errorf("catalog: %s model IDs must be unique and sorted at %q", provider, model.ID)
 			}

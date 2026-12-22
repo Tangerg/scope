@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -39,20 +38,19 @@ func (p *Pricing) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, (*pricingJSON)(p))
 }
 
-func (p *Pricing) UnmarshalJSON(data []byte) error {
-	type wirePricing struct {
+func (p *Pricing) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	var wire struct {
 		Threshold       int64    `json:"threshold,omitzero"`
 		InputPer1M      *float64 `json:"input_per_1m"`
 		OutputPer1M     *float64 `json:"output_per_1m"`
 		CacheReadPer1M  *float64 `json:"cache_read_per_1m,omitzero"`
 		CacheWritePer1M *float64 `json:"cache_write_per_1m,omitzero"`
 	}
-	var wire *wirePricing
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
+	if err := jsoncodec.Admit(decoder, &wire, errInvalidJSON, "pricing", nil); err != nil {
 		return err
 	}
-	if wire == nil || wire.InputPer1M == nil || wire.OutputPer1M == nil {
-		return errors.New("catalog: pricing requires an object with input and output rates")
+	if wire.InputPer1M == nil || wire.OutputPer1M == nil {
+		return errors.New("catalog: pricing requires input and output rates")
 	}
 	decoded := Pricing{
 		Threshold: wire.Threshold, InputPer1M: *wire.InputPer1M, OutputPer1M: *wire.OutputPer1M,

@@ -203,43 +203,54 @@ func (a apiModel) modelInfo(reasoning modelcatalog.Reasoning) (modelcatalog.Mode
 	return info, nil
 }
 
-type apiCost struct {
-	Input      *float64  `json:"input"`
-	Output     *float64  `json:"output"`
-	CacheRead  *float64  `json:"cache_read"`
-	CacheWrite *float64  `json:"cache_write"`
-	Tiers      []apiTier `json:"tiers"`
+type apiRates struct {
+	Input      *float64 `json:"input"`
+	Output     *float64 `json:"output"`
+	CacheRead  *float64 `json:"cache_read"`
+	CacheWrite *float64 `json:"cache_write"`
 }
 
 // Unknown rates must stay absent; zero-priced tokens are a valid commercial
 // fact and cannot serve as an absence marker.
-func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
-	if a == nil {
-		return nil, nil
-	}
+func (a apiRates) band(threshold int64) (modelcatalog.Pricing, error) {
 	if a.Input == nil || a.Output == nil {
-		return nil, errors.New("model cost requires input and output rates")
+		return modelcatalog.Pricing{}, errors.New("model cost requires input and output rates")
 	}
-	bands := modelcatalog.PricingSchedule{{
+	return modelcatalog.Pricing{
+		Threshold:       threshold,
 		InputPer1M:      *a.Input,
 		OutputPer1M:     *a.Output,
 		CacheReadPer1M:  a.CacheRead,
 		CacheWritePer1M: a.CacheWrite,
-	}}
+	}, nil
+}
+
+type apiCost struct {
+	apiRates
+	Tiers []apiTier `json:"tiers"`
+}
+
+func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
+	if a == nil {
+		return nil, nil
+	}
+	base, err := a.band(0)
+	if err != nil {
+		return nil, err
+	}
+	bands := modelcatalog.PricingSchedule{base}
 	for _, t := range a.Tiers {
 		if t.Tier.Type != tierContext {
 			continue
 		}
-		if t.Input == nil || t.Output == nil || t.Tier.Size <= 0 {
-			return nil, errors.New("context cost tier requires a positive threshold and both token rates")
+		if t.Tier.Size <= 0 {
+			return nil, errors.New("context cost tier requires a positive threshold")
 		}
-		bands = append(bands, modelcatalog.Pricing{
-			Threshold:       t.Tier.Size,
-			InputPer1M:      *t.Input,
-			OutputPer1M:     *t.Output,
-			CacheReadPer1M:  t.CacheRead,
-			CacheWritePer1M: t.CacheWrite,
-		})
+		band, err := t.band(t.Tier.Size)
+		if err != nil {
+			return nil, fmt.Errorf("context cost tier above %d tokens: %w", t.Tier.Size, err)
+		}
+		bands = append(bands, band)
 	}
 	slices.SortFunc(bands, func(a, b modelcatalog.Pricing) int {
 		return cmp.Compare(a.Threshold, b.Threshold)
@@ -250,11 +261,8 @@ func (a *apiCost) pricing() (modelcatalog.PricingSchedule, error) {
 // apiTier is one models.dev tiered-pricing step: rates that take over
 // once the prompt exceeds tier.size tokens (tier.type == "context").
 type apiTier struct {
-	Input      *float64 `json:"input"`
-	Output     *float64 `json:"output"`
-	CacheRead  *float64 `json:"cache_read"`
-	CacheWrite *float64 `json:"cache_write"`
-	Tier       struct {
+	apiRates
+	Tier struct {
 		Type string `json:"type"`
 		Size int64  `json:"size"`
 	} `json:"tier"`

@@ -2,7 +2,6 @@ package eval
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -139,10 +138,10 @@ func (m *Metric) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	})
 }
 
-func (m *Metric) UnmarshalJSON(data []byte) error {
+func (m *Metric) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	var wire metricWire
-	if err := jsonv2.Unmarshal(data, &wire, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: decode: %w", ErrInvalidMetric, err)
+	if err := jsoncodec.Admit(decoder, &wire, ErrInvalidMetric, "metric", nil); err != nil {
+		return err
 	}
 	value, err := NewMetric(MetricConfig(wire))
 	if err != nil {

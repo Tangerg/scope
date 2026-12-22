@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +9,8 @@ import (
 
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
+
+var errInvalidJSON = errors.New("catalog: invalid JSON")
 
 // Model is one cataloged provider model and its commercial/capability data.
 type Model struct {
@@ -38,17 +39,10 @@ func (m *Model) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return jsoncodec.Encode(encoder, (*modelJSON)(m))
 }
 
-func (m *Model) UnmarshalJSON(data []byte) error {
-	var decoded modelJSON
-	if err := jsonv2.Unmarshal(data, &decoded, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return err
-	}
-	next := Model(decoded)
-	if err := next.Validate(); err != nil {
-		return err
-	}
-	*m = next
-	return nil
+func (m *Model) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
+	return jsoncodec.Admit(decoder, (*modelJSON)(m), errInvalidJSON, "model", func(candidate *modelJSON) error {
+		return (*Model)(candidate).Validate()
+	})
 }
 
 func (m Model) IsZero() bool {
