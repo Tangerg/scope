@@ -16,10 +16,10 @@ type contextStore struct {
 }
 
 func (c contextStore) View(ctx context.Context, id coresession.ConversationID) (view coresession.ContextView, err error) {
-	if validationErr := c.middleware.validate(); validationErr != nil {
-		return view, validationErr
+	ctx, observation, err := c.middleware.start(ctx, operationView, id)
+	if err != nil {
+		return view, err
 	}
-	ctx, observation := c.middleware.start(ctx, operationView, id)
 	defer errortelemetry.Finish(&err, observation.finish)
 	view, err = c.next.View(ctx, id)
 	if err == nil {
@@ -29,10 +29,10 @@ func (c contextStore) View(ctx context.Context, id coresession.ConversationID) (
 }
 
 func (c contextStore) Compact(ctx context.Context, id coresession.ConversationID, expected coresession.ViewRevision, summary coresession.Summary) (err error) {
-	if validationErr := c.middleware.validate(); validationErr != nil {
-		return validationErr
+	ctx, observation, err := c.middleware.start(ctx, operationCompact, id)
+	if err != nil {
+		return err
 	}
-	ctx, observation := c.middleware.start(ctx, operationCompact, id)
 	defer errortelemetry.Finish(&err, observation.finish)
 	err = c.next.Compact(ctx, id, expected, summary)
 	if err == nil {
@@ -50,10 +50,10 @@ type rangeReader struct {
 }
 
 func (r rangeReader) ReadRange(ctx context.Context, id coresession.ConversationID, query coresession.Range) (page coresession.Page, err error) {
-	if validationErr := r.middleware.validate(); validationErr != nil {
-		return page, validationErr
+	ctx, observation, err := r.middleware.start(ctx, operationRange, id)
+	if err != nil {
+		return page, err
 	}
-	ctx, observation := r.middleware.start(ctx, operationRange, id)
 	defer errortelemetry.Finish(&err, observation.finish)
 	page, err = r.next.ReadRange(ctx, id, query)
 	if err == nil {
@@ -72,10 +72,10 @@ type recallSearcher struct {
 }
 
 func (r recallSearcher) Search(ctx context.Context, query coresession.RecallQuery) (result coresession.RecallResult, err error) {
-	if validationErr := r.middleware.validate(); validationErr != nil {
-		return result, validationErr
+	ctx, observation, err := r.middleware.start(ctx, operationRecall, "")
+	if err != nil {
+		return result, err
 	}
-	ctx, observation := r.middleware.start(ctx, operationRecall, "")
 	defer errortelemetry.Finish(&err, observation.finish)
 	result, err = r.next.Search(ctx, query)
 	if err == nil {

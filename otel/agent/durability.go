@@ -6,7 +6,6 @@ import (
 	"iter"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/otel/errortelemetry"
@@ -34,7 +33,10 @@ type observedStore struct {
 }
 
 func (o *observedStore) Append(ctx context.Context, batch run.Batch) (err error) {
-	ctx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, logSpanName(logAppendOperation), trace.SpanKindInternal, processRootIDAttribute.String(batch.Root().String()), uint64Attribute(epochAttribute, uint64(batch.Epoch())), uint64Attribute(lsnAttribute, uint64(batch.After())))
+	ctx, measurement, err := o.middleware.start(ctx, logSpanName(logAppendOperation), processRootIDAttribute.String(batch.Root().String()), uint64Attribute(epochAttribute, uint64(batch.Epoch())), uint64Attribute(lsnAttribute, uint64(batch.After())))
+	if err != nil {
+		return err
+	}
 	defer errortelemetry.Finish(&err, func(observed error) {
 		o.record(ctx, measurement, logAppendOperation, observed)
 	})
@@ -46,7 +48,10 @@ func (o *observedStore) Append(ctx context.Context, batch run.Batch) (err error)
 }
 
 func (o *observedStore) Load(ctx context.Context, root run.ProcessID) (log run.Log, found bool, err error) {
-	ctx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, logSpanName(logLoadOperation), trace.SpanKindInternal, processRootIDAttribute.String(root.String()))
+	ctx, measurement, err := o.middleware.start(ctx, logSpanName(logLoadOperation), processRootIDAttribute.String(root.String()))
+	if err != nil {
+		return run.Log{}, false, err
+	}
 	defer errortelemetry.Finish(&err, func(observed error) {
 		o.record(ctx, measurement, logLoadOperation, observed)
 	})
@@ -57,7 +62,11 @@ func (o *observedStore) Load(ctx context.Context, root run.ProcessID) (log run.L
 // iterator owns the storage operation until the caller stops consuming it.
 func (o *observedStore) Read(ctx context.Context, root run.ProcessID, after run.LSN) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) {
-		readCtx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, logSpanName(logReadOperation), trace.SpanKindInternal, processRootIDAttribute.String(root.String()), uint64Attribute(lsnAttribute, uint64(after)))
+		readCtx, measurement, err := o.middleware.start(ctx, logSpanName(logReadOperation), processRootIDAttribute.String(root.String()), uint64Attribute(lsnAttribute, uint64(after)))
+		if err != nil {
+			yield(run.Entry{}, err)
+			return
+		}
 		var failure error
 		defer errortelemetry.Finish(&failure, func(observed error) {
 			o.record(readCtx, measurement, logReadOperation, observed)

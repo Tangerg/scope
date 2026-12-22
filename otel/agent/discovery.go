@@ -8,7 +8,6 @@ import (
 
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/otel/errortelemetry"
-	"github.com/Tangerg/scope/otel/internal/instrument"
 )
 
 type observedSearch struct {
@@ -17,11 +16,11 @@ type observedSearch struct {
 }
 
 func (o observedSearch) Search(ctx context.Context, query string, directory interaction.ToolDirectory) (hits []string, err error) {
-	if validationErr := o.middleware.validate(); validationErr != nil {
-		return nil, validationErr
-	}
-	ctx, measurement := instrument.StartMeasurement(ctx, o.middleware.tracer, "scope.discovery.search", trace.SpanKindInternal,
+	ctx, measurement, err := o.middleware.start(ctx, "scope.discovery.search",
 		attribute.Int("scope.discovery.candidate.count", directory.Len()))
+	if err != nil {
+		return nil, err
+	}
 	defer errortelemetry.Finish(&err, func(ended error) {
 		if ended == nil {
 			trace.SpanFromContext(ctx).SetAttributes(attribute.Int("scope.discovery.loaded.count", len(hits)))

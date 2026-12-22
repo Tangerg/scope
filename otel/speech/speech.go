@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -44,13 +43,6 @@ type MiddlewareConfig struct {
 	LoggerProvider log.LoggerProvider
 }
 
-func (m MiddlewareConfig) Validate() error {
-	if strings.TrimSpace(m.Provider) == "" {
-		return fmt.Errorf("%w: provider is required", ErrInvalidConfig)
-	}
-	return nil
-}
-
 // Middleware observes synthesis metadata without recording input text, voice
 // names, or generated audio.
 type Middleware struct {
@@ -61,9 +53,6 @@ type Middleware struct {
 // NewMiddleware snapshots provider identity and resolves nil OTel providers to
 // the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
-	if err := config.Validate(); err != nil {
-		return Middleware{}, err
-	}
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
 		TracerProvider: config.TracerProvider, MeterProvider: config.MeterProvider, LoggerProvider: config.LoggerProvider,

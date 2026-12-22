@@ -102,9 +102,6 @@ func (m Middleware) Store(next coresession.Store) coresession.Store {
 	if lo.IsNil(next) {
 		return nil
 	}
-	if err := m.validate(); err != nil {
-		return invalidHistoryStore{err: err}
-	}
 	return historyStore{middleware: m, next: next}
 }
 
@@ -113,9 +110,6 @@ func (m Middleware) Store(next coresession.Store) coresession.Store {
 func (m Middleware) Conversations(next coresession.Lister) coresession.Lister {
 	if lo.IsNil(next) {
 		return nil
-	}
-	if err := m.validate(); err != nil {
-		return invalidHistoryLister{err: err}
 	}
 	return historyLister{middleware: m, next: next}
 }
@@ -160,7 +154,10 @@ func (m Middleware) start(
 	operation historyOperation,
 	conversationID coresession.ConversationID,
 	extra ...attribute.KeyValue,
-) (context.Context, historyObservation) {
+) (context.Context, historyObservation, error) {
+	if err := m.validate(); err != nil {
+		return ctx, historyObservation{}, err
+	}
 	metricAttributes := []attribute.KeyValue{
 		semconv.DBSystemNameKey.String(m.system),
 		attribute.String(operationAttributeName, string(operation)),
@@ -171,7 +168,7 @@ func (m Middleware) start(
 	}
 	attrs = append(attrs, extra...)
 	spanCtx, measurement := instrument.StartMeasurement(ctx, m.tracer, operation.spanName(), trace.SpanKindClient, attrs...)
-	return spanCtx, historyObservation{ctx: spanCtx, duration: m.duration, measurement: measurement, metricAttributes: metricAttributes}
+	return spanCtx, historyObservation{ctx: spanCtx, duration: m.duration, measurement: measurement, metricAttributes: metricAttributes}, nil
 }
 
 type historyObservation struct {
@@ -195,22 +192,11 @@ type historyStore struct {
 	next       coresession.Store
 }
 
-type invalidHistoryStore struct{ err error }
-
-func (i invalidHistoryStore) Read(context.Context, coresession.ConversationID) ([]chat.Message, error) {
-	return nil, i.err
-}
-
-func (i invalidHistoryStore) Append(context.Context, coresession.Batch) (coresession.Receipt, error) {
-	return coresession.Receipt{}, i.err
-}
-
-func (i invalidHistoryStore) Clear(context.Context, coresession.ConversationID) error {
-	return i.err
-}
-
 func (h historyStore) Read(ctx context.Context, conversationID coresession.ConversationID) (messages []chat.Message, err error) {
-	ctx, observation := h.middleware.start(ctx, operationRead, conversationID)
+	ctx, observation, err := h.middleware.start(ctx, operationRead, conversationID)
+	if err != nil {
+		return messages, err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	messages, err = h.next.Read(ctx, conversationID)
 	observation.measurement.SetAttributes(attribute.Int(messageCountAttribute, len(messages)))
@@ -218,15 +204,21 @@ func (h historyStore) Read(ctx context.Context, conversationID coresession.Conve
 }
 
 func (h historyStore) Append(ctx context.Context, batch coresession.Batch) (receipt coresession.Receipt, err error) {
-	ctx, observation := h.middleware.start(ctx, operationAppend, batch.Receipt().ConversationID,
+	ctx, observation, err := h.middleware.start(ctx, operationAppend, batch.Receipt().ConversationID,
 		attribute.Int(messageCountAttribute, batch.Transcript().Len()),
 	)
+	if err != nil {
+		return receipt, err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	return h.next.Append(ctx, batch)
 }
 
 func (h historyStore) Clear(ctx context.Context, conversationID coresession.ConversationID) (err error) {
-	ctx, observation := h.middleware.start(ctx, operationClear, conversationID)
+	ctx, observation, err := h.middleware.start(ctx, operationClear, conversationID)
+	if err != nil {
+		return err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	return h.next.Clear(ctx, conversationID)
 }
@@ -236,14 +228,11 @@ type historyLister struct {
 	next       coresession.Lister
 }
 
-type invalidHistoryLister struct{ err error }
-
-func (i invalidHistoryLister) Conversations(context.Context) ([]coresession.ConversationID, error) {
-	return nil, i.err
-}
-
 func (h historyLister) Conversations(ctx context.Context) (ids []coresession.ConversationID, err error) {
-	ctx, observation := h.middleware.start(ctx, operationList, "")
+	ctx, observation, err := h.middleware.start(ctx, operationList, "")
+	if err != nil {
+		return ids, err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	ids, err = h.next.Conversations(ctx)
 	observation.measurement.SetAttributes(attribute.Int(conversationCountAttribute, len(ids)))

@@ -40,6 +40,10 @@ type ClientConfig struct {
 }
 
 func NewClient(config ClientConfig) (Client, error) {
+	provider := Dimension(config.Provider)
+	if provider == "" {
+		return Client{}, errors.New("provider is required")
+	}
 	if config.ClassifyError == nil {
 		return Client{}, errors.New("error classifier is required")
 	}
@@ -50,7 +54,7 @@ func NewClient(config ClientConfig) (Client, error) {
 	}
 	return Client{
 		Logger:   LoggerProvider(config.LoggerProvider).Logger(config.InstrumentationName),
-		Provider: Dimension(config.Provider),
+		Provider: provider,
 		Tracer:   TracerProvider(config.TracerProvider).Tracer(config.InstrumentationName),
 		Meter:    meter,
 		Duration: duration,

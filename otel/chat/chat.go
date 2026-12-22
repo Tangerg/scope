@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -53,13 +52,6 @@ type MiddlewareConfig struct {
 	LoggerProvider log.LoggerProvider
 }
 
-func (m MiddlewareConfig) Validate() error {
-	if strings.TrimSpace(m.Provider) == "" {
-		return fmt.Errorf("%w: provider is required", ErrInvalidConfig)
-	}
-	return nil
-}
-
 // Middleware adds GenAI spans, metrics, and exception events to synchronous and
 // streaming chat capabilities. It is immutable after construction and safe for
 // concurrent use.
@@ -70,9 +62,6 @@ type Middleware struct {
 }
 
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
-	if err := config.Validate(); err != nil {
-		return Middleware{}, err
-	}
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
 		TracerProvider: config.TracerProvider, MeterProvider: config.MeterProvider, LoggerProvider: config.LoggerProvider,

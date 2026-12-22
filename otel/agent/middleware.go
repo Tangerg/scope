@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 
 	"github.com/samber/lo"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -55,9 +55,6 @@ func (m Middleware) Store(next run.Store) run.Store {
 	if lo.IsNil(next) {
 		return nil
 	}
-	if err := m.validate(); err != nil {
-		return invalidStore{err: err}
-	}
 	return &observedStore{middleware: m, next: next}
 }
 
@@ -67,11 +64,6 @@ func (m Middleware) Store(next run.Store) run.Store {
 func (m Middleware) Dispatch(next run.Dispatcher) run.Dispatcher {
 	if lo.IsNil(next) {
 		return nil
-	}
-	if err := m.validate(); err != nil {
-		return run.DispatcherFunc(func(context.Context, run.EffectRequest, run.DeltaEmitter) (run.Settlement, error) {
-			return run.Settlement{}, err
-		})
 	}
 	return &observedDispatcher{middleware: m, next: next}
 }
@@ -85,23 +77,17 @@ func (m Middleware) ToolSearch(next interaction.ToolSearcher) interaction.ToolSe
 	return observedSearch{middleware: m, next: next}
 }
 
+func (m Middleware) start(ctx context.Context, name string, attributes ...attribute.KeyValue) (context.Context, instrument.Measurement, error) {
+	if err := m.validate(); err != nil {
+		return ctx, instrument.Measurement{}, err
+	}
+	ctx, measurement := instrument.StartMeasurement(ctx, m.tracer, name, trace.SpanKindInternal, attributes...)
+	return ctx, measurement, nil
+}
+
 func (m Middleware) validate() error {
-	if lo.IsNil(m.tracer) || lo.IsNil(m.durabilityDuration) || lo.IsNil(m.durabilityBytes) {
+	if lo.IsNil(m.tracer) || lo.IsNil(m.durabilityDuration) || lo.IsNil(m.durabilityBytes) || lo.IsNil(m.searchDuration) {
 		return fmt.Errorf("%w: middleware must be constructed with NewMiddleware", ErrInvalidConfig)
 	}
 	return nil
-}
-
-// invalidStore is what an unconstructed Middleware decorates a Store into:
-// every operation fails rather than silently passing through uninstrumented.
-type invalidStore struct{ err error }
-
-func (i invalidStore) Append(context.Context, run.Batch) error { return i.err }
-
-func (i invalidStore) Load(context.Context, run.ProcessID) (run.Log, bool, error) {
-	return run.Log{}, false, i.err
-}
-
-func (i invalidStore) Read(context.Context, run.ProcessID, run.LSN) iter.Seq2[run.Entry, error] {
-	return func(yield func(run.Entry, error) bool) { yield(run.Entry{}, i.err) }
 }

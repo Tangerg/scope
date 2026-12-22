@@ -13,28 +13,28 @@ type turnStore struct {
 }
 
 func (t turnStore) BeginTurn(ctx context.Context, key coresession.TurnKey, intent coresession.TurnIntent) (turn coresession.Turn, err error) {
-	if validationErr := t.middleware.validate(); validationErr != nil {
-		return turn, validationErr
+	ctx, observation, err := t.middleware.start(ctx, operationBeginTurn, key.Conversation)
+	if err != nil {
+		return turn, err
 	}
-	ctx, observation := t.middleware.start(ctx, operationBeginTurn, key.Conversation)
 	defer errortelemetry.Finish(&err, observation.finish)
 	return t.next.BeginTurn(ctx, key, intent)
 }
 
 func (t turnStore) LoadTurn(ctx context.Context, key coresession.TurnKey) (turn coresession.Turn, err error) {
-	if validationErr := t.middleware.validate(); validationErr != nil {
-		return turn, validationErr
+	ctx, observation, err := t.middleware.start(ctx, operationLoadTurn, key.Conversation)
+	if err != nil {
+		return turn, err
 	}
-	ctx, observation := t.middleware.start(ctx, operationLoadTurn, key.Conversation)
 	defer errortelemetry.Finish(&err, observation.finish)
 	return t.next.LoadTurn(ctx, key)
 }
 
 func (t turnStore) CompleteTurn(ctx context.Context, key coresession.TurnKey, completion coresession.TurnCompletion) (err error) {
-	if validationErr := t.middleware.validate(); validationErr != nil {
-		return validationErr
+	ctx, observation, err := t.middleware.start(ctx, operationCompleteTurn, key.Conversation)
+	if err != nil {
+		return err
 	}
-	ctx, observation := t.middleware.start(ctx, operationCompleteTurn, key.Conversation)
 	defer errortelemetry.Finish(&err, observation.finish)
 	return t.next.CompleteTurn(ctx, key, completion)
 }

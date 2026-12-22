@@ -15,6 +15,9 @@ type observedDispatcher struct {
 }
 
 func (o *observedDispatcher) Dispatch(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (result run.Settlement, err error) {
+	if validationErr := o.middleware.validate(); validationErr != nil {
+		return run.Settlement{}, validationErr
+	}
 	ctx, span := o.middleware.tracer.Start(ctx, "agent.dispatch", trace.WithAttributes(processIDAttribute.String(request.ID().Process.String()), uint64Attribute(epochAttribute, uint64(request.Epoch())), effectIDAttribute.String(request.ID().String())))
 	defer errortelemetry.Finish(&err, func(observed error) {
 		defer span.End()

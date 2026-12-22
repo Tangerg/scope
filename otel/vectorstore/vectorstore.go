@@ -116,18 +116,12 @@ func (m Middleware) Upsert(next corevectorstore.Upserter) corevectorstore.Upsert
 	if lo.IsNil(next) {
 		return nil
 	}
-	if err := m.validate(); err != nil {
-		return invalidUpserter{err: err}
-	}
 	return upserter{middleware: m, next: next}
 }
 
 func (m Middleware) Query(next corevectorstore.Querier) corevectorstore.Querier {
 	if lo.IsNil(next) {
 		return nil
-	}
-	if err := m.validate(); err != nil {
-		return invalidQuerier{err: err}
 	}
 	return querier{middleware: m, next: next}
 }
@@ -136,18 +130,12 @@ func (m Middleware) DeleteIDs(next corevectorstore.IDDeleter) corevectorstore.ID
 	if lo.IsNil(next) {
 		return nil
 	}
-	if err := m.validate(); err != nil {
-		return invalidIDDeleter{err: err}
-	}
 	return idDeleter{middleware: m, next: next}
 }
 
 func (m Middleware) DeleteWhere(next corevectorstore.FilterDeleter) corevectorstore.FilterDeleter {
 	if lo.IsNil(next) {
 		return nil
-	}
-	if err := m.validate(); err != nil {
-		return invalidFilterDeleter{err: err}
 	}
 	return filterDeleter{middleware: m, next: next}
 }
@@ -163,7 +151,10 @@ func (m Middleware) start(
 	ctx context.Context,
 	operation operationName,
 	extra ...attribute.KeyValue,
-) (context.Context, vectorStoreObservation) {
+) (context.Context, vectorStoreObservation, error) {
+	if err := m.validate(); err != nil {
+		return ctx, vectorStoreObservation{}, err
+	}
 	metricAttributes := []attribute.KeyValue{
 		semconv.DBSystemNameKey.String(m.system),
 		semconv.DBOperationNameKey.String(string(operation)),
@@ -185,7 +176,7 @@ func (m Middleware) start(
 	}
 	attrs := append(slices.Clone(metricAttributes), extra...)
 	spanCtx, measurement := instrument.StartMeasurement(ctx, m.tracer, name, trace.SpanKindClient, attrs...)
-	return spanCtx, vectorStoreObservation{middleware: m, ctx: spanCtx, measurement: measurement, metricAttributes: metricAttributes}
+	return spanCtx, vectorStoreObservation{middleware: m, ctx: spanCtx, measurement: measurement, metricAttributes: metricAttributes}, nil
 }
 
 type vectorStoreObservation struct {
@@ -212,16 +203,15 @@ type upserter struct {
 	next       corevectorstore.Upserter
 }
 
-type invalidUpserter struct{ err error }
-
-func (i invalidUpserter) Upsert(context.Context, *corevectorstore.Batch) error { return i.err }
-
 func (u upserter) Upsert(ctx context.Context, request *corevectorstore.Batch) (err error) {
 	var extra []attribute.KeyValue
 	if request != nil && len(request.Records) > 1 {
 		extra = append(extra, semconv.DBOperationBatchSizeKey.Int(len(request.Records)))
 	}
-	ctx, observation := u.middleware.start(ctx, operationUpsert, extra...)
+	ctx, observation, err := u.middleware.start(ctx, operationUpsert, extra...)
+	if err != nil {
+		return err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	return u.next.Upsert(ctx, request)
 }
@@ -231,12 +221,6 @@ type querier struct {
 	next       corevectorstore.Querier
 }
 
-type invalidQuerier struct{ err error }
-
-func (i invalidQuerier) Query(context.Context, *corevectorstore.Query) (*corevectorstore.SearchResponse, error) {
-	return nil, i.err
-}
-
 func (q querier) Query(ctx context.Context, request *corevectorstore.Query) (response *corevectorstore.SearchResponse, err error) {
 	var topK int
 	var minScore float64
@@ -244,10 +228,13 @@ func (q querier) Query(ctx context.Context, request *corevectorstore.Query) (res
 		topK = request.Options.ResultLimit()
 		minScore = request.Options.MinScore.Float64()
 	}
-	ctx, observation := q.middleware.start(ctx, operationQuery,
+	ctx, observation, err := q.middleware.start(ctx, operationQuery,
 		queryTopKKey.Int(topK),
 		queryMinScoreKey.Float64(minScore),
 	)
+	if err != nil {
+		return nil, err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	response, err = q.next.Query(ctx, request)
 	if err == nil && response != nil {
@@ -262,16 +249,15 @@ type idDeleter struct {
 	next       corevectorstore.IDDeleter
 }
 
-type invalidIDDeleter struct{ err error }
-
-func (i invalidIDDeleter) DeleteIDs(context.Context, []string) error { return i.err }
-
 func (i idDeleter) DeleteIDs(ctx context.Context, ids []string) (err error) {
 	var extra []attribute.KeyValue
 	if len(ids) > 1 {
 		extra = append(extra, semconv.DBOperationBatchSizeKey.Int(len(ids)))
 	}
-	ctx, observation := i.middleware.start(ctx, operationDeleteIDs, extra...)
+	ctx, observation, err := i.middleware.start(ctx, operationDeleteIDs, extra...)
+	if err != nil {
+		return err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	return i.next.DeleteIDs(ctx, ids)
 }
@@ -281,12 +267,11 @@ type filterDeleter struct {
 	next       corevectorstore.FilterDeleter
 }
 
-type invalidFilterDeleter struct{ err error }
-
-func (i invalidFilterDeleter) DeleteWhere(context.Context, filter.Predicate) error { return i.err }
-
 func (f filterDeleter) DeleteWhere(ctx context.Context, predicate filter.Predicate) (err error) {
-	ctx, observation := f.middleware.start(ctx, operationDeleteWhere)
+	ctx, observation, err := f.middleware.start(ctx, operationDeleteWhere)
+	if err != nil {
+		return err
+	}
 	defer errortelemetry.Finish(&err, observation.finish)
 	return f.next.DeleteWhere(ctx, predicate)
 }

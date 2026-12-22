@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/samber/lo"
 	"go.opentelemetry.io/otel/attribute"
@@ -39,13 +38,6 @@ type MiddlewareConfig struct {
 	LoggerProvider log.LoggerProvider
 }
 
-func (m MiddlewareConfig) Validate() error {
-	if strings.TrimSpace(m.Provider) == "" {
-		return fmt.Errorf("%w: provider is required", ErrInvalidConfig)
-	}
-	return nil
-}
-
 // Middleware observes moderation metadata without recording classified text or
 // provider category names.
 type Middleware struct {
@@ -55,9 +47,6 @@ type Middleware struct {
 // NewMiddleware snapshots provider identity and resolves nil OTel providers to
 // the official process globals.
 func NewMiddleware(config MiddlewareConfig) (Middleware, error) {
-	if err := config.Validate(); err != nil {
-		return Middleware{}, err
-	}
 	client, err := instrument.NewClient(instrument.ClientConfig{
 		InstrumentationName: instrumentationName, Provider: config.Provider,
 		TracerProvider: config.TracerProvider, MeterProvider: config.MeterProvider, LoggerProvider: config.LoggerProvider,
