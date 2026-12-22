@@ -44,7 +44,7 @@ func (s steerBatch) validate() error {
 // batch needs no further check until a stored one is restored.
 func (s *steerBatch) collect(signal run.Signal) error {
 	if signal.Wait().Valid() {
-		return ErrInvalidSteer
+		return fmt.Errorf("%w: Signal answers Wait %q", ErrInvalidSteer, signal.Wait())
 	}
 	envelope, err := signal.Payload().Decode[steerSignal]()
 	if err != nil {
@@ -83,7 +83,7 @@ func validateSteerSignalIDs(ids []run.SignalID) error {
 // Step that enters Waiting.
 func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, error) {
 	if !id.Valid() {
-		return run.Signal{}, ErrInvalidSteer
+		return run.Signal{}, fmt.Errorf("%w: SignalID is required", ErrInvalidSteer)
 	}
 	if err := validateSteerMessages(messages); err != nil {
 		return run.Signal{}, err

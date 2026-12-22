@@ -25,11 +25,7 @@ func planningValue[T any](value T, err error) T {
 }
 
 func validationDefinition(config Config) (*definition, error) {
-	binding, err := config.binding(planningValue(jsonschema.For[string]()))
-	if err != nil {
-		return nil, err
-	}
-	return binding.Definition.(*definition), nil
+	return newDefinition(config, planningValue(jsonschema.For[string]()))
 }
 
 // childOf binds a Program these tests never run: they deliver its messages.
@@ -273,10 +269,10 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 		wantErr error
 	}{
 		{"planner failure", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, cause }, failurePlannerFailed, nil},
-		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan()), true, nil }, failurePlannerContract, nil},
+		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan()), true, nil }, failurePlanInvalid, nil},
 		{"action outside domain", func(context.Context, Problem) (Plan, bool, error) {
 			return planningValue(NewPlan("action.unbound")), true, nil
-		}, failurePlannerContract, nil},
+		}, failurePlanInvalid, nil},
 		{"canceled search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.Canceled }, run.FailureClassification{}, context.Canceled},
 		{"expired search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.DeadlineExceeded }, run.FailureClassification{}, context.DeadlineExceeded},
 	} {

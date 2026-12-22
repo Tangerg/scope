@@ -37,7 +37,7 @@ func TestLoopRunsAtLeastOnceAndReportsSatisfiedOrExhausted(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			stage, err := Loop(LoopConfig[loopValue]{
 				ID: "improve", Body: run.ChildBinding{Program: body, Budget: mustBudget(t)}, MaxIterations: test.maximum,
-				Predicate: func(value loopValue) (bool, error) { return value.Value >= test.threshold, nil },
+				Until: func(value loopValue) (bool, error) { return value.Value >= test.threshold, nil },
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -89,7 +89,7 @@ func TestLoopPropagatesBodyFailure(t *testing.T) {
 	), "failing-loop-body")
 	stage, err := Loop(LoopConfig[loopValue]{
 		ID: "improve", Body: run.ChildBinding{Program: body, Budget: mustBudget(t)}, MaxIterations: run.NewQuota(2),
-		Predicate: func(loopValue) (bool, error) { return false, nil },
+		Until: func(loopValue) (bool, error) { return false, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -120,16 +120,16 @@ func TestLoopRequiresPredicateAndExactBodyContract(t *testing.T) {
 	), "wrong-loop-body")
 	valid := LoopConfig[loopValue]{
 		ID: "improve", Body: run.ChildBinding{Program: validBody, Budget: mustBudget(t)}, MaxIterations: run.NewQuota(2),
-		Predicate: func(loopValue) (bool, error) { return true, nil },
+		Until: func(loopValue) (bool, error) { return true, nil },
 	}
 	for name, config := range map[string]LoopConfig[loopValue]{
-		"zero finite maximum": {MaxIterations: run.NewQuota(0), ID: valid.ID, Body: valid.Body, Predicate: valid.Predicate},
+		"zero finite maximum": {MaxIterations: run.NewQuota(0), ID: valid.ID, Body: valid.Body, Until: valid.Until},
 		"nil predicate": {
 			ID: valid.ID, Body: valid.Body, MaxIterations: valid.MaxIterations,
 		},
 		"body mismatch": {
 			ID: valid.ID, Body: run.ChildBinding{Program: wrongBody, Budget: valid.Body.Budget},
-			MaxIterations: valid.MaxIterations, Predicate: valid.Predicate,
+			MaxIterations: valid.MaxIterations, Until: valid.Until,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

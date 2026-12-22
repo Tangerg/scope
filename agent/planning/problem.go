@@ -59,7 +59,7 @@ func (p Problem) EvaluatePlan(ctx context.Context, plan Plan) (float64, error) {
 		return 0, err
 	}
 	if !p.Valid() {
-		return 0, ErrInvalidPlan
+		return 0, ErrInvalidProblem
 	}
 	state := p.initial
 	totalCost := 0.0

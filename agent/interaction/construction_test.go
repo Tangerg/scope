@@ -63,7 +63,7 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 		{"response bound below any response", func(config *Config) { config.MaxResponseBytes = 1 }},
 		{"zero model admission", func(config *Config) { config.MaxModelCalls = run.NewQuota(0) }},
 		{"negative stream bound", func(config *Config) {
-			config.Model = StreamModel(StreamModelConfig{Streamer: streamer, MaxDeltaBytes: -1})
+			config.Model = StreamModel(StreamModelConfig{Streamer: streamer, MaxStreamBytes: -1})
 		}},
 		{"invalid delegate", func(config *Config) { config.Delegates = []Delegate{{}} }},
 		{"duplicate delegate", func(config *Config) { config.Delegates = []Delegate{delegate, delegate} }},

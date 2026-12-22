@@ -58,7 +58,7 @@ func searchReports(ctx context.Context, provider, modelName, key, baseURL string
 		discovery.Mode = chat.ToolDiscoveryHosted
 	case "openai":
 		model, err = openai.NewResponses(ctx, openai.ChatModelConfig{APIKey: key, DefaultOptions: options, BaseURL: baseURL})
-		discovery = interaction.DiscoveryConfig{Mode: chat.ToolDiscoveryClient, Searcher: toolsearch.Keyword{},
+		discovery = interaction.DiscoveryConfig{Mode: chat.ToolDiscoveryClient, Searcher: toolsearch.KeywordSearcher{},
 			Groups: []chat.ToolGroup{{Name: "reports", Description: "Report readers", Tools: []string{"lookup"}}}}
 	default:
 		return "", errors.New("choose anthropic or openai")

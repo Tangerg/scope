@@ -69,10 +69,10 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 			Controls: []ControlReceipt{{Control: Control{Task: taskKey, CancelReason: reason}}},
 		}
 	}
-	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, newState())), root, controlEffect.Position())); err != nil {
+	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, newState())), root, controlEffect.Position())); err != nil {
 		t.Fatalf("valid progress rejected: %v", err)
 	}
-	valid := require(run.NewExecutionState(stateKind, newState()))
+	valid := require(run.NewExecutionState(executionStateKind, newState()))
 	original := require(jsonv2.Marshal(newState().Tasks[0].Invocation))
 	for _, invalid := range []string{
 		"null",
@@ -80,7 +80,7 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		`{"process":"root/task"}`,
 	} {
 		payload := bytes.Replace(valid.Payload().JSON(), original, []byte(invalid), 1)
-		progress := require(run.NewExecutionState(stateKind, require(run.ParsePayload(payload))))
+		progress := require(run.NewExecutionState(executionStateKind, require(run.ParsePayload(payload))))
 		if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), progress, root, controlEffect.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("restored invalid task obligation %s: %v", invalid, err)
 		}
@@ -124,14 +124,14 @@ func TestTeamRestoreRejectsContradictoryProgress(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			state := newState()
 			test.change(&state)
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, state)), root, controlEffect.Position())); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, state)), root, controlEffect.Position())); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("progress that disagreed with the bound team contract was admitted or unclassified", err)
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := definition.Restore(ctx, runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, newState())), root, controlEffect.Position())); !errors.Is(err, context.Canceled) {
+	if _, err := definition.Restore(ctx, runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, newState())), root, controlEffect.Position())); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled restoration: %v", err)
 	}
 }
@@ -142,7 +142,7 @@ func restoredCoordinator(t testing.TB, def run.Definition, tasks []taskState) *e
 		TurnNumber: 2, Tasks: tasks, Coordinator: child.Open(run.ProcessID{}),
 	}
 	state.ReportedEnds = new(state.progress().ended)
-	restored, err := def.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, state)), testTurn(1).Process))
+	restored, err := def.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, state)), testTurn(1).Process))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,14 +326,14 @@ func TestTeamRestoredBoundsDoNotAdmitAnotherTurn(t *testing.T) {
 		number uint64
 		want   error
 	}{
-		{"configured turns", run.NewQuota(2), 2, ErrTurnLimit},
+		{"configured turns", run.NewQuota(2), 2, ErrTurnLimitExceeded},
 		{"identity counter", run.Quota{}, math.MaxUint64, run.ErrCounterExhausted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config.MaxTurns = test.limit
 			definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 			process := testTurn(1).Process
-			state := require(run.NewExecutionState(stateKind, executionState{
+			state := require(run.NewExecutionState(executionStateKind, executionState{
 				WorkingState: input("working"), TurnNumber: test.number, ReportedEnds: new(uint64(0)),
 				Tasks: []taskState{{Request: request("last", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(run.ProcessID{})}},
 			}))

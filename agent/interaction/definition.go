@@ -153,6 +153,14 @@ func indexDelegates(delegates []Delegate, tools toolManifest) (map[string]int, e
 	return names, nil
 }
 
+func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
+	var programs []run.Program[run.Payload, run.Payload]
+	for _, delegate := range d.delegates {
+		programs = append(programs, delegate.child.Program)
+	}
+	return programs
+}
+
 func (d *definition) Descriptor() run.Descriptor {
 	return d.descriptor
 }

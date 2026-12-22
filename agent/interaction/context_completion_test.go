@@ -245,7 +245,7 @@ func TestCompletionFailureClassificationAndModelCallBound(t *testing.T) {
 		}, FailureCompletionValidatorFailed},
 		{"bounded retry", func(CompletionCandidate) (CompletionDecision, error) {
 			return RejectCompletion("Add evidence.")
-		}, FailureModelCallLimit},
+		}, FailureModelCallLimitExceeded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})

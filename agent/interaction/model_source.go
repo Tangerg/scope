@@ -11,9 +11,9 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-// DefaultMaxStreamDeltaBytes keeps stream admission bounded independently of
+// DefaultMaxStreamBytes keeps stream admission bounded independently of
 // the final settlement size, including streams that never finish.
-const DefaultMaxStreamDeltaBytes = 64 << 20
+const DefaultMaxStreamBytes = 64 << 20
 
 // ModelSource is how an Interaction obtains each model response. CallModel and
 // StreamModel are its only forms, so a configuration names exactly one way to
@@ -52,38 +52,38 @@ func (c callModel) supportsDiscovery(mode chat.ToolDiscoveryMode) bool {
 
 type StreamModelConfig struct {
 	Streamer chat.Streamer
-	// MaxDeltaBytes bounds cumulative Scope-encoded ModelResponseDelta payloads
+	// MaxStreamBytes bounds cumulative Scope-encoded ModelResponseDelta payloads
 	// before accumulation, independently of MaxResponseBytes. Zero uses
-	// DefaultMaxStreamDeltaBytes.
-	MaxDeltaBytes int
+	// DefaultMaxStreamBytes.
+	MaxStreamBytes int
 }
 
 type streamModel struct {
-	streamer      chat.Streamer
-	maxDeltaBytes int
+	streamer       chat.Streamer
+	maxStreamBytes int
 }
 
 // StreamModel obtains each response by accumulating a stream whose deltas the
 // Runtime publishes as they arrive.
 func StreamModel(config StreamModelConfig) ModelSource {
-	limit := config.MaxDeltaBytes
+	limit := config.MaxStreamBytes
 	if limit == 0 {
-		limit = DefaultMaxStreamDeltaBytes
+		limit = DefaultMaxStreamBytes
 	}
-	return streamModel{streamer: config.Streamer, maxDeltaBytes: limit}
+	return streamModel{streamer: config.Streamer, maxStreamBytes: limit}
 }
 
 func (s streamModel) validate() error {
 	if lo.IsNil(s.streamer) {
 		return fmt.Errorf("%w: streamer is nil", ErrInvalidConfig)
 	}
-	if s.maxDeltaBytes < 0 {
-		return fmt.Errorf("%w: MaxDeltaBytes must not be negative", ErrInvalidConfig)
+	if s.maxStreamBytes < 0 {
+		return fmt.Errorf("%w: MaxStreamBytes must not be negative", ErrInvalidConfig)
 	}
 	return nil
 }
 
-func (s streamModel) streamLimit() int { return s.maxDeltaBytes }
+func (s streamModel) streamLimit() int { return s.maxStreamBytes }
 
 func (s streamModel) supportsDiscovery(mode chat.ToolDiscoveryMode) bool {
 	support, ok := s.streamer.(chat.ToolDiscoverySupport)
@@ -106,7 +106,7 @@ func (s streamModel) forward(ctx context.Context, request *chat.Request, emit ru
 	if sequence == nil {
 		return chat.ErrNilStream
 	}
-	remaining := s.maxDeltaBytes
+	remaining := s.maxStreamBytes
 	for delta, err := range sequence {
 		if err != nil {
 			return err

@@ -4,8 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/run"
-	"github.com/Tangerg/scope/core/chat"
-	"github.com/Tangerg/scope/core/tool"
 )
 
 // Config describes one Interaction. Cumulative quotas default to unlimited;
@@ -74,40 +72,8 @@ func Compile(build run.Build, config Config) (run.Program[Input, Output], error)
 	if err != nil {
 		return zero, err
 	}
-	type configuredDelegate struct {
-		Contract tool.Definition
-		Child    run.ChildBinding
-	}
-	var children []run.Program[run.Payload, run.Payload]
-	var delegates []configuredDelegate
-	for _, d := range definition.delegates {
-		children = append(children, d.child.Program)
-		delegates = append(delegates, configuredDelegate{d.definition, d.child})
-	}
-	policy := struct {
-		ContextPolicy, ContextPreparer, PreparationTrigger, CompletionValidator bool
-		OutputFormat                                                            *chat.OutputFormat `json:",omitzero"`
-		MaxModelCalls                                                           run.Quota
-		Tools                                                                   toolConfiguration
-		MaxResponseBytes, MaxStreamDeltaBytes                                   int
-		Delegates                                                               []configuredDelegate
-	}{
-		OutputFormat:        definition.output.format,
-		ContextPolicy:       config.ContextPolicy != nil,
-		ContextPreparer:     config.ContextPreparer != nil,
-		PreparationTrigger:  config.PreparationTrigger != nil,
-		CompletionValidator: config.CompletionValidator != nil,
-		MaxModelCalls:       definition.maxModelCalls,
-		Tools:               config.Tools.configuration(),
-		MaxResponseBytes:    definition.maxResponseBytes,
-		MaxStreamDeltaBytes: dispatcher.model.streamLimit(),
-		Delegates:           delegates,
-	}
 	return build.Bind[Input, Output](run.BindingConfig{
-		Definition:    definition,
-		Children:      children,
-		Dispatcher:    dispatcher,
-		Revision:      config.Revision,
-		Configuration: policy,
+		Definition: definition, Children: definition.boundPrograms(), Dispatcher: dispatcher,
+		Revision: config.Revision, Configuration: dispatcher.configuration(),
 	})
 }

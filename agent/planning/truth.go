@@ -9,8 +9,8 @@ import (
 )
 
 // Truth is the three-valued truth of one observed condition. TruthUnknown is
-// not a synonym for TruthFalse: it means the current WorldState does not establish either
-// known value. The zero value is invalid; callers must choose explicitly.
+// not a synonym for TruthFalse: it means the current WorldState establishes
+// neither known value. The zero value is invalid; callers must choose explicitly.
 type Truth string
 
 const (
@@ -19,15 +19,13 @@ const (
 	TruthTrue    Truth = "true"
 )
 
+// JSONSchemaEnum lists the known values. TruthUnknown is absence and is never
+// serialized.
+func (Truth) JSONSchemaEnum() []string { return []string{string(TruthFalse), string(TruthTrue)} }
+
+func (t Truth) known() bool { return slices.Contains(t.JSONSchemaEnum(), string(t)) }
+
 func (t Truth) Valid() bool { return t == TruthUnknown || t.known() }
-
-// TruthUnknown is absence, never a serialized value; known, JSONSchemaEnum, and the
-// JSON codec all project wireTruths, so the wire tokens and schema cannot diverge.
-var wireTruths = []Truth{TruthFalse, TruthTrue}
-
-func (t Truth) known() bool { return slices.Contains(wireTruths, t) }
-
-func (Truth) JSONSchemaEnum() []string { return enumNames(wireTruths) }
 
 func (t Truth) String() string { return enum.String(t) }
 

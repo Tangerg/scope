@@ -45,7 +45,7 @@ func CompileInputGate[Q, A any](build run.Build, config InputGateConfig) (run.Pr
 	}
 	wait := run.Wait{Key: key, AnswerSchema: answer, MaxAnswerBytes: config.MaxAnswerBytes}
 	if !wait.Valid() {
-		return zero, ErrInvalidConfig
+		return zero, fmt.Errorf("%w: MaxAnswerBytes must be within the payload limit", ErrInvalidConfig)
 	}
 	descriptor, err := run.NewDescriptor(run.DescriptorConfig{Name: config.Name, Description: config.Description, InputSchema: question, OutputSchema: answer})
 	if err != nil {

@@ -23,7 +23,12 @@ const (
 )
 
 func (s StageKind) Valid() bool {
-	return s == StageKindTransform || s == StageKindCall || s == StageKindSwitch || s == StageKindFork || s == StageKindMap || s == StageKindLoop
+	switch s {
+	case StageKindTransform, StageKindCall, StageKindSwitch, StageKindFork, StageKindMap, StageKindLoop:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s StageKind) String() string { return enum.String(s) }
@@ -122,7 +127,7 @@ type TransformFunc[I, O any] func(input I) (O, error)
 // Transform constructs one typed pure Stage, which runs no child.
 func Transform[I, O any](id string, transform TransformFunc[I, O]) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || transform == nil {
-		return Stage{}, ErrInvalidStage
+		return Stage{}, fmt.Errorf("%w: transform %q requires a qualified ID and a function", ErrInvalidStage, id)
 	}
 	input, inputErr := jsonschema.For[I]()
 	output, outputErr := jsonschema.For[O]()
@@ -165,7 +170,7 @@ func conclude[T any](schema jsonschema.Schema, value T) (outcome, error) {
 // Call constructs the Stage that runs child on the current value.
 func Call(id string, child run.ChildBinding) (Stage, error) {
 	if !run.QualifiedName(id).Valid() || !child.Valid() {
-		return Stage{}, ErrInvalidStage
+		return Stage{}, fmt.Errorf("%w: call %q requires a qualified ID and a bound child", ErrInvalidStage, id)
 	}
 	descriptor := child.Program.Descriptor()
 	return Stage{

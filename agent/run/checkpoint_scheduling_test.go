@@ -263,7 +263,7 @@ func checkSnapshotFailure(t *testing.T, transition Transition) {
 		case Exited:
 			key, child := record.Process.Key()
 			failure, failed := record.Termination.Failure()
-			if broken := child && key.String() == "child-0"; failed != broken || failed && failure.Classification() != failureRuntimeProcessSnapshotFailed {
+			if broken := child && key.String() == "child-0"; failed != broken || failed && failure.Classification() != failureProcessSnapshotFailed {
 				t.Errorf("%s ended with %+v", record.Process, record.Termination)
 			}
 		}

@@ -232,7 +232,7 @@ func TestTeamRejectsContradictoryRestoredOwnership(t *testing.T) {
 	worker := transformed(t, runtime, "test.worker", func(value string) (string, error) { return value, nil })
 	compiled := compileTeam(t, runtime, coordinator, worker).Definition()
 	for _, raw := range []string{`{"working_state":"initial","turn_number":0}`, `{"turn_number":1,"coordinator":{}}`, `{"working_state":"initial","turn_number":1,"unknown":true}`} {
-		state := require(run.NewExecutionState(stateKind, require(run.ParsePayload([]byte(raw)))))
+		state := require(run.NewExecutionState(executionStateKind, require(run.ParsePayload([]byte(raw)))))
 		if _, err := compiled.Restore(t.Context(), runtest.RestorePoint(input("initial"), state, testTurn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 			t.Fatalf("accepted or unclassified %s: %v", raw, err)
 		}

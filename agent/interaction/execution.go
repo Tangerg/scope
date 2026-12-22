@@ -37,7 +37,7 @@ func (e *execution) startModelCall(turn run.Turn) (run.Transition, error) {
 	for _, message := range turn.Messages.All {
 		signal, ok := message.(run.Signal)
 		if !ok {
-			return run.Transition{}, ErrInvalidSteer
+			return run.Transition{}, fmt.Errorf("%w: no operation awaits a %T", ErrInvalidProtocol, message)
 		}
 		if err := e.state.PendingSteer.collect(signal); err != nil {
 			return run.Transition{}, err
@@ -67,7 +67,7 @@ func (e *execution) Operand(effect run.EffectID) any {
 
 func (e *execution) requestModel(turn run.Turn, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
 	if !e.definition.maxModelCalls.Allows(e.state.ModelCallCount, 1) {
-		return run.Fail(turn.Messages.Len(), FailureModelCallLimit.Failure("Interaction reached its configured model-call limit before a final response"))
+		return run.Fail(turn.Messages.Len(), FailureModelCallLimitExceeded.Failure("Interaction reached its configured model-call limit before a final response"))
 	}
 	original, err := e.state.nextModelRequest()
 	if err != nil {
@@ -203,7 +203,7 @@ func (e *execution) complete(turn run.Turn, output Output) (run.Transition, erro
 	encoded, err := run.EncodePayload(output)
 	if err != nil {
 		if errors.Is(err, run.ErrPayloadTooLarge) {
-			return run.Fail(turn.Messages.Len(), FailureResponseByteLimit.Failure("final response exceeds the deliverable payload size limit"))
+			return run.Fail(turn.Messages.Len(), FailureOutputTooLarge.Failure("final response exceeds the deliverable payload size limit"))
 		}
 		return run.Transition{}, err
 	}

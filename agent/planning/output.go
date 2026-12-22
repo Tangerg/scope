@@ -27,13 +27,13 @@ const (
 	OutcomeExhausted Outcome = "exhausted"
 )
 
-var outcomeVocabulary = []Outcome{OutcomeAchieved, OutcomeUnreachable, OutcomeStuck, OutcomeExhausted}
+func (Outcome) JSONSchemaEnum() []string {
+	return []string{string(OutcomeAchieved), string(OutcomeUnreachable), string(OutcomeStuck), string(OutcomeExhausted)}
+}
 
-func (o Outcome) Valid() bool { return slices.Contains(outcomeVocabulary, o) }
+func (o Outcome) Valid() bool { return slices.Contains(o.JSONSchemaEnum(), string(o)) }
 
 func (o Outcome) String() string { return enum.String(o) }
-
-func (Outcome) JSONSchemaEnum() []string { return enumNames(outcomeVocabulary) }
 
 // AttemptStatus records the observed result of one selected Action attempt.
 type AttemptStatus string
@@ -50,21 +50,13 @@ const (
 	AttemptUnconfirmed AttemptStatus = "unconfirmed"
 )
 
-var attemptStatusVocabulary = []AttemptStatus{AttemptSucceeded, AttemptFailed, AttemptUnconfirmed}
+func (AttemptStatus) JSONSchemaEnum() []string {
+	return []string{string(AttemptSucceeded), string(AttemptFailed), string(AttemptUnconfirmed)}
+}
 
-func (a AttemptStatus) Valid() bool { return slices.Contains(attemptStatusVocabulary, a) }
+func (a AttemptStatus) Valid() bool { return slices.Contains(a.JSONSchemaEnum(), string(a)) }
 
 func (a AttemptStatus) String() string { return enum.String(a) }
-
-func (AttemptStatus) JSONSchemaEnum() []string { return enumNames(attemptStatusVocabulary) }
-
-func enumNames[T ~string](values []T) []string {
-	names := make([]string, len(values))
-	for index, value := range values {
-		names[index] = string(value)
-	}
-	return names
-}
 
 // Attempt is one final, portable Action-attempt fact. Only a failed attempt
 // has a Diagnostic: an unconfirmed attempt is fully explained by its Status.
@@ -76,16 +68,16 @@ type Attempt struct {
 
 func (a Attempt) Validate() error {
 	if !a.ActionName.Valid() || !a.Status.Valid() {
-		return fmt.Errorf("%w: invalid Action attempt identity or status", ErrInvalidResult)
+		return fmt.Errorf("%w: invalid Action attempt identity or status", ErrInvalidOutput)
 	}
 	if a.Status != AttemptFailed {
 		if a.Diagnostic != "" {
-			return fmt.Errorf("%w: only a failed Action attempt has a diagnostic", ErrInvalidResult)
+			return fmt.Errorf("%w: only a failed Action attempt has a diagnostic", ErrInvalidOutput)
 		}
 		return nil
 	}
 	if !run.ValidDiagnostic(a.Diagnostic) {
-		return fmt.Errorf("%w: failed Action attempt requires a bounded diagnostic", ErrInvalidResult)
+		return fmt.Errorf("%w: failed Action attempt requires a bounded diagnostic", ErrInvalidOutput)
 	}
 	return nil
 }
@@ -114,7 +106,7 @@ func (o Output) PlanningPasses() uint64 {
 // definition. A repeated Action name is a valid fact, even after a failed attempt.
 func (o Output) Validate() error {
 	if !o.Outcome.Valid() {
-		return fmt.Errorf("%w: invalid output outcome", ErrInvalidResult)
+		return fmt.Errorf("%w: unknown Outcome", ErrInvalidOutput)
 	}
 	if err := validateAttempts(o.Attempts); err != nil {
 		return err
@@ -122,11 +114,11 @@ func (o Output) Validate() error {
 	switch o.Outcome {
 	case OutcomeUnreachable:
 		if len(o.Attempts) != 0 {
-			return fmt.Errorf("%w: unreachable output has attempted Actions", ErrInvalidResult)
+			return fmt.Errorf("%w: an unreachable Goal has no attempted Actions", ErrInvalidOutput)
 		}
 	case OutcomeStuck, OutcomeExhausted:
 		if len(o.Attempts) == 0 {
-			return fmt.Errorf("%w: %s output requires attempted Actions", ErrInvalidResult, o.Outcome)
+			return fmt.Errorf("%w: Outcome %q requires attempted Actions", ErrInvalidOutput, o.Outcome)
 		}
 	}
 	return nil

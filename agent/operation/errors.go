@@ -11,6 +11,6 @@ var (
 	ErrInvalidProtocol = run.NewClassifiedError(
 		run.FailureKindContract,
 		"operation.protocol.invalid",
-		"operation: invalid execution protocol",
+		"operation: invalid protocol",
 	)
 )

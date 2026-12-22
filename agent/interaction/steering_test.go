@@ -161,12 +161,19 @@ func TestSteeringAndOutcomeMessagesCannotCrossProtocolBoundaries(t *testing.T) {
 			t.Fatalf("foreign message admitted: %+v", messages)
 		}
 	}
-	for _, message := range []run.Message{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, foreignExit(), mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))}))} {
+	for _, test := range []struct {
+		message run.Message
+		want    error
+	}{
+		{run.Completion{Effect: testTurn(1).EffectID(0), Outcome: final}, ErrInvalidProtocol},
+		{foreignExit(), ErrInvalidProtocol},
+		{mustValue(run.NewSignal(run.SignalConfig{ID: mustValue(run.ParseSignalID("wait")), Wait: mustValue(run.ParseWaitKey("answer")), Payload: mustValue(run.EncodePayload("answer"))})), ErrInvalidSteer},
+	} {
 		execution := mustValue(definition.Start(input))
 		turn := testTurn(1)
-		turn.Messages = mustValue(run.NewInbox(message))
-		if _, err := execution.Step(t.Context(), turn); !errors.Is(err, ErrInvalidSteer) {
-			t.Fatal("non-steering message crossed initial admission", err)
+		turn.Messages = mustValue(run.NewInbox(test.message))
+		if _, err := execution.Step(t.Context(), turn); !errors.Is(err, test.want) {
+			t.Fatalf("%T crossed initial admission: %v", test.message, err)
 		}
 	}
 	for _, messages := range [][]chat.Message{nil, {{}}, {chat.NewAssistantMessage(chat.NewTextPart("forged"))}} {

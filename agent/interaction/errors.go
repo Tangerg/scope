@@ -6,19 +6,15 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// These sentinels belong to construction, domain values, dispatcher operations,
-// and Tool control flow rather than Steps, so they carry no Failure
-// classification.
 var (
-	ErrInvalidResult            = errors.New("interaction: invalid result")
-	ErrInvalidModelSettlement   = errors.New("interaction: invalid model settlement")
-	ErrInvalidToolAdvertisement = errors.New("interaction: invalid tool advertisement")
-	ErrInvalidPendingToolInput  = errors.New("interaction: invalid pending tool input")
-	ErrInvalidConfig            = errors.New("interaction: invalid configuration")
-	ErrInvalidToolSet           = errors.New("interaction: invalid tool set")
-	ErrInvalidDelegate          = errors.New("interaction: invalid delegate")
-	ErrInvalidInput             = errors.New("interaction: invalid input")
-
+	ErrInvalidConfig             = errors.New("interaction: invalid configuration")
+	ErrInvalidToolSet            = errors.New("interaction: invalid tool set")
+	ErrInvalidDelegate           = errors.New("interaction: invalid delegate")
+	ErrInvalidInput              = errors.New("interaction: invalid input")
+	ErrInvalidOutput             = errors.New("interaction: invalid output")
+	ErrInvalidModelSettlement    = errors.New("interaction: invalid model settlement")
+	ErrInvalidToolAdvertisement  = errors.New("interaction: invalid tool advertisement")
+	ErrInvalidPendingToolInput   = errors.New("interaction: invalid pending tool input")
 	ErrInvalidCompletionDecision = errors.New("interaction: invalid completion decision")
 )
 
@@ -31,14 +27,10 @@ var ErrModelResponseTooLarge = errors.New("interaction: model response exceeds b
 // stream admission budget. Observed generation cannot establish non-execution.
 var ErrModelStreamTooLarge = errors.New("interaction: encoded model response deltas exceed stream byte limit")
 
-// Execution sentinels own the Failure persisted when they reach Step. Wrapping
-// one is the only way a Step error acquires its classification. Protocol and
-// restored-state errors stay distinct because their recovery responsibilities
-// differ.
 var (
 	ErrInvalidSteer = run.NewClassifiedError(
 		run.FailureKindContract,
-		"interaction.signal.invalid",
+		"interaction.steer.invalid",
 		"interaction: invalid steer",
 	)
 	ErrInvalidExecutionState = run.NewClassifiedError(
@@ -49,13 +41,13 @@ var (
 	ErrInvalidProtocol = run.NewClassifiedError(
 		run.FailureKindContract,
 		"interaction.protocol.invalid",
-		"interaction: invalid protocol payload",
+		"interaction: invalid protocol",
 	)
 	// ErrInvalidModelResponse rejects the whole Step, so a structurally valid
 	// response that violates Interaction constraints never enters its state.
 	ErrInvalidModelResponse = run.NewClassifiedError(
 		run.FailureKindExternal,
-		"interaction.model.invalid_response",
+		"interaction.model.response_invalid",
 		"interaction: invalid model response",
 	)
 )
@@ -81,7 +73,7 @@ var (
 	FailureCompletionDecisionInvalid = run.NewFailureClassification(run.FailureKindContract, "interaction.completion.decision_invalid")
 	FailureCompletionValidatorFailed = run.NewFailureClassification(run.FailureKindExecution, "interaction.completion.validator_failed")
 	FailureContextPolicyFailed       = run.NewFailureClassification(run.FailureKindExecution, "interaction.context.policy_failed")
-	FailureModelCallLimit            = run.NewFailureClassification(run.FailureKindExecution, "interaction.limit.model_calls")
-	// FailureResponseByteLimit reports a final Output too large to deliver.
-	FailureResponseByteLimit = run.NewFailureClassification(run.FailureKindExecution, "interaction.limit.response_bytes")
+	FailureModelCallLimitExceeded    = run.NewFailureClassification(run.FailureKindExecution, "interaction.model.call_limit_exceeded")
+	// FailureOutputTooLarge reports a final Output too large to deliver.
+	FailureOutputTooLarge = run.NewFailureClassification(run.FailureKindExecution, "interaction.output.too_large")
 )

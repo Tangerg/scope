@@ -11,6 +11,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 // dispatcher executes the effects emitted by an Interaction Execution. It is
@@ -39,6 +40,40 @@ func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 	return &dispatcher{
 		tools: config.Tools, model: config.Model, definition: definition, contextPreparer: config.ContextPreparer,
 	}, nil
+}
+
+// configuration is everything declared about the Interaction that is not a
+// callback: the Revision identifies those, and here only their presence counts.
+func (d *dispatcher) configuration() any {
+	type configuredDelegate struct {
+		Contract tool.Definition
+		Child    run.ChildBinding
+	}
+	delegates := make([]configuredDelegate, len(d.definition.delegates))
+	for index, delegate := range d.definition.delegates {
+		delegates[index] = configuredDelegate{Contract: delegate.definition, Child: delegate.child}
+	}
+	return struct {
+		ContextPolicy, ContextPreparer, PreparationTrigger, CompletionValidator bool
+
+		OutputFormat     *chat.OutputFormat `json:",omitzero"`
+		MaxModelCalls    run.Quota
+		MaxResponseBytes int
+		MaxStreamBytes   int
+		Tools            toolConfiguration
+		Delegates        []configuredDelegate
+	}{
+		ContextPolicy:       d.definition.contextPolicy != nil,
+		ContextPreparer:     d.definition.preparesContext,
+		PreparationTrigger:  d.definition.preparationTrigger != nil,
+		CompletionValidator: d.definition.completionValidator != nil,
+		OutputFormat:        d.definition.output.format,
+		MaxModelCalls:       d.definition.maxModelCalls,
+		MaxResponseBytes:    d.definition.maxResponseBytes,
+		MaxStreamBytes:      d.model.streamLimit(),
+		Tools:               d.tools.configuration(),
+		Delegates:           delegates,
+	}
 }
 
 // Dispatch executes one validated Interaction protocol operation and returns an

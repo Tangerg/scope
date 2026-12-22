@@ -38,7 +38,7 @@ type ForkConfig[I, B, O any] struct {
 func Fork[I, B, O any](config ForkConfig[I, B, O]) (Stage, error) {
 	if !run.QualifiedName(config.ID).Valid() || len(config.Branches) == 0 || uint64(len(config.Branches)) > math.MaxUint32 ||
 		config.MaxConcurrency == 0 || uint64(config.MaxConcurrency) > uint64(len(config.Branches)) || config.Reduce == nil {
-		return Stage{}, ErrInvalidStage
+		return Stage{}, fmt.Errorf("%w: fork %q requires a qualified ID, a Reduce function, and MaxConcurrency between one and its Branches", ErrInvalidStage, config.ID)
 	}
 	input, inputErr := jsonschema.For[I]()
 	contribution, contributionErr := jsonschema.For[B]()

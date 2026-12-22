@@ -58,12 +58,12 @@ func (c *catalogEncoder) EncodeQuery(_ context.Context, _ string, options vector
 
 func TestVectorSearchRejectsInvalidBindingsAndChangedQueryPolicy(t *testing.T) {
 	encoder := new(catalogEncoder)
-	for _, config := range []toolsearch.VectorConfig{{}, {Encoder: encoder, Limit: -1}, {Encoder: encoder, MinScore: 1.1}} {
-		if search, err := toolsearch.NewVector(config); err == nil || search != nil {
+	for _, config := range []toolsearch.VectorSearcherConfig{{}, {Encoder: encoder, Limit: -1}, {Encoder: encoder, MinScore: 1.1}} {
+		if search, err := toolsearch.NewVectorSearcher(config); err == nil || search != nil {
 			t.Fatalf("admitted invalid binding: %+v", config)
 		}
 	}
-	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, Limit: 1}))
+	search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, Limit: 1}))
 	candidate := interaction.ToolCandidate{Name: "weather", Description: "forecast"}
 
 	for _, query := range []*vectorstore.Query{
@@ -80,7 +80,7 @@ func TestVectorSearchRejectsInvalidBindingsAndChangedQueryPolicy(t *testing.T) {
 
 func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 	encoder := new(catalogEncoder)
-	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, Limit: 1, MinScore: 0.9}))
+	search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, Limit: 1, MinScore: 0.9}))
 	source := []interaction.ToolCandidate{{Name: "archive"}, {Name: "weather", Description: "forecast"}}
 	candidates := exampleValue(interaction.NewToolDirectory(source))
 	for range 2 {
@@ -109,7 +109,7 @@ func TestVectorSearchBindsEmbeddingsToExactCandidateSnapshot(t *testing.T) {
 
 func TestVectorPublishesOnlyACompleteDirectory(t *testing.T) {
 	encoder := &catalogEncoder{failAt: 2}
-	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, MinScore: 0.9}))
+	search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, MinScore: 0.9}))
 	source := make([]interaction.ToolCandidate, 33)
 	for i := range source {
 		source[i].Name = fmt.Sprintf("tool_%02d", i)
@@ -127,7 +127,7 @@ func TestVectorPublishesOnlyACompleteDirectory(t *testing.T) {
 
 func TestVectorIndexBuildWaitHonorsCancellation(t *testing.T) {
 	encoder := &catalogEncoder{started: make(chan struct{}), release: make(chan struct{})}
-	search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder}))
+	search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder}))
 	candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}))
 	done := make(chan error, 1)
 	go func() {
@@ -152,7 +152,7 @@ func TestVectorIndexBuildWaitHonorsCancellation(t *testing.T) {
 func TestClearIndexDetachesAnInFlightBuild(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		encoder := &catalogEncoder{started: make(chan struct{}), release: make(chan struct{})}
-		search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder}))
+		search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder}))
 		candidates := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}}))
 		done := make(chan error, 1)
 		go func() {
@@ -187,7 +187,7 @@ func TestClearIndexDetachesAnInFlightBuild(t *testing.T) {
 func TestPublishedDirectoryServesHitsDuringAnotherBuild(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		encoder := new(catalogEncoder)
-		search := exampleValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, MinScore: 0.9}))
+		search := exampleValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, MinScore: 0.9}))
 		active := exampleValue(interaction.NewToolDirectory([]interaction.ToolCandidate{{Name: "weather", Description: "forecast"}, {Name: "archive"}}))
 		if got, err := search.Search(t.Context(), "rain", active); err != nil || !slices.Equal(got, []string{"weather"}) {
 			t.Fatalf("prime: %v, %v", got, err)

@@ -39,11 +39,10 @@ func BenchmarkActionHistory(b *testing.B) {
 				attempts[index] = Attempt{ActionName: run.QualifiedName(name), Status: AttemptFailed, Diagnostic: "operation failed"}
 			}
 			config := Config{Revision: "benchmark", Actions: bindings, Sensor: childOf[string, WorldState](b), Name: "benchmark.planning", Description: "Measure action history admission.", Goal: goal, MaxActionAttempts: run.NewQuota(uint64(count)), Planner: PlannerFunc(func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, nil })}
-			binding, err := config.binding(schema)
+			definition, err := newDefinition(config, schema)
 			if err != nil {
 				b.Fatal(err)
 			}
-			definition := binding.Definition.(*definition)
 			captured := executionState{
 				Attempts: attempts, Sensing: true, Child: child.Open(run.ProcessID{}),
 			}

@@ -75,7 +75,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 				t.Fatalf("next coordinator turn lost the ended task or the control rejection: %+v", observed)
 			}
 			handed := require(restored.Snapshot())
-			saved := require(handed.Decode[executionState](stateKind))
+			saved := require(handed.Decode[executionState](executionStateKind))
 			t.Logf("coordinating checkpoint: %d bytes", handed.Payload().Size())
 			if !observed.State.Equal(handoff) || saved.WorkingState.Valid() || len(saved.Controls) != 0 {
 				t.Fatal("the coordinator did not take sole ownership of its working state and receipts")
@@ -87,12 +87,12 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 				t.Fatal("restored coordinator lost its decision")
 			}
 			saved.WorkingState = handoff
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored a second owner of the coordinator state", err)
 			}
 			saved.WorkingState = run.Payload{}
 			saved.Controls = []ControlReceipt{{Control: control, Result: receipt}}
-			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
+			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(executionStateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored a second copy of a delivered receipt", err)
 			}
 			runtest.RunDefinitionConformance(t, runtest.DefinitionConformanceConfig{

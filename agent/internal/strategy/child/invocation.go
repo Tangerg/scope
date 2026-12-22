@@ -1,3 +1,5 @@
+// Package child tracks the children a Strategy starts and how each one answers:
+// with its exit, or with the rejection of its start.
 package child
 
 import (
@@ -21,24 +23,26 @@ var errInvalidObligation = errors.New("child: invalid obligation")
 
 type obligation interface{ valid() bool }
 
-// openChild carries a live projection. A snapshot stores only that the child is
-// open: the kernel owns its request and parent, the strategy owns its key. A
+// openChild is a child that has yet to answer. A snapshot stores only that it
+// is open: the kernel owns its request and parent, the strategy owns its key. A
 // decoded one has no id until Bind supplies them.
 type openChild struct{ id run.ProcessID }
 
 const openToken = "open"
 
-type ChildExit struct {
-	Outcome run.Termination `json:"termination"`
+type Exit struct {
+	Termination run.Termination `json:"termination"`
 }
 
-type StartRejection struct {
+type Rejection struct {
 	Failure run.Failure `json:"rejection"`
 }
 
+// invocationWire embeds the two answers, so exactly one of their members is
+// present. Both are exported only because JSON sets no unexported embedded field.
 type invocationWire struct {
-	*ChildExit
-	*StartRejection
+	*Exit
+	*Rejection
 }
 
 func (o openChild) valid() bool {
@@ -46,8 +50,8 @@ func (o openChild) valid() bool {
 	return child || o.id.IsZero()
 }
 
-func (c *ChildExit) valid() bool      { return c.Outcome.Valid() }
-func (s *StartRejection) valid() bool { return s.Failure.Valid() }
+func (e *Exit) valid() bool      { return e.Termination.Valid() }
+func (r *Rejection) valid() bool { return r.Failure.Valid() }
 
 // Start opens the child spec names under parent and returns its start Effect.
 func Start(parent run.ProcessID, spec run.ChildSpec) (Invocation, run.Effect, error) {
@@ -64,12 +68,12 @@ func Start(parent run.ProcessID, spec run.ChildSpec) (Invocation, run.Effect, er
 
 func Open(id run.ProcessID) Invocation { return Invocation{current: openChild{id: id}} }
 
-func Exited(outcome run.Termination) Invocation {
-	return Invocation{current: &ChildExit{Outcome: outcome}}
+func Exited(termination run.Termination) Invocation {
+	return Invocation{current: &Exit{Termination: termination}}
 }
 
 func Rejected(failure run.Failure) Invocation {
-	return Invocation{current: &StartRejection{Failure: failure}}
+	return Invocation{current: &Rejection{Failure: failure}}
 }
 
 // Process names the child while it is open.
@@ -81,14 +85,14 @@ func (i Invocation) Process() run.ProcessID {
 }
 
 func (i Invocation) Termination() run.Termination {
-	if exit, ok := i.current.(*ChildExit); ok {
-		return exit.Outcome
+	if exit, ok := i.current.(*Exit); ok {
+		return exit.Termination
 	}
 	return run.Termination{}
 }
 
 func (i Invocation) Rejection() run.Failure {
-	if rejection, ok := i.current.(*StartRejection); ok {
+	if rejection, ok := i.current.(*Rejection); ok {
 		return rejection.Failure
 	}
 	return run.Failure{}
@@ -124,12 +128,12 @@ func (i *Invocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if !jsonwire.ExactlyOne(wire.ChildExit != nil, wire.StartRejection != nil) {
+	if !jsonwire.ExactlyOne(wire.Exit != nil, wire.Rejection != nil) {
 		return errInvalidObligation
 	}
-	var current obligation = wire.ChildExit
-	if wire.StartRejection != nil {
-		current = wire.StartRejection
+	var current obligation = wire.Exit
+	if wire.Rejection != nil {
+		current = wire.Rejection
 	}
 	if !current.valid() {
 		return errInvalidObligation
@@ -169,7 +173,7 @@ func (i *Invocation) Restore(point run.RestorePoint, key run.ChildKey) error {
 
 func (i Invocation) Done() bool {
 	switch i.current.(type) {
-	case *ChildExit, *StartRejection:
+	case *Exit, *Rejection:
 		return true
 	default:
 		return false

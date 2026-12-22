@@ -22,23 +22,23 @@ type VectorEncoder interface {
 	EncodeQuery(context.Context, string, vectorstore.SearchOptions) (*vectorstore.Query, error)
 }
 
-type VectorConfig struct {
+type VectorSearcherConfig struct {
 	Encoder  VectorEncoder
 	Limit    int
 	MinScore vectorstore.Score
 }
 
-// Vector ranks the current directory by cosine similarity. Its cached index
+// VectorSearcher ranks the current directory by cosine similarity. Its cached index
 // contains only names and descriptions from one authorized snapshot.
-type Vector struct {
+type VectorSearcher struct {
 	encoder VectorEncoder
 	options vectorstore.SearchOptions
 	cache   *directoryIndex[*inmemory.Store]
 }
 
-var _ interaction.ToolSearcher = (*Vector)(nil)
+var _ interaction.ToolSearcher = (*VectorSearcher)(nil)
 
-func NewVector(config VectorConfig) (*Vector, error) {
+func NewVectorSearcher(config VectorSearcherConfig) (*VectorSearcher, error) {
 	if lo.IsNil(config.Encoder) {
 		return nil, errors.New("toolsearch: vector encoder is required")
 	}
@@ -49,10 +49,10 @@ func NewVector(config VectorConfig) (*Vector, error) {
 	if err := options.Validate(); err != nil {
 		return nil, err
 	}
-	return &Vector{encoder: config.Encoder, options: options, cache: newDirectoryIndex[*inmemory.Store]()}, nil
+	return &VectorSearcher{encoder: config.Encoder, options: options, cache: newDirectoryIndex[*inmemory.Store]()}, nil
 }
 
-func (v *Vector) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+func (v *VectorSearcher) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
 	if err := ctx.Err(); err != nil || directory.Len() == 0 {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (v *Vector) Search(ctx context.Context, query string, directory interaction
 	return names, nil
 }
 
-func (v *Vector) build(ctx context.Context, directory interaction.ToolDirectory) (*inmemory.Store, error) {
+func (v *VectorSearcher) build(ctx context.Context, directory interaction.ToolDirectory) (*inmemory.Store, error) {
 	var index *inmemory.Store
 	const batchSize = 32
 	for start := 0; start < directory.Len(); start += batchSize {
@@ -120,6 +120,6 @@ func (v *Vector) build(ctx context.Context, directory interaction.ToolDirectory)
 
 // ClearIndex detaches the current directory immediately. In-flight callers
 // can finish with their own snapshot without repopulating the cleared index.
-func (v *Vector) ClearIndex() {
+func (v *VectorSearcher) ClearIndex() {
 	v.cache.clear()
 }

@@ -12,7 +12,7 @@ import (
 
 const (
 	firstSuccessStateKind = "coordination.first_success"
-	competitionWonReason  = "another candidate satisfied the competition"
+	competitionLostReason = "another candidate won the competition"
 )
 
 type FirstSuccessConfig struct {
@@ -29,7 +29,7 @@ type FirstSuccessConfig struct {
 func CompileFirstSuccess(build run.Build, config FirstSuccessConfig) (run.Program[[]run.ChildSpec, FirstSuccessResult], error) {
 	var zero run.Program[[]run.ChildSpec, FirstSuccessResult]
 	if config.MaxCandidates == 0 || config.Accept == nil || config.Revision == "" {
-		return zero, ErrInvalidConfig
+		return zero, fmt.Errorf("%w: MaxCandidates, Accept and Revision are required", ErrInvalidConfig)
 	}
 	input, err := jsonschema.For[[]run.ChildSpec]()
 	if err != nil {
@@ -178,7 +178,7 @@ func (f *firstSuccessExecution) cancelRemaining() ([]run.Effect, error) {
 		if call.Done() {
 			continue
 		}
-		effect, err := run.NewChildCancelEffect(call.Process(), competitionWonReason)
+		effect, err := run.NewChildCancelEffect(call.Process(), competitionLostReason)
 		if err != nil {
 			return nil, err
 		}

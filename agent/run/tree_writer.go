@@ -522,7 +522,7 @@ func (t *treeWriter) begin(step admittedStep) error {
 func transitionClassification(err error) FailureClassification {
 	switch {
 	case errors.Is(err, ErrInvalidCapability):
-		return failureRuntimeCapabilityDenied
+		return failureCapabilityDenied
 	case errors.Is(err, ErrInvalidEffect):
 		return failureExecutionEffectInvalid
 	default:
@@ -577,7 +577,7 @@ func (t *treeWriter) checkpoint() error {
 	checkpoint, err := t.state.checkpoint()
 	if failed, ok := errors.AsType[*snapshotError](err); ok {
 		// The checkpoint stays due and follows once this process has ended.
-		return t.reject(failed.process, failureRuntimeProcessSnapshotFailed.causedBy(failed.cause))
+		return t.reject(failed.process, failureProcessSnapshotFailed.causedBy(failed.cause))
 	}
 	if err != nil {
 		return err
@@ -620,9 +620,9 @@ func (t *treeWriter) activate() error {
 func (t *treeWriter) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
-		return t.rejectChild(intent.ID, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
+		return t.rejectChild(intent.ID, failureChildRequestCanceled.causedBy(ErrProcessFinished))
 	case !intent.Effect.permitsReplay() || p.terminal.Valid():
-		failure := failureRuntimeEffectRecoveryInvalid.causedBy(ErrEffectOutcomeUnknown)
+		failure := failureEffectRecoveryInvalid.causedBy(ErrEffectOutcomeUnknown)
 		return t.record(t.ctx, EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()})
 	default:
 		return t.perform(p, intent)
@@ -642,15 +642,15 @@ func (t *treeWriter) dispatch(p *processState, intent EffectIntent, reply chan c
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
 		})
 		if err != nil {
-			outcome = interruptedSettlement(failureRuntimeDispatchFailed.causedBy(err))
+			outcome = interruptedSettlement(failureDispatchFailed.causedBy(err))
 		} else if !outcome.Valid() {
-			outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
+			outcome = interruptedSettlement(failureDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
 		}
 		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
 		frozen, err := limits.freeze(settled)
 		if err != nil {
 			// The work happened even though the log cannot hold its outcome.
-			settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(err))
+			settled.Outcome = interruptedSettlement(failureDispatchSettlementInvalid.causedBy(err))
 			frozen, err = limits.freeze(settled)
 		}
 		t.results <- dispatchResult{effect: id, settled: frozen, err: err}
@@ -740,7 +740,7 @@ func (t *treeWriter) control(p *processState, intent EffectIntent, id ProcessID,
 			return t.record(t.ctx, records...)
 		}
 	}
-	return t.rejectChild(intent.ID, failureRuntimeChildRequestInvalid.causedBy(err))
+	return t.rejectChild(intent.ID, failureChildRequestInvalid.causedBy(err))
 }
 
 func (t *treeWriter) unsettledStart(child ProcessID) *childStart {
@@ -797,10 +797,10 @@ func (t *treeWriter) startNextChild() error {
 
 func (t *treeWriter) admitStart(start *childStart) Failure {
 	if start.parent.terminal.Valid() {
-		return failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished)
+		return failureChildRequestCanceled.causedBy(ErrProcessFinished)
 	}
 	if err := t.state.admitChild(start.parent, *start.spec); err != nil {
-		return failureRuntimeChildRequestInvalid.causedBy(err)
+		return failureChildRequestInvalid.causedBy(err)
 	}
 	return Failure{}
 }
@@ -811,22 +811,22 @@ func (t *treeWriter) prepareChild(ctx context.Context, child ProcessID, parent P
 	}
 	program, err := parent.resolveChild(spec.Program, t.runtime.config.ProgramResolver)
 	if err != nil {
-		return rejected(err, failureRuntimeChildRequestInvalid)
+		return rejected(err, failureChildRequestInvalid)
 	}
 	input, err := program.descriptor.AdmitInput(spec.Input)
 	if err != nil {
-		return rejected(err, failureRuntimeChildRequestInvalid)
+		return rejected(err, failureChildRequestInvalid)
 	}
 	admission := ProcessAdmission{started: spec.started(child, recordedNow()), descriptor: program.descriptor}
 	if admissionErr := admitProcess(ctx, t.runtime.config.ProcessAdmitter, admission); admissionErr != nil {
-		return rejected(admissionErr, failureRuntimeChildAdmissionRejected)
+		return rejected(admissionErr, failureChildAdmissionRejected)
 	}
 	if canceled := ctx.Err(); canceled != nil {
-		return rejected(canceled, failureRuntimeChildRequestCanceled)
+		return rejected(canceled, failureChildRequestCanceled)
 	}
 	execution, err := startExecution(program.definition, input)
 	if err != nil {
-		return rejected(err, failureRuntimeProcessStartFailed)
+		return rejected(err, failureProcessStartFailed)
 	}
 	return childResult{program: program, execution: execution}
 }

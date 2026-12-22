@@ -80,17 +80,17 @@ func TestTypedCodecFailuresCannotPublishWorkflowOutput(t *testing.T) {
 		}, "output contract"},
 		{"loop_decode", 3, func() (Stage, error) {
 			return Loop(LoopConfig[refusingDecode]{ID: "work", Body: run.ChildBinding{Program: codecProgram[refusingDecode, refusingDecode](t), Budget: mustBudget(t)}, MaxIterations: run.NewQuota(1),
-				Predicate: func(refusingDecode) (bool, error) { return true, nil },
+				Until: func(refusingDecode) (bool, error) { return true, nil },
 			})
 		}, errDecodeValue.Error()},
 		{"loop_encode", 3, func() (Stage, error) {
 			return Loop(LoopConfig[refusingEncode]{ID: "work", Body: run.ChildBinding{Program: codecProgram[refusingEncode, refusingEncode](t), Budget: mustBudget(t)}, MaxIterations: run.NewQuota(1),
-				Predicate: func(refusingEncode) (bool, error) { return true, nil },
+				Until: func(refusingEncode) (bool, error) { return true, nil },
 			})
 		}, errEncodeValue.Error()},
 		{"loop_output_schema", 3, func() (Stage, error) {
 			return Loop(LoopConfig[wrongShape]{ID: "work", Body: run.ChildBinding{Program: codecProgram[wrongShape, wrongShape](t), Budget: mustBudget(t)}, MaxIterations: run.NewQuota(1),
-				Predicate: func(wrongShape) (bool, error) { return true, nil },
+				Until: func(wrongShape) (bool, error) { return true, nil },
 			})
 		}, "integer"},
 	} {

@@ -77,7 +77,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 		e.indexAttempt(attempt)
 	}
 	if e.Action != "" || !e.Sensing {
-		if err := e.admitsAction(definition); err != nil {
+		if err := e.validateAction(definition); err != nil {
 			return err
 		}
 	}
@@ -91,10 +91,11 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	return nil
 }
 
-// The last observation and completed attempts are the evidence that admitted
-// the current Action. They stay unchanged until its confirmation arrives.
-func (e *executionState) admitsAction(definition *definition) error {
-	if _, stop := e.beforePlanning(definition); stop {
+// validateAction holds the current Action to the evidence that selected it: the
+// last observation and the attempts before it, which stay unchanged until its
+// confirmation arrives.
+func (e *executionState) validateAction(definition *definition) error {
+	if _, settled := e.settled(definition); settled {
 		return fmt.Errorf("%w: no further Action was admissible", ErrInvalidExecutionState)
 	}
 	binding, found := definition.action(e.Action)
@@ -107,7 +108,8 @@ func (e *executionState) admitsAction(definition *definition) error {
 	return nil
 }
 
-func (e *executionState) beforePlanning(definition *definition) (Outcome, bool) {
+// settled reports the Outcome that needs no further planning pass.
+func (e *executionState) settled(definition *definition) (Outcome, bool) {
 	if definition.goal.SatisfiedBy(e.WorldState) {
 		return OutcomeAchieved, true
 	}

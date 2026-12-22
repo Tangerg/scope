@@ -98,7 +98,7 @@ func TestDefinitionTopologyProjectsEverySealedStageKind(t *testing.T) {
 	}
 	loop, err := Loop(LoopConfig[numberInput]{
 		ID: "loop", Body: run.ChildBinding{Program: identityChild, Budget: budget, Capabilities: capabilities}, MaxIterations: run.NewQuota(3),
-		Predicate: func(numberInput) (bool, error) { return true, nil },
+		Until: func(numberInput) (bool, error) { return true, nil },
 	})
 	if err != nil {
 		t.Fatal(err)

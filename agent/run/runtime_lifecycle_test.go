@@ -876,7 +876,7 @@ func TestFrameworkControlsCannotActOnAnotherParentsChild(t *testing.T) {
 						return Transition{}, errors.New("unauthorized framework operation succeeded")
 					}
 					failure, _ := completion.Outcome.Failure()
-					if failure.Kind() != FailureKindContract || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+					if failure.Kind() != FailureKindContract || failure.Code() != failureChildRequestInvalid.Code() {
 						return Transition{}, errors.New("framework rejection lost its contract classification")
 					}
 					return Complete(1, controlValue(EncodePayload(1)))
@@ -1094,7 +1094,7 @@ func TestRejectedSiblingCancelCannotInterruptDispatch(t *testing.T) {
 		default:
 			completion := turn.Messages.At(0).(Completion)
 			failure, failed := completion.Outcome.Failure()
-			if !failed || failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+			if !failed || failure.Code() != failureChildRequestInvalid.Code() {
 				return Transition{}, errors.New("sibling cancellation was not rejected")
 			}
 			return Complete(1, controlValue(EncodePayload(1)))

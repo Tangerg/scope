@@ -16,9 +16,6 @@ type Planner interface {
 
 type PlannerFunc func(ctx context.Context, problem Problem) (plan Plan, found bool, err error)
 
-func (p PlannerFunc) Plan(
-	ctx context.Context,
-	problem Problem,
-) (Plan, bool, error) {
+func (p PlannerFunc) Plan(ctx context.Context, problem Problem) (Plan, bool, error) {
 	return p(ctx, problem)
 }

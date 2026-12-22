@@ -2,6 +2,7 @@ package team
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Tangerg/scope/agent/internal/enum"
@@ -19,21 +20,17 @@ const (
 	ModeWait Mode = "wait"
 )
 
-const (
-	modeUndecidedName = "undecided"
-)
-
-func (m Mode) Valid() bool {
-	return m == ModeUndecided || m == ModeContinue || m == ModeWait
-}
-
-// JSONSchemaEnum publishes the decided modes. A completing Decision omits the
+// JSONSchemaEnum lists the decided modes. A completing Decision omits the
 // member, so the undecided zero value never appears on the wire.
 func (Mode) JSONSchemaEnum() []string { return []string{string(ModeContinue), string(ModeWait)} }
 
+func (m Mode) decided() bool { return slices.Contains(m.JSONSchemaEnum(), string(m)) }
+
+func (m Mode) Valid() bool { return m == ModeUndecided || m.decided() }
+
 func (m Mode) String() string {
 	if m == ModeUndecided {
-		return modeUndecidedName
+		return "undecided"
 	}
 	return enum.String(m)
 }
@@ -49,7 +46,7 @@ type TaskRequest struct {
 
 func (t TaskRequest) spec(worker run.ChildBinding) (run.ChildSpec, error) {
 	if !t.Key.Valid() || strings.HasPrefix(t.Key.String(), turnPrefix) {
-		return run.ChildSpec{}, ErrInvalidDecision
+		return run.ChildSpec{}, fmt.Errorf("%w: task key %q is empty or reserved", ErrInvalidDecision, t.Key)
 	}
 	if !worker.Valid() {
 		return run.ChildSpec{}, fmt.Errorf("%w: unknown worker %q", ErrInvalidDecision, t.Worker)
@@ -119,29 +116,29 @@ func (d Decision) completes() bool { return d.Output.Valid() }
 func (d Decision) validateShape() error {
 	if d.completes() {
 		if d.Mode != ModeUndecided || len(d.Tasks) != 0 || len(d.Controls) != 0 {
-			return ErrInvalidDecision
+			return fmt.Errorf("%w: Output admits no Mode, task or control", ErrInvalidDecision)
 		}
 		return nil
 	}
-	if d.Mode != ModeContinue && d.Mode != ModeWait {
-		return ErrInvalidDecision
+	if !d.Mode.decided() {
+		return fmt.Errorf("%w: %s Mode without an Output", ErrInvalidDecision, d.Mode)
 	}
 	return nil
 }
 
 func (c Control) validate() error {
 	if !c.Task.Valid() || c.Signal.Valid() == (c.CancelReason != "") {
-		return ErrInvalidDecision
+		return fmt.Errorf("%w: a control requires a task and either a Signal or a cancel reason", ErrInvalidDecision)
 	}
 	if !c.Signal.Valid() && !run.ValidTerminationReason(c.CancelReason) {
-		return ErrInvalidDecision
+		return fmt.Errorf("%w: invalid cancel reason", ErrInvalidDecision)
 	}
 	return nil
 }
 
 func (c Control) effect(parent run.ProcessID) (run.Effect, error) {
-	if c.validate() != nil {
-		return run.Effect{}, ErrInvalidDecision
+	if err := c.validate(); err != nil {
+		return run.Effect{}, err
 	}
 	id, err := parent.Child(c.Task)
 	if err != nil {

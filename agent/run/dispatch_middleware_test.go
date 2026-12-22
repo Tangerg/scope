@@ -135,12 +135,12 @@ func TestDispatchMiddlewareOutcomesAreAdmittedLikeADispatchers(t *testing.T) {
 	}{
 		{"invalid settlement", func(Dispatcher) Dispatcher {
 			return DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil })
-		}, FailureKindContract, failureRuntimeDispatchSettlementInvalid.Code()},
+		}, FailureKindContract, failureDispatchSettlementInvalid.Code()},
 		{"error", func(Dispatcher) Dispatcher {
 			return DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, cause })
-		}, FailureKindExternal, failureRuntimeDispatchFailed.Code()},
-		{"factory panic", func(Dispatcher) Dispatcher { panic(cause) }, FailureKindPanic, failureRuntimeDispatchFailed.Code()},
-		{"no dispatcher", func(Dispatcher) Dispatcher { return nil }, FailureKindExternal, failureRuntimeDispatchFailed.Code()},
+		}, FailureKindExternal, failureDispatchFailed.Code()},
+		{"factory panic", func(Dispatcher) Dispatcher { panic(cause) }, FailureKindPanic, failureDispatchFailed.Code()},
+		{"no dispatcher", func(Dispatcher) Dispatcher { return nil }, FailureKindExternal, failureDispatchFailed.Code()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{DispatchMiddlewares: []DispatchMiddleware{test.middleware}})

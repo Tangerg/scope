@@ -32,23 +32,23 @@ type Delegate struct {
 // NewDelegate fixes the target at construction; model selection cannot change
 // its Program, budget, or capabilities.
 func NewDelegate(config DelegateConfig) (Delegate, error) {
-	if !config.Child.Valid() || !run.ValidDescription(config.Description) {
-		return Delegate{}, ErrInvalidDelegate
+	if !config.Child.Valid() {
+		return Delegate{}, fmt.Errorf("%w: Child is unbound", ErrInvalidDelegate)
 	}
-	descriptor := config.Child.Program.Descriptor()
+	if !run.ValidDescription(config.Description) {
+		return Delegate{}, fmt.Errorf("%w: Description must be non-empty, trimmed UTF-8 within %d bytes", ErrInvalidDelegate, run.MaxDescriptionBytes)
+	}
 	if err := chat.ValidateToolName(config.Name); err != nil {
 		return Delegate{}, fmt.Errorf("%w: %w", ErrInvalidDelegate, err)
 	}
 	definition := tool.Definition{
 		Name: config.Name, Description: config.Description,
-		InputSchema: descriptor.InputSchema(),
+		InputSchema: config.Child.Program.Descriptor().InputSchema(),
 	}
 	if err := definition.Validate(); err != nil {
 		return Delegate{}, fmt.Errorf("%w: model contract: %w", ErrInvalidDelegate, err)
 	}
-	return Delegate{
-		definition: definition, child: config.Child,
-	}, nil
+	return Delegate{definition: definition, child: config.Child}, nil
 }
 
 // Valid reports whether d came from NewDelegate, which admits the complete

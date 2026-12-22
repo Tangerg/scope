@@ -9,10 +9,10 @@ import (
 	"github.com/Tangerg/scope/jsonschema/jsoncodec"
 )
 
-// Plan is an immutable ordered Action sequence. Cost belongs to the Actions
-// evaluated by Problem, never to the Planner's answer.
-// An empty Plan is valid and represents an already-satisfied
-// Goal; Planner's separate found result distinguishes it from no solution.
+// Plan is an immutable ordered Action sequence. Its cost belongs to the Actions
+// a Problem evaluates, never to the Planner's answer. An empty Plan is valid and
+// answers an already satisfied Goal; the Planner's separate found result
+// distinguishes it from no solution.
 type Plan struct {
 	actions []string
 }

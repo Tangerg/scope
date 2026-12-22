@@ -130,14 +130,14 @@ func TestPlannerDistinguishesSatisfiedUnreachableAndBoundedSearch(t *testing.T) 
 			action(t, "action.finish", []planning.Condition{ready}, []planning.Condition{done}, 1),
 		)
 		_, found, err := goap.New(goap.Config{MaxExpansions: run.NewQuota(1)}).Plan(t.Context(), problem)
-		if found || !errors.Is(err, goap.ErrExpansionLimitReached) {
+		if found || !errors.Is(err, goap.ErrExpansionLimitExceeded) {
 			t.Fatalf("found=%t error=%v", found, err)
 		}
 	})
 	t.Run("no generated nodes", func(t *testing.T) {
 		problem := mustProblem(t, planning.WorldState{}, goal(t, done), action(t, "action.finish", nil, []planning.Condition{done}, 1))
 		_, found, err := goap.New(goap.Config{MaxGeneratedNodes: run.NewQuota(0)}).Plan(t.Context(), problem)
-		if found || !errors.Is(err, goap.ErrGenerationLimitReached) {
+		if found || !errors.Is(err, goap.ErrGeneratedNodeLimitExceeded) {
 			t.Fatalf("zero node allowance: found=%t error=%v", found, err)
 		}
 	})
@@ -198,7 +198,7 @@ func TestPlannerBoundsGeneratedNodesIndependentlyOfExpansions(t *testing.T) {
 	actions = append(actions, action(t, "action.finish", nil, []planning.Condition{done}, 100))
 	problem := mustProblem(t, planning.WorldState{}, goal(t, done), actions...)
 	_, found, err := goap.New(goap.Config{MaxExpansions: run.NewQuota(1), MaxGeneratedNodes: run.NewQuota(8)}).Plan(t.Context(), problem)
-	if found || !errors.Is(err, goap.ErrGenerationLimitReached) || errors.Is(err, goap.ErrExpansionLimitReached) {
+	if found || !errors.Is(err, goap.ErrGeneratedNodeLimitExceeded) || errors.Is(err, goap.ErrExpansionLimitExceeded) {
 		t.Fatalf("found=%t error=%v", found, err)
 	}
 }
@@ -213,7 +213,7 @@ func TestPlannerCountsCheaperReplacementNodes(t *testing.T) {
 	for _, limit := range []uint32{1, 2, 3, 4} {
 		plan, found, err := goap.New(goap.Config{MaxGeneratedNodes: run.NewQuota(uint64(limit))}).Plan(t.Context(), problem)
 		if limit < 4 {
-			if found || !errors.Is(err, goap.ErrGenerationLimitReached) {
+			if found || !errors.Is(err, goap.ErrGeneratedNodeLimitExceeded) {
 				t.Fatalf("limit=%d found=%t error=%v", limit, found, err)
 			}
 		} else if err != nil || !found || evaluatedCost(t, problem, plan) != 1 || !slices.Equal(plan.Actions(), []string{"action.cheapest"}) {

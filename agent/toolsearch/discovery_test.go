@@ -115,7 +115,7 @@ const (
 )
 
 type countingSearch struct {
-	keyword toolsearch.Keyword
+	keyword toolsearch.KeywordSearcher
 	result  *scenarioResult
 }
 

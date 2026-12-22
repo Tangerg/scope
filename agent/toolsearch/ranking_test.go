@@ -77,7 +77,7 @@ func FuzzKeywordMatchesFullRanking(f *testing.F) {
 		directory := exampleValue(interaction.NewToolDirectory(candidates))
 		want := rankAll(candidates, query, limit)
 		for _, cached := range []bool{false, true} {
-			search := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{Limit: limit, CacheIndex: cached}))
+			search := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{Limit: limit, CacheIndex: cached}))
 			got, err := search.Search(t.Context(), query, directory)
 			if err != nil || !slices.Equal(got, want) {
 				t.Fatalf("cache=%v size=%d limit=%d query=%q: got %v, want %v, error %v", cached, len(candidates), limit, query, got, want, err)
@@ -94,7 +94,7 @@ func BenchmarkKeywordDirectory(b *testing.B) {
 		}
 		candidates[count-1].Description = "Find the weather forecast"
 		directory := exampleValue(interaction.NewToolDirectory(candidates))
-		search := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: true}))
+		search := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: true}))
 		exampleValue(search.Search(b.Context(), "weather", directory))
 		for _, test := range []struct {
 			query string

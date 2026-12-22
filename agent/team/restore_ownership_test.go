@@ -40,7 +40,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 		return s
 	}
 	restore := func(s executionState, effects ...run.EffectPosition) error {
-		record := require(run.NewExecutionState(stateKind, s))
+		record := require(run.NewExecutionState(executionStateKind, s))
 		_, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), record, root, effects...))
 		return err
 	}

@@ -22,21 +22,20 @@ type Config struct {
 func Compile[I, O any](build run.Build, config Config) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 
-	def, err := newDefinition(config)
+	definition, err := newDefinition(config)
 	if err != nil {
 		return zero, err
 	}
-
-	callbacks := slices.ContainsFunc(def.stages, func(stage Stage) bool { return stage.callbacks })
+	callbacks := slices.ContainsFunc(definition.stages, func(stage Stage) bool { return stage.callbacks })
 	if callbacks != (config.Revision != "") || !callbacks && config.Configuration != nil {
 		return zero, fmt.Errorf("%w: Revision must identify the configured stage callbacks", run.ErrInvalidProgram)
 	}
 	configuration := struct {
 		Graph     Topology `json:"graph"`
 		Callbacks any      `json:"callbacks,omitzero"`
-	}{Graph: def.Topology(), Callbacks: config.Configuration}
+	}{Graph: definition.Topology(), Callbacks: config.Configuration}
 	return build.Bind[I, O](run.BindingConfig{
-		Definition: def, Children: def.boundPrograms(), Revision: config.Revision,
+		Definition: definition, Children: definition.boundPrograms(), Revision: config.Revision,
 		Configuration: configuration,
 	})
 }

@@ -31,7 +31,7 @@ func TestDecisionSearchOnlyEvaluatesShortlistedTools(t *testing.T) {
 			{Name: "lookup", Predicate: new(decision.Probability(0.9))},
 		}}, nil
 	})
-	search := exampleValue(toolsearch.NewDecision(toolsearch.DecisionConfig{Model: model, Threshold: 0.7}))
+	search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model, Threshold: 0.7}))
 	got, err := search.Search(t.Context(), "Orders", candidates)
 	if err != nil || !slices.Equal(got, []string{"lookup"}) || calls != 1 {
 		t.Fatalf("search: %v, %v, calls=%d", got, err, calls)
@@ -50,7 +50,7 @@ func TestDecisionCorrelatesAnswersWithTheSubmittedShortlist(t *testing.T) {
 		request = exampleValue(decision.NewRequest(request.Input(), []decision.Question{question}))
 		return decision.NewResponse([]decision.Answer{{Name: request.Question(0).Name, Predicate: new(decision.Probability(1))}}, nil)
 	})
-	search := exampleValue(toolsearch.NewDecision(toolsearch.DecisionConfig{Model: model}))
+	search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: model}))
 	hits, err := search.Search(t.Context(), "weather", directory)
 	if !errors.Is(err, decision.ErrInvalidResponse) || len(hits) != 0 {
 		t.Fatalf("substituted answer returned %v, %v", hits, err)
@@ -63,7 +63,7 @@ func TestDecisionSearchReportsInvalidHitsAndUnavailableJudgment(t *testing.T) {
 		return &decision.Response{Answers: []decision.Answer{{Name: "lookup", Refusal: &decision.Refusal{}}}}, nil
 	})
 	for _, names := range [][]string{{"wrong"}, {"lookup", "lookup"}, make([]string, 33), {"lookup"}} {
-		search := exampleValue(toolsearch.NewDecision(toolsearch.DecisionConfig{Model: refuse,
+		search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: refuse,
 			Shortlist: shortlistFunc(func(context.Context, string, interaction.ToolDirectory) ([]string, error) { return names, nil }),
 		}))
 		if hits, err := search.Search(t.Context(), "lookup", candidates); hits != nil || err == nil {
@@ -78,15 +78,15 @@ func TestDecisionSearchReportsInvalidHitsAndUnavailableJudgment(t *testing.T) {
 		{decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return nil, failed }), failed},
 		{decision.ModelFunc(func(context.Context, decision.Request) (*decision.Response, error) { return &decision.Response{}, nil }), decision.ErrInvalidResponse},
 	} {
-		search := exampleValue(toolsearch.NewDecision(toolsearch.DecisionConfig{Model: test.model}))
+		search := exampleValue(toolsearch.NewReranker(toolsearch.RerankerConfig{Model: test.model}))
 		if _, err := search.Search(t.Context(), "lookup", candidates); !errors.Is(err, test.want) {
 			t.Fatalf("judge failure: %v", err)
 		}
 	}
-	if _, err := toolsearch.NewDecision(toolsearch.DecisionConfig{}); err == nil {
+	if _, err := toolsearch.NewReranker(toolsearch.RerankerConfig{}); err == nil {
 		t.Fatal("missing judge was accepted")
 	}
-	if _, err := toolsearch.NewDecision(toolsearch.DecisionConfig{Model: refuse, Threshold: 2}); err == nil {
+	if _, err := toolsearch.NewReranker(toolsearch.RerankerConfig{Model: refuse, Threshold: 2}); err == nil {
 		t.Fatal("out-of-range threshold was accepted")
 	}
 }

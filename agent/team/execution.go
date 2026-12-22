@@ -17,7 +17,7 @@ type execution struct {
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
-	return run.NewExecutionState(stateKind, e.state)
+	return run.NewExecutionState(executionStateKind, e.state)
 }
 
 func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, error) {
@@ -59,7 +59,7 @@ func (e *execution) advance(turn run.Turn, effects []run.Effect) (run.Transition
 		return run.Yield(turn.Messages.Len(), effects)
 	}
 	if !e.definition.maxTurns.Allows(e.state.TurnNumber, 1) {
-		return run.Transition{}, ErrTurnLimit
+		return run.Transition{}, ErrTurnLimitExceeded
 	}
 	if e.state.TurnNumber == math.MaxUint64 {
 		return run.Transition{}, run.ErrCounterExhausted
@@ -112,26 +112,19 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	if err := decision.validateShape(); err != nil {
 		return run.Transition{}, err
 	}
-	def := e.definition
-	state, err := def.descriptor.AdmitInput(decision.State)
+	state, err := e.definition.descriptor.AdmitInput(decision.State)
 	if err != nil {
 		return run.Transition{}, fmt.Errorf("%w: working state: %w", ErrInvalidDecision, err)
 	}
 	if decision.completes() {
-		output, outputErr := def.descriptor.AdmitOutput(decision.Output)
+		output, outputErr := e.definition.descriptor.AdmitOutput(decision.Output)
 		if outputErr != nil {
 			return run.Transition{}, outputErr
 		}
 		return run.Complete(turn.Messages.Len(), output)
 	}
-	progress := e.state.progress()
-	if !def.maxTasks.Allows(uint64(len(e.state.Tasks)), uint64(len(decision.Tasks))) ||
-		progress.outstanding+uint64(len(decision.Tasks)) > uint64(def.maxConcurrentTasks) ||
-		uint64(len(decision.Controls)) > uint64(def.maxControlsPerTurn) {
-		return run.Transition{}, ErrInvalidDecision
-	}
-	if decision.Mode == ModeWait && progress.outstanding == 0 && len(decision.Tasks) == 0 && progress.ended == *e.state.ReportedEnds {
-		return run.Transition{}, fmt.Errorf("%w: wait has no outstanding tasks", ErrInvalidDecision)
+	if err = e.validateActions(decision); err != nil {
+		return run.Transition{}, err
 	}
 	effects, err := e.declareActions(ctx, turn.Process, decision)
 	if err != nil {
@@ -145,6 +138,24 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	return e.advance(turn, effects)
 }
 
+// validateActions holds the tasks and controls of a decision to the configured
+// limits.
+func (e *execution) validateActions(decision Decision) error {
+	progress := e.state.progress()
+	switch requested := uint64(len(decision.Tasks)); {
+	case !e.definition.maxTasks.Allows(uint64(len(e.state.Tasks)), requested):
+		return fmt.Errorf("%w: %d more tasks exceed MaxTasks", ErrInvalidDecision, requested)
+	case progress.outstanding+requested > uint64(e.definition.maxConcurrentTasks):
+		return fmt.Errorf("%w: %d more tasks exceed MaxConcurrentTasks", ErrInvalidDecision, requested)
+	case uint64(len(decision.Controls)) > uint64(e.definition.maxControlsPerTurn):
+		return fmt.Errorf("%w: %d controls exceed MaxControlsPerTurn", ErrInvalidDecision, len(decision.Controls))
+	case decision.Mode == ModeWait && progress.outstanding+requested == 0 && progress.ended == *e.state.ReportedEnds:
+		return fmt.Errorf("%w: no outstanding task to wait for", ErrInvalidDecision)
+	default:
+		return nil
+	}
+}
+
 // declareActions puts controls first: they can only target tasks the
 // coordinator saw, and each receipt then has the index of its control.
 func (e *execution) declareActions(ctx context.Context, process run.ProcessID, decision Decision) ([]run.Effect, error) {
@@ -156,7 +167,7 @@ func (e *execution) declareActions(ctx context.Context, process run.ProcessID, d
 			return nil, err
 		}
 		if _, known := state.positions[control.Task]; !known {
-			return nil, ErrInvalidDecision
+			return nil, fmt.Errorf("%w: control of unknown task %q", ErrInvalidDecision, control.Task)
 		}
 		effect, err := control.effect(process)
 		if err != nil {

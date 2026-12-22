@@ -27,7 +27,7 @@ type SwitchConfig[I any] struct {
 // Every Branch must accept I and produce one exactly matching output schema.
 func Switch[I any](config SwitchConfig[I]) (Stage, error) {
 	if !run.QualifiedName(config.ID).Valid() || config.Select == nil || len(config.Branches) == 0 || !config.Branches[0].Child.Valid() {
-		return Stage{}, ErrInvalidStage
+		return Stage{}, fmt.Errorf("%w: switch %q requires a qualified ID, a Select function and bound Branches", ErrInvalidStage, config.ID)
 	}
 	input, err := jsonschema.For[I]()
 	if err != nil {

@@ -22,7 +22,7 @@ func TestOutputRequiresOneCompleteSuccessfulSemanticVariant(t *testing.T) {
 		{ModelCalls: 1, DirectToolResults: []chat.ToolResult{{ID: "call", Name: "echo", Output: result.Output, IsError: true}}},
 		{ModelCalls: 1, DirectToolResults: []chat.ToolResult{result, result}},
 	} {
-		if err := output.Validate(); !errors.Is(err, ErrInvalidResult) {
+		if err := output.Validate(); !errors.Is(err, ErrInvalidOutput) {
 			t.Fatal("unfinished, ambiguous, or failed evidence became a final output", err)
 		}
 	}

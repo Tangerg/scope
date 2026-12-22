@@ -36,7 +36,7 @@ func TestEveryStageRestoresAtItsCommittedMessageBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loop, err := Loop(LoopConfig[int]{ID: "loop", Body: run.ChildBinding{Program: leaf.Erase()}, MaxIterations: run.NewQuota(3), Predicate: func(value int) (bool, error) { return value >= 10, nil }})
+	loop, err := Loop(LoopConfig[int]{ID: "loop", Body: run.ChildBinding{Program: leaf.Erase()}, MaxIterations: run.NewQuota(3), Until: func(value int) (bool, error) { return value >= 10, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRestoreAdmitsOnlyAStateSomeStepYields(t *testing.T) {
 	}
 	call, callErr := Call("call", leaf)
 	choose, chooseErr := Switch(SwitchConfig[int]{ID: "choose", Branches: []Branch{{ID: "only", Child: leaf}}, Select: func(int) (string, error) { return "only", nil }})
-	loop, loopErr := Loop(LoopConfig[int]{ID: "loop", Body: leaf, MaxIterations: run.NewQuota(3), Predicate: func(int) (bool, error) { return false, nil }})
+	loop, loopErr := Loop(LoopConfig[int]{ID: "loop", Body: leaf, MaxIterations: run.NewQuota(3), Until: func(int) (bool, error) { return false, nil }})
 	if err := errors.Join(callErr, chooseErr, loopErr); err != nil {
 		t.Fatal(err)
 	}

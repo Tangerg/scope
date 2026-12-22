@@ -11,33 +11,33 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
-type KeywordConfig struct {
+type KeywordSearcherConfig struct {
 	// Limit caps returned tools. Zero uses eight.
 	Limit      int
 	CacheIndex bool
 }
 
-// Keyword ranks exact word matches with name matches weighted above
+// KeywordSearcher ranks exact word matches with name matches weighted above
 // description matches. Equal scores are ordered by exact tool name.
-type Keyword struct {
+type KeywordSearcher struct {
 	limit int
 	cache *directoryIndex[keywordIndex]
 }
 
-func NewKeyword(config KeywordConfig) (Keyword, error) {
+func NewKeywordSearcher(config KeywordSearcherConfig) (KeywordSearcher, error) {
 	if config.Limit < 0 {
-		return Keyword{}, fmt.Errorf("toolsearch: limit must be nonnegative")
+		return KeywordSearcher{}, fmt.Errorf("toolsearch: limit must be nonnegative")
 	}
-	searcher := Keyword{limit: config.Limit}
+	searcher := KeywordSearcher{limit: config.Limit}
 	if config.CacheIndex {
 		searcher.cache = newDirectoryIndex[keywordIndex]()
 	}
 	return searcher, nil
 }
 
-var _ interaction.ToolSearcher = Keyword{}
+var _ interaction.ToolSearcher = KeywordSearcher{}
 
-func (k Keyword) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+func (k KeywordSearcher) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (k Keyword) Search(ctx context.Context, query string, directory interaction
 
 // ClearIndex evicts only the search projection. Committed disclosures live
 // in the Interaction transcript and remain available under its context policy.
-func (k Keyword) ClearIndex() {
+func (k KeywordSearcher) ClearIndex() {
 	k.cache.clear()
 }
 

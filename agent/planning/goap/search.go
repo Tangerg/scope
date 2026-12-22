@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/Tangerg/scope/agent/planning"
-	"github.com/Tangerg/scope/agent/run"
 )
 
 // A node is one route to a state. Nodes outlive the frontier, so each holds the
@@ -60,21 +59,17 @@ func (f *frontier) Pop() any {
 }
 
 type search struct {
-	space             searchSpace
-	maxExpansions     run.Quota
-	maxGeneratedNodes run.Quota
-	frontier          frontier
-	best              map[string]*node
-	successor         []byte
-	nextOrder         uint64
-	expansions        uint64
+	space      searchSpace
+	config     Config
+	frontier   frontier
+	best       map[string]*node
+	successor  []byte
+	nextOrder  uint64
+	expansions uint64
 }
 
-func newSearch(space searchSpace, maxExpansions, maxGeneratedNodes run.Quota) *search {
-	s := &search{
-		space: space, maxExpansions: maxExpansions,
-		maxGeneratedNodes: maxGeneratedNodes, best: make(map[string]*node),
-	}
+func newSearch(space searchSpace, config Config) *search {
+	s := &search{space: space, config: config, best: make(map[string]*node)}
 	s.push(&node{state: space.start()})
 	return s
 }
@@ -95,8 +90,8 @@ func (s *search) run(ctx context.Context) (*node, error) {
 		if current != s.best[current.state] {
 			continue
 		}
-		if !s.maxExpansions.Allows(s.expansions, 1) {
-			return nil, ErrExpansionLimitReached
+		if !s.config.MaxExpansions.Allows(s.expansions, 1) {
+			return nil, ErrExpansionLimitExceeded
 		}
 		s.expansions++
 		if holds(current.state, s.space.goal) {
@@ -145,8 +140,8 @@ func (s *search) relax(previous *node, transition *transition, edgeCost float64)
 	if best := s.best[string(s.successor)]; best != nil && cost >= best.cost {
 		return nil
 	}
-	if !s.maxGeneratedNodes.Allows(s.nextOrder, 1) {
-		return ErrGenerationLimitReached
+	if !s.config.MaxGeneratedNodes.Allows(s.nextOrder, 1) {
+		return ErrGeneratedNodeLimitExceeded
 	}
 	s.push(&node{previous: previous, transition: transition, state: string(s.successor), cost: cost})
 	return nil

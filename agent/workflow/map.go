@@ -36,7 +36,7 @@ func Map[I, O any](config MapConfig[I, O]) (Stage, error) {
 	child, limit := config.Child, config.MaxItems
 	if !run.QualifiedName(config.ID).Valid() || !child.Valid() ||
 		config.MaxConcurrency == 0 || config.MaxConcurrency > limit {
-		return Stage{}, ErrInvalidStage
+		return Stage{}, fmt.Errorf("%w: map %q requires a qualified ID, a bound Child, and MaxConcurrency between one and MaxItems", ErrInvalidStage, config.ID)
 	}
 	input, inputErr := jsonschema.For[[]I]()
 	item, itemErr := jsonschema.For[I]()
@@ -79,7 +79,7 @@ func splitItems(array run.Payload, limit uint32) ([]run.Payload, error) {
 	var items []run.Payload
 	for decoder.PeekKind() != jsontext.KindEndArray {
 		if uint64(len(items)) == uint64(limit) {
-			return nil, fmt.Errorf("%w: %d", ErrMaxItemsExceeded, limit)
+			return nil, fmt.Errorf("%w: at most %d items", ErrItemLimitExceeded, limit)
 		}
 		value, err := decoder.ReadValue()
 		if err != nil {

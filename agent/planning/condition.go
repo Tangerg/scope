@@ -11,8 +11,7 @@ import (
 )
 
 // Condition is one immutable known truth requirement or prediction.
-// TruthUnknown is represented by absence from a WorldState and therefore cannot be stored in a
-// Condition.
+// TruthUnknown is absence from a WorldState, so no Condition holds it.
 type Condition struct {
 	key   string
 	truth Truth

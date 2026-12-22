@@ -15,7 +15,7 @@ import (
 )
 
 func TestKeywordRanksDeterministically(t *testing.T) {
-	search, err := toolsearch.NewKeyword(toolsearch.KeywordConfig{Limit: 2})
+	search, err := toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,13 +37,13 @@ func TestKeywordRanksDeterministically(t *testing.T) {
 	if _, err := search.Search(ctx, "weather", candidates); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled search: %v", err)
 	}
-	if _, err := toolsearch.NewKeyword(toolsearch.KeywordConfig{Limit: -1}); err == nil {
+	if _, err := toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{Limit: -1}); err == nil {
 		t.Fatal("negative result limit was accepted")
 	}
 }
 
 func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
-	searcher := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: true}))
+	searcher := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: true}))
 	source := []interaction.ToolCandidate{{Name: "lookup_weather", Description: "Read a report"}}
 	directory := exampleValue(interaction.NewToolDirectory(source))
 	for range 2 {
@@ -64,14 +64,14 @@ func TestKeywordIndexCanBeEvictedIndependentlyOfItsCatalog(t *testing.T) {
 	if got, err := searcher.Search(t.Context(), "weather", directory); err != nil || len(got) != 0 {
 		t.Fatalf("stale index hit = %v, %v", got, err)
 	}
-	toolsearch.Keyword{}.ClearIndex()
+	toolsearch.KeywordSearcher{}.ClearIndex()
 }
 
 func Example() {
 	ctx := context.Background()
 	lookup := exampleValue(tool.NewFunc(tool.FuncConfig{Name: "weather.lookup", Description: "Read a local weather report", Effect: tool.EffectSafe},
 		func(_ context.Context, _ struct{}) (string, error) { return "sunny", nil }))
-	searcher := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{}))
+	searcher := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{}))
 	tools := exampleValue(interaction.NewToolSet(interaction.ToolSetConfig{
 		Entries:   []interaction.ToolEntry{{Tool: lookup, Loading: chat.ToolLoadingDeferred}},
 		Discovery: interaction.DiscoveryConfig{Searcher: searcher},
@@ -131,7 +131,7 @@ func TestKeywordRanksEachWordOncePerTool(t *testing.T) {
 		{Name: "c", Description: "rain"},
 	}))
 	for _, cached := range []bool{false, true} {
-		search := exampleValue(toolsearch.NewKeyword(toolsearch.KeywordConfig{CacheIndex: cached}))
+		search := exampleValue(toolsearch.NewKeywordSearcher(toolsearch.KeywordSearcherConfig{CacheIndex: cached}))
 		for _, query := range []string{"rain Météo", "rain RAIN, météo météo"} {
 			got, err := search.Search(t.Context(), query, candidates)
 			if err != nil || !slices.Equal(got, []string{"b_rain", "a", "z_rain_rain", "c"}) {

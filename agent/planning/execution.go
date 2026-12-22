@@ -113,7 +113,7 @@ func (e *execution) problem() Problem {
 }
 
 func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, error) {
-	if outcome, stop := e.state.beforePlanning(e.definition); stop {
+	if outcome, settled := e.state.settled(e.definition); settled {
 		return e.complete(turn, outcome)
 	}
 	problem := e.problem()
@@ -131,7 +131,7 @@ func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, 
 		return e.complete(turn, OutcomeStuck)
 	}
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
-		return e.failPlanning(turn, failurePlannerContract, err)
+		return e.failPlanning(turn, failurePlanInvalid, err)
 	}
 	// EvaluatePlan admitted the plan against this definition's Actions.
 	binding, _ := e.definition.action(plan.actions[0])
@@ -170,7 +170,7 @@ var (
 	failureActionNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "planning.action.not_completed")
 	failureChildInputFailed   = run.NewFailureClassification(run.FailureKindContract, "planning.child.input.failed")
 	failureChildInputInvalid  = run.NewFailureClassification(run.FailureKindContract, "planning.child.input.invalid")
-	failurePlannerContract    = run.NewFailureClassification(run.FailureKindContract, "planning.planner.contract")
+	failurePlanInvalid        = run.NewFailureClassification(run.FailureKindContract, "planning.plan.invalid")
 	failurePlannerFailed      = run.NewFailureClassification(run.FailureKindExecution, "planning.planner.failed")
 	failureSensorNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "planning.sensor.not_completed")
 )

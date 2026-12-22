@@ -344,8 +344,8 @@ func TestFirstSuccessRestoreKeepsAnAcceptedWinnerThroughDrain(t *testing.T) {
 	// The other candidates are canceled although their starts may still be pending.
 	won := require(execution.Step(t.Context(), turn(2, run.Exit{Child: processes[1], Termination: ended(1)})))
 	cancellations := []run.Effect{
-		require(run.NewChildCancelEffect(processes[0], competitionWonReason)),
-		require(run.NewChildCancelEffect(processes[2], competitionWonReason)),
+		require(run.NewChildCancelEffect(processes[0], competitionLostReason)),
+		require(run.NewChildCancelEffect(processes[2], competitionLostReason)),
 	}
 	if !slices.EqualFunc(won.Effects(), cancellations, run.Effect.Equal) {
 		t.Fatalf("winning declared %d effects, want the cancellation of every open candidate", won.EffectCount())

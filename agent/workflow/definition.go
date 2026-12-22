@@ -69,13 +69,13 @@ func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.E
 }
 
 func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
-	var children []run.Program[run.Payload, run.Payload]
+	var programs []run.Program[run.Payload, run.Payload]
 	for _, stage := range d.stages {
 		for _, branch := range stage.children {
-			children = append(children, branch.Child.Program)
+			programs = append(programs, branch.Child.Program)
 		}
 	}
-	return children
+	return programs
 }
 
 // Topology returns a fresh, function-free projection of this definition.

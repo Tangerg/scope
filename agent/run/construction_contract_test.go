@@ -70,7 +70,7 @@ func TestSnapshotDefectsEndTheProcess(t *testing.T) {
 			runtime := kernelRuntime(t, Config{CheckpointInterval: 1})
 			handle := controlValue(runtime.Start(t.Context(), defectiveProgram(t, runtime, mode), StartRequest[int]{ID: hostStartID()}))
 			failure, _ := controlValue(handle.Await(t.Context())).Termination().Failure()
-			if failure.Code() != failureRuntimeProcessSnapshotFailed.Code() {
+			if failure.Code() != failureProcessSnapshotFailed.Code() {
 				t.Fatalf("defective snapshot ended with %+v", failure)
 			}
 		})

@@ -211,7 +211,7 @@ func (o operation) readResult(payload run.Payload) (resultEnvelope, error) {
 		return resultEnvelope{}, err
 	}
 	if actual := result.operation(); actual != o {
-		return resultEnvelope{}, fmt.Errorf("%w: %w: got %q for %q", ErrInvalidProtocol, ErrInvalidResult, actual, o)
+		return resultEnvelope{}, fmt.Errorf("%w: got a %q result for %q", ErrInvalidProtocol, actual, o)
 	}
 	return result, nil
 }

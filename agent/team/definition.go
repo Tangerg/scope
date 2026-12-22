@@ -3,29 +3,14 @@ package team
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-const stateKind = "team"
-
-func validateCoordinatorContract(binding run.ChildBinding) error {
-	inputSchema, err := jsonschema.For[Turn]()
-	if err != nil {
-		return err
-	}
-	outputSchema, err := jsonschema.For[Decision]()
-	if err != nil {
-		return err
-	}
-	if !inputSchema.Equal(binding.Program.Descriptor().InputSchema()) ||
-		!outputSchema.Equal(binding.Program.Descriptor().OutputSchema()) {
-		return fmt.Errorf("%w: coordinator must accept Turn and return Decision", ErrInvalidConfig)
-	}
-	return nil
-}
+const executionStateKind = "team"
 
 // definition coordinates background tasks through ordinary child Effects.
 // It owns decision policy, not a scheduler, mailbox, model client, or session.
@@ -39,49 +24,90 @@ type definition struct {
 	maxControlsPerTurn uint32
 }
 
-func newDefinition(config Config, stateSchema, outputSchema jsonschema.Schema) (*definition, error) {
+func newDefinition(config Config, input, output jsonschema.Schema) (*definition, error) {
 	if !config.MaxTurns.Allows(1) {
 		return nil, fmt.Errorf("%w: MaxTurns must admit one coordinator turn", ErrInvalidConfig)
 	}
-	if !config.Coordinator.Valid() || len(config.Workers) == 0 || !stateSchema.Valid() ||
-		!outputSchema.Valid() ||
-		config.MaxConcurrentTasks == 0 || config.MaxControlsPerTurn == 0 {
-		return nil, ErrInvalidConfig
+	if config.MaxConcurrentTasks == 0 || config.MaxControlsPerTurn == 0 {
+		return nil, fmt.Errorf("%w: MaxConcurrentTasks and MaxControlsPerTurn must be positive", ErrInvalidConfig)
 	}
-	coordinator := config.Coordinator
-	if err := validateCoordinatorContract(coordinator); err != nil {
+	if err := validateCoordinator(config.Coordinator); err != nil {
 		return nil, err
 	}
-	workers, err := newWorkerBindings(config.Workers)
-	if err != nil {
+	if err := validateWorkers(config.Workers); err != nil {
 		return nil, err
 	}
 	descriptor, err := run.NewDescriptor(run.DescriptorConfig{
-		Name: config.Name, Description: config.Description, InputSchema: stateSchema, OutputSchema: outputSchema,
+		Name: config.Name, Description: config.Description, InputSchema: input, OutputSchema: output,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: descriptor: %w", ErrInvalidConfig, err)
 	}
-	return &definition{descriptor: descriptor, coordinator: coordinator, workers: workers,
-		maxTurns: config.MaxTurns, maxTasks: config.MaxTasks,
-		maxConcurrentTasks: config.MaxConcurrentTasks, maxControlsPerTurn: config.MaxControlsPerTurn}, nil
+	return &definition{
+		descriptor:         descriptor,
+		coordinator:        config.Coordinator,
+		workers:            slices.Clone(config.Workers),
+		maxTurns:           config.MaxTurns,
+		maxTasks:           config.MaxTasks,
+		maxConcurrentTasks: config.MaxConcurrentTasks,
+		maxControlsPerTurn: config.MaxControlsPerTurn,
+	}, nil
 }
 
-func newWorkerBindings(configs []run.ChildBinding) ([]run.ChildBinding, error) {
-	workers := make([]run.ChildBinding, 0, len(configs))
-	for _, worker := range configs {
-		if !worker.Valid() {
-			return nil, ErrInvalidConfig
-		}
-		child := worker
-		for _, previous := range workers {
-			if previous.Program.Descriptor().Name() == child.Program.Descriptor().Name() {
-				return nil, fmt.Errorf("%w: duplicate worker name", ErrInvalidConfig)
-			}
-		}
-		workers = append(workers, child)
+func validateCoordinator(coordinator run.ChildBinding) error {
+	turn, err := jsonschema.For[Turn]()
+	if err != nil {
+		return err
 	}
-	return workers, nil
+	decision, err := jsonschema.For[Decision]()
+	if err != nil {
+		return err
+	}
+	if !coordinator.Valid() || !turn.Equal(coordinator.Program.Descriptor().InputSchema()) ||
+		!decision.Equal(coordinator.Program.Descriptor().OutputSchema()) {
+		return fmt.Errorf("%w: Coordinator must accept a Turn and return a Decision", ErrInvalidConfig)
+	}
+	return nil
+}
+
+// validateWorkers requires distinct names, because a TaskRequest selects its
+// worker by name.
+func validateWorkers(workers []run.ChildBinding) error {
+	if len(workers) == 0 {
+		return fmt.Errorf("%w: at least one worker is required", ErrInvalidConfig)
+	}
+	names := make(map[string]struct{}, len(workers))
+	for index, worker := range workers {
+		if !worker.Valid() {
+			return fmt.Errorf("%w: Workers[%d] is unbound", ErrInvalidConfig, index)
+		}
+		name := worker.Program.Descriptor().Name()
+		if _, duplicate := names[name]; duplicate {
+			return fmt.Errorf("%w: duplicate worker %q", ErrInvalidConfig, name)
+		}
+		names[name] = struct{}{}
+	}
+	return nil
+}
+
+func (d *definition) boundPrograms() []run.Program[run.Payload, run.Payload] {
+	programs := []run.Program[run.Payload, run.Payload]{d.coordinator.Program}
+	for _, worker := range d.workers {
+		programs = append(programs, worker.Program)
+	}
+	return programs
+}
+
+func (d *definition) configuration() any {
+	return struct {
+		Coordinator          run.ChildBinding
+		Workers              []run.ChildBinding
+		Turns, Tasks         run.Quota
+		Concurrent, Controls uint32
+	}{
+		Coordinator: d.coordinator, Workers: d.workers, Turns: d.maxTurns, Tasks: d.maxTasks,
+		Concurrent: d.maxConcurrentTasks, Controls: d.maxControlsPerTurn,
+	}
 }
 
 func (d *definition) Descriptor() run.Descriptor {
@@ -93,7 +119,7 @@ func (d *definition) Start(input run.Payload) (run.Execution, error) {
 }
 
 func (d *definition) Restore(ctx context.Context, point run.RestorePoint) (run.Execution, error) {
-	decoded, err := restore.Decode(ctx, point.State, stateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
+	decoded, err := restore.Decode(ctx, point.State, executionStateKind, ErrInvalidExecutionState, func(ctx context.Context, decoded *executionState) error {
 		return decoded.restore(ctx, d, point)
 	})
 	if err != nil {

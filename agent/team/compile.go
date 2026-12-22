@@ -32,31 +32,20 @@ type Config struct {
 func Compile[I, O any](build run.Build, config Config) (run.Program[I, O], error) {
 	var zero run.Program[I, O]
 
-	in, err := jsonschema.For[I]()
+	input, err := jsonschema.For[I]()
 	if err != nil {
 		return zero, err
 	}
-	out, err := jsonschema.For[O]()
+	output, err := jsonschema.For[O]()
 	if err != nil {
 		return zero, err
 	}
-	def, err := newDefinition(config, in, out)
+	definition, err := newDefinition(config, input, output)
 	if err != nil {
 		return zero, err
 	}
-	children := []run.Program[run.Payload, run.Payload]{def.coordinator.Program}
-	for _, worker := range def.workers {
-		children = append(children, worker.Program)
-	}
-	configuration := struct {
-		Coordinator          run.ChildBinding
-		Workers              []run.ChildBinding
-		Turns, Tasks         run.Quota
-		Concurrent, Controls uint32
-	}{def.coordinator, def.workers, def.maxTurns, def.maxTasks, def.maxConcurrentTasks, def.maxControlsPerTurn}
 	return build.Bind[I, O](run.BindingConfig{
-		Definition:    def,
-		Children:      children,
-		Configuration: configuration,
+		Definition: definition, Children: definition.boundPrograms(),
+		Configuration: definition.configuration(),
 	})
 }

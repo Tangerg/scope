@@ -374,7 +374,7 @@ func newOptimizationRoot(
 	refine, err := workflow.Loop(workflow.LoopConfig[optimizationState]{
 		ID: "refine", Body: agentrun.ChildBinding{Program: iteration, Budget: iterationBudget},
 		MaxIterations: agentrun.NewQuota(maxIterations),
-		Predicate: func(state optimizationState) (bool, error) {
+		Until: func(state optimizationState) (bool, error) {
 			if validateSettledStateErr := state.validateSettled(); validateSettledStateErr != nil {
 				return false, validateSettledStateErr
 			}

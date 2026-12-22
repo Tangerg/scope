@@ -101,7 +101,7 @@ func TestMapRejectsInputAboveMaxItemsBeforeStartingChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure, present := result.Termination().Failure()
-	if result.Termination().Status() != run.StatusFailed || !present || failure.Classification() != ErrMaxItemsExceeded.Classification() {
+	if result.Termination().Status() != run.StatusFailed || !present || failure.Classification() != ErrItemLimitExceeded.Classification() {
 		t.Fatalf("Map termination = %#v", result.Termination())
 	}
 	if err := runtime.Close(context.WithoutCancel(t.Context())); err != nil {
@@ -180,7 +180,7 @@ func TestSplitItemsAdmitsOnlyABoundedArray(t *testing.T) {
 			t.Fatalf("split %s: %v", raw, err)
 		}
 	}
-	if items, err := splitItems(mustParse(t, `[1,2,3]`), 2); !errors.Is(err, ErrMaxItemsExceeded) || items != nil {
+	if items, err := splitItems(mustParse(t, `[1,2,3]`), 2); !errors.Is(err, ErrItemLimitExceeded) || items != nil {
 		t.Fatalf("split past the limit: %v, %v", items, err)
 	}
 }

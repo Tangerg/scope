@@ -126,7 +126,7 @@ func runRejectedChild(t *testing.T, runtime *Runtime, child Program[Payload, Pay
 		}
 		rejection, ok := turn.Messages.At(0).(StartRejection)
 		child, err := turn.Process.Child(spec.Key)
-		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureRuntimeChildRequestInvalid.Code() {
+		if !ok || err != nil || rejection.Child != child || rejection.Failure.Code() != failureChildRequestInvalid.Code() {
 			return Transition{}, errors.New("expected a rejected child start")
 		}
 		return Complete(1, controlValue(EncodePayload(0)))

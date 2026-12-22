@@ -90,9 +90,9 @@ func TestDispatchDefectsRemainUncertainUntilExplicitResolution(t *testing.T) {
 		kind     FailureKind
 		code     string
 	}{
-		{"invalid settlement", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil }, FailureKindContract, failureRuntimeDispatchSettlementInvalid.Code()},
-		{"transport error", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, cause }, FailureKindExternal, failureRuntimeDispatchFailed.Code()},
-		{"dispatch panic", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { panic(cause) }, FailureKindPanic, failureRuntimeDispatchFailed.Code()},
+		{"invalid settlement", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, nil }, FailureKindContract, failureDispatchSettlementInvalid.Code()},
+		{"transport error", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return Settlement{}, cause }, FailureKindExternal, failureDispatchFailed.Code()},
+		{"dispatch panic", func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { panic(cause) }, FailureKindPanic, failureDispatchFailed.Code()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := kernelRuntime(t, Config{})

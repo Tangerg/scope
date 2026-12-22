@@ -14,47 +14,48 @@ import (
 	"github.com/Tangerg/scope/core/metering"
 )
 
-const maxDecisionCandidates = 32
+const maxShortlist = 32
 
-type DecisionConfig struct {
+type RerankerConfig struct {
 	Model     decision.Model
 	Threshold decision.Probability
 	// Shortlist defaults to keyword search. Only its matches reach the model.
 	Shortlist interaction.ToolSearcher
 }
 
-// Decision ranks shortlisted tools by their estimated applicability.
-type Decision struct {
+// Reranker orders a shortlist by the applicability its decision model estimates,
+// and drops the tools below Threshold.
+type Reranker struct {
 	model     decision.Model
 	threshold decision.Probability
 	shortlist interaction.ToolSearcher
 }
 
-var _ interaction.ToolSearcher = (*Decision)(nil)
+var _ interaction.ToolSearcher = (*Reranker)(nil)
 
-func NewDecision(config DecisionConfig) (*Decision, error) {
+func NewReranker(config RerankerConfig) (*Reranker, error) {
 	if lo.IsNil(config.Model) {
 		return nil, fmt.Errorf("toolsearch: decision model is required")
 	}
 	if err := config.Threshold.Validate(); err != nil {
-		return nil, fmt.Errorf("toolsearch: invalid decision threshold: %w", err)
+		return nil, fmt.Errorf("toolsearch: invalid threshold: %w", err)
 	}
 	shortlist := config.Shortlist
 	if lo.IsNil(shortlist) {
-		shortlist = Keyword{}
+		shortlist = KeywordSearcher{}
 	}
-	return &Decision{model: config.Model, threshold: config.Threshold, shortlist: shortlist}, nil
+	return &Reranker{model: config.Model, threshold: config.Threshold, shortlist: shortlist}, nil
 }
 
-func (d *Decision) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
+func (d *Reranker) Search(ctx context.Context, query string, directory interaction.ToolDirectory) ([]string, error) {
 	names, err := d.shortlist.Search(ctx, query, directory)
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
-	if len(names) > maxDecisionCandidates {
-		return nil, fmt.Errorf("toolsearch: decision shortlist exceeds %d entries", maxDecisionCandidates)
+	if len(names) > maxShortlist {
+		return nil, fmt.Errorf("toolsearch: shortlist exceeds %d tools", maxShortlist)
 	}
-	input := decisionSearchInput{Query: query, Candidates: make([]interaction.ToolCandidate, 0, len(names))}
+	input := rerankerInput{Query: query, Candidates: make([]interaction.ToolCandidate, 0, len(names))}
 	questions := make([]decision.Question, 0, len(names))
 	for _, name := range names {
 		candidate, found := directory.Lookup(name)
@@ -100,7 +101,7 @@ func (d *Decision) Search(ctx context.Context, query string, directory interacti
 	return hits, nil
 }
 
-type decisionSearchInput struct {
+type rerankerInput struct {
 	Query      string                      `json:"query"`
 	Candidates []interaction.ToolCandidate `json:"candidates"`
 }

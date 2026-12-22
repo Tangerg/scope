@@ -26,7 +26,7 @@ func Example_vectorToolSearch() {
 	})
 	binding := embeddingclient.Config{Model: model}
 	encoder := contractValue(vector.NewEncoder(vector.EncoderConfig{Space: "tool-purpose", Documents: binding, Queries: binding}))
-	search := contractValue(toolsearch.NewVector(toolsearch.VectorConfig{Encoder: encoder, MinScore: 0.9, Limit: 1}))
+	search := contractValue(toolsearch.NewVectorSearcher(toolsearch.VectorSearcherConfig{Encoder: encoder, MinScore: 0.9, Limit: 1}))
 	directory := contractValue(interaction.NewToolDirectory([]interaction.ToolCandidate{
 		{Name: "conditions", Description: "Read the local forecast."},
 		{Name: "reserve", Description: "Book a meeting room."},

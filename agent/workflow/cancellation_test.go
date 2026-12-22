@@ -50,7 +50,7 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 			stage: func(t *testing.T, child run.Program[run.Payload, run.Payload], gate workflowCallbackGate) (Stage, error) {
 				return Loop(LoopConfig[numberInput]{
 					ID: "work", Body: run.ChildBinding{Program: child, Budget: mustBudget(t)}, MaxIterations: run.NewQuota(1),
-					Predicate: blockingWorkflowCallback[numberInput, bool](gate),
+					Until: blockingWorkflowCallback[numberInput, bool](gate),
 				})
 			},
 		},

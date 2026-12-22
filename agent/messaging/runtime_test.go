@@ -21,11 +21,11 @@ func require[T any](value T, err error) T {
 	return value
 }
 
-func senderProgram(runtime *run.Runtime, port DeliveryPort) run.Program[Message, Receipt] {
-	return require(Compile(runtime.Build(), Config{Name: "test.sender", Description: "Deliver one message.", Port: port}))
+func senderProgram(runtime *run.Runtime, deliverer Deliverer) run.Program[Message, Receipt] {
+	return require(Compile(runtime.Build(), Config{Name: "test.sender", Description: "Deliver one message.", Deliverer: deliverer}))
 }
 
-type recipientPort struct {
+type recipientDeliverer struct {
 	runtime   *run.Runtime
 	store     run.Store
 	mu        sync.Mutex
@@ -33,7 +33,7 @@ type recipientPort struct {
 	loseFirst bool
 }
 
-func (r *recipientPort) Deliver(ctx context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
+func (r *recipientDeliverer) Deliver(ctx context.Context, sender, recipient run.ProcessID, signal run.Signal) error {
 	if !sender.Valid() || !recipient.Valid() || !signal.Valid() {
 		return errors.New("delivery received an invalid address or signal")
 	}
@@ -70,7 +70,7 @@ func (r *recipientPort) Deliver(ctx context.Context, sender, recipient run.Proce
 	return nil
 }
 
-func (r *recipientPort) recorded() []run.Signal {
+func (r *recipientDeliverer) recorded() []run.Signal {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]run.Signal(nil), r.calls...)
@@ -97,7 +97,7 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	if !key.Valid() {
 		t.Fatal("tree exited before publishing the expected wait")
 	}
-	port := &recipientPort{runtime: runtime, store: store, loseFirst: true}
+	port := &recipientDeliverer{runtime: runtime, store: store, loseFirst: true}
 	sender := senderProgram(runtime, port)
 	message := Message{Recipient: recipient.ID(), WaitKey: key, Payload: require(run.EncodePayload("answer"))}
 	handle := require(runtime.Start(ctx, sender, run.StartRequest[Message]{ID: run.StartID{Scope: "sender", Key: t.Name()}, Input: message}))
@@ -151,17 +151,17 @@ func TestMessageDeliveryReconcilesLostAcknowledgmentWithSameSignalIdentity(t *te
 	}
 }
 
-type uncalledPort struct{}
+type uncalledDeliverer struct{}
 
-func (*uncalledPort) Deliver(context.Context, run.ProcessID, run.ProcessID, run.Signal) error {
+func (*uncalledDeliverer) Deliver(context.Context, run.ProcessID, run.ProcessID, run.Signal) error {
 	panic("an invalid message reached delivery")
 }
 
 func TestDeliveryAuthorityIsRequired(t *testing.T) {
-	var typedNil *uncalledPort
-	for _, port := range []DeliveryPort{nil, typedNil} {
-		program, err := Compile(conformancetest.Build, Config{Name: "test.sender", Description: "Deliver one message.", Port: port})
-		if program.Valid() || !errors.Is(err, ErrNilDeliveryPort) {
+	var typedNil *uncalledDeliverer
+	for _, deliverer := range []Deliverer{nil, typedNil} {
+		program, err := Compile(conformancetest.Build, Config{Name: "test.sender", Description: "Deliver one message.", Deliverer: deliverer})
+		if program.Valid() || !errors.Is(err, run.ErrInvalidProgram) {
 			t.Fatalf("missing delivery authority produced %v", err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestDeliveryAuthorityIsRequired(t *testing.T) {
 
 func TestMalformedMessageNeverReachesDelivery(t *testing.T) {
 	runtime := conformancetest.Runtime(t, run.Config{})
-	program := senderProgram(runtime, &uncalledPort{}).Erase()
+	program := senderProgram(runtime, &uncalledDeliverer{}).Erase()
 	for _, raw := range []string{
 		`null`, `{}`, `{"recipient":"peer","payload":"answer","unexpected":true}`,
 		`{"recipient":"peer","payload":"answer","wait_key":""}`, `{"recipient":"","payload":"answer"}`,

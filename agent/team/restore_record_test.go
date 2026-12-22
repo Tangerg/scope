@@ -20,7 +20,7 @@ func openTaskRecord(t testing.TB) (run.Definition, run.ExecutionState) {
 		WorkingState: input("working"), TurnNumber: 1, ReportedEnds: new(uint64(0)),
 		Tasks: []taskState{{Request: request("first", worker, "a"), Invocation: child.Open(run.ProcessID{})}},
 	}
-	return definition, require(run.NewExecutionState(stateKind, state))
+	return definition, require(run.NewExecutionState(executionStateKind, state))
 }
 
 func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.ExecutionState {
@@ -30,7 +30,7 @@ func withoutTaskInvocation(t testing.TB, encoded run.ExecutionState) run.Executi
 		t.Fatal(err)
 	}
 	delete(record["tasks"].([]any)[0].(map[string]any), "invocation")
-	return require(run.NewExecutionState(stateKind, record))
+	return require(run.NewExecutionState(executionStateKind, record))
 }
 
 // An absent member never reaches its type's decoder, so a task record without
@@ -47,5 +47,5 @@ func TestTeamRestoreRejectsATaskWithoutItsInvocation(t *testing.T) {
 
 func FuzzTeamRestoreRoundTrip(f *testing.F) {
 	definition, encoded := openTaskRecord(f)
-	conformancetest.FuzzRestoreRoundTrip(f, definition, stateKind, runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process), runtest.RestorePoint(input("initial"), withoutTaskInvocation(f, encoded), testTurn(1).Process))
+	conformancetest.FuzzRestoreRoundTrip(f, definition, executionStateKind, runtest.RestorePoint(input("initial"), encoded, testTurn(1).Process), runtest.RestorePoint(input("initial"), withoutTaskInvocation(f, encoded), testTurn(1).Process))
 }

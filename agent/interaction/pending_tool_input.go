@@ -1,6 +1,8 @@
 package interaction
 
 import (
+	"fmt"
+
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -25,7 +27,7 @@ func (p PendingToolInput) Valid() bool {
 // the committed Wait's own admission rule.
 func (p PendingToolInput) ResponseSignal(id run.SignalID, response run.Payload) (run.Signal, error) {
 	if !p.Valid() || !id.Valid() {
-		return run.Signal{}, ErrInvalidPendingToolInput
+		return run.Signal{}, fmt.Errorf("%w: an open question and a SignalID are required", ErrInvalidPendingToolInput)
 	}
 	response, err := p.wait.AdmitAnswer(response)
 	if err != nil {

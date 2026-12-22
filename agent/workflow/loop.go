@@ -34,16 +34,16 @@ type LoopConfig[T any] struct {
 	// a finite zero is rejected because a Loop runs its body at least once.
 	MaxIterations run.Quota
 
-	Predicate LoopPredicate[T]
+	Until LoopPredicate[T]
 }
 
 // Loop constructs the Stage that runs Body on its own output, at least once,
-// until Predicate holds. Body must accept and produce exactly T; the Stage
-// itself produces LoopResult[T].
+// until the Until predicate holds. Body must accept and produce exactly T; the
+// Stage itself produces LoopResult[T].
 func Loop[T any](config LoopConfig[T]) (Stage, error) {
-	body, limit, predicate := config.Body, config.MaxIterations, config.Predicate
-	if !run.QualifiedName(config.ID).Valid() || !body.Valid() || !limit.Allows(1) || predicate == nil {
-		return Stage{}, ErrInvalidStage
+	body, limit, until := config.Body, config.MaxIterations, config.Until
+	if !run.QualifiedName(config.ID).Valid() || !body.Valid() || !limit.Allows(1) || until == nil {
+		return Stage{}, fmt.Errorf("%w: loop %q requires a qualified ID, a bound Body, an Until predicate, and MaxIterations above zero", ErrInvalidStage, config.ID)
 	}
 	schema, schemaErr := jsonschema.For[T]()
 	result, resultErr := jsonschema.For[LoopResult[T]]()
@@ -68,7 +68,7 @@ func Loop[T any](config LoopConfig[T]) (Stage, error) {
 				if err != nil {
 					return outcome{}, err
 				}
-				satisfied, err := predicate(value)
+				satisfied, err := until(value)
 				if err != nil {
 					return outcome{}, fmt.Errorf("predicate: %w", err)
 				}

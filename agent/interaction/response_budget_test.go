@@ -113,7 +113,7 @@ func TestModelStreamAdmitsScopeEncodedDeltaBytesBeforeAccumulation(t *testing.T)
 			const limit = 512
 			produced, observed := 0, 0
 			closed := false
-			source := StreamModel(StreamModelConfig{MaxDeltaBytes: limit, Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
+			source := StreamModel(StreamModelConfig{MaxStreamBytes: limit, Streamer: chat.StreamerFunc(func(context.Context, *chat.Request) iter.Seq2[*chat.ResponseDelta, error] {
 				return func(yield func(*chat.ResponseDelta, error) bool) {
 					defer func() { closed = true }()
 					for range 1000 {

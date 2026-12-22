@@ -245,7 +245,7 @@ func TestOutputValidatesCompletedPlanningFacts(t *testing.T) {
 			if test.outcome == OutcomeAchieved {
 				output.WorldState = mustWorldState(t, done)
 			}
-			if err := output.Validate(); (err == nil) != test.valid || !test.valid && !errors.Is(err, ErrInvalidResult) {
+			if err := output.Validate(); (err == nil) != test.valid || !test.valid && !errors.Is(err, ErrInvalidOutput) {
 				t.Fatalf("Validate = %v, want valid=%t", err, test.valid)
 			}
 			if test.valid && output.PlanningPasses() != test.passes {
@@ -299,14 +299,14 @@ func TestAttemptAndOutputValidationShareResultClassification(t *testing.T) {
 		{ActionName: "action", Status: AttemptSucceeded, Diagnostic: "unexpected"},
 		{ActionName: "action", Status: AttemptFailed},
 	} {
-		if err := attempt.Validate(); !errors.Is(err, ErrInvalidResult) {
+		if err := attempt.Validate(); !errors.Is(err, ErrInvalidOutput) {
 			t.Fatalf("attempt classification lost: %v", err)
 		}
-		if err := (Output{Outcome: OutcomeAchieved, Attempts: []Attempt{attempt}}).Validate(); !errors.Is(err, ErrInvalidResult) {
+		if err := (Output{Outcome: OutcomeAchieved, Attempts: []Attempt{attempt}}).Validate(); !errors.Is(err, ErrInvalidOutput) {
 			t.Fatalf("nested attempt classification lost: %v", err)
 		}
 	}
-	if err := (Output{}).Validate(); !errors.Is(err, ErrInvalidResult) {
+	if err := (Output{}).Validate(); !errors.Is(err, ErrInvalidOutput) {
 		t.Fatalf("output classification lost: %v", err)
 	}
 }
@@ -365,7 +365,7 @@ func TestProblemRejectsInapplicableIncompleteAndOverflowingPlans(t *testing.T) {
 			t.Fatalf("invalid sequence %v was accepted: %v", names, err)
 		}
 	}
-	if _, err := (Problem{}).EvaluatePlan(t.Context(), Plan{}); !errors.Is(err, ErrInvalidPlan) {
+	if _, err := (Problem{}).EvaluatePlan(t.Context(), Plan{}); !errors.Is(err, ErrInvalidProblem) {
 		t.Fatalf("missing problem contract became a completed plan: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
