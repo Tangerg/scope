@@ -1,14 +1,13 @@
 package workflow
 
 import (
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/run/runtest"
-
 	"context"
 	"errors"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 type switchInput struct {

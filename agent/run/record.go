@@ -154,7 +154,7 @@ func (s SignalAdmitted) valid() bool          { return s.Process.Valid() && s.Si
 type Stepped struct {
 	Process    ProcessID  `json:"process"`
 	Step       uint64     `json:"step"`
-	Delivered  uint32     `json:"delivered" jsonwire:"required"`
+	Delivered  int        `json:"delivered" jsonwire:"required"`
 	Transition Transition `json:"transition"`
 	At         time.Time  `json:"at"`
 }
@@ -163,7 +163,7 @@ func (Stepped) recordKind() RecordKind { return RecordKindStepped }
 func (s Stepped) process() ProcessID   { return s.Process }
 
 func (s Stepped) valid() bool {
-	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.Consumed() <= s.Delivered && !s.At.IsZero()
+	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.consumed <= s.Delivered && !s.At.IsZero()
 }
 
 // conform holds the Transition a Strategy returned to the turn it answers and
@@ -186,7 +186,7 @@ func (s Stepped) conform(program Descriptor) (Stepped, error) {
 // Delivery does not consume the inbox. Only an arrival after this turn's
 // snapshot can make a Yield immediately runnable.
 func (s Stepped) suspends(inbox Inbox) bool {
-	return s.Transition.kind == TransitionKindYield && int(s.Delivered) == inbox.Len()
+	return s.Transition.kind == TransitionKindYield && s.Delivered == inbox.Len()
 }
 
 // Intents yields declared Effects in order under their committed identities.

@@ -121,7 +121,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 			records = append(records, SignalAdmitted{Process: root, Signal: signal, At: now})
 		}
 		for index := range count {
-			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: uint32(count - index), Transition: controlValue(Continue(1)), At: now})
+			records = append(records, Stepped{Process: root, Step: uint64(index + 1), Delivered: count - index, Transition: controlValue(Continue(1)), At: now})
 		}
 		log := integrityAppend(initial, records...)
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
@@ -223,7 +223,7 @@ func (e *effectCommitExecution) Step(_ context.Context, turn Turn) (Transition, 
 		}
 		e.completed++
 	}
-	consumed := uint32(turn.Messages.Len())
+	consumed := turn.Messages.Len()
 	if e.completed == benchmarkEffectCount {
 		return Complete(consumed, controlValue(EncodePayload(e.completed)))
 	}
@@ -255,7 +255,7 @@ func BenchmarkSiblingEffectCommit(b *testing.B) {
 					runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
 					child := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 						Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.sibling"), step: func(_ context.Context, turn Turn) (Transition, error) {
-							consumed := uint32(turn.Messages.Len())
+							consumed := turn.Messages.Len()
 							if turn.Step > effects {
 								return Complete(consumed, controlValue(EncodePayload(0)))
 							}
@@ -346,7 +346,7 @@ func (b *boundedEffectExecution) Snapshot() (ExecutionState, error) {
 
 func (b *boundedEffectExecution) Step(_ context.Context, turn Turn) (Transition, error) {
 	b.completed += turn.Messages.Len()
-	consumed := uint32(turn.Messages.Len())
+	consumed := turn.Messages.Len()
 	if b.completed == b.effects {
 		return Complete(consumed, controlValue(EncodePayload(b.completed)))
 	}

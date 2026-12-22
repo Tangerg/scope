@@ -302,7 +302,7 @@ func TestDelegateResultProjectionRequiresTheDeclaredOutputContract(t *testing.T)
 func TestToolProjectionRequiresTheExactProposalAndOutcomeVariant(t *testing.T) {
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store, CheckpointInterval: 1000})
-	program := compileTest(t, runtime, Config{Revision: "preparer", ContextPreparer: contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+	program := compileTest(t, runtime, Config{ContextPreparer: ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 		return PreparedContext{}, nil
 	}), Tools: toolSetTest(t, scriptTool{name: "echo", direct: true, invoke: func(context.Context, tool.Invocation) (tool.Result, error) {
 		return tool.Result{Output: tool.NewTextOutput("done")}, nil

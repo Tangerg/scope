@@ -251,7 +251,7 @@ func TestQueuedStartsStayBoundToTheirGrantsWhileAdmissionIsRunning(t *testing.T)
 					if turn.Step == 1 {
 						return initial, nil
 					}
-					return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(turn.Messages.Len())))
+					return Complete(turn.Messages.Len(), controlValue(EncodePayload(turn.Messages.Len())))
 				}}
 				program := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 					Definition: parent, Revision: "one", Children: []Program[Payload, Payload]{leaf.Erase()},
@@ -328,7 +328,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 				if turn.Step == 1 {
 					return Yield(0, []Effect{request})
 				}
-				return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
+				return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
 			}},
 			Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) { return outcome, nil }),
 			Revision:   "one",

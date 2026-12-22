@@ -1,15 +1,14 @@
 package workflow
 
 import (
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/run/runtest"
-
 	"context"
 	"errors"
 	"strconv"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
+	"github.com/Tangerg/scope/agent/run/runtest"
 )
 
 func TestTransformAndCallRunAsManagedChildProcess(t *testing.T) {

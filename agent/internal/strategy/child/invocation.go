@@ -198,18 +198,6 @@ func (i *Invocation) Accept(message run.Message) bool {
 	return true
 }
 
-// Advance applies the message that answers a lone child and returns how many
-// it consumed. Later messages belong to whatever follows.
-func (i *Invocation) Advance(messages run.Inbox, invalidProtocol error) (uint32, error) {
-	if messages.Len() == 0 {
-		return 0, nil
-	}
-	if !i.Accept(messages.At(0)) {
-		return 0, invalidProtocol
-	}
-	return 1, nil
-}
-
 // Outcome reads a finished invocation: the Output it completed with, or the
 // Failure that denied one. A rejected start and a failed child carry their own.
 // A child ended by a control has none, so its parent classifies that as

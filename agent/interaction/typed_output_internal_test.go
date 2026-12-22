@@ -28,7 +28,7 @@ func TestTypedOutputBindsProgramAndPreparedRetries(t *testing.T) {
 			}
 			return r.Messages, nil
 		},
-		ContextPreparer: contextPreparerFunc(func(_ context.Context, inv ContextInvocation) (PreparedContext, error) {
+		ContextPreparer: ContextPreparerFunc(func(_ context.Context, inv ContextInvocation) (PreparedContext, error) {
 			req := inv.Request()
 			if !bound(req) {
 				return PreparedContext{}, errors.New("preparation lost the program format")

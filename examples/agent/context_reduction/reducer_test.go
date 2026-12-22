@@ -9,14 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
 	corecontent "github.com/Tangerg/scope/core/content"
 	"github.com/Tangerg/scope/core/media"
 	"github.com/Tangerg/scope/core/modeltest"
 	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 func duplicateRequest() *chat.Request {

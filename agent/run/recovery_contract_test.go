@@ -51,13 +51,13 @@ func (d *dynamicChildExecution) Step(_ context.Context, turn Turn) (Transition, 
 		case Exit:
 			d.exited = true
 		case Signal:
-			return Complete(uint32(turn.Messages.Len()), value.Payload())
+			return Complete(turn.Messages.Len(), value.Payload())
 		}
 	}
 	if d.exited {
-		return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
+		return Yield(turn.Messages.Len(), nil, kernelWait())
 	}
-	return Yield(uint32(turn.Messages.Len()), nil)
+	return Yield(turn.Messages.Len(), nil)
 }
 
 func TestRecoveryRebindsSharedStaticChildren(t *testing.T) {

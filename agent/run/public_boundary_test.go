@@ -566,7 +566,7 @@ func TestBoundedDeltasDoNotChangeCommittedResults(t *testing.T) {
 		if turn.Step == 1 {
 			return Yield(0, []Effect{controlValue(NewDispatcherEffect(controlValue(ParsePayload(json.RawMessage(`0`))), replayNever))})
 		}
-		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
+		return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
 	}}
 	requests := make(chan EffectRequest, 1)
 	dispatcher := DispatcherFunc(func(_ context.Context, request EffectRequest, emit DeltaEmitter) (Settlement, error) {

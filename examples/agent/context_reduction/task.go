@@ -1,13 +1,12 @@
 package main
 
 import (
-	startrand "crypto/rand"
-	"maps"
-
 	"context"
+	"crypto/rand"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -190,16 +189,13 @@ func compileContext(build agentrun.Build, config contextProgramConfig) (agentrun
 	if err != nil {
 		return agentrun.Program[interaction.Input, interaction.Output]{}, err
 	}
-	interactionConfig := interaction.Config{
+	return interaction.Compile(build, interaction.Config{
 		Name: "example.context_reduction", Description: "Read reports and preserve every latest fact and constraint.",
 		Model: interaction.CallModel(config.Model), MaxModelCalls: agentrun.NewQuota(uint64(len(task.Documents) + 1)), Tools: tools,
-	}
-	// The reducer's trigger runs inside the Step, so the policy ID is the
-	// Revision that identifies it.
-	if policy.Reducer != nil {
-		interactionConfig.ContextPreparer, interactionConfig.Revision = policy.Reducer, policy.ID
-	}
-	return interaction.Compile(build, interactionConfig)
+		// Reducing before every call is cheap, and a recorded preparation per
+		// call is what the evaluation compares.
+		ContextPreparer: policy.Reducer,
+	})
 }
 
 func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recorded trajectory.Trajectory, runErr error) {
@@ -216,7 +212,7 @@ func runTask(ctx context.Context, task contextTask, policy contextPolicy) (recor
 	if err != nil {
 		return recorded, err
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "example", Key: startrand.Text()}, Input: contextInput()})
+	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "example", Key: rand.Text()}, Input: contextInput()})
 	if err != nil {
 		return recorded, err
 	}

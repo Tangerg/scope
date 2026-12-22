@@ -497,7 +497,7 @@ func (p *processState) hasStarted(key ChildKey) bool {
 // distinctStarts reports whether every child start the parent has yet to learn
 // the end of, and every one in declared, names a different new child. A key is
 // free again only after a Step consumes the StartRejection that names it.
-func (p *processState) distinctStarts(declared []Effect, consumed uint32) bool {
+func (p *processState) distinctStarts(declared []Effect, consumed int) bool {
 	claimed := make(map[ChildKey]struct{})
 	available := func(key ChildKey) bool { return !p.hasStarted(key) && claim(claimed, key) }
 	for _, message := range p.inbox().messages[consumed:] {
@@ -736,7 +736,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 		return ErrInvalidLog
 	}
 	transition, delivered := step.Transition, step.Delivered
-	if uint64(delivered) > uint64(p.inbox().Len()) {
+	if delivered > p.inbox().Len() {
 		return ErrInvalidTransition
 	}
 	_, charge := UsageFromRecord(step)
@@ -761,7 +761,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 }
 
 // admitWaits keeps each wait key bound to one contract and one answer.
-func (p *processState) admitWaits(waits []Wait, delivered uint32) error {
+func (p *processState) admitWaits(waits []Wait, delivered int) error {
 	answered := 0
 	for _, wait := range waits {
 		if captured, exists := p.waits[wait.Key]; exists && !captured.wait.equal(wait) {
@@ -808,7 +808,7 @@ func (p *processState) reservedMessages() uint64 {
 
 // Check the projected usage before committing a Step or signal batch.
 // Recovery applies the same limits to the restored obligations with zero charge.
-func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed uint32) error {
+func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed int) error {
 	usage, err := p.usage().add(charge)
 	if err != nil {
 		return err
@@ -820,7 +820,7 @@ func (p *processState) admitResources(limits TreeLimits, charge Usage, consumed 
 	if !p.started.Budget.covers(usage, p.allocated, reserved) {
 		return ErrResourceLimitExceeded
 	}
-	remaining := uint64(p.inbox().Len()) - uint64(consumed)
+	remaining := uint64(p.inbox().Len() - consumed)
 	if !sumFits(limits.MaxPendingMessages, remaining, charge.AcceptedMessages, reserved) {
 		return ErrResourceLimitExceeded
 	}

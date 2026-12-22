@@ -8,9 +8,9 @@ import (
 	"github.com/Tangerg/scope/core/tool"
 )
 
-// recovering returns what program binds and what request asks for, once it proves
-// that program declared request as an Effect of op.
-func recovering[I, O any](program run.Program[I, O], request run.EffectRequest, op operation) (*definition, effectEnvelope, error) {
+// declaredEffect returns what program binds and what request asks for, once it
+// proves that program declared request as an Effect of op.
+func declaredEffect[I, O any](program run.Program[I, O], request run.EffectRequest, op operation) (*definition, effectEnvelope, error) {
 	definition, err := definitionOf(program)
 	if err != nil {
 		return nil, effectEnvelope{}, err
@@ -31,7 +31,7 @@ func recovering[I, O any](program run.Program[I, O], request run.EffectRequest, 
 // SettleModelResult validates an investigated model response against the exact
 // bound program and original effect. The effective input is already frozen.
 func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRequest, response *chat.Response) (run.Settlement, error) {
-	definition, _, err := recovering(program, request, operationModelCall)
+	definition, _, err := declaredEffect(program, request, operationModelCall)
 	if err != nil {
 		return run.Settlement{}, err
 	}
@@ -43,7 +43,7 @@ func SettleModelResult[I, O any](program run.Program[I, O], request run.EffectRe
 // against the conversation the preparation was offered when the Host resolves
 // the effect.
 func SettlePreparedContext[I, O any](program run.Program[I, O], request run.EffectRequest, prepared PreparedContext) (run.Settlement, error) {
-	definition, _, err := recovering(program, request, operationPrepare)
+	definition, _, err := declaredEffect(program, request, operationPrepare)
 	if err != nil {
 		return run.Settlement{}, err
 	}
@@ -56,7 +56,7 @@ func SettlePreparedContext[I, O any](program run.Program[I, O], request run.Effe
 // SettleToolResult admits investigated output for the exact Tool in request.
 // The bound discovery projection derives any disclosure from that output.
 func SettleToolResult[I, O any](program run.Program[I, O], request run.EffectRequest, result tool.Result, disposition ResultDisposition) (run.Settlement, error) {
-	definition, envelope, err := recovering(program, request, operationToolCall)
+	definition, envelope, err := declaredEffect(program, request, operationToolCall)
 	if err != nil {
 		return run.Settlement{}, err
 	}

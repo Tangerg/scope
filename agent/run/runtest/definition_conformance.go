@@ -362,7 +362,7 @@ func RestorePoint(input run.Payload, state run.ExecutionState, process run.Proce
 func UnconsumedEffects(before run.RestorePoint, turn run.Turn, transition run.Transition) []run.EffectPosition {
 	consumed := make(map[run.EffectID]struct{})
 	for i, message := range turn.Messages.All {
-		if uint32(i) == transition.Consumed() {
+		if i == transition.Consumed() {
 			break
 		}
 		if completion, ok := message.(run.Completion); ok {
@@ -445,7 +445,7 @@ func validateTransition(transition run.Transition, messageCount int) error {
 	if !transition.Valid() {
 		return errors.New("runtest: Step returned an invalid Transition")
 	}
-	if uint64(transition.Consumed()) > uint64(messageCount) {
+	if transition.Consumed() > messageCount {
 		return fmt.Errorf(
 			"runtest: Step consumed %d messages from a prefix of %d",
 			transition.Consumed(), messageCount,

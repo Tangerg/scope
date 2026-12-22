@@ -196,8 +196,6 @@ func TestContextReductionPairedQualityAndSize(t *testing.T) {
 // Tool protocol still complete; otherwise the gate would only test execution.
 type corruptingReducer struct{}
 
-func (corruptingReducer) PreparationTrigger() func(uint64, *chat.Request) bool { return everyModelCall }
-
 func (corruptingReducer) PrepareContext(_ context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
 	request := invocation.Request()
 	messages := request.Messages

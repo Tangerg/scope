@@ -93,7 +93,7 @@ func BenchmarkProposalScheduling(b *testing.B) {
 				for b.Loop() {
 					e := execution{definition: d, state: executionState{ModelCallCount: 1}}
 					var err error
-					launched, err = e.advanceRound(b.Context(), turn, admittedRound(b, d, response), 0)
+					launched, err = e.advanceRound(b.Context(), turn, admittedRound(b, d, response))
 					if err != nil {
 						b.Fatal(err)
 					}

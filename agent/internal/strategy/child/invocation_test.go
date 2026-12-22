@@ -2,7 +2,6 @@ package child
 
 import (
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"reflect"
 	"testing"
 
@@ -63,31 +62,6 @@ func TestInvocationAwaitsExactlyOneAnswerFromItsChild(t *testing.T) {
 			}
 			if checkpoint.Done() || checkpoint.Process() != worker {
 				t.Fatal("advancing the child modified a prior copy")
-			}
-		})
-	}
-}
-
-func TestAdvanceConsumesOnlyTheAnswerOfALoneChild(t *testing.T) {
-	violation := errors.New("violation")
-	exit := run.Exit{Child: worker, Termination: finished}
-	later := run.Exit{Child: value(run.ParseProcessID("root/sibling")), Termination: finished}
-	for _, sample := range []struct {
-		name     string
-		messages []run.Message
-		consumed uint32
-		done     bool
-		err      error
-	}{
-		{"nothing yet", nil, 0, false, nil},
-		{"answer before later work", []run.Message{exit, later}, 1, true, nil},
-		{"another message first", []run.Message{later, exit}, 0, false, violation},
-	} {
-		t.Run(sample.name, func(t *testing.T) {
-			invocation := Open(worker)
-			consumed, err := invocation.Advance(value(run.NewInbox(sample.messages...)), violation)
-			if consumed != sample.consumed || invocation.Done() != sample.done || !errors.Is(err, sample.err) {
-				t.Fatalf("Advance = %d, %v; done=%t", consumed, err, invocation.Done())
 			}
 		})
 	}

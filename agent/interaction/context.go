@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -114,47 +112,26 @@ func (p PreparedContext) admit(d *definition, offered modelRequest) (modelReques
 	return offered, nil
 }
 
-// A ContextReducer prepares a replacement for a selected model call.
-type ContextReducer interface {
-	// PrepareContext runs inside a recorded Effect. An error leaves the Effect
-	// Unknown unless an invocation.Failure establishes a definite outcome for
-	// the complete preparation, including any work performed by a reducer.
-	PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
-}
-
 // ContextPreparer rewrites the retained context through external work, such as
 // a model summary, as its own recorded Effect before a model call. Steering
 // received during preparation revises the input. The same model-call sequence
 // can then have a new preparation Effect with a different identity.
 type ContextPreparer interface {
-	ContextReducer
-
-	// PreparationTrigger returns the predicate deciding, before each model
-	// call, whether PrepareContext runs. It receives the call's sequence and
-	// the request the call would send. Compile reads it once; the predicate
-	// then runs inside the Step and is replayed on recovery, so it must be
-	// deterministic and bounded, neither mutate nor retain its arguments, and
-	// capture neither the preparer nor any backend. Nil is a configuration
-	// error. Revision covers it.
-	PreparationTrigger() func(sequence uint64, request *chat.Request) bool
+	// PrepareContext runs inside the recorded Effect. An error leaves the Effect
+	// Unknown unless an invocation.Failure establishes a definite outcome for
+	// the complete preparation, including any work it handed to another preparer.
+	PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
 }
 
-// freezeTrigger reads the trigger of preparer once, so the Step side
-// keeps a frozen predicate and never the preparer itself.
-func freezeTrigger(preparer ContextPreparer) (trigger func(uint64, *chat.Request) bool, err error) {
-	if preparer == nil {
-		return nil, nil
-	}
-	if lo.IsNil(preparer) {
-		return nil, fmt.Errorf("%w: ContextPreparer is typed nil", ErrInvalidConfig)
-	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			trigger, err = nil, fmt.Errorf("%w: %w", ErrInvalidConfig, &run.CallbackPanicError{Operation: "ContextPreparer.PreparationTrigger", Value: recovered})
-		}
-	}()
-	if trigger = preparer.PreparationTrigger(); trigger == nil {
-		return nil, fmt.Errorf("%w: ContextPreparer.PreparationTrigger returned nil", ErrInvalidConfig)
-	}
-	return trigger, nil
+type ContextPreparerFunc func(ctx context.Context, invocation ContextInvocation) (PreparedContext, error)
+
+func (c ContextPreparerFunc) PrepareContext(ctx context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	return c(ctx, invocation)
 }
+
+// PreparationTrigger decides, before each model call, whether the
+// ContextPreparer prepares its context. It receives the call's sequence and the
+// request the call would send. It runs inside the Step and is replayed on
+// recovery, so it must be deterministic and bounded, neither mutate nor retain
+// its arguments, and capture neither the preparer nor any backend.
+type PreparationTrigger func(sequence uint64, request *chat.Request) bool

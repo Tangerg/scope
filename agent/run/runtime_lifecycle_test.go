@@ -34,7 +34,7 @@ func lifecycleCallDefinition(t testing.TB, policy EffectPolicy) *boundaryDefinit
 		if turn.Step == 1 {
 			return Yield(0, []Effect{effect})
 		}
-		return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
+		return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
 	}}
 }
 
@@ -140,7 +140,7 @@ func TestForegroundContextControlsTheTreeButStartDetaches(t *testing.T) {
 				if turn.Step == 1 {
 					started <- turn.Process
 				}
-				return Yield(uint32(turn.Messages.Len()), nil, kernelWait())
+				return Yield(turn.Messages.Len(), nil, kernelWait())
 			}}
 			program := controlValue(runtime.Build().Bind[int, int](BindingConfig{Definition: definition, Revision: "one"}))
 			ctx, cancel := context.WithCancel(t.Context())
@@ -754,7 +754,7 @@ func (c *childControlExecution) Snapshot() (ExecutionState, error) {
 
 // The control is declared with the start it depends on, before either settles.
 func (c *childControlExecution) Step(_ context.Context, turn Turn) (Transition, error) {
-	consumed := uint32(turn.Messages.Len())
+	consumed := turn.Messages.Len()
 	if !c.started {
 		c.started = true
 		key := controlValue(ParseChildKey("controlled"))

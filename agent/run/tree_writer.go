@@ -396,7 +396,7 @@ func proposeStep(ctx context.Context, program Program[Payload, Payload], executi
 	if err != nil {
 		return frozenRecord{}, nil, stepFailure(err, failureExecutionStepFailed)
 	}
-	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(turn.Messages.Len()), Transition: transition, At: recordedNow()}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: turn.Messages.Len(), Transition: transition, At: recordedNow()}
 	var frozen frozenRecord
 	if step, err = step.conform(program.descriptor); err == nil {
 		frozen, err = limits.freeze(step)

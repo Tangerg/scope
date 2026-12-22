@@ -193,7 +193,7 @@ func TestEffectsAndTransitionsUseOneCurrentWireSchema(t *testing.T) {
 			t.Fatalf("invalid Effect accepted: %s", raw)
 		}
 	}
-	for _, raw := range []string{`{}`, `{"kind":"continue"}`, `{"kind":"continue","consumed":null}`, `{"kind":"continue","consumed":0,"output":null}`, `{"kind":"checkpoint","consumed":0}`, `{"kind":"yield","consumed":0,"waits":[{}]}`, `{"kind":"fail","consumed":0}`} {
+	for _, raw := range []string{`{}`, `{"kind":"continue"}`, `{"kind":"continue","consumed":null}`, `{"kind":"continue","consumed":-1}`, `{"kind":"continue","consumed":0,"output":null}`, `{"kind":"checkpoint","consumed":0}`, `{"kind":"yield","consumed":0,"waits":[{}]}`, `{"kind":"fail","consumed":0}`} {
 		var transition Transition
 		if err := jsonv2.Unmarshal([]byte(raw), &transition); err == nil {
 			t.Fatalf("invalid Transition accepted: %s", raw)

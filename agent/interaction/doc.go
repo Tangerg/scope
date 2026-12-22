@@ -54,8 +54,8 @@
 //
 // [NewSteerSignal] applies unaddressed steering at the next safe boundary,
 // before the next model request, without canceling work in flight.
-// [ContextPolicy], [CompletionValidator], and the [ContextPreparer] trigger run in
-// replayed Steps; context work that needs I/O runs as the preparer's own Effect.
+// [ContextPolicy], [PreparationTrigger] and [CompletionValidator] run in replayed
+// Steps; context work that needs I/O runs as the [ContextPreparer]'s own Effect.
 // [ContextInvocation.Request] builds its tool list from the bound program and
 // retained disclosures. A one-time request can omit a portable discovery
 // exchange without losing its retained tools. Superseded preparations never

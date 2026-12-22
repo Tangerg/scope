@@ -1,16 +1,14 @@
 package workflow
 
 import (
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/run/runtest"
-
 	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 

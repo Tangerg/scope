@@ -36,7 +36,6 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 			return run.Transition{}, ErrInvalidProtocol
 		}
 	}
-	consumed := uint32(turn.Messages.Len())
 	if turn.Step == 1 {
 		if err := e.enter(0, e.input); err != nil {
 			return run.Transition{}, err
@@ -48,11 +47,11 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 			return run.Transition{}, err
 		}
 		if e.state.Children.Open() > 0 {
-			return run.Yield(consumed, starts)
+			return run.Yield(turn.Messages.Len(), starts)
 		}
 		outputs, failure := e.outputs()
 		if failure.Valid() {
-			return run.Fail(consumed, failure)
+			return run.Fail(turn.Messages.Len(), failure)
 		}
 		result, err := e.state.batch.finish(ctx, outputs)
 		if err != nil {
@@ -62,7 +61,7 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		case result.again != nil:
 			err = e.visit(*result.again, result.value)
 		case uint64(e.state.StageIndex)+1 == uint64(len(e.definition.stages)):
-			return run.Complete(consumed, result.value)
+			return run.Complete(turn.Messages.Len(), result.value)
 		default:
 			err = e.enter(e.state.StageIndex+1, result.value)
 		}

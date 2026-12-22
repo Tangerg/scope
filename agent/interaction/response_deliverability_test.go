@@ -33,7 +33,7 @@ func TestCompleteFailsDefinitelyWhenFinalOutputExceedsDeliverableSize(t *testing
 		t.Fatalf("test output is not structurally valid: %v", validateErr)
 	}
 
-	transition, completeErr := execution.complete(0, output)
+	transition, completeErr := execution.complete(testTurn(2), output)
 	if completeErr != nil {
 		t.Fatalf("undeliverable output returned an opaque error, not a definite failure: %v", completeErr)
 	}

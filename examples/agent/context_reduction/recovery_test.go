@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	startrand "crypto/rand"
+	"crypto/rand"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"reflect"
@@ -67,8 +67,6 @@ type contextProbe struct {
 	last     *chat.Request
 }
 
-func (*contextProbe) PreparationTrigger() func(uint64, *chat.Request) bool { return everyModelCall }
-
 func (c *contextProbe) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
 	request := invocation.Request()
 	prepared, err := (duplicateToolOutputReducer{}).PrepareContext(ctx, invocation)
@@ -129,7 +127,7 @@ func TestRestoredContextDoesNotRegrowOrChangeAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "test", Key: startrand.Text()}, Input: contextInput()})
+	root, err := runtime.Start(ctx, program, agentrun.StartRequest[interaction.Input]{ID: agentrun.StartID{Scope: "test", Key: rand.Text()}, Input: contextInput()})
 	if err != nil {
 		t.Fatal(err)
 	}

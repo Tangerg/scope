@@ -181,7 +181,7 @@ func TestTeamValidatesDecisionAuthorityBeforeEffects(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			execution := restoredCoordinator(t, definition, test.tasks)
-			transition, err := execution.applyDecision(t.Context(), testTurn(2), test.decision, 0)
+			transition, err := execution.applyDecision(t.Context(), testTurn(2), test.decision)
 			if err == nil || transition.Valid() {
 				t.Fatalf("invalid decision declared effects: %+v, %v", transition, err)
 			}
@@ -198,7 +198,7 @@ func TestTeamSignalControlKeepsReceiptSeparateFromTaskExit(t *testing.T) {
 	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
 	decision := Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: signal}}}
-	transition := require(execution.applyDecision(t.Context(), testTurn(2), decision, 0))
+	transition := require(execution.applyDecision(t.Context(), testTurn(2), decision))
 	actual := require(jsonv2.Marshal(transition.Effects()))
 	expected := require(jsonv2.Marshal([]run.Effect{require(run.NewChildSignalEffect(process, signal))}))
 	if string(actual) != string(expected) {
@@ -226,7 +226,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 	process := require(testTurn(1).Process.Child(key))
 	execution := restoredCoordinator(t, definition, []taskState{{Request: request("task", config.Workers[0].Program.Descriptor().Name(), "work"), Invocation: child.Open(process)}})
 	signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("answer")), Payload: input("ready")}))
-	require(execution.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: signal}}}, 0))
+	require(execution.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Controls: []Control{{Task: key, Signal: signal}}}))
 	waiting := require(execution.Step(t.Context(), testTurn(3, run.Exit{Child: process, Termination: completed("already finished")})))
 	if waiting.Kind() != run.TransitionKindYield || waiting.EffectCount() != 0 {
 		t.Fatal("task completion started another coordinator before the control outcome existed")

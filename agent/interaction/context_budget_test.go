@@ -33,10 +33,10 @@ func TestSteeringDuringBudgetCheckCannotDispatchAnUncountedRequest(t *testing.T)
 		return int64(len(request.Messages)), nil
 	})
 	budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
-	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
+	preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget}))
 	runtime := conformancetest.Runtime(t, run.Config{Store: run.NewMemoryStore(), CheckpointInterval: 1})
 	program := compileTest(t, runtime, Config{
-		Revision: "budget", ContextPreparer: preparer, MaxModelCalls: run.NewQuota(1),
+		ContextPreparer: preparer, MaxModelCalls: run.NewQuota(1),
 		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
 			calls.Add(1)
 			return finalResponse("sent"), nil
@@ -80,7 +80,7 @@ func TestBudgetAcceptanceKeepsTheCheckedConversationOutsideTheResponseLimit(t *t
 	runtime := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
 	program := compileTest(t, runtime, Config{
 		Revision: "budget", MaxResponseBytes: 512,
-		ContextPreparer: mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget})),
+		ContextPreparer: mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget})),
 		ContextPolicy: func(request *chat.Request) ([]chat.Message, error) {
 			return append(request.Messages, chat.NewUserMessage(chat.NewTextPart(large))), nil
 		},
@@ -125,9 +125,9 @@ func TestBudgetAfterReductionUsesRetainedToolDisclosures(t *testing.T) {
 				return int64(len(request.Tools)), nil
 			})
 			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
-			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
+			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{
 				Budget: budget,
-				Reducer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+				Reducer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 					request := invocation.Request()
 					return PreparedContext{Messages: request.Messages[:1], Request: test.request}, nil
 				}),
@@ -140,7 +140,7 @@ func TestBudgetAfterReductionUsesRetainedToolDisclosures(t *testing.T) {
 				return finalResponse("done"), nil
 			})
 			runtime := conformancetest.Runtime(t, run.Config{})
-			program := compileTest(t, runtime, Config{Revision: "budget", ContextPreparer: preparer, Model: CallModel(model), Tools: contextDiscoveryTools()})
+			program := compileTest(t, runtime, Config{ContextPreparer: preparer, Model: CallModel(model), Tools: contextDiscoveryTools()})
 			output := awaitOutput(t, startInteraction(t, runtime, program))
 			want := []observed{{tools: 1, last: "work"}, test.want}
 			if output.ModelResponse.Text() != "done" || !slices.Equal(sent, want) || len(counted) != 3 || counted[0] != want[0] || counted[1].tools != 2 || counted[2] != test.want {
@@ -171,12 +171,12 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 		}
 		return messages, nil
 	}
-	preparer := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	preparer := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		request := invocation.Request()
 		messages, err := edit(request)
 		return PreparedContext{Messages: messages}, err
 	})
-	temporary := contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	temporary := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		request := invocation.Request()
 		messages, err := edit(request)
 		return PreparedContext{Request: &Input{Messages: messages}}, err
@@ -188,12 +188,11 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 	}{
 		{"preparer", Config{ContextPreparer: preparer}, FailureDispatchRejected},
 		{"temporary", Config{ContextPreparer: temporary}, FailureDispatchRejected},
-		{"policy", Config{ContextPolicy: edit}, FailureContextPolicyFailed},
+		{"policy", Config{Revision: "edit", ContextPolicy: edit}, FailureContextPolicyFailed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})
 			config := test.config
-			config.Revision = "prepare"
 			config.Tools = contextDiscoveryTools()
 			calls := 0
 			config.Model = CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {
@@ -213,7 +212,7 @@ func TestContextReplacementRejectsEditedSearchEvidenceAtAdmission(t *testing.T) 
 	}
 }
 
-func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *testing.T) {
+func TestBudgetedPreparerCountsTheSameToolOfferingBeforeAndAfterReduction(t *testing.T) {
 	var counted int
 	counter := requestCounterFunc(func(_ context.Context, request *chat.Request) (int64, error) {
 		counted++
@@ -236,9 +235,9 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 	definition := mustValue(newDefinition(Config{Name: "test.budget", Description: "Measure the prepared request.", Tools: contextDiscoveryTools()}))
 	call := modelRequest{sequence: 1, context: workingContext{Input: input}}
 	invocation := ContextInvocation{offered: &call, definition: definition}
-	preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{
+	preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{
 		Budget: budget,
-		Reducer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		Reducer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 			input := invocation.Request()
 			if input.Messages[0].Role != chat.RoleSystem || input.Tools[0].Name != "lookup" {
 				t.Fatal("counter changed the request passed to the reducer")
@@ -249,7 +248,7 @@ func TestBudgetedContextCountsTheSameToolOfferingBeforeAndAfterReduction(t *test
 	if prepared, err := preparer.PrepareContext(t.Context(), invocation); err != nil || len(prepared.Messages) != 2 || counted != 2 || prepared.Messages[0].Role != chat.RoleSystem || len(call.context.Messages) != 3 {
 		t.Fatalf("reduced messages=%v counted=%d error=%v", prepared.Messages, counted, err)
 	}
-	withoutReducer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget}))
+	withoutReducer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget}))
 	if _, err := withoutReducer.PrepareContext(t.Context(), invocation); !errors.Is(err, chat.ErrContextLimit) {
 		t.Fatalf("oversized request was admitted: %v", err)
 	}
@@ -285,11 +284,11 @@ func TestOnlyMeasuredOverflowCanTriggerReduction(t *testing.T) {
 					return 0, tc.cause
 				}),
 			}))
-			reducer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+			reducer := ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 				reduced++
 				return PreparedContext{}, nil
 			})
-			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
+			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			config := Config{Name: "test.count", Description: "Require a completed measurement.", ContextPreparer: preparer}
 			backend := dispatcher{definition: mustValue(newDefinition(config)), contextPreparer: preparer}
 			call := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}

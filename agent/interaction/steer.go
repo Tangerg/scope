@@ -19,7 +19,7 @@ type steerInput struct {
 
 func (steerInput) JSONSchemaConstraints() jsonschema.Constraints {
 	return jsonschema.Constraints{Properties: map[string]jsonschema.Constraints{
-		"messages": {MinItems: new(uint64(minimumSteeringMessages))},
+		"messages": {MinItems: new(uint64(minSteerMessages))},
 	}}
 }
 
@@ -33,7 +33,7 @@ func (s steerBatch) empty() bool {
 }
 
 func (s steerBatch) validate() error {
-	if err := validateSteeringMessages(s.Messages); err != nil {
+	if err := validateSteerMessages(s.Messages); err != nil {
 		return err
 	}
 	return validateSteerSignalIDs(s.SignalIDs)
@@ -51,7 +51,7 @@ func (s *steerBatch) collect(signal run.Signal) error {
 		return fmt.Errorf("%w: %w", ErrInvalidSteer, err)
 	}
 	messages := envelope.Steer.Messages
-	if err := validateSteeringMessages(messages); err != nil {
+	if err := validateSteerMessages(messages); err != nil {
 		return err
 	}
 	s.Messages = append(s.Messages, messages...)
@@ -85,7 +85,7 @@ func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, erro
 	if !id.Valid() {
 		return run.Signal{}, ErrInvalidSteer
 	}
-	if err := validateSteeringMessages(messages); err != nil {
+	if err := validateSteerMessages(messages); err != nil {
 		return run.Signal{}, err
 	}
 	value, err := run.EncodePayload(steerSignal{Steer: steerInput{Messages: messages}})
@@ -95,10 +95,10 @@ func NewSteerSignal(id run.SignalID, messages ...chat.Message) (run.Signal, erro
 	return run.NewSignal(run.SignalConfig{ID: id, Payload: value})
 }
 
-const minimumSteeringMessages = 1
+const minSteerMessages = 1
 
-func validateSteeringMessages(messages []chat.Message) error {
-	if len(messages) < minimumSteeringMessages {
+func validateSteerMessages(messages []chat.Message) error {
+	if len(messages) < minSteerMessages {
 		return fmt.Errorf("%w: at least one message is required", ErrInvalidSteer)
 	}
 	for index := range messages {

@@ -11,6 +11,29 @@ import (
 // Config describes one Interaction. Cumulative quotas default to unlimited;
 // the Host retains cancellation and capacity controls.
 type Config struct {
+	Name        string
+	Description string
+	Model       ModelSource
+	// MaxModelCalls bounds model Effects in one Interaction. Its zero value is
+	// unlimited; a finite zero is rejected because an Interaction needs a model call.
+	MaxModelCalls run.Quota
+	// MaxResponseBytes bounds each prepared-context and model-result
+	// settlement. Zero uses the runtime payload limit; a limit below the
+	// smallest complete model response is rejected.
+	MaxResponseBytes int
+	// Tools freezes tool admission and execution policy.
+	Tools ToolSet
+	// Delegates is the frozen model-visible manifest of exact child Programs.
+	// Names must be unique and must not collide with ordinary Tools.
+	Delegates []Delegate
+	// ContextPolicy optionally rewrites the retained context before each model
+	// call. Nil keeps WorkingContext unchanged.
+	ContextPolicy ContextPolicy
+	// ContextPreparer, when set, prepares the model context as an external
+	// Effect before each model call PreparationTrigger selects.
+	ContextPreparer ContextPreparer
+	// PreparationTrigger requires a ContextPreparer. Nil selects every call.
+	PreparationTrigger PreparationTrigger
 	// Output optionally fixes a typed format. It requires a finite MaxModelCalls
 	// and a Revision covering the decoder. Input and PreparedContext.Request
 	// must then leave Options.OutputFormat unset.
@@ -19,34 +42,13 @@ type Config struct {
 	// against the current WorkingContext and accumulated typed Delegate
 	// Artifacts. It runs only after Output accepts the completion.
 	CompletionValidator CompletionValidator
-	// ContextPolicy optionally rewrites the retained context before each model
-	// call. Nil keeps WorkingContext unchanged.
-	ContextPolicy ContextPolicy
-	// ContextPreparer, when set, prepares the model context as an external
-	// Effect before each model call its trigger selects.
-	ContextPreparer ContextPreparer
-	Name            string
-	Description     string
 	// Revision identifies the Step-side callbacks the Interaction runs and
-	// replays: the Output decoder, ContextPolicy, CompletionValidator and
-	// the ContextPreparer trigger. It is required exactly when one of them
-	// is set. Declarative configuration is digested automatically, the
-	// ToolSet carries its own Revision, and Effect-side collaborators, such as
-	// the model, Tool execution and middleware, do not affect replay.
+	// replays: the Output decoder, ContextPolicy, PreparationTrigger and
+	// CompletionValidator. It is required exactly when one of them is set.
+	// Declarative configuration is digested automatically, the ToolSet carries
+	// its own Revision, and Effect-side collaborators, such as the model, the
+	// ContextPreparer, Tool execution and middleware, do not affect replay.
 	Revision string
-	Model    ModelSource
-	// Tools freezes tool admission and execution policy.
-	Tools ToolSet
-	// MaxModelCalls bounds model Effects in one Interaction. Its zero value is
-	// unlimited; a finite zero is rejected because an Interaction needs a model call.
-	MaxModelCalls run.Quota
-	// MaxResponseBytes bounds each prepared-context and model-result
-	// settlement. Zero uses the runtime payload limit; a limit below the
-	// smallest complete model response is rejected.
-	MaxResponseBytes int
-	// Delegates is the frozen model-visible manifest of exact child Programs.
-	// Names must be unique and must not collide with ordinary Tools.
-	Delegates []Delegate
 }
 
 // ValidateProgram returns run.ErrInvalidProgram unless Compile bound program.
@@ -60,7 +62,7 @@ func ValidateProgram(program run.Program[Input, Output]) error {
 // Go input/output against the same schemas used at dispatch and recovery.
 func Compile(build run.Build, config Config) (run.Program[Input, Output], error) {
 	var zero run.Program[Input, Output]
-	callbacks := config.Output.format != nil || config.ContextPolicy != nil || config.CompletionValidator != nil || config.ContextPreparer != nil
+	callbacks := config.Output.format != nil || config.ContextPolicy != nil || config.PreparationTrigger != nil || config.CompletionValidator != nil
 	if callbacks != (config.Revision != "") {
 		return zero, fmt.Errorf("%w: Revision must identify the configured Step-side callbacks", run.ErrInvalidProgram)
 	}
@@ -83,16 +85,17 @@ func Compile(build run.Build, config Config) (run.Program[Input, Output], error)
 		delegates = append(delegates, configuredDelegate{d.definition, d.child})
 	}
 	policy := struct {
-		ContextPolicy, ContextPreparer, CompletionValidator bool
-		OutputFormat                                        *chat.OutputFormat `json:",omitzero"`
-		MaxModelCalls                                       run.Quota
-		Tools                                               toolConfiguration
-		MaxResponseBytes, MaxStreamDeltaBytes               int
-		Delegates                                           []configuredDelegate
+		ContextPolicy, ContextPreparer, PreparationTrigger, CompletionValidator bool
+		OutputFormat                                                            *chat.OutputFormat `json:",omitzero"`
+		MaxModelCalls                                                           run.Quota
+		Tools                                                                   toolConfiguration
+		MaxResponseBytes, MaxStreamDeltaBytes                                   int
+		Delegates                                                               []configuredDelegate
 	}{
 		OutputFormat:        definition.output.format,
 		ContextPolicy:       config.ContextPolicy != nil,
 		ContextPreparer:     config.ContextPreparer != nil,
+		PreparationTrigger:  config.PreparationTrigger != nil,
 		CompletionValidator: config.CompletionValidator != nil,
 		MaxModelCalls:       definition.maxModelCalls,
 		Tools:               config.Tools.configuration(),

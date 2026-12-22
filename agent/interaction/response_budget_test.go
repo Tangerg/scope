@@ -174,8 +174,7 @@ func TestRawHostResolutionCannotBypassBoundResponseBudget(t *testing.T) {
 			large := strings.Repeat("x", limit)
 			outcome := mustValue((resultEnvelope{ModelResult: finalResponse(large)}).settlement())
 			if op == operationPrepare {
-				config.Revision = "lost-preparation"
-				config.ContextPreparer = contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+				config.ContextPreparer = ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 					return PreparedContext{}, errors.New("preparation receipt lost")
 				})
 				outcome = mustValue((resultEnvelope{Prepared: &preparedRecord{Context: &messageChange{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart(large))}}}}).settlement())
@@ -253,7 +252,7 @@ func TestPreparationKeepsOnlyEvidenceForTheWholeAttempt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			send := func(limit int) (run.Settlement, error) {
-				cfg := Config{Name: "test.receipts", Description: "Check preparation receipts.", MaxResponseBytes: limit, ContextPreparer: contextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
+				cfg := Config{Name: "test.receipts", Description: "Check preparation receipts.", MaxResponseBytes: limit, ContextPreparer: ContextPreparerFunc(func(ctx context.Context, _ ContextInvocation) (PreparedContext, error) {
 					if err := metering.FromContext(ctx).Record(receipt); err != nil {
 						return PreparedContext{}, err
 					}
@@ -300,13 +299,13 @@ func TestBudgetedPreparationScopesNonExecutionToTheDeclinedOperation(t *testing.
 					return 3, metering.FromContext(ctx).Record(receipt)
 				}),
 			}))
-			reducer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+			reducer := ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 				if stage == "reduction" {
 					return PreparedContext{}, declined
 				}
 				return PreparedContext{}, nil
 			})
-			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
+			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			cfg := Config{Name: "test.prerequisite", Description: "Preserve completed work.", ContextPreparer: preparer}
 			backend := dispatcher{definition: mustValue(newDefinition(cfg)), contextPreparer: preparer}
 			request := modelRequest{sequence: 1, context: workingContext{Input: testInput()}}

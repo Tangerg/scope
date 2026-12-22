@@ -2,7 +2,6 @@ package interaction
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 
@@ -11,14 +10,6 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
 )
-
-// triggeredPreparer prepares only the model calls its trigger selects.
-type triggeredPreparer struct {
-	contextPreparerFunc
-	trigger func() func(uint64, *chat.Request) bool
-}
-
-func (t triggeredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool { return t.trigger() }
 
 // echoRoundModel calls the echo Tool once and then answers.
 func echoRoundModel() chat.Model {
@@ -45,25 +36,21 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 	}
 	var observed []observation
 	var prepared []uint64
-	preparer := triggeredPreparer{
-		trigger: func() func(uint64, *chat.Request) bool {
-			return func(sequence uint64, request *chat.Request) bool {
-				names := make([]string, len(request.Tools))
-				for index, definition := range request.Tools {
-					names[index] = definition.Name
-				}
-				observed = append(observed, observation{sequence: sequence, tools: names})
-				return sequence == 2
-			}
-		},
-		contextPreparerFunc: func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
-			prepared = append(prepared, invocation.Sequence())
-			return PreparedContext{}, nil
-		},
+	trigger := func(sequence uint64, request *chat.Request) bool {
+		names := make([]string, len(request.Tools))
+		for index, definition := range request.Tools {
+			names[index] = definition.Name
+		}
+		observed = append(observed, observation{sequence: sequence, tools: names})
+		return sequence == 2
 	}
+	preparer := ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		prepared = append(prepared, invocation.Sequence())
+		return PreparedContext{}, nil
+	})
 	store := run.NewMemoryStore()
 	runtime := conformancetest.Runtime(t, run.Config{Store: store})
-	program := compileTest(t, runtime, Config{Revision: "trigger", Tools: echoTools(t), ContextPreparer: preparer, Model: CallModel(echoRoundModel())})
+	program := compileTest(t, runtime, Config{Revision: "trigger", Tools: echoTools(t), ContextPreparer: preparer, PreparationTrigger: trigger, Model: CallModel(echoRoundModel())})
 	handle := startInteraction(t, runtime, program)
 	if output := awaitOutput(t, handle); output.ModelResponse.Text() != "done" {
 		t.Fatalf("output = %+v", output)
@@ -79,22 +66,6 @@ func TestPreparationTriggerSelectsWhichModelCallsArePrepared(t *testing.T) {
 	}
 	if want := []operation{operationModelCall, operationToolCall, operationPrepare, operationModelCall}; !slices.Equal(operations, want) || !slices.Equal(prepared, []uint64{2}) {
 		t.Fatalf("operations=%v prepared=%v, want only the selected call prepared", operations, prepared)
-	}
-}
-
-func TestCompileRejectsAnInvalidPreparationTrigger(t *testing.T) {
-	model := CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) { return finalResponse("unused"), nil }))
-	for name, trigger := range map[string]func() func(uint64, *chat.Request) bool{
-		"nil trigger":    func() func(uint64, *chat.Request) bool { return nil },
-		"panicking read": func() func(uint64, *chat.Request) bool { panic("trigger unavailable") },
-	} {
-		t.Run(name, func(t *testing.T) {
-			preparer := triggeredPreparer{trigger: trigger, contextPreparerFunc: unusedPreparer}
-			_, err := Compile(conformancetest.Build, Config{Name: "test.trigger", Description: "Reject an unusable trigger.", Revision: "trigger", Model: model, ContextPreparer: preparer})
-			if !errors.Is(err, ErrInvalidConfig) {
-				t.Fatalf("Compile admitted %s: %v", name, err)
-			}
-		})
 	}
 }
 

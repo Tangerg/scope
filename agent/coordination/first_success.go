@@ -152,11 +152,10 @@ func (f *firstSuccessExecution) Step(ctx context.Context, turn run.Turn) (run.Tr
 			}
 		}
 	}
-	consumed := uint32(turn.Messages.Len())
 	if f.state.Calls.Open() == 0 {
-		return f.complete(consumed)
+		return f.complete(turn)
 	}
-	return run.Yield(consumed, effects)
+	return run.Yield(turn.Messages.Len(), effects)
 }
 
 func (f *firstSuccessExecution) start(turn run.Turn) (run.Transition, error) {
@@ -188,10 +187,10 @@ func (f *firstSuccessExecution) cancelRemaining() ([]run.Effect, error) {
 	return effects, nil
 }
 
-func (f *firstSuccessExecution) complete(consumed uint32) (run.Transition, error) {
+func (f *firstSuccessExecution) complete(turn run.Turn) (run.Transition, error) {
 	output, err := run.EncodePayload(f.state.result())
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(consumed, output)
+	return run.Complete(turn.Messages.Len(), output)
 }

@@ -44,9 +44,9 @@
 //   - For deterministic history trimming, set interaction.ContextPolicy. It runs
 //     in the Step, and its result is written back.
 //   - For compaction that needs I/O, such as a summary or a memory write, set
-//     interaction.ContextPreparer. Its trigger runs in the Step and its work in
-//     an Effect of its own; context for one model call only goes in the request
-//     it prepares.
+//     interaction.ContextPreparer, which works in an Effect of its own, and
+//     interaction.PreparationTrigger, which selects its calls in the Step.
+//     Context for one model call only goes in the request it prepares.
 //   - To accept or reject a final answer, set interaction.CompletionValidator.
 //     It runs in the Step.
 //   - To add an external call to a workflow, plan or team, bind an operation.

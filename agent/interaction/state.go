@@ -126,7 +126,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	e.recorded = recordedContext{messages: e.WorkingContext.Messages, visible: e.WorkingContext.visible, offered: true}
 	switch e.phase() {
 	case phaseAwaitingContext:
-		if definition.preparationTrigger == nil || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
+		if !definition.preparesContext || e.ToolRound != nil || !definition.maxModelCalls.Allows(e.ModelCallCount, 1) {
 			return ErrInvalidExecutionState
 		}
 		if len(e.Preparation.Applied) > 0 {

@@ -1,9 +1,6 @@
 package workflow
 
 import (
-	"github.com/Tangerg/scope/agent/internal/conformancetest"
-	"github.com/Tangerg/scope/agent/run/runtest"
-
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -13,8 +10,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
-
+	"github.com/Tangerg/scope/agent/run/runtest"
 	"github.com/Tangerg/scope/jsonschema"
 )
 

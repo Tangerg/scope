@@ -13,7 +13,7 @@ func TestAStepCannotNameAClaimedChild(t *testing.T) {
 	key := controlValue(ParseChildKey("child"))
 	child := controlValue(log.Root.Child(key))
 	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, Program: root.Program, Input: root.Input}))
-	stepped := func(step uint64, delivered uint32, transition Transition) Stepped {
+	stepped := func(step uint64, delivered int, transition Transition) Stepped {
 		return Stepped{Process: log.Root, Step: step, Delivered: delivered, Transition: transition, At: root.At}
 	}
 	again := controlValue(Yield(0, []Effect{start}))

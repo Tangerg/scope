@@ -33,36 +33,37 @@ func (t TransitionKind) Valid() bool {
 func (t TransitionKind) String() string { return enum.String(t) }
 
 type Transition struct {
-	kind     TransitionKind
-	consumed uint32
+	kind TransitionKind
+	// consumed is how many messages the Step used up, from the front of its Turn.
+	consumed int
 	effects  []Effect
 	waits    []Wait
 	output   Payload
 	failure  Failure
 }
 
-func Continue(consumed uint32, effects ...Effect) (Transition, error) {
+func Continue(consumed int, effects ...Effect) (Transition, error) {
 	return Transition{kind: TransitionKindContinue, consumed: consumed, effects: slices.Clone(effects)}.admit()
 }
 
 // Yield declares effects in dispatch order and waits as a set keyed by
 // WaitKey. Waits are exposed and persisted in key order.
-func Yield(consumed uint32, effects []Effect, waits ...Wait) (Transition, error) {
+func Yield(consumed int, effects []Effect, waits ...Wait) (Transition, error) {
 	t := Transition{kind: TransitionKindYield, consumed: consumed, effects: slices.Clone(effects), waits: slices.Clone(waits)}
 	slices.SortFunc(t.waits, Wait.compare)
 	return t.admit()
 }
 
-func Complete(consumed uint32, output Payload) (Transition, error) {
+func Complete(consumed int, output Payload) (Transition, error) {
 	return Transition{kind: TransitionKindComplete, consumed: consumed, output: output}.admit()
 }
 
-func Fail(consumed uint32, failure Failure) (Transition, error) {
+func Fail(consumed int, failure Failure) (Transition, error) {
 	return Transition{kind: TransitionKindFail, consumed: consumed, failure: failure}.admit()
 }
 
 func (t Transition) Kind() TransitionKind     { return t.kind }
-func (t Transition) Consumed() uint32         { return t.consumed }
+func (t Transition) Consumed() int            { return t.consumed }
 func (t Transition) EffectCount() int         { return len(t.effects) }
 func (t Transition) Effects() []Effect        { return slices.Clone(t.effects) }
 func (t Transition) Waits() []Wait            { return slices.Clone(t.waits) }
@@ -90,7 +91,7 @@ func (t Transition) cancelsChild() bool {
 
 // admit is the one rule every constructed or decoded Transition passes.
 func (t Transition) admit() (Transition, error) {
-	if !t.validDeclarations() || !t.validShape() {
+	if t.consumed < 0 || !t.validDeclarations() || !t.validShape() {
 		return Transition{}, ErrInvalidTransition
 	}
 	return t, nil
@@ -110,7 +111,7 @@ func (t Transition) validDeclarations() bool {
 	return true
 }
 
-// shapeMatchesKind requires each kind to carry exactly the members it owns.
+// validShape requires each kind to carry exactly the members it owns.
 func (t Transition) validShape() bool {
 	switch t.kind {
 	case TransitionKindContinue:
@@ -162,7 +163,7 @@ func (t Transition) equal(other Transition) bool {
 
 type transitionWire struct {
 	Kind     TransitionKind `json:"kind"`
-	Consumed *uint32        `json:"consumed"`
+	Consumed *int           `json:"consumed"`
 	Effects  []Effect       `json:"effects,omitempty"`
 	Waits    []Wait         `json:"waits,omitempty"`
 	Output   Payload        `json:"output,omitzero"`

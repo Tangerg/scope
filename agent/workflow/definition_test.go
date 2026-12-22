@@ -2,7 +2,7 @@ package workflow
 
 import (
 	"context"
-	startrand "crypto/rand"
+	"crypto/rand"
 	"errors"
 	"testing"
 
@@ -71,7 +71,7 @@ func TestRuntimeOwnsExactRestoreBindingForCompatibleWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := runtime.Start(t.Context(), first, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: startrand.Text()}, Input: input})
+	root, err := runtime.Start(t.Context(), first, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}

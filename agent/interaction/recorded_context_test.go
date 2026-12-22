@@ -96,7 +96,7 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 			}
 		},
 		"prepared": func(c *Config) {
-			c.ContextPreparer = contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+			c.ContextPreparer = ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 				messages := invocation.Request().Messages
 				once := &Input{Messages: append(slices.Clone(messages), note("once")), Options: chat.Options{Temperature: new(0.5)}}
 				switch invocation.Sequence() {
@@ -130,7 +130,7 @@ func TestTheLogRebuildsEveryRequestTheModelReceived(t *testing.T) {
 						}
 					})),
 				}
-				if configure(&config); config.ContextPolicy != nil || config.ContextPreparer != nil {
+				if configure(&config); config.ContextPolicy != nil {
 					config.Revision = "recorded"
 				}
 				store := run.NewMemoryStore()

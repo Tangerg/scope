@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/run/runtest"
@@ -21,6 +19,7 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 const interactionTestTimeout = 5 * time.Second
@@ -205,7 +204,7 @@ func TestToolsUseDirectEffectsAndCommittedOutcomes(t *testing.T) {
 		if !ok || model || current.IdempotencyKey() != input.IdempotencyKey() {
 			return tool.Result{}, errors.New("missing or mismatched tool invocation")
 		}
-		observed = append(observed, current.EffectID())
+		observed = append(observed, current.Effect.ID())
 		calls = append(calls, input.IdempotencyKey())
 		return tool.Result{Output: tool.NewTextOutput(requestedCall(input))}, nil
 	}}

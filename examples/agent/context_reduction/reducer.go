@@ -5,10 +5,9 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	corecontent "github.com/Tangerg/scope/core/content"
-
 	"github.com/Tangerg/scope/agent/interaction"
 	"github.com/Tangerg/scope/core/chat"
+	corecontent "github.com/Tangerg/scope/core/content"
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
@@ -31,14 +30,6 @@ type duplicateOutputReference struct {
 // factors repeated successful, unannotated plain text into backward references;
 // it neither summarizes evidence nor treats an output as permission to act.
 type duplicateToolOutputReducer struct{}
-
-// everyModelCall prepares before each model call: the reduction is cheap, and
-// a recorded preparation per call is what the evaluation compares.
-func everyModelCall(uint64, *chat.Request) bool { return true }
-
-func (duplicateToolOutputReducer) PreparationTrigger() func(uint64, *chat.Request) bool {
-	return everyModelCall
-}
 
 func (duplicateToolOutputReducer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
 	if err := ctx.Err(); err != nil {

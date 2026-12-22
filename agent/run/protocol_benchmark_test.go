@@ -170,7 +170,7 @@ func BenchmarkAnsweredWaitCheckpoint(b *testing.B) {
 	wait.Question = controlValue(EncodePayload(strings.Repeat("q", 4096)))
 	for _, n := range []int{0, 128} {
 		records := []Record{Started{Process: root, Program: program.Ref(), Input: payload, Limits: DefaultTreeLimits(), At: at}, Activated{}}
-		var delivered uint32
+		var delivered int
 		for i := 0; i <= n; i++ {
 			wait.Key = controlValue(ParseWaitKey(fmt.Sprintf("wait-%d", i)))
 			records = append(records, Stepped{Process: root, Step: uint64(i + 1), Delivered: delivered, Transition: controlValue(Yield(delivered, nil, wait)), At: at})

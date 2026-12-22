@@ -530,7 +530,7 @@ func TestCheckpointKeepsTheYieldDeliveryBoundaryAcrossPause(t *testing.T) {
 	offer := controlValue(Yield(0, nil, kernelWait()))
 	for _, sample := range []struct {
 		name      string
-		delivered uint32
+		delivered int
 		want      Status
 	}{
 		{"seen but unconsumed", 1, StatusWaiting},

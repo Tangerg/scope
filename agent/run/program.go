@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/samber/lo"
+
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 var ErrInvalidProgram = errors.New("run: invalid program")

@@ -52,11 +52,11 @@ func TestSentInputCannotRewriteReplay(t *testing.T) {
 				return 2, nil
 			})
 			budget := mustValue(chat.NewRequestBudget(chat.RequestBudgetConfig{Counter: counter, ContextTokens: 2, OutputReserve: 1}))
-			reducer := contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+			reducer := ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 				reduced = true
 				return prepared, nil
 			})
-			preparer := mustValue(NewBudgetedContext(BudgetedContextConfig{Budget: budget, Reducer: reducer}))
+			preparer := mustValue(NewBudgetedPreparer(BudgetedPreparerConfig{Budget: budget, Reducer: reducer}))
 			if _, err := preparer.PrepareContext(t.Context(), ContextInvocation{offered: &m, definition: d}); !errors.Is(err, chat.ErrContextReplay) {
 				t.Errorf("budget missed replay violation: %v", err)
 			}
@@ -110,7 +110,7 @@ func TestPreparationResolvesOnlyBoundTools(t *testing.T) {
 	}))
 	d := mustValue(newDefinition(Config{Name: "test.preparation", Description: "Inspect the bound directory.", Tools: tools}))
 	var calls int
-	backend := dispatcher{definition: d, contextPreparer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+	backend := dispatcher{definition: d, contextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 		calls++
 		original := invocation.Request()
 		if len(original.Tools) != 1 || original.Discovery == nil || len(original.Discovery.Deferred) != 1 {
@@ -185,8 +185,7 @@ func TestModelEffectFitsWhenRetainedAndTemporaryRequestsEachFit(t *testing.T) {
 	temporary := strings.Repeat("t", 64<<10)
 	runtime := conformancetest.Runtime(t, run.Config{TreeLimits: run.TreeLimits{MaxRecordBytes: run.NewQuota(96 << 10)}})
 	program := compileTest(t, runtime, Config{
-		Revision: "one-shot",
-		ContextPreparer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		ContextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 			if invocation.Request().Messages[0].Text() != retained {
 				return PreparedContext{}, errors.New("preparation lost the original request")
 			}
@@ -230,8 +229,8 @@ func TestOneTimeRequestInheritsExactlyItsRetainedDisclosures(t *testing.T) {
 	}}))
 	runtime := conformancetest.Runtime(t, run.Config{CheckpointInterval: 1})
 	program := compileTest(t, runtime, Config{
-		Revision: "retained", Tools: tools, MaxModelCalls: run.NewQuota(2),
-		ContextPreparer: contextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
+		Tools: tools, MaxModelCalls: run.NewQuota(2),
+		ContextPreparer: ContextPreparerFunc(func(_ context.Context, invocation ContextInvocation) (PreparedContext, error) {
 			if invocation.Sequence() == 1 {
 				return PreparedContext{Request: &Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("once"))}}}, nil
 			}

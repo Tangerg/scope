@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	startrand "crypto/rand"
+	"crypto/rand"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sync"
@@ -119,7 +119,7 @@ func runPlanningDelegate(t *testing.T, runtime *agentrun.Runtime, root agentrun.
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := runtime.Start(context.Background(), root, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "test", Key: startrand.Text()}, Input: input})
+	process, err := runtime.Start(context.Background(), root, agentrun.StartRequest[agentrun.Payload]{ID: agentrun.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
-	toolcontract "github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/core/tool"
 )
 
 // DelegateConfig exposes one exact child Program as a model-selectable
@@ -25,7 +25,7 @@ type DelegateConfig struct {
 // Program. It is a composition value owned by Interaction, not an
 // executable Tool or a second Process-start entry point.
 type Delegate struct {
-	definition toolcontract.Definition
+	definition tool.Definition
 	child      run.ChildBinding
 }
 
@@ -39,7 +39,7 @@ func NewDelegate(config DelegateConfig) (Delegate, error) {
 	if err := chat.ValidateToolName(config.Name); err != nil {
 		return Delegate{}, fmt.Errorf("%w: %w", ErrInvalidDelegate, err)
 	}
-	definition := toolcontract.Definition{
+	definition := tool.Definition{
 		Name: config.Name, Description: config.Description,
 		InputSchema: descriptor.InputSchema(),
 	}
@@ -55,10 +55,10 @@ func NewDelegate(config DelegateConfig) (Delegate, error) {
 // model contract once.
 func (d Delegate) Valid() bool { return d.child.Valid() }
 
-func (d Delegate) validateResultOutput(output toolcontract.Output) error {
+func (d Delegate) validateResultOutput(output tool.Output) error {
 	payload, err := run.ParsePayload(output.Details)
 	if err != nil {
-		return fmt.Errorf("Delegate result output: %w", err)
+		return fmt.Errorf("delegate result output: %w", err)
 	}
 	_, err = d.child.Program.Descriptor().AdmitOutput(payload)
 	return err
@@ -73,9 +73,9 @@ func delegateResult(delegated child.Invocation) (toolCallResult, error) {
 	termination := delegated.Termination()
 	output, completed := termination.Output()
 	if !completed {
-		return failedCallResult(toolcontract.NewTextOutput(delegateDiagnostic(child.Ended("child", termination)))), nil
+		return failedCallResult(tool.NewTextOutput(delegateDiagnostic(child.Ended("child", termination)))), nil
 	}
-	result, err := toolcontract.NewJSONOutput(output.JSON())
+	result, err := tool.NewJSONOutput(output.JSON())
 	if err != nil {
 		return toolCallResult{}, fmt.Errorf("%w: encode Delegate Tool output: %w", ErrInvalidExecutionState, err)
 	}

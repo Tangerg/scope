@@ -7,12 +7,11 @@ import (
 	"iter"
 	"testing"
 
-	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metering"
-
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
 )
 
 func textDelta(text string, finish chat.FinishReason) *chat.ResponseDelta {

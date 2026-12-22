@@ -259,7 +259,7 @@ func (i Inbox) shares(other Inbox) bool {
 	return len(i.messages) == len(other.messages) && (len(i.messages) == 0 || &i.messages[0] == &other.messages[0])
 }
 
-func (i Inbox) prefix(count uint32) Inbox {
+func (i Inbox) prefix(count int) Inbox {
 	// A zero-length slice would still retain every queued payload.
 	if count == 0 {
 		return Inbox{}

@@ -18,10 +18,6 @@ import (
 
 type meteredPreparer struct{}
 
-func (meteredPreparer) PreparationTrigger() func(uint64, *chat.Request) bool {
-	return func(uint64, *chat.Request) bool { return true }
-}
-
 func (meteredPreparer) PrepareContext(ctx context.Context, _ interaction.ContextInvocation) (interaction.PreparedContext, error) {
 	entry := metering.Receipt{ID: "summary-fixture", Source: metering.Summary, Counts: metering.Counts{Input: metering.Reported(14), Output: metering.Reported(3)}}
 	for range 2 {
@@ -39,7 +35,7 @@ func TestUsageReportRetainsAuxiliaryEvidenceWhenGenerationFails(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
 	program, err := interaction.Compile(runtime.Build(), interaction.Config{
-		Name: "metered", Description: "Verify receipt evidence after failure.", Revision: "fixture-preparer",
+		Name: "metered", Description: "Verify receipt evidence after failure.",
 		ContextPreparer: meteredPreparer{},
 		Model: interaction.CallModel(chat.ModelFunc(func(ctx context.Context, _ *chat.Request) (*chat.Response, error) {
 			if recordErr := metering.FromContext(ctx).Record(metering.Receipt{ID: "judge", Source: metering.Decision, Counts: metering.Counts{Input: metering.Reported(5), Output: metering.Reported(0)}}); recordErr != nil {

@@ -1,9 +1,8 @@
 package examples_test
 
 import (
-	startrand "crypto/rand"
-
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -71,7 +70,7 @@ func TestFilesystemEditOutcomeThroughInteraction(t *testing.T) {
 				return contractText("repair the arguments"), nil
 			}))
 			input := interaction.Input{Messages: []chat.Message{chat.NewUserMessage(chat.NewTextPart("edit"))}}
-			process := contractValue(runtime.Start(ctx, root, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: startrand.Text()}, Input: input}))
+			process := contractValue(runtime.Start(ctx, root, run.StartRequest[interaction.Input]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input}))
 			if unknown {
 				committed := awaitContractRecord(t, ctx, runtime, process.ID(), func(record run.Record) bool {
 					settled, ok := record.(run.EffectSettled)

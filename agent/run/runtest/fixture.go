@@ -157,7 +157,7 @@ type fixtureExecution struct {
 }
 
 func (f *fixtureExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	consumed := uint32(turn.Messages.Len())
+	consumed := turn.Messages.Len()
 	switch f.definition.mode {
 	case fixtureCompletes:
 		return run.Complete(consumed, f.input)

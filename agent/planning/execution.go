@@ -23,19 +23,20 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		if turn.Messages.Len() != 0 {
 			return run.Transition{}, fmt.Errorf("%w: initial sensing does not accept Signals", ErrInvalidProtocol)
 		}
-		return e.sense(turn, 0, "")
+		return e.sense(turn, "")
 	}
-	consumed, err := e.state.Child.Advance(turn.Messages, ErrInvalidProtocol)
-	if err != nil {
-		return run.Transition{}, err
+	for _, message := range turn.Messages.All {
+		if !e.state.Child.Accept(message) {
+			return run.Transition{}, fmt.Errorf("%w: message answers no outstanding child", ErrInvalidProtocol)
+		}
 	}
 	if !e.state.Child.Done() {
-		return run.Yield(consumed, nil)
+		return run.Yield(turn.Messages.Len(), nil)
 	}
 	if e.state.Sensing {
-		return e.acceptObservation(ctx, turn, consumed)
+		return e.acceptObservation(ctx, turn)
 	}
-	return e.acceptAction(turn, consumed)
+	return e.acceptAction(turn)
 }
 
 func (e *execution) Snapshot() (run.ExecutionState, error) {
@@ -44,12 +45,12 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 
 // sense observes the world, confirming the named completed Action when
 // confirms is not empty.
-func (e *execution) sense(turn run.Turn, consumed uint32, confirms string) (run.Transition, error) {
+func (e *execution) sense(turn run.Turn, confirms string) (run.Transition, error) {
 	e.state.Action, e.state.Sensing = confirms, true
-	return e.start(turn, consumed, e.definition.sensor, e.input)
+	return e.start(turn, e.definition.sensor, e.input)
 }
 
-func (e *execution) start(turn run.Turn, consumed uint32, binding run.ChildBinding, input run.Payload) (run.Transition, error) {
+func (e *execution) start(turn run.Turn, binding run.ChildBinding, input run.Payload) (run.Transition, error) {
 	key, err := e.state.childKey()
 	if err != nil {
 		return run.Transition{}, err
@@ -58,20 +59,20 @@ func (e *execution) start(turn run.Turn, consumed uint32, binding run.ChildBindi
 	// the input: absent, or outside the child's input schema.
 	spec, err := binding.Spec(key, input)
 	if err != nil {
-		return run.Fail(consumed, failureChildInputInvalid.Failure(err.Error()))
+		return run.Fail(turn.Messages.Len(), failureChildInputInvalid.Failure(err.Error()))
 	}
 	invocation, effect, err := child.Start(turn.Process, spec)
 	if err != nil {
 		return run.Transition{}, err
 	}
 	e.state.Child = invocation
-	return run.Yield(consumed, []run.Effect{effect})
+	return run.Yield(turn.Messages.Len(), []run.Effect{effect})
 }
 
-func (e *execution) acceptObservation(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
+func (e *execution) acceptObservation(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	output, failure := e.state.Child.Outcome(failureSensorNotCompleted, "Sensor")
 	if failure.Valid() {
-		return run.Fail(consumed, failure)
+		return run.Fail(turn.Messages.Len(), failure)
 	}
 	observed, err := output.Decode[WorldState]()
 	if err != nil {
@@ -87,18 +88,18 @@ func (e *execution) acceptObservation(ctx context.Context, turn run.Turn, consum
 		}
 		e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(e.state.Action), Status: status})
 	}
-	return e.decide(ctx, turn, consumed)
+	return e.decide(ctx, turn)
 }
 
 // acceptAction observes the world after an Action. A completed one stays
 // unconfirmed until that observation; a failed one is already an attempt.
-func (e *execution) acceptAction(turn run.Turn, consumed uint32) (run.Transition, error) {
+func (e *execution) acceptAction(turn run.Turn) (run.Transition, error) {
 	_, failure := e.state.Child.Outcome(failureActionNotCompleted, "Action")
 	if !failure.Valid() {
-		return e.sense(turn, consumed, e.state.Action)
+		return e.sense(turn, e.state.Action)
 	}
 	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(e.state.Action), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(failure.String())})
-	return e.sense(turn, consumed, "")
+	return e.sense(turn, "")
 }
 
 func (e *execution) problem() Problem {
@@ -111,9 +112,9 @@ func (e *execution) problem() Problem {
 	return Problem{initial: e.state.WorldState, goal: e.definition.goal, actions: actions}
 }
 
-func (e *execution) decide(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
+func (e *execution) decide(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if outcome, stop := e.state.beforePlanning(e.definition); stop {
-		return e.complete(consumed, outcome)
+		return e.complete(turn, outcome)
 	}
 	problem := e.problem()
 	plan, found, err := e.definition.planner.Plan(ctx, problem)
@@ -121,48 +122,48 @@ func (e *execution) decide(ctx context.Context, turn run.Turn, consumed uint32) 
 		return run.Transition{}, cancelErr
 	}
 	if err != nil {
-		return e.failPlanning(consumed, failurePlannerFailed, err)
+		return e.failPlanning(turn, failurePlannerFailed, err)
 	}
 	if !found {
 		if len(e.state.Attempts) == 0 {
-			return e.complete(consumed, OutcomeUnreachable)
+			return e.complete(turn, OutcomeUnreachable)
 		}
-		return e.complete(consumed, OutcomeStuck)
+		return e.complete(turn, OutcomeStuck)
 	}
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
-		return e.failPlanning(consumed, failurePlannerContract, err)
+		return e.failPlanning(turn, failurePlannerContract, err)
 	}
 	// EvaluatePlan admitted the plan against this definition's Actions.
 	binding, _ := e.definition.action(plan.actions[0])
-	return e.act(turn, consumed, binding)
+	return e.act(turn, binding)
 }
 
-func (e *execution) act(turn run.Turn, consumed uint32, binding ActionBinding) (run.Transition, error) {
+func (e *execution) act(turn run.Turn, binding ActionBinding) (run.Transition, error) {
 	input := e.input
 	if binding.Input != nil {
 		var err error
 		if input, err = binding.Input(e.input, e.state.WorldState); err != nil {
-			return run.Fail(consumed, failureChildInputFailed.Failure(err.Error()))
+			return run.Fail(turn.Messages.Len(), failureChildInputFailed.Failure(err.Error()))
 		}
 	}
 	e.state.Action, e.state.Sensing = binding.Action.name, false
-	return e.start(turn, consumed, binding.Child, input)
+	return e.start(turn, binding.Child, input)
 }
 
 // failPlanning keeps cancellation a Step error rather than a Planner Failure.
-func (e *execution) failPlanning(consumed uint32, classification run.FailureClassification, err error) (run.Transition, error) {
+func (e *execution) failPlanning(turn run.Turn, classification run.FailureClassification, err error) (run.Transition, error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return run.Transition{}, err
 	}
-	return run.Fail(consumed, classification.Failure(err.Error()))
+	return run.Fail(turn.Messages.Len(), classification.Failure(err.Error()))
 }
 
-func (e *execution) complete(consumed uint32, outcome Outcome) (run.Transition, error) {
-	erased, err := run.EncodePayload(Output{Outcome: outcome, WorldState: e.state.WorldState, Attempts: e.state.Attempts})
+func (e *execution) complete(turn run.Turn, outcome Outcome) (run.Transition, error) {
+	output, err := run.EncodePayload(Output{Outcome: outcome, WorldState: e.state.WorldState, Attempts: e.state.Attempts})
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(consumed, erased)
+	return run.Complete(turn.Messages.Len(), output)
 }
 
 var (

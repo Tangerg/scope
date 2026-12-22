@@ -99,7 +99,7 @@ func TestACanceledChildStartsNoWorkFromAWaitingStep(t *testing.T) {
 		parent := controlValue(runtime.Build().Bind[int, int](BindingConfig{
 			Children: []Program[Payload, Payload]{child.Erase()},
 			Definition: &boundaryDefinition{descriptor: kernelDescriptor(t, "test.canceling"), step: func(_ context.Context, turn Turn) (Transition, error) {
-				consumed := uint32(turn.Messages.Len())
+				consumed := turn.Messages.Len()
 				for _, message := range turn.Messages.All {
 					if _, exited := message.(Exit); exited {
 						return Complete(consumed, controlValue(EncodePayload(1)))

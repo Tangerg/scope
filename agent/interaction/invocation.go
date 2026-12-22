@@ -49,10 +49,10 @@ func ToolInvocationFromContext(ctx context.Context) (ToolInvocation, bool) {
 // call keeps the identity of the Effect that first requested input, so every
 // continuation of one logical call shares its idempotency key.
 type ToolInvocation struct {
-	id        run.EffectID
+	// Effect is the request this attempt dispatches.
+	Effect run.EffectRequest
+
 	reference run.EffectID
-	epoch     run.Epoch
-	program   run.ProgramRef
 	call      chat.ToolCall
 }
 
@@ -78,17 +78,10 @@ func newToolInvocation(request run.EffectRequest, call toolDispatchRequest) (Too
 		}
 		reference = call.Resume.Reference
 	}
-	return ToolInvocation{
-		id: request.ID(), reference: reference, epoch: request.Epoch(),
-		program: request.ProgramRef(), call: call.Call,
-	}, nil
+	return ToolInvocation{Effect: request, reference: reference, call: call.Call}, nil
 }
 
-func (t ToolInvocation) ProcessID() run.ProcessID   { return t.id.Process }
-func (t ToolInvocation) Epoch() run.Epoch           { return t.epoch }
-func (t ToolInvocation) ProgramRef() run.ProgramRef { return t.program }
-func (t ToolInvocation) EffectID() run.EffectID     { return t.id }
-func (t ToolInvocation) ToolCall() chat.ToolCall    { return t.call }
+func (t ToolInvocation) ToolCall() chat.ToolCall { return t.call }
 
 // Reference is the Effect that started the logical call.
 func (t ToolInvocation) Reference() run.EffectID { return t.reference }
@@ -103,4 +96,4 @@ func idempotencyKey(reference run.EffectID) tool.IdempotencyKey {
 	return tool.IdempotencyKey(run.ComputeDigest([]byte(reference.String())).String())
 }
 
-func (t ToolInvocation) Valid() bool { return t.id.Valid() }
+func (t ToolInvocation) Valid() bool { return t.reference.Valid() }

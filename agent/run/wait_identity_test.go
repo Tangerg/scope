@@ -91,9 +91,9 @@ func TestRecoveredProcessCannotRedirectAnOutstandingAnswer(t *testing.T) {
 		case 1:
 			return Yield(0, nil, original)
 		case 2:
-			return Yield(uint32(turn.Messages.Len()), nil, other)
+			return Yield(turn.Messages.Len(), nil, other)
 		default:
-			return Yield(uint32(turn.Messages.Len()), nil, changed)
+			return Yield(turn.Messages.Len(), nil, changed)
 		}
 	}}
 	runtime := kernelRuntime(t, Config{Store: store, CheckpointInterval: 1})
@@ -201,7 +201,7 @@ func TestYieldOrdersWaitsByKeyAndOnlyReoffersUnseenAnswers(t *testing.T) {
 	if _, err := Yield(0, nil, first, second, first); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatal("duplicate key admitted", err)
 	}
-	body := controlValue(EncodePayload(transitionWire{Kind: TransitionKindYield, Consumed: new(uint32), Waits: waits}))
+	body := controlValue(EncodePayload(transitionWire{Kind: TransitionKindYield, Consumed: new(int), Waits: waits}))
 	if _, err := body.Decode[Transition](); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatal("unsorted wait keys restored", err)
 	}

@@ -10,34 +10,30 @@ import (
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-type BudgetedContextConfig struct {
+type BudgetedPreparerConfig struct {
 	Budget chat.RequestBudget
 	// Reducer prepares a replacement when the full request exceeds its budget.
-	Reducer ContextReducer
+	Reducer ContextPreparer
 }
 
-// BudgetedContext checks requests inside a preparation Effect, including
-// requests unchanged by the optional reducer. A replacement is counted again,
-// as the request it sends.
-type BudgetedContext struct{ config BudgetedContextConfig }
+// BudgetedPreparer holds every request it prepares to a budget and asks its
+// optional Reducer only about one that exceeds it. A replacement is counted
+// again, as the request it sends.
+type BudgetedPreparer struct{ config BudgetedPreparerConfig }
 
-var _ ContextPreparer = (*BudgetedContext)(nil)
+var _ ContextPreparer = (*BudgetedPreparer)(nil)
 
-func NewBudgetedContext(config BudgetedContextConfig) (*BudgetedContext, error) {
+func NewBudgetedPreparer(config BudgetedPreparerConfig) (*BudgetedPreparer, error) {
 	if !config.Budget.Valid() {
 		return nil, fmt.Errorf("%w: context budget is required", ErrInvalidConfig)
 	}
 	if config.Reducer != nil && lo.IsNil(config.Reducer) {
 		return nil, fmt.Errorf("%w: context reducer is typed nil", ErrInvalidConfig)
 	}
-	return &BudgetedContext{config: config}, nil
+	return &BudgetedPreparer{config: config}, nil
 }
 
-func (b *BudgetedContext) PreparationTrigger() func(uint64, *chat.Request) bool {
-	return func(uint64, *chat.Request) bool { return true }
-}
-
-func (b *BudgetedContext) PrepareContext(ctx context.Context, call ContextInvocation) (PreparedContext, error) {
+func (b *BudgetedPreparer) PrepareContext(ctx context.Context, call ContextInvocation) (PreparedContext, error) {
 	original, err := call.RequestFor(PreparedContext{})
 	if err != nil {
 		return PreparedContext{}, err

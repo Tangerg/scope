@@ -58,5 +58,5 @@ func (e echoExecution) Snapshot() (run.ExecutionState, error) {
 }
 
 func (e echoExecution) Step(_ context.Context, turn run.Turn) (run.Transition, error) {
-	return run.Complete(uint32(turn.Messages.Len()), e.input)
+	return run.Complete(turn.Messages.Len(), e.input)
 }

@@ -7,13 +7,14 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/Tangerg/scope/core/invocation"
-	"github.com/Tangerg/scope/core/metering"
-	"github.com/Tangerg/scope/core/tool"
+	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/restore"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/core/metering"
+	"github.com/Tangerg/scope/core/tool"
 	"github.com/Tangerg/scope/jsonschema"
 )
 
@@ -22,12 +23,13 @@ const executionStateKind = "interaction"
 // The definition retains immutable declarations and pure validators. Executable
 // models and tools belong exclusively to the dispatcher.
 type definition struct {
+	descriptor       run.Descriptor
 	maxResponseBytes int
 	contextPolicy    ContextPolicy
-	// preparationTrigger is the frozen ContextPreparer trigger; nil means the
-	// Interaction has no preparer.
-	preparationTrigger     func(sequence uint64, request *chat.Request) bool
-	descriptor             run.Descriptor
+	// preparesContext records that the dispatcher holds a ContextPreparer, whose
+	// calls preparationTrigger narrows.
+	preparesContext        bool
+	preparationTrigger     PreparationTrigger
 	maxModelCalls          run.Quota
 	delegates              []Delegate
 	delegatesByName        map[string]int
@@ -57,9 +59,12 @@ func newDefinition(config Config) (*definition, error) {
 	if err != nil {
 		return nil, err
 	}
-	preparationTrigger, err := freezeTrigger(config.ContextPreparer)
-	if err != nil {
-		return nil, err
+	if config.ContextPreparer == nil {
+		if config.PreparationTrigger != nil {
+			return nil, fmt.Errorf("%w: PreparationTrigger requires a ContextPreparer", ErrInvalidConfig)
+		}
+	} else if lo.IsNil(config.ContextPreparer) {
+		return nil, fmt.Errorf("%w: ContextPreparer is typed nil", ErrInvalidConfig)
 	}
 	delegates := slices.Clone(config.Delegates)
 	tools := config.Tools.manifest()
@@ -67,8 +72,12 @@ func newDefinition(config Config) (*definition, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &definition{maxResponseBytes: limit, contextPolicy: config.ContextPolicy, preparationTrigger: preparationTrigger,
+	return &definition{
 		descriptor:             descriptor,
+		maxResponseBytes:       limit,
+		contextPolicy:          config.ContextPolicy,
+		preparesContext:        config.ContextPreparer != nil,
+		preparationTrigger:     config.PreparationTrigger,
 		maxModelCalls:          config.MaxModelCalls,
 		delegates:              delegates,
 		delegatesByName:        names,
@@ -219,10 +228,16 @@ func (d *definition) modelDefinitions(visible toolNames) []tool.Definition {
 	return definitions
 }
 
-func (d *definition) offering(context workingContext) offering {
+// prepares reports whether the ContextPreparer prepares the call that would
+// send request.
+func (d *definition) prepares(sequence uint64, request *chat.Request) bool {
+	return d.preparesContext && (d.preparationTrigger == nil || d.preparationTrigger(sequence, request.Clone()))
+}
+
+func (d *definition) offering(current workingContext) offering {
 	return offering{
-		Options:   d.output.project(context.Input).Options,
-		Tools:     d.modelDefinitions(context.visible),
+		Options:   d.output.project(current.Input).Options,
+		Tools:     d.modelDefinitions(current.visible),
 		Discovery: d.tools.discovery,
 	}
 }

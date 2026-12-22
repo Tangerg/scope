@@ -85,7 +85,7 @@ func (e *execution) Step(_ context.Context, turn run.Turn) (run.Transition, erro
 		if err != nil {
 			return run.Transition{}, err
 		}
-		return run.Complete(uint32(turn.Messages.Len()), payload)
+		return run.Complete(turn.Messages.Len(), payload)
 	}
 }
 

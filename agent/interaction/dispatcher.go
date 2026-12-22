@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/metering"
 )
 
@@ -37,24 +36,16 @@ func newDispatcher(definition *definition, config Config) (*dispatcher, error) {
 	if discovery := definition.tools.discovery; discovery != nil && !config.Model.supportsDiscovery(discovery.Mode) {
 		return nil, fmt.Errorf("%w: %w: model binding does not support %s tool discovery", ErrInvalidConfig, errors.ErrUnsupported, discovery.Mode)
 	}
-	dispatcher := &dispatcher{
-		tools: config.Tools,
-		model: config.Model, contextPreparer: config.ContextPreparer,
-
-		definition: definition,
-	}
-	return dispatcher, nil
+	return &dispatcher{
+		tools: config.Tools, model: config.Model, definition: definition, contextPreparer: config.ContextPreparer,
+	}, nil
 }
 
 // Dispatch executes one validated Interaction protocol operation and returns an
 // owner-defined settlement payload. An error means the external outcome
 // is not provable; Runtime therefore records an unknown settlement instead of
 // retrying the operation.
-func (d *dispatcher) Dispatch(
-	ctx context.Context,
-	request run.EffectRequest,
-	emit run.DeltaEmitter,
-) (run.Settlement, error) {
+func (d *dispatcher) Dispatch(ctx context.Context, request run.EffectRequest, emit run.DeltaEmitter) (run.Settlement, error) {
 	envelope, answer, err := decodeDispatch(request.Effect().Payload())
 	if err != nil {
 		return failedSettlement(err)
@@ -113,12 +104,12 @@ func (d *dispatcher) dispatchModel(ctx context.Context, sent *chat.Request, emit
 	return d.definition.settle(resultEnvelope{ModelResult: response, Receipts: observed.Receipts})
 }
 
-func (d *dispatcher) prepareContext(ctx context.Context, req run.EffectRequest, offered modelRequest) (run.Settlement, error) {
+func (d *dispatcher) prepareContext(ctx context.Context, request run.EffectRequest, offered modelRequest) (run.Settlement, error) {
 	if d.contextPreparer == nil {
 		return failedSettlement(ErrInvalidConfig)
 	}
 	ctx, usage := recordAuxiliary(ctx)
-	preparation := ContextInvocation{Effect: req, offered: &offered, definition: d.definition}
+	preparation := ContextInvocation{Effect: request, offered: &offered, definition: d.definition}
 	ctx = context.WithValue(ctx, invocationKey{}, preparation)
 	prepared, cause := d.contextPreparer.PrepareContext(ctx, preparation)
 	observed := observedWork{Receipts: usage.receipts()}

@@ -326,7 +326,7 @@ func TestRawPreparationResolutionUsesTheFrozenRequest(t *testing.T) {
 		ContextPolicy: func(request *chat.Request) ([]chat.Message, error) {
 			return request.Messages[:1], nil
 		},
-		ContextPreparer: contextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
+		ContextPreparer: ContextPreparerFunc(func(context.Context, ContextInvocation) (PreparedContext, error) {
 			return PreparedContext{}, errors.New("lost preparation")
 		}),
 		Model: CallModel(chat.ModelFunc(func(context.Context, *chat.Request) (*chat.Response, error) {

@@ -164,7 +164,7 @@ func TestTeamKeepsDeclarationOrderThroughPartialReceipts(t *testing.T) {
 	control := Control{Task: old.Key, CancelReason: "done"}
 	turn := testTurn(2)
 	decision := Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{a, b}, Controls: []Control{control, control}}
-	declared := require(e.applyDecision(t.Context(), turn, decision, 0)).Effects()
+	declared := require(e.applyDecision(t.Context(), turn, decision)).Effects()
 	if len(declared) != 4 || childStart(t, declared[2]).Key != a.Key || childStart(t, declared[3]).Key != b.Key {
 		t.Fatalf("decision declared %d effects out of order", len(declared))
 	}
@@ -199,7 +199,7 @@ func TestTeamRejectedStartWakesAWaitingCoordinator(t *testing.T) {
 	definition := require(Compile[string, string](runtime.Build(), config)).Definition()
 	task := request("task", config.Workers[0].Program.Descriptor().Name(), "work")
 	e := restoredCoordinator(t, definition, nil)
-	require(e.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{task}}, 0))
+	require(e.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{task}}))
 	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(e.Snapshot()), testTurn(2).Process)))
 	refusal := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")
 	next := require(restored.Step(t.Context(), testTurn(3, run.StartRejection{Child: require(testTurn(2).Process.Child(task.Key)), Failure: refusal})))

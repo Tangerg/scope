@@ -29,35 +29,34 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 			return run.Transition{}, fmt.Errorf("%w: message answers no outstanding team operation", ErrInvalidProtocol)
 		}
 	}
-	consumed := uint32(turn.Messages.Len())
 	if e.state.Coordinator.Valid() {
-		return e.followCoordinator(ctx, turn, consumed)
+		return e.followCoordinator(ctx, turn)
 	}
-	return e.advance(turn, consumed, nil)
+	return e.advance(turn, nil)
 }
 
 // followCoordinator waits for the current turn's coordinator and applies its
 // decision; a coordinator that ends without one ends the collaboration.
-func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
+func (e *execution) followCoordinator(ctx context.Context, turn run.Turn) (run.Transition, error) {
 	if !e.state.Coordinator.Done() {
-		return run.Yield(consumed, nil)
+		return run.Yield(turn.Messages.Len(), nil)
 	}
 	output, failure := e.state.Coordinator.Outcome(failureCoordinatorNotCompleted, "coordinator")
 	if failure.Valid() {
-		return run.Fail(consumed, failure)
+		return run.Fail(turn.Messages.Len(), failure)
 	}
 	decision, err := output.Decode[Decision]()
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return e.applyDecision(ctx, turn, decision, consumed)
+	return e.applyDecision(ctx, turn, decision)
 }
 
 // advance starts the next turn beside effects once nothing holds it back.
-func (e *execution) advance(turn run.Turn, consumed uint32, effects []run.Effect) (run.Transition, error) {
+func (e *execution) advance(turn run.Turn, effects []run.Effect) (run.Transition, error) {
 	progress := e.state.progress()
 	if e.state.awaitsControls() || e.state.awaitsTasks(progress) {
-		return run.Yield(consumed, effects)
+		return run.Yield(turn.Messages.Len(), effects)
 	}
 	if !e.definition.maxTurns.Allows(e.state.TurnNumber, 1) {
 		return run.Transition{}, ErrTurnLimit
@@ -69,7 +68,7 @@ func (e *execution) advance(turn run.Turn, consumed uint32, effects []run.Effect
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Yield(consumed, append(effects, effect))
+	return run.Yield(turn.Messages.Len(), append(effects, effect))
 }
 
 func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, error) {
@@ -106,7 +105,7 @@ func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, 
 	return effect, nil
 }
 
-func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision Decision, consumed uint32) (run.Transition, error) {
+func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision Decision) (run.Transition, error) {
 	if err := ctx.Err(); err != nil {
 		return run.Transition{}, err
 	}
@@ -123,7 +122,7 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 		if outputErr != nil {
 			return run.Transition{}, outputErr
 		}
-		return run.Complete(consumed, output)
+		return run.Complete(turn.Messages.Len(), output)
 	}
 	progress := e.state.progress()
 	if !def.maxTasks.Allows(uint64(len(e.state.Tasks)), uint64(len(decision.Tasks))) ||
@@ -143,7 +142,7 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	if decision.Mode == ModeContinue {
 		e.state.ReportedEnds = nil
 	}
-	return e.advance(turn, consumed, effects)
+	return e.advance(turn, effects)
 }
 
 // declareActions puts controls first: they can only target tasks the

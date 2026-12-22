@@ -10,17 +10,11 @@ import (
 	"github.com/Tangerg/scope/core/chat"
 )
 
-// summarizer compacts the retained context through a model once it holds more
-// than limit messages, and keeps each summary in a host-owned memory.
+// summarizer compacts the retained context through a model and keeps each
+// summary in a host-owned memory.
 type summarizer struct {
-	limit  int
 	model  chat.Model
 	memory map[run.EffectID]string
-}
-
-func (s summarizer) PreparationTrigger() func(uint64, *chat.Request) bool {
-	limit := s.limit // capture the value, never the preparer or its model
-	return func(_ uint64, request *chat.Request) bool { return len(request.Messages) > limit }
 }
 
 func (s summarizer) PrepareContext(ctx context.Context, invocation interaction.ContextInvocation) (interaction.PreparedContext, error) {
@@ -56,10 +50,11 @@ func ExampleContextPreparer() {
 	memory := make(map[run.EffectID]string)
 	program := exampleValue(interaction.Compile(runtime.Build(), interaction.Config{
 		Name: "example.compacting", Description: "Answer from a compacted history.",
-		// Revision identifies the trigger's limit, a callback the Step replays.
-		Revision:        "compacting/limit-2",
-		Model:           interaction.CallModel(assistant),
-		ContextPreparer: summarizer{limit: 2, model: summaries, memory: memory},
+		// Revision identifies PreparationTrigger, a callback the Step replays.
+		Revision:           "compacting/above-2",
+		Model:              interaction.CallModel(assistant),
+		ContextPreparer:    summarizer{model: summaries, memory: memory},
+		PreparationTrigger: func(_ uint64, request *chat.Request) bool { return len(request.Messages) > 2 },
 	}))
 	input := interaction.Input{Messages: []chat.Message{
 		chat.NewUserMessage(chat.NewTextPart("one")),

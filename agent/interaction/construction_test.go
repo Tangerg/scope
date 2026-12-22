@@ -7,13 +7,12 @@ import (
 	"iter"
 	"testing"
 
-	"github.com/Tangerg/scope/jsonschema"
-
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/agent/workflow"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/tool"
+	"github.com/Tangerg/scope/jsonschema"
 )
 
 type delegateValue struct {
@@ -55,7 +54,10 @@ func TestCompileRejectsIncompleteOrContradictoryAuthority(t *testing.T) {
 		{"missing model", func(config *Config) { config.Model = nil }},
 		{"typed nil model", func(config *Config) { config.Model = CallModel(chat.ModelFunc(nil)) }},
 		{"typed nil streamer", func(config *Config) { config.Model = StreamModel(StreamModelConfig{Streamer: chat.StreamerFunc(nil)}) }},
-		{"typed nil preparer", func(config *Config) { config.ContextPreparer = contextPreparerFunc(nil) }},
+		{"typed nil preparer", func(config *Config) { config.ContextPreparer = ContextPreparerFunc(nil) }},
+		{"trigger without preparer", func(config *Config) {
+			config.Revision, config.PreparationTrigger = "trigger", func(uint64, *chat.Request) bool { return true }
+		}},
 		{"negative response bound", func(config *Config) { config.MaxResponseBytes = -1 }},
 		{"oversized response bound", func(config *Config) { config.MaxResponseBytes = run.MaxPayloadBytes + 1 }},
 		{"response bound below any response", func(config *Config) { config.MaxResponseBytes = 1 }},

@@ -45,7 +45,7 @@ func (e externalCallExecution) Step(_ context.Context, turn run.Turn) (run.Trans
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(uint32(turn.Messages.Len()), output)
+	return run.Complete(turn.Messages.Len(), output)
 }
 
 // blockingDispatcher never settles on its own, so the outcome of the Effect it

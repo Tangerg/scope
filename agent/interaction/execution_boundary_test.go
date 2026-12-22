@@ -6,11 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tangerg/scope/core/invocation"
-
 	"github.com/Tangerg/scope/agent/internal/conformancetest"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
+	"github.com/Tangerg/scope/core/invocation"
 	"github.com/Tangerg/scope/core/tool"
 )
 

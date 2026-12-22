@@ -1,9 +1,8 @@
 package conformancetest
 
 import (
-	startrand "crypto/rand"
-
 	"context"
+	"crypto/rand"
 	"testing"
 	"time"
 
@@ -29,7 +28,7 @@ func CheckDispatcherRejection(t *testing.T, dispatcher run.Dispatcher, effect ru
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, err := runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: startrand.Text()}, Input: input})
+	process, err := runtime.Start(ctx, program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +143,5 @@ func (r *rejectionExecution) Step(_ context.Context, turn run.Turn) (run.Transit
 	if err != nil {
 		return run.Transition{}, err
 	}
-	return run.Complete(uint32(turn.Messages.Len()), output)
+	return run.Complete(turn.Messages.Len(), output)
 }

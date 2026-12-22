@@ -2,7 +2,7 @@ package workflow
 
 import (
 	"context"
-	startrand "crypto/rand"
+	"crypto/rand"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -73,7 +73,7 @@ func TestCancellationDuringACallbackDiscardsItsStep(t *testing.T) {
 					t.Fatal(err)
 				}
 				input, _ := run.EncodePayload(numberInput{Value: 3})
-				process, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: startrand.Text()}, Input: input})
+				process, err := runtime.Start(t.Context(), program, run.StartRequest[run.Payload]{ID: run.StartID{Scope: "test", Key: rand.Text()}, Input: input})
 				if err != nil {
 					t.Fatal(err)
 				}

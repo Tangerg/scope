@@ -112,7 +112,7 @@ func TestATerminatedProcessKeepsNoOperand(t *testing.T) {
 			if turn.Step == 1 {
 				return Yield(0, []Effect{completes: call, unknown: call, draining: call})
 			}
-			return Complete(uint32(turn.Messages.Len()), controlValue(EncodePayload(7)))
+			return Complete(turn.Messages.Len(), controlValue(EncodePayload(7)))
 		}},
 		supply: func(EffectID) any { return "held" },
 	}
