@@ -67,14 +67,17 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 	if !e.call.Valid() {
 		return e.declare(turn)
 	}
-	output, failure, err := awaited.Settlement[run.Payload](e.call, turn.Messages, ErrInvalidProtocol)
-	if err != nil {
-		return run.Transition{}, err
+	if turn.Messages.Len() != 1 {
+		return run.Transition{}, ErrInvalidProtocol
 	}
-	if failure != nil {
-		return run.Fail(1, *failure)
+	completion, ok := turn.Messages.At(0).(run.Completion)
+	if !ok || completion.Effect != e.call {
+		return run.Transition{}, ErrInvalidProtocol
 	}
-	return run.Complete(1, output)
+	if failure, failed := completion.Outcome.Failure(); failed {
+		return run.Fail(1, failure)
+	}
+	return run.Complete(1, completion.Outcome.Payload())
 }
 
 func (e *execution) declare(turn run.Turn) (run.Transition, error) {

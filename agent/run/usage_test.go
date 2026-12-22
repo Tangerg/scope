@@ -31,7 +31,7 @@ func TestAChildStartOwesOneMessageWhicheverWayItSettles(t *testing.T) {
 	}
 	for name, log := range map[string]Log{"full": prepared, "restored": cut} {
 		t.Run(name, func(t *testing.T) {
-			rejected := controlValue(NewFailedSettlement(controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected")), Payload{}))
+			rejected := controlValue(NewFailedSettlement(NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected"), Payload{}))
 			for state, settled := range map[string]Log{
 				"pending":  log,
 				"started":  integrityAppend(log, Spawned{Process: controlValue(initial.Root.Child(key)), Position: EffectPosition{Step: 1}, Program: parent.Program, At: parent.At}),

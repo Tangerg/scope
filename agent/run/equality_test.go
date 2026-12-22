@@ -97,7 +97,7 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 	asked.Question = controlValue(EncodePayload("Stop?"))
 	stringAnswer := question
 	stringAnswer.AnswerSchema = controlValue(jsonschema.For[string]())
-	failure := controlValue(NewFailure(FailureKindExecution, "tests.failed", "failed"))
+	failure := NewFailureClassification(FailureKindExecution, "tests.failed").Failure("failed")
 	for name, changed := range map[string]Transition{
 		"consumed":      controlValue(Yield(2, []Effect{call, childStart}, question)),
 		"effect order":  controlValue(Yield(1, []Effect{childStart, call}, question)),
@@ -117,7 +117,7 @@ func TestCommittedFactEqualityFollowsEncodedFacts(t *testing.T) {
 		t.Error("completion output was not compared by value")
 	}
 	failed := controlValue(Fail(0, failure))
-	if failed.equal(controlValue(Fail(0, controlValue(NewFailure(FailureKindExecution, "tests.failed", "other"))))) || !failed.equal(controlValue(Fail(0, failure))) {
+	if failed.equal(controlValue(Fail(0, NewFailureClassification(FailureKindExecution, "tests.failed").Failure("other")))) || !failed.equal(controlValue(Fail(0, failure))) {
 		t.Error("failure was not compared by value")
 	}
 	if (Transition{}).equal(Transition{}) {

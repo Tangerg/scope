@@ -106,7 +106,7 @@ func TestInboxPersistsClosedMessageVariants(t *testing.T) {
 		controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("application:ordinary-user-id")), Payload: controlValue(EncodePayload("wait_opened"))})),
 		Completion{Effect: EffectID{Process: root, Step: 1}, Outcome: outcome},
 		Exit{Child: child, Termination: Termination{output: controlValue(EncodePayload(0))}},
-		Rejection{Child: child, Failure: controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected"))},
+		Rejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")},
 	))
 	wire := controlValue(jsonv2.Marshal(inbox))
 	var restored Inbox
@@ -239,7 +239,7 @@ func TestTransitionConstructionRejectsIncompleteDecisions(t *testing.T) {
 	if TransitionKindInvalid.Valid() || TransitionKind("retired").String() != "invalid" {
 		t.Fatal("unknown transition became a public state")
 	}
-	failure := controlValue(NewFailure(FailureKindExecution, "test.failed", "step rejected"))
+	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step rejected")
 	decision := controlValue(Fail(2, failure))
 	var restored Transition
 	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(decision)), &restored); err != nil {

@@ -67,8 +67,25 @@ func (f FailureClassification) Valid() bool {
 	return f.kind != FailureKindInvalid
 }
 
-// NewFailureClassification declares a classification that a Strategy records
-// on a failed Transition and a Host matches by equality with
+// Failure records diagnostic under f as NormalizeDiagnostic renders it, so any
+// error's text forms a Failure. Callers remain responsible for excluding
+// secrets. The zero classification records an invalid Failure.
+func (f FailureClassification) Failure(diagnostic string) Failure {
+	return Failure{classification: f, message: NormalizeDiagnostic(diagnostic)}
+}
+
+// causedBy records err. A contained callback panic keeps the code but reports
+// FailureKindPanic, so the boundary that recovered it, not the classification,
+// decides the kind.
+func (f FailureClassification) causedBy(err error) Failure {
+	if sealed, ok := errors.AsType[*callbackError](err); ok && sealed != nil && sealed.panicked {
+		f.kind = FailureKindPanic
+	}
+	return f.Failure(err.Error())
+}
+
+// NewFailureClassification declares a classification under which a Strategy or
+// Dispatcher records Failures, and which a Host matches by equality with
 // Failure.Classification. An invalid kind or code is a programming error and
 // panics.
 func NewFailureClassification(kind FailureKind, code string) FailureClassification {
@@ -94,16 +111,6 @@ type Failure struct {
 	message        string
 }
 
-// NewFailure records message as NormalizeDiagnostic renders it, so any error's
-// text forms a valid Failure. Callers remain responsible for excluding secrets.
-func NewFailure(kind FailureKind, code, message string) (Failure, error) {
-	classification, err := admitClassification(kind, code)
-	if err != nil {
-		return Failure{}, err
-	}
-	return Failure{classification: classification, message: NormalizeDiagnostic(message)}, nil
-}
-
 func (f Failure) Kind() FailureKind { return f.classification.kind }
 
 func (f Failure) Code() string { return f.classification.code }
@@ -117,28 +124,6 @@ func (f Failure) String() string { return f.classification.code + ": " + f.messa
 func (f Failure) Classification() FailureClassification { return f.classification }
 
 func (f Failure) Valid() bool { return f.classification.Valid() }
-
-func failureKindForError(err error, fallback FailureKind) FailureKind {
-	if sealed, ok := errors.AsType[*callbackError](err); ok && sealed != nil && sealed.panicked {
-		return FailureKindPanic
-	}
-	return fallback
-}
-
-// newRuntimeFailure records err under a kernel classification. A contained
-// callback panic keeps the code but reports FailureKindPanic, so the boundary
-// that recovered it, not the classification, decides the kind.
-func newRuntimeFailure(classification FailureClassification, err error) Failure {
-	message := ""
-	if err != nil {
-		message = err.Error()
-	}
-	if !classification.Valid() {
-		panic(ErrInvalidFailure)
-	}
-	classification.kind = failureKindForError(err, classification.kind)
-	return Failure{classification: classification, message: NormalizeDiagnostic(message)}
-}
 
 func (f *Failure) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !f.Valid() {
@@ -177,14 +162,12 @@ func (f Failure) termination() Termination {
 }
 
 // The kernel's classifications: each code is reported with the kind of the
-// boundary that owns it.
+// boundary that owns it. A sentinel in this package owns its own.
 var (
-	failureRuntimeResourceLimitExceeded     = NewFailureClassification(FailureKindExecution, "runtime.resource.limit_exceeded")
 	failureRuntimeCapabilityDenied          = NewFailureClassification(FailureKindContract, "runtime.capability.denied")
 	failureRuntimeChildAdmissionRejected    = NewFailureClassification(FailureKindExternal, "runtime.child.admission.rejected")
 	failureRuntimeChildRequestCanceled      = NewFailureClassification(FailureKindExecution, "runtime.child.request.canceled")
 	failureRuntimeChildRequestInvalid       = NewFailureClassification(FailureKindContract, "runtime.child.request.invalid")
-	failureRuntimeCounterExhausted          = NewFailureClassification(FailureKindExecution, "runtime.counter.exhausted")
 	failureRuntimeDispatchFailed            = NewFailureClassification(FailureKindExternal, "runtime.dispatch.failed")
 	failureRuntimeDispatchSettlementInvalid = NewFailureClassification(FailureKindContract, "runtime.dispatch.settlement.invalid")
 	failureRuntimeEffectRecoveryInvalid     = NewFailureClassification(FailureKindExternal, "runtime.effect.recovery.invalid")

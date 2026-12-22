@@ -189,7 +189,7 @@ func TestLogEnvelopeRejectsSplicedOrIncompleteHistory(t *testing.T) {
 			log.Entries[3].Epoch++
 		}},
 		{"foreign process fact", func(log *Log) {
-			*log = integrityAppend(*log, ExecutionFailed{Process: otherRoot, Failure: controlValue(NewFailure(FailureKindExecution, "test.failure", "failed")), At: log.Entries[0].Record.(Started).At})
+			*log = integrityAppend(*log, ExecutionFailed{Process: otherRoot, Failure: NewFailureClassification(FailureKindExecution, "test.failure").Failure("failed"), At: log.Entries[0].Record.(Started).At})
 		}},
 		{"invalid resolved limits", func(log *Log) {
 			value := log.Entries[0].Record.(Started)
@@ -314,7 +314,7 @@ func TestLogRejectsFactsWithoutTheirOwningProcess(t *testing.T) {
 	started := log.Entries[0].Record.(Started)
 	missing := controlValue(log.Root.Child(controlValue(ParseChildKey("missing"))))
 	id := EffectID{Process: missing, Step: 1}
-	failure := controlValue(NewFailure(FailureKindExecution, "test.failure", "missing process"))
+	failure := NewFailureClassification(FailureKindExecution, "test.failure").Failure("missing process")
 	for _, record := range []Record{
 		SignalAdmitted{Process: missing, Signal: controlValue(NewSignal(SignalConfig{ID: controlValue(ParseSignalID("signal")), Payload: started.Input})), At: started.At},
 		Stepped{Process: missing, Step: 1, Transition: controlValue(Continue(0)), At: recordedNow()},
@@ -340,7 +340,7 @@ func TestLogRejectsProgressThatDoesNotFollowItsPrefix(t *testing.T) {
 	conflict.Signal = controlValue(NewSignal(SignalConfig{ID: conflict.Signal.ID(), Wait: conflict.Signal.Wait(), Payload: controlValue(EncodePayload("changed"))}))
 	escalated := controlValue(NewDispatcherEffect(started.Input, EffectPolicy{Replay: ReplayPolicyNever, RequiredCapabilities: controlValue(NewCapabilitySet(controlValue(ParseCapability("files.write"))))}))
 	complete := Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()}
-	failure := ExecutionFailed{Process: log.Root, Failure: controlValue(NewFailure(FailureKindExecution, "test.failure", "rejected")), At: started.At}
+	failure := ExecutionFailed{Process: log.Root, Failure: NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected"), At: started.At}
 	pause := ControlRequested{Process: log.Root, Kind: ControlPause, Reason: "hold", At: started.At}
 	resume := ControlRequested{Process: log.Root, Kind: ControlResume, At: started.At}
 	for _, test := range []struct {

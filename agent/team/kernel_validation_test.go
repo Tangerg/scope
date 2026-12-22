@@ -233,7 +233,7 @@ func TestTeamTaskExitCannotStandInForAnOutstandingControlReceipt(t *testing.T) {
 		t.Fatal("task completion started another coordinator before the control outcome existed")
 	}
 	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(execution.Snapshot()), testTurn(2).Process, testTurn(2).EffectID(0).Position())))
-	receipt := run.Completion{Effect: testTurn(2).EffectID(0), Outcome: require(run.NewFailedSettlement(require(run.NewFailure(run.FailureKindContract, "test.task.finished", "task was already finished")), run.Payload{}))}
+	receipt := run.Completion{Effect: testTurn(2).EffectID(0), Outcome: require(run.NewFailedSettlement(run.NewFailureClassification(run.FailureKindContract, "test.task.finished").Failure("task was already finished"), run.Payload{}))}
 	next := require(restored.Step(t.Context(), testTurn(4, receipt)))
 	turnSpec := childStart(t, next.Effects()[0])
 	observed := require(turnSpec.Input.Decode[Turn]())
@@ -282,7 +282,7 @@ func TestTeamAcceptsOnlyTheCoordinatorOfItsTurn(t *testing.T) {
 func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 	runtime, config := validationPrograms(t)
 	definition := require(Compile[string, string](runtime.Compiler(), config)).Definition()
-	failure := require(run.NewFailure(run.FailureKindExternal, "test.coordinator.failed", "coordinator refused"))
+	failure := run.NewFailureClassification(run.FailureKindExternal, "test.coordinator.failed").Failure("coordinator refused")
 	failedWire := require(jsonv2.Marshal(struct {
 		Failure run.Failure `json:"failure"`
 	}{failure}))
@@ -296,11 +296,11 @@ func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 	for _, test := range []struct {
 		name        string
 		termination *run.Termination
-		want        string
+		want        run.FailureClassification
 	}{
-		{"start rejection", nil, failure.Code()},
-		{"failed child", &failed, failure.Code()},
-		{"canceled child", &canceled, failureCodeCoordinatorNotCompleted},
+		{"start rejection", nil, failure.Classification()},
+		{"failed child", &failed, failure.Classification()},
+		{"canceled child", &canceled, failureCoordinatorNotCompleted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			execution := require(definition.Start(input("initial")))
@@ -312,7 +312,7 @@ func TestTeamCoordinatorFailureRetainsItsClassification(t *testing.T) {
 			}
 			transition := require(execution.Step(t.Context(), testTurn(2, ended)))
 			observed, ok := transition.Failure()
-			if !ok || observed.Code() != test.want || observed.Kind() != run.FailureKindExternal {
+			if !ok || observed.Classification() != test.want {
 				t.Fatalf("coordinator classification changed: %+v", observed)
 			}
 		})

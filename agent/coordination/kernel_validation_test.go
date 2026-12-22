@@ -185,7 +185,7 @@ func TestCompetitionRestorationRejectsContradictoryPendingState(t *testing.T) {
 	if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input, require(run.NewExecutionState(firstSuccessStateKind, missing)), turn(1).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 		t.Fatal("competition restored candidates without obligations", err)
 	}
-	rejection := child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.rejected", "start refused")))
+	rejection := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("start refused"))
 	open, exited := child.Open(run.ProcessID{}), child.Exited(ended(1))
 	for _, sample := range []struct {
 		name    string
@@ -244,7 +244,7 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 	}}))
 	execution := require(program.Definition().Start(input))
 	require(execution.Step(t.Context(), turn(1)))
-	failure := require(run.NewFailure(run.FailureKindContract, "test.rejected", "child start rejected"))
+	failure := run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("child start rejected")
 	refused := run.Rejection{Child: require(turn(1).Process.Child(require(run.ParseChildKey("candidate")))), Failure: failure}
 	transition := require(execution.Step(t.Context(), turn(2, refused)))
 	output, ok := transition.Output()
@@ -310,7 +310,7 @@ func TestCompetitionAcceptsOnlyItsOpenCandidates(t *testing.T) {
 		"another parent":      run.Exit{Child: require(run.ParseProcessID("another/b")), Termination: ended("done")},
 		"an unknown child":    run.Exit{Child: require(run.ParseProcessID("coordination-test/foreign")), Termination: ended("done")},
 		"an unasked receipt":  run.Completion{Effect: turn(2).EffectID(0), Outcome: settled(struct{}{})},
-		"a rejected finisher": run.Rejection{Child: processA, Failure: require(run.NewFailure(run.FailureKindContract, "test.rejected", "refused"))},
+		"a rejected finisher": run.Rejection{Child: processA, Failure: run.NewFailureClassification(run.FailureKindContract, "test.rejected").Failure("refused")},
 	} {
 		execution := require(program.Definition().Restore(t.Context(), runtest.RestorePoint(input, state, turn(1).Process)))
 		if _, err := execution.Step(t.Context(), turn(3, message)); !errors.Is(err, ErrInvalidProtocol) {

@@ -5,15 +5,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/invocation"
 )
 
-const (
-	failureCodeInputRejected = "operation.input.rejected"
-	failureCodeNotExecuted   = "operation.not_executed"
-	failureCodeFailed        = "operation.failed"
+var (
+	failureInputRejected = run.NewFailureClassification(run.FailureKindContract, "operation.input.rejected")
+	failureNotExecuted   = run.NewFailureClassification(run.FailureKindExternal, "operation.not_executed")
+	failureFailed        = run.NewFailureClassification(run.FailureKindExternal, "operation.failed")
 )
 
 type dispatcher[I, O any] struct {
@@ -26,7 +25,7 @@ func (d *dispatcher[I, O]) Dispatch(ctx context.Context, request run.EffectReque
 	operand, _ := request.Operand().(run.Payload)
 	input, err := operand.Decode[I]()
 	if err != nil {
-		return stepfail.Settlement(run.FailureKindContract, failureCodeInputRejected, err.Error())
+		return run.NewFailedSettlement(failureInputRejected.Failure(err.Error()), run.Payload{})
 	}
 	output, err := d.call(ctx, Request[I]{EffectID: request.ID(), Input: input})
 	if err != nil {
@@ -57,9 +56,9 @@ func (d *dispatcher[I, O]) settleError(ctx context.Context, cause error) (run.Se
 	}
 	switch kind := invocation.ClassifyFailure(cause); {
 	case kind == invocation.FailureNotExecuted:
-		return stepfail.Settlement(run.FailureKindExternal, failureCodeNotExecuted, cause.Error())
+		return run.NewFailedSettlement(failureNotExecuted.Failure(cause.Error()), run.Payload{})
 	case kind == invocation.FailureFailed || d.readOnly:
-		return stepfail.Settlement(run.FailureKindExternal, failureCodeFailed, cause.Error())
+		return run.NewFailedSettlement(failureFailed.Failure(cause.Error()), run.Payload{})
 	default:
 		return run.Settlement{}, cause
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 )
@@ -70,12 +69,7 @@ func (e *execution) Operand(effect run.EffectID) any {
 
 func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, appliedSteerSignalIDs []run.SignalID) (run.Transition, error) {
 	if !e.definition.maxModelCalls.Allows(e.state.ModelCallCount, 1) {
-		return stepfail.Transition(
-			consumedMessages,
-			FailureModelCallLimit.Kind(),
-			FailureModelCallLimit.Code(),
-			"Interaction reached its configured model-call limit before a final response",
-		)
+		return run.Fail(consumedMessages, FailureModelCallLimit.Failure("Interaction reached its configured model-call limit before a final response"))
 	}
 	original, err := e.state.nextModelRequest()
 	if err != nil {
@@ -83,7 +77,7 @@ func (e *execution) requestModel(turn run.Turn, consumedMessages uint32, applied
 	}
 	request, err := original.applyPolicy(e.definition)
 	if err != nil {
-		return stepfail.Transition(consumedMessages, FailureContextPolicyFailed.Kind(), FailureContextPolicyFailed.Code(), err.Error())
+		return run.Fail(consumedMessages, FailureContextPolicyFailed.Failure(err.Error()))
 	}
 	sent := request.offer(e.definition, nil)
 	if trigger := e.definition.preparationTrigger; trigger != nil && trigger(request.sequence, sent.Clone()) {
@@ -179,12 +173,7 @@ func (e *execution) acceptModel(ctx context.Context, turn run.Turn) (run.Transit
 	case chat.FinishReasonLength:
 		rejection = "tool call was not executed because model output reached its token limit; emit the complete call again"
 	default:
-		return stepfail.Transition(
-			consumedMessages,
-			FailureToolCallsNotCompleted.Kind(),
-			FailureToolCallsNotCompleted.Code(),
-			fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason),
-		)
+		return run.Fail(consumedMessages, FailureToolCallsNotCompleted.Failure(fmt.Sprintf("model output ended with %q; tool calls were not executed", response.FinishReason)))
 	}
 	if rejection != "" {
 		e.state.appendRecorded(*response.Message)
@@ -221,12 +210,7 @@ func (e *execution) complete(consumedMessages uint32, output Output) (run.Transi
 	encoded, err := run.EncodePayload(output)
 	if err != nil {
 		if errors.Is(err, run.ErrPayloadTooLarge) {
-			return stepfail.Transition(
-				consumedMessages,
-				FailureResponseByteLimit.Kind(),
-				FailureResponseByteLimit.Code(),
-				"final response exceeds the deliverable payload size limit",
-			)
+			return run.Fail(consumedMessages, FailureResponseByteLimit.Failure("final response exceeds the deliverable payload size limit"))
 		}
 		return run.Transition{}, err
 	}
@@ -250,20 +234,10 @@ func (e *execution) finishOrRetry(
 		})
 	}
 	if err != nil {
-		return stepfail.Transition(
-			consumedMessages,
-			FailureCompletionValidatorFailed.Kind(),
-			FailureCompletionValidatorFailed.Code(),
-			err.Error(),
-		)
+		return run.Fail(consumedMessages, FailureCompletionValidatorFailed.Failure(err.Error()))
 	}
 	if !decision.Valid() {
-		return stepfail.Transition(
-			consumedMessages,
-			FailureCompletionDecisionInvalid.Kind(),
-			FailureCompletionDecisionInvalid.Code(),
-			"CompletionValidator returned an invalid decision",
-		)
+		return run.Fail(consumedMessages, FailureCompletionDecisionInvalid.Failure("CompletionValidator returned an invalid decision"))
 	}
 	if decision.Accepted() {
 		return e.complete(consumedMessages, output)
@@ -396,8 +370,8 @@ func (e *execution) advanceCalls(ctx context.Context, turn run.Turn) (run.Transi
 			if err != nil {
 				return run.Transition{}, err
 			}
-			if failure != nil {
-				return run.Fail(uint32(offset+1), *failure)
+			if failure.Valid() {
+				return run.Fail(uint32(offset+1), failure)
 			}
 		case run.Exit:
 			result, err := delegateCallResult(value.Termination)

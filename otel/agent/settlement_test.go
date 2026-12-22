@@ -18,10 +18,7 @@ func (f failedEffectDispatcher) Dispatch(context.Context, run.EffectRequest, run
 }
 
 func TestFailedSettlementProjectsCanonicalClassificationWithoutDiagnostic(t *testing.T) {
-	failure, err := run.NewFailure(run.FailureKindExternal, "test.external.failed", "secret diagnostic")
-	if err != nil {
-		t.Fatal(err)
-	}
+	failure := run.NewFailureClassification(run.FailureKindExternal, "test.external.failed").Failure("secret diagnostic")
 	details, err := run.EncodePayload("secret completed domain evidence")
 	if err != nil {
 		t.Fatal(err)

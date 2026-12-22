@@ -22,7 +22,7 @@ func TestAStepCannotNameAClaimedChild(t *testing.T) {
 	exited := integrityAppend(live,
 		Stepped{Process: child, Step: 1, Transition: controlValue(Complete(0, root.Input)), At: root.At},
 		Exited{Process: child, Termination: Termination{output: root.Input}, At: root.At})
-	failure := controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected"))
+	failure := NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")
 	rejected := integrityAppend(pending, EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: controlValue(NewFailedSettlement(failure, Payload{})), At: root.At})
 	consume := stepped(2, 1, controlValue(Continue(1)))
 	for name, claimed := range map[string]Log{

@@ -126,26 +126,22 @@ func (c *callInvocation) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 
 // A Host may resolve the Effect with any settlement. Admit the result against
 // the bound program before advancing the call.
-func (c *callInvocation) settle(call chat.ToolCall, completion run.Completion, definition *definition) (*run.Failure, error) {
+func (c *callInvocation) settle(call chat.ToolCall, completion run.Completion, definition *definition) (run.Failure, error) {
 	envelope, failure, err := definition.decodeSettlement(operationToolCall, completion.Outcome)
-	if err != nil {
-		return nil, err
-	}
-	if failure.Valid() {
-		return &failure, nil
+	if err != nil || failure.Valid() {
+		return failure, err
 	}
 	outcome := envelope.ToolResult
 	if outcome.InputRequest != nil {
 		c.progress = newInputWait(c.reference, completion.Effect.Position(), *outcome.InputRequest)
-		return nil, nil
+		return run.Failure{}, nil
 	}
 	if err = definition.validateCallResult(call.Name, *outcome.Completion, outcome.AdvertisementFailure); err != nil {
-		return nil, err
+		return run.Failure{}, err
 	}
 	c.progress = outcome.Completion
 	if outcome.AdvertisementFailure == "" {
-		return nil, nil
+		return run.Failure{}, nil
 	}
-	advertisement, err := run.NewFailure(FailureToolAdvertisementInvalid.Kind(), FailureToolAdvertisementInvalid.Code(), outcome.AdvertisementFailure)
-	return &advertisement, err
+	return FailureToolAdvertisementInvalid.Failure(outcome.AdvertisementFailure), nil
 }

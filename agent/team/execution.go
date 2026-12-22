@@ -9,7 +9,7 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-const failureCodeCoordinatorNotCompleted = "team.coordinator.not_completed"
+var failureCoordinatorNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "team.coordinator.not_completed")
 
 type execution struct {
 	definition *definition
@@ -43,12 +43,9 @@ func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consum
 	if !invocation.Done() {
 		return run.Yield(consumed, nil)
 	}
-	output, failure, err := invocation.Outcome(failureCodeCoordinatorNotCompleted, "coordinator")
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if failure != nil {
-		return run.Fail(consumed, *failure)
+	output, failure := invocation.Outcome(failureCoordinatorNotCompleted, "coordinator")
+	if failure.Valid() {
+		return run.Fail(consumed, failure)
 	}
 	decision, err := output.Decode[Decision]()
 	if err != nil {

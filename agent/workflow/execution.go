@@ -7,6 +7,8 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
+var failureChildNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "workflow.child.not_completed")
+
 type execution struct {
 	definition *definition
 	input      run.Payload
@@ -48,12 +50,9 @@ func (e *execution) advance(ctx context.Context, turn run.Turn) (run.Transition,
 		if e.state.Children.Open() > 0 {
 			return run.Yield(consumed, starts)
 		}
-		outputs, failure, err := e.outputs()
-		if err != nil {
-			return run.Transition{}, err
-		}
-		if failure != nil {
-			return run.Fail(consumed, *failure)
+		outputs, failure := e.outputs()
+		if failure.Valid() {
+			return run.Fail(consumed, failure)
 		}
 		result, err := e.state.batch.finish(ctx, outputs)
 		if err != nil {
@@ -130,20 +129,20 @@ func (e *execution) refill(ctx context.Context, parent run.ProcessID) ([]run.Eff
 
 // outputs reads a drained batch in member order, so the earliest declared
 // failure is the one the Workflow reports.
-func (e *execution) outputs() ([]run.Payload, *run.Failure, error) {
+func (e *execution) outputs() ([]run.Payload, run.Failure) {
 	outputs := make([]run.Payload, e.state.Children.Len())
 	for position, invocation := range e.state.Children.All() {
 		subject := "child of Stage " + e.stage().shape.ID
 		if id := e.state.batch.members[position].id; id != "" {
 			subject = "child " + id + " of Stage " + e.stage().shape.ID
 		}
-		output, failure, err := invocation.Outcome("workflow.child.not_completed", subject)
-		if failure != nil || err != nil {
-			return nil, failure, err
+		output, failure := invocation.Outcome(failureChildNotCompleted, subject)
+		if failure.Valid() {
+			return nil, failure
 		}
 		outputs[position] = output
 	}
-	return outputs, nil, nil
+	return outputs, run.Failure{}
 }
 
 var _ run.Execution = (*execution)(nil)

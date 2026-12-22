@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 )
 
@@ -59,7 +58,7 @@ func (e *execution) start(turn run.Turn, consumed uint32, binding run.ChildBindi
 	// the input: absent, or outside the child's input schema.
 	spec, err := binding.Spec(key, input)
 	if err != nil {
-		return stepfail.Transition(consumed, run.FailureKindContract, failureCodeChildInputInvalid, err.Error())
+		return run.Fail(consumed, failureChildInputInvalid.Failure(err.Error()))
 	}
 	invocation, effect, err := child.Start(turn.Process, spec)
 	if err != nil {
@@ -70,12 +69,9 @@ func (e *execution) start(turn run.Turn, consumed uint32, binding run.ChildBindi
 }
 
 func (e *execution) acceptObservation(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
-	output, failure, err := e.state.Child.Outcome(failureCodeSensorNotCompleted, "Sensor")
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if failure != nil {
-		return run.Fail(consumed, *failure)
+	output, failure := e.state.Child.Outcome(failureSensorNotCompleted, "Sensor")
+	if failure.Valid() {
+		return run.Fail(consumed, failure)
 	}
 	observed, err := output.Decode[WorldState]()
 	if err != nil {
@@ -97,11 +93,8 @@ func (e *execution) acceptObservation(ctx context.Context, turn run.Turn, consum
 // acceptAction observes the world after an Action. A completed one stays
 // unconfirmed until that observation; a failed one is already an attempt.
 func (e *execution) acceptAction(turn run.Turn, consumed uint32) (run.Transition, error) {
-	_, failure, err := e.state.Child.Outcome(failureCodeActionNotCompleted, "Action")
-	if err != nil {
-		return run.Transition{}, err
-	}
-	if failure == nil {
+	_, failure := e.state.Child.Outcome(failureActionNotCompleted, "Action")
+	if !failure.Valid() {
 		return e.sense(turn, consumed, e.state.Action)
 	}
 	e.state.recordAttempt(Attempt{ActionName: run.QualifiedName(e.state.Action), Status: AttemptFailed, Diagnostic: run.NormalizeDiagnostic(failure.String())})
@@ -128,7 +121,7 @@ func (e *execution) decide(ctx context.Context, turn run.Turn, consumed uint32) 
 		return run.Transition{}, cancelErr
 	}
 	if err != nil {
-		return e.failPlanning(consumed, run.FailureKindExecution, failureCodePlannerFailed, err)
+		return e.failPlanning(consumed, failurePlannerFailed, err)
 	}
 	if !found {
 		if len(e.state.Attempts) == 0 {
@@ -137,7 +130,7 @@ func (e *execution) decide(ctx context.Context, turn run.Turn, consumed uint32) 
 		return e.complete(consumed, OutcomeStuck)
 	}
 	if _, err := problem.EvaluatePlan(ctx, plan); err != nil {
-		return e.failPlanning(consumed, run.FailureKindContract, failureCodePlannerContract, err)
+		return e.failPlanning(consumed, failurePlannerContract, err)
 	}
 	// EvaluatePlan admitted the plan against this definition's Actions.
 	binding, _ := e.definition.action(plan.actions[0])
@@ -149,7 +142,7 @@ func (e *execution) act(turn run.Turn, consumed uint32, binding ActionBinding) (
 	if binding.Input != nil {
 		var err error
 		if input, err = binding.Input(e.input, e.state.WorldState); err != nil {
-			return stepfail.Transition(consumed, run.FailureKindContract, failureCodeChildInputFailed, err.Error())
+			return run.Fail(consumed, failureChildInputFailed.Failure(err.Error()))
 		}
 	}
 	e.state.Action, e.state.Sensing = binding.Action.name, false
@@ -157,11 +150,11 @@ func (e *execution) act(turn run.Turn, consumed uint32, binding ActionBinding) (
 }
 
 // failPlanning keeps cancellation a Step error rather than a Planner Failure.
-func (e *execution) failPlanning(consumed uint32, kind run.FailureKind, code string, err error) (run.Transition, error) {
+func (e *execution) failPlanning(consumed uint32, classification run.FailureClassification, err error) (run.Transition, error) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return run.Transition{}, err
 	}
-	return stepfail.Transition(consumed, kind, code, err.Error())
+	return run.Fail(consumed, classification.Failure(err.Error()))
 }
 
 func (e *execution) complete(consumed uint32, outcome Outcome) (run.Transition, error) {
@@ -172,11 +165,11 @@ func (e *execution) complete(consumed uint32, outcome Outcome) (run.Transition, 
 	return run.Complete(consumed, erased)
 }
 
-const (
-	failureCodeActionNotCompleted = "planning.action.not_completed"
-	failureCodeChildInputFailed   = "planning.child.input.failed"
-	failureCodeChildInputInvalid  = "planning.child.input.invalid"
-	failureCodePlannerContract    = "planning.planner.contract"
-	failureCodePlannerFailed      = "planning.planner.failed"
-	failureCodeSensorNotCompleted = "planning.sensor.not_completed"
+var (
+	failureActionNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "planning.action.not_completed")
+	failureChildInputFailed   = run.NewFailureClassification(run.FailureKindContract, "planning.child.input.failed")
+	failureChildInputInvalid  = run.NewFailureClassification(run.FailureKindContract, "planning.child.input.invalid")
+	failurePlannerContract    = run.NewFailureClassification(run.FailureKindContract, "planning.planner.contract")
+	failurePlannerFailed      = run.NewFailureClassification(run.FailureKindExecution, "planning.planner.failed")
+	failureSensorNotCompleted = run.NewFailureClassification(run.FailureKindExternal, "planning.sensor.not_completed")
 )

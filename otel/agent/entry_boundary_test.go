@@ -61,10 +61,7 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failure, err := run.NewFailure(run.FailureKindExecution, "test.failure", "failed")
-	if err != nil {
-		t.Fatal(err)
-	}
+	failure := run.NewFailureClassification(run.FailureKindExecution, "test.failure").Failure("failed")
 	signal, err := run.NewSignal(run.SignalConfig{ID: signalID, Payload: started.Input})
 	if err != nil {
 		t.Fatal(err)

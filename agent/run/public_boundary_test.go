@@ -164,7 +164,7 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 			raw := json.RawMessage(` {"value": 1} `)
 			var settlement Settlement
 			if status == SettlementStatusFailed {
-				failure := controlValue(NewFailure(FailureKindExternal, "test.operation.failed", "operation failed"))
+				failure := NewFailureClassification(FailureKindExternal, "test.operation.failed").Failure("operation failed")
 				settlement = controlValue(NewFailedSettlement(failure, controlValue(ParsePayload(raw))))
 			} else {
 				settlement = controlValue(NewSettlement(status, controlValue(ParsePayload(raw))))
@@ -197,7 +197,7 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 	if settlement, err := NewSettlement(SettlementStatusSucceeded, Payload{}); !errors.Is(err, ErrInvalidSettlement) || settlement.Valid() {
 		t.Fatalf("absent settlement payload admitted: %v", err)
 	}
-	diagnostic := controlValue(NewFailure(FailureKindExternal, "test.operation.failed", "operation failed"))
+	diagnostic := NewFailureClassification(FailureKindExternal, "test.operation.failed").Failure("operation failed")
 	accepted := controlValue(NewFailedSettlement(diagnostic, Payload{}))
 	for _, raw := range []string{
 		`{"status":"invalid","payload":null}`,
@@ -223,7 +223,7 @@ func TestSettlementOwnsItsStatusAndDetachesPayload(t *testing.T) {
 }
 
 func TestSettlementDistinguishesInterruptionFromExplicitNull(t *testing.T) {
-	failure := controlValue(NewFailure(FailureKindExternal, "test.dispatch.failed", "lost reply"))
+	failure := NewFailureClassification(FailureKindExternal, "test.dispatch.failed").Failure("lost reply")
 	schema := controlValue(jsonschema.For[Settlement]())
 	for _, outcome := range []Settlement{
 		interruptedSettlement(failure),
@@ -525,7 +525,7 @@ func publicBoundaryLog(t *testing.T, completed bool) Log {
 		wait := kernelWait()
 		remaining := wait
 		remaining.Key = controlValue(ParseWaitKey("confirmation"))
-		failure := controlValue(NewFailure(FailureKindExternal, "test.dispatch.failed", "external outcome is unknown"))
+		failure := NewFailureClassification(FailureKindExternal, "test.dispatch.failed").Failure("external outcome is unknown")
 		log = integrityAppend(log,
 			Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{effect}, wait, remaining)), At: recordedNow()},
 			EffectSettled{ID: EffectID{Process: log.Root, Step: 1}, Outcome: interruptedSettlement(failure), At: started.At},

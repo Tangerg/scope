@@ -347,7 +347,7 @@ func TestARecordOverItsLimitStaysWithTheProcessThatProducedIt(t *testing.T) {
 		id := controlValue(handle.ID().Child(controlValue(ParseChildKey("child-0"))))
 		for _, entry := range controlValue(runtime.History(ctx, handle.ID())).Entries {
 			if exited, ok := entry.Record.(Exited); ok && exited.Process == id {
-				if failure, _ := exited.Termination.Failure(); failure.Classification() != failureRuntimeResourceLimitExceeded {
+				if failure, _ := exited.Termination.Failure(); failure.Classification() != ErrResourceLimitExceeded.Classification() {
 					t.Fatalf("child ended with %+v", exited.Termination)
 				}
 			}

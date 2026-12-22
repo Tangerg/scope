@@ -151,7 +151,7 @@ func TestPlanningRestorePreservesActionAndProgressOwnership(t *testing.T) {
 			s.Attempts = []Attempt{attempt(AttemptSucceeded), attempt(AttemptSucceeded), attempt(AttemptSucceeded)}
 		}},
 		{"rejected child", func(s *executionState) {
-			s.Child = child.Rejected(planningValue(run.NewFailure(run.FailureKindExternal, "test.admission.rejected", "child refused")))
+			s.Child = child.Rejected(run.NewFailureClassification(run.FailureKindExternal, "test.admission.rejected").Failure("child refused"))
 		}},
 		{"finished child", func(s *executionState) { s.Child = child.Exited(completedWith("done")) }},
 	} {
@@ -189,7 +189,7 @@ func TestPlanningRestoresQueuedMessagesAndKeepsFailedActionsExcluded(t *testing.
 	input := planningValue(run.EncodePayload("work"))
 	current := planningValue(d.Start(input))
 	next := planningValue(current.Step(t.Context(), validationTurn(1)))
-	refused := failedWith(planningValue(run.NewFailure(run.FailureKindExternal, "test.refused", "refused")))
+	refused := failedWith(run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused"))
 	started := make(map[run.ChildKey]bool)
 	for index, outcome := range []run.Termination{completedWith(validationWorld(t)), refused, completedWith(validationWorld(t))} {
 		if next.EffectCount() != 1 {
@@ -269,17 +269,16 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		planner PlannerFunc
-		code    string
-		kind    run.FailureKind
+		want    run.FailureClassification
 		wantErr error
 	}{
-		{"planner failure", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, cause }, failureCodePlannerFailed, run.FailureKindExecution, nil},
-		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan()), true, nil }, failureCodePlannerContract, run.FailureKindContract, nil},
+		{"planner failure", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, cause }, failurePlannerFailed, nil},
+		{"empty plan for unmet goal", func(context.Context, Problem) (Plan, bool, error) { return planningValue(NewPlan()), true, nil }, failurePlannerContract, nil},
 		{"action outside domain", func(context.Context, Problem) (Plan, bool, error) {
 			return planningValue(NewPlan("action.unbound")), true, nil
-		}, failureCodePlannerContract, run.FailureKindContract, nil},
-		{"canceled search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.Canceled }, "", run.FailureKindInvalid, context.Canceled},
-		{"expired search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.DeadlineExceeded }, "", run.FailureKindInvalid, context.DeadlineExceeded},
+		}, failurePlannerContract, nil},
+		{"canceled search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.Canceled }, run.FailureClassification{}, context.Canceled},
+		{"expired search", func(context.Context, Problem) (Plan, bool, error) { return Plan{}, false, context.DeadlineExceeded }, run.FailureClassification{}, context.DeadlineExceeded},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := validationConfig(t)
@@ -292,7 +291,7 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 				return
 			}
 			failure, failed := transition.Failure()
-			if err != nil || !failed || failure.Code() != test.code || failure.Kind() != test.kind || transition.Consumed() != 1 {
+			if err != nil || !failed || failure.Classification() != test.want || transition.Consumed() != 1 {
 				t.Fatalf("planner failure classification: %+v, %v", transition, err)
 			}
 		})
@@ -300,24 +299,24 @@ func TestPlanningClassifiesPlannerFailureAndCancellation(t *testing.T) {
 }
 
 func TestPlanningEndsWhenSensingDoesNotComplete(t *testing.T) {
-	failure := planningValue(run.NewFailure(run.FailureKindExternal, "test.sensor.unavailable", "observation unavailable"))
+	failure := run.NewFailureClassification(run.FailureKindExternal, "test.sensor.unavailable").Failure("observation unavailable")
 	for _, test := range []struct {
 		name   string
 		answer func(run.Execution) run.Message
-		code   string
+		want   run.FailureClassification
 	}{
-		{"failed sensor", func(e run.Execution) run.Message { return ends(e, failedWith(failure)) }, failure.Code()},
-		{"rejected sensor", func(e run.Execution) run.Message { return rejects(e, failure) }, failure.Code()},
+		{"failed sensor", func(e run.Execution) run.Message { return ends(e, failedWith(failure)) }, failure.Classification()},
+		{"rejected sensor", func(e run.Execution) run.Message { return rejects(e, failure) }, failure.Classification()},
 		{"canceled sensor", func(e run.Execution) run.Message {
 			return ends(e, termination(map[string]any{"cause": run.TerminationCauseHostCancellation, "reason": "stop sensing"}))
-		}, failureCodeSensorNotCompleted},
+		}, failureSensorNotCompleted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			execution := planningValue(planningValue(validationDefinition(validationConfig(t))).Start(planningValue(run.EncodePayload("task"))))
 			planningValue(execution.Step(t.Context(), validationTurn(1)))
 			transition := planningValue(execution.Step(t.Context(), validationTurn(2, test.answer(execution))))
 			got, failed := transition.Failure()
-			if !failed || got.Code() != test.code || got.Kind() != run.FailureKindExternal || transition.EffectCount() != 0 || transition.Consumed() != 1 {
+			if !failed || got.Classification() != test.want || transition.EffectCount() != 0 || transition.Consumed() != 1 {
 				t.Fatalf("sensing failure was retried or misclassified: %+v", transition)
 			}
 		})
@@ -328,20 +327,20 @@ func TestPlanningChildInputFailureDeclaresNoChildStart(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		input ChildInputFunc
-		code  string
+		want  run.FailureClassification
 	}{
 		{"conversion error", func(run.Payload, WorldState) (run.Payload, error) {
 			return run.Payload{}, errors.New("conversion refused")
-		}, failureCodeChildInputFailed},
-		{"invalid output", func(run.Payload, WorldState) (run.Payload, error) { return run.Payload{}, nil }, failureCodeChildInputInvalid},
-		{"schema violation", func(run.Payload, WorldState) (run.Payload, error) { return run.EncodePayload(42) }, failureCodeChildInputInvalid},
+		}, failureChildInputFailed},
+		{"invalid output", func(run.Payload, WorldState) (run.Payload, error) { return run.Payload{}, nil }, failureChildInputInvalid},
+		{"schema violation", func(run.Payload, WorldState) (run.Payload, error) { return run.EncodePayload(42) }, failureChildInputInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := validationConfig(t)
 			config.Actions[0].Input = test.input
 			_, transition, err := observed(t, config)
 			failure, failed := transition.Failure()
-			if err != nil || !failed || failure.Code() != test.code || failure.Kind() != run.FailureKindContract || transition.EffectCount() != 0 {
+			if err != nil || !failed || failure.Classification() != test.want || transition.EffectCount() != 0 {
 				t.Fatalf("invalid child input declared a child start: %+v, %v", transition, err)
 			}
 		})
@@ -357,7 +356,7 @@ func TestPlanningChildRejectionIsObservedBeforeReplanning(t *testing.T) {
 	if spec, ok := start.Effects()[0].ChildStart(); !ok || spec.ProgramRef != config.Actions[0].Child.Program.ProgramRef() {
 		t.Fatal("planning did not start the action's child")
 	}
-	failure := planningValue(run.NewFailure(run.FailureKindContract, "test.child.rejected", "admission refused"))
+	failure := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("admission refused")
 	observe := planningValue(execution.Step(t.Context(), validationTurn(3, rejects(execution, failure))))
 	if spec, ok := observe.Effects()[0].ChildStart(); !ok || spec.ProgramRef != config.Sensor.Program.ProgramRef() {
 		t.Fatal("child rejection replanned against an old world observation")

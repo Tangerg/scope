@@ -18,7 +18,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 	root := testTurn(2).Process
 	stop, again := testTurn(2).EffectID(0).Position(), testTurn(2).EffectID(1).Position()
 	open := child.Open(run.ProcessID{})
-	rejected := child.Rejected(require(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused")))
+	rejected := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused"))
 	old := request("historical", worker, "old")
 	control := Control{Task: old.Key, CancelReason: new("stop task")}
 	outcome := require(run.NewSettlement(run.SettlementStatusSucceeded, input(nil)))
@@ -201,7 +201,7 @@ func TestTeamRejectedStartWakesAWaitingCoordinator(t *testing.T) {
 	e := restoredCoordinator(t, definition, nil)
 	require(e.applyDecision(t.Context(), testTurn(2), Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{task}}, 0))
 	restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(e.Snapshot()), testTurn(2).Process)))
-	refusal := require(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused"))
+	refusal := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")
 	next := require(restored.Step(t.Context(), testTurn(3, run.Rejection{Child: require(testTurn(2).Process.Child(task.Key)), Failure: refusal})))
 	observed := require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
 	if len(observed.Tasks) != 1 || observed.Tasks[0].Rejection == nil || observed.Tasks[0].Rejection.Code() != refusal.Code() {

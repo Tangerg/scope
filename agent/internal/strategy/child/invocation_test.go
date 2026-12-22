@@ -14,7 +14,7 @@ var (
 	parent    = value(run.ParseProcessID("root"))
 	workerKey = value(run.ParseChildKey("worker"))
 	worker    = value(parent.Child(workerKey))
-	refusal   = value(run.NewFailure(run.FailureKindExternal, "test.refused", "refused"))
+	refusal   = run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused")
 	finished  = decoded(`{"output":"done"}`)
 )
 
@@ -143,7 +143,7 @@ func TestInvocationDecodingIsStrictAndAtomic(t *testing.T) {
 }
 
 func TestOutcomeClassifiesHowTheChildEnded(t *testing.T) {
-	const code = "test.child"
+	controlled := run.NewFailureClassification(run.FailureKindExternal, "test.child")
 	for _, sample := range []struct {
 		name       string
 		invocation Invocation
@@ -153,19 +153,13 @@ func TestOutcomeClassifiesHowTheChildEnded(t *testing.T) {
 		{"completed", Exited(finished), `"done"`, ""},
 		{"rejected", Rejected(refusal), "", "test.refused"},
 		{"failed", Exited(decoded(`{"failure":{"kind":"external","code":"test.broken","message":"broken"}}`)), "", "test.broken"},
-		{"canceled", Exited(decoded(`{"cause":"host_cancellation","reason":"stop"}`)), "", code},
+		{"canceled", Exited(decoded(`{"cause":"host_cancellation","reason":"stop"}`)), "", controlled.Code()},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			output, failure, err := sample.invocation.Outcome(code, "worker")
-			if err != nil || string(output.JSON()) != sample.output && sample.output != "" || (failure == nil) != (sample.failure == "") {
-				t.Fatalf("Outcome = %s, %v, %v", output.JSON(), failure, err)
-			}
-			if failure != nil && string(failure.Code()) != sample.failure {
-				t.Fatalf("failure code = %s", failure.Code())
+			output, failure := sample.invocation.Outcome(controlled, "worker")
+			if output.Valid() == failure.Valid() || output.Valid() && string(output.JSON()) != sample.output || failure.Code() != sample.failure {
+				t.Fatalf("Outcome = %v, %v", output, failure)
 			}
 		})
-	}
-	if _, _, err := Open(worker).Outcome(code, "worker"); err == nil {
-		t.Fatal("an open child already had an outcome")
 	}
 }

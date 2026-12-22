@@ -338,7 +338,7 @@ func checkpointStart(p *ProcessCheckpoint, index uint32) PendingCheckpoint {
 }
 
 func checkpointRejection(child ProcessID) Rejection {
-	return Rejection{Child: child, Failure: controlValue(NewFailure(FailureKindExternal, "test.rejected", "child rejected"))}
+	return Rejection{Child: child, Failure: NewFailureClassification(FailureKindExternal, "test.rejected").Failure("child rejected")}
 }
 
 func assertCheckpointRejected(t *testing.T, root ProcessID, checkpoint Checkpoint) {
@@ -459,7 +459,7 @@ func TestChildRetentionFollowsConsumptionAndTermination(t *testing.T) {
 	if captured.Inbox.Len() != 1 || captured.Inbox.At(0).(Exit).Child != child.Process {
 		t.Fatal("retirement discarded a pending exit")
 	}
-	failure := controlValue(NewFailure(FailureKindExecution, "test.failure", "rejected"))
+	failure := NewFailureClassification(FailureKindExecution, "test.failure").Failure("rejected")
 	for _, test := range []struct {
 		name    string
 		history Log
@@ -497,7 +497,7 @@ func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
 	key := controlValue(ParseChildKey("worker"))
 	child := controlValue(log.Root.Child(key))
 	start := controlValue(NewChildStartEffect(ChildSpec{Key: key, ProgramRef: root.Program, Input: root.Input}))
-	failure := controlValue(NewFailure(FailureKindExecution, "test.failed", "step failed"))
+	failure := NewFailureClassification(FailureKindExecution, "test.failed").Failure("step failed")
 	log = integrityAppend(log,
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{start})), At: root.At},
 		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At},

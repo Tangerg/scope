@@ -487,7 +487,7 @@ func (t *treeRuntime) stepped(result stepResult) {
 		}
 		failure, classified := StepFailure(result.err)
 		if !classified {
-			failure = newRuntimeFailure(failureExecutionStepFailed, result.err)
+			failure = failureExecutionStepFailed.causedBy(result.err)
 		}
 		t.failOn(t.reject(p, failure))
 		return
@@ -505,7 +505,7 @@ func (t *treeRuntime) commitStep(result stepResult) error {
 	if err != nil {
 		failure, classified := StepFailure(err)
 		if !classified {
-			failure = newRuntimeFailure(transitionClassification(err), err)
+			failure = transitionClassification(err).causedBy(err)
 		}
 		return t.reject(p, failure)
 	}
@@ -600,7 +600,7 @@ func (t *treeRuntime) checkpoint() error {
 	checkpoint, err := t.state.checkpoint()
 	if failed, ok := errors.AsType[*snapshotError](err); ok {
 		// The checkpoint stays due and follows once this process has ended.
-		return t.reject(failed.process, newRuntimeFailure(failureRuntimeProcessSnapshotFailed, failed.cause))
+		return t.reject(failed.process, failureRuntimeProcessSnapshotFailed.causedBy(failed.cause))
 	}
 	if err != nil {
 		return err
@@ -643,9 +643,9 @@ func (t *treeRuntime) activate() error {
 func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 	switch {
 	case intent.Effect.Target() == EffectTargetFramework && p.terminal.Valid():
-		return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
+		return t.rejectChild(intent.ID, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
 	case !intent.Effect.permitsReplay() || p.terminal.Valid():
-		failure := newRuntimeFailure(failureRuntimeEffectRecoveryInvalid, ErrEffectOutcomeUnknown)
+		failure := failureRuntimeEffectRecoveryInvalid.causedBy(ErrEffectOutcomeUnknown)
 		return t.append(t.ctx, []Record{EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()}})
 	default:
 		return t.perform(p, intent)
@@ -667,13 +667,13 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
 		switch {
 		case err != nil:
-			settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchFailed, err))
+			settled.Outcome = interruptedSettlement(failureRuntimeDispatchFailed.causedBy(err))
 		case !outcome.Valid():
-			settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, ErrInvalidSettlement))
+			settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
 		default:
 			// The work happened even though the log cannot hold its outcome.
 			if limitErr := limits.admitRecord(settled); limitErr != nil {
-				settled.Outcome = interruptedSettlement(newRuntimeFailure(failureRuntimeDispatchSettlementInvalid, limitErr))
+				settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(limitErr))
 			}
 		}
 		t.results <- dispatchResult{settled: settled}
@@ -761,7 +761,7 @@ func (t *treeRuntime) control(p *processState, intent EffectIntent, id ProcessID
 			return t.append(t.ctx, records)
 		}
 	}
-	return t.rejectChild(intent.ID, newRuntimeFailure(failureRuntimeChildRequestInvalid, err))
+	return t.rejectChild(intent.ID, failureRuntimeChildRequestInvalid.causedBy(err))
 }
 
 func (t *treeRuntime) unsettledStart(child ProcessID) *childRequest {
@@ -819,18 +819,18 @@ func (t *treeRuntime) startNextChild() error {
 
 func (t *treeRuntime) admitStart(start *childRequest) (allocation, Failure) {
 	if start.parent.terminal.Valid() {
-		return allocation{}, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished)
+		return allocation{}, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished)
 	}
 	allocated, err := t.state.admitChild(start.parent, *start.spec)
 	if err != nil {
-		return allocation{}, newRuntimeFailure(failureRuntimeChildRequestInvalid, err)
+		return allocation{}, failureRuntimeChildRequestInvalid.causedBy(err)
 	}
 	return allocated, Failure{}
 }
 
 func (t *treeRuntime) prepareChild(ctx context.Context, child ProcessID, parent Program[Payload, Payload], spec *ChildSpec) childResult {
 	rejected := func(err error, classification FailureClassification) childResult {
-		return childResult{failure: newRuntimeFailure(classification, err)}
+		return childResult{failure: classification.causedBy(err)}
 	}
 	program, err := t.runtime.resolve(parent, spec.ProgramRef)
 	if err != nil {
@@ -884,7 +884,7 @@ func (t *treeRuntime) commitChild(result childResult) error {
 	start := t.preparing
 	id, parent := start.id, start.parent
 	if parent.terminal.Valid() {
-		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestCanceled, ErrProcessFinished))
+		return t.rejectChild(id, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
 	}
 	child := result.child
 	if child == nil {
@@ -893,7 +893,7 @@ func (t *treeRuntime) commitChild(result childResult) error {
 	// While the callback ran the parent could spend, but only this
 	// serialized start could change the cumulative child grant.
 	if !parent.coversGrant(start.allocated) {
-		return t.rejectChild(id, newRuntimeFailure(failureRuntimeChildRequestInvalid, ErrResourceLimitExceeded))
+		return t.rejectChild(id, failureRuntimeChildRequestInvalid.causedBy(ErrResourceLimitExceeded))
 	}
 	spawned := Spawned{Process: start.process, Program: child.program.ProgramRef(), Position: id.Position(), At: recordedNow()}
 	if err := t.append(t.ctx, []Record{spawned}); err != nil {

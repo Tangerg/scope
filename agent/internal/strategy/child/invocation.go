@@ -212,23 +212,20 @@ func (i *Invocation) Advance(messages run.Inbox, invalidProtocol error) (uint32,
 
 // Outcome reads a finished invocation: the Output it completed with, or the
 // Failure that denied one. A rejected start and a failed child carry their own.
-// A child ended by a control has none, so its parent classifies that under code.
-func (i Invocation) Outcome(code, subject string) (run.Payload, *run.Failure, error) {
-	switch current := i.current.(type) {
-	case *StartRejection:
-		return run.Payload{}, &current.Failure, nil
-	case *ChildExit:
-		if output, completed := current.Outcome.Output(); completed {
-			return output, nil, nil
-		}
-		if failure, failed := current.Outcome.Failure(); failed {
-			return run.Payload{}, &failure, nil
-		}
-		failure, err := run.NewFailure(run.FailureKindExternal, code, Ended(subject, current.Outcome))
-		return run.Payload{}, &failure, err
-	default:
-		return run.Payload{}, nil, errInvalidObligation
+// A child ended by a control has none, so its parent classifies that as
+// controlled.
+func (i Invocation) Outcome(controlled run.FailureClassification, subject string) (run.Payload, run.Failure) {
+	if rejection := i.Rejection(); rejection.Valid() {
+		return run.Payload{}, rejection
 	}
+	termination := i.Termination()
+	if output, completed := termination.Output(); completed {
+		return output, run.Failure{}
+	}
+	if failure, failed := termination.Failure(); failed {
+		return run.Payload{}, failure
+	}
+	return run.Payload{}, controlled.Failure(Ended(subject, termination))
 }
 
 // Ended states how subject terminated without completing.

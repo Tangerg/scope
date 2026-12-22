@@ -184,10 +184,7 @@ func rewriteSettlement(probe *storeProbe, store run.Store) {
 		records := batchRecords(batch)
 		for index, record := range records {
 			if settled, ok := record.(run.EffectSettled); ok && settled.Outcome.Status() == run.SettlementStatusSucceeded {
-				failure, err := run.NewFailure(run.FailureKindExternal, "test.outcome.changed", "injected failure")
-				if err != nil {
-					return err
-				}
+				failure := run.NewFailureClassification(run.FailureKindExternal, "test.outcome.changed").Failure("injected failure")
 				outcome, err := run.NewFailedSettlement(failure, settled.Outcome.Payload())
 				if err != nil {
 					return err

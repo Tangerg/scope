@@ -8,9 +8,9 @@ import (
 )
 
 func TestFailureNormalizesDynamicTextButDecodesStrictly(t *testing.T) {
-	failure, err := NewFailure(FailureKindExecution, "step.failed", " failure: \xff\n")
-	if err != nil || failure.Message() != "failure: \ufffd" {
-		t.Fatalf("NewFailure = %q, %v", failure.Message(), err)
+	failure := NewFailureClassification(FailureKindExecution, "step.failed").Failure(" failure: \xff\n")
+	if failure.Message() != "failure: \ufffd" {
+		t.Fatalf("message = %q", failure.Message())
 	}
 	for _, message := range []string{` failure`, `failure: \u0000\n`, ``} {
 		var decoded Failure
@@ -24,10 +24,7 @@ func TestFailureNormalizesDynamicTextButDecodesStrictly(t *testing.T) {
 func TestFailureOwnsTerminationClassificationAndDiagnostic(t *testing.T) {
 	for _, kind := range []FailureKind{FailureKindExecution, FailureKindContract, FailureKindExternal, FailureKindPanic} {
 		t.Run(string(kind), func(t *testing.T) {
-			failure, err := NewFailure(kind, "step.failed", "failure")
-			if err != nil {
-				t.Fatal(err)
-			}
+			failure := NewFailureClassification(kind, "step.failed").Failure("failure")
 			data, err := jsonv2.Marshal(failure.termination())
 			if err != nil {
 				t.Fatal(err)
@@ -88,12 +85,14 @@ func TestTerminationRestorationEnforcesReasonBounds(t *testing.T) {
 
 func TestDeclaredClassificationsMatchRecordedFailures(t *testing.T) {
 	declared := NewFailureClassification(FailureKindExternal, "strategy.model.rejected")
-	recorded, err := NewFailure(FailureKindExternal, "strategy.model.rejected", "model rejected")
-	if err != nil {
-		t.Fatal(err)
-	}
+	recorded := declared.Failure("model rejected")
 	if recorded.Classification() != declared {
 		t.Fatalf("recorded %+v does not match declared %+v", recorded.Classification(), declared)
+	}
+	if undeclared := (FailureClassification{}).Failure("model rejected"); undeclared.Valid() {
+		t.Fatalf("a Failure was recorded without a classification: %+v", undeclared)
+	} else if _, err := Fail(0, undeclared); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("a Step ended with an unclassified Failure: %v", err)
 	}
 	sentinel := NewClassifiedError(FailureKindExternal, "strategy.model.invalid", "strategy: invalid model")
 	if sentinel.Classification() != NewFailureClassification(FailureKindExternal, "strategy.model.invalid") {

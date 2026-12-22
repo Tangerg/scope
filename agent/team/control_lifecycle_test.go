@@ -12,7 +12,7 @@ import (
 )
 
 func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
-	refusal := require(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused"))
+	refusal := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")
 	for _, test := range []struct {
 		name  string
 		ended func(run.ProcessID) run.Message
@@ -67,7 +67,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 				t.Fatalf("control lost its runtime-owned destination: %s", actual)
 			}
 			restored := require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(execution.Snapshot()), fourth.Process, fourth.EffectID(0).Position())))
-			failure := require(run.NewFailure(run.FailureKindContract, "test.task.finished", "task already exited"))
+			failure := run.NewFailureClassification(run.FailureKindContract, "test.task.finished").Failure("task already exited")
 			receipt := require(run.NewFailedSettlement(failure, run.Payload{}))
 			resumed := require(restored.Step(t.Context(), testTurn(5, run.Completion{Effect: fourth.EffectID(0), Outcome: receipt})))
 			observed := require(childStart(t, resumed.Effects()[0]).Input.Decode[Turn]())

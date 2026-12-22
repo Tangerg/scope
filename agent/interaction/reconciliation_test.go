@@ -300,7 +300,7 @@ func TestUnknownCallResolvesToHostClassifiedFailure(t *testing.T) {
 				return false
 			})
 			classification := run.NewFailureClassification(run.FailureKindExternal, "host.quota_exhausted")
-			failure := mustValue(run.NewFailure(classification.Kind(), classification.Code(), "quota exhausted"))
+			failure := classification.Failure("quota exhausted")
 			if err := handle.ResolveUnknownEffect(t.Context(), request.ID(), mustValue(run.NewFailedSettlement(failure, run.Payload{}))); err != nil {
 				t.Fatal(err)
 			}

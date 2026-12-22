@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 	"github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/invocation"
@@ -290,7 +289,7 @@ func decodeResultEnvelope(payload run.Payload) (resultEnvelope, error) {
 // failedSettlement settles a dispatcher Effect the Interaction protocol
 // itself rejects: a malformed Effect or an unconfigured collaborator.
 func failedSettlement(cause error) (run.Settlement, error) {
-	return stepfail.Settlement(FailureDispatchRejected.Kind(), FailureDispatchRejected.Code(), cause.Error())
+	return run.NewFailedSettlement(FailureDispatchRejected.Failure(cause.Error()), run.Payload{})
 }
 
 // Failure owns the classification. Its optional payload contains only work
@@ -333,18 +332,14 @@ func (f failureEvidence) settlement(class run.FailureClassification, diagnostic 
 	if err := f.validate(class); err != nil {
 		return run.Settlement{}, err
 	}
-	failure, err := run.NewFailure(class.Kind(), class.Code(), diagnostic)
-	if err != nil {
-		return run.Settlement{}, err
-	}
 	var payload run.Payload
 	if f.Response != nil || len(f.Receipts) > 0 {
-		payload, err = run.EncodePayload(f)
-		if err != nil {
+		var err error
+		if payload, err = run.EncodePayload(f); err != nil {
 			return run.Settlement{}, err
 		}
 	}
-	return run.NewFailedSettlement(failure, payload)
+	return run.NewFailedSettlement(class.Failure(diagnostic), payload)
 }
 
 func (o operation) failedEvidence(outcome run.Settlement) (failureEvidence, error) {

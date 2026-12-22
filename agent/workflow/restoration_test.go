@@ -122,10 +122,7 @@ func TestRestoreAdmitsOnlyAStateSomeStepYields(t *testing.T) {
 	done, misshapen := child.Exited(mustTermination(t, `{"output":1}`)), child.Exited(mustTermination(t, `{"output":"bad"}`))
 	failed := child.Exited(mustTermination(t, `{"failure":{"kind":"external","code":"test.child.failed","message":"child failed"}}`))
 	canceled := child.Exited(mustTermination(t, `{"cause":"parent_cancellation","reason":"parent stopped"}`))
-	failure, err := run.NewFailure(run.FailureKindExternal, "test.child.refused", "child refused")
-	if err != nil {
-		t.Fatal(err)
-	}
+	failure := run.NewFailureClassification(run.FailureKindExternal, "test.child.refused").Failure("child refused")
 	rejected := child.Rejected(failure)
 	items := func(count int) run.Payload { return mustPayload(t, make([]int, count)) }
 	one := mustPayload(t, 1)

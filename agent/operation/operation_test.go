@@ -297,6 +297,40 @@ func TestDeclarationIdentifiesThePolicyAndRejectsIncompleteConfigs(t *testing.T)
 	}
 }
 
+func TestStepAcceptsOnlyTheCompletionOfItsCall(t *testing.T) {
+	runtime := conformancetest.Runtime(t, run.Config{})
+	definition := compile(runtime, operation.AtMostOnce, func(context.Context, operation.Request[string]) (int, error) { return 0, nil }).Definition()
+	root := require(run.ParseProcessID("root"))
+	first := run.Turn{Process: root, Step: 1}
+	output := require(run.EncodePayload(7))
+	succeeded := require(run.NewSettlement(run.SettlementStatusSucceeded, output))
+	refusal := run.NewFailureClassification(run.FailureKindExternal, "test.refused").Failure("refused")
+	answer := func(index uint32, outcome run.Settlement) run.Message {
+		return run.Completion{Effect: first.EffectID(index), Outcome: outcome}
+	}
+	step := func(messages ...run.Message) (run.Transition, error) {
+		execution := require(definition.Start(require(run.EncodePayload("input"))))
+		require(execution.Step(t.Context(), first))
+		return execution.Step(t.Context(), run.Turn{Process: root, Step: 2, Messages: require(run.NewInbox(messages...))})
+	}
+	if value, completed := require(step(answer(0, succeeded))).Output(); !completed || !value.Equal(output) {
+		t.Fatalf("completed=%t output=%s", completed, value.JSON())
+	}
+	if failure, failed := require(step(answer(0, require(run.NewFailedSettlement(refusal, run.Payload{}))))).Failure(); !failed || failure != refusal {
+		t.Fatalf("failed=%t failure=%v", failed, failure)
+	}
+	for name, messages := range map[string][]run.Message{
+		"no answer":    nil,
+		"two answers":  {answer(0, succeeded), answer(1, succeeded)},
+		"other effect": {answer(1, succeeded)},
+		"signal":       {require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("unexpected")), Payload: output}))},
+	} {
+		if _, err := step(messages...); !errors.Is(err, operation.ErrInvalidProtocol) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestDefinitionReplaysItsOnlyCall(t *testing.T) {
 	program := compile(conformancetest.Runtime(t, run.Config{}), operation.ReadOnly, func(context.Context, operation.Request[int]) (int, error) { return 0, nil })
 	definition := program.Definition()

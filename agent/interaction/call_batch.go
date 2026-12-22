@@ -153,10 +153,10 @@ func (c callBatch) obligations() (int, []run.Wait, error) {
 	return active, waits, nil
 }
 
-func (c callBatch) settle(completion run.Completion, d *definition) (*run.Failure, error) {
+func (c callBatch) settle(completion run.Completion, d *definition) (run.Failure, error) {
 	index, found := c.pending(completion.Effect.Position())
 	if !found {
-		return nil, ErrInvalidProtocol
+		return run.Failure{}, ErrInvalidProtocol
 	}
 	return c.Invocations[index].settle(*c.window[index].ToolCall, completion, d)
 }

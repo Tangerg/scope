@@ -138,7 +138,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 		termination Termination
 	}{
 		{"completed", Termination{output: controlValue(EncodePayload("input"))}},
-		{"failed", Termination{failure: controlValue(NewFailure(FailureKindExternal, "test.external_failure", "external failure"))}},
+		{"failed", Termination{failure: NewFailureClassification(FailureKindExternal, "test.external_failure").Failure("external failure")}},
 		{"canceled", Termination{cause: TerminationCauseHostCancellation, reason: "host canceled"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

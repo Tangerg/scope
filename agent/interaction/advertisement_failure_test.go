@@ -98,7 +98,7 @@ func TestToolSettlementAdmitsOnlyBoundDeferredAdvertisements(t *testing.T) {
 			outcome := mustValue(toolDispatchResult{Completion: completion}.settlement())
 			failure, err := invocation.settle(call, run.Completion{Effect: effect, Outcome: outcome}, definition)
 			if row.admitted {
-				if _, completed := invocation.progress.(*toolCallResult); failure != nil || err != nil || !completed {
+				if _, completed := invocation.progress.(*toolCallResult); failure.Valid() || err != nil || !completed {
 					t.Fatalf("completed=%t failure=%v err=%v", completed, failure, err)
 				}
 				return

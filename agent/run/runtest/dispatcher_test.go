@@ -31,10 +31,7 @@ func TestScriptedDispatcherPreservesSettlementDeltaAndRequestOwnership(t *testin
 			result := conformancePayload(t, "result")
 			scripted, err := run.NewSettlement(status, result)
 			if status == run.SettlementStatusFailed {
-				failure, failureErr := run.NewFailure(run.FailureKindExternal, "test.dispatch.failed", "dispatch failed")
-				if failureErr != nil {
-					t.Fatal(failureErr)
-				}
+				failure := run.NewFailureClassification(run.FailureKindExternal, "test.dispatch.failed").Failure("dispatch failed")
 				scripted, err = run.NewFailedSettlement(failure, result)
 			}
 			if err != nil {

@@ -14,14 +14,10 @@ type ClassifiedError struct {
 
 // NewClassifiedError declares one sentinel together with the Failure the Runtime
 // persists when Execution.Step returns an error wrapping it; the persisted
-// message is the complete wrapped diagnostic. An invalid kind, code, or
-// message is a programming error and panics.
+// message is the complete wrapped diagnostic. An invalid kind or code is a
+// programming error and panics.
 func NewClassifiedError(kind FailureKind, code, message string) *ClassifiedError {
-	failure, err := NewFailure(kind, code, message)
-	if err != nil {
-		panic(err)
-	}
-	return &ClassifiedError{failure: failure}
+	return &ClassifiedError{failure: NewFailureClassification(kind, code).Failure(message)}
 }
 
 func (c *ClassifiedError) Error() string { return c.failure.Message() }
@@ -51,5 +47,5 @@ func StepFailure(err error) (Failure, bool) {
 	if !ok {
 		return Failure{}, false
 	}
-	return newRuntimeFailure(classified.failure.Classification(), err), true
+	return classified.Classification().causedBy(err), true
 }

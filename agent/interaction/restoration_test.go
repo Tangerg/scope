@@ -327,7 +327,7 @@ func TestDelegateCallsAcceptOnlyTheirOwnOpenChildren(t *testing.T) {
 		return mustValue(parent.Child(mustValue(DelegateChildKey(1, call))))
 	}
 	rejection := func(child run.ProcessID) run.Rejection {
-		return run.Rejection{Child: child, Failure: mustValue(run.NewFailure(run.FailureKindContract, "test.child.rejected", "refused"))}
+		return run.Rejection{Child: child, Failure: run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")}
 	}
 	answered := rejection(named(started.Process, first))
 	for name, message := range map[string]run.Message{

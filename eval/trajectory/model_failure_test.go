@@ -292,11 +292,7 @@ func TestRuntimePanicCarriesExplicitUnknownFailure(t *testing.T) {
 
 func investigatedFailure(t *testing.T, class run.FailureClassification) run.Settlement {
 	t.Helper()
-	failure, err := run.NewFailure(class.Kind(), class.Code(), "investigation result")
-	if err != nil {
-		t.Fatal(err)
-	}
-	outcome, err := run.NewFailedSettlement(failure, run.Payload{})
+	outcome, err := run.NewFailedSettlement(class.Failure("investigation result"), run.Payload{})
 	if err != nil {
 		t.Fatal(err)
 	}
