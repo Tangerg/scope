@@ -50,6 +50,11 @@ func TestResourceURIFormat(t *testing.T) {
 		{"urn:a?bad=%", false},
 		{"urn:a#b#c", false},
 		{"urn:a\n", false},
+		{"custom:///a", true},
+		{"https://[::1]x/", false},
+		{"https://user@/x", false},
+		{"urn:a%zz", false},
+		{"1a:b", false},
 	} {
 		t.Run(test.value, func(t *testing.T) {
 			raw, err := jsonv2.Marshal(test.value)

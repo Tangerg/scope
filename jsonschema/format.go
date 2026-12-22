@@ -3,7 +3,6 @@ package jsonschema
 import (
 	"fmt"
 	"mime"
-	"regexp"
 	"strings"
 
 	validation "github.com/santhosh-tekuri/jsonschema/v6"
@@ -16,12 +15,26 @@ const (
 	MediaTypeFormat = "media-type"
 )
 
-var base64Text = regexp.MustCompile(`^[A-Za-z0-9+/]*={0,2}$`)
+var base64Alphabet = func() (alphabet [256]bool) {
+	for _, symbol := range []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") {
+		alphabet[symbol] = true
+	}
+	return alphabet
+}()
 
 // ValidBase64 checks standard padding and alphabet without decoding the payload.
 // Unlike a MIME transfer encoding, a JSON byte string cannot contain line breaks.
 func ValidBase64(value string) bool {
-	return len(value)%4 == 0 && base64Text.MatchString(value)
+	if len(value)%4 != 0 {
+		return false
+	}
+	symbols := strings.TrimSuffix(strings.TrimSuffix(value, "="), "=")
+	for index := range len(symbols) {
+		if !base64Alphabet[symbols[index]] {
+			return false
+		}
+	}
+	return true
 }
 
 // ParseMediaType checks the entire declaration and returns the lowercase
