@@ -30,9 +30,7 @@ type treeWriter struct {
 	done            chan struct{}
 	stopRequested   chan struct{}
 	stopOnce        sync.Once
-	readyHead       *processState
-	readyTail       *processState
-	deferredTail    *processState
+	ready           readyQueue
 	jobs            map[EffectID]*dispatchJob
 	steps           map[*processState]context.CancelFunc
 	childStarts     []*childStart
@@ -41,9 +39,7 @@ type treeWriter struct {
 	stopping        bool
 	failure         error
 	checkpointAfter uint64
-	// All readers of one committed head share a single wakeup. The writer
-	// needs no notification state until the first reader subscribes.
-	committed chan struct{}
+	commits         commitSignal
 }
 
 func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *treeWriter {
@@ -67,6 +63,22 @@ func newTreeWriter(ctx context.Context, runtime *Runtime, state *treeState) *tre
 
 func (t *treeWriter) handle(p *processState) *Handle[Payload] {
 	return &Handle[Payload]{runtime: t.runtime, writer: t, process: p, id: p.started.Process, program: p.started.Program, epoch: t.state.epoch}
+}
+
+// stopped reports whether the writer has returned. Its state no longer changes.
+func (t *treeWriter) stopped() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *treeWriter) rootExited() bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.state.rootProcess.exited()
 }
 
 func (t *treeWriter) stop() { t.stopOnce.Do(func() { close(t.stopRequested); t.cancel() }) }
@@ -149,9 +161,7 @@ func (t *treeWriter) commit(ctx context.Context, records []frozenRecord) error {
 	if err != nil {
 		return err
 	}
-	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), t.runtime.storeTimeout)
-	defer cancel()
-	if err := invokeCallbackErr("Store.Append", func() error { return t.runtime.store.Append(commitCtx, batch) }); err != nil {
+	if err := t.runtime.store.append(ctx, batch); err != nil {
 		return err
 	}
 	t.applyCommitted(batch)
@@ -191,8 +201,7 @@ func (t *treeWriter) wake(record Record) {
 }
 
 func (t *treeWriter) stopSubtree(p *processState) {
-	// Any member of the deferred prefix may now be terminal.
-	t.deferredTail = nil
+	t.ready.reconsider()
 	for _, member := range p.orderedSubtree() {
 		t.cancelWork(member)
 		t.enqueue(member)
@@ -201,94 +210,29 @@ func (t *treeWriter) stopSubtree(p *processState) {
 
 func (t *treeWriter) applyCommitted(batch Batch) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	for _, entry := range batch.entries {
 		t.state.apply(entry.Entry)
 	}
-	t.wakeReaders()
+	t.mu.Unlock()
+	t.commits.notify()
 }
 
-func (t *treeWriter) nextCommit() <-chan struct{} {
-	if t == nil {
-		return nil
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.committed == nil {
-		select {
-		case <-t.done:
-			return nil
-		default:
-			t.committed = make(chan struct{})
-		}
-	}
-	return t.committed
-}
-
-func (t *treeWriter) wakeReaders() {
-	if t.committed != nil {
-		close(t.committed)
-		t.committed = nil
-	}
-}
-
-// Closing the writer and notifying readers share the subscription lock so
-// no reader can subscribe after the last wakeup.
-func (t *treeWriter) release() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.wakeReaders()
-	close(t.done)
-}
-
-// Only the writer links processes. A process exits when selected here or with
-// its own last Step, never while linked, so the links survive every wake.
+// enqueue makes p a candidate for the next turn if it can take a Step or exit
+// and no Step of it is in flight.
 func (t *treeWriter) enqueue(p *processState) {
-	if p.nextReady != nil || t.readyTail == p || p.exited() || t.steps[p] != nil {
+	if p.exited() || t.steps[p] != nil || !p.ready() && !p.terminal.Valid() {
 		return
 	}
-	if !p.ready() && !p.terminal.Valid() {
-		return
-	}
-	if t.readyTail == nil {
-		t.readyHead = p
-	} else {
-		t.readyTail.nextReady = p
-	}
-	t.readyTail = p
+	t.ready.push(p)
 }
 
-// A due checkpoint blocks new Steps while allowing terminal processes
-// to drain. Leave the deferred prefix in FIFO order and resume the scan
-// at its end, even when new work arrives behind it.
-func (t *treeWriter) dequeue() *processState {
-	p := t.readyHead
-	var prev *processState
+// next takes the process to advance. A due checkpoint blocks new Steps while
+// terminated processes still drain.
+func (t *treeWriter) next() *processState {
 	if t.checkpointDue() {
-		prev = t.deferredTail
-		if prev != nil {
-			p = prev.nextReady
-		}
-		for p != nil && !p.terminal.Valid() {
-			prev, p = p, p.nextReady
-		}
-		t.deferredTail = prev
-	} else if t.deferredTail != nil {
-		t.deferredTail = nil
+		return t.ready.popTerminal()
 	}
-	if p == nil {
-		return nil
-	}
-	if prev == nil {
-		t.readyHead = p.nextReady
-	} else {
-		prev.nextReady = p.nextReady
-	}
-	if t.readyTail == p {
-		t.readyTail = prev
-	}
-	p.nextReady = nil
-	return p
+	return t.ready.pop()
 }
 
 // run is the tree's single owner goroutine. It first resumes the Effects its
@@ -297,7 +241,8 @@ func (t *treeWriter) dequeue() *processState {
 // starved by ready work; it returns once no owned work remains and the tree is
 // halted or done.
 func (t *treeWriter) run() {
-	defer t.release()
+	defer close(t.done)
+	defer t.commits.close()
 	defer t.cancel()
 	t.failOn(t.activate())
 	for !t.finished() {
@@ -369,8 +314,9 @@ func (t *treeWriter) awaitEvent() {
 	}
 }
 
-// recordHostCancellation records the Host's cancellation, once, as a control of the root.
-// Closing a local writer cancels its workers, not the durable computation.
+// recordHostCancellation records the Host's cancellation, once, as a control of
+// the root. Closing a local writer cancels its workers, not the durable
+// computation.
 func (t *treeWriter) recordHostCancellation() error {
 	canceled := t.host.Err()
 	if t.events.host == nil || canceled == nil {
@@ -388,7 +334,7 @@ func (t *treeWriter) recordHostCancellation() error {
 }
 
 func (t *treeWriter) advanceNext() bool {
-	p := t.dequeue()
+	p := t.next()
 	if p == nil {
 		return false
 	}
@@ -437,7 +383,7 @@ func (t *treeWriter) advance(p *processState) error {
 	t.steps[p] = cancel
 	program, execution, limits := p.program, p.execution, t.state.limits
 	go func() {
-		step, operands, failure := proposeStep(pureContext{Context: ctx}, program, execution, turn, limits)
+		step, operands, failure := proposeStep(ctx, program, execution, turn, limits)
 		t.results <- stepResult{process: p, step: step, operands: operands, failure: failure}
 	}()
 	return nil
@@ -624,7 +570,7 @@ func (t *treeWriter) cancelWork(p *processState) {
 }
 
 func (t *treeWriter) checkpointDue() bool {
-	return t.checkpointAfter >= t.runtime.checkpointInterval
+	return t.checkpointAfter >= t.runtime.config.CheckpointInterval
 }
 
 func (t *treeWriter) checkpoint() error {
@@ -689,7 +635,7 @@ func (t *treeWriter) dispatch(p *processState, intent EffectIntent, reply chan c
 	request := EffectRequest{id: id, epoch: t.state.epoch, program: p.started.Program, effect: intent.Effect, operand: p.pending[id.Position()].operand}
 	job := &dispatchJob{cancel: cancel, reply: reply}
 	t.jobs[id] = job
-	dispatcher, middlewares := p.program.dispatcher, t.runtime.dispatchMiddlewares
+	dispatcher, middlewares := p.program.dispatcher, t.runtime.config.DispatchMiddlewares
 	emit, limits := t.emitter(p, id), t.state.limits
 	go func() {
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
@@ -863,7 +809,7 @@ func (t *treeWriter) prepareChild(ctx context.Context, child ProcessID, parent P
 	rejected := func(err error, classification FailureClassification) childResult {
 		return childResult{failure: classification.causedBy(err)}
 	}
-	program, err := t.runtime.resolve(parent, spec.Program)
+	program, err := parent.resolveChild(spec.Program, t.runtime.config.ProgramResolver)
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
@@ -871,8 +817,8 @@ func (t *treeWriter) prepareChild(ctx context.Context, child ProcessID, parent P
 	if err != nil {
 		return rejected(err, failureRuntimeChildRequestInvalid)
 	}
-	admission := ProcessAdmission{process: child, program: program.Ref(), descriptor: program.descriptor, budget: spec.Budget, capabilities: spec.Capabilities}
-	if admissionErr := admitProcess(ctx, t.runtime.admitter, admission); admissionErr != nil {
+	admission := ProcessAdmission{started: spec.started(child, recordedNow()), descriptor: program.descriptor}
+	if admissionErr := admitProcess(ctx, t.runtime.config.ProcessAdmitter, admission); admissionErr != nil {
 		return rejected(admissionErr, failureRuntimeChildAdmissionRejected)
 	}
 	if canceled := ctx.Err(); canceled != nil {
@@ -961,7 +907,7 @@ func (t *treeWriter) quiesce(request commandRequest, operation quiesceCommand) {
 		request.reply <- commandResponse{err: err}
 		return
 	}
-	if operation.head != t.state.head || !t.idle() || t.readyHead != nil {
+	if operation.head != t.state.head || !t.idle() || !t.ready.empty() {
 		request.reply <- commandResponse{}
 		return
 	}
@@ -1045,7 +991,7 @@ type stepResult struct {
 func (stepResult) jobResult() {}
 
 func (t *treeWriter) emitter(p *processState, id EffectID) DeltaEmitter {
-	if t.runtime.deltas == nil {
+	if t.runtime.config.Deltas == nil {
 		return discardDelta
 	}
 	pos := id.Position()
@@ -1053,7 +999,7 @@ func (t *treeWriter) emitter(p *processState, id EffectID) DeltaEmitter {
 	if pending.dispatch != nil && pending.dispatch.stream != nil {
 		return pending.dispatch.stream.emit
 	}
-	emitter := &deltaEmitter{effect: id, epoch: t.state.epoch, channel: t.runtime.deltas}
+	emitter := &deltaEmitter{effect: id, epoch: t.state.epoch, channel: t.runtime.config.Deltas}
 	if pending.effect.permitsReplay() {
 		t.mu.Lock()
 		p.dispatchState(pos).stream = emitter

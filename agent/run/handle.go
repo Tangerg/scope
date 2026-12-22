@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 )
 
 type Handle[O any] struct {
@@ -29,12 +28,7 @@ func (h *Handle[O]) Owns(head TreeInspection) bool {
 	if h.writer == nil || head.Root != h.id.Root() || head.Epoch != h.epoch {
 		return false
 	}
-	select {
-	case <-h.writer.done:
-		return false
-	default:
-		return true
-	}
+	return !h.writer.stopped()
 }
 
 // DeliverSignals admits signals to this process as one batch. It reports true
@@ -81,21 +75,13 @@ func (h *Handle[O]) admissionClosed() bool {
 	process := h.writer.state.lookup(h.id)
 	finished := process == nil || process.exited()
 	h.writer.mu.RUnlock()
-	if finished {
-		return true
-	}
-	select {
-	case <-h.writer.done:
-		return true
-	default:
-		return false
-	}
+	return finished || h.writer.stopped()
 }
 
 // A stopped writer can acknowledge an exact retry from committed facts. It has
 // no authority to admit another input, even if another writer has recovered it.
 func (h *Handle[O]) committedSignals(ctx context.Context, delivery signalCommand) error {
-	receipts, exited, err := h.runtime.receipts(ctx, h.id)
+	receipts, exited, err := h.runtime.store.receipts(ctx, h.id)
 	if err != nil {
 		return err
 	}
@@ -153,7 +139,7 @@ func (h *Handle[O]) TryQuiesce(ctx context.Context, observed TreeInspection, rea
 	if err != nil || reply.head == 0 {
 		return Log{}, false, err
 	}
-	history, _, err := h.runtime.history(ctx, h.id, reply.head, nil)
+	history, _, err := h.runtime.store.history(ctx, h.id, reply.head, nil)
 	return history, err == nil, err
 }
 
@@ -293,136 +279,4 @@ func (h *Handle[O]) request(ctx context.Context, process ProcessID, operation co
 	case <-ctx.Done():
 		return commandResponse{}, ctx.Err()
 	}
-}
-
-type Result[O any] struct {
-	process     ProcessID
-	startedAt   time.Time
-	finishedAt  time.Time
-	termination Termination
-	usage       Usage
-}
-
-func (r Result[O]) Output() (O, error) {
-	var zero O
-	if !r.Valid() {
-		return zero, errors.New("run: no terminal result")
-	}
-	if output, ok := r.termination.Output(); ok {
-		return output.Decode[O]()
-	}
-	return zero, &TerminationError{Process: r.process, Termination: r.termination}
-}
-
-func (r Result[O]) ProcessID() ProcessID     { return r.process }
-func (r Result[O]) StartedAt() time.Time     { return r.startedAt }
-func (r Result[O]) FinishedAt() time.Time    { return r.finishedAt }
-func (r Result[O]) Termination() Termination { return r.termination }
-func (r Result[O]) Usage() Usage             { return r.usage }
-
-func (r Result[O]) Valid() bool {
-	return r.process.Valid() && !r.startedAt.IsZero() && !r.finishedAt.IsZero() && r.termination.Valid()
-}
-
-type TerminationError struct {
-	Process     ProcessID
-	Termination Termination
-}
-
-func (t *TerminationError) Error() string {
-	return fmt.Sprintf("run %s: %s", t.Process, t.Termination.Status())
-}
-
-// command is one Handle request applied by the tree owner. A recordingCommand
-// answers with the records it commits; a replayCommand answers when the
-// redispatched Effect settles.
-type command interface{ command() }
-
-type recordingCommand interface {
-	command
-	records(t *treeWriter, p *processState) ([]Record, error)
-}
-
-// The same receipt decision applies at the writer and after its last commit.
-// Only the writer can turn new signals into records.
-type signalCommand func(signalReceipts) ([]Signal, error)
-
-func (signalCommand) command() {}
-
-func (s signalCommand) records(t *treeWriter, p *processState) ([]Record, error) {
-	fresh, err := s(p.receipts)
-	if err != nil || len(fresh) == 0 {
-		return nil, err
-	}
-	for index, signal := range fresh {
-		if fresh[index], err = p.conformSignal(signal); err != nil {
-			return nil, err
-		}
-	}
-	if err := p.admitSignals(fresh, t.state.limits); err != nil {
-		return nil, err
-	}
-	records := make([]Record, len(fresh))
-	for index, signal := range fresh {
-		records[index] = SignalAdmitted{Process: p.started.Process, Signal: signal, At: recordedNow()}
-	}
-	return records, nil
-}
-
-type controlCommand struct {
-	kind          ControlKind
-	reason        string
-	correlationID string
-}
-
-func (controlCommand) command() {}
-
-func (c controlCommand) records(_ *treeWriter, p *processState) ([]Record, error) {
-	if err := p.admitControl(c.kind); err != nil {
-		return nil, err
-	}
-	return []Record{ControlRequested{Process: p.started.Process, Kind: c.kind, Reason: c.reason, CorrelationID: c.correlationID, At: recordedNow()}}, nil
-}
-
-type quiesceCommand struct {
-	head   LSN
-	reason string
-}
-
-func (quiesceCommand) command() {}
-
-type resolveCommand struct {
-	position EffectPosition
-	outcome  Settlement
-}
-
-func (resolveCommand) command() {}
-
-func (r resolveCommand) records(t *treeWriter, p *processState) ([]Record, error) {
-	id := r.position.ID(p.started.Process)
-	pending, err := t.unresolved(p, id)
-	if err != nil {
-		return nil, err
-	}
-	if err := p.validateResolution(pending, r.outcome); err != nil {
-		return nil, err
-	}
-	return []Record{EffectSettled{ID: id, Outcome: r.outcome, At: recordedNow()}}, nil
-}
-
-type replayCommand struct{ position EffectPosition }
-
-func (replayCommand) command() {}
-
-type commandRequest struct {
-	process ProcessID
-	command command
-	reply   chan commandResponse
-	ctx     context.Context
-}
-
-type commandResponse struct {
-	head     LSN
-	accepted bool
-	err      error
 }

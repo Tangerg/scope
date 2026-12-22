@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -41,12 +42,16 @@ func TestContinuationCapacityIsIndependentOfProcessDepth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runtime, err := run.New(t.Context(), run.Config{Build: "token-capacity", Store: run.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	head := run.TreeInspection{Root: root, Processes: []run.ProcessInspection{{ID: root}, {ID: owner}}}
-	resolved, err := opened.resolve(t.Context(), nil, head)
+	resolved, err := opened.resolve(t.Context(), runtime, head)
 	if err != nil || resolved != destination {
 		t.Fatalf("target changed: %#v, %v", resolved, err)
 	}
-	if _, err := opened.resolve(t.Context(), nil, run.TreeInspection{}); err == nil {
+	if _, err := opened.resolve(t.Context(), runtime, run.TreeInspection{Root: root}); !errors.Is(err, errUnavailable) {
 		t.Fatal("token created a process outside the authoritative tree")
 	}
 }

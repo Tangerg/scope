@@ -106,10 +106,8 @@ func (Spawned) recordKind() RecordKind { return RecordKindSpawned }
 func (s Spawned) process() ProcessID   { return s.Process }
 func (s Spawned) valid() bool          { return s.EffectID().Valid() && s.Program.Valid() && !s.At.IsZero() }
 
-func (s Spawned) EffectID() EffectID {
-	parent, _ := s.Process.Parent()
-	return s.Position.ID(parent)
-}
+// EffectID names the parent's Effect that started the child.
+func (s Spawned) EffectID() EffectID { return s.Process.parentEffect(s.Position) }
 
 // ChildCanceled acknowledges the parent's cancellation of a direct child.
 // The named Effect supplies the reason. An already exited child keeps its
@@ -124,12 +122,10 @@ func (ChildCanceled) recordKind() RecordKind { return RecordKindChildCanceled }
 func (c ChildCanceled) process() ProcessID   { return c.Process }
 func (c ChildCanceled) valid() bool          { return c.EffectID().Valid() && !c.At.IsZero() }
 
-func (c ChildCanceled) EffectID() EffectID {
-	parent, _ := c.Process.Parent()
-	return c.Position.ID(parent)
-}
+// EffectID names the parent's Effect that canceled the child.
+func (c ChildCanceled) EffectID() EffectID { return c.Process.parentEffect(c.Position) }
 
-// Settlement projects the success delivered to the parent's inbox.
+// EffectSettled projects the success delivered to the parent's inbox.
 func (c ChildCanceled) EffectSettled() EffectSettled {
 	return EffectSettled{ID: c.EffectID(), Outcome: appliedSettlement(), At: c.At}
 }

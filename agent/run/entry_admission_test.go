@@ -81,7 +81,7 @@ func TestCheckpointMembershipHasOneEntryBoundary(t *testing.T) {
 			store := &integrityStore{log: Log{Root: log.Root, Entries: []Entry{candidate}}}
 			runtime, _ := integrityRuntime(t, store)
 			visited := false
-			_, err := runtime.scanUntil(t.Context(), log.Root, log.Head(), func(Entry) (bool, error) {
+			_, err := runtime.store.scan(t.Context(), log.Root, log.Head(), func(Entry) (bool, error) {
 				visited = true
 				return false, nil
 			})

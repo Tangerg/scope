@@ -172,6 +172,23 @@ func (p *processState) conformSignal(signal Signal) (Signal, error) {
 	return signal, nil
 }
 
+// conformInbox checks every queued signal as conformSignal does.
+func (p *processState) conformInbox() error {
+	original := p.inbox()
+	inbox := original
+	for index, message := range original.All {
+		if signal, ok := message.(Signal); ok {
+			conformed, err := p.conformSignal(signal)
+			if err != nil {
+				return err
+			}
+			inbox.retainCheck(original, index, conformed)
+		}
+	}
+	p.messages, p.nextMessage = inbox.messages, 0
+	return nil
+}
+
 func (p *processState) admitSignals(signals []Signal, limits TreeLimits) error {
 	if p.terminal.Valid() {
 		return ErrProcessFinished
@@ -245,7 +262,7 @@ func (p *processState) consume(messages Inbox) {
 // inputs, so continuing would diverge from what the log already promised.
 func (p *processState) verifyStep(ctx context.Context, stepped Stepped) (effectOperands, error) {
 	turn := Turn{Process: stepped.Process, Step: stepped.Step, Messages: p.inbox().prefix(stepped.Delivered)}
-	transition, operands, err := stepExecution(pureContext{Context: ctx}, p.execution, turn)
+	transition, operands, err := stepExecution(ctx, p.execution, turn)
 	if ctxErr := ctx.Err(); err != nil && ctxErr != nil {
 		return nil, ctxErr
 	}

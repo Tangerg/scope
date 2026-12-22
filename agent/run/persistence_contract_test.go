@@ -247,8 +247,8 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 		if restored.RecordBytes() != total || head.LSN != restored.Head() {
 			t.Fatalf("commit coordinates changed: bytes=%d head=%d", restored.RecordBytes(), restored.Head())
 		}
-		if epoch, retry, err := restored.Admit(head.Epoch, head.LSN, entries); err != nil || !retry || epoch != head.Epoch {
-			t.Fatalf("exact acknowledgment retry failed: epoch=%d retry=%t error=%v", epoch, retry, err)
+		if retry, err := restored.Admit(head.Epoch, head.LSN, entries); err != nil || !retry {
+			t.Fatalf("exact acknowledgment retry failed: retry=%t error=%v", retry, err)
 		}
 	}
 	foreign := signal
@@ -276,7 +276,7 @@ func TestBatchWirePreservesWriterCoordinatesAndExactRetry(t *testing.T) {
 		if err == nil || batch.Valid() || len(batch.Entries()) != 0 {
 			t.Fatalf("invalid batch admitted: %+v", sample)
 		}
-		if _, _, err := batch.Admit(sample.epoch, sample.after, nil); !errors.Is(err, ErrInvalidLog) {
+		if _, err := batch.Admit(sample.epoch, sample.after, nil); !errors.Is(err, ErrInvalidLog) {
 			t.Fatalf("writer admission bypassed batch validity: %v", err)
 		}
 	}
@@ -297,13 +297,13 @@ func TestRetryComparesTheEntireStoredRange(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			entries := batch.EncodedEntries()
 			test.edit(entries)
-			if epoch, retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrPositionConflict) || retry || epoch != 1 {
-				t.Fatalf("mismatched range: epoch=%d retry=%t error=%v", epoch, retry, err)
+			if retry, err := batch.Admit(1, batch.Head(), entries); !errors.Is(err, ErrPositionConflict) || retry {
+				t.Fatalf("mismatched range: retry=%t error=%v", retry, err)
 			}
 		})
 	}
 	for _, head := range []LSN{1, batch.Head()} {
-		if _, retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrPositionConflict) || retry {
+		if retry, err := batch.Admit(1, head, batch.EncodedEntries()[:1]); !errors.Is(err, ErrPositionConflict) || retry {
 			t.Fatalf("partial write at %d acknowledged: retry=%t error=%v", head, retry, err)
 		}
 	}
@@ -478,7 +478,7 @@ func TestTransportPreservesExactRecordsAndRetryIdentity(t *testing.T) {
 	if err := jsonv2.Unmarshal(controlValue(jsonv2.Marshal(batch, normalize)), &retry); err != nil {
 		t.Fatal(err)
 	}
-	if _, same, err := retry.Admit(1, batch.Head(), stored); err != nil || !same {
+	if same, err := retry.Admit(1, batch.Head(), stored); err != nil || !same {
 		t.Fatalf("transport changed the retry: %v, %v", same, err)
 	}
 }

@@ -140,12 +140,12 @@ func (l Log) fold(visit func(Entry, Inbox) error) (*treeState, error) {
 	return state, nil
 }
 
-// Fold follows one append-only history. Its Runtime binds the Store and
+// Fold follows one append-only history. It is bound to one Store and
 // tree for its lifetime. Detached Logs cannot prove a common prefix and
 // are read independently with Log.Walk. A Fold is not safe for concurrent use.
 type Fold struct {
-	state   *treeState
-	runtime *Runtime
+	state *treeState
+	store boundedStore
 }
 
 // Advance visits only entries committed since the previous successful read.
@@ -155,7 +155,7 @@ func (f *Fold) Advance(ctx context.Context, visit func(Entry, Inbox) error) erro
 	if f.state == nil {
 		return ErrInvalidLog
 	}
-	entries, err := f.runtime.readEntries(ctx, f.state.root, f.state.head, 0)
+	entries, err := f.store.entries(ctx, f.state.root, f.state.head, 0)
 	if err == nil {
 		err = f.state.advance(entries, visit)
 	}

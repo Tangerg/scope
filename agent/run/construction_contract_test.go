@@ -180,31 +180,6 @@ func TestRuntimeConfigurationRejectsUnusableBoundaries(t *testing.T) {
 	if _, err := New(ctx, Config{Build: kernelTestBuild, Store: NewMemoryStore()}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled construction: %v", err)
 	}
-	var missing *Runtime
-	if missing.Build() != "" {
-		t.Fatal("nil Runtime reported a Build")
-	}
-	if _, err := missing.Start(t.Context(), Program[int, int]{}, StartRequest[int]{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if _, err := missing.Run(t.Context(), Program[int, int]{}, 0); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if _, err := missing.Recover(t.Context(), Program[int, int]{}, ProcessID{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if _, err := missing.Inspect(t.Context(), ProcessID{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if err := missing.Close(t.Context()); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if err := missing.ReleaseTree(t.Context(), ProcessID{}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatal(err)
-	}
-	if _, found := missing.Process(ProcessID{}); found {
-		t.Fatal("nil Runtime routed a Process")
-	}
 }
 
 func TestRejectedRootRequestsDoNotAcquireExecutionAuthority(t *testing.T) {

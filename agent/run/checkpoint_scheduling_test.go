@@ -49,7 +49,7 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			if err != nil || !found {
 				t.Fatal(found, err)
 			}
-			state := controlValue(runtime.restore(t.Context(), program.Erase(), log))
+			state := controlValue(restoreTree(t.Context(), runtime.config.ProgramResolver, program.Erase(), log))
 			host, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			tree := newTreeWriter(host, runtime, state)
@@ -95,7 +95,7 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
+	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.config.TreeLimits, At: recordedNow()}
 	host, cancel := context.WithCancel(t.Context())
 	tree := newTreeWriter(host, runtime, newTreeState(started))
 	defer tree.cancel()

@@ -59,20 +59,8 @@ func TestForegroundRunReleasesAnonymousLocalTrees(t *testing.T) {
 			t.Fatalf("foreground run failed: %d %v", output, err)
 		}
 	}
-	runtime.mu.RLock()
-	var trees []*treeWriter
-	for _, tree := range runtime.writers {
-		trees = append(trees, tree)
-	}
-	runtime.mu.RUnlock()
-	for _, tree := range trees {
-		<-tree.done
-	}
-	runtime.mu.RLock()
-	retained := len(runtime.writers)
-	runtime.mu.RUnlock()
-	if retained != 0 {
-		t.Fatalf("%d completed Runtime.Run calls retained %d anonymous local trees; Run exposes no release identity", 32, retained)
+	if retained := len(runtime.writers.writers); retained != 0 {
+		t.Fatalf("completed Runtime.Run calls retained %d anonymous writers; Run exposes no identity to release them", retained)
 	}
 }
 

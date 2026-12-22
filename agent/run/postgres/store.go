@@ -187,11 +187,11 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 			return err
 		}
 	}
-	_, duplicate, err := batch.Admit(epoch, head, existing)
+	retry, err := batch.Admit(epoch, head, existing)
 	if err != nil {
 		return err
 	}
-	if duplicate {
+	if retry {
 		return tx.Commit(op)
 	}
 	var mutation Mutation

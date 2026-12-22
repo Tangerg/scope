@@ -194,6 +194,28 @@ func (p Program[I, O]) Valid() bool {
 // newProgramRef. Each search key names one binding within this parent.
 type childPrograms []*binding
 
+// resolveChild finds the program a child of b runs: b itself, one of its static
+// children, or what the Host's resolver supplies for reference.
+func (b *binding) resolveChild(reference ProgramRef, resolver ProgramResolver) (Program[Payload, Payload], error) {
+	if reference == b.reference {
+		return Program[Payload, Payload]{binding: b}, nil
+	}
+	if child, found := b.children.lookup(reference.Digest()); found {
+		return child, nil
+	}
+	if resolver == nil {
+		return Program[Payload, Payload]{}, ErrInvalidProgram
+	}
+	program, err := invokeCallback("ProgramResolver.Resolve", func() (Program[Payload, Payload], error) { return resolver.Resolve(reference) })
+	if err != nil {
+		return Program[Payload, Payload]{}, err
+	}
+	if program.Ref() != reference {
+		return Program[Payload, Payload]{}, ErrInvalidProgram
+	}
+	return program, nil
+}
+
 func (b *binding) compareDigest(digest Digest) int {
 	return strings.Compare(b.reference.Digest().String(), digest.String())
 }

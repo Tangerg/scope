@@ -30,7 +30,7 @@ func (m *MemoryStore) Append(ctx context.Context, batch Batch) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, _, err := batch.Admit(0, 0, nil); err != nil {
+	if _, err := batch.Admit(0, 0, nil); err != nil {
 		return err
 	}
 	if m.logs == nil {
@@ -112,8 +112,8 @@ func (m *memoryLog) append(ctx context.Context, batch Batch) error {
 			existing[i] = wire
 		}
 	}
-	_, duplicate, err := batch.Admit(m.entries[len(m.entries)-1].Epoch, head, existing)
-	if err != nil || duplicate {
+	retry, err := batch.Admit(m.entries[len(m.entries)-1].Epoch, head, existing)
+	if err != nil || retry {
 		return err
 	}
 	m.extend(batch)

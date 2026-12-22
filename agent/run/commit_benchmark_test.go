@@ -127,7 +127,7 @@ func BenchmarkReplayOneMessageAtATime(b *testing.B) {
 		b.Run(strconv.Itoa(count), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := runtime.restore(b.Context(), program.Erase(), log); err != nil {
+				if _, err := restoreTree(b.Context(), runtime.config.ProgramResolver, program.Erase(), log); err != nil {
 					b.Fatal(err)
 				}
 			}

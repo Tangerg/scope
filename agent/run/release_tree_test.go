@@ -29,7 +29,10 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				state := controlValue(log.fold(nil))
 				tree := newTreeWriter(t.Context(), nil, state)
 				defer tree.cancel()
-				runtime := &Runtime{writers: map[ProcessID]*treeWriter{log.Root: tree}}
+				runtime := new(Runtime)
+				if err := runtime.writers.add(tree); err != nil {
+					t.Fatal(err)
+				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				returned := make(chan error, 1)
@@ -46,9 +49,9 @@ func TestReleaseTreeJoinsTheExitedWriterWithoutRetainingTheRuntimeLock(t *testin
 				if test.replace {
 					replacement := newTreeWriter(t.Context(), nil, state)
 					defer replacement.cancel()
-					runtime.mu.Lock()
-					runtime.writers[log.Root] = replacement
-					runtime.mu.Unlock()
+					if err := runtime.writers.add(replacement); err != nil {
+						t.Fatal(err)
+					}
 				}
 				if test.cancel {
 					cancel()

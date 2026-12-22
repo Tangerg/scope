@@ -133,7 +133,7 @@ func TestSpawnGrantFollowsOnlyTheDurableStart(t *testing.T) {
 				t.Fatalf("child exits = %d", output)
 			}
 			log := controlValue(recovered.History(ctx, h.ID()))
-			replay := controlValue(recovered.restore(ctx, program.Erase(), log))
+			replay := controlValue(restoreTree(ctx, recovered.config.ProgramResolver, program.Erase(), log))
 			for _, p := range []*processState{handle.writer.state.rootProcess, replay.rootProcess} {
 				if p.allocated != (allocation{Messages: 1}) || p.startedChildren() != 1 {
 					t.Fatalf("unexpected grant %v for %d children", p.allocated, p.startedChildren())

@@ -29,14 +29,6 @@ const (
 
 func (s Status) String() string { return enum.String(s) }
 
-func parseStatus(value string) (Status, error) {
-	status := Status(value)
-	if !status.Valid() {
-		return StatusInvalid, fmt.Errorf("%w: unknown value %q", ErrInvalidStatus, value)
-	}
-	return status, nil
-}
-
 func (s Status) Valid() bool {
 	return slices.Contains(s.JSONSchemaEnum(), string(s))
 }
@@ -64,9 +56,9 @@ func (s Status) MarshalText() ([]byte, error) {
 }
 
 func (s *Status) UnmarshalText(text []byte) error {
-	value, err := parseStatus(string(text))
-	if err != nil {
-		return err
+	value := Status(text)
+	if !value.Valid() {
+		return fmt.Errorf("%w: unknown value %q", ErrInvalidStatus, text)
 	}
 	*s = value
 	return nil

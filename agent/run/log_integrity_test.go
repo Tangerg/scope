@@ -47,7 +47,7 @@ func TestSignalReceiptRequiresTheCompleteWireValue(t *testing.T) {
 		Stepped{Process: log.Root, Step: 1, Transition: controlValue(Yield(0, []Effect{spawn})), At: root.At},
 		Spawned{Process: child, Program: root.Program, Position: EffectPosition{Step: 1}, At: root.At}, admitted)
 	runtime, _ = integrityRuntime(t, &integrityStore{log: lifetime})
-	if _, _, err := runtime.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) {
+	if _, err := runtime.store.reapedReceipts(t.Context(), child, child, 4); !errors.Is(err, ErrInvalidLog) {
 		t.Errorf("receipt reconstruction from incomplete signal: %v", err)
 	}
 }

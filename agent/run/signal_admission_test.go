@@ -45,7 +45,7 @@ func TestSignalAdmissionReachesStep(t *testing.T) {
 					records = append(records, entry.Record)
 				}
 				if source == "checkpoint" {
-					state := controlValue(runtime.restore(ctx, program.Erase(), log))
+					state := controlValue(restoreTree(ctx, runtime.config.ProgramResolver, program.Erase(), log))
 					records = append(records, controlValue(state.checkpoint()))
 				}
 				store := NewMemoryStore()

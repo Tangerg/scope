@@ -99,7 +99,7 @@ func TestLiveDeliveryAndReplayKeepTheSamePrefix(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.restore(ctx, program.Erase(), history); err != nil {
+	if _, err := restoreTree(ctx, rt.config.ProgramResolver, program.Erase(), history); err != nil {
 		t.Fatal(err)
 	}
 	if first.Len() != 0 || receive().Len() != 0 {

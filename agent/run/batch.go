@@ -112,28 +112,28 @@ func (b Batch) EncodedEntries() []EncodedEntry {
 // Admit compares the current writer and log head under the Store's append
 // lock. For an occupied range, existing must carry the exact persisted
 // entries in order. An identical retry succeeds without writing again.
-func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (next Epoch, retry bool, err error) {
+func (b Batch) Admit(current Epoch, head LSN, existing []EncodedEntry) (retry bool, err error) {
 	if !b.Valid() {
-		return current, false, ErrInvalidLog
+		return false, ErrInvalidLog
 	}
-	next = b.entries[len(b.entries)-1].Epoch
+	next := b.entries[len(b.entries)-1].Epoch
 	activationRetry := b.after < head && next == current && next != b.epoch
 	if b.epoch != current && !activationRetry {
-		return current, false, ErrEpochConflict
+		return false, ErrEpochConflict
 	}
 	if b.after == head {
-		return next, false, nil
+		return false, nil
 	}
 	if b.Head() > head || len(existing) != len(b.entries) {
-		return current, false, ErrPositionConflict
+		return false, ErrPositionConflict
 	}
 	for i, entry := range b.entries {
 		stored := existing[i]
 		if entry.LSN != stored.LSN || entry.Epoch != stored.Epoch || entry.Record.recordKind() != stored.Kind || !bytes.Equal(entry.body, stored.Body) {
-			return current, false, ErrPositionConflict
+			return false, ErrPositionConflict
 		}
 	}
-	return current, true, nil
+	return true, nil
 }
 
 type batchWire struct {

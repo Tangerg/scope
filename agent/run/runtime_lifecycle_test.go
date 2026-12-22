@@ -459,7 +459,7 @@ func TestReapedChildAnswerRetryUsesHistoricalReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for {
-		committed := handle.writer.nextCommit()
+		committed := handle.writer.commits.wait()
 		if _, retained := runtime.Process(childID); !retained {
 			break
 		}

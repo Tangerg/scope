@@ -60,7 +60,7 @@ func BenchmarkResolveStaticChild(b *testing.B) {
 			b.ReportAllocs()
 			i := 0
 			for b.Loop() {
-				if _, err := runtime.resolve(parent, refs[i]); err != nil {
+				if _, err := parent.resolveChild(refs[i], nil); err != nil {
 					b.Fatal(err)
 				}
 				i = (i + 1) % count

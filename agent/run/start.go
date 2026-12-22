@@ -2,7 +2,6 @@ package run
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 )
@@ -46,10 +45,7 @@ func (s *StartConflictError) Error() string {
 }
 
 const foregroundStartScope = "run"
-const foregroundStartRandomBytes = 16
 
 func foregroundStartID() StartID {
-	var random [foregroundStartRandomBytes]byte
-	_, _ = rand.Read(random[:])
-	return StartID{Scope: foregroundStartScope, Key: hex.EncodeToString(random[:])}
+	return StartID{Scope: foregroundStartScope, Key: rand.Text()}
 }

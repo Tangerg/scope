@@ -194,7 +194,7 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 	store := NewMemoryStore()
 	runtime := kernelRuntime(t, Config{Store: store})
 	program := treeFixtureProgram(t, runtime, 0, true, false, Budget{})
-	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.limits, At: recordedNow()}
+	started := Started{Process: hostStartID().Root(), Program: program.Ref(), Input: controlValue(EncodePayload(0)), Limits: runtime.config.TreeLimits, At: recordedNow()}
 	state := newTreeState(started)
 	tree := newTreeWriter(t.Context(), runtime, state)
 	defer tree.cancel()

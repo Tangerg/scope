@@ -40,13 +40,13 @@ func BenchmarkReadySiblings(b *testing.B) {
 					tree.enqueue(child)
 				}
 				if sample.barrier {
-					tree.checkpointAfter = runtime.checkpointInterval
+					tree.checkpointAfter = runtime.config.CheckpointInterval
 					for i := 1; i < len(children); i += 2 {
-						if tree.dequeue() != children[i] {
+						if tree.next() != children[i] {
 							b.Fatal("wrong terminal child")
 						}
 					}
-					if tree.dequeue() != nil {
+					if tree.next() != nil {
 						b.Fatal("barrier lost")
 					}
 					tree.checkpointAfter = 0
@@ -55,11 +55,11 @@ func BenchmarkReadySiblings(b *testing.B) {
 					if child.terminal.Valid() {
 						continue
 					}
-					if tree.dequeue() != child {
+					if tree.next() != child {
 						b.Fatal("wrong child")
 					}
 				}
-				if tree.dequeue() != nil {
+				if tree.next() != nil {
 					b.Fatal("scheduled twice")
 				}
 			}

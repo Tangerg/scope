@@ -24,7 +24,7 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 	first, middle, last := child("first"), child("middle"), child("last")
 	tree.enqueue(first)
 	tree.checkpointAfter = 1
-	if tree.dequeue() != nil {
+	if tree.next() != nil {
 		t.Fatal("started a step while the checkpoint was waiting")
 	}
 
@@ -35,34 +35,34 @@ func TestReadyOrderSurvivesCheckpointAndRepeatedWakes(t *testing.T) {
 		p.terminate(stop)
 		tree.stopSubtree(p)
 	}
-	if tree.dequeue() != middle || tree.dequeue() != last || tree.dequeue() != nil {
+	if tree.next() != middle || tree.next() != last || tree.next() != nil {
 		t.Fatal("terminal processes did not drain once in queue order")
 	}
 	after := child("after")
 	// The last running callback of a draining process can finish after
 	// the writer has already scanned the whole queue.
 	tree.enqueue(last)
-	if tree.dequeue() != last || tree.dequeue() != nil {
+	if tree.next() != last || tree.next() != nil {
 		t.Fatal("missed a terminal wake behind a deferred prefix")
 	}
 	tree.checkpointAfter = 0
-	if tree.dequeue() != first {
+	if tree.next() != first {
 		t.Fatal("checkpoint displaced the first runnable process")
 	}
 	tree.enqueue(first)
 	tree.enqueue(first)
-	if tree.dequeue() != after || tree.dequeue() != first || tree.dequeue() != nil {
+	if tree.next() != after || tree.next() != first || tree.next() != nil {
 		t.Fatal("a fresh wake duplicated a process or jumped the queue")
 	}
 
 	tree.enqueue(first)
 	first.paused = true
-	if !tree.advanceNext() || !tree.idle() || tree.dequeue() != nil {
+	if !tree.advanceNext() || !tree.idle() || tree.next() != nil {
 		t.Fatal("a pause after enqueue did not suppress dispatch")
 	}
 	first.paused = false
 	tree.enqueue(first)
-	if tree.dequeue() != first || tree.dequeue() != nil {
+	if tree.next() != first || tree.next() != nil {
 		t.Fatal("resume lost a process after draining the last entry")
 	}
 }
