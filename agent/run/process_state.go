@@ -719,7 +719,7 @@ func (p *processState) admitStep(step Stepped, limits TreeLimits) error {
 		return ErrInvalidLog
 	}
 	transition, delivered := step.Transition, step.Delivered
-	if !transition.Valid() || transition.consumed > delivered || uint64(delivered) > uint64(p.inbox().Len()) {
+	if uint64(delivered) > uint64(p.inbox().Len()) {
 		return ErrInvalidTransition
 	}
 	_, charge := UsageFromRecord(step)

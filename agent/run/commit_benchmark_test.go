@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,6 +235,48 @@ func durationMedian(samples []time.Duration) time.Duration {
 	ordered := slices.Clone(samples)
 	slices.Sort(ordered)
 	return ordered[len(ordered)/2]
+}
+
+// Siblings share one writer. A record is encoded once and by the process that
+// proposes it, so neither a larger payload nor a record bound may turn the
+// writer into the queue every sibling waits in.
+func BenchmarkSiblingEffectCommit(b *testing.B) {
+	const siblings, effects = 16, 20
+	for _, bytes := range []int{64, 16 << 10} {
+		for _, bounded := range []bool{false, true} {
+			b.Run(fmt.Sprintf("payload_%d/bounded_%t", bytes, bounded), func(b *testing.B) {
+				payload := controlValue(EncodePayload(strings.Repeat("x", bytes)))
+				limits := TreeLimits{MaxActiveChildren: siblings}
+				if bounded {
+					limits.MaxRecordBytes = NewQuota(1 << 20)
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					runtime := controlValue(New(b.Context(), Config{Build: kernelTestBuild, Store: NewMemoryStore(), TreeLimits: limits}))
+					child := controlValue(Bind[int, int](runtime.Compiler(), BindingConfig{
+						Definition: &boundaryDefinition{descriptor: kernelDescriptor(b, "benchmark.sibling"), step: func(_ context.Context, turn Turn) (Transition, error) {
+							consumed := uint32(turn.Messages.Len())
+							if turn.Step > effects {
+								return Complete(consumed, controlValue(EncodePayload(0)))
+							}
+							return Yield(consumed, []Effect{controlValue(NewDispatcherEffect(payload, replayNever))})
+						}},
+						Dispatcher: DispatcherFunc(func(context.Context, EffectRequest, DeltaEmitter) (Settlement, error) {
+							return NewSettlement(SettlementStatusSucceeded, payload)
+						}),
+						Revision: "one",
+					}))
+					program := treeFixtureParent(b, runtime, false, Budget{}, slices.Repeat([]Program[Payload, Payload]{child.Erase()}, siblings)...)
+					if _, err := runtime.Run(b.Context(), program, 0); err != nil {
+						b.Fatal(err)
+					}
+					if err := runtime.Close(b.Context()); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
 }
 
 // Recovery reads the newest checkpoint and its suffix, so a tree ten times older

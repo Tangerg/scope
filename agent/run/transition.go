@@ -84,19 +84,6 @@ func (t Transition) termination() (Termination, bool) {
 	}
 }
 
-// conform checks a completing output against the Program that produced it.
-func (t Transition) conform(program Descriptor) (Transition, error) {
-	if !t.output.Valid() {
-		return t, nil
-	}
-	output, err := program.AdmitOutput(t.output)
-	if err != nil {
-		return Transition{}, err
-	}
-	t.output = output
-	return t, nil
-}
-
 func (t Transition) cancelsChild() bool {
 	return slices.ContainsFunc(t.effects, Effect.cancelsChild)
 }

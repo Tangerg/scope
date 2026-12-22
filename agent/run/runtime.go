@@ -196,7 +196,7 @@ func (r *Runtime) launch(ctx, work context.Context, program Program[Payload, Pay
 	root := started.Process
 	state := newTreeState(started)
 	tree := newTreeRuntime(work, r, state)
-	if err := tree.append(ctx, []Record{started, Activated{}}); err != nil {
+	if err := tree.record(ctx, started, Activated{}); err != nil {
 		tree.cancel()
 		if appendConflict(err) {
 			if current, exists, loadErr := r.load(ctx, root); loadErr == nil && exists {
@@ -271,7 +271,7 @@ func (r *Runtime) Recover[I, O any](ctx context.Context, program Program[I, O], 
 		return nil, err
 	}
 	tree := newTreeRuntime(context.WithoutCancel(ctx), r, state)
-	if err := tree.append(ctx, []Record{Activated{}}); err != nil {
+	if err := tree.record(ctx, Activated{}); err != nil {
 		tree.cancel()
 		return nil, err
 	}

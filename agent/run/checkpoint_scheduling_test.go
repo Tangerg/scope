@@ -57,9 +57,10 @@ func TestCheckpointPriorityDoesNotDependOnAnEmptyMailbox(t *testing.T) {
 			tree.checkpointAfter = 1
 			_, stopDispatch := context.WithCancel(tree.ctx)
 			defer stopDispatch()
-			tree.jobs[EffectID{Process: root, Step: 1}] = &dispatchJob{cancel: stopDispatch}
+			pending := EffectID{Process: root, Step: 1}
+			tree.jobs[pending] = &dispatchJob{cancel: stopDispatch}
 			tree.commands <- treeCommand{ctx: t.Context(), process: root, operation: controlCommand{kind: ControlPause, reason: "queued pause"}, reply: make(chan commandResponse, 1)}
-			tree.results <- dispatchResult{settled: EffectSettled{ID: EffectID{Process: root, Step: 1}, Outcome: settlement, At: started.At}}
+			tree.results <- dispatchResult{effect: pending, settled: controlValue(state.limits.freeze(EffectSettled{ID: pending, Outcome: settlement, At: started.At}))}
 			if test.cancelHost {
 				cancel()
 			}
@@ -98,14 +99,14 @@ func TestHostCancellationIsRecordedOnce(t *testing.T) {
 	host, cancel := context.WithCancel(t.Context())
 	tree := newTreeRuntime(host, runtime, newTreeState(started))
 	defer tree.cancel()
-	if err := tree.append(t.Context(), []Record{started, Activated{}}); err != nil {
+	if err := tree.record(t.Context(), started, Activated{}); err != nil {
 		t.Fatal(err)
 	}
 	root := tree.state.rootProcess
 	tree.steps[root] = func() {}
 	cancel()
 	// The canceled Step reports before the owner has looked at its Host.
-	tree.completed(stepResult{process: root, step: 1, err: host.Err()})
+	tree.completed(stepResult{process: root, failure: stepFailure(host.Err(), failureExecutionStepFailed)})
 	tree.servePending()
 	if tree.failure != nil {
 		t.Fatal(tree.failure)

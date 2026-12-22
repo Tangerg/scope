@@ -28,10 +28,20 @@ type batchEntry struct {
 // Started followed by its first Activated. The root declaration bounds its
 // own creation batch. For later appends the Runtime owns the tree limits.
 func NewBatch(root ProcessID, epoch Epoch, after LSN, records ...Record) (Batch, error) {
-	return freezeBatch(root, epoch, after, TreeLimits{}, records)
+	var limits TreeLimits
+	if len(records) != 0 {
+		if started, ok := records[0].(Started); ok {
+			limits = started.Limits
+		}
+	}
+	frozen, err := limits.freezeAll(records)
+	if err != nil {
+		return Batch{}, err
+	}
+	return newBatch(root, epoch, after, frozen)
 }
 
-func freezeBatch(root ProcessID, epoch Epoch, after LSN, limits TreeLimits, records []Record) (Batch, error) {
+func newBatch(root ProcessID, epoch Epoch, after LSN, records []frozenRecord) (Batch, error) {
 	if !root.IsRoot() || len(records) == 0 || uint64(len(records)) > math.MaxUint64-uint64(after) {
 		return Batch{}, ErrInvalidLog
 	}
@@ -40,25 +50,15 @@ func freezeBatch(root ProcessID, epoch Epoch, after LSN, limits TreeLimits, reco
 	}
 	batch := Batch{root: root, epoch: epoch, after: after, entries: make([]batchEntry, len(records))}
 	previous := Entry{LSN: after, Epoch: epoch}
-	for i, record := range records {
-		entry := previous.next(record)
-		if err := entry.admitMember(root); err != nil {
-			return Batch{}, err
+	for i, frozen := range records {
+		entry := previous.next(frozen.record)
+		if !entry.belongsTo(root) {
+			return Batch{}, ErrInvalidLog
 		}
 		if _, activation := entry.Record.(Activated); activation && entry.LSN != 2 && len(records) != 1 {
 			return Batch{}, ErrInvalidLog
 		}
-		kind, encoded, err := encodeAdmittedRecord(entry.Record)
-		if err != nil {
-			return Batch{}, err
-		}
-		if entry.LSN == 1 {
-			limits = entry.Record.(Started).Limits
-		}
-		if err := limits.admitRecordBytes(kind, uint64(len(encoded))); err != nil {
-			return Batch{}, err
-		}
-		batch.entries[i] = batchEntry{Entry: entry.detached(), body: encoded}
+		batch.entries[i] = batchEntry{Entry: entry, body: frozen.body}
 		previous = entry
 	}
 	return batch, nil

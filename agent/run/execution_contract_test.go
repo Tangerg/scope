@@ -198,7 +198,7 @@ func TestLocalWorkerCancellationCannotInventHostControl(t *testing.T) {
 	state := newTreeState(started)
 	tree := newTreeRuntime(t.Context(), runtime, state)
 	defer tree.cancel()
-	if err := tree.append(t.Context(), []Record{started, Activated{}}); err != nil {
+	if err := tree.record(t.Context(), started, Activated{}); err != nil {
 		t.Fatal(err)
 	}
 	tree.stop()

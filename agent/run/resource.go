@@ -235,9 +235,36 @@ func (t TreeLimits) admitsTreeSize(processes uint64) bool {
 	return t.MaxTreeProcesses.Allows(processes)
 }
 
-// admitRecord bounds each encoded record, and checkpoints separately, because a
-// record is the unit a Store must accept atomically. The enclosing Entry or
-// Batch has already admitted its structure and membership.
+// freeze admits record's structure and encoded size and fixes both. Whoever
+// proposes a record freezes it, and so learns there whether the log can hold it.
+func (t TreeLimits) freeze(record Record) (frozenRecord, error) {
+	record, err := admitRecord(record)
+	if err != nil {
+		return frozenRecord{}, err
+	}
+	kind, body, err := encodeAdmittedRecord(record)
+	if err != nil {
+		return frozenRecord{}, err
+	}
+	if err := t.admitRecordBytes(kind, uint64(len(body))); err != nil {
+		return frozenRecord{}, err
+	}
+	return frozenRecord{record: detachRecord(record), body: body}, nil
+}
+
+func (t TreeLimits) freezeAll(records []Record) ([]frozenRecord, error) {
+	frozen := make([]frozenRecord, len(records))
+	for i, record := range records {
+		var err error
+		if frozen[i], err = t.freeze(record); err != nil {
+			return nil, err
+		}
+	}
+	return frozen, nil
+}
+
+// admitRecord holds a record read from a log, whose Entry already admitted its
+// structure, to the size its writer had to respect.
 func (t TreeLimits) admitRecord(record Record) error {
 	kind := record.recordKind()
 	if bounded := t.MaxRecordBytes.limited || kind == RecordKindCheckpoint && t.MaxCheckpointBytes.limited; !bounded {
@@ -250,6 +277,8 @@ func (t TreeLimits) admitRecord(record Record) error {
 	return t.admitRecordBytes(kind, uint64(len(encoded)))
 }
 
+// admitRecordBytes bounds each encoded record, and checkpoints separately,
+// because a record is the unit a Store must accept atomically.
 func (t TreeLimits) admitRecordBytes(kind RecordKind, size uint64) error {
 	if !t.MaxRecordBytes.Allows(size) || kind == RecordKindCheckpoint && !t.MaxCheckpointBytes.Allows(size) {
 		return ErrResourceLimitExceeded

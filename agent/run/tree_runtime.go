@@ -103,8 +103,17 @@ func (t *treeRuntime) interrupted(cause error) error {
 	return &RuntimeError{process: t.state.root, epoch: t.state.epoch, after: t.state.head, pending: ids, cause: cause}
 }
 
+// record appends what the owner itself decided.
+func (t *treeRuntime) record(ctx context.Context, records ...Record) error {
+	frozen, err := t.state.limits.freezeAll(records)
+	if err != nil {
+		return err
+	}
+	return t.append(ctx, frozen)
+}
+
 // append keeps admission order: records staged before these commit first.
-func (t *treeRuntime) append(ctx context.Context, records []Record) error {
+func (t *treeRuntime) append(ctx context.Context, records []frozenRecord) error {
 	if err := t.flush(); err != nil {
 		return err
 	}
@@ -127,11 +136,16 @@ func (t *treeRuntime) flush() error {
 	return nil
 }
 
-func (t *treeRuntime) commit(ctx context.Context, records []Record) error {
+// commit is the writer's only append. A writer that failed no longer knows
+// what the log holds, so it appends nothing more.
+func (t *treeRuntime) commit(ctx context.Context, records []frozenRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
-	batch, err := freezeBatch(t.state.root, t.state.epoch, t.state.head, t.state.limits, records)
+	if t.failure != nil {
+		return t.failure
+	}
+	batch, err := newBatch(t.state.root, t.state.epoch, t.state.head, records)
 	if err != nil {
 		return err
 	}
@@ -370,7 +384,7 @@ func (t *treeRuntime) hostCanceled() error {
 	if errors.Is(canceled, context.DeadlineExceeded) {
 		control.Kind, control.Reason = ControlDeadline, reasonContextDeadlineExceeded
 	}
-	return t.append(t.ctx, []Record{control})
+	return t.record(t.ctx, control)
 }
 
 func (t *treeRuntime) advanceNext() bool {
@@ -421,15 +435,38 @@ func (t *treeRuntime) advance(p *processState) error {
 	turn := Turn{Process: p.started.Process, Step: p.progress.CommittedSteps + 1, Messages: p.inbox()}
 	ctx, cancel := context.WithCancel(t.ctx)
 	t.steps[p] = cancel
-	execution := p.execution
+	program, execution, limits := p.program, p.execution, t.state.limits
 	go func() {
-		transition, operands, err := stepExecution(restoreContext{Context: ctx}, execution, turn)
-		t.results <- stepResult{
-			process: p, step: turn.Step, delivered: uint32(turn.Messages.Len()),
-			transition: transition, operands: operands, err: err,
-		}
+		step, operands, failure := proposeStep(restoreContext{Context: ctx}, program, execution, turn, limits)
+		t.results <- stepResult{process: p, step: step, operands: operands, failure: failure}
 	}()
 	return nil
+}
+
+// proposeStep runs one Step and settles everything about its record that needs
+// no tree state, which leaves the owner only the state to admit it against.
+func proposeStep(ctx context.Context, program Program[Payload, Payload], execution Execution, turn Turn, limits TreeLimits) (frozenRecord, effectOperands, Failure) {
+	transition, operands, err := stepExecution(ctx, execution, turn)
+	if err != nil {
+		return frozenRecord{}, nil, stepFailure(err, failureExecutionStepFailed)
+	}
+	step := Stepped{Process: turn.Process, Step: turn.Step, Delivered: uint32(turn.Messages.Len()), Transition: transition, At: recordedNow()}
+	var frozen frozenRecord
+	if step, err = step.conform(program.descriptor); err == nil {
+		frozen, err = limits.freeze(step)
+	}
+	if err != nil {
+		return frozenRecord{}, nil, stepFailure(err, transitionClassification(err))
+	}
+	return frozen, operands, Failure{}
+}
+
+// stepFailure records err as it classifies itself, or under fallback.
+func stepFailure(err error, fallback FailureClassification) Failure {
+	if failure, classified := StepFailure(err); classified {
+		return failure
+	}
+	return fallback.causedBy(err)
 }
 
 // completed settles result together with the results already waiting behind
@@ -459,7 +496,7 @@ func (t *treeRuntime) completed(result jobResult) {
 // that ends live descendants commits after the group; one that cancels a child
 // closes it, because the child's own Step may be the next result.
 type commitGroup struct {
-	records []Record
+	records []frozenRecord
 	steps   []admittedStep
 }
 
@@ -482,52 +519,41 @@ func (t *treeRuntime) stepped(result stepResult) {
 		t.enqueue(p)
 		return
 	}
-	if result.err != nil {
+	if result.failure.Valid() {
+		// A Step that failed once its context ended says nothing of its own.
 		if t.ctx.Err() != nil {
 			t.failOn(t.hostCanceled())
 			return
 		}
-		failure, classified := StepFailure(result.err)
-		if !classified {
-			failure = failureExecutionStepFailed.causedBy(result.err)
-		}
-		t.failOn(t.reject(p, failure))
+		t.failOn(t.reject(p, result.failure))
 		return
 	}
 	t.failOn(t.commitStep(result))
 }
 
 func (t *treeRuntime) commitStep(result stepResult) error {
-	p := result.process
-	transition, err := result.transition.conform(p.program.descriptor)
-	step := Stepped{Process: p.started.Process, Step: result.step, Delivered: result.delivered, Transition: transition, At: recordedNow()}
-	if err == nil {
-		err = p.admitStep(step, t.state.limits)
-	}
-	if err == nil {
-		err = t.state.limits.admitRecord(step)
-	}
-	if err != nil {
-		failure, classified := StepFailure(err)
-		if !classified {
-			failure = transitionClassification(err).causedBy(err)
-		}
-		return t.reject(p, failure)
+	p, step := result.process, result.step.record.(Stepped)
+	if err := p.admitStep(step, t.state.limits); err != nil {
+		return t.reject(p, stepFailure(err, transitionClassification(err)))
 	}
 	termination, ends := step.Transition.termination()
 	switch {
 	case !ends:
-		t.group.records = append(t.group.records, step)
+		t.group.records = append(t.group.records, result.step)
 		t.group.steps = append(t.group.steps, admittedStep{process: p, stepped: step, operands: result.operands})
 		if step.Transition.cancelsChild() {
 			return t.flush()
 		}
 		return nil
 	case t.readyToExit(p):
-		t.group.records = append(t.group.records, step, Exited{Process: p.started.Process, Termination: termination, At: recordedNow()})
+		exited, err := t.state.limits.freeze(Exited{Process: p.started.Process, Termination: termination, At: recordedNow()})
+		if err != nil {
+			return err
+		}
+		t.group.records = append(t.group.records, result.step, exited)
 		return nil
 	default:
-		return t.append(t.ctx, []Record{step})
+		return t.append(t.ctx, []frozenRecord{result.step})
 	}
 }
 
@@ -559,14 +585,14 @@ func transitionClassification(err error) FailureClassification {
 }
 
 func (t *treeRuntime) reject(p *processState, failure Failure) error {
-	return t.append(t.ctx, []Record{ExecutionFailed{Process: p.started.Process, Failure: failure, At: recordedNow()}})
+	return t.record(t.ctx, ExecutionFailed{Process: p.started.Process, Failure: failure, At: recordedNow()})
 }
 
 func (t *treeRuntime) finish(p *processState) error {
 	if !t.readyToExit(p) {
 		return nil
 	}
-	return t.append(t.ctx, []Record{Exited{Process: p.started.Process, Termination: p.terminal, At: recordedNow()}})
+	return t.record(t.ctx, Exited{Process: p.started.Process, Termination: p.terminal, At: recordedNow()})
 }
 
 // A replay can still resolve an Unknown. Only this process's pending
@@ -610,7 +636,7 @@ func (t *treeRuntime) checkpoint() error {
 	if err != nil {
 		return err
 	}
-	if err := t.append(t.ctx, []Record{checkpoint}); err != nil {
+	if err := t.record(t.ctx, checkpoint); err != nil {
 		return err
 	}
 	t.checkpointAfter = 0
@@ -651,7 +677,7 @@ func (t *treeRuntime) resumeEffect(p *processState, intent EffectIntent) error {
 		return t.rejectChild(intent.ID, failureRuntimeChildRequestCanceled.causedBy(ErrProcessFinished))
 	case !intent.Effect.permitsReplay() || p.terminal.Valid():
 		failure := failureRuntimeEffectRecoveryInvalid.causedBy(ErrEffectOutcomeUnknown)
-		return t.append(t.ctx, []Record{EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()}})
+		return t.record(t.ctx, EffectSettled{ID: intent.ID, Outcome: interruptedSettlement(failure), At: recordedNow()})
 	default:
 		return t.perform(p, intent)
 	}
@@ -669,52 +695,54 @@ func (t *treeRuntime) dispatch(p *processState, intent EffectIntent, reply chan 
 		outcome, err := invokeCallback("Dispatcher.Dispatch", func() (Settlement, error) {
 			return decorate(dispatcher, middlewares).Dispatch(ctx, request, emit)
 		})
-		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
-		switch {
-		case err != nil:
-			settled.Outcome = interruptedSettlement(failureRuntimeDispatchFailed.causedBy(err))
-		case !outcome.Valid():
-			settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
-		default:
-			// The work happened even though the log cannot hold its outcome.
-			if limitErr := limits.admitRecord(settled); limitErr != nil {
-				settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(limitErr))
-			}
+		if err != nil {
+			outcome = interruptedSettlement(failureRuntimeDispatchFailed.causedBy(err))
+		} else if !outcome.Valid() {
+			outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(ErrInvalidSettlement))
 		}
-		t.results <- dispatchResult{settled: settled}
+		settled := EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}
+		frozen, err := limits.freeze(settled)
+		if err != nil {
+			// The work happened even though the log cannot hold its outcome.
+			settled.Outcome = interruptedSettlement(failureRuntimeDispatchSettlementInvalid.causedBy(err))
+			frozen, err = limits.freeze(settled)
+		}
+		t.results <- dispatchResult{effect: id, settled: frozen, err: err}
 	}()
 }
 
 func (t *treeRuntime) dispatched(result dispatchResult) {
-	settled := result.settled
-	job := t.jobs[settled.ID]
-	delete(t.jobs, settled.ID)
+	job := t.jobs[result.effect]
+	delete(t.jobs, result.effect)
 	job.cancel()
-	if job.reply != nil {
-		job.reply <- commandResponse{err: t.replayed(settled)}
-		return
-	}
-	if t.failure == nil {
-		t.group.records = append(t.group.records, settled)
+	switch {
+	case job.reply != nil:
+		job.reply <- commandResponse{err: t.replayed(result)}
+	case result.err != nil:
+		t.fail(result.err)
+	default:
+		t.group.records = append(t.group.records, result.settled)
 	}
 }
 
 // replayed commits the settlement a Host asked for and waits on.
-func (t *treeRuntime) replayed(settled EffectSettled) error {
-	if t.failure != nil {
-		return t.failure
+func (t *treeRuntime) replayed(result dispatchResult) error {
+	if result.err != nil {
+		t.fail(result.err)
+		return result.err
 	}
-	process := t.state.lookup(settled.ID.Process)
-	if err := process.validateResolution(process.pending[settled.ID.Position()], settled.Outcome); err != nil {
+	outcome := result.settled.record.(EffectSettled).Outcome
+	process := t.state.lookup(result.effect.Process)
+	if err := process.validateResolution(process.pending[result.effect.Position()], outcome); err != nil {
 		// A terminating process may have been waiting for this job to finish.
 		t.enqueue(process)
 		return err
 	}
-	if err := t.append(t.ctx, []Record{settled}); err != nil {
+	if err := t.append(t.ctx, []frozenRecord{result.settled}); err != nil {
 		t.fail(err)
 		return err
 	}
-	if settled.Outcome.Status() == SettlementStatusUnknown {
+	if outcome.Status() == SettlementStatusUnknown {
 		return ErrEffectOutcomeUnknown
 	}
 	return nil
@@ -763,7 +791,7 @@ func (t *treeRuntime) control(p *processState, intent EffectIntent, id ProcessID
 	} else {
 		var records []Record
 		if records, err = act(child); err == nil {
-			return t.append(t.ctx, records)
+			return t.record(t.ctx, records...)
 		}
 	}
 	return t.rejectChild(intent.ID, failureRuntimeChildRequestInvalid.causedBy(err))
@@ -880,7 +908,7 @@ func (t *treeRuntime) rejectChild(id EffectID, failure Failure) error {
 	if err != nil {
 		return err
 	}
-	return t.append(t.ctx, []Record{EffectSettled{ID: id, Outcome: outcome, At: recordedNow()}})
+	return t.record(t.ctx, EffectSettled{ID: id, Outcome: outcome, At: recordedNow()})
 }
 
 func (t *treeRuntime) commitChild(result childResult) error {
@@ -894,7 +922,7 @@ func (t *treeRuntime) commitChild(result childResult) error {
 		return t.rejectChild(start.id, rejection)
 	}
 	spawned := Spawned{Process: start.process, Program: start.spec.ProgramRef, Position: start.id.Position(), At: recordedNow()}
-	if err := t.append(t.ctx, []Record{spawned}); err != nil {
+	if err := t.record(t.ctx, spawned); err != nil {
 		return err
 	}
 	p := t.state.lookup(start.process)
@@ -954,16 +982,15 @@ func (t *treeRuntime) quiesce(request treeCommand, operation quiesceCommand) {
 	request.reply <- commandResponse{head: t.state.head, err: err}
 }
 
-// commitRequested appends a Handle's records. Only a request over its resource
-// limit is the caller's error; any other append failure stops this writer.
+// commitRequested appends a Handle's records. Records the log cannot hold are
+// the caller's error; a failed append stops this writer.
 func (t *treeRuntime) commitRequested(ctx context.Context, records []Record) error {
-	err := t.append(ctx, records)
+	frozen, err := t.state.limits.freezeAll(records)
 	if err != nil {
-		_, callback := errors.AsType[*callbackError](err)
-		if callback || !errors.Is(err, ErrResourceLimitExceeded) {
-			t.fail(err)
-		}
+		return err
 	}
+	err = t.append(ctx, frozen)
+	t.failOn(err)
 	return err
 }
 
@@ -998,21 +1025,21 @@ type dispatchJob struct {
 	reply  chan commandResponse
 }
 
-// dispatchResult carries the record whose size was admitted; the writer must
-// not rebuild it.
-type dispatchResult struct{ settled EffectSettled }
+type dispatchResult struct {
+	effect  EffectID
+	settled frozenRecord
+	err     error
+}
 
 type jobResult interface{ jobResult() }
 
 func (dispatchResult) jobResult() {}
 
 type stepResult struct {
-	process    *processState
-	step       uint64
-	delivered  uint32
-	transition Transition
-	operands   effectOperands
-	err        error
+	process  *processState
+	step     frozenRecord
+	operands effectOperands
+	failure  Failure
 }
 
 func (stepResult) jobResult() {}

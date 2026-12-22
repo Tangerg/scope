@@ -44,8 +44,7 @@ func (t *treeState) conform(entry Entry) (Entry, error) {
 		record.Signal, err = p.conformSignal(record.Signal)
 		entry.Record = record
 	case Stepped:
-		record.Transition, err = record.Transition.conform(p.program.descriptor)
-		entry.Record = record
+		entry.Record, err = record.conform(p.program.descriptor)
 	}
 	return entry, err
 }

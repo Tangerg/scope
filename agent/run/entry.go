@@ -59,7 +59,12 @@ func (e Entry) startsTree(root ProcessID) bool {
 	return ok && started.Process == root && e.LSN == 1 && e.Epoch == 0
 }
 
-func (e Entry) validPosition(root ProcessID) bool {
+// belongsTo checks that an admitted record names root's tree and may occupy
+// the entry's coordinates.
+func (e Entry) belongsTo(root ProcessID) bool {
+	if process := e.Record.process(); process.Valid() && process.Root() != root {
+		return false
+	}
 	if e.LSN == 1 {
 		return e.startsTree(root)
 	}
@@ -94,18 +99,14 @@ func (e Entry) admitAfter(previous Epoch, limits TreeLimits) error {
 	return limits.admitRecord(e.Record)
 }
 
-// Each batch or log segment admits its root once, then checks membership
-// and the allowed position of each record against that root.
+// Each log segment admits its root once, then every entry against that root.
 func (e *Entry) admitMember(root ProcessID) error {
-	if !e.validPosition(root) {
-		return ErrInvalidLog
-	}
 	record, err := admitRecord(e.Record)
 	if err != nil {
 		return err
 	}
 	e.Record = record
-	if process := record.process(); process.Valid() && process.Root() != root {
+	if !e.belongsTo(root) {
 		return ErrInvalidLog
 	}
 	return nil
@@ -119,11 +120,8 @@ func (e Entry) Clone() (Entry, error) {
 	return e.detached(), nil
 }
 
-// A checkpoint is the only admitted record with mutable containers.
 func (e Entry) detached() Entry {
-	if checkpoint, ok := e.Record.(Checkpoint); ok {
-		e.Record = checkpoint.clone()
-	}
+	e.Record = detachRecord(e.Record)
 	return e
 }
 

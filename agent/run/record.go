@@ -170,6 +170,23 @@ func (s Stepped) valid() bool {
 	return s.Process.Valid() && s.Step > 0 && s.Transition.Valid() && s.Transition.Consumed() <= s.Delivered && !s.At.IsZero()
 }
 
+// conform holds the Transition a Strategy returned to the turn it answers and
+// to the Program that ran it.
+func (s Stepped) conform(program Descriptor) (Stepped, error) {
+	if !s.valid() {
+		return Stepped{}, ErrInvalidTransition
+	}
+	if !s.Transition.output.Valid() {
+		return s, nil
+	}
+	output, err := program.AdmitOutput(s.Transition.output)
+	if err != nil {
+		return Stepped{}, err
+	}
+	s.Transition.output = output
+	return s, nil
+}
+
 // Delivery does not consume the inbox. Only an arrival after this turn's
 // snapshot can make a Yield immediately runnable.
 func (s Stepped) suspends(inbox Inbox) bool {
@@ -294,6 +311,13 @@ func (c ControlRequested) termination() Termination {
 	return Termination{cause: cause, reason: c.Reason, correlationID: c.CorrelationID}
 }
 
+// frozenRecord is an admitted record together with the exact bytes its log
+// entry will hold, so that nothing after freezing derives either one again.
+type frozenRecord struct {
+	record Record
+	body   []byte
+}
+
 // Only concrete value variants can be frozen. A pointer or an embedding
 // can satisfy Record without providing the corresponding value semantics.
 func knownRecord(record Record) bool {
@@ -322,6 +346,14 @@ func admitRecord(record Record) (Record, error) {
 		return nil, err
 	}
 	return record, nil
+}
+
+// A checkpoint is the only admitted record with mutable containers.
+func detachRecord(record Record) Record {
+	if checkpoint, ok := record.(Checkpoint); ok {
+		return checkpoint.clone()
+	}
+	return record
 }
 
 func validateRecord(record Record) error {
