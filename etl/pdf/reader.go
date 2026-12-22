@@ -69,7 +69,7 @@ type Reader struct {
 // access from a trailer rather than streamed.
 func NewReader(source io.ReaderAt, size int64, config ReaderConfig) (*Reader, error) {
 	if lo.IsNil(source) {
-		return nil, errors.New("pdf reader: source must not be nil")
+		return nil, fmt.Errorf("pdf reader: %w", etl.ErrNilSource)
 	}
 	if err := document.SourceName(config.SourceName).Validate(); err != nil {
 		return nil, fmt.Errorf("pdf reader: %w", err)

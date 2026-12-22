@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/samber/lo"
-
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/etl"
 	"github.com/Tangerg/scope/etl/internal/origin"
@@ -23,9 +21,7 @@ import (
 // Read admits one attempt on the sequential source. Reopen the input to
 // retry after a failure; concurrent or later attempts return [etl.ErrSourceConsumed].
 type Reader struct {
-	source       *origin.Stream
-	sourceName   string
-	sourceBudget etl.SourceBudget
+	source *origin.Stream
 }
 
 // ReaderConfig controls the whole-source memory budget. The zero budget uses
@@ -37,25 +33,17 @@ type ReaderConfig struct {
 }
 
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
-	if lo.IsNil(source) {
-		return nil, errors.New("json reader: source must not be nil")
-	}
-	if err := document.SourceName(config.SourceName).Validate(); err != nil {
+	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
+	if err != nil {
 		return nil, fmt.Errorf("json reader: %w", err)
 	}
-	return &Reader{source: origin.NewStream(source), sourceName: config.SourceName, sourceBudget: config.SourceBudget}, nil
+	return &Reader{source: stream}, nil
 }
 
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	data, provenance, err := r.source.Read(ctx, r.sourceBudget, r.sourceName)
+	data, provenance, err := r.source.Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("json reader: read source: %w", err)
-	}
-	if err = ctx.Err(); err != nil {
-		return nil, err
 	}
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	var docs []*document.Document

@@ -159,11 +159,17 @@ func (f *FileWriter) render(ctx context.Context, docs []*document.Document) (str
 		if err := doc.Validate(); err != nil {
 			return "", fmt.Errorf("etl: render output %q: validate document %d: %w", f.path, i, err)
 		}
-		rendered, err := f.renderDocument(i, doc)
+		rendered, err := f.formatter.Format(doc)
 		if err != nil {
 			return "", fmt.Errorf("etl: render output %q: document %d: %w", f.path, i, err)
 		}
+		if f.documentMarkers {
+			payload.WriteString("### Index: ")
+			payload.WriteString(strconv.Itoa(i))
+			payload.WriteByte('\n')
+		}
 		payload.WriteString(rendered)
+		payload.WriteString("\n\n")
 	}
 	return payload.String(), nil
 }
@@ -175,22 +181,4 @@ func (*FileWriter) writePayload(payload string, file *os.File) error {
 		return err
 	}
 	return file.Sync()
-}
-
-func (f *FileWriter) renderDocument(index int, doc *document.Document) (string, error) {
-	var buf strings.Builder
-
-	if f.documentMarkers {
-		buf.WriteString("### Index: ")
-		buf.WriteString(strconv.Itoa(index))
-		buf.WriteString("\n")
-	}
-
-	rendered, err := f.formatter.Format(doc)
-	if err != nil {
-		return "", err
-	}
-	buf.WriteString(rendered)
-	buf.WriteString("\n\n")
-	return buf.String(), nil
 }

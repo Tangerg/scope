@@ -2,12 +2,10 @@ package markdown
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
 
-	"github.com/samber/lo"
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/parser"
 
@@ -38,22 +36,18 @@ type ReaderConfig struct {
 	MaxExpandedBytes int
 }
 
-// Read admits one attempt on the sequential source. Reopen the input to
+// Reader admits one attempt on the sequential source. Reopen the input to
 // retry after a failure; concurrent or later attempts return [etl.ErrSourceConsumed].
 type Reader struct {
 	source            *origin.Stream
 	references        referenceResolver
 	headingSplitLevel int
-	sourceName        string
 	extraMetadata     coremetadata.Map
-	sourceBudget      etl.SourceBudget
 }
 
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
-	if lo.IsNil(source) {
-		return nil, errors.New("markdown reader: source must not be nil")
-	}
-	if err := document.SourceName(config.SourceName).Validate(); err != nil {
+	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
+	if err != nil {
 		return nil, fmt.Errorf("markdown reader: %w", err)
 	}
 	references, err := newReferenceResolver(parser.New(), config.MaxExpandedBytes)
@@ -61,12 +55,10 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 		return nil, err
 	}
 	r := &Reader{
-		source:            origin.NewStream(source),
+		source:            stream,
 		references:        references,
 		headingSplitLevel: config.HeadingSplitLevel,
-		sourceName:        config.SourceName,
 		extraMetadata:     config.Metadata.Clone(),
-		sourceBudget:      config.SourceBudget,
 	}
 	for _, key := range [...]string{MetadataHeading, MetadataHeadingLevel, MetadataHeadingPath} {
 		if r.extraMetadata.Has(key) {
@@ -81,17 +73,10 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 
 // Read consumes the source once. Blank input yields no documents.
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	raw, p, err := r.source.Read(ctx, r.sourceBudget, r.sourceName)
+	raw, p, err := r.source.Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("markdown: read source: %w", err)
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
-	}
-
 	if r.headingSplitLevel == 0 {
 		return r.readWhole(raw, p)
 	}

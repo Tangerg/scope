@@ -10,21 +10,9 @@ import (
 	"github.com/Tangerg/scope/etl"
 )
 
+// Read snapshots r and identifies its bytes under a name the caller's
+// constructor has admitted. Cancellation before or during it returns an error.
 func Read(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
-	if err := admitRead(ctx, name); err != nil {
-		return nil, nil, err
-	}
-	return readSnapshot(ctx, r, budget, name)
-}
-
-func admitRead(ctx context.Context, name string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return document.SourceName(name).Validate()
-}
-
-func readSnapshot(ctx context.Context, r io.Reader, budget etl.SourceBudget, name string) ([]byte, *document.Provenance, error) {
 	raw, err := budget.ReadAll(ctx, r)
 	if err != nil {
 		return nil, nil, err

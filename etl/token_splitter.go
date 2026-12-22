@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 
@@ -16,6 +17,7 @@ const (
 	defaultMaxTokensPerChunk = 800
 	defaultMinTokensPerChunk = 350
 	defaultMaxChunks         = 10_000
+	sentenceTerminators      = ".?!\n。？！"
 	// DefaultMaxSearchWork bounds token-window search per chunk.
 	DefaultMaxSearchWork = 8 << 20
 )
@@ -134,8 +136,13 @@ func (t *TokenSplitter) SplitText(ctx context.Context, text string) ([]string, e
 }
 
 func (t *TokenSplitter) preferSentenceBoundary(ctx context.Context, window string) (string, error) {
-	boundary := t.lastSentenceBoundary(window)
-	if boundary <= 0 || boundary >= len(window) {
+	terminator := strings.LastIndexAny(window, sentenceTerminators)
+	if terminator < 0 {
+		return window, nil
+	}
+	_, size := utf8.DecodeRuneInString(window[terminator:])
+	boundary := terminator + size
+	if boundary == len(window) {
 		return window, nil
 	}
 	prefix := window[:boundary]
@@ -157,16 +164,4 @@ func (t *TokenSplitter) clean(text string) string {
 		text = strings.ReplaceAll(text, "\n", " ")
 	}
 	return strings.TrimSpace(text)
-}
-
-var sentenceTerminators = []string{".", "?", "!", "\n", "。", "？", "！"}
-
-func (*TokenSplitter) lastSentenceBoundary(text string) int {
-	boundary := -1
-	for _, punctuation := range sentenceTerminators {
-		if index := strings.LastIndex(text, punctuation); index >= 0 {
-			boundary = max(boundary, index+len(punctuation))
-		}
-	}
-	return boundary
 }

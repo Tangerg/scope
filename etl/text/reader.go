@@ -3,12 +3,9 @@ package text
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/samber/lo"
 
 	"github.com/Tangerg/scope/core/document"
 	"github.com/Tangerg/scope/etl"
@@ -19,9 +16,7 @@ import (
 // Read admits one attempt on the sequential source. Reopen the input to
 // retry after a failure; concurrent or later attempts return [etl.ErrSourceConsumed].
 type Reader struct {
-	source       *origin.Stream
-	sourceName   string
-	sourceBudget etl.SourceBudget
+	source *origin.Stream
 }
 
 // ReaderConfig controls the whole-source memory budget. The zero budget uses
@@ -33,27 +28,19 @@ type ReaderConfig struct {
 }
 
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
-	if lo.IsNil(source) {
-		return nil, errors.New("text reader: source must not be nil")
-	}
-	if err := document.SourceName(config.SourceName).Validate(); err != nil {
+	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
+	if err != nil {
 		return nil, fmt.Errorf("text reader: %w", err)
 	}
-	return &Reader{source: origin.NewStream(source), sourceName: config.SourceName, sourceBudget: config.SourceBudget}, nil
+	return &Reader{source: stream}, nil
 }
 
 // Read consumes the source and returns one document containing its text. Blank
 // input returns no documents.
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	data, p, err := r.source.Read(ctx, r.sourceBudget, r.sourceName)
+	data, p, err := r.source.Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("text reader: read source: %w", err)
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
 	}
 	text := string(data)
 	if strings.TrimSpace(text) == "" {

@@ -3,7 +3,6 @@ package html
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
-	"github.com/samber/lo"
 	htmlnode "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
@@ -45,8 +43,6 @@ type ReaderConfig struct {
 // source for a new attempt; cancellation before reading leaves it intact.
 type Reader struct {
 	source          *origin.Stream
-	sourceName      string
-	sourceBudget    etl.SourceBudget
 	selector        string
 	matcher         goquery.Matcher
 	stripWhitespace bool
@@ -56,16 +52,12 @@ type Reader struct {
 // NewReader validates the selector without consuming source. The byte budget is
 // enforced by Read because io.Reader does not provide a source length.
 func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
-	if lo.IsNil(source) {
-		return nil, errors.New("html reader: source must not be nil")
-	}
-	if err := document.SourceName(config.SourceName).Validate(); err != nil {
+	stream, err := origin.NewStream(source, config.SourceName, config.SourceBudget)
+	if err != nil {
 		return nil, fmt.Errorf("html reader: %w", err)
 	}
 	r := &Reader{
-		source:          origin.NewStream(source),
-		sourceName:      config.SourceName,
-		sourceBudget:    config.SourceBudget,
+		source:          stream,
 		selector:        config.Selector,
 		stripWhitespace: !config.PreserveWhitespace,
 		extraMetadata:   config.Metadata.Clone(),
@@ -86,15 +78,9 @@ func NewReader(source io.Reader, config ReaderConfig) (*Reader, error) {
 }
 
 func (r *Reader) Read(ctx context.Context) ([]*document.Document, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	raw, p, err := r.source.Read(ctx, r.sourceBudget, r.sourceName)
+	raw, p, err := r.source.Read(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("html: read source: %w", err)
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, nil

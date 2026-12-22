@@ -12,27 +12,17 @@ import (
 	"github.com/Tangerg/scope/etl/internal/origin"
 )
 
-func TestOriginalBytesRequireCompleteReadAndUsableIdentity(t *testing.T) {
+func TestOriginalBytesRequireACompleteRead(t *testing.T) {
 	raw := []byte("original")
 	limit, err := etl.NewSourceBudget(int64(len(raw) - 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name, source string
-		budget       etl.SourceBudget
-		want         error
-	}{
-		{"truncated", "edition", limit, etl.ErrSourceTooLarge}, {"invalid name", "name\xff", etl.SourceBudget{}, document.ErrInvalidDocument},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			data, p, readErr := origin.Read(t.Context(), bytes.NewReader(raw), tc.budget, tc.source)
-			if !errors.Is(readErr, tc.want) || data != nil || p != nil {
-				t.Fatalf("partially attested input: %q %+v %v", data, p, readErr)
-			}
-		})
+	data, p, err := origin.Read(t.Context(), bytes.NewReader(raw), limit, "edition")
+	if !errors.Is(err, etl.ErrSourceTooLarge) || data != nil || p != nil {
+		t.Fatalf("partially attested input: %q %+v %v", data, p, err)
 	}
-	data, p, err := origin.Read(t.Context(), strings.NewReader("original"), etl.SourceBudget{}, "")
+	data, p, err = origin.Read(t.Context(), strings.NewReader("original"), etl.SourceBudget{}, "")
 	if err != nil || !bytes.Equal(data, raw) || p != nil || origin.Span(p, 0, int64(len(raw))) != nil {
 		t.Fatalf("anonymous input: %q %+v %v", data, p, err)
 	}
@@ -66,16 +56,29 @@ func TestSplitLocationsCannotEscapeCancellationOrAliasSource(t *testing.T) {
 	}
 }
 
-func TestInvalidIdentityCannotSpendAStreamAttempt(t *testing.T) {
+func TestStreamSpendsItsOneAttemptOnAnAdmittedRead(t *testing.T) {
 	const content = "original"
 	source := strings.NewReader(content)
-	stream := origin.NewStream(source)
-	data, p, err := stream.Read(t.Context(), etl.SourceBudget{}, " \t")
-	if !errors.Is(err, document.ErrInvalidDocument) || data != nil || p != nil || source.Len() != len(content) {
-		t.Fatalf("invalid attempt: data=%q provenance=%v unread=%d error=%v", data, p, source.Len(), err)
+	if _, err := origin.NewStream(source, " \t", etl.SourceBudget{}); !errors.Is(err, document.ErrInvalidDocument) {
+		t.Fatalf("blank source name: %v", err)
 	}
-	data, p, err = stream.Read(t.Context(), etl.SourceBudget{}, "original.txt")
+	if _, err := origin.NewStream((*strings.Reader)(nil), "original.txt", etl.SourceBudget{}); !errors.Is(err, etl.ErrNilSource) {
+		t.Fatalf("nil source: %v", err)
+	}
+	stream, err := origin.NewStream(source, "original.txt", etl.SourceBudget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, readErr := stream.Read(canceled); !errors.Is(readErr, context.Canceled) || source.Len() != len(content) {
+		t.Fatalf("canceled attempt: unread=%d error=%v", source.Len(), readErr)
+	}
+	data, p, err := stream.Read(t.Context())
 	if err != nil || string(data) != content || p == nil || p.Source != "original.txt" {
 		t.Fatalf("valid attempt: data=%q provenance=%v error=%v", data, p, err)
+	}
+	if _, _, err := stream.Read(t.Context()); !errors.Is(err, etl.ErrSourceConsumed) {
+		t.Fatalf("second attempt: %v", err)
 	}
 }
