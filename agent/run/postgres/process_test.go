@@ -38,11 +38,9 @@ func TestPostgresProcessCrashKeepsLogAndHostWritesAtomic(t *testing.T) {
 			batch := postgresInitialBatch(t)
 			process := startAppendProcess(t, fixture, batch, mode)
 			process.awaitReady(t)
-			store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
-				return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-					_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "retry")
-					return err
-				}}, nil
+			store := fixture.store(t, func(ctx context.Context, tx Execer, batch run.Batch) error {
+				_, err := tx.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "retry")
+				return err
 			})
 			_, before, err := store.Load(t.Context(), batch.Root())
 			if err != nil {
@@ -154,18 +152,16 @@ func TestAppendProcessWorker(t *testing.T) {
 		_, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
 		return readErr
 	}
-	prepare := func(batch run.Batch) (Mutation, error) {
-		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			if _, writeErr := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), mode); writeErr != nil {
-				return writeErr
-			}
-			if mode == workerBeforeCommit {
-				return awaitParent()
-			}
-			return nil
-		}}, nil
+	project := func(ctx context.Context, tx Execer, batch run.Batch) error {
+		if _, writeErr := tx.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), mode); writeErr != nil {
+			return writeErr
+		}
+		if mode == workerBeforeCommit {
+			return awaitParent()
+		}
+		return nil
 	}
-	store, err := New(t.Context(), Config{Pool: pool, Schema: schema, Timeout: storageTimeout, Prepare: prepare})
+	store, err := New(t.Context(), Config{Pool: pool, Schema: schema, Timeout: storageTimeout, Project: project})
 	if err != nil {
 		t.Fatal(err)
 	}

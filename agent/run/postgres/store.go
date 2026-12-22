@@ -15,8 +15,8 @@ import (
 	"github.com/Tangerg/scope/agent/run"
 )
 
-// ErrInvalidConfig rejects a Store configuration or a Prepare result that
-// cannot form a valid append.
+// ErrInvalidConfig rejects a Store configuration or a namespace that cannot name
+// a schema.
 var ErrInvalidConfig = errors.New("postgres: invalid configuration")
 
 const rootLockSeed int64 = 0
@@ -26,37 +26,34 @@ const rootLockSeed int64 = 0
 // never block each other.
 const rootLockSQL = "SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array($1::text,$2::text)::text,$3))"
 
-// Writer confines Host writes to the transaction whose append owns their commit.
-type Writer interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+// Execer runs the Host's statements in the transaction of an append.
+type Execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-type writer struct{ tx pgx.Tx }
+// execer hides that transaction's Commit and Rollback, which the append owns.
+type execer struct{ tx pgx.Tx }
 
-func (w writer) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	return w.tx.Exec(ctx, sql, args...)
-}
-
-// Mutation may only use its supplied transaction; external effects cannot be
-// rolled back together with an append.
-type Mutation struct {
-	Apply func(context.Context, Writer) error
+func (e execer) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	return e.tx.Exec(ctx, sql, args...)
 }
 
 type Config struct {
 	Pool    *pgxpool.Pool
 	Schema  string
 	Timeout time.Duration
-	// Prepare is deterministic and free of I/O. An acknowledged retry does not
-	// invoke it again, so Host writes share the log's idempotency boundary.
-	Prepare func(run.Batch) (Mutation, error)
+	// Project writes what the Host derives from a batch in the transaction that
+	// appends it, so both commit or neither does. An acknowledged retry does not
+	// repeat it. Its only effects are the statements it runs: anything else would
+	// survive a rollback.
+	Project func(ctx context.Context, tx Execer, batch run.Batch) error
 }
 
 type Store struct {
 	pool     *pgxpool.Pool
 	log      string
 	timeout  time.Duration
-	prepare  func(run.Batch) (Mutation, error)
+	project  func(context.Context, Execer, run.Batch) error
 	shutdown context.Context
 	stop     context.CancelFunc
 }
@@ -81,7 +78,7 @@ func New(ctx context.Context, config Config) (*Store, error) {
 		return nil, fmt.Errorf("postgres: validate store relations: %w", err)
 	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
-	return &Store{pool: config.Pool, log: log, timeout: config.Timeout, prepare: config.Prepare, shutdown: lifetime, stop: stop}, nil
+	return &Store{pool: config.Pool, log: log, timeout: config.Timeout, project: config.Project, shutdown: lifetime, stop: stop}, nil
 }
 
 // Close cancels storage operations without deleting the durable log. The Host
@@ -182,7 +179,7 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	}
 	var existing []run.EncodedEntry
 	if batch.After() < head {
-		existing, err = s.rangeEntries(op, tx, batch)
+		existing, err = s.storedEntries(op, tx, batch)
 		if err != nil {
 			return err
 		}
@@ -194,21 +191,11 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 	if retry {
 		return tx.Commit(op)
 	}
-	var mutation Mutation
-	if s.prepare != nil {
-		mutation, err = s.prepare(batch)
-		if err != nil {
-			return err
-		}
-		if mutation.Apply == nil {
-			return fmt.Errorf("%w: Prepare returned a Mutation without Apply", ErrInvalidConfig)
-		}
-	}
-	if err := s.writeEntries(op, tx, batch.Root(), batch.EncodedEntries()); err != nil {
+	if err := s.insertEntries(op, tx, batch.Root(), batch.EncodedEntries()); err != nil {
 		return err
 	}
-	if mutation.Apply != nil {
-		if err := mutation.Apply(op, writer{tx}); err != nil {
+	if s.project != nil {
+		if err := s.project(op, execer{tx}, batch); err != nil {
 			return err
 		}
 	}
@@ -218,50 +205,51 @@ func (s *Store) Append(ctx context.Context, batch run.Batch) (err error) {
 // scanHead reads the coordinates of the last committed entry, which is the only
 // record of where the tree's log ends and which writer Epoch holds it.
 func scanHead(row pgx.Row) (run.LSN, run.Epoch, error) {
-	var positionText, epochText string
-	err := row.Scan(&positionText, &epochText)
+	var lsn, epoch string
+	err := row.Scan(&lsn, &epoch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, nil
 	}
 	if err != nil {
 		return 0, 0, err
 	}
-	return parseHead(positionText, epochText)
+	return parseCoordinates(lsn, epoch)
 }
 
-func (s *Store) rangeEntries(ctx context.Context, tx pgx.Tx, batch run.Batch) ([]run.EncodedEntry, error) {
+// storedEntries reads what the log already holds in the range batch would occupy.
+func (s *Store) storedEntries(ctx context.Context, tx pgx.Tx, batch run.Batch) ([]run.EncodedEntry, error) {
 	rows, err := tx.Query(ctx, "SELECT "+entryColumns+" FROM "+s.log+" l WHERE l.root=$1 AND l.lsn>$2::text::numeric AND l.lsn<=$3::text::numeric ORDER BY l.lsn", batch.Root().String(), strconv.FormatUint(uint64(batch.After()), 10), strconv.FormatUint(uint64(batch.Head()), 10))
 	if err != nil {
 		return nil, err
 	}
 	// Matching the stored bytes precedes decoding. Decoding can erase
 	// differences in spelling and would acknowledge a distinct write.
-	return pgx.CollectRows(rows, scanStoredEntry)
+	return pgx.CollectRows(rows, scanEntry)
 }
 
-// scanStoredEntry reads coordinates as text because numeric(20,0) holds the whole
-// uint64 range. Every query orders by the qualified numeric column: a bare
-// ORDER BY lsn binds to the text output column and sorts "10" before "9".
-// entryColumns is the one row projection scanStoredEntry reads, in its scan order.
+// entryColumns is the one row projection scanEntry reads, in its scan order. It
+// reads coordinates as text because numeric(20,0) holds the whole uint64 range.
+// Every query orders by the qualified numeric column: a bare ORDER BY lsn binds
+// to the text output column and sorts "10" before "9".
 const entryColumns = "l.lsn::text,l.epoch::text,l.kind,l.body"
 
-func scanStoredEntry(row pgx.CollectableRow) (run.EncodedEntry, error) {
-	var position, epoch, kind string
+func scanEntry(row pgx.CollectableRow) (run.EncodedEntry, error) {
+	var lsnText, epochText, kind string
 	var body []byte
-	if err := row.Scan(&position, &epoch, &kind, &body); err != nil {
+	if err := row.Scan(&lsnText, &epochText, &kind, &body); err != nil {
 		return run.EncodedEntry{}, err
 	}
-	lsn, writer, err := parseHead(position, epoch)
+	lsn, epoch, err := parseCoordinates(lsnText, epochText)
 	if err != nil {
 		return run.EncodedEntry{}, err
 	}
-	return run.EncodedEntry{LSN: lsn, Epoch: writer, Kind: run.RecordKind(kind), Body: body}, nil
+	return run.EncodedEntry{LSN: lsn, Epoch: epoch, Kind: run.RecordKind(kind), Body: body}, nil
 }
 
 func scanEntries(rows pgx.Rows) iter.Seq2[run.Entry, error] {
 	return func(yield func(run.Entry, error) bool) {
 		for rows.Next() {
-			encoded, err := scanStoredEntry(rows)
+			encoded, err := scanEntry(rows)
 			if err != nil {
 				yield(run.Entry{}, err)
 				return
@@ -277,33 +265,33 @@ func scanEntries(rows pgx.Rows) iter.Seq2[run.Entry, error] {
 	}
 }
 
-func (s *Store) writeEntries(ctx context.Context, tx pgx.Tx, root run.ProcessID, entries []run.EncodedEntry) error {
-	positions := make([]string, len(entries))
+func (s *Store) insertEntries(ctx context.Context, tx pgx.Tx, root run.ProcessID, entries []run.EncodedEntry) error {
+	lsns := make([]string, len(entries))
 	epochs := make([]string, len(entries))
 	kinds := make([]string, len(entries))
 	bodies := make([][]byte, len(entries))
 	for i, entry := range entries {
-		positions[i] = strconv.FormatUint(uint64(entry.LSN), 10)
+		lsns[i] = strconv.FormatUint(uint64(entry.LSN), 10)
 		epochs[i] = strconv.FormatUint(uint64(entry.Epoch), 10)
 		kinds[i], bodies[i] = string(entry.Kind), entry.Body
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO "+s.log+"(root,lsn,epoch,kind,body) SELECT $1,r.lsn::numeric,r.epoch::numeric,r.kind,r.body FROM unnest($2::text[],$3::text[],$4::text[],$5::bytea[]) r(lsn,epoch,kind,body)", root.String(), positions, epochs, kinds, bodies)
+	_, err := tx.Exec(ctx, "INSERT INTO "+s.log+"(root,lsn,epoch,kind,body) SELECT $1,r.lsn::numeric,r.epoch::numeric,r.kind,r.body FROM unnest($2::text[],$3::text[],$4::text[],$5::bytea[]) r(lsn,epoch,kind,body)", root.String(), lsns, epochs, kinds, bodies)
 	return err
 }
 
-func parseHead(position, epoch string) (run.LSN, run.Epoch, error) {
-	head, err := parsePosition[run.LSN](position)
+func parseCoordinates(lsnText, epochText string) (run.LSN, run.Epoch, error) {
+	lsn, err := parseCoordinate[run.LSN](lsnText)
 	if err != nil {
 		return 0, 0, err
 	}
-	current, err := parsePosition[run.Epoch](epoch)
-	return head, current, err
+	epoch, err := parseCoordinate[run.Epoch](epochText)
+	return lsn, epoch, err
 }
 
-func parsePosition[T ~uint64](text string) (T, error) {
+func parseCoordinate[T run.LSN | run.Epoch](text string) (T, error) {
 	value, err := strconv.ParseUint(text, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("postgres: invalid log position %q: %w", text, err)
+		return 0, fmt.Errorf("postgres: invalid log coordinate %q: %w", text, err)
 	}
 	return T(value), nil
 }

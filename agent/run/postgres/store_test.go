@@ -50,15 +50,15 @@ func TestSchemaNamesAreOneQuotedIdentifier(t *testing.T) {
 
 func TestCorruptCoordinatesAndRecordKindsAreRejected(t *testing.T) {
 	for _, text := range []string{"", "-1", "18446744073709551616", "1.5"} {
-		if _, err := parsePosition[run.LSN](text); err == nil {
-			t.Fatalf("accepted log position %q", text)
+		if _, err := parseCoordinate[run.LSN](text); err == nil {
+			t.Fatalf("accepted log coordinate %q", text)
 		}
 	}
 	for _, input := range []struct{ lsn, epoch string }{
 		{"-1", "1"},
 		{"1", "-1"},
 	} {
-		if _, _, err := parseHead(input.lsn, input.epoch); err == nil {
+		if _, _, err := parseCoordinates(input.lsn, input.epoch); err == nil {
 			t.Fatalf("accepted corrupt coordinates %+v", input)
 		}
 	}
@@ -70,11 +70,11 @@ func TestCorruptCoordinatesAndRecordKindsAreRejected(t *testing.T) {
 
 func TestRecordCoordinatesPreserveTheirCompleteUnsignedRange(t *testing.T) {
 	const largest = "18446744073709551615"
-	position, writer, err := parseHead(largest, largest)
+	lsn, epoch, err := parseCoordinates(largest, largest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, err := (run.EncodedEntry{LSN: position, Epoch: writer, Kind: run.RecordKindActivated, Body: []byte(`{}`)}).Decode()
+	entry, err := (run.EncodedEntry{LSN: lsn, Epoch: epoch, Kind: run.RecordKindActivated, Body: []byte(`{}`)}).Decode()
 	if err != nil {
 		t.Fatal(err)
 	}

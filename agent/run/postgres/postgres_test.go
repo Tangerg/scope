@@ -85,9 +85,9 @@ func newPostgresFixture(t *testing.T) *postgresFixture {
 	return &postgresFixture{pool: pool, schema: schema, dsn: dsn}
 }
 
-func (p *postgresFixture) store(t *testing.T, prepare func(run.Batch) (Mutation, error)) *Store {
+func (p *postgresFixture) store(t *testing.T, project func(context.Context, Execer, run.Batch) error) *Store {
 	t.Helper()
-	store, err := New(t.Context(), Config{Pool: p.pool, Schema: p.schema, Timeout: storageTimeout, Prepare: prepare})
+	store, err := New(t.Context(), Config{Pool: p.pool, Schema: p.schema, Timeout: storageTimeout, Project: project})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,15 +173,13 @@ func TestReadOnlyRuntimeFollowsAPostgresTreeThroughCompletion(t *testing.T) {
 	}
 }
 
-func TestHostMutationCommitsExactlyOnceWithItsAppend(t *testing.T) {
+func TestHostProjectionCommitsExactlyOnceWithItsAppend(t *testing.T) {
 	fixture := newPostgresFixture(t)
-	var prepared atomic.Int32
-	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
-		prepared.Add(1)
-		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			_, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "owned")
-			return err
-		}}, nil
+	var projected atomic.Int32
+	store := fixture.store(t, func(ctx context.Context, tx Execer, batch run.Batch) error {
+		projected.Add(1)
+		_, err := tx.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "owned")
+		return err
 	})
 	batch := postgresInitialBatch(t)
 	if err := store.Append(t.Context(), batch); err != nil {
@@ -190,21 +188,19 @@ func TestHostMutationCommitsExactlyOnceWithItsAppend(t *testing.T) {
 	if err := store.Append(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if prepared.Load() != 1 || fixture.businessRows(t) != 1 {
-		t.Fatalf("prepare calls=%d rows=%d", prepared.Load(), fixture.businessRows(t))
+	if projected.Load() != 1 || fixture.businessRows(t) != 1 {
+		t.Fatalf("project calls=%d rows=%d", projected.Load(), fixture.businessRows(t))
 	}
 }
 
-func TestFailedHostMutationRollsBackLog(t *testing.T) {
+func TestFailedHostProjectionRollsBackLog(t *testing.T) {
 	fixture := newPostgresFixture(t)
 	cause := errors.New("host write rejected")
-	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
-		return Mutation{Apply: func(ctx context.Context, writer Writer) error {
-			if _, err := writer.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "rollback"); err != nil {
-				return err
-			}
-			return cause
-		}}, nil
+	store := fixture.store(t, func(ctx context.Context, tx Execer, batch run.Batch) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO business_records(root,after_lsn,payload) VALUES($1,$2,$3)", batch.Root().String(), uint64(batch.After()), "rollback"); err != nil {
+			return err
+		}
+		return cause
 	})
 	batch := postgresInitialBatch(t)
 	if err := store.Append(t.Context(), batch); !errors.Is(err, cause) {
@@ -214,7 +210,7 @@ func TestFailedHostMutationRollsBackLog(t *testing.T) {
 		t.Fatalf("rolled back append found=%t error=%v", found, err)
 	}
 	if fixture.businessRows(t) != 0 {
-		t.Fatal("failed append committed Host mutation")
+		t.Fatal("failed append committed the Host projection")
 	}
 }
 
@@ -351,26 +347,6 @@ func (p *postgresExecution) Step(_ context.Context, turn run.Turn) (run.Transiti
 
 func (p *postgresExecution) Snapshot() (run.ExecutionState, error) {
 	return run.NewExecutionState("postgres.fixture", struct{}{})
-}
-
-func TestHostPrepareCannotRewriteTheAcceptedBatch(t *testing.T) {
-	fixture := newPostgresFixture(t)
-	store := fixture.store(t, func(batch run.Batch) (Mutation, error) {
-		batch.Entries()[1].Epoch = 999
-		batch.EncodedEntries()[1].Body[0] = '!'
-		return Mutation{Apply: func(context.Context, Writer) error { return nil }}, nil
-	})
-	batch := postgresInitialBatch(t)
-	if err := store.Append(t.Context(), batch); err != nil {
-		t.Fatal(err)
-	}
-	log, found, err := store.Load(t.Context(), batch.Root())
-	if err != nil || !found || log.Head() != 2 || log.Epoch() != 1 {
-		t.Fatalf("Prepare rewrote accepted records: found=%t head=%d epoch=%d error=%v", found, log.Head(), log.Epoch(), err)
-	}
-	if batch.Entries()[1].Epoch != 1 {
-		t.Fatal("Prepare mutated its caller's batch")
-	}
 }
 
 func TestRetryRequiresIdenticalStoredRecordBytes(t *testing.T) {

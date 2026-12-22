@@ -7,9 +7,7 @@
 // the newest checkpoint through a partial index, and Read streams history from
 // one snapshot.
 //
-// Config.Prepare derives its mutation solely from the exact Batch and runs only
-// for a new append, inside the root's transaction; a byte-exact retry is
-// acknowledged without repeating it. Prepare and Apply must not contact remote
-// services or commit, because those effects cannot roll back. Run
+// Config.Project adds the Host's own rows to the transaction of a new append. A
+// byte-exact retry is acknowledged without repeating it. Run
 // scripts/check-postgres.sh for the database and process-crash checks.
 package postgres
