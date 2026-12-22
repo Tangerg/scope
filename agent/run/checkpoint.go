@@ -230,10 +230,10 @@ func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	return p.ExitedAt.IsZero() || p.Terminal.Valid()
 }
 
-func (p ProcessCheckpoint) validWaits(queued map[SignalID]struct{}, answers map[WaitKey]bool, activeChildren uint64) bool {
-	if len(p.Waits) != 0 && (p.Terminal.Valid() || p.Progress.CommittedSteps == 0) {
-		return false
-	}
+// validReceipts checks the signals that left the inbox against those still
+// queued there. It adds the waits they answered to answers, whose value reports
+// whether the answer is still queued.
+func (p ProcessCheckpoint) validReceipts(queued map[SignalID]struct{}, answers map[WaitKey]bool) bool {
 	if len(p.PriorReceipts) != 0 && !p.Terminal.Valid() && p.Progress.CommittedSteps == 0 {
 		return false
 	}
@@ -251,12 +251,19 @@ func (p ProcessCheckpoint) validWaits(queued map[SignalID]struct{}, answers map[
 			answers[receipt.Wait] = false
 		}
 	}
+	return true
+}
+
+func (p ProcessCheckpoint) validWaits(answers map[WaitKey]bool, activeChildren uint64) bool {
+	if len(p.Waits) != 0 && (p.Terminal.Valid() || p.Progress.CommittedSteps == 0) {
+		return false
+	}
 	offered := false
 	for index, wait := range p.Waits {
 		if !wait.Wait.Valid() || index > 0 && p.Waits[index-1].Wait.compare(wait.Wait) >= 0 {
 			return false
 		}
-		if inInbox, answered := answers[wait.Wait.Key]; answered && (!inInbox || wait.Pending) {
+		if queued, answered := answers[wait.Wait.Key]; answered && (!queued || wait.Pending) {
 			return false
 		}
 		offered = offered || wait.Pending
@@ -332,7 +339,7 @@ func (p *ProcessCheckpoint) admitDelivery(retained uint64) bool {
 	if exits > retained || !p.validResources(retained, retained-exits, uint64(len(signals)), unread) {
 		return false
 	}
-	return p.validWaits(signals, answers, retained-exits)
+	return p.validReceipts(signals, answers) && p.validWaits(answers, retained-exits)
 }
 
 func (p ProcessCheckpoint) owns(child ProcessID) bool {

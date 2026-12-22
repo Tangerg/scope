@@ -43,7 +43,6 @@ func validIdentity(value string) bool {
 
 func (i identity) String() string { return i.value }
 func (i identity) Valid() bool    { return i.value != "" }
-func (i identity) IsZero() bool   { return !i.Valid() }
 
 func (i identity) AppendText(dst []byte) ([]byte, error) {
 	if !i.Valid() {
@@ -72,7 +71,6 @@ func (p ProcessID) String() string { return p.path }
 // compare orders paths lexically, which places every parent before its children.
 func (p ProcessID) compare(other ProcessID) int { return strings.Compare(p.path, other.path) }
 func (p ProcessID) Valid() bool                 { return p.path != "" }
-func (p ProcessID) IsZero() bool                { return !p.Valid() }
 
 // IsRoot reports whether p names a tree's root process. A missing ID
 // has no ancestors either, but cannot own a log.
@@ -279,8 +277,7 @@ type EffectID struct {
 
 func (e EffectID) Position() EffectPosition { return EffectPosition{Step: e.Step, Index: e.Index} }
 
-func (e EffectID) Valid() bool  { return e.Process.Valid() && e.Position().Valid() }
-func (e EffectID) IsZero() bool { return e == EffectID{} }
+func (e EffectID) Valid() bool { return e.Process.Valid() && e.Position().Valid() }
 
 // Compare is the canonical Effect order: by process path, then by declaration
 // within the process. Checkpoints, inspection and recovery list Effects in it.

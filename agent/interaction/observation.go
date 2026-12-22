@@ -36,7 +36,7 @@ func (m ModelCallIntent) validate() error {
 	if m.Sequence == 0 {
 		return fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
 	}
-	if !m.Annotation.IsZero() && !m.PreparedBy.Valid() {
+	if m.Annotation.Valid() && !m.PreparedBy.Valid() {
 		return fmt.Errorf("%w: model annotation without a preparation", ErrInvalidProtocol)
 	}
 	if len(m.AppliedSteerSignalIDs) > 0 {

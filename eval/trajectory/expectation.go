@@ -276,7 +276,7 @@ func (e Expectation) Validate() error {
 	if !e.Status.Terminal() {
 		return fmt.Errorf("%w: expected status must be terminal", ErrInvalidSample)
 	}
-	if e.Status != run.StatusCompleted && !e.Output.IsZero() {
+	if e.Status != run.StatusCompleted && e.Output.Valid() {
 		return fmt.Errorf("%w: only completed status can expect output", ErrInvalidSample)
 	}
 	if e.Tools != nil {
@@ -355,7 +355,7 @@ func (s Sample) outcomeReport() (eval.Report, error) {
 			s.Actual.Termination().Status(), s.Expected.Status,
 		)
 	}
-	if passed && !s.Expected.Output.IsZero() {
+	if passed && s.Expected.Output.Valid() {
 		output, completed := s.Actual.Termination().Output()
 		passed = completed && output.Equal(s.Expected.Output)
 		if passed {
@@ -368,7 +368,7 @@ func (s Sample) outcomeReport() (eval.Report, error) {
 	if err := parameters.Set(expectedStatusParameter, s.Expected.Status); err != nil {
 		return eval.Report{}, err
 	}
-	if !s.Expected.Output.IsZero() {
+	if s.Expected.Output.Valid() {
 		if err := parameters.Set(expectedOutputParameter, s.Expected.Output); err != nil {
 			return eval.Report{}, err
 		}

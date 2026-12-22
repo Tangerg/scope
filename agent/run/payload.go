@@ -30,7 +30,8 @@ var ErrInvalidPayload = errors.New("run: invalid payload")
 // from an otherwise invalid one.
 var ErrPayloadTooLarge = errors.New("run: payload exceeds the maximum encoded size")
 
-// Payload is an immutable canonical JSON value. Its zero value is invalid.
+// Payload is an immutable canonical JSON value. Its zero value is invalid and
+// marks an absent optional payload, which an explicit JSON null is not.
 // Constructors own the normalized JSON and share immutable values. Descriptor
 // schemas define its role as Process input or final output; streamed Deltas
 // never become final output implicitly.
@@ -101,9 +102,6 @@ func (p Payload) digest() Digest { return ComputeDigest(p.data) }
 
 // JSON returns an independently owned JSON representation.
 func (p Payload) JSON() json.RawMessage { return bytes.Clone(p.data) }
-
-// IsZero distinguishes an absent optional payload from an explicit JSON null.
-func (p Payload) IsZero() bool { return !p.Valid() }
 
 // Equal reports whether both payloads hold the same canonical JSON. Every
 // constructor normalizes its input, so equal values have identical bytes; two

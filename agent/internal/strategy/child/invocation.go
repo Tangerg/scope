@@ -47,7 +47,7 @@ type invocationWire struct {
 
 func (o openChild) valid() bool {
 	_, child := o.id.Parent()
-	return child || o.id.IsZero()
+	return child || o.id == run.ProcessID{}
 }
 
 func (e *Exit) valid() bool      { return e.Termination.Valid() }
