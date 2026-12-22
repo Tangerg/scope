@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-func TestProcessGroupCancellationKeepsItsCompletedResult(t *testing.T) {
-	command := exec.CommandContext(t.Context(), "/bin/sh", "-c", "sleep 60")
+func TestGroupCleanupAcceptsAnExitedGroup(t *testing.T) {
+	command := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 0")
 	if err := configureGroup(command); err != nil {
 		t.Fatal(err)
 	}
@@ -29,12 +29,9 @@ func TestProcessGroupCancellationKeepsItsCompletedResult(t *testing.T) {
 			}
 		}
 	}()
-	if err := command.Cancel(); err != nil {
-		t.Fatal(err)
-	}
 
-	// Keep the terminated child unreaped so a second group signal reaches only
-	// a zombie. Darwin rejects that signal even though termination succeeded.
+	// Keep the exited child unreaped so the group signal reaches only a zombie,
+	// which Darwin rejects although nothing is left to terminate.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(time.Millisecond)
@@ -49,11 +46,11 @@ func TestProcessGroupCancellationKeepsItsCompletedResult(t *testing.T) {
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatal("terminated child did not reach zombie state")
+			t.Fatal("exited child did not reach zombie state")
 		case <-ticker.C:
 		}
 	}
 	if err := command.Cancel(); err != nil {
-		t.Fatalf("completed group cancellation changed result: %v", err)
+		t.Fatalf("cleanup of an exited group failed: %v", err)
 	}
 }

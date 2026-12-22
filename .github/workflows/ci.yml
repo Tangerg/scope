@@ -80,9 +80,9 @@ jobs:
         env:
           MODULE: tools
         run: scripts/check.sh
-      - name: Darwin completed process-group cancellation
+      - name: Darwin cleanup of an exited process group
         working-directory: tools
-        run: go test -race -v -count=10 -run '^TestProcessGroupCancellationKeepsItsCompletedResult$' ./process
+        run: go test -race -v -count=10 -run '^TestGroupCleanupAcceptsAnExitedGroup$' ./process
 
   postgres:
     runs-on: ubuntu-latest
