@@ -68,10 +68,6 @@ func mapProtocolRequest(defaults corechat.Options, req *corechat.Request, dialec
 	if err = dialect.validateOptions(req.Options); err != nil {
 		return nil, err
 	}
-	if dialect.PrepareRequest != nil {
-		// Provider policy may edit the request it receives.
-		req = req.Clone()
-	}
 	fields, err := extensionFields(req, dialect)
 	if err != nil {
 		return nil, err

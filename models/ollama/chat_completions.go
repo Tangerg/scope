@@ -41,7 +41,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens})
+	protocol, err := openai.NewChatCompletions(ctx, config.protocol(), openai.DialectConfig{Provider: Provider, TokenLimitField: openai.TokenLimitMaxTokens, RequestStreamUsage: true})
 	if err != nil {
 		return nil, fmt.Errorf("ollama: construct OpenAI-compatible chat: %w", err)
 	}

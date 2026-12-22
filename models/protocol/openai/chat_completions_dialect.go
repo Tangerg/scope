@@ -45,42 +45,13 @@ type reasoningDelta struct {
 	part  corechat.Part
 }
 
-// CompatibleRequest exposes the stable subset of a compatible request that a
-// provider dialect may inspect. Core-owned fields cannot be replaced; OpenAI
-// SDK wire types never cross this boundary.
+// CompatibleRequest collects the provider-owned fields a dialect adds to a
+// compatible request. Core-owned fields cannot be replaced; OpenAI SDK wire
+// types never cross this boundary.
 type CompatibleRequest struct {
-	model          string
-	temperature    *float64
-	topP           *float64
-	stream         bool
 	extraFields    map[string]any
 	finalAssistant *openaisdk.ChatCompletionAssistantMessageParam
 }
-
-// Model returns the effective model after Core defaults and request options
-// have been merged.
-func (c *CompatibleRequest) Model() string { return c.model }
-
-// Temperature returns the effective temperature when one was supplied.
-func (c *CompatibleRequest) Temperature() (float64, bool) {
-	if c.temperature == nil {
-		return 0, false
-	}
-	return *c.temperature, true
-}
-
-// TopP returns the effective nucleus-sampling value when one was supplied. It
-// is exposed for the same reason as Temperature: a provider that overrides or
-// bounds it can only say so about the value that will actually be sent, which
-// is the merged one rather than the request's own.
-func (c *CompatibleRequest) TopP() (float64, bool) {
-	if c.topP == nil {
-		return 0, false
-	}
-	return *c.topP, true
-}
-
-func (c *CompatibleRequest) Stream() bool { return c.stream }
 
 // SetExtraField adds or replaces one provider-owned top-level JSON field.
 func (c *CompatibleRequest) SetExtraField(name string, value any) error {
@@ -123,14 +94,20 @@ func (c *CompatibleRequest) SetFinalAssistantExtraField(name string, value any) 
 // DialectConfig groups the independently typed request and response protocol facets
 // selected by a provider adapter. One Chat Completions adapter has exactly one
 // dialect. Construction snapshots its mutable policy values; callback captures
-// remain owned by the caller. PrepareRequest receives an independently owned
-// request with resolved options after Core projection. Only target changes
-// affect the wire request; source edits never change the caller's history.
+// remain owned by the caller. PrepareRequest reads the request with its options
+// resolved and writes only to target; source borrows the caller's messages and
+// must not be modified.
 type DialectConfig struct {
 	// Provider scopes provider-owned response and replay state.
 	Provider        string
 	PrepareRequest  func(source *corechat.Request, target *CompatibleRequest) error
 	TokenLimitField TokenLimitField
+	// RequestStreamUsage asks for token usage through
+	// stream_options.include_usage. Every call streams, and an endpoint that
+	// follows OpenAI here reports no usage unless asked, which loses the
+	// accounting of each call. Leave it false for an endpoint that always
+	// reports usage or does not document the field.
+	RequestStreamUsage bool
 	// SupportsTopK enables the Core option's wire projection for compatible
 	// endpoints that support it. Raw request extensions never own this field.
 	SupportsTopK bool

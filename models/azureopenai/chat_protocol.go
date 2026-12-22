@@ -56,7 +56,8 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*ope
 		// MaxOutputTokens could not survive on a GPT-5 or o-series
 		// deployment. models/openai speaks the same protocol and already
 		// sends the replacement.
-		TokenLimitField: openai.TokenLimitMaxCompletionTokens,
+		TokenLimitField:    openai.TokenLimitMaxCompletionTokens,
+		RequestStreamUsage: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureopenai: construct chat: %w", err)

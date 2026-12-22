@@ -2,8 +2,10 @@ package anthropic
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/Tangerg/scope/jsonschema"
@@ -14,7 +16,7 @@ import (
 	toolcontract "github.com/Tangerg/scope/core/tool"
 )
 
-func TestDialectPreparesResolvedRequestWithoutMutatingCaller(t *testing.T) {
+func TestDialectPreparesResolvedRequest(t *testing.T) {
 	request := &corechat.Request{
 		Messages:   []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))},
 		Tools:      []toolcontract.Definition{{Name: "lookup", InputSchema: jsonschema.MustParse(json.RawMessage(`{"type":"object"}`))}},
@@ -24,9 +26,6 @@ func TestDialectPreparesResolvedRequestWithoutMutatingCaller(t *testing.T) {
 		if resolved.Options.ReasoningEffort != "high" || resolved.ToolChoice.Mode != corechat.ToolChoiceAuto {
 			t.Fatalf("request policy did not receive effective options and tool choice: %#v", resolved)
 		}
-		resolved.Options.ReasoningEffort = ""
-		resolved.ToolChoice.Mode = corechat.ToolChoiceNone
-		resolved.Messages[0].Parts[0].Text = "prepared"
 		fields["service_tier"] = "auto"
 		return nil
 	}}
@@ -34,11 +33,8 @@ func TestDialectPreparesResolvedRequestWithoutMutatingCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if projection.params.OutputConfig.Effort != "" || projection.params.ToolChoice.OfNone == nil || projection.params.Messages[0].OfUser.Content[0].OfText.Text != "prepared" {
-		t.Fatalf("prepared request = %#v", projection.params)
-	}
-	if request.Options.Model != "" || request.ToolChoice.Mode != corechat.ToolChoiceAuto || request.Messages[0].Parts[0].Text != "hello" {
-		t.Fatalf("policy mutated caller request: %#v", request)
+	if !reflect.DeepEqual(projection.params.ExtraFields(), map[string]any{"service_tier": jsontext.Value(`"auto"`)}) {
+		t.Fatalf("prepared fields = %#v", projection.params.ExtraFields())
 	}
 }
 

@@ -2,6 +2,7 @@ package anthropic_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -114,4 +115,36 @@ func newCompatModel(t *testing.T) (*corechat.StreamModel, func() int) {
 		t.Fatalf("NewChatCompletions: %v", err)
 	}
 	return model, func() int { return calls }
+}
+
+func TestChatCompletionsOutputFormats(t *testing.T) {
+	t.Parallel()
+
+	schema, err := corechat.NewJSONSchemaOutputFormat(corechat.JSONSchemaConfig{
+		Name: "answer", Schema: []byte(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		format *corechat.OutputFormat
+		calls  int
+	}{
+		"json schema": {format: &schema, calls: 1},
+		"json":        {format: &corechat.OutputFormat{Type: corechat.OutputFormatJSON}},
+		"text":        {format: &corechat.OutputFormat{Type: corechat.OutputFormatText}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			model, calls := newCompatModel(t)
+			_, err := model.Call(t.Context(), &corechat.Request{
+				Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hi"))},
+				Options:  corechat.Options{OutputFormat: test.format},
+			})
+			if refused := errors.Is(err, corechat.ErrUnsupportedOutputFormat); refused != (test.calls == 0) || calls() != test.calls {
+				t.Fatalf("Call error = %v, HTTP calls = %d, want %d", err, calls(), test.calls)
+			}
+		})
+	}
 }

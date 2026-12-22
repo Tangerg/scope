@@ -55,6 +55,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 		Provider:                   Provider,
 		PrepareRequest:             prepareOpenAIRequest,
 		TokenLimitField:            openai.TokenLimitMaxCompletionTokens,
+		RequestStreamUsage:         true,
 		DisableRawRequestExtension: true,
 		MaxTemperature:             new(float64(maximumTemperature)),
 		Reasoning:                  openai.TextReasoningConfig{Fields: []openai.TextReasoningField{openai.TextReasoningContent}, Replay: openai.TextReasoningReplayAlways},

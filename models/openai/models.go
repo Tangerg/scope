@@ -40,9 +40,9 @@ func (c ChatModelConfig) protocol() openaiprotocol.ChatModelConfig {
 
 func NewChatCompletions(ctx context.Context, config ChatModelConfig) (*openaiprotocol.ChatCompletions, error) {
 	return openaiprotocol.NewChatCompletions(ctx, config.protocol(), openaiprotocol.DialectConfig{
-		Provider:        Provider,
-		TokenLimitField: openaiprotocol.TokenLimitMaxCompletionTokens,
-		PrepareRequest:  openaiprotocol.RequestStreamUsage,
+		Provider:           Provider,
+		TokenLimitField:    openaiprotocol.TokenLimitMaxCompletionTokens,
+		RequestStreamUsage: true,
 	})
 }
 

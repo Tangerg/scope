@@ -32,7 +32,7 @@ func (c ChatCompletionsConfig) Validate() error {
 	if err != nil {
 		return fmt.Errorf("deepseek: DefaultOptions: %w", err)
 	}
-	if err := options.ValidateFor(&corechat.Request{Options: c.DefaultOptions}, true); err != nil {
+	if err := options.ValidateFor(&corechat.Request{Options: c.DefaultOptions}); err != nil {
 		return fmt.Errorf("deepseek: DefaultOptions: %w", err)
 	}
 	return nil

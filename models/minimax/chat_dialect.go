@@ -79,17 +79,14 @@ func decodeRequestOptions(options corechat.Options) (ChatRequestOptions, error) 
 
 // MiniMax otherwise embeds thinking in answer content inside <think> tags.
 func prepareOpenAIRequest(source *corechat.Request, target *openai.CompatibleRequest) error {
-	if err := openai.RequestStreamUsage(source, target); err != nil {
-		return err
-	}
-	if err := validateReasoningEffort(target.Model(), source.Options.ReasoningEffort); err != nil {
+	if err := validateReasoningEffort(source.Options.Model, source.Options.ReasoningEffort); err != nil {
 		return err
 	}
 	extension, err := decodeRequestOptions(source.Options)
 	if err != nil {
 		return err
 	}
-	if err := extension.validateFor(target.Model()); err != nil {
+	if err := extension.validateFor(source.Options.Model); err != nil {
 		return err
 	}
 	if err := target.SetExtraField(reasoningSplitField, extension.ReasoningSplit == nil || *extension.ReasoningSplit); err != nil {

@@ -42,28 +42,6 @@ const (
 	includeUsageField  = "include_usage"
 )
 
-func RequestStreamUsage(_ *corechat.Request, target *CompatibleRequest) error {
-	options := make(map[string]any)
-	if value, supplied := target.extraFields[streamOptionsField]; supplied {
-		if value == nil {
-			return nil
-		}
-		fields, ok := value.(map[string]any)
-		if !ok {
-			return errors.New("openai: stream_options must be an object or null")
-		}
-		maps.Copy(options, fields)
-	}
-	if value, supplied := options[includeUsageField]; supplied {
-		if _, ok := value.(bool); !ok {
-			return errors.New("openai: stream_options.include_usage must be a boolean")
-		}
-	} else {
-		options[includeUsageField] = true
-	}
-	return target.SetExtraField(streamOptionsField, options)
-}
-
 func NewChatCompletions(ctx context.Context, config ChatModelConfig, dialect DialectConfig) (*ChatCompletions, error) {
 	if err := requireBindingEndpoint(dialect.Provider, config.BaseURL); err != nil {
 		return nil, err
@@ -167,6 +145,11 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 		return nil, err
 	}
 	params.SetExtraFields(fields)
+	if c.dialect.RequestStreamUsage {
+		if usageErr := requestStreamUsage(&params); usageErr != nil {
+			return nil, usageErr
+		}
+	}
 	if applyErr := c.applyOptions(req.Options, req.ToolChoice, &params); applyErr != nil {
 		return nil, applyErr
 	}
@@ -186,6 +169,32 @@ func (c *ChatCompletions) buildRequest(req *corechat.Request) (*openaisdk.ChatCo
 		return nil, prepareErr
 	}
 	return &params, nil
+}
+
+// requestStreamUsage asks for the usage chunk unless the caller's own
+// stream_options already answers.
+func requestStreamUsage(params *openaisdk.ChatCompletionNewParams) error {
+	value, supplied := params.ExtraFields()[streamOptionsField]
+	if !supplied {
+		params.StreamOptions.IncludeUsage = openaisdk.Bool(true)
+		return nil
+	}
+	if value == nil {
+		return nil
+	}
+	options, ok := value.(map[string]any)
+	if !ok {
+		return errors.New("openai: stream_options must be an object or null")
+	}
+	include, supplied := options[includeUsageField]
+	if !supplied {
+		options[includeUsageField] = true
+		return nil
+	}
+	if _, ok := include.(bool); !ok {
+		return errors.New("openai: stream_options.include_usage must be a boolean")
+	}
+	return nil
 }
 
 func (c *ChatCompletions) applyOptions(options corechat.Options, toolChoice *corechat.ToolChoice, params *openaisdk.ChatCompletionNewParams) error {
@@ -269,21 +278,11 @@ func (c *ChatCompletions) prepareRequest(req *corechat.Request, params *openaisd
 		return nil
 	}
 
-	compatible := &CompatibleRequest{
-		model:       string(params.Model),
-		stream:      true,
-		extraFields: maps.Clone(params.ExtraFields()),
-	}
+	compatible := &CompatibleRequest{extraFields: maps.Clone(params.ExtraFields())}
 	if len(params.Messages) != 0 {
 		compatible.finalAssistant = params.Messages[len(params.Messages)-1].OfAssistant
 	}
-	if params.Temperature.Valid() {
-		compatible.temperature = &params.Temperature.Value
-	}
-	if params.TopP.Valid() {
-		compatible.topP = &params.TopP.Value
-	}
-	if err := c.dialect.PrepareRequest(req.Clone(), compatible); err != nil {
+	if err := c.dialect.PrepareRequest(req, compatible); err != nil {
 		return fmt.Errorf("openai: compatible request dialect: %w", err)
 	}
 	params.SetExtraFields(compatible.extraFields)

@@ -31,9 +31,10 @@ type Dialect struct {
 	// declare it reject that output format with ErrUnsupportedOutputFormat.
 	NativeJSONSchema    bool
 	NativeToolDiscovery bool
-	// PrepareRequest applies provider policy to the resolved, independently
-	// owned request before the Messages wire projection is built. Fields holds
-	// the decoded native request extension and may be changed by the provider.
+	// PrepareRequest applies provider policy before the Messages wire projection
+	// is built. It reads the request with its options resolved, which borrows the
+	// caller's messages and must not be modified, and writes only to fields, the
+	// decoded native request extension.
 	PrepareRequest func(*corechat.Request, map[string]any) error
 }
 

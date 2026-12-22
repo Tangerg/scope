@@ -64,21 +64,23 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	// never mapping it, so each is refused instead. Temperature is the same
 	// problem in another shape: the table caps it at 1 and says "values greater
 	// than 1 are capped at 1", which alters the request rather than rejecting
-	// it. response_format is also ignored, so JSON output goes through the
-	// ErrUnsupportedOutputFormat instead of a parameter the endpoint drops.
+	// it. Its response_format admits only a strict JSON Schema.
 	maximumTemperature := 1.0
 	protocol, err := openaiprotocol.NewChatCompletions(ctx,
 		config.protocol(),
 		openaiprotocol.DialectConfig{
-			Provider:        Provider,
-			TokenLimitField: openaiprotocol.TokenLimitMaxTokens,
+			Provider:           Provider,
+			TokenLimitField:    openaiprotocol.TokenLimitMaxTokens,
+			RequestStreamUsage: true,
 			IgnoredOptions: []openaiprotocol.ChatOption{
 				openaiprotocol.ChatOptionFrequencyPenalty,
 				openaiprotocol.ChatOptionPresencePenalty,
 				openaiprotocol.ChatOptionReasoningEffort,
 			},
-			MaxTemperature:     &maximumTemperature,
-			NativeOutputFormat: func(corechat.OutputFormatType) bool { return false },
+			MaxTemperature: &maximumTemperature,
+			NativeOutputFormat: func(format corechat.OutputFormatType) bool {
+				return format == corechat.OutputFormatJSONSchema
+			},
 		},
 	)
 	if err != nil {

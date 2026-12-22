@@ -119,7 +119,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 	}
 	protocol, err := openaiprotocol.NewChatCompletions(ctx,
 		config.protocol(),
-		openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens},
+		openaiprotocol.DialectConfig{Provider: Provider, TokenLimitField: openaiprotocol.TokenLimitMaxTokens, RequestStreamUsage: true},
 	)
 	if err != nil {
 		return nil, err

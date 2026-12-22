@@ -10,11 +10,9 @@ import (
 )
 
 const (
-	logProbsField      = "logprobs"
-	topLogProbsField   = "top_logprobs"
-	streamOptionsField = "stream_options"
-	includeUsageField  = "include_usage"
-	userIDField        = "user_id"
+	logProbsField    = "logprobs"
+	topLogProbsField = "top_logprobs"
+	userIDField      = "user_id"
 )
 
 const (
@@ -40,10 +38,9 @@ var userIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // have no provider-neutral Core equivalent. Store it in
 // [corechat.Options.Extensions] under [RequestExtensionKey].
 type RequestOptions struct {
-	LogProbs     *bool  `json:"logprobs,omitzero"`
-	TopLogProbs  *int64 `json:"top_logprobs,omitzero"`
-	IncludeUsage *bool  `json:"include_usage,omitzero"`
-	UserID       string `json:"user_id,omitempty"`
+	LogProbs    *bool  `json:"logprobs,omitzero"`
+	TopLogProbs *int64 `json:"top_logprobs,omitzero"`
+	UserID      string `json:"user_id,omitempty"`
 }
 
 func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest) error {
@@ -51,7 +48,7 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 	if err != nil {
 		return err
 	}
-	if err := options.ValidateFor(request, target.Stream()); err != nil {
+	if err := options.ValidateFor(request); err != nil {
 		return err
 	}
 	if options.LogProbs != nil {
@@ -61,13 +58,6 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 	}
 	if options.TopLogProbs != nil {
 		if err := target.SetExtraField(topLogProbsField, *options.TopLogProbs); err != nil {
-			return err
-		}
-	}
-	if options.IncludeUsage != nil {
-		if err := target.SetExtraField(streamOptionsField, map[string]bool{
-			includeUsageField: *options.IncludeUsage,
-		}); err != nil {
 			return err
 		}
 	}
@@ -81,7 +71,7 @@ func prepareRequest(request *corechat.Request, target *openai.CompatibleRequest)
 
 // ValidateFor admits these options for request, whose tools and tool choice
 // DeepSeek constrains too.
-func (r RequestOptions) ValidateFor(request *corechat.Request, stream bool) error {
+func (r RequestOptions) ValidateFor(request *corechat.Request) error {
 	thinkingEnabled := request.Options.ReasoningEffort != reasoningEffortNone
 	if err := validateGeneration(request.Options, thinkingEnabled); err != nil {
 		return err
@@ -89,7 +79,7 @@ func (r RequestOptions) ValidateFor(request *corechat.Request, stream bool) erro
 	if err := validateTools(request, thinkingEnabled); err != nil {
 		return err
 	}
-	return r.validate(stream)
+	return r.validate()
 }
 
 func validateGeneration(generation corechat.Options, thinkingEnabled bool) error {
@@ -135,7 +125,7 @@ func validateTools(request *corechat.Request, thinkingEnabled bool) error {
 	return nil
 }
 
-func (r RequestOptions) validate(stream bool) error {
+func (r RequestOptions) validate() error {
 	if r.TopLogProbs != nil {
 		if *r.TopLogProbs < 0 || *r.TopLogProbs > maximumTopLogProbs {
 			return fmt.Errorf("top_logprobs must be between 0 and %d", maximumTopLogProbs)
@@ -143,9 +133,6 @@ func (r RequestOptions) validate(stream bool) error {
 		if r.LogProbs == nil || !*r.LogProbs {
 			return errors.New("top_logprobs requires logprobs=true")
 		}
-	}
-	if r.IncludeUsage != nil && !stream {
-		return errors.New("include_usage is valid only for streaming requests")
 	}
 	if r.UserID != "" {
 		if len(r.UserID) > maximumUserIDLength {

@@ -56,6 +56,7 @@ func NewChatCompletions(ctx context.Context, config ChatCompletionsConfig) (*cor
 			ReplayPlainText: true,
 		},
 		PrepareRequest:             prepareOpenAIRequest,
+		RequestStreamUsage:         true,
 		DisableRawRequestExtension: true,
 		IgnoredOptions: []openai.ChatOption{
 			openai.ChatOptionTemperature, openai.ChatOptionTopP,

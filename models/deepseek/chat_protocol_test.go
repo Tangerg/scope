@@ -200,43 +200,6 @@ func TestChatThinkingDisabledAllowsSampling(t *testing.T) {
 	}
 }
 
-func TestChatMapsStreamingUsageOption(t *testing.T) {
-	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if err := jsonv2.UnmarshalRead(request.Body, &body); err != nil {
-			t.Errorf("decode request: %v", err)
-			http.Error(writer, "invalid request", http.StatusBadRequest)
-			return
-		}
-		writer.Header().Set("Content-Type", "text/event-stream")
-		_, _ = writer.Write([]byte("data: {\"id\":\"chat-1\",\"model\":\"deepseek-v4-flash\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
-	}))
-	t.Cleanup(server.Close)
-
-	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
-		APIKey:         "test-key",
-		BaseURL:        server.URL,
-		DefaultOptions: corechat.Options{Model: deepseek.ModelFlash},
-	})
-	if err != nil {
-		t.Fatalf("NewChatCompletions: %v", err)
-	}
-	includeUsage := true
-	request := &corechat.Request{Messages: []corechat.Message{corechat.NewUserMessage(corechat.NewTextPart("hello"))}}
-	if err := request.Options.Extensions.Set(deepseek.RequestExtensionKey, deepseek.RequestOptions{IncludeUsage: &includeUsage}); err != nil {
-		t.Fatalf("SetExtension: %v", err)
-	}
-	for _, streamErr := range model.Stream(t.Context(), request) {
-		if streamErr != nil {
-			t.Fatalf("Stream: %v", streamErr)
-		}
-	}
-	streamOptions, ok := body["stream_options"].(map[string]any)
-	if !ok || streamOptions["include_usage"] != true {
-		t.Fatalf("stream_options = %#v", body["stream_options"])
-	}
-}
-
 func TestChatRejectsInvalidDeepSeekOptions(t *testing.T) {
 	model, err := deepseek.NewChatCompletions(t.Context(), deepseek.ChatCompletionsConfig{
 		APIKey:         "test-key",

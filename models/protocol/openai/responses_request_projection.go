@@ -137,7 +137,7 @@ func (r *responsesRequestProjection) projectDialect() error {
 	if r.native.Store.Valid() {
 		compatible.Store = new(r.native.Store.Value)
 	}
-	if err := r.dialect.PrepareRequest(r.request.Clone(), compatible); err != nil {
+	if err := r.dialect.PrepareRequest(r.request, compatible); err != nil {
 		return err
 	}
 	if err := compatible.Validate(); err != nil {
