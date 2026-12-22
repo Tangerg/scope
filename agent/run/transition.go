@@ -140,11 +140,9 @@ func (t *Transition) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return ErrInvalidTransition
 	}
-	wire := transitionWire{Kind: t.kind, Consumed: &t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output}
-	if t.failure.Valid() {
-		wire.Failure = &t.failure
-	}
-	return jsoncodec.Encode(encoder, &wire)
+	return jsoncodec.Encode(encoder, &transitionWire{
+		Kind: t.kind, Consumed: &t.consumed, Effects: t.effects, Waits: t.waits, Output: t.output, Failure: t.failure,
+	})
 }
 
 func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -155,10 +153,7 @@ func (t *Transition) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if wire.Consumed == nil {
 		return ErrInvalidTransition
 	}
-	value := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output}
-	if wire.Failure != nil {
-		value.failure = *wire.Failure
-	}
+	value := Transition{kind: wire.Kind, consumed: *wire.Consumed, effects: wire.Effects, waits: wire.Waits, output: wire.Output, failure: wire.Failure}
 	if !value.wellFormed() {
 		return ErrInvalidTransition
 	}
@@ -181,5 +176,5 @@ type transitionWire struct {
 	Effects  []Effect       `json:"effects,omitempty"`
 	Waits    []Wait         `json:"waits,omitempty"`
 	Output   Payload        `json:"output,omitzero"`
-	Failure  *Failure       `json:"failure,omitzero"`
+	Failure  Failure        `json:"failure,omitzero"`
 }

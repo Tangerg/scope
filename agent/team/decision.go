@@ -61,11 +61,13 @@ func (t TaskRequest) spec(worker run.ChildBinding) (run.ChildSpec, error) {
 	return spec, nil
 }
 
+// Task shows how a request stands. Process is present while its child runs;
+// afterwards exactly one of Outcome and Rejection is.
 type Task struct {
-	Request   TaskRequest      `json:"request"`
-	Process   *run.ProcessID   `json:"process,omitzero"`
-	Outcome   *run.Termination `json:"outcome,omitzero"`
-	Rejection *run.Failure     `json:"rejection,omitzero"`
+	Request   TaskRequest     `json:"request"`
+	Process   run.ProcessID   `json:"process,omitzero"`
+	Outcome   run.Termination `json:"outcome,omitzero"`
+	Rejection run.Failure     `json:"rejection,omitzero"`
 }
 
 // Control targets a task from an earlier decision. Exactly one of Signal and
@@ -75,13 +77,15 @@ type Task struct {
 // runtime then decides the control's receipt without invalidating the decision.
 type Control struct {
 	Task         run.ChildKey `json:"task"`
-	Signal       *run.Signal  `json:"signal,omitzero"`
-	CancelReason *string      `json:"cancel_reason,omitzero"`
+	Signal       run.Signal   `json:"signal,omitzero"`
+	CancelReason string       `json:"cancel_reason,omitempty"`
 }
 
+// ControlReceipt pairs a control with its settlement, which is absent until the
+// Runtime decides it.
 type ControlReceipt struct {
-	Control Control         `json:"control"`
-	Result  *run.Settlement `json:"result,omitzero"`
+	Control Control        `json:"control"`
+	Result  run.Settlement `json:"result,omitzero"`
 }
 
 // Turn is the coordinator's complete portable input. Tasks are cumulative and
@@ -126,13 +130,10 @@ func (d Decision) validateShape() error {
 }
 
 func (c Control) validate() error {
-	if !c.Task.Valid() || (c.Signal == nil) == (c.CancelReason == nil) {
+	if !c.Task.Valid() || c.Signal.Valid() == (c.CancelReason != "") {
 		return ErrInvalidDecision
 	}
-	if c.Signal != nil && !c.Signal.Valid() {
-		return ErrInvalidDecision
-	}
-	if c.CancelReason != nil && !run.ValidTerminationReason(*c.CancelReason) {
+	if !c.Signal.Valid() && !run.ValidTerminationReason(c.CancelReason) {
 		return ErrInvalidDecision
 	}
 	return nil
@@ -146,8 +147,8 @@ func (c Control) effect(parent run.ProcessID) (run.Effect, error) {
 	if err != nil {
 		return run.Effect{}, err
 	}
-	if c.Signal != nil {
-		return run.NewChildSignalEffect(id, *c.Signal)
+	if c.Signal.Valid() {
+		return run.NewChildSignalEffect(id, c.Signal)
 	}
-	return run.NewChildCancelEffect(id, *c.CancelReason)
+	return run.NewChildCancelEffect(id, c.CancelReason)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type resolutionProbe struct {
@@ -28,8 +29,8 @@ func TestRestorableRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.
 	start := Started{Process: root, Program: program.ProgramRef(), Input: value, At: at, Limits: DefaultTreeLimits()}
 	pending := PendingCheckpoint{Position: EffectPosition{Step: 1}, Effect: controlValue(NewDispatcherEffect(value, replayNever)), Outcome: controlValue(NewSettlement(SettlementStatusUnknown, value))}
 	cp := Checkpoint{Processes: []ProcessCheckpoint{{
-		Started: start, Progress: ProcessProgress{CommittedSteps: 2}, Terminal: &Termination{output: value},
-		Pending: []PendingCheckpoint{pending}, ExitedAt: &at,
+		Started: start, Progress: ProcessProgress{CommittedSteps: 2}, Terminal: Termination{output: value},
+		Pending: []PendingCheckpoint{pending}, ExitedAt: at,
 	}}}
 	log := Log{Root: root, Entries: []Entry{{LSN: 9, Epoch: 1, Record: cp}}}
 	if err := rt.Restorable(t.Context(), program, log); err != nil {
@@ -43,7 +44,7 @@ func TestRestorableRejectsResolutionAfterExitBeforeCallingDefinition(t *testing.
 	}
 
 	drainingCheckpoint := cp.clone()
-	drainingCheckpoint.Processes[0].ExitedAt = nil
+	drainingCheckpoint.Processes[0].ExitedAt = time.Time{}
 	log.Entries[0].Record = drainingCheckpoint
 	probe.reject = errors.New("resolution lacks evidence")
 	draining := integrityAppend(log, resolved)

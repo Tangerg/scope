@@ -33,12 +33,12 @@ func TestDecisionSchemaPublishesTheDecidedModes(t *testing.T) {
 func TestControlRequiresAReasonTheRuntimeCanCarry(t *testing.T) {
 	task := require(run.ParseChildKey("task"))
 	for _, reason := range []string{"", " padded ", strings.Repeat("x", 4097)} {
-		if err := (Control{Task: task, CancelReason: &reason}).validate(); !errors.Is(err, ErrInvalidDecision) {
+		if err := (Control{Task: task, CancelReason: reason}).validate(); !errors.Is(err, ErrInvalidDecision) {
 			t.Fatalf("reason of %d bytes admitted: %v", len(reason), err)
 		}
 	}
 	reason := "superseded"
-	if err := (Control{Task: task, CancelReason: &reason}).validate(); err != nil {
+	if err := (Control{Task: task, CancelReason: reason}).validate(); err != nil {
 		t.Fatal(err)
 	}
 }

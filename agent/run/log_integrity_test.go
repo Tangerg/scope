@@ -110,9 +110,9 @@ func TestCheckpointRejectsAnInconsistentMaterialization(t *testing.T) {
 		{"foreign process", func(c *Checkpoint) { c.Processes[0].Started.Process = controlValue(ParseProcessID("another-root")) }},
 		{"live process without state", func(c *Checkpoint) { c.Processes[0].State = ExecutionState{} }},
 		{"terminal process with state", func(c *Checkpoint) {
-			c.Processes[0].Terminal = &Termination{output: controlValue(EncodePayload("done"))}
+			c.Processes[0].Terminal = Termination{output: controlValue(EncodePayload("done"))}
 		}},
-		{"exit of a live process", func(c *Checkpoint) { c.Processes[0].ExitedAt = &c.Processes[0].Started.At }},
+		{"exit of a live process", func(c *Checkpoint) { c.Processes[0].ExitedAt = c.Processes[0].Started.At }},
 		{"child the parent never adopted", func(c *Checkpoint) {
 			child := c.Processes[0]
 			child.Started.Process = controlValue(c.Processes[0].Started.Process.Child(controlValue(ParseChildKey("orphan"))))
@@ -393,11 +393,11 @@ func TestTerminalCheckpointHasNoOpaqueExecutionState(t *testing.T) {
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: started.Input}
 			log = integrityAppend(log, Stepped{Process: log.Root, Step: 1, Transition: controlValue(Complete(0, started.Input)), At: recordedNow()})
-			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: &terminal}
+			process := ProcessCheckpoint{Started: started, Progress: ProcessProgress{CommittedSteps: 1}, Terminal: terminal}
 			if exited {
 				exit := Exited{Process: log.Root, Termination: terminal, At: started.At}
 				log = integrityAppend(log, exit)
-				process.ExitedAt = &exit.At
+				process.ExitedAt = exit.At
 			}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process}}
 			if err := integrityAppend(log, checkpoint).Validate(); err != nil {

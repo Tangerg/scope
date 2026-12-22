@@ -9,7 +9,6 @@ import (
 	"iter"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Tangerg/scope/jsonschema"
 )
@@ -554,12 +553,6 @@ func publicBoundaryMutateRecords(entries []Entry) {
 			clear(process.PriorReceipts)
 			clear(process.Waits)
 			clear(process.Pending)
-			if process.Terminal != nil {
-				*process.Terminal = Termination{}
-			}
-			if process.ExitedAt != nil {
-				*process.ExitedAt = time.Time{}
-			}
 			*process = ProcessCheckpoint{}
 		}
 	}

@@ -30,7 +30,7 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 		}
 	}
 	consumed := uint32(turn.Messages.Len())
-	if e.state.Coordinator != nil {
+	if e.state.Coordinator.Valid() {
 		return e.followCoordinator(ctx, turn, consumed)
 	}
 	return e.advance(turn, consumed, nil)
@@ -39,11 +39,10 @@ func (e *execution) Step(ctx context.Context, turn run.Turn) (run.Transition, er
 // followCoordinator waits for the current turn's coordinator and applies its
 // decision; a coordinator that ends without one ends the collaboration.
 func (e *execution) followCoordinator(ctx context.Context, turn run.Turn, consumed uint32) (run.Transition, error) {
-	invocation := e.state.Coordinator
-	if !invocation.Done() {
+	if !e.state.Coordinator.Done() {
 		return run.Yield(consumed, nil)
 	}
-	output, failure := invocation.Outcome(failureCoordinatorNotCompleted, "coordinator")
+	output, failure := e.state.Coordinator.Outcome(failureCoordinatorNotCompleted, "coordinator")
 	if failure.Valid() {
 		return run.Fail(consumed, failure)
 	}
@@ -101,7 +100,7 @@ func (e *execution) startTurn(process run.ProcessID, ended uint64) (run.Effect, 
 	// The committed coordinator input now owns this turn's state and receipts.
 	// Task history still feeds later turns and can advance during this one.
 	e.state = executionState{
-		TurnNumber: number, Coordinator: &invocation, ReportedEnds: new(ended),
+		TurnNumber: number, Coordinator: invocation, ReportedEnds: new(ended),
 		Tasks: e.state.Tasks, positions: e.state.positions,
 	}
 	return effect, nil
@@ -139,7 +138,7 @@ func (e *execution) applyDecision(ctx context.Context, turn run.Turn, decision D
 	if err != nil {
 		return run.Transition{}, err
 	}
-	e.state.Coordinator = nil
+	e.state.Coordinator = child.Invocation{}
 	e.state.WorkingState = state
 	if decision.Mode == ModeContinue {
 		e.state.ReportedEnds = nil

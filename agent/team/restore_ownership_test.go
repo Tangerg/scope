@@ -20,7 +20,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 	open := child.Open(run.ProcessID{})
 	rejected := child.Rejected(run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused"))
 	old := request("historical", worker, "old")
-	control := Control{Task: old.Key, CancelReason: new("stop task")}
+	control := Control{Task: old.Key, CancelReason: "stop task"}
 	outcome := require(run.NewSettlement(run.SettlementStatusSucceeded, input(nil)))
 	waiting := func() executionState {
 		return executionState{
@@ -36,7 +36,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 	coordinating := func() executionState {
 		s := waiting()
 		s.WorkingState, s.Controls, s.TurnNumber = run.Payload{}, nil, 3
-		s.Coordinator = new(open)
+		s.Coordinator = open
 		return s
 	}
 	restore := func(s executionState, effects ...run.EffectPosition) error {
@@ -51,12 +51,12 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 		"rejected task still targets": restore(func() executionState { s := waiting(); s.Tasks[0].Invocation = rejected; return s }(), stop, again),
 		"one receipt": restore(func() executionState {
 			s := waiting()
-			s.Controls[0].Result = &outcome
+			s.Controls[0].Result = outcome
 			return s
 		}(), again),
 		"every receipt while tasks run": restore(func() executionState {
 			s := waiting()
-			s.Controls[0].Result, s.Controls[1].Result = &outcome, &outcome
+			s.Controls[0].Result, s.Controls[1].Result = outcome, outcome
 			return s
 		}()),
 	} {
@@ -73,7 +73,7 @@ func TestTeamRestoreMatchesControlsToTheirOutstandingEffects(t *testing.T) {
 		{"missing control", waiting, func(*executionState) {}, []run.EffectPosition{stop}},
 		{"outside the controls", waiting, func(*executionState) {}, []run.EffectPosition{stop, {Step: 2, Index: 2}}},
 		{"one control twice", waiting, func(*executionState) {}, []run.EffectPosition{stop, {Step: 1, Index: 0}}},
-		{"settled control", waiting, func(s *executionState) { s.Controls[0].Result = &outcome }, []run.EffectPosition{stop, again}},
+		{"settled control", waiting, func(s *executionState) { s.Controls[0].Result = outcome }, []run.EffectPosition{stop, again}},
 		{"more ends reported than reached", waiting, func(s *executionState) { s.ReportedEnds = new(uint64(1)) }, []run.EffectPosition{stop, again}},
 		{"nothing to wait for", waiting, func(s *executionState) { s.Tasks, s.Controls = nil, nil }, nil},
 		{"a new end that already woke the coordinator", waiting, func(s *executionState) {
@@ -101,10 +101,10 @@ func TestProjectedTaskCannotReplaceTheRunningChild(t *testing.T) {
 	process := require(run.ParseProcessID("team/worker"))
 	state := taskState{Invocation: child.Open(process)}
 	task := state.project()
-	if task.Process == nil || *task.Process != process {
+	if task.Process != process {
 		t.Fatal("missing projected worker")
 	}
-	*task.Process = require(run.ParseProcessID("team/another"))
+	task.Process = require(run.ParseProcessID("team/another"))
 	if state.Invocation.Process() != process {
 		t.Fatal("the coordinator's task projection changed the running child")
 	}
@@ -133,7 +133,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 	next := require(resumed.Step(t.Context(), testTurn(3, run.Exit{Child: first, Termination: wait})))
 	turn := childStart(t, next.Effects()[0])
 	observed := require(turn.Input.Decode[Turn]())
-	if observed.Number != 3 || observed.Tasks[0].Outcome == nil || observed.Tasks[1].Process == nil {
+	if observed.Number != 3 || !observed.Tasks[0].Outcome.Valid() || !observed.Tasks[1].Process.Valid() {
 		t.Fatal("exit during coordination was lost")
 	}
 	second := require(root.Child(turn.Key))
@@ -145,7 +145,7 @@ func TestTeamWaitObservesEachExitOnceAcrossRestarts(t *testing.T) {
 	resumed = require(definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(resumed.Snapshot()), root)))
 	next = require(resumed.Step(t.Context(), testTurn(5, run.Exit{Child: rightID, Termination: completed("second")})))
 	observed = require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
-	if observed.Number != 4 || observed.Tasks[0].Outcome == nil || observed.Tasks[1].Outcome == nil {
+	if observed.Number != 4 || !observed.Tasks[0].Outcome.Valid() || !observed.Tasks[1].Outcome.Valid() {
 		t.Fatal("fresh result did not wake the waiting team")
 	}
 }
@@ -161,7 +161,7 @@ func TestTeamKeepsDeclarationOrderThroughPartialReceipts(t *testing.T) {
 	process := require(root.Child(old.Key))
 	e := restoredCoordinator(t, definition, []taskState{{Request: old, Invocation: child.Open(process)}})
 	a, b := request("a", worker, "a"), request("b", worker, "b")
-	control := Control{Task: old.Key, CancelReason: new("done")}
+	control := Control{Task: old.Key, CancelReason: "done"}
 	turn := testTurn(2)
 	decision := Decision{Mode: ModeWait, State: input("working"), Tasks: []TaskRequest{a, b}, Controls: []Control{control, control}}
 	declared := require(e.applyDecision(t.Context(), turn, decision, 0)).Effects()
@@ -187,8 +187,8 @@ func TestTeamKeepsDeclarationOrderThroughPartialReceipts(t *testing.T) {
 	restored := require(definition.Restore(t.Context(), point))
 	next := require(restored.Step(t.Context(), testTurn(5, receipt(1))))
 	observed := require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
-	if observed.Tasks[0].Outcome == nil || *observed.Tasks[1].Process != require(root.Child(a.Key)) ||
-		*observed.Tasks[2].Process != require(root.Child(b.Key)) || observed.Controls[0].Result == nil || observed.Controls[1].Result == nil {
+	if !observed.Tasks[0].Outcome.Valid() || observed.Tasks[1].Process != require(root.Child(a.Key)) ||
+		observed.Tasks[2].Process != require(root.Child(b.Key)) || !observed.Controls[0].Result.Valid() || !observed.Controls[1].Result.Valid() {
 		t.Fatal("settled slots did not survive in declaration order")
 	}
 }
@@ -204,7 +204,7 @@ func TestTeamRejectedStartWakesAWaitingCoordinator(t *testing.T) {
 	refusal := run.NewFailureClassification(run.FailureKindContract, "test.child.rejected").Failure("refused")
 	next := require(restored.Step(t.Context(), testTurn(3, run.Rejection{Child: require(testTurn(2).Process.Child(task.Key)), Failure: refusal})))
 	observed := require(childStart(t, next.Effects()[0]).Input.Decode[Turn]())
-	if len(observed.Tasks) != 1 || observed.Tasks[0].Rejection == nil || observed.Tasks[0].Rejection.Code() != refusal.Code() {
+	if len(observed.Tasks) != 1 || observed.Tasks[0].Rejection.Code() != refusal.Code() {
 		t.Fatalf("the coordinator did not observe the refused task: %+v", observed.Tasks)
 	}
 }

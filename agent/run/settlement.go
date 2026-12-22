@@ -42,7 +42,7 @@ func (s SettlementStatus) String() string { return enum.String(s) }
 type Settlement struct {
 	status     SettlementStatus
 	payload    Payload
-	diagnostic *Failure
+	diagnostic Failure
 }
 
 func NewSettlement(status SettlementStatus, payload Payload) (Settlement, error) {
@@ -59,7 +59,7 @@ func NewFailedSettlement(failure Failure, details Payload) (Settlement, error) {
 	if !failure.Valid() {
 		return Settlement{}, ErrInvalidFailure
 	}
-	return Settlement{status: SettlementStatusFailed, payload: details, diagnostic: &failure}, nil
+	return Settlement{status: SettlementStatusFailed, payload: details, diagnostic: failure}, nil
 }
 
 func (s Settlement) Status() SettlementStatus { return s.status }
@@ -73,23 +73,23 @@ func (s Settlement) Failure() (Failure, bool) {
 	if s.status != SettlementStatusFailed {
 		return Failure{}, false
 	}
-	return *s.diagnostic, true
+	return s.diagnostic, true
 }
 
 // Interruption explains why the result could not be established. It
 // neither proves that the Effect failed nor authorizes another attempt.
 func (s Settlement) Interruption() (Failure, bool) {
-	if s.status != SettlementStatusUnknown || s.diagnostic == nil {
+	if s.status != SettlementStatusUnknown {
 		return Failure{}, false
 	}
-	return *s.diagnostic, true
+	return s.diagnostic, s.diagnostic.Valid()
 }
 
 // Valid distinguishes the zero value from an admitted settlement.
 func (s Settlement) Valid() bool { return s.status != SettlementStatusInvalid }
 
 func interruptedSettlement(failure Failure) Settlement {
-	return Settlement{status: SettlementStatusUnknown, diagnostic: &failure}
+	return Settlement{status: SettlementStatusUnknown, diagnostic: failure}
 }
 
 func (s *Settlement) MarshalJSONTo(encoder *jsontext.Encoder) error {
@@ -106,10 +106,9 @@ func (s *Settlement) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	}
 	var value Settlement
 	switch {
-	case wire.Failure == nil:
+	case !wire.Failure.Valid():
 		value, err = NewSettlement(wire.Status, wire.Payload)
 	case wire.Status == SettlementStatusFailed, wire.Status == SettlementStatusUnknown && !wire.Payload.Valid():
-		// Failure.UnmarshalJSONFrom admitted this diagnostic into fresh storage.
 		value = Settlement{status: wire.Status, payload: wire.Payload, diagnostic: wire.Failure}
 	default:
 		return ErrInvalidSettlement
@@ -126,7 +125,7 @@ func (Settlement) JSONSchemaModel() any { return settlementWire{} }
 type settlementWire struct {
 	Status  SettlementStatus `json:"status"`
 	Payload Payload          `json:"payload,omitzero"`
-	Failure *Failure         `json:"failure,omitzero"`
+	Failure Failure          `json:"failure,omitzero"`
 }
 
 // Both child controls acknowledge success with the canonical empty object.

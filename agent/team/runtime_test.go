@@ -94,10 +94,10 @@ func TestTeamTransfersWorkingMemoryAndDrainedResults(t *testing.T) {
 			return Decision{}, errors.New("working memory or worker manifest changed")
 		}
 		for _, task := range turn.Tasks {
-			if task.Outcome == nil {
+			if !task.Outcome.Valid() {
 				return Decision{Mode: ModeWait, State: turn.State}, nil
 			}
-			if task.Process != nil || task.Rejection != nil {
+			if task.Process.Valid() || task.Rejection.Valid() {
 				return Decision{}, errors.New("task retains multiple lifecycle variants")
 			}
 		}
@@ -133,13 +133,13 @@ func TestTeamControlsWaitForCancellationReceiptAndExit(t *testing.T) {
 		case 1:
 			return Decision{Mode: ModeContinue, State: turn.State, Tasks: []TaskRequest{request("slow", "test.slow", deadline)}}, nil
 		case 2:
-			if len(turn.Tasks) != 1 || turn.Tasks[0].Process == nil {
+			if len(turn.Tasks) != 1 || !turn.Tasks[0].Process.Valid() {
 				return Decision{}, errors.New("task was not admitted")
 			}
 			reason := "no longer needed"
-			return Decision{Mode: ModeWait, State: turn.State, Controls: []Control{{Task: turn.Tasks[0].Request.Key, CancelReason: &reason}}}, nil
+			return Decision{Mode: ModeWait, State: turn.State, Controls: []Control{{Task: turn.Tasks[0].Request.Key, CancelReason: reason}}}, nil
 		case 3:
-			if len(turn.Controls) != 1 || turn.Controls[0].Result == nil || turn.Controls[0].Result.Status() != run.SettlementStatusSucceeded || turn.Tasks[0].Outcome == nil || turn.Tasks[0].Outcome.Status() != run.StatusCanceled {
+			if len(turn.Controls) != 1 || turn.Controls[0].Result.Status() != run.SettlementStatusSucceeded || turn.Tasks[0].Outcome.Status() != run.StatusCanceled {
 				return Decision{}, errors.New("coordinator resumed before cancellation drain")
 			}
 			return Decision{State: turn.State, Output: input("drained")}, nil
@@ -162,7 +162,7 @@ func TestTeamValidatesWholeDecisionBeforeStartingAnyTask(t *testing.T) {
 		controls []Control
 	}{
 		{"duplicate", []TaskRequest{task, task}, nil},
-		{"new_control", []TaskRequest{task}, []Control{{Task: task.Key, CancelReason: new("stop")}}},
+		{"new_control", []TaskRequest{task}, []Control{{Task: task.Key, CancelReason: "stop"}}},
 	} {
 		t.Run(test.key, func(t *testing.T) {
 			runtime := conformancetest.Runtime(t, run.Config{})

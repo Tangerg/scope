@@ -68,21 +68,21 @@ func TestTeamRuntimeReceiptsControlAfterTaskExit(t *testing.T) {
 			workerID, workerQuestion := awaitWait(taskID)
 			second, question := awaitWait(require(handle.ID().Child(require(turnKey(2)))))
 			visible := require(question.Question.Decode[Turn]())
-			if len(visible.Tasks) != 1 || visible.Tasks[0].Process == nil || *visible.Tasks[0].Process != taskID {
+			if len(visible.Tasks) != 1 || visible.Tasks[0].Process != taskID {
 				t.Fatal("coordinator did not observe the admitted task")
 			}
 			answer(workerID, workerQuestion, "finished")
 			observeUntil(func() bool { _, active := tree.Process(taskID); return !active })
 			control := Control{Task: visible.Tasks[0].Request.Key}
 			if operation == "signal" {
-				control.Signal = new(require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")})))
+				control.Signal = require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}))
 			} else {
-				control.CancelReason = new("no longer needed")
+				control.CancelReason = "no longer needed"
 			}
 			answer(second, question, Decision{Mode: ModeContinue, State: visible.State, Controls: []Control{control}})
 			third, question := awaitWait(require(handle.ID().Child(require(turnKey(3)))))
 			visible = require(question.Question.Decode[Turn]())
-			if len(visible.Controls) != 1 || visible.Controls[0].Result == nil || visible.Controls[0].Result.Status() != run.SettlementStatusFailed || visible.Tasks[0].Outcome == nil || visible.Tasks[0].Process != nil {
+			if len(visible.Controls) != 1 || visible.Controls[0].Result.Status() != run.SettlementStatusFailed || !visible.Tasks[0].Outcome.Valid() || visible.Tasks[0].Process.Valid() {
 				t.Fatalf("task exit or control rejection was lost: %+v", visible)
 			}
 			answer(third, question, Decision{State: visible.State, Output: input("done")})

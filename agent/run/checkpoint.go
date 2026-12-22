@@ -78,7 +78,7 @@ func (c Checkpoint) tree(head LSN, epoch Epoch) (*treeState, error) {
 		parentID, _ := id.Parent()
 		parent := state.lookup(parentID)
 		key, _ := id.Key()
-		if parent == nil || parent.adopted(key) || parent.terminal.Valid() && captured.Terminal == nil {
+		if parent == nil || parent.adopted(key) || parent.terminal.Valid() && !captured.Terminal.Valid() {
 			return nil, ErrInvalidLog
 		}
 		parent.retain(key, captured.process())
@@ -188,10 +188,10 @@ type ProcessCheckpoint struct {
 	Progress       ProcessProgress     `json:"progress" jsonwire:"required"`
 	Paused         bool                `json:"paused" jsonwire:"required"`
 	Yielded        bool                `json:"yielded" jsonwire:"required"`
-	Terminal       *Termination        `json:"terminal,omitzero"`
+	Terminal       Termination         `json:"terminal,omitzero"`
 	// ExitedAt is the only fact an Exit adds to its Terminal; the process and
 	// termination it would repeat already have their owners above.
-	ExitedAt *time.Time `json:"exited_at,omitzero"`
+	ExitedAt time.Time `json:"exited_at,omitzero"`
 }
 
 // RestorePoint borrows Pending and Inbox. Keep the checkpoint unchanged
@@ -220,20 +220,20 @@ func (p *ProcessCheckpoint) admit(retained uint64, limits TreeLimits) bool {
 	if !p.Started.validDeclaration() || (p.SpawnLSN == 0) != p.Started.Process.IsRoot() {
 		return false
 	}
-	if p.State.Valid() != (p.Terminal == nil && p.Progress.CommittedSteps != 0) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
+	if p.State.Valid() != (!p.Terminal.Valid() && p.Progress.CommittedSteps != 0) || !p.reapedChildrenValid(limits) || !p.pendingValid() || !p.admitDelivery(retained) {
 		return false
 	}
-	if p.Terminal != nil && (!p.Terminal.Valid() || p.Paused || p.Yielded || p.Inbox.Len() != 0) {
+	if p.Terminal.Valid() && (p.Paused || p.Yielded || p.Inbox.Len() != 0) {
 		return false
 	}
-	return p.ExitedAt == nil || p.Terminal != nil && !p.ExitedAt.IsZero()
+	return p.ExitedAt.IsZero() || p.Terminal.Valid()
 }
 
 func (p ProcessCheckpoint) waitingValid(queued map[SignalID]struct{}, answers map[WaitKey]bool, activeChildren uint64) bool {
-	if len(p.Waits) != 0 && (p.Terminal != nil || p.Progress.CommittedSteps == 0) {
+	if len(p.Waits) != 0 && (p.Terminal.Valid() || p.Progress.CommittedSteps == 0) {
 		return false
 	}
-	if len(p.PriorReceipts) != 0 && p.Terminal == nil && p.Progress.CommittedSteps == 0 {
+	if len(p.PriorReceipts) != 0 && !p.Terminal.Valid() && p.Progress.CommittedSteps == 0 {
 		return false
 	}
 	for index, receipt := range p.PriorReceipts {
@@ -418,11 +418,9 @@ func (p ProcessCheckpoint) process() *processState {
 	for _, pending := range p.Pending {
 		process.prepare(pending.Position, pending.Effect, pending.Outcome, len(p.Pending))
 	}
-	if p.Terminal != nil {
-		process.terminal = *p.Terminal
-	}
-	if p.ExitedAt != nil {
-		process.finish(*p.ExitedAt)
+	process.terminal = p.Terminal
+	if !p.ExitedAt.IsZero() {
+		process.finish(p.ExitedAt)
 	}
 	return process
 }
@@ -435,12 +433,6 @@ func (p ProcessCheckpoint) clone() ProcessCheckpoint {
 	}
 	p.Waits = slices.Clone(p.Waits)
 	p.Pending = slices.Clone(p.Pending)
-	if p.Terminal != nil {
-		p.Terminal = new(*p.Terminal)
-	}
-	if p.ExitedAt != nil {
-		p.ExitedAt = new(*p.ExitedAt)
-	}
 	return p
 }
 

@@ -249,7 +249,7 @@ func TestCompetitionReturnsAllRejectionsAndPropagatesPredicateFailure(t *testing
 	transition := require(execution.Step(t.Context(), turn(2, refused)))
 	output, ok := transition.Output()
 	result := require(output.Decode[FirstSuccessResult]())
-	if !ok || result.Winner != nil || result.Candidates[0].Rejection == nil || result.Candidates[0].Rejection.Code() != failure.Code() {
+	if !ok || result.Winner != nil || result.Candidates[0].Rejection.Code() != failure.Code() {
 		t.Fatal("child start rejection lost its terminal evidence")
 	}
 }

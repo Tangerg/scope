@@ -60,7 +60,7 @@ func TestWaitingStrategiesReleaseInputsAfterHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		result := require(require(recovered.Await(t.Context())).Output())
-		if result.Winner == nil || *result.Winner != 0 || len(result.Candidates) != 1 || result.Candidates[0].Outcome == nil {
+		if result.Winner == nil || *result.Winner != 0 || len(result.Candidates) != 1 || !result.Candidates[0].Outcome.Valid() {
 			t.Fatal("restored competition lost the winning outcome")
 		}
 		output, ok := result.Candidates[0].Outcome.Output()

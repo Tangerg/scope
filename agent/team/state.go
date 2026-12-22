@@ -34,25 +34,15 @@ func (t taskState) validate(definition *definition) error {
 }
 
 func (t taskState) project() Task {
-	task := Task{Request: t.Request}
-	if process := t.Invocation.Process(); process.Valid() {
-		task.Process = new(process)
-	}
-	if outcome := t.Invocation.Termination(); outcome.Valid() {
-		task.Outcome = new(outcome)
-	}
-	if rejection := t.Invocation.Rejection(); rejection.Valid() {
-		task.Rejection = new(rejection)
-	}
-	return task
+	return Task{Request: t.Request, Process: t.Invocation.Process(), Outcome: t.Invocation.Termination(), Rejection: t.Invocation.Rejection()}
 }
 
 type executionState struct {
-	WorkingState run.Payload       `json:"working_state,omitzero"`
-	TurnNumber   uint64            `json:"turn_number"`
-	Coordinator  *child.Invocation `json:"coordinator,omitzero"`
-	Tasks        []taskState       `json:"tasks,omitempty"`
-	Controls     []ControlReceipt  `json:"controls,omitempty"`
+	WorkingState run.Payload      `json:"working_state,omitzero"`
+	TurnNumber   uint64           `json:"turn_number"`
+	Coordinator  child.Invocation `json:"coordinator,omitzero"`
+	Tasks        []taskState      `json:"tasks,omitempty"`
+	Controls     []ControlReceipt `json:"controls,omitempty"`
 
 	// ReportedEnds counts the ended tasks the latest coordinator input showed.
 	// A continuing decision releases it as soon as it stops depending on it.
@@ -66,14 +56,14 @@ type executionState struct {
 // accept applies a message to the one operation it answers. Controls are the
 // only Effects a decision declares besides child starts, and they come first.
 func (e *executionState) accept(message run.Message) bool {
-	target := e.Coordinator
+	target := &e.Coordinator
 	var answered run.ProcessID
 	switch value := message.(type) {
 	case run.Completion:
-		if uint64(value.Effect.Index) >= uint64(len(e.Controls)) || e.Controls[value.Effect.Index].Result != nil {
+		if uint64(value.Effect.Index) >= uint64(len(e.Controls)) || e.Controls[value.Effect.Index].Result.Valid() {
 			return false
 		}
-		e.Controls[value.Effect.Index].Result = new(value.Outcome)
+		e.Controls[value.Effect.Index].Result = value.Outcome
 		return true
 	case run.Exit:
 		answered = value.Child
@@ -84,7 +74,7 @@ func (e *executionState) accept(message run.Message) bool {
 	if index, found := e.positions[key]; found {
 		target = &e.Tasks[index].Invocation
 	}
-	return target != nil && target.Accept(message)
+	return target.Accept(message)
 }
 
 func (e *executionState) indexTask(key run.ChildKey, position int) bool {
@@ -120,7 +110,7 @@ func (e executionState) awaitsTasks(progress taskProgress) bool {
 }
 
 func (e executionState) awaitsControls() bool {
-	return slices.ContainsFunc(e.Controls, func(receipt ControlReceipt) bool { return receipt.Result == nil })
+	return slices.ContainsFunc(e.Controls, func(receipt ControlReceipt) bool { return !receipt.Result.Valid() })
 }
 
 func (e *executionState) restore(ctx context.Context, definition *definition, point run.RestorePoint) error {
@@ -135,7 +125,7 @@ func (e *executionState) restore(ctx context.Context, definition *definition, po
 	if progress.outstanding > uint64(definition.maxConcurrentTasks) || e.ReportedEnds != nil && *e.ReportedEnds > progress.ended {
 		return ErrInvalidExecutionState
 	}
-	if e.Coordinator != nil {
+	if e.Coordinator.Valid() {
 		return e.restoreCoordinator(point)
 	}
 	checked, err := definition.descriptor.AdmitInput(e.WorkingState)
@@ -200,10 +190,10 @@ func (e *executionState) restoreControls(ctx context.Context, point run.RestoreP
 			return err
 		}
 		_, known := e.positions[receipt.Control.Task]
-		if !known || receipt.Control.validate() != nil || outstanding[index] != (receipt.Result == nil) {
+		if !known || receipt.Control.validate() != nil || outstanding[index] == receipt.Result.Valid() {
 			return ErrInvalidExecutionState
 		}
-		if receipt.Result != nil && (!receipt.Result.Valid() || receipt.Result.Status() == run.SettlementStatusUnknown) {
+		if receipt.Result.Status() == run.SettlementStatusUnknown {
 			return ErrInvalidExecutionState
 		}
 	}

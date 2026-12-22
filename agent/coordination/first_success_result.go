@@ -12,6 +12,6 @@ type FirstSuccessResult struct {
 // CandidateResult holds exactly one of a candidate's termination and the
 // rejection of its start.
 type CandidateResult struct {
-	Outcome   *run.Termination `json:"outcome,omitzero"`
-	Rejection *run.Failure     `json:"rejection,omitzero"`
+	Outcome   run.Termination `json:"outcome,omitzero"`
+	Rejection run.Failure     `json:"rejection,omitzero"`
 }

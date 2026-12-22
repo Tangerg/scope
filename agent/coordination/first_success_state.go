@@ -79,11 +79,7 @@ func (f *firstSuccessState) restore(ctx context.Context, accept SuccessPredicate
 func (f firstSuccessState) result() FirstSuccessResult {
 	result := FirstSuccessResult{Winner: f.Winner, Candidates: make([]CandidateResult, f.Calls.Len())}
 	for index, call := range f.Calls.All() {
-		if outcome := call.Termination(); outcome.Valid() {
-			result.Candidates[index].Outcome = &outcome
-		} else {
-			result.Candidates[index].Rejection = new(call.Rejection())
-		}
+		result.Candidates[index] = CandidateResult{Outcome: call.Termination(), Rejection: call.Rejection()}
 	}
 	return result
 }

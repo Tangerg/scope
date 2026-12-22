@@ -44,9 +44,9 @@ func TestFailureOwnsTerminationClassificationAndDiagnostic(t *testing.T) {
 				t.Fatalf("restored failure changed: %+v", restored)
 			}
 			for _, wire := range []terminationWire{
-				{Cause: kind.terminationCause(), Failure: &failure},
-				{Reason: failure.Message(), Failure: &failure},
-				{Cause: TerminationCauseCompletion, Failure: &failure},
+				{Cause: kind.terminationCause(), Failure: failure},
+				{Reason: failure.Message(), Failure: failure},
+				{Cause: TerminationCauseCompletion, Failure: failure},
 			} {
 				wireData, marshalErr := jsonv2.Marshal(wire)
 				if marshalErr != nil {

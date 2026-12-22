@@ -39,7 +39,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			taskSpec, nextSpec := childStart(t, started[0]), childStart(t, started[1])
 			taskID := require(testTurn(1).Process.Child(taskSpec.Key))
 			visible := require(nextSpec.Input.Decode[Turn]())
-			if len(visible.Tasks) != 1 || visible.Tasks[0].Process == nil || *visible.Tasks[0].Process != taskID {
+			if len(visible.Tasks) != 1 || visible.Tasks[0].Process != taskID {
 				t.Fatal("coordinator was not offered the admitted task")
 			}
 			nextCoordinator := require(testTurn(1).Process.Child(nextSpec.Key))
@@ -47,11 +47,11 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			var expected run.Effect
 			if test.name == "signal" {
 				signal := require(run.NewSignal(run.SignalConfig{ID: require(run.ParseSignalID("follow-up")), Payload: input("continue")}))
-				control.Signal = &signal
+				control.Signal = signal
 				expected = require(run.NewChildSignalEffect(taskID, signal))
 			} else {
-				control.CancelReason = new("no longer needed")
-				expected = require(run.NewChildCancelEffect(taskID, *control.CancelReason))
+				control.CancelReason = "no longer needed"
+				expected = require(run.NewChildCancelEffect(taskID, control.CancelReason))
 			}
 			handoff := input(strings.Repeat("w", 16<<10))
 			decision := Decision{Mode: ModeContinue, State: handoff, Controls: []Control{control}}
@@ -71,7 +71,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 			receipt := require(run.NewFailedSettlement(failure, run.Payload{}))
 			resumed := require(restored.Step(t.Context(), testTurn(5, run.Completion{Effect: fourth.EffectID(0), Outcome: receipt})))
 			observed := require(childStart(t, resumed.Effects()[0]).Input.Decode[Turn]())
-			if len(observed.Controls) != 1 || observed.Controls[0].Result == nil || observed.Controls[0].Result.Status() != run.SettlementStatusFailed || (observed.Tasks[0].Outcome == nil) == (observed.Tasks[0].Rejection == nil) || observed.Tasks[0].Process != nil {
+			if len(observed.Controls) != 1 || observed.Controls[0].Result.Status() != run.SettlementStatusFailed || observed.Tasks[0].Outcome.Valid() == observed.Tasks[0].Rejection.Valid() || observed.Tasks[0].Process.Valid() {
 				t.Fatalf("next coordinator turn lost the ended task or the control rejection: %+v", observed)
 			}
 			handed := require(restored.Snapshot())
@@ -91,7 +91,7 @@ func TestTeamControlsTaskThatEndedDuringCoordinatorTurn(t *testing.T) {
 				t.Fatal("restored a second owner of the coordinator state", err)
 			}
 			saved.WorkingState = run.Payload{}
-			saved.Controls = []ControlReceipt{{Control: control, Result: &receipt}}
+			saved.Controls = []ControlReceipt{{Control: control, Result: receipt}}
 			if _, err := definition.Restore(t.Context(), runtest.RestorePoint(input("initial"), require(run.NewExecutionState(stateKind, saved)), testTurn(5).Process)); !errors.Is(err, ErrInvalidExecutionState) {
 				t.Fatal("restored a second copy of a delivered receipt", err)
 			}

@@ -19,9 +19,9 @@ func TestRecoveryRejectsCheckpointOutputOutsideProgramContractBeforeActivation(t
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
 			terminal := Termination{output: controlValue(EncodePayload(42))}
-			captured := ProcessCheckpoint{Started: started, Terminal: &terminal, Progress: ProcessProgress{CommittedSteps: 1}}
+			captured := ProcessCheckpoint{Started: started, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}}
 			if exited {
-				captured.ExitedAt = &started.At
+				captured.ExitedAt = started.At
 			}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{captured}}
 			cut := Log{Root: log.Root, Entries: []Entry{{LSN: 4, Epoch: 1, Record: checkpoint}}}
@@ -55,10 +55,10 @@ func TestRecoveryRejectsRetainedChildOutputOutsideItsProgramContract(t *testing.
 			terminal := Termination{output: controlValue(EncodePayload("outside the integer contract"))}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 				{Started: parent, State: controlValue(NewExecutionState("test.tree", treeFixtureState{ChildStarted: true})), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}, Yielded: true},
-				{Started: child, SpawnLSN: 5, Terminal: &terminal, Progress: ProcessProgress{CommittedSteps: 1}},
+				{Started: child, SpawnLSN: 5, Terminal: terminal, Progress: ProcessProgress{CommittedSteps: 1}},
 			}}
 			if exited {
-				checkpoint.Processes[1].ExitedAt = &child.At
+				checkpoint.Processes[1].ExitedAt = child.At
 				checkpoint.Processes[0].Inbox = controlValue(NewInbox(Exit{Child: child.Process, Termination: terminal}))
 				checkpoint.Processes[0].Yielded = false
 			}
@@ -145,7 +145,7 @@ func TestRecoveryAdmitsEachTerminalVariant(t *testing.T) {
 			log := integrityInitialLog(t)
 			started := log.Entries[0].Record.(Started)
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{{
-				Started: started, Terminal: &test.termination, ExitedAt: &started.At,
+				Started: started, Terminal: test.termination, ExitedAt: started.At,
 			}}}
 			records := []Record{started, Activated{}}
 			switch test.termination.Status() {

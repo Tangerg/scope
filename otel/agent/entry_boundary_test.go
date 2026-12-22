@@ -70,7 +70,7 @@ func TestObservationRejectsForeignTreeFactsBeforeProjection(t *testing.T) {
 		run.SignalAdmitted{Process: started.Process, Signal: signal, At: started.At},
 		run.ControlRequested{Process: started.Process, Kind: run.ControlCancel, Reason: "stop", At: started.At},
 		run.ExecutionFailed{Process: started.Process, Failure: failure, At: started.At},
-		run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, Terminal: &exited.Termination, ExitedAt: &exited.At}}},
+		run.Checkpoint{Processes: []run.ProcessCheckpoint{{Started: started, Terminal: exited.Termination, ExitedAt: exited.At}}},
 	)
 	for _, record := range records {
 		t.Run(fmt.Sprintf("%T", record), func(t *testing.T) {

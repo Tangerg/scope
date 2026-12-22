@@ -199,7 +199,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 		}},
 		{"terminal wait", func(p *ProcessCheckpoint) {
 			p.Progress.CommittedSteps = 1
-			p.Terminal = &Termination{cause: TerminationCauseHostCancellation, reason: "canceled"}
+			p.Terminal = Termination{cause: TerminationCauseHostCancellation, reason: "canceled"}
 			p.Waits = []WaitCheckpoint{{Wait: kernelWait(), Pending: true}}
 		}},
 	} {
@@ -208,7 +208,7 @@ func TestCheckpointRejectsConflictingProcessFactsBeforeRecovery(t *testing.T) {
 			started := log.Entries[0].Record.(Started)
 			process := ProcessCheckpoint{Started: started}
 			test.change(&process)
-			if process.Terminal == nil && process.Progress.CommittedSteps != 0 {
+			if !process.Terminal.Valid() && process.Progress.CommittedSteps != 0 {
 				process.State = controlValue(NewExecutionState("fixture", started.Input))
 			}
 			checkpoint := Checkpoint{Processes: []ProcessCheckpoint{process}}
@@ -221,7 +221,7 @@ func TestCheckpointHoldsStateExactlyForALiveProcessThatHasStepped(t *testing.T) 
 	log := integrityInitialLog(t)
 	started := log.Entries[0].Record.(Started)
 	state := controlValue(NewExecutionState("fixture", started.Input))
-	terminal := &Termination{output: started.Input}
+	terminal := Termination{output: started.Input}
 	for _, test := range []struct {
 		name     string
 		process  ProcessCheckpoint
@@ -288,7 +288,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 	checkpoint := Checkpoint{Processes: []ProcessCheckpoint{
 		{Started: parent, State: controlValue(NewExecutionState("fixture", parent.Input)),
 			Inbox: controlValue(NewInbox(exit)), Progress: ProcessProgress{CommittedSteps: 1, CompletedEffects: 1}},
-		{Started: child, SpawnLSN: 5, Terminal: &terminal, ExitedAt: &child.At},
+		{Started: child, SpawnLSN: 5, Terminal: terminal, ExitedAt: child.At},
 	}}
 	cut := Log{Root: log.Root, Entries: []Entry{{LSN: 20, Epoch: 1, Record: checkpoint}}}
 	if err := cut.Validate(); err != nil {
@@ -305,7 +305,7 @@ func TestCheckpointRetainsExactlyOneMatchingExitUntilItsParentConsumesIt(t *test
 			c.Processes[0].Inbox = Inbox{}
 		}},
 		{"terminal parent still retains an exit", func(c *Checkpoint) {
-			c.Processes[0].Terminal = &terminal
+			c.Processes[0].Terminal = terminal
 			c.Processes[0].State = ExecutionState{}
 		}},
 		{"duplicate exit", func(c *Checkpoint) {
@@ -399,8 +399,8 @@ func TestCheckpointRejectsConflictingTreeFacts(t *testing.T) {
 		}},
 		{"exited child lacks its parent message", func(c *Checkpoint) {
 			child := &c.Processes[1]
-			child.Terminal = &Termination{output: child.Started.Input}
-			child.ExitedAt = &child.Started.At
+			child.Terminal = Termination{output: child.Started.Input}
+			child.ExitedAt = child.Started.At
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -509,14 +509,14 @@ func TestFailedParentCannotLeaveARunnableChildAtARecoveryCut(t *testing.T) {
 	state := controlValue(log.fold(nil))
 	captured := controlValue(state.checkpoint())
 	worker := &captured.Processes[1]
-	if worker.Terminal == nil || worker.Terminal.Cause() != TerminationCauseParentCancellation {
+	if !worker.Terminal.Valid() || worker.Terminal.Cause() != TerminationCauseParentCancellation {
 		t.Fatalf("failure did not cancel the child: %+v", worker.Terminal)
 	}
 	cut := Log{Root: log.Root, Entries: []Entry{{LSN: log.Head() + 1, Epoch: log.Epoch(), Record: captured}}}
-	if err := integrityAppend(cut, Exited{Process: child, Termination: *worker.Terminal, At: root.At}, Exited{Process: log.Root, Termination: Termination{failure: failure}, At: root.At}).Validate(); err != nil {
+	if err := integrityAppend(cut, Exited{Process: child, Termination: worker.Terminal, At: root.At}, Exited{Process: log.Root, Termination: Termination{failure: failure}, At: root.At}).Validate(); err != nil {
 		t.Fatal(err)
 	}
-	worker.Terminal = nil
+	worker.Terminal = Termination{}
 	worker.State = controlValue(NewExecutionState("fixture", root.Input))
 	if err := cut.Validate(); !errors.Is(err, ErrInvalidLog) {
 		t.Fatalf("runnable child restored below failed parent: %v", err)

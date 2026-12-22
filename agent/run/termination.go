@@ -124,16 +124,13 @@ func (t *Termination) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if !t.Valid() {
 		return errInvalidTermination
 	}
-	wire := terminationWire{
+	return jsoncodec.Encode(encoder, &terminationWire{
 		CorrelationID: t.correlationID,
 		Cause:         t.cause,
 		Reason:        t.reason,
+		Failure:       t.failure,
 		Output:        t.output,
-	}
-	if t.failure.Valid() {
-		wire.Failure = &t.failure
-	}
-	return jsoncodec.Encode(encoder, &wire)
+	})
 }
 
 func (t *Termination) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
@@ -142,10 +139,7 @@ func (t *Termination) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 		return fmt.Errorf("%w: decode: %w", errInvalidTermination, err)
 	}
 	value := Termination{
-		cause: wire.Cause, reason: wire.Reason, correlationID: wire.CorrelationID, output: wire.Output,
-	}
-	if wire.Failure != nil {
-		value.failure = *wire.Failure
+		correlationID: wire.CorrelationID, cause: wire.Cause, reason: wire.Reason, failure: wire.Failure, output: wire.Output,
 	}
 	if !value.wellFormed() {
 		return errInvalidTermination
@@ -158,7 +152,7 @@ type terminationWire struct {
 	CorrelationID string           `json:"correlation_id,omitempty"`
 	Cause         TerminationCause `json:"cause,omitzero"`
 	Reason        string           `json:"reason,omitempty"`
-	Failure       *Failure         `json:"failure,omitzero"`
+	Failure       Failure          `json:"failure,omitzero"`
 	Output        Payload          `json:"output,omitzero"`
 }
 

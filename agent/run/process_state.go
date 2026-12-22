@@ -650,13 +650,9 @@ func (p *processState) checkpoint() (ProcessCheckpoint, error) {
 }
 
 func (p *processState) materialize(state ExecutionState) ProcessCheckpoint {
-	value := ProcessCheckpoint{Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Progress: p.progress, Paused: p.paused, Yielded: p.yielded}
-	if p.terminal.Valid() {
-		terminal := p.terminal
-		value.Terminal = &terminal
-	}
-	if p.exited() {
-		value.ExitedAt = new(p.exitedAt)
+	value := ProcessCheckpoint{
+		Started: p.started, SpawnLSN: p.spawnLSN, State: state, Inbox: p.inbox(), Progress: p.progress,
+		Paused: p.paused, Yielded: p.yielded, Terminal: p.terminal, ExitedAt: p.exitedAt,
 	}
 	value.PriorReceipts = p.receipts.prior(value.Inbox)
 	value.ReapedChildren = slices.SortedFunc(maps.Values(p.reaped), func(a, b ReapedChild) int { return strings.Compare(a.Key.String(), b.Key.String()) })
