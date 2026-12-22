@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,7 +29,7 @@ func TestListModelsUsesTheBoundProvider(t *testing.T) {
 		if got := request.Header.Get("Authorization"); got != "Bearer test-key" {
 			t.Errorf("authentication = %q", got)
 		}
-		if got := request.Header.Get("X-Provider-Binding"); got != "same-binding" {
+		if got := request.Header.Values("X-Provider-Binding"); !slices.Equal(got, []string{"first", "second"}) {
 			t.Errorf("binding header = %q", got)
 		}
 
@@ -38,7 +39,7 @@ func TestListModelsUsesTheBoundProvider(t *testing.T) {
 	defer server.Close()
 	model, err := openai.NewChatCompletions(t.Context(), openai.ChatModelConfig{
 		APIKey: "test-key", BaseURL: server.URL + "/proxy/prefix", HTTPClient: server.Client(),
-		Headers: http.Header{"X-Provider-Binding": {"same-binding"}},
+		Headers: http.Header{"X-Provider-Binding": {"first", "second"}},
 	}, testChatDialect(),
 	)
 	if err != nil {

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -233,6 +235,33 @@ func TestInvalidOriginsAreRejectedAtConstruction(t *testing.T) {
 	_, err := httpguard.New(t.Context(), httpguard.Config{BaseURL: "https://user:secret@api.example/%zz"})
 	if _, escaped := errors.AsType[url.EscapeError](err); !escaped || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("endpoint parse error = %v", err)
+	}
+}
+
+func TestResponseHeaderTimeoutLimitsOnlyTheDefaultClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		<-request.Context().Done()
+	}))
+	defer server.Close()
+	hostErr := errors.New("host transport")
+	host := &http.Client{Transport: &recordingTransport{roundTrip: func(*http.Request) (*http.Response, error) { return nil, hostErr }}}
+	for _, test := range []struct {
+		name   string
+		client *http.Client
+	}{{name: "default client"}, {name: "host client", client: host}} {
+		t.Run(test.name, func(t *testing.T) {
+			client, err := httpguard.New(t.Context(), httpguard.Config{HTTPClient: test.client, BaseURL: server.URL, ResponseHeaderTimeout: time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := client.Get(server.URL)
+			if response != nil {
+				_ = response.Body.Close()
+			}
+			if failure, ok := errors.AsType[net.Error](err); test.client == nil && (!ok || !failure.Timeout()) || test.client != nil && !errors.Is(err, hostErr) {
+				t.Fatalf("Get() error = %v", err)
+			}
+		})
 	}
 }
 

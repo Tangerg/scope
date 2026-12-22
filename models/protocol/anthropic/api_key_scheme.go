@@ -3,12 +3,10 @@ package anthropic
 import "fmt"
 
 const (
-	headerAuthorization      = "Authorization"
-	headerProxyAuthorization = "Proxy-Authorization"
-	headerXAPIKey            = "X-Api-Key"
-	headerAPIKey             = "Api-Key"
-	headerCookie             = "Cookie"
-	headerAnthropicVersion   = "Anthropic-Version"
+	headerAuthorization    = "Authorization"
+	headerXAPIKey          = "X-Api-Key"
+	headerAPIKey           = "Api-Key"
+	headerAnthropicVersion = "Anthropic-Version"
 )
 
 // Credential placement belongs to the endpoint binding. Ordinary metadata

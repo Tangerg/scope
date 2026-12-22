@@ -26,16 +26,10 @@ import (
 )
 
 const (
-	defaultAPIBaseURL            = "https://api.openai.com/v1/"
+	defaultAPIBaseURL = "https://api.openai.com/v1/"
+	// Direct service construction skips the SDK's defaults along with ambient
+	// settings, so the binding restores its header deadline.
 	defaultResponseHeaderTimeout = 10 * time.Minute
-)
-
-const (
-	headerAuthorization      = "Authorization"
-	headerProxyAuthorization = "Proxy-Authorization"
-	headerAPIKey             = "Api-Key"
-	headerXAPIKey            = "X-Api-Key"
-	headerCookie             = "Cookie"
 )
 
 type apiConfig struct {
@@ -84,24 +78,11 @@ func (a apiConfig) admit() (*url.URL, http.Header, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("openai: BaseURL: %w", err)
 	}
-	headers, err := a.headers()
-	return endpoint, headers, err
-}
-
-func (a apiConfig) headers() (http.Header, error) {
-	headers := make(http.Header, len(a.Headers))
-	for name, values := range a.Headers {
-		key := http.CanonicalHeaderKey(name)
-		switch key {
-		case headerAuthorization, headerProxyAuthorization, headerAPIKey, headerXAPIKey, headerCookie:
-			return nil, fmt.Errorf("openai: header %q is owned by the credential binding", key)
-		}
-		if _, duplicate := headers[key]; duplicate {
-			return nil, fmt.Errorf("openai: duplicate header %q", key)
-		}
-		headers[key] = values
+	headers, err := httpguard.CallerHeaders(a.Headers)
+	if err != nil {
+		return nil, nil, fmt.Errorf("openai: Headers: %w", err)
 	}
-	return headers, nil
+	return endpoint, headers, nil
 }
 
 func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, error) {
@@ -110,7 +91,7 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 		return nil, err
 	}
 	baseURL := endpoint.String()
-	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
+	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.HTTPClient, BaseURL: baseURL, ResponseHeaderTimeout: defaultResponseHeaderTimeout})
 	if err != nil {
 		return nil, err
 	}
@@ -124,26 +105,12 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 		options = append(options, option.WithMaxRetries(*a.MaxRetries))
 	}
 	for name, values := range headers {
+		options = append(options, option.WithHeaderDel(name))
 		for _, value := range values {
-			options = append(options, option.WithHeader(name, value))
+			options = append(options, option.WithHeaderAdd(name, value))
 		}
 	}
 	return options, nil
-}
-
-// Direct service construction skips SDK defaults along with ambient settings.
-// Its header deadline must not become a deadline on long-lived response bodies.
-func (a apiConfig) httpClient() *http.Client {
-	if a.HTTPClient != nil {
-		return a.HTTPClient
-	}
-	transport := http.DefaultTransport
-	if standard, ok := transport.(*http.Transport); ok {
-		owned := standard.Clone()
-		owned.ResponseHeaderTimeout = defaultResponseHeaderTimeout
-		transport = owned
-	}
-	return &http.Client{Transport: transport}
 }
 
 type api struct {

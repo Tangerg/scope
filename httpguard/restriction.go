@@ -9,12 +9,6 @@ import (
 	"github.com/samber/lo"
 )
 
-const (
-	headerAuthorization      = "Authorization"
-	headerProxyAuthorization = "Proxy-Authorization"
-	headerCookie             = "Cookie"
-)
-
 // Restrict returns a copy of client whose requests, including every redirect,
 // reach only the origins supplied at construction. A nil client is an empty
 // client on the default transport. The host keeps ownership of the shared
@@ -38,8 +32,8 @@ type DeliveryConfig struct {
 	// such as an API that serves its own files; the zero value strips them
 	// from every request.
 	CredentialOrigin Origin
-	// CredentialHeaders names provider credentials removed alongside
-	// Authorization, Proxy-Authorization, and Cookie.
+	// CredentialHeaders names provider credentials removed alongside the
+	// conventional ones.
 	CredentialHeaders []string
 }
 
@@ -52,11 +46,10 @@ func NewDeliveryClient(config DeliveryConfig) (*http.Client, error) {
 	}
 	owned := copyClient(config.HTTPClient)
 	owned.Jar = nil
-	headers := append([]string{headerAuthorization, headerProxyAuthorization, headerCookie}, config.CredentialHeaders...)
 	restriction{
 		allowed:         config.Destination,
 		refuseDowngrade: true,
-		credentials:     &credentialPolicy{keep: config.CredentialOrigin, headers: headers},
+		credentials:     &credentialPolicy{keep: config.CredentialOrigin, headers: slices.Concat(credentialHeaders, config.CredentialHeaders)},
 	}.apply(owned)
 	return owned, nil
 }

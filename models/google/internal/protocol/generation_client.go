@@ -11,22 +11,19 @@ import (
 	"iter"
 	"net/http"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/Tangerg/sse"
 	"google.golang.org/genai"
 
 	"github.com/Tangerg/scope/core/invocation"
+	"github.com/Tangerg/scope/httpguard"
 )
 
 const (
-	maxGenerationEventBytes  = 256 << 20
-	headerAuthorization      = "Authorization"
-	headerProxyAuthorization = "Proxy-Authorization"
-	headerGoogleAPIKey       = "X-Goog-Api-Key"
-	headerAPIKey             = "Api-Key"
-	headerXAPIKey            = "X-Api-Key"
-	headerCookie             = "Cookie"
+	maxGenerationEventBytes = 256 << 20
+	headerGoogleAPIKey      = "X-Goog-Api-Key"
 )
 
 // GenerationClient owns GenerateContent's native request and response boundary.
@@ -162,26 +159,21 @@ func (g *GenerationClient) request(ctx context.Context, model string, contents [
 	return response, cancel, nil
 }
 
+// requestHeaders lets one request's headers replace the binding's.
 func (g *GenerationClient) requestHeaders(options *genai.HTTPOptions) (http.Header, error) {
-	headers := make(http.Header, len(g.config.HTTPOptions.Headers))
+	headers := make(http.Header)
+	if options != nil {
+		admitted, err := httpguard.CallerHeaders(options.Headers, headerGoogleAPIKey)
+		if err != nil {
+			return nil, fmt.Errorf("google: request headers: %w", err)
+		}
+		headers = admitted
+	}
 	for name, values := range g.config.HTTPOptions.Headers {
-		headers[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
-	}
-	if options == nil {
-		return headers, nil
-	}
-	seen := make(map[string]struct{}, len(options.Headers))
-	for name, values := range options.Headers {
 		key := http.CanonicalHeaderKey(name)
-		switch key {
-		case headerAuthorization, headerProxyAuthorization, headerGoogleAPIKey, headerAPIKey, headerXAPIKey, headerCookie:
-			return nil, fmt.Errorf("google: header %q is owned by the credential binding", key)
+		if _, replaced := headers[key]; !replaced {
+			headers[key] = slices.Clone(values)
 		}
-		if _, duplicate := seen[key]; duplicate {
-			return nil, fmt.Errorf("google: duplicate request header %q", key)
-		}
-		seen[key] = struct{}{}
-		headers[key] = append([]string(nil), values...)
 	}
 	return headers, nil
 }

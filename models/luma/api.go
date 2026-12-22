@@ -28,21 +28,6 @@ func (a apiConfig) validate() error {
 	return nil
 }
 
-// The SDK's default client factory is private; an origin-bound client must
-// preserve its header wait limit without imposing a deadline on response bodies.
-func (a apiConfig) httpClient() *http.Client {
-	if a.HTTPClient != nil {
-		return a.HTTPClient
-	}
-	transport := http.DefaultTransport
-	if standard, ok := transport.(*http.Transport); ok && standard != nil {
-		owned := standard.Clone()
-		owned.ResponseHeaderTimeout = defaultResponseHeaderTimeout
-		transport = owned
-	}
-	return &http.Client{Transport: transport}
-}
-
 type api struct {
 	client *lumaagents.Client
 }
@@ -52,7 +37,7 @@ func newAPI(ctx context.Context, config apiConfig) (*api, error) {
 		return nil, err
 	}
 	baseURL := cmp.Or(config.BaseURL, DefaultBaseURL)
-	boundClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.httpClient(), BaseURL: baseURL})
+	boundClient, err := httpguard.New(ctx, httpguard.Config{HTTPClient: config.HTTPClient, BaseURL: baseURL, ResponseHeaderTimeout: defaultResponseHeaderTimeout})
 	if err != nil {
 		return nil, fmt.Errorf("luma: HTTP client: %w", err)
 	}

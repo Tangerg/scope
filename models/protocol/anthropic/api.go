@@ -22,7 +22,9 @@ import (
 )
 
 const (
-	defaultAPIBaseURL            = "https://api.anthropic.com/"
+	defaultAPIBaseURL = "https://api.anthropic.com/"
+	// WithoutEnvironmentDefaults also omits the SDK's HTTP default, so the
+	// binding restores its header deadline.
 	defaultResponseHeaderTimeout = 10 * time.Minute
 )
 
@@ -67,21 +69,13 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 	if err != nil {
 		return nil, err
 	}
-	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.httpClient(), BaseURL: baseURL})
+	client, err := httpguard.New(ctx, httpguard.Config{HTTPClient: a.HTTPClient, BaseURL: baseURL, ResponseHeaderTimeout: defaultResponseHeaderTimeout})
 	if err != nil {
 		return nil, err
 	}
-	headers := make(http.Header, len(a.Headers))
-	for name, values := range a.Headers {
-		key := http.CanonicalHeaderKey(name)
-		switch key {
-		case headerAuthorization, headerProxyAuthorization, headerXAPIKey, headerAPIKey, headerCookie, headerAnthropicVersion:
-			return nil, fmt.Errorf("anthropic: header %q is owned by the credential or wire binding", key)
-		}
-		if _, duplicate := headers[key]; duplicate {
-			return nil, fmt.Errorf("anthropic: duplicate header %q", key)
-		}
-		headers[key] = values
+	headers, err := httpguard.CallerHeaders(a.Headers, headerAnthropicVersion)
+	if err != nil {
+		return nil, fmt.Errorf("anthropic: Headers: %w", err)
 	}
 	options := []option.RequestOption{
 		option.WithoutEnvironmentDefaults(), option.WithBaseURL(baseURL), option.WithHTTPClient(client),
@@ -92,30 +86,12 @@ func (a apiConfig) requestOptions(ctx context.Context) ([]option.RequestOption, 
 		options = append(options, option.WithMaxRetries(*a.MaxRetries))
 	}
 	for name, values := range headers {
-		if len(values) == 0 {
-			options = append(options, option.WithHeaderDel(name))
-			continue
-		}
+		options = append(options, option.WithHeaderDel(name))
 		for _, value := range values {
-			options = append(options, option.WithHeader(name, value))
+			options = append(options, option.WithHeaderAdd(name, value))
 		}
 	}
 	return options, nil
-}
-
-// WithoutEnvironmentDefaults also omits the SDK's HTTP default. Restore its
-// header deadline without timing out an otherwise healthy streaming body.
-func (a apiConfig) httpClient() *http.Client {
-	if a.HTTPClient != nil {
-		return a.HTTPClient
-	}
-	transport := http.DefaultTransport
-	if standard, ok := transport.(*http.Transport); ok {
-		owned := standard.Clone()
-		owned.ResponseHeaderTimeout = defaultResponseHeaderTimeout
-		transport = owned
-	}
-	return &http.Client{Transport: transport}
 }
 
 type api struct {
