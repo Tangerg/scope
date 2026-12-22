@@ -1,6 +1,7 @@
 package interaction
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/Tangerg/scope/agent/run"
@@ -37,8 +38,8 @@ func (t ToolOutcome) Valid() bool {
 
 // DecodeToolSettlement projects the committed outcome for call.
 func DecodeToolSettlement(call chat.ToolCall, outcome run.Settlement) (ToolSettlement, error) {
-	if call.Validate() != nil {
-		return ToolSettlement{}, ErrInvalidProtocol
+	if err := call.Validate(); err != nil {
+		return ToolSettlement{}, fmt.Errorf("%w: tool call: %w", ErrInvalidProtocol, err)
 	}
 	executed, err := operationToolCall.read(outcome)
 	if err != nil {

@@ -64,11 +64,14 @@ func (m ModelSettlement) observed() observedWork {
 // ValidateResolution checks a proposed classification against the work
 // already observed for this call. Only an unknown can be resolved.
 func (m ModelSettlement) ValidateResolution(next ModelOutcome) error {
-	if m.Outcome != ModelOutcomeUnknown || !next.Valid() || next == ModelOutcomeUnknown {
-		return ErrInvalidProtocol
+	if m.Outcome != ModelOutcomeUnknown {
+		return fmt.Errorf("%w: a %s model call is already resolved", ErrInvalidProtocol, m.Outcome)
+	}
+	if !next.Valid() || next == ModelOutcomeUnknown {
+		return fmt.Errorf("%w: a resolution must be a definite outcome", ErrInvalidProtocol)
 	}
 	if next == ModelOutcomeNotExecuted && m.observed().confirmsExecution() {
-		return ErrInvalidProtocol
+		return fmt.Errorf("%w: observed work proves the model call ran", ErrInvalidProtocol)
 	}
 	return nil
 }

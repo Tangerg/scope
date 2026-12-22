@@ -2,6 +2,7 @@ package interaction
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/Tangerg/scope/agent/internal/strategy/child"
 	"github.com/Tangerg/scope/agent/run"
@@ -100,4 +101,18 @@ func (d Delegate) childSpec(sequence uint64, call chat.ToolCall) (run.ChildSpec,
 		return run.ChildSpec{}, fmt.Errorf("arguments violate the delegated worker input contract: %w", err)
 	}
 	return spec, nil
+}
+
+const delegateChildKeyNamespace = "interaction.delegate"
+
+// DelegateChildKey is the key under which the model call with that sequence
+// starts the child its toolCall delegates to, so a Host can find that child.
+func DelegateChildKey(modelCallSequence uint64, toolCall chat.ToolCall) (run.ChildKey, error) {
+	if modelCallSequence == 0 {
+		return run.ChildKey{}, fmt.Errorf("%w: model call sequence is zero", ErrInvalidProtocol)
+	}
+	if err := toolCall.Validate(); err != nil {
+		return run.ChildKey{}, fmt.Errorf("%w: tool call: %w", ErrInvalidProtocol, err)
+	}
+	return run.DeriveChildKey(delegateChildKeyNamespace, strconv.FormatUint(modelCallSequence, 10), toolCall.ID, toolCall.Name)
 }

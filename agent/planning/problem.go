@@ -17,13 +17,13 @@ type Problem struct {
 
 func NewProblem(initial WorldState, goal Goal, actions ...Action) (Problem, error) {
 	if !goal.Valid() {
-		return Problem{}, fmt.Errorf("%w: Goal", ErrInvalidProblem)
+		return Problem{}, fmt.Errorf("%w: a Goal is required", ErrInvalidProblem)
 	}
 	values := slices.Clone(actions)
 	seen := make(map[string]struct{}, len(values))
 	for index, action := range values {
 		if !action.Valid() {
-			return Problem{}, fmt.Errorf("%w: Action %d", ErrInvalidProblem, index)
+			return Problem{}, fmt.Errorf("%w: Action %d is invalid", ErrInvalidProblem, index)
 		}
 		if _, duplicate := seen[action.name]; duplicate {
 			return Problem{}, fmt.Errorf("%w: duplicate Action %q", ErrInvalidProblem, action.name)
