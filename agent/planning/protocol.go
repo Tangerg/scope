@@ -1,43 +1,27 @@
 package planning
 
 import (
-	"fmt"
-
-	"github.com/Tangerg/scope/agent/internal/jsonwire"
 	"github.com/Tangerg/scope/agent/internal/strategy/stepfail"
 	"github.com/Tangerg/scope/agent/run"
 )
 
-type operation string
-
-const (
-	operationSense  operation = "sense"
-	operationAction operation = "action"
-)
-
-// effectEnvelope is a sense request unless it names an Action.
-type effectEnvelope struct {
-	Input  run.Payload `json:"input"`
-	Action *actionCall `json:"action,omitzero"`
+// declaredOperation is the payload of a dispatcher Effect: the Action it
+// attempts, or no Action when it senses. The process input and the observation
+// it acts on are already recorded, so they reach the dispatcher as an operand.
+type declaredOperation struct {
+	Action string `json:"action,omitempty"`
 }
 
-func (e effectEnvelope) operation() operation {
-	if e.Action != nil {
-		return operationAction
+func (d declaredOperation) effect(policy run.EffectPolicy) (run.Effect, error) {
+	payload, err := run.EncodePayload(d)
+	if err != nil {
+		return run.Effect{}, err
 	}
-	return operationSense
+	return run.NewDispatcherEffect(payload, policy)
 }
 
-// actionCall names the bound Action; the binding owns its description.
-type actionCall struct {
-	Name       string     `json:"name"`
-	WorldState WorldState `json:"world_state" jsonwire:"required"`
-}
-
-func (a *actionCall) UnmarshalJSON(data []byte) error {
-	type wire actionCall
-	return jsonwire.DecodeInto(data, (*wire)(a))
-}
+// sensingPolicy lets sensing repeat because it is side-effect-free.
+var sensingPolicy = run.EffectPolicy{Replay: run.ReplayPolicySameIdentity}
 
 // The settlement status owns whether an operation succeeded. A successful
 // sensing settlement carries the observed world state and a successful Action
@@ -55,49 +39,6 @@ const (
 	failureCodePlanningSensingFailed    = "planning.sensing.failed"
 	failureCodePlanningActionFailed     = "planning.action.failed"
 )
-
-// newSenseEffect declares sensing, which is side-effect-free and so may repeat.
-func newSenseEffect(input run.Payload) (run.Effect, error) {
-	payload, err := run.EncodePayload(effectEnvelope{Input: input})
-	if err != nil {
-		return run.Effect{}, err
-	}
-	return run.NewDispatcherEffect(payload, run.EffectPolicy{Replay: run.ReplayPolicySameIdentity})
-}
-
-// newActionEffect declares a dispatcher Action the Planner selected, under the
-// policy its binding declared. Its plan passed EvaluatePlan against the
-// current state, so the Action applies.
-func newActionEffect(input run.Payload, binding actionDeclaration, state WorldState) (run.Effect, error) {
-	payload, err := run.EncodePayload(effectEnvelope{
-		Input: input,
-		Action: &actionCall{
-			Name: binding.action.name, WorldState: state,
-		},
-	})
-	if err != nil {
-		return run.Effect{}, err
-	}
-	return run.NewDispatcherEffect(payload, binding.policy)
-}
-
-func decodeEffect(payload run.Payload) (effectEnvelope, error) {
-	envelope, err := payload.Decode[effectEnvelope]()
-	if err != nil {
-		return effectEnvelope{}, fmt.Errorf("%w: decode Effect: %w", ErrInvalidProtocol, err)
-	}
-	if !envelope.valid() {
-		return effectEnvelope{}, ErrInvalidProtocol
-	}
-	return envelope, nil
-}
-
-func (e effectEnvelope) valid() bool {
-	if !e.Input.Valid() {
-		return false
-	}
-	return e.Action == nil || run.QualifiedName(e.Action.Name).Valid()
-}
 
 func senseSettlement(state WorldState, cause error) (run.Settlement, error) {
 	if cause != nil {

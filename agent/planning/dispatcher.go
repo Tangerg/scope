@@ -18,43 +18,29 @@ type dispatcher struct {
 	executors  []ActionExecutor
 }
 
-// Dispatch executes one validated Planning protocol operation. Sensor errors
-// other than local writer interruption and valid ActionResult failures are
-// definite failed settlements; an ActionExecutor error leaves the Effect
+// Dispatch executes the request the Execution holds for this Effect. Sensor
+// errors other than local writer interruption and valid ActionResult failures
+// are definite failed settlements; an ActionExecutor error leaves the Effect
 // outcome unknown. The Runtime enforces the capabilities Policy declares for
-// each Action before dispatch. Input that
-// violates the definition schema or an Action whose binding does not admit the
-// request's world state returns a failed contract settlement; Execution
-// consumes it as a contract failure without another external attempt.
+// each Action before dispatch.
 func (d *dispatcher) Dispatch(
 	ctx context.Context,
 	request run.EffectRequest,
 	_ run.DeltaEmitter,
 ) (run.Settlement, error) {
-	envelope, err := decodeEffect(request.Effect().Payload())
-	if err != nil {
-		return planningFailureSettlement(err)
-	}
-	input, err := d.definition.descriptor.AdmitInput(envelope.Input)
-	if err != nil {
-		return planningFailureSettlement(fmt.Errorf("%w: Effect Input: %w", ErrInvalidProtocol, err))
-	}
-	switch envelope.operation() {
-	case operationSense:
-		return d.sense(ctx, request.ID(), input)
-	case operationAction:
-		return d.execute(ctx, request, input, *envelope.Action)
+	switch operation := request.Operand().(type) {
+	case SenseRequest:
+		return d.sense(ctx, operation)
+	case ActionRequest:
+		return d.execute(ctx, operation)
 	default:
-		return planningFailureSettlement(ErrInvalidProtocol)
+		return planningFailureSettlement(errOperandRequired)
 	}
 }
 
-func (d *dispatcher) sense(
-	ctx context.Context,
-	effectID run.EffectID,
-	input run.Payload,
-) (run.Settlement, error) {
-	request := SenseRequest{EffectID: effectID, Input: input}
+var errOperandRequired = fmt.Errorf("%w: the Effect has no request in this process", ErrInvalidProtocol)
+
+func (d *dispatcher) sense(ctx context.Context, request SenseRequest) (run.Settlement, error) {
 	state, senseErr := d.sensor.Sense(ctx, request)
 	cause := context.Cause(ctx)
 	if errors.Is(cause, run.ErrWriterStopped) && (errors.Is(senseErr, ctx.Err()) || errors.Is(senseErr, cause)) {
@@ -67,30 +53,15 @@ func (d *dispatcher) sense(
 	return settlement, nil
 }
 
-func (d *dispatcher) execute(
-	ctx context.Context,
-	effectRequest run.EffectRequest,
-	input run.Payload,
-	call actionCall,
-) (run.Settlement, error) {
-	index, found := d.definition.bindingsByName[call.Name]
-	if !found {
-		return planningFailureSettlement(fmt.Errorf("%w: Action %q is not bound", ErrInvalidProtocol, call.Name))
-	}
-	binding := d.definition.bindings[index]
-	if binding.delegatesToChild() || !binding.action.Applicable(call.WorldState) {
-		return planningFailureSettlement(fmt.Errorf("%w: Action %q does not match frozen binding", ErrInvalidProtocol, call.Name))
-	}
-	request := ActionRequest{
-		EffectID: effectRequest.ID(), Input: input, ActionName: call.Name,
-		ActionDescription: binding.action.description, WorldState: call.WorldState,
-	}
-	result, err := d.executors[index].Execute(ctx, request)
+func (d *dispatcher) execute(ctx context.Context, request ActionRequest) (run.Settlement, error) {
+	// The Execution that built the request admitted its Action against this definition.
+	executor := d.executors[d.definition.bindingsByName[request.ActionName]]
+	result, err := executor.Execute(ctx, request)
 	if err != nil {
-		return run.Settlement{}, fmt.Errorf("planning: execute Action %q: %w", call.Name, err)
+		return run.Settlement{}, fmt.Errorf("planning: execute Action %q: %w", request.ActionName, err)
 	}
 	if !result.Valid() {
-		return run.Settlement{}, fmt.Errorf("planning: Action %q returned an invalid result", call.Name)
+		return run.Settlement{}, fmt.Errorf("planning: Action %q returned an invalid result", request.ActionName)
 	}
 	return NewActionSettlement(result)
 }

@@ -42,10 +42,27 @@ func (e *execution) Snapshot() (run.ExecutionState, error) {
 	return e.state.snapshot()
 }
 
+// Operand hands the dispatcher the request that the awaited operation stands
+// for. The state keeps the observation unchanged until the operation settles.
+func (e *execution) Operand(effect run.EffectID) any {
+	switch {
+	case e.state.Sense != nil && e.state.Sense.effect == effect:
+		return SenseRequest{EffectID: effect, Input: e.input}
+	case e.state.Action != nil && e.state.Action.effect == effect:
+		binding, _ := e.definition.binding(e.state.Action.Name)
+		return ActionRequest{
+			EffectID: effect, Input: e.input, ActionName: binding.action.name,
+			ActionDescription: binding.action.description, WorldState: e.state.WorldState,
+		}
+	default:
+		return nil
+	}
+}
+
 // requestSense observes the world, confirming the named completed Action when
 // confirms is not empty.
 func (e *execution) requestSense(turn run.Turn, consumedMessages uint32, confirms string) (run.Transition, error) {
-	effect, err := newSenseEffect(e.input)
+	effect, err := declaredOperation{}.effect(sensingPolicy)
 	if err != nil {
 		return run.Transition{}, err
 	}
@@ -128,7 +145,7 @@ func (e *execution) startAction(turn run.Turn, consumedMessages uint32, binding 
 	if binding.delegatesToChild() {
 		return e.startChild(turn, consumedMessages, binding)
 	}
-	effect, err := newActionEffect(e.input, binding, e.state.WorldState)
+	effect, err := declaredOperation{Action: binding.action.name}.effect(binding.policy)
 	if err != nil {
 		return run.Transition{}, err
 	}

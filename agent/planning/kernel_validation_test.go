@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -68,18 +69,33 @@ func validationWorld(t testing.TB) WorldState {
 	return mustWorldState(t, mustCondition(t, "world.ready", TruthTrue))
 }
 
-func TestActionRequiresAnExplicitObservation(t *testing.T) {
-	for _, raw := range []string{
-		`{"input":"ok","action":{"name":"finish"}}`,
-		`{"input":"ok","action":{"name":"finish","world_state":null}}`,
-	} {
-		if _, err := decodeEffect(planningValue(run.ParsePayload([]byte(raw)))); !errors.Is(err, ErrInvalidProtocol) {
-			t.Errorf("accepted missing observation in %s: %v", raw, err)
-		}
+func TestOperandIsTheRequestOfTheAwaitedOperation(t *testing.T) {
+	config := validationConfig(t)
+	action := config.Actions[0].Action()
+	definition := planningValue(validationDefinition(config))
+	input := planningValue(run.EncodePayload("task"))
+	running := planningValue(definition.Start(input))
+	planningValue(running.Step(t.Context(), validationTurn(1)))
+	sensing, acting := validationTurn(1).EffectID(0), validationTurn(2).EffectID(0)
+	settled := run.Completion{Effect: sensing, Outcome: planningValue(senseSettlement(validationWorld(t), nil))}
+	want := map[run.EffectID]any{
+		sensing: SenseRequest{EffectID: sensing, Input: input},
+		acting:  ActionRequest{EffectID: acting, Input: input, ActionName: action.Name(), ActionDescription: action.Description(), WorldState: validationWorld(t)},
 	}
-	empty := planningValue(run.ParsePayload([]byte(`{"input":"ok","action":{"name":"finish","world_state":{"conditions":[]}}}`)))
-	if _, err := decodeEffect(empty); err != nil {
-		t.Fatalf("rejected empty observation: %v", err)
+	for _, awaited := range []run.EffectID{sensing, acting} {
+		if awaited == acting {
+			planningValue(running.Step(t.Context(), validationTurn(2, settled)))
+		}
+		restored := planningValue(definition.Restore(t.Context(), runtest.RestorePoint(input, planningValue(running.Snapshot()), awaited.Process, awaited.Position())))
+		for name, execution := range map[string]run.Execution{"running": running, "restored": restored} {
+			source := execution.(run.OperandSource)
+			for effect, request := range want {
+				got := source.Operand(effect)
+				if effect == awaited && !reflect.DeepEqual(got, request) || effect != awaited && got != nil {
+					t.Fatalf("%s execution awaiting %v answered %v with %+v", name, awaited, effect, got)
+				}
+			}
+		}
 	}
 }
 
@@ -338,30 +354,20 @@ func TestPlanningSensingFailuresRemainDefiniteAndClassified(t *testing.T) {
 	}
 }
 
-func TestPlanningDispatcherRejectsLocalContractErrorsBeforeExternalWork(t *testing.T) {
+func TestPlanningDispatcherRequiresTheRequestOfItsExecution(t *testing.T) {
 	config := validationConfig(t)
 	executor := ActionExecutorFunc(func(context.Context, ActionRequest) (ActionResult, error) {
-		t.Error("invalid request reached executor")
+		t.Error("an absent request reached the executor")
 		return ActionSucceeded(), nil
 	})
 	config.Actions[0] = planningValue(NewDispatcherBinding(DispatcherBindingConfig{Action: config.Actions[0].Action(), Executor: executor}))
 	config.Sensor = SensorFunc(func(context.Context, SenseRequest) (WorldState, error) {
-		t.Error("invalid request reached sensor")
+		t.Error("an absent request reached the sensor")
 		return WorldState{}, nil
 	})
 	dispatcher := planningValue(config.binding(planningValue(jsonschema.For[string]()))).Dispatcher
-	for _, test := range []struct {
-		name    string
-		payload []byte
-	}{
-		{"unknown member", []byte(`{"input":"task","other":true}`)},
-		{"input schema", mustJSON(t, effectEnvelope{Input: planningValue(run.EncodePayload(42))})},
-		{"unknown action", mustJSON(t, effectEnvelope{Input: planningValue(run.EncodePayload("task")), Action: &actionCall{Name: "action.unknown", WorldState: validationWorld(t)}})},
-		{"inapplicable action", mustJSON(t, effectEnvelope{Input: planningValue(run.EncodePayload("task")), Action: &actionCall{Name: config.Actions[0].Action().Name()}})},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			conformancetest.CheckDispatcherRejection(t, dispatcher, planningValue(run.NewDispatcherEffect(planningValue(run.ParsePayload(test.payload)), run.EffectPolicy{Replay: run.ReplayPolicyNever})))
-		})
+	for _, operation := range []declaredOperation{{}, {Action: config.Actions[0].Action().Name()}} {
+		conformancetest.CheckDispatcherRejection(t, dispatcher, planningValue(operation.effect(sensingPolicy)))
 	}
 }
 
@@ -425,8 +431,7 @@ func TestPlanningChildRejectionIsObservedBeforeReplanning(t *testing.T) {
 	failure := planningValue(run.NewFailure(run.FailureKindContract, "test.child.rejected", "admission refused"))
 	rejected := run.Completion{Effect: validationTurn(2).EffectID(0), Outcome: planningValue(run.NewFailedSettlement(failure, run.Payload{}))}
 	observe := planningValue(execution.Step(t.Context(), validationTurn(3, rejected)))
-	envelope := planningValue(decodeEffect(observe.Effects()[0].Payload()))
-	if envelope.operation() != operationSense {
+	if operation := planningValue(observe.Effects()[0].Payload().Decode[declaredOperation]()); operation.Action != "" {
 		t.Fatal("child rejection replanned against an old world observation")
 	}
 	restored := planningValue(definition.Restore(t.Context(), runtest.RestorePoint(input, planningValue(execution.Snapshot()), validationTurn(1).Process, validationTurn(3).EffectID(0).Position())))
@@ -552,14 +557,18 @@ func TestPlanningBindingsRequireOneExecutionOwner(t *testing.T) {
 	}
 	for _, replay := range []run.ReplayPolicy{run.ReplayPolicyNever, run.ReplayPolicySameIdentity} {
 		binding := planningValue(NewDispatcherBinding(DispatcherBindingConfig{Action: action, Executor: executor, Replay: replay}))
-		effect := planningValue(newActionEffect(planningValue(run.EncodePayload("task")), binding.declaration, validationWorld(t)))
-		if effect.Policy().Replay != replay {
+		bound := validationConfig(t)
+		bound.Actions[0] = binding
+		execution := planningValue(planningValue(validationDefinition(bound)).Start(planningValue(run.EncodePayload("task"))))
+		sense := planningValue(execution.Step(t.Context(), validationTurn(1))).Effects()[0]
+		if sense.Policy().Replay != run.ReplayPolicySameIdentity {
+			t.Fatal("side-effect-free sensing was declared unrepeatable")
+		}
+		observed := run.Completion{Effect: validationTurn(1).EffectID(0), Outcome: planningValue(senseSettlement(validationWorld(t), nil))}
+		attempt := planningValue(execution.Step(t.Context(), validationTurn(2, observed))).Effects()[0]
+		if attempt.Policy().Replay != replay {
 			t.Fatal("the action Effect did not carry the action's replay declaration")
 		}
-	}
-	sense := planningValue(newSenseEffect(planningValue(run.EncodePayload("task"))))
-	if sense.Policy().Replay != run.ReplayPolicySameIdentity {
-		t.Fatal("side-effect-free sensing was declared unrepeatable")
 	}
 }
 
