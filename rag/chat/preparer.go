@@ -199,13 +199,9 @@ func (p PreparedRequest) Call(ctx context.Context, next corechat.Model) (*corech
 		return nil, errors.New("rag: chat model is nil")
 	}
 	response, err := next.Call(ctx, p.request.Clone())
-	if response == nil {
-		if err != nil {
-			return nil, err
-		}
+	if response == nil && err == nil {
 		return nil, ErrNilResponse
 	}
-
 	return response, err
 }
 
@@ -226,21 +222,11 @@ func (p PreparedRequest) Stream(ctx context.Context, next corechat.Streamer) ite
 			yield(nil, corechat.ErrNilStream)
 			return
 		}
-		for delta, streamErr := range sequence {
-			if delta == nil {
-				if streamErr != nil {
-					yield(nil, streamErr)
-					return
-				}
-				yield(nil, ErrNilResponse)
-				return
+		for delta, err := range sequence {
+			if delta == nil && err == nil {
+				err = ErrNilResponse
 			}
-
-			if streamErr != nil {
-				yield(delta, streamErr)
-				return
-			}
-			if !yield(delta, nil) {
+			if !yield(delta, err) || err != nil {
 				return
 			}
 		}

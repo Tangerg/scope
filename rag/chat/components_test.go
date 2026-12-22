@@ -174,6 +174,38 @@ func (c contextBytesCounter) CountText(_ context.Context, text string) (int, err
 	return len(text), nil
 }
 
+type countedContext struct {
+	contextBytesCounter
+	calls *int
+}
+
+func (c countedContext) CountText(ctx context.Context, text string) (int, error) {
+	*c.calls++
+	return c.contextBytesCounter.CountText(ctx, text)
+}
+
+// A counter can be a provider endpoint, so evidence that fits costs one call.
+func TestContextualAugmenterMeasuresFittingEvidenceOnce(t *testing.T) {
+	var calls int
+	augmenter, err := ragchat.NewContextualAugmenter(ragchat.ContextualAugmenterConfig{
+		ContextTokens: contextLimit(t, 4096, countedContext{calls: &calls}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var candidates rag.Candidates
+	for _, content := range []string{"first", "second", "third"} {
+		candidates = append(candidates, candidate(&document.Document{Text: content}))
+	}
+	augmentation, err := augmenter.Augment(t.Context(), mustQuery(t, "question"), candidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cited := augmentation.Citations().Len(); cited != len(candidates) || calls != 1 {
+		t.Fatalf("cited %d candidates with %d counter calls; want %d with 1", cited, calls, len(candidates))
+	}
+}
+
 func TestContextualAugmenterSkipsOversizedCandidates(t *testing.T) {
 	for _, contents := range [][]string{
 		{strings.Repeat("oversized", 100), "tiny"},

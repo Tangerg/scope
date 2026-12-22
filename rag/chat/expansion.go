@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	corechat "github.com/Tangerg/scope/core/chat"
 	"github.com/Tangerg/scope/core/chatclient"
@@ -75,18 +74,14 @@ func (m multiQueryOutput) queries(source rag.Query, count int, includeOriginal b
 		if len(variants) >= count {
 			break
 		}
-		text := strings.TrimSpace(value)
-		if text == "" {
-			continue
-		}
-		if _, duplicate := seen[text]; duplicate {
-			continue
-		}
-		seen[text] = struct{}{}
-		query, err := rag.NewQuery(text)
+		query, err := rag.NewQuery(value)
 		if err != nil {
-			return nil, err
+			continue
 		}
+		if _, duplicate := seen[query.Text()]; duplicate {
+			continue
+		}
+		seen[query.Text()] = struct{}{}
 		variants = append(variants, query)
 	}
 
@@ -137,8 +132,8 @@ func NewMultiQueryExpander(config MultiQueryExpanderConfig) (*MultiQueryExpander
 	}, nil
 }
 
-// Expand requires exactly NumberOfQueries distinct variants; empty, duplicate,
-// and original-query entries do not count toward it. No usable variant returns
+// Expand requires exactly NumberOfQueries distinct variants; duplicates, the
+// original query and entries [rag.NewQuery] refuses do not count toward it. No usable variant returns
 // [rag.ErrEmptyExpansion].
 func (m *MultiQueryExpander) Expand(ctx context.Context, query rag.Query) ([]rag.Query, error) {
 	if err := query.Validate(); err != nil {

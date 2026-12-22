@@ -61,21 +61,6 @@ type ContextualAugmenterConfig struct {
 	ContextTokens tokenizer.Limit
 }
 
-// fitsContext measures the complete encoded evidence block rather than summing
-// per-candidate counts, because JSON framing and vocabulary merges across
-// entries make those sums inexact.
-func fitsContext(ctx context.Context, limit tokenizer.Limit, evidence rag.Evidence) (bool, error) {
-	block, err := evidence.Render()
-	if err != nil {
-		return false, err
-	}
-	tokens, err := limit.Count(ctx, block)
-	if err != nil {
-		return false, fmt.Errorf("rag: count context tokens: %w", err)
-	}
-	return tokens <= limit.Max(), nil
-}
-
 var _ rag.Augmenter = (*ContextualAugmenter)(nil)
 
 type ContextualAugmenter struct {
@@ -127,7 +112,7 @@ func (c *ContextualAugmenter) selectEvidence(ctx context.Context, candidates rag
 	if err := candidates.Validate(); err != nil {
 		return nil, fmt.Errorf("rag: format context: %w", err)
 	}
-	selected := make(rag.Evidence, 0, len(candidates))
+	offered := make(rag.Evidence, len(candidates))
 	for i, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -136,22 +121,48 @@ func (c *ContextualAugmenter) selectEvidence(ctx context.Context, candidates rag
 		if err != nil {
 			return nil, fmt.Errorf("rag: format context candidate %d: %w", i, err)
 		}
-		proposed := append(selected, rag.Excerpt{Candidate: candidate, Content: content})
-		if c.contextTokens.Bounded() {
-			fits, err := fitsContext(ctx, c.contextTokens, proposed)
-			if err != nil {
-				return nil, err
-			}
-			if !fits {
-				continue
-			}
+		offered[i] = rag.Excerpt{Candidate: candidate, Content: content}
+	}
+	// Evidence that fits as a whole needs one count instead of one per candidate.
+	if fits, err := c.fitsContext(ctx, offered); err != nil || fits {
+		return offered, err
+	}
+	selected := make(rag.Evidence, 0, len(offered))
+	for _, excerpt := range offered {
+		proposed := append(selected, excerpt)
+		fits, err := c.fitsContext(ctx, proposed)
+		if err != nil {
+			return nil, err
 		}
-		selected = proposed
+		if fits {
+			selected = proposed
+		}
 	}
 	if len(selected) == 0 {
 		return nil, ErrContextBudgetExceeded
 	}
 	return selected, nil
+}
+
+// fitsContext measures the complete encoded evidence block rather than summing
+// per-candidate counts, because JSON framing and vocabulary merges across
+// entries make those sums inexact.
+func (c *ContextualAugmenter) fitsContext(ctx context.Context, evidence rag.Evidence) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if !c.contextTokens.Bounded() {
+		return true, nil
+	}
+	block, err := evidence.Render()
+	if err != nil {
+		return false, err
+	}
+	tokens, err := c.contextTokens.Count(ctx, block)
+	if err != nil {
+		return false, fmt.Errorf("rag: count context tokens: %w", err)
+	}
+	return tokens <= c.contextTokens.Max(), nil
 }
 
 func (c *ContextualAugmenter) emptyContextAugmentation() (rag.Augmentation, error) {
