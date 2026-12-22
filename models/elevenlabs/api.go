@@ -1,14 +1,12 @@
 package elevenlabs
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 
 	"github.com/go-resty/resty/v2"
@@ -198,49 +196,49 @@ type transcriptionOptions struct {
 	Keyterms              []string                `json:"keyterms,omitzero"`
 }
 
-func (t *transcriptionRequest) form() url.Values {
-	form := make(url.Values)
+func (t *transcriptionRequest) form(audio []byte, mimeType string) restapi.Form {
+	form := restapi.Form{{Name: "file", FileName: "audio", ContentType: cmp.Or(mimeType, "application/octet-stream"), Data: audio}}
 	if t.ModelID != "" {
-		form.Set("model_id", t.ModelID)
+		form.Text("model_id", t.ModelID)
 	}
 	if t.LanguageCode != "" {
-		form.Set("language_code", t.LanguageCode)
+		form.Text("language_code", t.LanguageCode)
 	}
 	if t.Diarize != nil {
-		form.Set("diarize", strconv.FormatBool(*t.Diarize))
+		form.Text("diarize", strconv.FormatBool(*t.Diarize))
 	}
 	if t.NumSpeakers != nil {
-		form.Set("num_speakers", strconv.Itoa(*t.NumSpeakers))
+		form.Text("num_speakers", strconv.Itoa(*t.NumSpeakers))
 	}
 	if t.TagAudioEvents != nil {
-		form.Set("tag_audio_events", strconv.FormatBool(*t.TagAudioEvents))
+		form.Text("tag_audio_events", strconv.FormatBool(*t.TagAudioEvents))
 	}
 	if t.TimestampsGranularity != "" {
-		form.Set("timestamps_granularity", string(t.TimestampsGranularity))
+		form.Text("timestamps_granularity", string(t.TimestampsGranularity))
 	}
 	if t.DiarizationThreshold != nil {
-		form.Set("diarization_threshold", strconv.FormatFloat(*t.DiarizationThreshold, 'f', -1, 64))
+		form.Text("diarization_threshold", strconv.FormatFloat(*t.DiarizationThreshold, 'f', -1, 64))
 	}
 	if t.FileFormat != "" {
-		form.Set("file_format", string(t.FileFormat))
+		form.Text("file_format", string(t.FileFormat))
 	}
 	if t.Temperature != nil {
-		form.Set("temperature", strconv.FormatFloat(*t.Temperature, 'f', -1, 64))
+		form.Text("temperature", strconv.FormatFloat(*t.Temperature, 'f', -1, 64))
 	}
 	if t.Seed != nil {
-		form.Set("seed", strconv.Itoa(*t.Seed))
+		form.Text("seed", strconv.Itoa(*t.Seed))
 	}
 	if t.NoVerbatim != nil {
-		form.Set("no_verbatim", strconv.FormatBool(*t.NoVerbatim))
+		form.Text("no_verbatim", strconv.FormatBool(*t.NoVerbatim))
 	}
 	if t.UseSpeakerLibrary != nil {
-		form.Set("use_speaker_library", strconv.FormatBool(*t.UseSpeakerLibrary))
+		form.Text("use_speaker_library", strconv.FormatBool(*t.UseSpeakerLibrary))
 	}
 	if t.DetectSpeakerRoles != nil {
-		form.Set("detect_speaker_roles", strconv.FormatBool(*t.DetectSpeakerRoles))
+		form.Text("detect_speaker_roles", strconv.FormatBool(*t.DetectSpeakerRoles))
 	}
 	for _, keyterm := range t.Keyterms {
-		form.Add("keyterms", keyterm)
+		form.Text("keyterms", keyterm)
 	}
 	return form
 }
@@ -291,10 +289,7 @@ type transcriptionResponse struct {
 }
 
 func (a *api) transcription(ctx context.Context, audio []byte, mimeType string, req *transcriptionRequest) (*transcriptionResponse, error) {
-	r := a.http.R().
-		SetContext(ctx).
-		SetMultipartField("file", "audio", cmp.Or(mimeType, "application/octet-stream"), bytes.NewReader(audio)).
-		SetFormDataFromValues(req.form())
+	r := a.http.R().SetContext(ctx).SetBody(req.form(audio, mimeType))
 	out, raw, err := restapi.Exchange[transcriptionResponse](r, http.MethodPost, "/speech-to-text", transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("elevenlabs: request failed: %w", err)

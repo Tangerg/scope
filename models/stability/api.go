@@ -65,11 +65,11 @@ type generateOptions struct {
 	CFGScale    *float64    `json:"cfg_scale,omitzero"`
 }
 
-func (g *generateRequest) formFields() map[string]string {
-	out := make(map[string]string)
-	put := func(k, v string) {
-		if v != "" {
-			out[k] = v
+func (g *generateRequest) form() restapi.Form {
+	var form restapi.Form
+	put := func(name, value string) {
+		if value != "" {
+			form.Text(name, value)
 		}
 	}
 	put(fieldPrompt, g.Prompt)
@@ -79,12 +79,12 @@ func (g *generateRequest) formFields() map[string]string {
 	put(fieldOutputFormat, g.OutputFormat)
 	put(fieldStylePreset, string(g.StylePreset))
 	if g.CFGScale != nil {
-		out[fieldCfgScale] = strconv.FormatFloat(*g.CFGScale, 'f', -1, 64)
+		form.Text(fieldCfgScale, strconv.FormatFloat(*g.CFGScale, 'f', -1, 64))
 	}
 	if g.Seed != nil {
-		out[fieldSeed] = strconv.FormatInt(*g.Seed, 10)
+		form.Text(fieldSeed, strconv.FormatInt(*g.Seed, 10))
 	}
-	return out
+	return form
 }
 
 func (g *generateRequest) validate(endpoint string) error {
@@ -124,7 +124,7 @@ func (a *api) generate(ctx context.Context, path string, req generateRequest) (*
 	// Binary responses omit the verdict needed to reject filtered generations.
 	request := a.http.R().
 		SetContext(ctx).
-		SetMultipartFormData(req.formFields()).
+		SetBody(req.form()).
 		SetHeader(headerAccept, mediaTypeJSON)
 	body, header, err := restapi.Read(request, http.MethodPost, path, defaultMaxOutputBytes)
 	if err != nil {

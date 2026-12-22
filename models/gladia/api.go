@@ -1,7 +1,6 @@
 package gladia
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -152,8 +151,9 @@ func (t *transcriptionResult) failure() error {
 }
 
 func (a *api) upload(ctx context.Context, audio []byte, mimeType string) (*uploadResponse, error) {
-	request := a.http.R().SetContext(ctx).
-		SetMultipartField(multipartAudio, multipartAudio, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio))
+	request := a.http.R().SetContext(ctx).SetBody(restapi.Form{{
+		Name: multipartAudio, FileName: multipartAudio, ContentType: cmp.Or(mimeType, mediaTypeBinary), Data: audio,
+	}})
 	out, _, err := restapi.Exchange[uploadResponse](request, http.MethodPost, pathUpload, transcription.ErrInvalidResponse)
 	if err != nil {
 		return nil, fmt.Errorf("gladia: upload failed: %w", err)

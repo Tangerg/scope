@@ -1,7 +1,9 @@
 package restapi
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -202,5 +204,62 @@ func TestRequestBodiesReachTheWireAsWritten(t *testing.T) {
 	}
 	if _, err := Open(client.R().SetContext(t.Context()).SetBody(map[string]any{"text": func() {}}), http.MethodPost, "/search"); err == nil || len(got) != 4 {
 		t.Fatalf("an unencodable body: %v, %d requests", err, len(got))
+	}
+}
+
+func TestAFormSendsItsFieldsInOrder(t *testing.T) {
+	type field struct{ name, fileName, contentType, data string }
+	var got [][]field
+	client, err := New(t.Context(), httpguard.Config{
+		BaseURL: "https://speech.example",
+		HTTPClient: &http.Client{Transport: fixtureTransport(func(request *http.Request) (*http.Response, error) {
+			content, readErr := io.ReadAll(request.Body)
+			if readErr != nil || request.ContentLength != int64(len(content)) {
+				return nil, fmt.Errorf("body of %d bytes announced as %d: %w", len(content), request.ContentLength, readErr)
+			}
+			request.Body = io.NopCloser(bytes.NewReader(content))
+			reader, readErr := request.MultipartReader()
+			if readErr != nil {
+				return nil, readErr
+			}
+			var fields []field
+			for {
+				part, partErr := reader.NextPart()
+				if errors.Is(partErr, io.EOF) {
+					break
+				}
+				if partErr != nil {
+					return nil, partErr
+				}
+				data, partErr := io.ReadAll(part)
+				if partErr != nil {
+					return nil, partErr
+				}
+				fields = append(fields, field{part.FormName(), part.FileName(), part.Header.Get("Content-Type"), string(data)})
+			}
+			got = append(got, fields)
+			response := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}")), Request: request}
+			if request.URL.Path == "/moved" {
+				response.StatusCode = http.StatusTemporaryRedirect
+				response.Header.Set("Location", "/upload")
+			}
+			return response, nil
+		})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := Form{
+		{Name: "file", FileName: `a "b".wav`, ContentType: "audio/wav", Data: []byte("RIFF\r\n--")},
+		{Name: "options", ContentType: "application/json", Data: []byte(`{"n":1}`)},
+	}
+	form.Text("term", "first")
+	form.Text("term", "")
+	if _, _, err := Exchange[struct{}](client.R().SetContext(t.Context()).SetBody(form), http.MethodPost, "/moved", errInvalidReply); err != nil {
+		t.Fatal(err)
+	}
+	want := []field{{"file", `a "b".wav`, "audio/wav", "RIFF\r\n--"}, {"options", "", "application/json", `{"n":1}`}, {"term", "", "", "first"}, {"term", "", "", ""}}
+	if len(got) != 2 || !slices.Equal(got[0], want) || !slices.Equal(got[1], want) {
+		t.Fatalf("form = %+v, want %+v twice", got, want)
 	}
 }

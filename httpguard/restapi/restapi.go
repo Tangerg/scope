@@ -1,8 +1,8 @@
 // Package restapi is the one construction and exchange for adapters that
 // address a REST API through resty rather than a provider SDK. Resty builds the
-// URL, headers, and forms of a request; this package encodes the body, sends
-// the request, and reads the response, so no answer is buffered past its limit
-// and none is decoded by a second rule.
+// URL and headers of a request; this package encodes the body, sends the
+// request, and reads the response, so no answer is buffered past its limit and
+// none is decoded by a second rule.
 package restapi
 
 import (
@@ -40,8 +40,9 @@ func New(ctx context.Context, config httpguard.Config) (*resty.Client, error) {
 }
 
 // Open sends request and returns its successful response with the body unread
-// and unbounded, for a caller that consumes it as a stream and closes it. A body
-// that is neither bytes nor a reader is sent as JSON.
+// and unbounded, for a caller that consumes it as a stream and closes it. A
+// [Form] is sent as multipart/form-data, and any other body that is neither bytes
+// nor a reader as JSON.
 //
 // A [TransportError] marks an incomplete request, and an
 // [httpguard.ResponseError] a non-2xx status without its body.
@@ -66,6 +67,12 @@ func encodeBody(request *resty.Request) error {
 	case nil, io.Reader:
 	case []byte:
 		request.SetBody(bytes.NewReader(body))
+	case Form:
+		encoded, contentType, err := body.encode()
+		if err != nil {
+			return fmt.Errorf("restapi: encode request body: %w", err)
+		}
+		request.SetBody(bytes.NewReader(encoded)).SetHeader(headerContentType, contentType)
 	default:
 		encoded, err := jsonv2.Marshal(body)
 		if err != nil {

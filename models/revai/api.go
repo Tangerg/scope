@@ -1,7 +1,6 @@
 package revai
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -123,10 +122,10 @@ func (a *api) upload(ctx context.Context, audio []byte, mimeType string, options
 	if err != nil {
 		return nil, fmt.Errorf("revai: encode job options: %w", err)
 	}
-	request := a.http.R().SetContext(ctx).
-		SetMultipartField(mediaPartName, defaultUploadFileName, cmp.Or(mimeType, mediaTypeBinary), bytes.NewReader(audio)).
-		SetMultipartField(optionsPartName, "", mediaTypeJSON, bytes.NewReader(optionsJSON))
-	return submitJob(request)
+	return submitJob(a.http.R().SetContext(ctx).SetBody(restapi.Form{
+		{Name: mediaPartName, FileName: defaultUploadFileName, ContentType: cmp.Or(mimeType, mediaTypeBinary), Data: audio},
+		{Name: optionsPartName, ContentType: mediaTypeJSON, Data: optionsJSON},
+	}))
 }
 
 func submitJob(request *resty.Request) (*job, error) {
